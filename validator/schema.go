@@ -2,6 +2,7 @@ package validator
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -81,9 +82,20 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 	v.validateNestedSchemas(schema, path, result, visited, depth)
 }
 
-// validateEnumValues validates that enum values match the schema type
+// validateEnumValues validates that enum values match the schema type.
+//
+// OAS 3.0 spells a nullable enum as `nullable: true` with null listed among the
+// values, so a null member is accepted there when nullable is set. In OAS 3.1 and
+// later nullability is part of `type`, and the type array form never reaches
+// this check.
 func (v *Validator) validateEnumValues(schema *parser.Schema, path string, result *ValidationResult) {
+	nullAllowed := schema.Nullable && isOAS30x(v.oasVersion)
+
 	for i, enumVal := range schema.Enum {
+		if enumVal == nil && nullAllowed {
+			continue
+		}
+
 		enumPath := path + ".enum[" + strconv.Itoa(i) + "]"
 
 		switch schema.Type {
@@ -97,33 +109,21 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 				)
 			}
 		case "integer":
-			// Check if it's an integer (can be int, int32, int64, or float64 with no decimal part)
-			switch ev := enumVal.(type) {
-			case int, int32, int64:
-				// Valid integer
-			case float64:
-				if ev != float64(int64(ev)) {
-					v.addError(result, enumPath,
-						fmt.Sprintf("Enum value must be an integer (found %v)", enumVal),
-						withSpecRef(getJSONSchemaRef()),
-						withField("enum"),
-						withValue(enumVal),
-					)
-				}
-			default:
-				v.addError(result, enumPath,
-					fmt.Sprintf("Enum value must be an integer (found %T)", enumVal),
-					withSpecRef(getJSONSchemaRef()),
-					withField("enum"),
-					withValue(enumVal),
-				)
+			isNumber, isInteger := enumNumberKind(enumVal)
+			if isInteger {
+				continue
 			}
+			message := fmt.Sprintf("Enum value must be an integer (found %T)", enumVal)
+			if isNumber {
+				message = fmt.Sprintf("Enum value must be an integer (found %v)", enumVal)
+			}
+			v.addError(result, enumPath, message,
+				withSpecRef(getJSONSchemaRef()),
+				withField("enum"),
+				withValue(enumVal),
+			)
 		case "number":
-			// Check if it's a number (int or float)
-			switch enumVal.(type) {
-			case int, int32, int64, float32, float64:
-				// Valid number
-			default:
+			if isNumber, _ := enumNumberKind(enumVal); !isNumber {
 				v.addError(result, enumPath,
 					fmt.Sprintf("Enum value must be a number (found %T)", enumVal),
 					withSpecRef(getJSONSchemaRef()),
@@ -151,6 +151,30 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 			}
 		}
 	}
+}
+
+// enumNumberKind reports whether an enum member is a number and whether it is an
+// integer. Which Go type a number has depends on where it came from: YAML yields
+// int, uint64 above the int64 range, or float64; JSON yields float64 for every
+// number, including one past 2^63; a document built in Go can hold any width.
+// A float64 is an integer when it is finite and has no fractional part, which
+// holds past the int64 range too, so the test is math.Trunc and not a round trip
+// through int64.
+func enumNumberKind(val any) (isNumber, isInteger bool) {
+	switch n := val.(type) {
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return true, true
+	case float32:
+		return true, isIntegralFloat(float64(n))
+	case float64:
+		return true, isIntegralFloat(n)
+	}
+	return false, false
+}
+
+// isIntegralFloat reports whether f is finite and has no fractional part.
+func isIntegralFloat(f float64) bool {
+	return !math.IsInf(f, 0) && !math.IsNaN(f) && f == math.Trunc(f)
 }
 
 // validateSchemaTypeConstraints validates type-specific constraints for a schema

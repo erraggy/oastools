@@ -68,7 +68,7 @@ var Corpus = []SpecInfo{
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
 		ExpectedValid:  false,
-		ExpectedErrors: 9, // Was a recorded expectation of 302 before #374 resolved $ref path parameters
+		ExpectedErrors: 12, // Was 9 (and 302 before #374) until a nullable 3.0 enum stopped rejecting null (#614)
 		IsLarge:        false,
 		SizeBytes:      405_000,
 	},
@@ -109,7 +109,7 @@ var Corpus = []SpecInfo{
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
 		ExpectedValid:  false,
-		ExpectedErrors: 101,
+		ExpectedErrors: 62, // Was 101 until a nullable 3.0 enum stopped rejecting null (#614)
 		IsLarge:        false,
 		SizeBytes:      1_200_000,
 	},
@@ -131,7 +131,7 @@ var Corpus = []SpecInfo{
 		OASVersion:     "3.0.3",
 		Format:         formatJSON,
 		ExpectedValid:  false,
-		ExpectedErrors: 115, // Was a recorded expectation of 2224 before #374 resolved $ref path parameters
+		ExpectedErrors: 37, // Was 115 (and 2224 before #374) until a nullable 3.0 enum stopped rejecting null (#614)
 		IsLarge:        false,
 		SizeBytes:      5_000_000,
 	},

@@ -1,6 +1,7 @@
 package validator
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -47,6 +48,44 @@ func TestValidateEnumEdgeCases(t *testing.T) {
 			schemaType:  "integer",
 			enumValues:  []any{float64(1), float64(2), float64(3)},
 			expectError: false,
+		},
+		{
+			name:        "integer enum - every Go integer width",
+			schemaType:  "integer",
+			enumValues:  []any{int8(1), int16(2), int32(3), int64(4), uint(5), uint8(6), uint16(7), uint32(8), uint64(9)},
+			expectError: false,
+		},
+		{
+			name:        "integer enum - uint64 above the int64 range (YAML decodes it so)",
+			schemaType:  "integer",
+			enumValues:  []any{uint64(0), uint64(math.MaxUint64)},
+			expectError: false,
+		},
+		{
+			name:        "number enum - uint64 above the int64 range",
+			schemaType:  "number",
+			enumValues:  []any{uint64(math.MaxUint64), float32(1.5)},
+			expectError: false,
+		},
+		{
+			name:        "integer enum - integer-valued float64 beyond the int64 range (JSON decodes it so)",
+			schemaType:  "integer",
+			enumValues:  []any{float64(1e20), float64(math.MaxUint64), float64(-1e20)},
+			expectError: false,
+		},
+		{
+			name:          "integer enum - infinity is not an integer",
+			schemaType:    "integer",
+			enumValues:    []any{math.Inf(1)},
+			expectError:   true,
+			errorContains: "must be an integer",
+		},
+		{
+			name:          "integer enum - NaN is not an integer",
+			schemaType:    "integer",
+			enumValues:    []any{math.NaN()},
+			expectError:   true,
+			errorContains: "must be an integer",
 		},
 		{
 			name:          "integer enum - float with decimal",
@@ -162,6 +201,147 @@ func TestValidateEnumEdgeCases(t *testing.T) {
 					}
 				}
 			}
+		})
+	}
+}
+
+// TestValidateEnumFromDocuments runs enum validation on parsed documents, since
+// what an enum member's Go type is depends on the decoder: YAML yields int,
+// uint64 or float64 by magnitude, and JSON yields float64 for every number.
+func TestValidateEnumFromDocuments(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+		// wantMessage is empty when the document must have no enum error.
+		wantMessage string
+	}{
+		{
+			name: "3.0 nullable string enum lists null",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color:
+      type: string
+      nullable: true
+      enum: [red, green, null]
+`,
+		},
+		{
+			name: "3.0 nullable integer, number and boolean enums list null",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    I: {type: integer, nullable: true, enum: [1, 2, null]}
+    N: {type: number, nullable: true, enum: [1.5, null]}
+    B: {type: boolean, nullable: true, enum: [true, null]}
+`,
+		},
+		{
+			name: "3.0 nullable enum in JSON",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "components": {"schemas": {"Color": {"type": "string", "nullable": true, "enum": ["red", null]}}}}`,
+		},
+		{
+			name: "3.0 null without nullable is still rejected",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.0 nullable false does not admit null",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, nullable: false, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.0 nullable does not excuse a member of the wrong type",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, nullable: true, enum: [red, 7, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "yaml integer above the int64 range",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Counter:
+      type: integer
+      format: uint64
+      enum: [0, 18446744073709551615]
+`,
+		},
+		{
+			name: "yaml number above the int64 range",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Big: {type: number, enum: [18446744073709551615, 0.5]}
+`,
+		},
+		{
+			name: "json integers above the int64 range",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "components": {"schemas": {"Counter": {"type": "integer", "enum": [0, 18446744073709551615, 1e20]}}}}`,
+		},
+		{
+			name: "a fractional member of an integer enum is still rejected",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Counter: {type: integer, enum: [1, 1.5]}
+`,
+			wantMessage: "Enum value must be an integer",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+			var enumErrors []string
+			for _, e := range result.Errors {
+				if strings.Contains(e.Message, "Enum value must") {
+					enumErrors = append(enumErrors, e.String())
+				}
+			}
+			if tt.wantMessage == "" {
+				assert.Empty(t, enumErrors)
+				return
+			}
+			require.NotEmpty(t, enumErrors)
+			assert.Contains(t, enumErrors[0], tt.wantMessage)
 		})
 	}
 }
