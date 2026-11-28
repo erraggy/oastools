@@ -20,7 +20,8 @@ const jsonTagNameChars = "!#$%&()*+-./:;<=>?@[]^_{|}~ "
 // ends the name and starts the options. A backtick also cannot sit in a raw
 // string tag at all.
 func representableInJSONTag(name string) bool {
-	if name == "" {
+	// "-" alone is a tag that tells encoding/json to omit the field.
+	if name == "" || name == "-" {
 		return false
 	}
 	for _, c := range name {
@@ -83,6 +84,6 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 		list = list[:shown]
 	}
 	return fmt.Errorf("generator: a name that becomes a Go struct tag may use only letters, digits, spaces and %s, "+
-		"because encoding/json would send the field under its Go name instead (a backtick is refused for the same reason): %s%s",
+		"because encoding/json would send the field under its Go name instead (a backtick is refused for the same reason, and so is the name - on its own, which omits a field): %s%s",
 		strings.TrimSuffix(jsonTagNameChars, " "), strings.Join(list, "; "), more)
 }

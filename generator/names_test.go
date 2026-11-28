@@ -155,5 +155,9 @@ func TestRepresentableInJSONTagAgreesWithEncodingJSON(t *testing.T) {
 		assert.Equal(t, kept(name), representableInJSONTag(name), "%q", name)
 	}
 	assert.Equal(t, kept("plain"), representableInJSONTag("plain"))
+	// The one name that is made of permitted characters and still not kept:
+	// a tag of exactly "-" tells encoding/json to omit the field.
+	assert.False(t, kept("-"))
+	assert.False(t, representableInJSONTag("-"))
 	assert.False(t, representableInJSONTag(""))
 }
