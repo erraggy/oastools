@@ -60,3 +60,15 @@ func TestUpdateReplacingScalarsGivesEachItsOwnCopy(t *testing.T) {
 }
 
 func mapID(m map[string]any) uintptr { return reflect.ValueOf(m).Pointer() }
+
+// Copying an update must not turn a nil collection into an empty one: they
+// encode differently (null against [] or {}).
+func TestDeepCopyValuePreservesNilCollections(t *testing.T) {
+	var nilSlice []any
+	var nilMap map[string]any
+	got := deepCopyValue(map[string]any{"s": nilSlice, "m": nilMap, "full": []any{1}}).(map[string]any)
+
+	assert.Nil(t, got["s"].([]any))
+	assert.Nil(t, got["m"].(map[string]any))
+	assert.Equal(t, []any{1}, got["full"])
+}

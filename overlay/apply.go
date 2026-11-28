@@ -336,6 +336,9 @@ func deepCopyValue(v any) any {
 
 	switch val := v.(type) {
 	case map[string]any:
+		if val == nil {
+			return val // a nil map encodes as null, an empty one as {}
+		}
 		result := make(map[string]any, len(val))
 		for k, v := range val {
 			result[k] = deepCopyValue(v)
@@ -343,6 +346,9 @@ func deepCopyValue(v any) any {
 		return result
 
 	case []any:
+		if val == nil {
+			return val // a nil slice encodes as null, an empty one as []
+		}
 		result := make([]any, len(val))
 		for i, v := range val {
 			result[i] = deepCopyValue(v)
