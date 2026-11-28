@@ -219,3 +219,58 @@ func TestResolveRefs_NodeLimitDoesNotAffectNormalDocuments(t *testing.T) {
 	doc := res.Document.(*OAS3Document)
 	assert.Empty(t, doc.Components.Schemas["L3"].Properties["p0"].Ref, "within the limit, refs are inlined")
 }
+
+func TestResolveRefs_OneFailedRefDoesNotStopTheOthers(t *testing.T) {
+	spec := `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Target: {type: string, description: resolved}
+    Bad: {$ref: ./missing.yaml}
+    A: {$ref: '#/components/schemas/Target'}
+    B: {$ref: '#/components/schemas/Target'}
+    C: {$ref: '#/components/schemas/Target'}
+    D: {$ref: '#/components/schemas/Target'}
+    E: {$ref: '#/components/schemas/Target'}
+`
+	// Map order is random, so the failing ref lands before the good ones in
+	// some runs and after them in others.
+	for i := 0; i < 25; i++ {
+		res, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(true), WithBaseDir(t.TempDir()))
+		require.NoError(t, err)
+
+		doc := res.Document.(*OAS3Document)
+		for _, name := range []string{"A", "B", "C", "D", "E"} {
+			s := doc.Components.Schemas[name]
+			require.NotNil(t, s)
+			assert.Empty(t, s.Ref, "%s: a good ref must be resolved whatever happened to Bad", name)
+			assert.Equal(t, "resolved", s.Description, name)
+		}
+		assert.Equal(t, "./missing.yaml", doc.Components.Schemas["Bad"].Ref, "the failed ref stays as written")
+
+		var failures int
+		for _, w := range res.Warnings {
+			if strings.Contains(w, "missing.yaml") {
+				failures++
+			}
+		}
+		assert.Equal(t, 1, failures, "one warning for the one failure: %v", res.Warnings)
+	}
+}
+
+func TestResolveRefs_EveryFailedRefIsReported(t *testing.T) {
+	spec := `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {$ref: ./one.yaml}
+    Y: {$ref: ./two.yaml}
+`
+	res, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(true), WithBaseDir(t.TempDir()))
+	require.NoError(t, err)
+	joined := strings.Join(res.Warnings, "\n")
+	assert.Contains(t, joined, "one.yaml")
+	assert.Contains(t, joined, "two.yaml")
+}

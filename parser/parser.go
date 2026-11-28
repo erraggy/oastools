@@ -592,7 +592,9 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 	}
 	// Deep copy (ShallowCopy=false is the default) — safe for circular refs.
 	if err := freshResolver.ResolveAllRefs(freshData); err != nil {
-		result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", err))
+		for _, e := range joinedErrors(err) {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
+		}
 	}
 	if p.BuildSourceMap && result.SourceMap != nil {
 		freshResolver.updateAllRefTargets()
@@ -1239,4 +1241,13 @@ func jsonNestingDepth(data []byte) int {
 		}
 	}
 	return deepest
+}
+
+// joinedErrors returns the errors err was built from by errors.Join, or err
+// itself when it is a single error.
+func joinedErrors(err error) []error {
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		return multi.Unwrap()
+	}
+	return []error{err}
 }

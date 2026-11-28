@@ -51,6 +51,9 @@ type RefResolver struct {
 	visited map[string]bool
 	// resolving tracks refs currently being resolved in the recursion stack
 	resolving map[string]bool
+	// refErrors collects refs that could not be resolved during ResolveAllRefs.
+	// Resolution carries on past them, leaving each unresolved $ref in place.
+	refErrors []error
 	// nodesVisited counts values walked by ResolveAllRefs, and maxNodes bounds it.
 	nodesVisited int64
 	maxNodes     int64
@@ -469,7 +472,21 @@ func unescapeJSONPointer(token string) string {
 func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 	// Reset circular ref flag for each resolution pass
 	r.hasCircularRefs = false
-	return r.resolveRefsRecursive(doc, doc, 0)
+	r.refErrors = nil
+	err := r.resolveRefsRecursive(doc, doc, 0)
+	return errors.Join(append(r.refErrors, err)...)
+}
+
+// recordRefError notes a ref that could not be resolved and reports whether
+// resolution can go on. A resource limit stops it: continuing would repeat the
+// same failure for every remaining ref.
+func (r *RefResolver) recordRefError(err error) error {
+	var limit *oaserrors.ResourceLimitError
+	if errors.As(err, &limit) {
+		return err
+	}
+	r.refErrors = append(r.refErrors, err)
+	return nil
 }
 
 // resolveRefsRecursive recursively walks through the document structure and resolves $ref
@@ -525,7 +542,12 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 			resolved, err := r.Resolve(rootMap, ref)
 			if err != nil {
 				delete(r.resolving, ref)
-				return fmt.Errorf("failed to resolve $ref %s: %w", ref, err)
+				return r.recordRefError(fmt.Errorf("failed to resolve $ref %s: %w", ref, err))
+			}
+			resolvedMap, ok := resolved.(map[string]any)
+			if !ok {
+				delete(r.resolving, ref)
+				return r.recordRefError(fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved))
 			}
 
 			// Replace the current object with the resolved content
@@ -534,11 +556,6 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 				if k != jsonKeyRef {
 					delete(v, k)
 				}
-			}
-			resolvedMap, ok := resolved.(map[string]any)
-			if !ok {
-				delete(r.resolving, ref)
-				return fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved)
 			}
 			// Copy resolved content into the target map.
 			// When ShallowCopy is true, references are shared — this is safe when
