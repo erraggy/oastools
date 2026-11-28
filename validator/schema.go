@@ -84,12 +84,13 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 
 // validateEnumValues validates that enum values match the schema type.
 //
-// OAS 3.0 spells a nullable enum as `nullable: true` with null listed among the
-// values, so a null member is accepted there when nullable is set. In OAS 3.1 and
-// later nullability is part of `type`, and the type array form never reaches
-// this check.
+// A nullable enum lists null among its values, and each version spells
+// nullability differently: OAS 3.0 has `nullable: true`, OAS 2.0 has the
+// `x-nullable` extension that generators and the OAS 2.0 converter write, and
+// OAS 3.1 and later put it in `type`, where the array form never reaches this
+// check. A null member is accepted only where its version's spelling is set.
 func (v *Validator) validateEnumValues(schema *parser.Schema, path string, result *ValidationResult) {
-	nullAllowed := schema.Nullable && isOAS30x(v.oasVersion)
+	nullAllowed := v.schemaIsNullable(schema)
 
 	for i, enumVal := range schema.Enum {
 		if enumVal == nil && nullAllowed {
@@ -151,6 +152,19 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 			}
 		}
 	}
+}
+
+// schemaIsNullable reports whether schema declares itself nullable in the
+// spelling its document's OAS version uses.
+func (v *Validator) schemaIsNullable(schema *parser.Schema) bool {
+	switch {
+	case isOAS30x(v.oasVersion):
+		return schema.Nullable
+	case v.oasVersion == parser.OASVersion20:
+		nullable, _ := schema.Extra["x-nullable"].(bool)
+		return nullable
+	}
+	return false
 }
 
 // enumNumberKind reports whether an enum member is a number and whether it is an

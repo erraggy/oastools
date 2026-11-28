@@ -284,6 +284,65 @@ components:
 			wantMessage: "Enum value must be a string",
 		},
 		{
+			name: "2.0 x-nullable enum lists null",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Color:
+    type: string
+    x-nullable: true
+    enum: [red, green, null]
+`,
+		},
+		{
+			name: "2.0 null without x-nullable is still reported",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Color: {type: string, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "2.0 x-nullable false does not admit null",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Color: {type: string, x-nullable: false, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.0 x-nullable is not the 3.0 spelling and admits nothing",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, x-nullable: true, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.1 nullable is not a keyword and admits nothing",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, nullable: true, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
 			name: "yaml integer above the int64 range",
 			spec: `
 openapi: 3.0.3
@@ -331,7 +390,7 @@ components:
 		t.Run(tt.name, func(t *testing.T) {
 			result := validateSpec(t, tt.spec)
 			var enumErrors []string
-			for _, e := range result.Errors {
+			for _, e := range append(append([]ValidationError{}, result.Errors...), result.Warnings...) {
 				if strings.Contains(e.Message, "Enum value must") {
 					enumErrors = append(enumErrors, e.String())
 				}
