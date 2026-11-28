@@ -51,6 +51,10 @@ type RefResolver struct {
 	visited map[string]bool
 	// resolving tracks refs currently being resolved in the recursion stack
 	resolving map[string]bool
+	// failedLoads remembers, for one ResolveAllRefs pass, documents that could
+	// not be loaded, so many refs into one unreachable file or URL cost one
+	// attempt and not one each.
+	failedLoads map[string]error
 	// refErrors collects refs that could not be resolved during ResolveAllRefs.
 	// Resolution carries on past them, leaving each unresolved $ref in place.
 	refErrors []error
@@ -296,15 +300,18 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 
 		// Load the external document and check size after reading
 		// (combines stat + read into a single ReadFile syscall)
+		if failed, ok := r.failedLoads[filePath]; ok {
+			return nil, failed
+		}
 		data, err := readConfined(absBase, relPath, r.maxFileSize)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read external file %s: %w", filePath, err)
+			return nil, r.failLoad(filePath, fmt.Errorf("failed to read external file %s: %w", filePath, err))
 		}
 
 		// Parse the external document
 		var extDoc map[string]any
 		if err := yaml.Unmarshal(data, &extDoc); err != nil {
-			return nil, fmt.Errorf("failed to parse external file %s: %w", filePath, err)
+			return nil, r.failLoad(filePath, fmt.Errorf("failed to parse external file %s: %w", filePath, err))
 		}
 
 		// Build source map for external document if enabled
@@ -366,22 +373,26 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 			}
 		}
 
+		if failed, ok := r.failedLoads[urlStr]; ok {
+			return nil, failed
+		}
+
 		// Fetch the URL content
 		data, _, err := r.httpFetch(urlStr)
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch HTTP reference %s: %w", urlStr, err)
+			return nil, r.failLoad(urlStr, fmt.Errorf("failed to fetch HTTP reference %s: %w", urlStr, err))
 		}
 
 		// Enforce file size limit
 		if int64(len(data)) > r.maxFileSize {
-			return nil, fmt.Errorf("HTTP response from %s exceeds maximum size limit (%d bytes): response is %d bytes",
-				urlStr, r.maxFileSize, len(data))
+			return nil, r.failLoad(urlStr, fmt.Errorf("HTTP response from %s exceeds maximum size limit (%d bytes): response is %d bytes",
+				urlStr, r.maxFileSize, len(data)))
 		}
 
 		// Parse the document (YAML parser handles both YAML and JSON)
 		var extDoc map[string]any
 		if err := yaml.Unmarshal(data, &extDoc); err != nil {
-			return nil, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err)
+			return nil, r.failLoad(urlStr, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
 		}
 
 		// Build source map for HTTP document if enabled
@@ -473,8 +484,19 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 	// Reset circular ref flag for each resolution pass
 	r.hasCircularRefs = false
 	r.refErrors = nil
+	r.nodesVisited = 0
+	r.failedLoads = make(map[string]error)
+	defer func() { r.failedLoads = nil }()
 	err := r.resolveRefsRecursive(doc, doc, 0)
 	return errors.Join(append(r.refErrors, err)...)
+}
+
+// failLoad records err as the outcome of loading key for the rest of the pass.
+func (r *RefResolver) failLoad(key string, err error) error {
+	if r.failedLoads != nil {
+		r.failedLoads[key] = err
+	}
+	return err
 }
 
 // recordRefError notes a ref that could not be resolved and reports whether
@@ -710,7 +732,13 @@ func readConfined(dir, rel string, maxSize int64) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	// One byte more than the limit shows the file is too big; saturate so a
+	// limit of math.MaxInt64 does not wrap to a negative and read nothing.
+	readLimit := maxSize + 1
+	if readLimit <= 0 {
+		readLimit = maxSize
+	}
+	data, err := io.ReadAll(io.LimitReader(f, readLimit))
 	if err != nil {
 		return nil, err
 	}

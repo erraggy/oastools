@@ -557,16 +557,22 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 	// creates Go pointer cycles in the map data. A MaxRefDepth error may also
 	// indicate cycles created by shallow copy (the resolver's value-iteration
 	// loop follows shared map pointers, inflating depth).
-	if isNodeLimitError(resolveErr) {
-		// The expansion is unbounded work, not a shallow-copy artifact, so a
-		// deep-copy retry would only pay for it again. Return the document as
-		// written, refs intact.
-		result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", resolveErr))
+	// unresolved returns the document as written, refs intact, with a warning
+	// for each error. Both passes use it when resolution hits the node limit:
+	// that is unbounded work, not a shallow-copy artifact, and a partly inlined
+	// document would differ from run to run.
+	unresolved := func(err error, partial map[string]any, circular bool) (map[string]any, bool) {
+		for _, e := range joinedErrors(err) {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
+		}
 		var fresh map[string]any
-		if err := yaml.Unmarshal(originalBytes, &fresh); err == nil {
+		if yerr := yaml.Unmarshal(originalBytes, &fresh); yerr == nil {
 			return fresh, false
 		}
-		return rawData, resolver.HasCircularRefs()
+		return partial, circular
+	}
+	if isNodeLimitError(resolveErr) {
+		return unresolved(resolveErr, rawData, resolver.HasCircularRefs())
 	}
 	needsFallback := resolver.HasCircularRefs() || resolveErr != nil
 	if !needsFallback {
@@ -592,6 +598,9 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 	}
 	// Deep copy (ShallowCopy=false is the default) — safe for circular refs.
 	if err := freshResolver.ResolveAllRefs(freshData); err != nil {
+		if isNodeLimitError(err) {
+			return unresolved(err, freshData, freshResolver.HasCircularRefs())
+		}
 		for _, e := range joinedErrors(err) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
 		}
