@@ -660,8 +660,11 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	if p.ResolveRefs {
-		// Decode directly from the resolved map, avoiding the marshal->unmarshal roundtrip.
+	if p.ResolveRefs || jsonNestingDepth(data) > maxStructDecodeDepth {
+		// Decode directly from the map, avoiding the marshal->unmarshal roundtrip.
+		// Deeply nested input takes this path even without ref resolution: each
+		// nested Schema.UnmarshalJSON rescans its own bytes, so decoding into
+		// structs costs O(size x depth), while the map is already decoded once.
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
 	} else {
 		doc, oasVersion, err = p.parseVersionSpecificJSON(data, version)
@@ -1200,4 +1203,40 @@ func (p *Parser) validateOAS3Webhooks(webhooks map[string]*PathItem, version str
 	}
 
 	return errors
+}
+
+// maxStructDecodeDepth is the JSON nesting depth beyond which the fast path
+// decodes from the generic map instead of into structs. Real documents sit well
+// under it; the struct route is quadratic in depth.
+var maxStructDecodeDepth = 32
+
+// jsonNestingDepth returns the deepest nesting of arrays and objects in
+// well-formed JSON, in a single pass without allocating.
+func jsonNestingDepth(data []byte) int {
+	depth, deepest := 0, 0
+	inString := false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if inString {
+			switch c {
+			case '\\':
+				i++
+			case '"':
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '{', '[':
+			depth++
+			if depth > deepest {
+				deepest = depth
+			}
+		case '}', ']':
+			depth--
+		}
+	}
+	return deepest
 }
