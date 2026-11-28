@@ -194,6 +194,8 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 		return
 	}
 
+	v.validateEquivalentPaths(doc.Paths, result, baseURL)
+
 	for pathPattern, pathItem := range doc.Paths {
 		if pathItem == nil {
 			continue
