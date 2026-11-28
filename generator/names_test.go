@@ -2,8 +2,11 @@ package generator
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -111,16 +114,46 @@ func TestRefusalListsAtMostFiveNames(t *testing.T) {
 	assert.Contains(t, err.Error(), "and 2 more")
 }
 
-// Only a backtick is refused. The other characters that need care in a tag or
-// literal are escaped, and the field keeps the wire name the spec gives it.
-func TestOtherSpecialNamesStillGenerate(t *testing.T) {
+// Every name that encoding/json would not honor is refused, so the field is
+// never sent under a different name than the spec gives it.
+func TestNamesEncodingJSONCannotCarryAreRefused(t *testing.T) {
+	for _, name := range []string{`quo"te`, `back\slash`, "new\nline", "tab\tchar", "com,ma", "apos'trophe", "na`me", "nul\x00l", "a\u00a0b"} {
+		t.Run(fmt.Sprintf("%q", name), func(t *testing.T) {
+			_, err := generateDoc(t, petDoc(map[string]any{name: str}), WithTypes(true))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "struct tag")
+		})
+	}
+}
+
+// Names encoding/json does honor still generate, escaped values included.
+func TestNamesEncodingJSONCarriesStillGenerate(t *testing.T) {
 	doc := petDoc(map[string]any{
-		`quo"te`:      str,
-		"new\nline":   str,
-		"back\\slash": str,
-		enumKey:       map[string]any{"type": "string", enumKey: []any{"a`b", "c"}, "description": "has a ` backtick"},
+		"a-b": str, "a.b": str, "a b": str, "$ref": str, "a/b": str, "a:b": str, "a@b": str, "ünï": str, "+1": str,
+		"enum": map[string]any{"type": "string", enumKey: []any{"a`b", "c"}, "description": "has a ` backtick"},
 	})
 	result, err := generateDoc(t, doc, WithTypes(true))
 	require.NoError(t, err)
 	assertNoInjection(t, result)
+}
+
+// representableInJSONTag must say what encoding/json does, not what it is
+// believed to do, so it is checked against the real thing for every rune in the
+// Latin range.
+func TestRepresentableInJSONTagAgreesWithEncodingJSON(t *testing.T) {
+	kept := func(name string) bool {
+		typ := reflect.StructOf([]reflect.StructField{{Name: "F", Type: reflect.TypeOf(""), Tag: reflect.StructTag("json:" + strconv.Quote(name))}})
+		out, err := json.Marshal(reflect.New(typ).Elem().Interface())
+		require.NoError(t, err)
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(out, &m))
+		_, ok := m[name]
+		return ok
+	}
+	for r := rune(1); r < 0x300; r++ {
+		name := "a" + string(r) + "b"
+		assert.Equal(t, kept(name), representableInJSONTag(name), "%q", name)
+	}
+	assert.Equal(t, kept("plain"), representableInJSONTag("plain"))
+	assert.False(t, representableInJSONTag(""))
 }

@@ -801,7 +801,7 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		result.PackageName = "api"
 	}
 
-	if err := rejectBacktickNames(&parseResult, g.GenerateClient); err != nil {
+	if err := rejectUnrepresentableNames(&parseResult, g.GenerateClient); err != nil {
 		return nil, err
 	}
 

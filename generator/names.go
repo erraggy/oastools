@@ -4,23 +4,46 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
 
-// rejectBacktickNames refuses a document that names a property, a query
-// parameter or a discriminator with a backtick. Those names become the name in
-// a `json` struct tag, and encoding/json ignores a tag name it does not accept,
-// so the generated field would be sent under its Go field name instead of the
-// name the spec gives it. Refusing is the only output that keeps the wire name.
+// jsonTagNameChars is the punctuation encoding/json accepts in a struct tag
+// name, besides letters, digits and the space.
+const jsonTagNameChars = "!#$%&()*+-./:;<=>?@[]^_{|}~ "
+
+// representableInJSONTag reports whether encoding/json would use name as the
+// key for a field tagged with it. It mirrors that package's own check, because
+// a tag name it rejects is silently replaced by the Go field name, and a comma
+// ends the name and starts the options. A backtick also cannot sit in a raw
+// string tag at all.
+func representableInJSONTag(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !strings.ContainsRune(jsonTagNameChars, c) && !unicode.IsLetter(c) && !unicode.IsDigit(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// rejectUnrepresentableNames refuses a document that names a property, a query
+// parameter or a discriminator with a name that cannot be a `json` struct tag
+// name (see representableInJSONTag). The generated field would be sent under
+// its Go field name instead of the name the spec gives it, so refusing is the
+// only output that keeps the wire name. A backtick is the sharpest case: it
+// ends a raw string tag and is how generated code could be injected.
 //
 // Query parameters are checked only when a client is generated, since that is
 // the only place they reach a tag.
-func rejectBacktickNames(pr *parser.ParseResult, client bool) error {
+func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 	var found []string
 	note := func(kind, name, path string) {
-		if strings.ContainsRune(name, '`') {
+		if !representableInJSONTag(name) {
 			found = append(found, fmt.Sprintf("%s %q at %s", kind, name, path))
 		}
 	}
@@ -59,5 +82,7 @@ func rejectBacktickNames(pr *parser.ParseResult, client bool) error {
 		more = fmt.Sprintf(" (and %d more)", len(list)-shown)
 		list = list[:shown]
 	}
-	return fmt.Errorf("generator: a backtick cannot appear in a name that becomes a Go struct tag: %s%s", strings.Join(list, "; "), more)
+	return fmt.Errorf("generator: a name that becomes a Go struct tag may use only letters, digits, spaces and %s, "+
+		"because encoding/json would send the field under its Go name instead (a backtick is refused for the same reason): %s%s",
+		strings.TrimSuffix(jsonTagNameChars, " "), strings.Join(list, "; "), more)
 }
