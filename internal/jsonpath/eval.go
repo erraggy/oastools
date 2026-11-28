@@ -224,7 +224,7 @@ func applySegment(current []any, seg Segment) []any {
 
 		case RecursiveSegment:
 			// Recursive descent searches all descendants
-			results = append(results, recursiveDescend(node, s.Child, 0)...)
+			results = append(results, recursiveDescend(node, s.Child, 0, make(map[nodeID]struct{}))...)
 		}
 	}
 
@@ -305,14 +305,11 @@ func dedupeNodes(nodes []any) []any {
 const maxRecursionDepth = 500
 
 // recursiveDescend finds all nodes matching the child selector at any depth.
-func recursiveDescend(node any, child Segment, depth int) []any {
-	return recursiveDescendSeen(node, child, depth, make(map[nodeID]struct{}))
-}
-
-// recursiveDescendSeen is recursiveDescend with the containers already visited
-// in this descent. A document whose maps share children (built in Go, or
-// resolved with shared copies) would otherwise be walked once per path to each.
-func recursiveDescendSeen(node any, child Segment, depth int, seen map[nodeID]struct{}) []any {
+//
+// seen holds the containers already visited in this descent. A document whose
+// maps share children (built in Go, or resolved with shared copies) would
+// otherwise be walked once per path to each.
+func recursiveDescend(node any, child Segment, depth int, seen map[nodeID]struct{}) []any {
 	if depth > maxRecursionDepth {
 		jsonpathLogger.Warn("jsonpath recursive descent truncated at depth limit",
 			"depth", depth,
@@ -324,7 +321,7 @@ func recursiveDescendSeen(node any, child Segment, depth int, seen map[nodeID]st
 
 	// If child is nil, collect all descendants
 	if child == nil {
-		collectAllDescendantsSeen(node, &results, depth, seen)
+		collectAllDescendants(node, &results, depth, seen)
 		return results
 	}
 
@@ -341,11 +338,11 @@ func recursiveDescendSeen(node any, child Segment, depth int, seen map[nodeID]st
 	switch v := node.(type) {
 	case map[string]any:
 		for _, val := range v {
-			results = append(results, recursiveDescendSeen(val, child, depth+1, seen)...)
+			results = append(results, recursiveDescend(val, child, depth+1, seen)...)
 		}
 	case []any:
 		for _, elem := range v {
-			results = append(results, recursiveDescendSeen(elem, child, depth+1, seen)...)
+			results = append(results, recursiveDescend(elem, child, depth+1, seen)...)
 		}
 	}
 
@@ -353,11 +350,7 @@ func recursiveDescendSeen(node any, child Segment, depth int, seen map[nodeID]st
 }
 
 // collectAllDescendants collects all nodes in the tree (for bare ..)
-func collectAllDescendants(node any, results *[]any, depth int) {
-	collectAllDescendantsSeen(node, results, depth, make(map[nodeID]struct{}))
-}
-
-func collectAllDescendantsSeen(node any, results *[]any, depth int, seen map[nodeID]struct{}) {
+func collectAllDescendants(node any, results *[]any, depth int, seen map[nodeID]struct{}) {
 	if !firstVisit(seen, node) {
 		return
 	}
@@ -372,12 +365,12 @@ func collectAllDescendantsSeen(node any, results *[]any, depth int, seen map[nod
 	case map[string]any:
 		for _, val := range v {
 			*results = append(*results, val)
-			collectAllDescendantsSeen(val, results, depth+1, seen)
+			collectAllDescendants(val, results, depth+1, seen)
 		}
 	case []any:
 		for _, elem := range v {
 			*results = append(*results, elem)
-			collectAllDescendantsSeen(elem, results, depth+1, seen)
+			collectAllDescendants(elem, results, depth+1, seen)
 		}
 	}
 }
