@@ -3,6 +3,7 @@ package jsonpath
 import (
 	"fmt"
 	"log/slog"
+	"reflect"
 )
 
 // jsonpathLogger is used for warning-level log output (e.g., depth limit
@@ -141,6 +142,25 @@ func (p *Path) Modify(doc any, fn func(any) any) error {
 
 	lastSeg := p.segments[len(p.segments)-1]
 
+	if rs, ok := lastSeg.(RecursiveSegment); ok && rs.Child != nil {
+		// Parents can contain one another, so applying the descent under each
+		// would call fn on a node once per matched ancestor. Gather every
+		// container once, before any change, and apply the child segment to each.
+		var containers []any
+		for _, parent := range parents {
+			collectContainers(parent, &containers, 0)
+		}
+		// Deepest first: fn changes the node it is given, so a container must
+		// have handled its own children before it is itself handed to fn as a
+		// child, or it would see what fn just added. Containers were collected
+		// ancestors-first, so reverse order puts descendants ahead.
+		containers = dedupeNodes(containers)
+		for i := len(containers) - 1; i >= 0; i-- {
+			modifyInParentAt(containers[i], rs.Child, fn, 0)
+		}
+		return nil
+	}
+
 	for _, parent := range parents {
 		modifyInParent(parent, lastSeg, fn)
 	}
@@ -207,7 +227,48 @@ func applySegment(current []any, seg Segment) []any {
 		}
 	}
 
+	if _, ok := seg.(RecursiveSegment); ok {
+		// A node and its descendant can both be in current, so the same
+		// subtree is reached twice. Without this, chained descents multiply:
+		// $..*..*..*..* does work polynomial in the document size.
+		results = dedupeNodes(results)
+	}
+
 	return results
+}
+
+// nodeID identifies a map or slice by the memory it names.
+type nodeID struct {
+	ptr  uintptr
+	kind reflect.Kind
+	len  int
+}
+
+// dedupeNodes removes repeated maps and slices, keeping first occurrences in
+// order. Scalars are kept: a scalar repeats once per ancestor map in the input,
+// which is bounded by the document's depth, not compounded.
+func dedupeNodes(nodes []any) []any {
+	if len(nodes) < 2 {
+		return nodes
+	}
+	seen := make(map[nodeID]struct{}, len(nodes))
+	out := nodes[:0]
+	for _, n := range nodes {
+		v := reflect.ValueOf(n)
+		switch v.Kind() {
+		case reflect.Map, reflect.Slice:
+			if v.IsNil() || v.Len() == 0 {
+				break
+			}
+			id := nodeID{ptr: v.Pointer(), kind: v.Kind(), len: v.Len()}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // maxRecursionDepth caps how deep recursive descent will traverse to prevent
@@ -474,18 +535,36 @@ func modifyInParentAt(parent any, seg Segment, fn func(any) any, depth int) {
 					"depth", depth, "maxDepth", maxRecursionDepth)
 				return
 			}
-			// Apply transform at this level, then recurse into all descendants.
-			modifyInParentAt(parent, s.Child, fn, depth)
-			switch v := parent.(type) {
-			case map[string]any:
-				for _, val := range v {
-					modifyInParentAt(val, seg, fn, depth+1)
-				}
-			case []any:
-				for _, elem := range v {
-					modifyInParentAt(elem, seg, fn, depth+1)
-				}
+			// Freeze the containers before touching any of them. Applying fn
+			// can insert new nodes, and a walk that descends into its own
+			// insertions never ends (until the depth cap) when fn adds a
+			// container to each one it visits.
+			var containers []any
+			collectContainers(parent, &containers, depth)
+			for _, c := range containers {
+				modifyInParentAt(c, s.Child, fn, depth)
 			}
+		}
+	}
+}
+
+// collectContainers appends node and every map or slice beneath it.
+func collectContainers(node any, out *[]any, depth int) {
+	if depth > maxRecursionDepth {
+		jsonpathLogger.Warn("jsonpath recursive modify truncated at depth limit",
+			"depth", depth, "maxDepth", maxRecursionDepth)
+		return
+	}
+	switch v := node.(type) {
+	case map[string]any:
+		*out = append(*out, v)
+		for _, val := range v {
+			collectContainers(val, out, depth+1)
+		}
+	case []any:
+		*out = append(*out, v)
+		for _, elem := range v {
+			collectContainers(elem, out, depth+1)
 		}
 	}
 }
