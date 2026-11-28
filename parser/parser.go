@@ -56,6 +56,11 @@ type Parser struct {
 	// MaxCachedDocuments is the maximum number of external documents to cache.
 	// Default: 100
 	MaxCachedDocuments int
+	// MaxResolvedNodes is the maximum number of values reference resolution may
+	// walk. Inlining copies a $ref's target at every use, so a small document
+	// can expand exponentially. When exceeded, the document is returned with
+	// its refs unresolved and a warning. Zero means use the default (5,000,000).
+	MaxResolvedNodes int64
 	// MaxFileSize is the maximum file size in bytes for external references.
 	// Default: 10MB
 	MaxFileSize int64
@@ -552,6 +557,17 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 	// creates Go pointer cycles in the map data. A MaxRefDepth error may also
 	// indicate cycles created by shallow copy (the resolver's value-iteration
 	// loop follows shared map pointers, inflating depth).
+	if isNodeLimitError(resolveErr) {
+		// The expansion is unbounded work, not a shallow-copy artifact, so a
+		// deep-copy retry would only pay for it again. Return the document as
+		// written, refs intact.
+		result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", resolveErr))
+		var fresh map[string]any
+		if err := yaml.Unmarshal(originalBytes, &fresh); err == nil {
+			return fresh, false
+		}
+		return rawData, resolver.HasCircularRefs()
+	}
 	needsFallback := resolver.HasCircularRefs() || resolveErr != nil
 	if !needsFallback {
 		if p.BuildSourceMap && result.SourceMap != nil {
@@ -592,9 +608,13 @@ func (p *Parser) newRefResolver(baseDir, baseURL string) *RefResolver {
 			refLimit = MaxFileSize
 		}
 		fetch := func(u string) ([]byte, string, error) { return p.fetchURLLimit(u, refLimit) }
-		return NewRefResolverWithHTTP(baseDir, baseURL, fetch, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+		r := NewRefResolverWithHTTP(baseDir, baseURL, fetch, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+		r.SetMaxResolvedNodes(p.MaxResolvedNodes)
+		return r
 	}
-	return NewRefResolver(baseDir, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+	r := NewRefResolver(baseDir, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+	r.SetMaxResolvedNodes(p.MaxResolvedNodes)
+	return r
 }
 
 // parseJSONFastPath parses JSON input directly using encoding/json, bypassing YAML AST overhead.

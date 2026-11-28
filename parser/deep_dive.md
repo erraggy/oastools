@@ -171,6 +171,7 @@ Detection triggers:
 |-------|---------|-------------|
 | `MaxRefDepth` | 100 | Maximum nested `$ref` resolution depth |
 | `MaxCachedDocuments` | 100 | Maximum external documents to cache |
+| `MaxResolvedNodes` | 5,000,000 | Maximum values reference resolution may walk; beyond it the document is returned unresolved with a warning |
 | `MaxFileSize` | 10MB | Maximum file size for external references |
 
 [Back to top](#top)
@@ -508,6 +509,7 @@ Both copy nil to nil, so an object with no extensions does not gain an empty map
 | `WithHTTPClient(client *http.Client)` | Custom HTTP client for remote refs |
 | `WithMaxRefDepth(n)` | Max nested ref depth (default: 100) |
 | `WithMaxCachedDocuments(n)` | Max cached external docs (default: 100) |
+| `WithMaxResolvedNodes(n)` | Max values reference resolution may walk (default: 5,000,000) |
 | `WithMaxFileSize(n)` | Max file size in bytes (default: 10MB) |
 | `WithMaxInputSize(size int)` | Max input size in bytes |
 | `WithSourceName(name string)` | Override source name for bytes/reader input |

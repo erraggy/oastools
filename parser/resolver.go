@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -27,6 +28,11 @@ const (
 	// This prevents resource exhaustion from loading arbitrarily large files
 	// Set to 10MB which should be sufficient for most OpenAPI documents
 	MaxFileSize = 10 * 1024 * 1024 // 10MB
+
+	// MaxResolvedNodes is the maximum number of values ResolveAllRefs may walk.
+	// Inlining a $ref copies its target at every use, so a document of a few
+	// kilobytes can expand exponentially; this bounds the work.
+	MaxResolvedNodes = 5_000_000
 )
 
 // HTTPFetcher is a function type for fetching content from HTTP/HTTPS URLs
@@ -45,6 +51,9 @@ type RefResolver struct {
 	visited map[string]bool
 	// resolving tracks refs currently being resolved in the recursion stack
 	resolving map[string]bool
+	// nodesVisited counts values walked by ResolveAllRefs, and maxNodes bounds it.
+	nodesVisited int64
+	maxNodes     int64
 	// documents caches loaded external documents with timestamps for TTL expiration
 	documents map[string]*cacheEntry
 	// cacheTTL is the time-to-live for cached HTTP documents.
@@ -131,6 +140,16 @@ func (r *RefResolver) applyLimitDefaults(maxRefDepth, maxCachedDocs int, maxFile
 	if r.maxFileSize == 0 {
 		r.maxFileSize = MaxFileSize
 	}
+	r.maxNodes = MaxResolvedNodes
+}
+
+// SetMaxResolvedNodes sets the most values ResolveAllRefs may walk before it
+// fails with a resource limit error. A value of 0 or less restores the default.
+func (r *RefResolver) SetMaxResolvedNodes(n int64) {
+	if n <= 0 {
+		n = MaxResolvedNodes
+	}
+	r.maxNodes = n
 }
 
 // SetCacheTTL sets the time-to-live for cached HTTP documents.
@@ -464,6 +483,15 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 			Message:      "structure too deeply nested",
 		}
 	}
+	r.nodesVisited++
+	if r.nodesVisited > r.maxNodes {
+		return &oaserrors.ResourceLimitError{
+			ResourceType: "resolved_nodes",
+			Limit:        r.maxNodes,
+			Actual:       r.nodesVisited,
+			Message:      "$ref expansion is too large",
+		}
+	}
 	rootMap, ok := root.(map[string]any)
 	if !ok {
 		return fmt.Errorf("invalid root type: expected map[string]any, got %T", root)
@@ -550,6 +578,12 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 	}
 
 	return nil
+}
+
+// isNodeLimitError reports whether err is the MaxResolvedNodes limit.
+func isNodeLimitError(err error) bool {
+	var lim *oaserrors.ResourceLimitError
+	return errors.As(err, &lim) && lim.ResourceType == "resolved_nodes"
 }
 
 // HasCircularRefs returns whether the last call to ResolveAllRefs detected circular references.

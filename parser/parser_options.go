@@ -33,6 +33,7 @@ type parseConfig struct {
 	// Resource limits (0 means use default)
 	maxRefDepth        int
 	maxCachedDocuments int
+	maxResolvedNodes   int64
 	maxFileSize        int64
 	maxInputSize       int64
 
@@ -73,6 +74,7 @@ func ParseWithOptions(opts ...Option) (*ParseResult, error) {
 		Logger:             cfg.logger,
 		MaxRefDepth:        cfg.maxRefDepth,
 		MaxCachedDocuments: cfg.maxCachedDocuments,
+		MaxResolvedNodes:   cfg.maxResolvedNodes,
 		MaxFileSize:        cfg.maxFileSize,
 		MaxInputSize:       cfg.maxInputSize,
 		BuildSourceMap:     cfg.buildSourceMap,
@@ -284,6 +286,22 @@ func WithMaxRefDepth(depth int) Option {
 			return fmt.Errorf("parser: maxRefDepth cannot be negative")
 		}
 		cfg.maxRefDepth = depth
+		return nil
+	}
+}
+
+// WithMaxResolvedNodes sets the maximum number of values reference resolution
+// may walk, which bounds the cost of a document whose $refs expand
+// exponentially. When exceeded the document is returned with its refs
+// unresolved and a warning.
+// A value of 0 means use the default (5,000,000).
+// Returns an error if count is negative.
+func WithMaxResolvedNodes(count int64) Option {
+	return func(cfg *parseConfig) error {
+		if count < 0 {
+			return fmt.Errorf("parser: maxResolvedNodes cannot be negative")
+		}
+		cfg.maxResolvedNodes = count
 		return nil
 	}
 }

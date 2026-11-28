@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -169,4 +170,52 @@ func TestResolveHTTPRefs_ReadIsCappedAtFileLimit(t *testing.T) {
 	require.NotEmpty(t, res.Warnings)
 	assert.Contains(t, res.Warnings[0], "exceeds maximum")
 	assert.Less(t, written.Load(), int64(8<<20), "the client must stop reading near the file limit")
+}
+
+// amplifiedSpec builds a document of a few kilobytes whose fully inlined form
+// has fanout^levels leaves.
+func amplifiedSpec(levels, fanout int) string {
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: amp, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n    L0: {type: string}\n")
+	for i := 1; i <= levels; i++ {
+		b.WriteString("    L" + strconv.Itoa(i) + ":\n      type: object\n      properties:\n")
+		for j := 0; j < fanout; j++ {
+			b.WriteString("        p" + strconv.Itoa(j) + ": {$ref: '#/components/schemas/L" + strconv.Itoa(i-1) + "'}\n")
+		}
+	}
+	return b.String()
+}
+
+func TestResolveRefs_ExponentialExpansionIsBounded(t *testing.T) {
+	spec := amplifiedSpec(30, 4) // 4^30 leaves if fully inlined
+
+	res, err := ParseWithOptions(
+		WithBytes([]byte(spec)),
+		WithResolveRefs(true),
+		WithMaxResolvedNodes(100_000),
+	)
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Warnings)
+	assert.Contains(t, res.Warnings[0], "resolved_nodes")
+
+	doc, ok := res.Document.(*OAS3Document)
+	require.True(t, ok)
+	for i := 1; i <= 30; i++ {
+		schema := doc.Components.Schemas["L"+strconv.Itoa(i)]
+		require.NotNil(t, schema)
+		assert.Equal(t, "#/components/schemas/L"+strconv.Itoa(i-1), schema.Properties["p0"].Ref,
+			"L%d must keep its refs as written, not be partly inlined", i)
+	}
+}
+
+func TestResolveRefs_NodeLimitDoesNotAffectNormalDocuments(t *testing.T) {
+	res, err := ParseWithOptions(
+		WithBytes([]byte(amplifiedSpec(3, 2))),
+		WithResolveRefs(true),
+		WithMaxResolvedNodes(100_000),
+	)
+	require.NoError(t, err)
+	assert.Empty(t, res.Warnings)
+	doc := res.Document.(*OAS3Document)
+	assert.Empty(t, doc.Components.Schemas["L3"].Properties["p0"].Ref, "within the limit, refs are inlined")
 }
