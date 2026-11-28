@@ -3,9 +3,9 @@ package parser
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,17 +78,29 @@ func TestJSONDecodeRoutesAgreeOnCorpus(t *testing.T) {
 	}
 }
 
-func TestDeepJSONDecodeIsLinear(t *testing.T) {
+// Decoding into structs allocates 450 MB to 5 GB for this input, because each
+// nested Schema.UnmarshalJSON rescans its own bytes; decoding from the generic
+// map allocates under 10 MB. Allocation is measured, not elapsed time: it shows
+// the same cliff and does not depend on the speed or load of the machine. The
+// test is not parallel, so nothing else in the package allocates meanwhile.
+func TestDeepJSONDecodeAllocatesLittle(t *testing.T) {
+	const budget = 64 << 20
+
 	for _, kind := range []string{"props", "allof", "not", "addl"} {
 		t.Run(kind, func(t *testing.T) {
-			start := time.Now()
-			res, err := New().ParseBytes([]byte(deepSchemaJSON(kind, 4000)))
+			spec := []byte(deepSchemaJSON(kind, 4000))
+
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			res, err := New().ParseBytes(spec)
+			runtime.ReadMemStats(&after)
 			require.NoError(t, err)
-			// Struct decoding took 1 to 7 seconds here; the map route takes milliseconds.
-			assert.Less(t, time.Since(start), 750*time.Millisecond)
+
 			doc, ok := res.Document.(*OAS3Document)
 			require.True(t, ok)
 			require.NotNil(t, doc.Components.Schemas["Deep"])
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(budget))
 		})
 	}
 }
