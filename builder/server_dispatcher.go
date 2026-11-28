@@ -2,6 +2,7 @@ package builder
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -127,6 +128,13 @@ func (d *dispatcher) invoke(route operationRoute) http.HandlerFunc {
 	}
 }
 
+// maxDispatchBodySize bounds the request body the dispatcher reads into memory,
+// matching the 10 MiB default of httpvalidator. A larger body is treated like
+// one that failed to read: RawBody and Body stay nil.
+const maxDispatchBodySize = 10 << 20
+
+var errBodyTooLarge = errors.New("builder: request body too large")
+
 // buildRequest creates a Request from an http.Request and route.
 func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Request {
 	req := &Request{
@@ -172,7 +180,10 @@ func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Reques
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	isMultipart := strings.HasPrefix(mediaType, "multipart/")
 	if r.Body != nil && r.ContentLength != 0 && !isMultipart {
-		body, err := io.ReadAll(r.Body)
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxDispatchBodySize+1))
+		if err == nil && int64(len(body)) > maxDispatchBodySize {
+			err = errBodyTooLarge
+		}
 		if err != nil {
 			// Store the error for handlers that want to check it
 			// The handler can inspect RawBody == nil to detect read failure

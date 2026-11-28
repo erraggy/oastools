@@ -128,7 +128,8 @@ func writeRequestExecution(buf *bytes.Buffer, responseType string) {
 // writeErrorResponseHandling writes the error response handling code.
 func writeErrorResponseHandling(buf *bytes.Buffer, responseType string) {
 	buf.WriteString("\tif resp.StatusCode >= 400 {\n")
-	buf.WriteString("\t\tbody, _ := io.ReadAll(resp.Body)\n")
+	buf.WriteString("\t\t// Keep at most 1 MiB of the error body: a hostile server can send far more.\n")
+	buf.WriteString("\t\tbody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))\n")
 	fmt.Fprintf(buf, "\t\treturn %s, &APIError{StatusCode: resp.StatusCode, Body: body}\n", zeroValue(responseType))
 	buf.WriteString("\t}\n")
 }
