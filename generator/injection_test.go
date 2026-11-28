@@ -50,7 +50,7 @@ func injectionSpec(site string) map[string]any {
 		},
 		"servers": []any{map[string]any{
 			"url": v("server.url", "https://{env}.example.com"), "description": v("server.desc", "d"),
-			"variables": map[string]any{"env": map[string]any{"default": v("server.var.default", "prod"), "enum": []any{v("server.var.enum", "prod")}, "description": v("server.var.desc", "d")}},
+			"variables": map[string]any{"env": map[string]any{"default": v("server.var.default", "prod"), enumKey: []any{v("server.var.enum", "prod")}, "description": v("server.var.desc", "d")}},
 		}},
 		"tags": []any{map[string]any{"name": v("tag.name", "pets"), "description": v("tag.desc", "d")}},
 		"paths": map[string]any{
@@ -60,7 +60,7 @@ func injectionSpec(site string) map[string]any {
 					"tags": []any{v("tag.name", "pets")},
 					"parameters": []any{
 						map[string]any{"name": pathParam, "in": "path", "required": true, "description": v("param.path.desc", "d"), "schema": map[string]any{"type": "string"}},
-						map[string]any{"name": v("param.query.name", "limit"), "in": "query", "description": v("param.query.desc", "d"), "schema": map[string]any{"type": "string", "enum": []any{v("param.query.enum", "a"), "b"}, "default": v("param.query.default", "a")}},
+						map[string]any{"name": v("param.query.name", "limit"), "in": "query", "description": v("param.query.desc", "d"), "schema": map[string]any{"type": "string", enumKey: []any{v("param.query.enum", "a"), "b"}, "default": v("param.query.default", "a")}},
 						map[string]any{"name": v("param.header.name", "X-Trace"), "in": "header", "schema": map[string]any{"type": "string"}},
 						map[string]any{"name": v("param.cookie.name", "sid"), "in": "cookie", "schema": map[string]any{"type": "string"}},
 					},
@@ -88,13 +88,13 @@ func injectionSpec(site string) map[string]any {
 					"type": "object", "description": v("schema.desc", "d"), "title": v("schema.title", "t"),
 					"required": []any{v("prop.name", "name")},
 					"properties": map[string]any{
-						v("prop.name", "name"): map[string]any{"type": "string", "description": v("prop.desc", "d"), "pattern": v("prop.pattern", "^a$"), "format": v("prop.format", "uuid"), "default": v("prop.default", "a"), "example": v("prop.example", "a"), "enum": []any{v("prop.enum", "a"), "b"}},
+						v("prop.name", "name"): map[string]any{"type": "string", "description": v("prop.desc", "d"), "pattern": v("prop.pattern", "^a$"), "format": v("prop.format", "uuid"), "default": v("prop.default", "a"), "example": v("prop.example", "a"), enumKey: []any{v("prop.enum", "a"), "b"}},
 						"tags":                 map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"extra":                map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 					},
 					v("ext.name", "x-foo"): v("ext.value", "bar"),
 				},
-				v("enum.schema.name", "Status"): map[string]any{"type": "string", "enum": []any{v("enum.value", "active"), "gone"}, "description": v("enum.desc", "d")},
+				v("enum.schema.name", "Status"): map[string]any{"type": "string", enumKey: []any{v("enum.value", "active"), "gone"}, "description": v("enum.desc", "d")},
 				"Cat":                           map[string]any{"type": "object", "properties": map[string]any{v("disc.prop", "kind"): map[string]any{"type": "string"}}},
 				"Dog":                           map[string]any{"type": "object", "properties": map[string]any{v("disc.prop", "kind"): map[string]any{"type": "string"}}},
 				"Animal": map[string]any{

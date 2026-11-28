@@ -191,8 +191,9 @@ func formatMultilineComment(text, methodName, indent string) string {
 }
 
 // tagLiteral renders struct tag text as a Go string literal. A raw string is
-// the usual form, but it cannot contain a backtick, so a tag that does (a
-// property or parameter name from the spec) becomes an interpreted literal.
+// the usual form, but it cannot contain a backtick, so a tag that does (an enum
+// value in a validate tag, say) becomes an interpreted literal. Names that
+// become a json tag never reach this with a backtick: see rejectBacktickNames.
 func tagLiteral(tag string) string {
 	if !strings.ContainsAny(tag, "`\r") {
 		return "`" + tag + "`"

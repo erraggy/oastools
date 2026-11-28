@@ -801,6 +801,10 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		result.PackageName = "api"
 	}
 
+	if err := rejectBacktickNames(&parseResult, g.GenerateClient); err != nil {
+		return nil, err
+	}
+
 	// Create code generator based on OAS version
 	var cg codeGenerator
 	if doc, ok := parseResult.OAS2Document(); ok {
