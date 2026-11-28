@@ -54,7 +54,7 @@ These are created by `scripts/prepare-docs.sh` and should NOT be edited directly
 |--------|-----------|-------------|
 | `{package}/deep_dive.md` | `docs/packages/{package}.md` | Package deep dives |
 | `examples/*/README.md` | `docs/examples/*.md` | Example documentation |
-| `CONTRIBUTORS.md` | `docs/CONTRIBUTORS.md` | Contributors list |
+| `CONTRIBUTING.md` | `docs/CONTRIBUTING.md` | Contributing guide |
 | `LICENSE` | `docs/LICENSE.md` | License file |
 | `benchmarks.md` | `docs/benchmarks.md` | Benchmark results |
 

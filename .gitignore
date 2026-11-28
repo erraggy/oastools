@@ -74,7 +74,7 @@ testdata/corpus/*.yml
 site/
 .tmp/
 docs/LICENSE.md
-docs/CONTRIBUTORS.md
+docs/CONTRIBUTING.md
 docs/benchmarks.md
 docs/packages/
 docs/examples/

@@ -286,7 +286,7 @@ func findDocMarkdownFiles(t *testing.T, repoRoot string) []string {
 
 	// Non-API docs to skip (contributor guides, licenses — not user-facing code examples).
 	skipFiles := map[string]bool{
-		"CONTRIBUTORS.md": true,
+		"CONTRIBUTING.md": true,
 		"LICENSE.md":      true,
 	}
 
