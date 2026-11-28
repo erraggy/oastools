@@ -133,3 +133,27 @@ func TestRecursiveModifyVisitsSharedChildrenOnce(t *testing.T) {
 	})
 	assert.Less(t, calls, 200)
 }
+
+// A container first reached deep, where the depth cap truncates the walk, must
+// still be searched when another route reaches it at a shallow depth.
+func TestRecursiveDescentRevisitsAContainerReachedMoreShallowly(t *testing.T) {
+	suppressJSONPathLogger(t)
+
+	shared := map[string]any{"target": map[string]any{"v": 1}}
+	var deep any = shared
+	for i := 0; i < maxRecursionDepth-1; i++ {
+		deep = map[string]any{"w": deep}
+	}
+	doc := []any{deep, shared}
+
+	p, err := Parse("$..v")
+	require.NoError(t, err)
+	assert.Len(t, p.Get(doc), 1, "the shallow route to the shared container must still find v")
+
+	// The same holds for the container collection that Modify uses.
+	p, err = Parse("$..target.v")
+	require.NoError(t, err)
+	calls := 0
+	require.NoError(t, p.Modify(doc, func(elem any) any { calls++; return elem }))
+	assert.Equal(t, 1, calls)
+}
