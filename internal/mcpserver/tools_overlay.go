@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/erraggy/oastools/internal/fileutil"
@@ -97,7 +96,7 @@ func handleOverlayApply(ctx context.Context, _ *mcp.CallToolRequest, input overl
 		if pathErr != nil {
 			return errResult(fmt.Errorf("invalid output path: %w", pathErr)), overlayApplyOutput{}, nil
 		}
-		if err := os.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
+		if err := pathutil.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
 			return errResult(fmt.Errorf("failed to write output file: %w", err)), overlayApplyOutput{}, nil
 		}
 		output.WrittenTo = cleanPath
