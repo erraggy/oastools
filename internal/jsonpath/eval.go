@@ -118,6 +118,13 @@ func (p *Path) Remove(doc any) (any, error) {
 // must be a map[string]any; fn is expected to mutate it in place (e.g.
 // mergeDeep). Root replacement via fn's return value is not supported since
 // the caller's variable cannot be reassigned.
+//
+// Documents are expected to be trees, as decoding YAML or JSON produces. A
+// document built in Go that shares a container between two places is still
+// walked once per container, so the work stays bounded, but fn is called once
+// for each place a shared container sits, and the order in which shared
+// containers are processed is not defined. A callback that adds nodes to a
+// container shared between places can therefore see them again.
 func (p *Path) Modify(doc any, fn func(any) any) error {
 	if len(p.segments) < 2 {
 		m, ok := doc.(map[string]any)
