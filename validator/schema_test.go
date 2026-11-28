@@ -605,3 +605,85 @@ func TestValidate_ValidSchemaNames(t *testing.T) {
 		})
 	}
 }
+
+// TestValidateRequiredFieldsIssue605 verifies that a schema's required keyword can
+// list property names that are not declared in the same schema's properties (issue #605).
+// In JSON Schema and OpenAPI, required constrains instance objects rather than local
+// property declarations, enabling allOf composition, additionalProperties, and patternProperties.
+func TestValidateRequiredFieldsIssue605(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "OAS 3.0 allOf composition and additionalProperties",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Base:
+      type: object
+      properties:
+        id: {type: string}
+    Derived:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+        - required: [id]
+    Labels:
+      type: object
+      required: [owner]
+      additionalProperties: {type: string}
+`,
+		},
+		{
+			name: "Swagger 2.0 allOf composition",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Base:
+    type: object
+    properties:
+      id: {type: string}
+  Derived:
+    allOf:
+      - $ref: '#/definitions/Base'
+      - required: [id]
+`,
+		},
+		{
+			name: "OAS 3.1 patternProperties",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    DynamicRecord:
+      type: object
+      required: [x-team]
+      patternProperties:
+        "^x-": {type: string}
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+
+			v := New()
+			result, err := v.ValidateParsed(*parsed)
+			require.NoError(t, err)
+
+			for _, e := range result.Errors {
+				if strings.Contains(e.Message, "not found in properties") {
+					t.Errorf("Unexpected required field error: %s", e.String())
+				}
+			}
+			assert.Empty(t, result.Errors, "Expected valid schemas without errors, got: %v", result.Errors)
+		})
+	}
+}
+
