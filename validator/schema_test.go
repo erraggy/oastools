@@ -183,21 +183,24 @@ func TestValidateEnumEdgeCases(t *testing.T) {
 			result, err := v.ValidateParsed(*parseResult)
 			require.NoError(t, err)
 
+			// An enum member of the wrong type is a warning and never an error.
+			assert.True(t, result.Valid, "got errors: %v", result.Errors)
+
 			if tt.expectError {
-				// Find the enum-related error
-				foundEnumError := false
-				for _, e := range result.Errors {
-					if strings.Contains(e.Path, "enum") && strings.Contains(e.Message, tt.errorContains) {
-						foundEnumError = true
+				// Find the enum-related warning
+				foundEnumWarning := false
+				for _, w := range result.Warnings {
+					if strings.Contains(w.Path, "enum") && strings.Contains(w.Message, tt.errorContains) {
+						foundEnumWarning = true
 						break
 					}
 				}
-				assert.True(t, foundEnumError, "Expected enum validation error containing %q, got errors: %v", tt.errorContains, result.Errors)
+				assert.True(t, foundEnumWarning, "Expected enum warning containing %q, got warnings: %v", tt.errorContains, result.Warnings)
 			} else {
-				// Should not have enum-related errors
-				for _, e := range result.Errors {
-					if strings.Contains(e.Path, "enum") {
-						t.Errorf("Unexpected enum error: %s", e.String())
+				// Should have no enum-related warnings
+				for _, w := range result.Warnings {
+					if strings.Contains(w.Path, "enum") {
+						t.Errorf("Unexpected enum warning: %s", w.String())
 					}
 				}
 			}
@@ -403,6 +406,47 @@ components:
 			assert.Contains(t, enumErrors[0], tt.wantMessage)
 		})
 	}
+}
+
+// TestEnumTypeMismatchIsAWarning pins the severity of an enum member that does
+// not match the schema's type. JSON Schema lets an enum hold a value of any
+// type, so such a schema is valid, only with a member no instance can match, and
+// that is something to point out and not something to fail a document for.
+// Spectral and vacuum report it as a warning, and Redocly's spec-only ruleset
+// leaves it off.
+func TestEnumTypeMismatchIsAWarning(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, enum: [red, 7]}
+`
+	parsed, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err, "ParseBytes")
+
+	t.Run("reported as a warning, and the document stays valid", func(t *testing.T) {
+		result, err := New().ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		require.Len(t, result.Warnings, 1)
+		assert.Equal(t, "components.schemas.Color.enum[1]", result.Warnings[0].Path)
+		assert.Contains(t, result.Warnings[0].Message, "Enum value must be a string")
+	})
+
+	t.Run("not reported when warnings are off", func(t *testing.T) {
+		v := New()
+		v.IncludeWarnings = false
+		result, err := v.ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		assert.Empty(t, result.Warnings)
+	})
 }
 
 // TestValidateEnumWithArrayType tests that array-type enums work correctly.

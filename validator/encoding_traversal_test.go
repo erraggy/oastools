@@ -13,7 +13,7 @@ import (
 // cyclicEncoding returns an Encoding Object whose nested encodings all lead back
 // to it, so the graph is a cycle that branches `cycling` ways at every step. Its
 // header carries one violation for each walk below: `example` beside `examples`
-// for the Example rules, and an enum disagreeing with its type for the schema
+// for the Example rules, and a minLength above its maxLength for the schema
 // rules.
 //
 // Hand-built because no parsed document can reach the same Encoding Object twice.
@@ -26,7 +26,7 @@ func cyclicEncoding(cycling int) *parser.Encoding {
 			"X-Trace": {
 				Example:  "one",
 				Examples: map[string]*parser.Example{"other": {Value: "two"}},
-				Schema:   &parser.Schema{Type: "string", Enum: []any{1}},
+				Schema:   contradictoryLengths(),
 			},
 		},
 	}
@@ -50,7 +50,7 @@ func encodingChain(links int) *parser.Encoding {
 				"X-Trace": {
 					Example:  "one",
 					Examples: map[string]*parser.Example{"other": {Value: "two"}},
-					Schema:   &parser.Schema{Type: "string", Enum: []any{1}},
+					Schema:   contradictoryLengths(),
 				},
 			},
 		}
@@ -125,7 +125,7 @@ var encodingWalks = []struct {
 			New().validateMediaTypeSchemas(mt, "paths./a.get.requestBody.content.x", result)
 			return len(result.Errors)
 		},
-		// The header schema's enum disagreeing with its type.
+		// The header schema's minLength above its maxLength.
 		wantCycle: 1,
 		wantChain: maxEncodingNestingDepth,
 	},

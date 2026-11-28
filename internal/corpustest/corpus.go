@@ -78,16 +78,17 @@ var Corpus = []SpecInfo{
 		URL:        "https://raw.githubusercontent.com/googlemaps/openapi-specification/main/dist/google-maps-platform-openapi3.json",
 		OASVersion: "3.0.3",
 		Format:     formatJSON,
-		// Invalid again as of #423, and correctly so. Two parameters declare
-		// `"type": "string"` with `"enum": [0, 1, 2, 3, 4]`, five integers in a
-		// string-typed enum. The spec's own description says the values "range
-		// between 0 and 4", so the type is the mistake, not the enum.
+		// Valid, with 10 warnings. Two parameters declare `"type": "string"` with
+		// `"enum": [0, 1, 2, 3, 4]`, five integers in a string-typed enum. The spec's
+		// own description says the values "range between 0 and 4", so the type is the
+		// mistake, not the enum. JSON Schema lets an enum hold a value of any type, so
+		// the document is valid and the validator warns about each member (#614).
 		//
-		// It read as valid only because parameter schemas were never validated:
-		// validateSchema was reached from the request body and components.schemas
-		// alone. The earlier note below is still true of the $ref work it describes.
-		ExpectedValid:  false, // Was true after $ref parameter validation removed 228 false positives
-		ExpectedErrors: 10,
+		// It was an error from #423, when parameter schemas began to be validated,
+		// until then. The earlier note below is still true of the $ref work it
+		// describes.
+		ExpectedValid:  true, // Was true after $ref parameter validation removed 228 false positives
+		ExpectedErrors: 0,
 		IsLarge:        false,
 		SizeBytes:      500_000,
 	},
@@ -109,7 +110,7 @@ var Corpus = []SpecInfo{
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
 		ExpectedValid:  false,
-		ExpectedErrors: 62, // Was 101 until a nullable 3.0 enum stopped rejecting null (#614)
+		ExpectedErrors: 47, // Was 101 until a nullable 3.0 enum stopped rejecting null, and a mismatched enum member became a warning (#614)
 		IsLarge:        false,
 		SizeBytes:      1_200_000,
 	},

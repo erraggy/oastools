@@ -90,12 +90,12 @@ components:
         requestBody:
           content:
             application/json:
-              schema: {type: string, enum: [1]}
+              schema: {type: string, minLength: 2, maxLength: 1}
         responses:
           "201": {description: Created}
 `,
 			wantErrors: []string{
-				"components.pathItems.Shared.post.requestBody.content.application/json.schema.enum[0]: Enum value must be a string",
+				"components.pathItems.Shared.post.requestBody.content.application/json.schema: minLength (2) cannot be greater than maxLength (1)",
 			},
 		},
 		{
@@ -444,12 +444,12 @@ components:
           requestBody:
             content:
               application/json:
-                schema: {type: string, enum: [1]}
+                schema: {type: string, minLength: 2, maxLength: 1}
           responses:
             "200": {description: OK}
 `
 	assertErrorsMatch(t, validationErrors(t, spec), []string{
 		"components.pathItems.Shared.query.requestBody: RequestBody must have a content object with at least one media type",
-		"components.pathItems.Shared.PURGE.requestBody.content.application/json.schema.enum[0]: Enum value must be a string",
+		"components.pathItems.Shared.PURGE.requestBody.content.application/json.schema: minLength (2) cannot be greater than maxLength (1)",
 	})
 }

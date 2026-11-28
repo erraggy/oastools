@@ -82,7 +82,12 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 	v.validateNestedSchemas(schema, path, result, visited, depth)
 }
 
-// validateEnumValues validates that enum values match the schema type.
+// validateEnumValues reports enum values that do not match the schema type.
+//
+// The report is a warning. JSON Schema lets an enum hold a value of any type, so
+// a schema whose enum has a member of the wrong type is valid; the member is one
+// no instance can match, which usually means a mistake in the document but does
+// not make the document invalid.
 //
 // A nullable enum lists null among its values, and each version spells
 // nullability differently: OAS 3.0 has `nullable: true`, OAS 2.0 has the
@@ -102,12 +107,7 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 		switch schema.Type {
 		case "string":
 			if _, ok := enumVal.(string); !ok {
-				v.addError(result, enumPath,
-					fmt.Sprintf("Enum value must be a string (found %T)", enumVal),
-					withSpecRef(getJSONSchemaRef()),
-					withField("enum"),
-					withValue(enumVal),
-				)
+				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a string (found %T)", enumVal), enumVal)
 			}
 		case "integer":
 			isNumber, isInteger := enumNumberKind(enumVal)
@@ -118,40 +118,34 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 			if isNumber {
 				message = fmt.Sprintf("Enum value must be an integer (found %v)", enumVal)
 			}
-			v.addError(result, enumPath, message,
-				withSpecRef(getJSONSchemaRef()),
-				withField("enum"),
-				withValue(enumVal),
-			)
+			v.addEnumTypeMismatch(result, enumPath, message, enumVal)
 		case "number":
 			if isNumber, _ := enumNumberKind(enumVal); !isNumber {
-				v.addError(result, enumPath,
-					fmt.Sprintf("Enum value must be a number (found %T)", enumVal),
-					withSpecRef(getJSONSchemaRef()),
-					withField("enum"),
-					withValue(enumVal),
-				)
+				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a number (found %T)", enumVal), enumVal)
 			}
 		case "boolean":
 			if _, ok := enumVal.(bool); !ok {
-				v.addError(result, enumPath,
-					fmt.Sprintf("Enum value must be a boolean (found %T)", enumVal),
-					withSpecRef(getJSONSchemaRef()),
-					withField("enum"),
-					withValue(enumVal),
-				)
+				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a boolean (found %T)", enumVal), enumVal)
 			}
 		case "null":
 			if enumVal != nil {
-				v.addError(result, enumPath,
-					"Enum value must be null",
-					withSpecRef(getJSONSchemaRef()),
-					withField("enum"),
-					withValue(enumVal),
-				)
+				v.addEnumTypeMismatch(result, enumPath, "Enum value must be null", enumVal)
 			}
 		}
 	}
+}
+
+// addEnumTypeMismatch records an enum member that does not match the schema's
+// type as a warning, which is dropped when warnings are off.
+func (v *Validator) addEnumTypeMismatch(result *ValidationResult, enumPath, message string, enumVal any) {
+	if !v.IncludeWarnings {
+		return
+	}
+	v.addWarning(result, enumPath, message,
+		withSpecRef(getJSONSchemaRef()),
+		withField("enum"),
+		withValue(enumVal),
+	)
 }
 
 // schemaIsNullable reports whether schema declares itself nullable in the
