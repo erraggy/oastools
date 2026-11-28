@@ -87,3 +87,49 @@ func TestModifyDoesNotDescendIntoItsOwnInsertions(t *testing.T) {
 	}))
 	assert.Equal(t, 2, calls, "one call per node the path matched before any change, however many matched ancestors it has")
 }
+
+// sharedChildren builds a document in which every map holds the SAME child
+// map under two keys, levels deep. Walked as a tree it has 2^levels paths.
+func sharedChildren(levels int) map[string]any {
+	cur := map[string]any{"v": "leaf"}
+	for i := 0; i < levels; i++ {
+		cur = map[string]any{"a": cur, "b": cur}
+	}
+	return cur
+}
+
+// within fails the test, instead of hanging it, if fn takes longer than d.
+func within(t *testing.T, d time.Duration, what string, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { fn(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(d):
+		require.Fail(t, "too slow", "%s did not finish in %s", what, d)
+	}
+}
+
+func TestRecursiveDescentVisitsSharedChildrenOnce(t *testing.T) {
+	doc := sharedChildren(30)
+
+	for _, expr := range []string{"$..*", "$..a", "$..v"} {
+		p, err := Parse(expr)
+		require.NoError(t, err)
+		var got []any
+		within(t, 5*time.Second, "Get("+expr+")", func() { got = p.Get(doc) })
+		assert.Less(t, len(got), 200, expr)
+	}
+}
+
+func TestRecursiveModifyVisitsSharedChildrenOnce(t *testing.T) {
+	doc := sharedChildren(30)
+	p, err := Parse("$..*..*")
+	require.NoError(t, err)
+
+	calls := 0
+	within(t, 5*time.Second, "Modify", func() {
+		require.NoError(t, p.Modify(doc, func(elem any) any { calls++; return elem }))
+	})
+	assert.Less(t, calls, 200)
+}
