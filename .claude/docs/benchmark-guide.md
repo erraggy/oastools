@@ -50,3 +50,9 @@ func BenchmarkOperation(b *testing.B) {
 | walker | `BenchmarkWalk/Parsed` |
 
 See [BENCHMARK_UPDATE_PROCESS.md](../../BENCHMARK_UPDATE_PROCESS.md) for detailed guidance.
+
+## Corpus benchmarks need a build tag
+
+The `BenchmarkCorpus_*` benchmarks in parser, validator, fixer and differ carry `//go:build corpus`, so a plain `go test -bench` never runs them and says nothing about their absence. Run them with `make bench-corpus` (or `-tags=corpus`). They read the real specs from `testdata/corpus` (`make corpus-download`) and are heavy: parsing Microsoft Graph allocates about 2.3 GB per operation.
+
+To compare two revisions, export each with `git archive`, copy `testdata/corpus` into both, and alternate which one runs first over at least six rounds, then compare with `benchstat`. Trust allocations per operation over nanoseconds per operation (see "Benchmark Reliability" in CLAUDE.md).

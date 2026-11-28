@@ -476,7 +476,7 @@ The **release workflow** will:
 - Upload all binary assets to the draft (8 files total)
 - Push the Homebrew formula to `erraggy/homebrew-oastools`
 
-**Note:** If you used `/prepare-release`, the benchmark is already in the tagged commit. If you pushed a tag without the pre-release process, a benchmark workflow will also run and create a separate PR.
+**Note:** If you used `/prepare-release`, the benchmark is already in the tagged commit. If you pushed a tag without the pre-release process, nothing runs automatically: the benchmark workflow is manual only. Add the file afterwards with `gh workflow run benchmark.yml -f version=v1.X.Y -f output_mode=pr`, which opens a PR to `main`.
 
 **Step 4: Verify the draft release**
 

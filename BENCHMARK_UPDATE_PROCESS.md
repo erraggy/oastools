@@ -118,15 +118,12 @@ The `/prepare-release` skill automates this entire process.
 
 ### Post-Tag Workflow (Fallback)
 
-If you push a tag without running benchmarks first, the CI workflow will:
-
-1. Run benchmarks on the tagged version
-2. Create a separate PR to add the benchmark file
+If a tag was pushed without running benchmarks first, nothing runs automatically: `benchmark.yml` is manual dispatch only. Run it against the tag. It runs the benchmarks on the tagged version and opens a separate PR adding the benchmark file:
 
 ```bash
 git tag v1.X.Y
 git push origin v1.X.Y
-# Workflow creates PR automatically
+gh workflow run benchmark.yml -f version=v1.X.Y -f output_mode=pr
 ```
 
 Monitor the workflow:
