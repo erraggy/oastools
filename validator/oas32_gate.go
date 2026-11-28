@@ -350,7 +350,7 @@ func (g *oas32Gate) response(resp *parser.Response) {
 	if resp == nil {
 		return
 	}
-	if resp.Summary != "" {
+	if resp.Ref == "" && resp.Summary != "" {
 		g.reportIn("summary", "summary", refResponse)
 	}
 	g.content(resp.Content)

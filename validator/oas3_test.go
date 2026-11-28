@@ -1136,6 +1136,188 @@ func TestValidateOAS3Components_ResponseMissingDescription(t *testing.T) {
 	assert.True(t, foundError, "Should have error about response missing description")
 }
 
+func TestValidateOAS3Components_ResponseRefAlias(t *testing.T) {
+	// A pure $ref alias to another response definition is valid OAS across 3.0 to 3.2.
+	// It must not require description, as the target carries the description (issue #615).
+	versions := []struct {
+		verString  string
+		oasVersion parser.OASVersion
+	}{
+		{"3.0.3", parser.OASVersion303},
+		{"3.1.0", parser.OASVersion310},
+		{"3.2.0", parser.OASVersion320},
+	}
+
+	for _, tc := range versions {
+		t.Run(tc.verString, func(t *testing.T) {
+			doc := &parser.OAS3Document{
+				OpenAPI:    tc.verString,
+				OASVersion: tc.oasVersion,
+				Info:       &parser.Info{Title: "Test API", Version: "1.0.0"},
+				Components: &parser.Components{
+					Responses: map[string]*parser.Response{
+						"Ok": {
+							Description: "ok",
+						},
+						"Alias": {
+							Ref: "#/components/responses/Ok",
+						},
+					},
+				},
+			}
+
+			parseResult := parser.ParseResult{
+				Version:    tc.verString,
+				OASVersion: tc.oasVersion,
+				Document:   doc,
+			}
+
+			v := New()
+			result, err := v.ValidateParsed(parseResult)
+			require.NoError(t, err)
+
+			for _, e := range result.Errors {
+				if strings.Contains(e.Path, "components.responses.Alias") {
+					t.Errorf("Unexpected error on $ref response alias: %s", e.Message)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateOAS3_ResponseRefSummaryAndAlias31(t *testing.T) {
+	// Full reproduction from issue #615 for OAS 3.1.0:
+	// A response Reference Object carrying summary and an alias in components.responses.
+	yamlSpec := `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      responses:
+        "200":
+          $ref: '#/components/responses/Ok'
+          summary: The item list
+components:
+  responses:
+    Ok:
+      description: ok
+    Alias:
+      $ref: '#/components/responses/Ok'
+      summary: Same as Ok
+`
+	parseResult, err := parser.ParseWithOptions(
+		parser.WithBytes([]byte(yamlSpec)),
+		parser.WithValidateStructure(true),
+	)
+	require.NoError(t, err)
+
+	v := New()
+	result, err := v.ValidateParsed(*parseResult)
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors, "OAS 3.1 response reference objects with summary and pure $ref aliases should be valid")
+}
+
+func TestValidateOAS3SecurityRequirements_URIs(t *testing.T) {
+	// Issue #615: In OAS 3.2, security requirement names can be URIs.
+	yaml32Valid := `openapi: 3.2.0
+info: {title: t, version: "1"}
+security:
+  - "#/components/securitySchemes/bearer": []
+paths:
+  /items:
+    get:
+      security:
+        - "shared.yaml#/components/securitySchemes/apiKey": []
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+`
+	parseResult, err := parser.ParseWithOptions(
+		parser.WithBytes([]byte(yaml32Valid)),
+		parser.WithValidateStructure(true),
+	)
+	require.NoError(t, err)
+
+	v := New()
+	result, err := v.ValidateParsed(*parseResult)
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors, "OAS 3.2 security requirements with local and external URIs should be valid")
+
+	t.Run("OAS 3.2 dangling local URI", func(t *testing.T) {
+		yamlDangling := `openapi: 3.2.0
+info: {title: t, version: "1"}
+security:
+  - "#/components/securitySchemes/nonexistent": []
+paths:
+  /items:
+    get:
+      responses:
+        "200": {description: ok}
+`
+		pr, err := parser.ParseWithOptions(
+			parser.WithBytes([]byte(yamlDangling)),
+			parser.WithValidateStructure(true),
+		)
+		require.NoError(t, err)
+
+		valRes, err := v.ValidateParsed(*pr)
+		require.NoError(t, err)
+		require.Len(t, valRes.Errors, 1)
+		assert.Contains(t, valRes.Errors[0].Message, "Security requirement references undefined security scheme: #/components/securitySchemes/nonexistent")
+	})
+
+	t.Run("OAS 3.2 undefined component name", func(t *testing.T) {
+		yamlMissingComponent := `openapi: 3.2.0
+info: {title: t, version: "1"}
+security:
+  - "missingScheme": []
+paths:
+  /items:
+    get:
+      responses:
+        "200": {description: ok}
+`
+		pr, err := parser.ParseWithOptions(
+			parser.WithBytes([]byte(yamlMissingComponent)),
+			parser.WithValidateStructure(true),
+		)
+		require.NoError(t, err)
+
+		valRes, err := v.ValidateParsed(*pr)
+		require.NoError(t, err)
+		require.Len(t, valRes.Errors, 1)
+		assert.Contains(t, valRes.Errors[0].Message, "Security requirement references undefined security scheme: missingScheme")
+	})
+
+	t.Run("OAS 3.1 rejects URI in security requirement", func(t *testing.T) {
+		yaml31URI := `openapi: 3.1.0
+info: {title: t, version: "1"}
+security:
+  - "#/components/securitySchemes/bearer": []
+paths:
+  /items:
+    get:
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+`
+		pr, err := parser.ParseWithOptions(
+			parser.WithBytes([]byte(yaml31URI)),
+			parser.WithValidateStructure(true),
+		)
+		require.NoError(t, err)
+
+		valRes, err := v.ValidateParsed(*pr)
+		require.NoError(t, err)
+		require.Len(t, valRes.Errors, 1)
+		assert.Contains(t, valRes.Errors[0].Message, "Security requirement references undefined security scheme: #/components/securitySchemes/bearer")
+	})
+}
+
 func TestValidateOAS3Components_ParameterMissingSchemaAndContent(t *testing.T) {
 	// Test: component parameter without schema or content should error
 	doc := &parser.OAS3Document{

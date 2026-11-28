@@ -3,11 +3,14 @@ package validator
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -332,7 +335,7 @@ func (v *Validator) validateOAS3Components(doc *parser.OAS3Document, result *Val
 
 	// Validate responses
 	for name, response := range doc.Components.Responses {
-		if response == nil {
+		if response == nil || response.Ref != "" {
 			continue
 		}
 
@@ -724,16 +727,47 @@ func (v *Validator) warnUnusedPathParams(
 func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
 	// Get available security schemes
 	availableSchemes := make(map[string]bool)
+	var validSchemeRefs map[string]bool
 	if doc.Components != nil {
 		for name := range doc.Components.SecuritySchemes {
 			availableSchemes[name] = true
 		}
+		if doc.OASVersion >= parser.OASVersion320 {
+			validSchemeRefs = make(map[string]bool, len(doc.Components.SecuritySchemes))
+			for name := range doc.Components.SecuritySchemes {
+				validSchemeRefs[pathutil.SecuritySchemeRef(name, false)] = true
+			}
+		}
+	}
+
+	isValidScheme := func(schemeName string) bool {
+		if availableSchemes[schemeName] {
+			return true
+		}
+		if doc.OASVersion < parser.OASVersion320 {
+			return false
+		}
+		// In OAS 3.2+, a Security Requirement Object name may either correspond
+		// to a security scheme in components or be the URI of a Security Scheme
+		// Object. If it matches the component name pattern, it is a component
+		// name and must correspond to an existing component.
+		if naming.IsValidComponentName(schemeName) || schemeName == "" {
+			return false
+		}
+		if _, err := url.Parse(schemeName); err != nil {
+			return false
+		}
+		if strings.HasPrefix(schemeName, "#") {
+			return validSchemeRefs[schemeName]
+		}
+		// External URI reference; leave unchecked.
+		return true
 	}
 
 	// Validate root-level security requirements
 	for i, secReq := range doc.Security {
 		for schemeName := range secReq {
-			if !availableSchemes[schemeName] {
+			if !isValidScheme(schemeName) {
 				v.addError(result, "security["+strconv.Itoa(i)+"]."+schemeName,
 					fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
 					withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),
@@ -759,7 +793,7 @@ func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, r
 
 				for i, secReq := range op.Security {
 					for schemeName := range secReq {
-						if !availableSchemes[schemeName] {
+						if !isValidScheme(schemeName) {
 							v.addError(result, "paths."+pathPattern+"."+method+".security["+strconv.Itoa(i)+"]."+schemeName,
 								fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
 								withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),

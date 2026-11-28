@@ -837,3 +837,29 @@ func TestOAS32FieldGate_BoundsAcyclicPathItemChain(t *testing.T) {
 	assert.Len(t, result.Errors, maxPathItemNestingDepth+1,
 		"the walk should stop at the nesting bound, having reported once per link")
 }
+
+// TestOAS32FieldGate_AdmitsResponseRefSummary pins that a response Reference
+// Object carrying summary is legal in OAS 3.1 and must not be reported as a
+// 3.2-only field (issue #615).
+func TestOAS32FieldGate_AdmitsResponseRefSummary(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1.0.0"}
+paths:
+  /items:
+    get:
+      responses:
+        "200":
+          $ref: '#/components/responses/Ok'
+          summary: The item list
+components:
+  responses:
+    Ok:
+      description: ok
+    Alias:
+      $ref: '#/components/responses/Ok'
+      summary: Same as Ok
+`
+	assert.Empty(t, gateFields(t, spec),
+		"summary on a response Reference Object is an OAS 3.1 feature, not a 3.2-only field")
+}
