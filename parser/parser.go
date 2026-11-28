@@ -587,7 +587,12 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 // newRefResolver creates a RefResolver configured for this parser's settings.
 func (p *Parser) newRefResolver(baseDir, baseURL string) *RefResolver {
 	if p.ResolveHTTPRefs {
-		return NewRefResolverWithHTTP(baseDir, baseURL, p.fetchURL, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+		refLimit := p.MaxFileSize
+		if refLimit == 0 {
+			refLimit = MaxFileSize
+		}
+		fetch := func(u string) ([]byte, string, error) { return p.fetchURLLimit(u, refLimit) }
+		return NewRefResolverWithHTTP(baseDir, baseURL, fetch, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
 	}
 	return NewRefResolver(baseDir, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
 }

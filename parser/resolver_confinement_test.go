@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -140,4 +141,32 @@ func TestResolveExternal_MaxFileSizeEnforced(t *testing.T) {
 	_, err := NewRefResolver(dir, 0, 0, 16).ResolveExternal("./big.yaml")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "maximum size limit")
+}
+
+func TestResolveHTTPRefs_ReadIsCappedAtFileLimit(t *testing.T) {
+	var written atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		chunk := make([]byte, 64<<10)
+		for i := range chunk {
+			chunk[i] = ' '
+		}
+		for i := 0; i < 1024; i++ { // up to 64 MiB offered
+			n, err := w.Write(chunk)
+			written.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	p := New()
+	p.ResolveRefs = true
+	p.ResolveHTTPRefs = true
+	p.MaxFileSize = 128 << 10
+	res, err := p.ParseBytes([]byte(refSpec(srv.URL + "/big.yaml")))
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Warnings)
+	assert.Contains(t, res.Warnings[0], "exceeds maximum")
+	assert.Less(t, written.Load(), int64(8<<20), "the client must stop reading near the file limit")
 }
