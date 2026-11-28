@@ -54,7 +54,7 @@ func (e *BindingError) ValidationErrors() []httpvalidator.ValidationError {
 }
 
 {{range .Operations}}
-// Bind{{.MethodName}}Request validates and binds an HTTP request to a {{.RequestType}}.
+// Bind{{.MethodName | comment}}Request validates and binds an HTTP request to a {{.RequestType | comment}}.
 func (b *RequestBinder) Bind{{.MethodName}}Request(r *http.Request) (*{{.RequestType}}, error) {
 	result, err := b.validator.ValidateRequest(r)
 	if err != nil {
@@ -69,8 +69,8 @@ func (b *RequestBinder) Bind{{.MethodName}}Request(r *http.Request) (*{{.Request
 	}
 
 {{range .PathParams}}
-	// Bind path parameter: {{.Name}}
-	if v, ok := result.PathParams["{{.Name}}"]; ok {
+	// Bind path parameter: {{.Name | comment}}
+	if v, ok := result.PathParams[{{.Name | quote}}]; ok {
 		{{- if eq .SchemaType "integer"}}
 		if val, ok := v.(float64); ok {
 			req.{{.FieldName}} = {{.GoType}}(val)
@@ -96,8 +96,8 @@ func (b *RequestBinder) Bind{{.MethodName}}Request(r *http.Request) (*{{.Request
 {{end}}
 
 {{range .QueryParams}}
-	// Bind query parameter: {{.Name}}
-	if v, ok := result.QueryParams["{{.Name}}"]; ok && v != nil {
+	// Bind query parameter: {{.Name | comment}}
+	if v, ok := result.QueryParams[{{.Name | quote}}]; ok && v != nil {
 		{{- if .IsPointer}}
 		{{- if eq .SchemaType "integer"}}
 		if val, ok := v.(float64); ok {
@@ -171,8 +171,8 @@ func (b *RequestBinder) Bind{{.MethodName}}Request(r *http.Request) (*{{.Request
 {{end}}
 
 {{range .HeaderParams}}
-	// Bind header parameter: {{.Name}}
-	if v, ok := result.HeaderParams["{{.Name}}"]; ok && v != nil {
+	// Bind header parameter: {{.Name | comment}}
+	if v, ok := result.HeaderParams[{{.Name | quote}}]; ok && v != nil {
 		{{- if .IsPointer}}
 		if val, ok := v.(string); ok {
 			req.{{.FieldName}} = &val
@@ -186,8 +186,8 @@ func (b *RequestBinder) Bind{{.MethodName}}Request(r *http.Request) (*{{.Request
 {{end}}
 
 {{range .CookieParams}}
-	// Bind cookie parameter: {{.Name}}
-	if v, ok := result.CookieParams["{{.Name}}"]; ok && v != nil {
+	// Bind cookie parameter: {{.Name | comment}}
+	if v, ok := result.CookieParams[{{.Name | quote}}]; ok && v != nil {
 		{{- if .IsPointer}}
 		if val, ok := v.(string); ok {
 			req.{{.FieldName}} = &val

@@ -25,7 +25,7 @@ func writeMethodDoc(buf *bytes.Buffer, op *parser.Operation, methodName, method,
 	} else if op.Description != "" {
 		buf.WriteString(formatMultilineComment(op.Description, methodName, ""))
 	} else {
-		fmt.Fprintf(buf, "// %s calls %s %s\n", methodName, strings.ToUpper(method), path)
+		fmt.Fprintf(buf, "// %s calls %s %s\n", methodName, strings.ToUpper(method), oneLine(path))
 	}
 	if op.Deprecated {
 		buf.WriteString("// Deprecated: This operation is deprecated.\n")
@@ -170,9 +170,9 @@ func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*pars
 			fmt.Fprintf(buf, "\t// %s\n", cleanDescription(param.Description))
 		}
 		if !param.Required {
-			fmt.Fprintf(buf, "\t%s *%s `json:%q`\n", fieldName, goType, param.Name+",omitempty")
+			fmt.Fprintf(buf, "\t%s *%s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", param.Name+",omitempty")))
 		} else {
-			fmt.Fprintf(buf, "\t%s %s `json:%q`\n", fieldName, goType, param.Name)
+			fmt.Fprintf(buf, "\t%s %s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", param.Name)))
 		}
 	}
 	buf.WriteString("}\n\n")

@@ -183,7 +183,7 @@ func (g *OAuth2Generator) generateAuthorizationCodeFlow(funcName string) string 
 	scopes := g.collectScopes()
 	scopesComment := ""
 	if len(scopes) > 0 {
-		scopesComment = "// Available scopes: " + strings.Join(scopes, ", ") + "\n"
+		scopesComment = "// Available scopes: " + oneLine(strings.Join(scopes, ", ")) + "\n"
 	}
 
 	return fmt.Sprintf(`// GetAuthorizationURL returns the URL to redirect users for authorization.

@@ -27,11 +27,11 @@ func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
 {{range .Operations}}
 	{{- $chiMethod := .Method | methodToChiFunc}}
 	{{- if $chiMethod}}
-	r.{{$chiMethod}}("{{.Path}}", func(w http.ResponseWriter, req *http.Request) {
+	r.{{$chiMethod}}({{.Path | quote}}, func(w http.ResponseWriter, req *http.Request) {
 		handle{{.MethodName}}Chi(server, w, req)
 	})
 	{{- else}}
-	r.Method("{{.Method | upper}}", "{{.Path}}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	r.Method({{.Method | upper | quote}}, {{.Path | quote}}, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		handle{{.MethodName}}Chi(server, w, req)
 	}))
 	{{- end}}
@@ -87,30 +87,30 @@ func handle{{.MethodName}}Chi(server ServerInterface, w http.ResponseWriter, req
 	}
 
 {{range .PathParams}}
-	// Extract path parameter: {{.Name}}
+	// Extract path parameter: {{.Name | comment}}
 	{{- if eq .SchemaType "integer"}}
-	if v, err := strconv.ParseInt(chi.URLParam(req, "{{.Name}}"), 10, 64); err != nil {
+	if v, err := strconv.ParseInt(chi.URLParam(req, {{.Name | quote}}), 10, 64); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "number"}}
-	if v, err := strconv.ParseFloat(chi.URLParam(req, "{{.Name}}"), 64); err != nil {
+	if v, err := strconv.ParseFloat(chi.URLParam(req, {{.Name | quote}}), 64); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "boolean"}}
-	if v, err := strconv.ParseBool(chi.URLParam(req, "{{.Name}}")); err != nil {
+	if v, err := strconv.ParseBool(chi.URLParam(req, {{.Name | quote}})); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
 		return
 	} else {
 		srvReq.{{.FieldName}} = v
 	}
 	{{- else}}
-	srvReq.{{.FieldName}} = chi.URLParam(req, "{{.Name}}")
+	srvReq.{{.FieldName}} = chi.URLParam(req, {{.Name | quote}})
 	{{- end}}
 {{end}}
 

@@ -1,9 +1,9 @@
-// {{.TypeName}} {{.Comment}}
+// {{.TypeName | comment}} {{.Comment | comment}}
 // Only one of the fields should be set.
-{{if .Discriminator}}// Discriminator: {{.Discriminator}}
+{{if .Discriminator}}// Discriminator: {{.Discriminator | comment}}
 {{end}}type {{.TypeName}} struct {
-{{if .DiscriminatorField}}	// {{.DiscriminatorField}} is the discriminator field.
-	{{.DiscriminatorField}} string `json:{{.DiscriminatorJSONName | quote}}`
+{{if .DiscriminatorField}}	// {{.DiscriminatorField | comment}} is the discriminator field.
+	{{.DiscriminatorField}} string {{tagLiteral (printf "json:%s" (quote .DiscriminatorJSONName))}}
 {{end}}{{range .Variants}}	{{.Name}} {{.Type}} `json:"-"`
 {{end}}}
 {{if .HasUnmarshal}}

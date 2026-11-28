@@ -1,0 +1,195 @@
+package generator
+
+import (
+	"encoding/json"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// hostile is planted in one spec string at a time. It carries a backtick (ends
+// a raw string tag), a double quote and a `+ call +` (ends an interpreted
+// literal), and a newline followed by a declaration (ends a // comment).
+// Wherever the generator mishandles it, a Pwned identifier shows up as code.
+func hostile(site string) string {
+	return "a`\"+Pwned" + site + "()+\"\nfunc Pwned" + site + "() {}\n//"
+}
+
+type injectionSites struct{ at string }
+
+func (s injectionSites) v(site, benign string) string {
+	if s.at == site {
+		return hostile(strings.NewReplacer(".", "", "-", "").Replace(site))
+	}
+	return benign
+}
+
+// injectionSpec returns an OpenAPI document touching every string a generator
+// could copy into output, with the hostile value at site only.
+func injectionSpec(site string) map[string]any {
+	s := injectionSites{at: site}
+	v := s.v
+	petRef := map[string]any{"$ref": "#/components/schemas/" + v("schema.name", "Pet")}
+	pathParam := v("param.path.name", "id")
+	secName := v("sec.name", "ApiKey")
+	return map[string]any{
+		"openapi": "3.0.3",
+		"info": map[string]any{
+			"title": v("info.title", "T"), "description": v("info.description", "d"), "version": v("info.version", "1"),
+			"termsOfService": v("info.tos", "https://example.com/tos"),
+			"contact":        map[string]any{"name": v("info.contact.name", "n"), "url": v("info.contact.url", "https://e.com"), "email": v("info.contact.email", "a@b.c")},
+			"license":        map[string]any{"name": v("info.license.name", "MIT"), "url": v("info.license.url", "https://e.com/l")},
+		},
+		"servers": []any{map[string]any{
+			"url": v("server.url", "https://{env}.example.com"), "description": v("server.desc", "d"),
+			"variables": map[string]any{"env": map[string]any{"default": v("server.var.default", "prod"), "enum": []any{v("server.var.enum", "prod")}, "description": v("server.var.desc", "d")}},
+		}},
+		"tags": []any{map[string]any{"name": v("tag.name", "pets"), "description": v("tag.desc", "d")}},
+		"paths": map[string]any{
+			v("path.literal", "/pets") + "/{" + pathParam + "}": map[string]any{
+				"get": map[string]any{
+					"operationId": v("op.id", "getPet"), "summary": v("op.summary", "s"), "description": v("op.desc", "d"),
+					"tags": []any{v("tag.name", "pets")},
+					"parameters": []any{
+						map[string]any{"name": pathParam, "in": "path", "required": true, "description": v("param.path.desc", "d"), "schema": map[string]any{"type": "string"}},
+						map[string]any{"name": v("param.query.name", "limit"), "in": "query", "description": v("param.query.desc", "d"), "schema": map[string]any{"type": "string", "enum": []any{v("param.query.enum", "a"), "b"}, "default": v("param.query.default", "a")}},
+						map[string]any{"name": v("param.header.name", "X-Trace"), "in": "header", "schema": map[string]any{"type": "string"}},
+						map[string]any{"name": v("param.cookie.name", "sid"), "in": "cookie", "schema": map[string]any{"type": "string"}},
+					},
+					"security": []any{map[string]any{secName: []any{v("sec.req.scope", "read")}}},
+					"responses": map[string]any{
+						"200": map[string]any{
+							"description": v("resp.desc", "ok"),
+							"headers":     map[string]any{v("resp.header.name", "X-Rate"): map[string]any{"description": v("resp.header.desc", "d"), "schema": map[string]any{"type": "string"}}},
+							"content":     map[string]any{v("resp.media", "application/json"): map[string]any{"schema": petRef}},
+						},
+						"default": map[string]any{"description": v("resp.default.desc", "err")},
+					},
+				},
+				"put": map[string]any{
+					"operationId": "putPet",
+					"parameters":  []any{map[string]any{"name": pathParam, "in": "path", "required": true, "schema": map[string]any{"type": "string"}}},
+					"requestBody": map[string]any{"description": v("req.desc", "d"), "required": true, "content": map[string]any{v("req.media", "application/json"): map[string]any{"schema": petRef}}},
+					"responses":   map[string]any{"204": map[string]any{"description": "none"}},
+				},
+			},
+		},
+		"components": map[string]any{
+			"schemas": map[string]any{
+				v("schema.name", "Pet"): map[string]any{
+					"type": "object", "description": v("schema.desc", "d"), "title": v("schema.title", "t"),
+					"required": []any{v("prop.name", "name")},
+					"properties": map[string]any{
+						v("prop.name", "name"): map[string]any{"type": "string", "description": v("prop.desc", "d"), "pattern": v("prop.pattern", "^a$"), "format": v("prop.format", "uuid"), "default": v("prop.default", "a"), "example": v("prop.example", "a"), "enum": []any{v("prop.enum", "a"), "b"}},
+						"tags":                 map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+						"extra":                map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+					},
+					v("ext.name", "x-foo"): v("ext.value", "bar"),
+				},
+				v("enum.schema.name", "Status"): map[string]any{"type": "string", "enum": []any{v("enum.value", "active"), "gone"}, "description": v("enum.desc", "d")},
+				"Cat":                           map[string]any{"type": "object", "properties": map[string]any{v("disc.prop", "kind"): map[string]any{"type": "string"}}},
+				"Dog":                           map[string]any{"type": "object", "properties": map[string]any{v("disc.prop", "kind"): map[string]any{"type": "string"}}},
+				"Animal": map[string]any{
+					"oneOf":         []any{map[string]any{"$ref": "#/components/schemas/Cat"}, map[string]any{"$ref": "#/components/schemas/Dog"}},
+					"discriminator": map[string]any{"propertyName": v("disc.prop", "kind"), "mapping": map[string]any{v("disc.map.key", "cat"): "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"}},
+				},
+				"Both": map[string]any{"allOf": []any{map[string]any{"$ref": "#/components/schemas/Cat"}, map[string]any{"type": "object", "properties": map[string]any{"z": map[string]any{"type": "string"}}}}},
+			},
+			"securitySchemes": map[string]any{
+				secName:  map[string]any{"type": "apiKey", "in": "header", "name": v("sec.apikey.name", "X-API-Key"), "description": v("sec.desc", "d")},
+				"Bearer": map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": v("sec.bearer.format", "JWT")},
+				"OAuth": map[string]any{"type": "oauth2", "flows": map[string]any{"authorizationCode": map[string]any{
+					"authorizationUrl": v("sec.authurl", "https://a.example/auth"), "tokenUrl": v("sec.tokenurl", "https://a.example/token"), "refreshUrl": v("sec.refreshurl", "https://a.example/refresh"),
+					"scopes": map[string]any{v("sec.scope", "read"): v("sec.scope.desc", "d")},
+				}}},
+				"Oidc": map[string]any{"type": "openIdConnect", "openIdConnectUrl": v("sec.oidc.url", "https://a.example/.well-known/openid-configuration")},
+			},
+		},
+	}
+}
+
+var injectionSiteNames = []string{
+	"info.title", "info.description", "info.version", "info.tos", "info.contact.name", "info.contact.url", "info.contact.email", "info.license.name", "info.license.url",
+	"server.url", "server.desc", "server.var.default", "server.var.enum", "server.var.desc", "tag.name", "tag.desc",
+	"path.literal", "param.path.name", "param.path.desc", "op.id", "op.summary", "op.desc",
+	"param.query.name", "param.query.desc", "param.query.enum", "param.query.default", "param.header.name", "param.cookie.name",
+	"sec.req.scope", "resp.desc", "resp.header.name", "resp.header.desc", "resp.media", "resp.default.desc", "req.desc", "req.media",
+	"schema.name", "schema.desc", "schema.title", "prop.name", "prop.desc", "prop.pattern", "prop.format", "prop.default", "prop.example", "prop.enum",
+	"ext.name", "ext.value", "enum.schema.name", "enum.value", "enum.desc", "disc.prop", "disc.map.key",
+	"sec.name", "sec.apikey.name", "sec.desc", "sec.bearer.format", "sec.authurl", "sec.tokenurl", "sec.refreshurl", "sec.scope", "sec.scope.desc", "sec.oidc.url",
+}
+
+var pwnedIdent = regexp.MustCompile(`^Pwned`)
+
+// assertNoInjection parses every generated Go file and fails if the output
+// does not parse or contains an identifier the hostile value could only have
+// introduced as code.
+func assertNoInjection(t *testing.T, result *GenerateResult) {
+	t.Helper()
+	fset := token.NewFileSet()
+	for _, f := range result.Files {
+		if !strings.HasSuffix(f.Name, ".go") {
+			continue
+		}
+		af, err := goparser.ParseFile(fset, f.Name, f.Content, goparser.ParseComments)
+		if !assert.NoError(t, err, "%s does not parse", f.Name) {
+			continue
+		}
+		ast.Inspect(af, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && pwnedIdent.MatchString(id.Name) {
+				assert.Fail(t, "injected code", "%s: identifier %s at %s", f.Name, id.Name, fset.Position(id.Pos()))
+			}
+			return true
+		})
+	}
+}
+
+func generateAll(t *testing.T, doc map[string]any, router string) *GenerateResult {
+	t.Helper()
+	data, err := json.Marshal(doc)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "spec.json")
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	result, err := GenerateWithOptions(
+		WithFilePath(path), WithPackageName("api"),
+		WithTypes(true), WithClient(true), WithServer(true), WithServerAll(), WithServerRouter(router),
+		WithSecurity(true), WithOAuth2Flows(true), WithCredentialMgmt(true), WithSecurityEnforce(true), WithOIDCDiscovery(true),
+		WithReadme(true), WithServerEmbedSpec(true),
+	)
+	if err != nil {
+		return nil
+	}
+	return result
+}
+
+func TestGeneratedCodeCannotBeInjected(t *testing.T) {
+	for _, router := range []string{"stdlib", "chi"} {
+		for _, site := range injectionSiteNames {
+			t.Run(router+"/"+site, func(t *testing.T) {
+				result := generateAll(t, injectionSpec(site), router)
+				if result == nil {
+					return // refusing the document is a safe outcome
+				}
+				assertNoInjection(t, result)
+			})
+		}
+	}
+}
+
+// The unmodified document must generate cleanly, so a failure above is the
+// payload and not the harness.
+func TestInjectionSpecBaselineGenerates(t *testing.T) {
+	result := generateAll(t, injectionSpec(""), "stdlib")
+	require.NotNil(t, result)
+	require.NotEmpty(t, result.Files)
+	assertNoInjection(t, result)
+}

@@ -1,4 +1,4 @@
-{{if .Comment}}// {{.TypeName}} {{.Comment}}
-{{else}}{{if not .IsDefined}}// {{.TypeName}} is an alias for {{.TargetType}}.
-{{else}}// {{.TypeName}} represents the {{.TypeName}} schema.
+{{if .Comment}}// {{.TypeName | comment}} {{.Comment | comment}}
+{{else}}{{if not .IsDefined}}// {{.TypeName | comment}} is an alias for {{.TargetType | comment}}.
+{{else}}// {{.TypeName | comment}} represents the {{.TypeName | comment}} schema.
 {{end}}{{end}}type {{.TypeName}} {{if not .IsDefined}}= {{end}}{{.TargetType}}

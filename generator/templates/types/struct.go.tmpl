@@ -1,8 +1,8 @@
-{{if .Comment}}// {{.TypeName}} {{.Comment}}
-{{else}}// {{.TypeName}} represents the {{.OriginalName}} schema.
+{{if .Comment}}// {{.TypeName | comment}} {{.Comment | comment}}
+{{else}}// {{.TypeName | comment}} represents the {{.OriginalName | comment}} schema.
 {{end}}type {{.TypeName}} struct {
-{{range .Fields}}{{if .Comment}}	// {{.Comment}}
-{{end}}	{{.Name}} {{.Type}} `{{.Tags}}`
+{{range .Fields}}{{if .Comment}}	// {{.Comment | comment}}
+{{end}}	{{.Name}} {{.Type}} {{tagLiteral .Tags}}
 {{end}}{{if .HasAdditionalProps}}	// AdditionalProperties holds additional properties.
 	AdditionalProperties map[string]{{.AdditionalPropsType}} `json:"-"`
 {{end}}}

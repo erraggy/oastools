@@ -128,7 +128,7 @@ func PathParam(r *http.Request, name string) string {
 func (r *ServerRouter) routeRequest(w http.ResponseWriter, req *http.Request, template string) {
 	switch template + ":" + req.Method {
 {{range .Operations}}
-	case "{{.Path}}:{{.Method}}":
+	case {{printf "%s:%s" .Path .Method | quote}}:
 		r.handle{{.MethodName}}(w, req)
 {{end}}
 	default:
@@ -146,30 +146,30 @@ func (r *ServerRouter) handle{{.MethodName}}(w http.ResponseWriter, req *http.Re
 	}
 
 {{range .PathParams}}
-	// Extract path parameter: {{.Name}}
+	// Extract path parameter: {{.Name | comment}}
 	{{- if eq .SchemaType "integer"}}
-	if v, err := strconv.ParseInt(PathParam(req, "{{.Name}}"), 10, 64); err != nil {
+	if v, err := strconv.ParseInt(PathParam(req, {{.Name | quote}}), 10, 64); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "number"}}
-	if v, err := strconv.ParseFloat(PathParam(req, "{{.Name}}"), 64); err != nil {
+	if v, err := strconv.ParseFloat(PathParam(req, {{.Name | quote}}), 64); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "boolean"}}
-	if v, err := strconv.ParseBool(PathParam(req, "{{.Name}}")); err != nil {
+	if v, err := strconv.ParseBool(PathParam(req, {{.Name | quote}})); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
 		return
 	} else {
 		srvReq.{{.FieldName}} = v
 	}
 	{{- else}}
-	srvReq.{{.FieldName}} = PathParam(req, "{{.Name}}")
+	srvReq.{{.FieldName}} = PathParam(req, {{.Name | quote}})
 	{{- end}}
 {{end}}
 
