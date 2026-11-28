@@ -1,0 +1,143 @@
+package parser
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const confinementSecret = "CONFINEMENT-SECRET"
+
+func refSpec(ref string) string {
+	return `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Leak:
+      $ref: ` + ref + `
+`
+}
+
+func writeSecret(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, []byte("type: object\ndescription: "+confinementSecret+"\n"), 0o600))
+}
+
+func leakDescription(t *testing.T, res *ParseResult) string {
+	t.Helper()
+	doc, ok := res.Document.(*OAS3Document)
+	require.True(t, ok)
+	require.NotNil(t, doc.Components)
+	leak := doc.Components.Schemas["Leak"]
+	require.NotNil(t, leak)
+	return leak.Description
+}
+
+func TestResolveRefs_URLDocumentNeverReadsLocalFiles(t *testing.T) {
+	cwd := t.TempDir()
+	writeSecret(t, filepath.Join(cwd, "secret.yaml"))
+	t.Chdir(cwd)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(refSpec("./secret.yaml")))
+	}))
+	defer srv.Close()
+
+	p := New()
+	p.ResolveRefs = true
+	res, err := p.Parse(srv.URL + "/remote.yaml")
+	require.NoError(t, err)
+	assert.NotContains(t, leakDescription(t, res), confinementSecret)
+}
+
+func TestResolveRefs_BytesAndReaderHaveNoBaseByDefault(t *testing.T) {
+	cwd := t.TempDir()
+	writeSecret(t, filepath.Join(cwd, "secret.yaml"))
+	t.Chdir(cwd)
+
+	spec := refSpec("./secret.yaml")
+	for name, parse := range map[string]func(*Parser) (*ParseResult, error){
+		"bytes":  func(p *Parser) (*ParseResult, error) { return p.ParseBytes([]byte(spec)) },
+		"reader": func(p *Parser) (*ParseResult, error) { return p.ParseReader(strings.NewReader(spec)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := New()
+			p.ResolveRefs = true
+			res, err := parse(p)
+			require.NoError(t, err)
+			assert.NotContains(t, leakDescription(t, res), confinementSecret)
+			require.NotEmpty(t, res.Warnings)
+			assert.Contains(t, res.Warnings[0], "without a base directory")
+		})
+	}
+}
+
+func TestResolveRefs_BaseDirOptIn(t *testing.T) {
+	dir := t.TempDir()
+	writeSecret(t, filepath.Join(dir, "secret.yaml"))
+
+	res, err := ParseWithOptions(
+		WithBytes([]byte(refSpec("./secret.yaml"))),
+		WithResolveRefs(true),
+		WithBaseDir(dir),
+	)
+	require.NoError(t, err)
+	assert.Contains(t, leakDescription(t, res), confinementSecret)
+
+	// The opt-in directory is still a boundary.
+	outside := t.TempDir()
+	writeSecret(t, filepath.Join(outside, "secret.yaml"))
+	res, err = ParseWithOptions(
+		WithBytes([]byte(refSpec(filepath.Join(outside, "secret.yaml")))),
+		WithResolveRefs(true),
+		WithBaseDir(dir),
+	)
+	require.NoError(t, err)
+	assert.NotContains(t, leakDescription(t, res), confinementSecret)
+}
+
+func TestResolveExternal_SymlinkCannotLeaveBaseDir(t *testing.T) {
+	outside := t.TempDir()
+	writeSecret(t, filepath.Join(outside, "creds.yaml"))
+	repo := t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(outside, "creds.yaml"), filepath.Join(repo, "models.yaml")))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "inside.yaml"), []byte("type: string\n"), 0o600))
+	require.NoError(t, os.Symlink("inside.yaml", filepath.Join(repo, "alias.yaml")))
+	require.NoError(t, os.Mkdir(filepath.Join(repo, "sub"), 0o700))
+	require.NoError(t, os.Symlink(outside, filepath.Join(repo, "sub", "dirlink")))
+
+	r := NewRefResolver(repo, 0, 0, 0)
+
+	_, err := r.ResolveExternal("./models.yaml")
+	require.Error(t, err, "a symlink to a file outside the base must be refused")
+	assert.NotContains(t, err.Error(), confinementSecret)
+
+	_, err = r.ResolveExternal("./sub/dirlink/creds.yaml")
+	require.Error(t, err, "a symlinked directory leading outside the base must be refused")
+
+	got, err := r.ResolveExternal("./alias.yaml")
+	require.NoError(t, err, "a symlink that stays inside the base is fine")
+	assert.Equal(t, "string", got.(map[string]any)["type"])
+
+	// os.Root treats an absolute link target as leaving the root, even when it
+	// points back inside.
+	require.NoError(t, os.Symlink(filepath.Join(repo, "inside.yaml"), filepath.Join(repo, "abs.yaml")))
+	_, err = r.ResolveExternal("./abs.yaml")
+	require.Error(t, err)
+}
+
+func TestResolveExternal_MaxFileSizeEnforced(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "big.yaml"), []byte("type: object\ndescription: aaaaaaaaaaaaaaaa\n"), 0o600))
+
+	_, err := NewRefResolver(dir, 0, 0, 16).ResolveExternal("./big.yaml")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "maximum size limit")
+}

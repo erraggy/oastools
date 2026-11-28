@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -219,6 +220,16 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		internalPath = parts[1]
 	}
 
+	// No base directory means the document has no location on disk to resolve
+	// against (URL, bytes or reader input), so file refs are refused.
+	if r.baseDir == "" {
+		return nil, &oaserrors.ReferenceError{
+			Ref:     ref,
+			RefType: refTypeFile,
+			Message: "file references are not resolved for input without a base directory",
+		}
+	}
+
 	// Resolve the file path relative to baseDir
 	if !filepath.IsAbs(filePath) {
 		filePath = filepath.Clean(filepath.Join(r.baseDir, filePath))
@@ -263,13 +274,9 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 
 		// Load the external document and check size after reading
 		// (combines stat + read into a single ReadFile syscall)
-		data, err := os.ReadFile(filePath)
+		data, err := readConfined(absBase, relPath, r.maxFileSize)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read external file %s: %w", filePath, err)
-		}
-		if int64(len(data)) > r.maxFileSize {
-			return nil, fmt.Errorf("external file %s exceeds maximum size limit (%d bytes): file is %d bytes",
-				filePath, r.maxFileSize, len(data))
 		}
 
 		// Parse the external document
@@ -635,4 +642,29 @@ func (r *RefResolver) updateAllRefTargets() {
 			r.SourceMap.refs[refPath] = refLoc
 		}
 	}
+}
+
+// readConfined reads rel from within dir, refusing any path whose resolution
+// (including through symlinks) leaves dir, and any file over maxSize.
+func readConfined(dir, rel string, maxSize int64) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxSize {
+		return nil, fmt.Errorf("exceeds maximum size limit (%d bytes)", maxSize)
+	}
+	return data, nil
 }

@@ -23,6 +23,7 @@ type parseConfig struct {
 	// Configuration options
 	resolveRefs        bool
 	resolveHTTPRefs    bool
+	baseDir            string
 	insecureSkipVerify bool
 	validateStructure  bool
 	userAgent          string
@@ -64,6 +65,7 @@ func ParseWithOptions(opts ...Option) (*ParseResult, error) {
 	p := &Parser{
 		ResolveRefs:        cfg.resolveRefs,
 		ResolveHTTPRefs:    cfg.resolveHTTPRefs,
+		BaseDir:            cfg.baseDir,
 		InsecureSkipVerify: cfg.insecureSkipVerify,
 		ValidateStructure:  cfg.validateStructure,
 		UserAgent:          cfg.userAgent,
@@ -216,6 +218,17 @@ func WithUserAgent(ua string) Option {
 func WithHTTPClient(client *http.Client) Option {
 	return func(cfg *parseConfig) error {
 		cfg.httpClient = client
+		return nil
+	}
+}
+
+// WithBaseDir sets the directory that file $refs resolve against, and are
+// confined to, when the input is WithReader or WithBytes. Without it those
+// inputs refuse every file ref. It has no effect on WithFilePath, which uses
+// the file's own directory (or none, for a URL).
+func WithBaseDir(dir string) Option {
+	return func(cfg *parseConfig) error {
+		cfg.baseDir = dir
 		return nil
 	}
 }

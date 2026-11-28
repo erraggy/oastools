@@ -149,7 +149,7 @@ External `$ref` values are resolved when `ResolveRefs` is enabled:
 | Reference Type | Example | Security |
 |---------------|---------|----------|
 | Local | `#/components/schemas/User` | Always allowed |
-| File | `./common.yaml#/schemas/Error` | Path traversal protected |
+| File | `./common.yaml#/schemas/Error` | Confined to the base directory, symlinks included. Only for file input, or bytes and readers with `WithBaseDir`; never for URL input |
 | HTTP/HTTPS | `https://example.com/schemas.yaml` | Opt-in via `WithResolveHTTPRefs` |
 
 ### Circular Reference Handling
@@ -498,6 +498,7 @@ Both copy nil to nil, so an object with no extensions does not gain an empty map
 | `WithBytes(data []byte)` | Parse from byte slice |
 | `WithReader(r io.Reader)` | Parse from an io.Reader |
 | `WithResolveRefs(bool)` | Enable `$ref` resolution (default: true) |
+| `WithBaseDir(dir string)` | Directory file refs resolve against for `WithBytes` and `WithReader` (default: none, file refs refused) |
 | `WithResolveHTTPRefs(bool)` | Enable HTTP/HTTPS ref resolution (default: false) |
 | `WithValidateStructure(bool)` | Validate document structure during parsing |
 | `WithInsecureSkipVerify(bool)` | Skip TLS verification for HTTPS refs |

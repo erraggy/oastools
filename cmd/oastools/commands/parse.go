@@ -90,6 +90,7 @@ func HandleParse(args []string) error {
 	var err error
 
 	if specPath == StdinFilePath {
+		p.BaseDir = "." // stdin is the user's own shell: its working directory is the base
 		result, err = p.ParseReader(os.Stdin)
 		if err != nil {
 			return fmt.Errorf("parsing stdin: %w", err)

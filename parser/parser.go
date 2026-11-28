@@ -26,6 +26,12 @@ type Parser struct {
 	// This is disabled by default for security (SSRF protection)
 	// Must be explicitly enabled when parsing specifications with HTTP refs
 	ResolveHTTPRefs bool
+	// BaseDir is the directory file $refs resolve against when parsing from
+	// ParseBytes or ParseReader, and the only directory they may read from.
+	// Empty (the default) refuses every file ref, because bytes carry no
+	// location of their own. Parse always derives its own base: the file's
+	// directory for a path, none for a URL.
+	BaseDir string
 	// InsecureSkipVerify disables TLS certificate verification for HTTP refs
 	// Use with caution - only enable for testing or internal servers with self-signed certs
 	InsecureSkipVerify bool
@@ -293,9 +299,10 @@ func (p *Parser) Parse(specPath string) (*ParseResult, error) {
 			return nil, err
 		}
 
-		// For URLs, use current directory for local file refs
-		// but store the URL for resolving relative HTTP refs
-		baseDir = "."
+		// A document fetched from a URL never resolves file refs: its
+		// relative refs belong to the remote origin, not to this machine.
+		// The URL is kept for resolving relative HTTP refs.
+		baseDir = ""
 		baseURL = specPath
 
 		// Try to detect format from URL path and Content-Type header
@@ -399,7 +406,7 @@ func (p *Parser) ParseBytes(data []byte) (*ParseResult, error) {
 	if int64(len(data)) > maxSize {
 		return nil, fmt.Errorf("parser: input size %d bytes exceeds maximum %d bytes", len(data), maxSize)
 	}
-	res, err := p.parseBytesWithBaseDir(data, ".")
+	res, err := p.parseBytesWithBaseDir(data, p.BaseDir)
 	if err != nil {
 		return nil, err
 	}
