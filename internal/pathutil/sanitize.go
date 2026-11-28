@@ -1,7 +1,9 @@
 package pathutil
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -80,7 +82,13 @@ func writeFileIn(dir, name string, data []byte, perm os.FileMode) error {
 // nothing has been truncated. Once the comparison passes the descriptor is the
 // file that was checked, so a later swap cannot redirect the write.
 func openForWrite(root *os.Root, name string, perm os.FileMode) (*os.File, error) {
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE, perm)
+	// Open what is there first, without O_CREATE: with it, a link in the final
+	// position that points at a file not yet created would create that file
+	// before the link was noticed. A file that is missing is made exclusively.
+	f, err := root.OpenFile(name, os.O_WRONLY, perm)
+	if errors.Is(err, fs.ErrNotExist) {
+		f, err = root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	}
 	if err != nil {
 		return nil, err
 	}

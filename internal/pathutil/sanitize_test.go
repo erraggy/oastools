@@ -212,3 +212,23 @@ func TestOpenForWrite_ReplacesRegularFilesAndCreatesNewOnes(t *testing.T) {
 		assert.Equal(t, "new", string(got), name)
 	}
 }
+
+// A link that appears in the final position and points at a file that does not
+// exist yet must not make the open create that file before it is refused.
+func TestOpenForWrite_DoesNotCreateThroughADanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "private"), 0o700))
+	require.NoError(t, os.Symlink("private/new.yaml", filepath.Join(dir, "out.yaml")))
+
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer func() { _ = root.Close() }()
+
+	f, err := openForWrite(root, "out.yaml", 0o600)
+	if f != nil {
+		_ = f.Close()
+	}
+	require.Error(t, err)
+	_, statErr := os.Lstat(filepath.Join(dir, "private", "new.yaml"))
+	assert.True(t, os.IsNotExist(statErr), "the link's target must not have been created")
+}
