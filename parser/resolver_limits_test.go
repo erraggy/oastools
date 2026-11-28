@@ -134,3 +134,30 @@ func TestResolveRefs_NodeLimitInTheDeepRetryReturnsTheDocumentAsWritten(t *testi
 	require.Contains(t, strings.Join(limited.Warnings, "\n"), "resolved_nodes")
 	assert.True(t, string(want) == string(got), "the document must come back exactly as written")
 }
+
+// encoding/json accepts a repeated object key and keeps the last value, so a
+// JSON document can have one that YAML refuses. Restoring the document as
+// written after the node limit must still work for it.
+func TestResolveRefs_NodeLimitOnJSONWithARepeatedKeyReturnsTheDocumentAsWritten(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"openapi":"3.0.3","info":{"title":"t","version":"1"},"info":{"title":"t","version":"2"},"paths":{},"components":{"schemas":{"L0":{"type":"string"}`)
+	for i := 1; i <= 30; i++ { // inlined, L30 would hold 2^30 leaves
+		prev := fmt.Sprintf("#/components/schemas/L%d", i-1)
+		fmt.Fprintf(&b, `,"L%d":{"type":"object","properties":{"a":{"$ref":%q},"b":{"$ref":%q}}}`, i, prev, prev)
+	}
+	b.WriteString("}}}")
+	spec := []byte(b.String())
+
+	plain, err := ParseWithOptions(WithBytes(spec))
+	require.NoError(t, err)
+	want, err := json.Marshal(plain.Document)
+	require.NoError(t, err)
+
+	limited, err := ParseWithOptions(WithBytes(spec), WithResolveRefs(true), WithMaxResolvedNodes(5000))
+	require.NoError(t, err)
+	got, err := json.Marshal(limited.Document)
+	require.NoError(t, err)
+
+	require.Contains(t, strings.Join(limited.Warnings, "\n"), "resolved_nodes")
+	assert.True(t, string(want) == string(got), "the document must come back exactly as written")
+}

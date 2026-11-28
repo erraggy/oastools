@@ -565,8 +565,7 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 		for _, e := range joinedErrors(err) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
 		}
-		var fresh map[string]any
-		if yerr := yaml.Unmarshal(originalBytes, &fresh); yerr == nil {
+		if fresh, derr := decodeOriginal(originalBytes); derr == nil {
 			return fresh, false
 		}
 		return partial, circular
@@ -584,8 +583,8 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 
 	// Circular refs or resolution error — shallow copy may have created Go
 	// pointer cycles. Re-parse from original bytes and re-resolve with deep copy.
-	var freshData map[string]any
-	if err := yaml.Unmarshal(originalBytes, &freshData); err != nil {
+	freshData, err := decodeOriginal(originalBytes)
+	if err != nil {
 		// If re-parse fails, return the cyclic data with a warning.
 		// This shouldn't happen since the same bytes parsed successfully before.
 		result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: failed to re-parse for deep copy fallback: %v", err))
@@ -1259,4 +1258,22 @@ func joinedErrors(err error) []error {
 		return multi.Unwrap()
 	}
 	return []error{err}
+}
+
+// decodeOriginal decodes the bytes a document was parsed from into a generic
+// map, to get a copy that resolution has not touched. YAML reads both formats,
+// but it refuses a repeated object key, which encoding/json accepts (the last
+// value wins) and which the JSON path therefore parsed; JSON is tried when YAML
+// refuses.
+func decodeOriginal(data []byte) (map[string]any, error) {
+	var m map[string]any
+	yamlErr := yaml.Unmarshal(data, &m)
+	if yamlErr == nil {
+		return m, nil
+	}
+	var j map[string]any
+	if json.Unmarshal(data, &j) == nil {
+		return j, nil
+	}
+	return nil, yamlErr
 }
