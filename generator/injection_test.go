@@ -39,6 +39,22 @@ func injectionSpec(site string) map[string]any {
 	v := s.v
 	petRef := map[string]any{"$ref": "#/components/schemas/" + v("schema.name", "Pet")}
 	pathParam := v("param.path.name", "id")
+	// Typed parameters take different branches in the router and binder, each
+	// with its own generated error message.
+	intName, numName, boolName := v("param.path.int.name", "pi"), v("param.path.num.name", "pn"), v("param.path.bool.name", "pb")
+	typed := func(name, in, typ string) map[string]any {
+		p := map[string]any{"name": name, "in": in, "schema": map[string]any{"type": typ}}
+		if in == "path" {
+			p["required"] = true
+		}
+		return p
+	}
+	pathParams := func() []any {
+		return []any{
+			map[string]any{"name": pathParam, "in": "path", "required": true, "description": v("param.path.desc", "d"), "schema": map[string]any{"type": "string"}},
+			typed(intName, "path", "integer"), typed(numName, "path", "number"), typed(boolName, "path", "boolean"),
+		}
+	}
 	secName := v("sec.name", "ApiKey")
 	return map[string]any{
 		"openapi": "3.0.3",
@@ -54,16 +70,18 @@ func injectionSpec(site string) map[string]any {
 		}},
 		"tags": []any{map[string]any{"name": v("tag.name", "pets"), "description": v("tag.desc", "d")}},
 		"paths": map[string]any{
-			v("path.literal", "/pets") + "/{" + pathParam + "}": map[string]any{
+			v("path.literal", "/pets") + "/{" + pathParam + "}/{" + intName + "}/{" + numName + "}/{" + boolName + "}": map[string]any{
 				"get": map[string]any{
 					"operationId": v("op.id", "getPet"), "summary": v("op.summary", "s"), "description": v("op.desc", "d"),
 					"tags": []any{v("tag.name", "pets")},
-					"parameters": []any{
-						map[string]any{"name": pathParam, "in": "path", "required": true, "description": v("param.path.desc", "d"), "schema": map[string]any{"type": "string"}},
+					"parameters": append(pathParams(),
+						typed(v("param.query.int.name", "qi"), "query", "integer"),
+						typed(v("param.header.int.name", "X-Int"), "header", "integer"),
+						typed(v("param.cookie.int.name", "ci"), "cookie", "integer"),
 						map[string]any{"name": v("param.query.name", "limit"), "in": "query", "description": v("param.query.desc", "d"), "schema": map[string]any{"type": "string", enumKey: []any{v("param.query.enum", "a"), "b"}, "default": v("param.query.default", "a")}},
 						map[string]any{"name": v("param.header.name", "X-Trace"), "in": "header", "schema": map[string]any{"type": "string"}},
 						map[string]any{"name": v("param.cookie.name", "sid"), "in": "cookie", "schema": map[string]any{"type": "string"}},
-					},
+					),
 					"security": []any{map[string]any{secName: []any{v("sec.req.scope", "read")}}},
 					"responses": map[string]any{
 						"200": map[string]any{
@@ -76,7 +94,7 @@ func injectionSpec(site string) map[string]any {
 				},
 				"put": map[string]any{
 					"operationId": "putPet",
-					"parameters":  []any{map[string]any{"name": pathParam, "in": "path", "required": true, "schema": map[string]any{"type": "string"}}},
+					"parameters":  pathParams(),
 					"requestBody": map[string]any{"description": v("req.desc", "d"), "required": true, "content": map[string]any{v("req.media", "application/json"): map[string]any{"schema": petRef}}},
 					"responses":   map[string]any{"204": map[string]any{"description": "none"}},
 				},
@@ -120,6 +138,7 @@ var injectionSiteNames = []string{
 	"info.title", "info.description", "info.version", "info.tos", "info.contact.name", "info.contact.url", "info.contact.email", "info.license.name", "info.license.url",
 	"server.url", "server.desc", "server.var.default", "server.var.enum", "server.var.desc", "tag.name", "tag.desc",
 	"path.literal", "param.path.name", "param.path.desc", "op.id", "op.summary", "op.desc",
+	"param.path.int.name", "param.path.num.name", "param.path.bool.name", "param.query.int.name", "param.header.int.name", "param.cookie.int.name",
 	"param.query.name", "param.query.desc", "param.query.enum", "param.query.default", "param.header.name", "param.cookie.name",
 	"sec.req.scope", "resp.desc", "resp.header.name", "resp.header.desc", "resp.media", "resp.default.desc", "req.desc", "req.media",
 	"schema.name", "schema.desc", "schema.title", "prop.name", "prop.desc", "prop.pattern", "prop.format", "prop.default", "prop.example", "prop.enum",

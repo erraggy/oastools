@@ -149,21 +149,21 @@ func (r *ServerRouter) handle{{.MethodName}}(w http.ResponseWriter, req *http.Re
 	// Extract path parameter: {{.Name | comment}}
 	{{- if eq .SchemaType "integer"}}
 	if v, err := strconv.ParseInt(PathParam(req, {{.Name | quote}}), 10, 64); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
+		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "number"}}
 	if v, err := strconv.ParseFloat(PathParam(req, {{.Name | quote}}), 64); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
+		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "boolean"}}
 	if v, err := strconv.ParseBool(PathParam(req, {{.Name | quote}})); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
+		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	} else {
 		srvReq.{{.FieldName}} = v

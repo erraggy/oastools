@@ -90,21 +90,21 @@ func handle{{.MethodName}}Chi(server ServerInterface, w http.ResponseWriter, req
 	// Extract path parameter: {{.Name | comment}}
 	{{- if eq .SchemaType "integer"}}
 	if v, err := strconv.ParseInt(chi.URLParam(req, {{.Name | quote}}), 10, 64); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
+		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "number"}}
 	if v, err := strconv.ParseFloat(chi.URLParam(req, {{.Name | quote}}), 64); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
+		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	} else {
 		srvReq.{{.FieldName}} = {{.GoType}}(v)
 	}
 	{{- else if eq .SchemaType "boolean"}}
 	if v, err := strconv.ParseBool(chi.URLParam(req, {{.Name | quote}})); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid path parameter: {{.Name}}")
+		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	} else {
 		srvReq.{{.FieldName}} = v
