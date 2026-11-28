@@ -158,6 +158,8 @@ Automatic format detection and preservation (JSON/YAML), external reference reso
 3. Follow [conventional commits](https://conventionalcommits.org) (e.g., `feat(parser): add feature`)
 4. Submit a PR
 
+The [contributing guide](CONTRIBUTING.md) covers the workflow, code standards and testing requirements.
+
 See [WORKFLOW.md](https://github.com/erraggy/oastools/blob/main/WORKFLOW.md) for guidelines.
 
 ## License

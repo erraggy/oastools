@@ -59,15 +59,15 @@ See [CLAUDE.md](CLAUDE.md#benchmark-reliability-and-performance-regression-detec
 
 ## When to Update Benchmarks
 
-### Automatic (CI)
+### Release (CI, started by `/prepare-release`)
 
-Benchmarks are **automatically captured** when you push a version tag. The CI workflow:
+The benchmark workflow runs **only when it is dispatched**; pushing a tag does not start it. `/prepare-release` dispatches it on the pre-release branch with `output_mode=commit`, so the file is in the release PR before tagging. The CI workflow:
 
-- Runs 9 packages in parallel (~5 min wall time vs ~20 min sequential)
+- Runs 10 packages in parallel (~5 min wall time vs ~20 min sequential)
 - Commits results to `benchmarks/benchmark-v1.X.Y.txt`
 - Compares with the previous version using benchstat
 
-**No manual action required for releases.**
+**A release prepared with `/prepare-release` needs no manual step.** A tag pushed without it has no benchmark file until you dispatch the workflow (see "Post-Tag Workflow" below).
 
 ### Manual (Development)
 
@@ -118,15 +118,18 @@ The `/prepare-release` skill automates this entire process.
 
 ### Post-Tag Workflow (Fallback)
 
-If you push a tag without running benchmarks first, the CI workflow will:
-
-1. Run benchmarks on the tagged version
-2. Create a separate PR to add the benchmark file
+If a tag was pushed without running benchmarks first, nothing runs automatically: `benchmark.yml` is manual dispatch only. Run it against the tag. It runs the benchmarks on the tagged version and opens a separate PR adding the benchmark file:
 
 ```bash
 git tag v1.X.Y
 git push origin v1.X.Y
-# Workflow creates PR automatically
+gh workflow run benchmark.yml -f version=v1.X.Y -f output_mode=pr
+```
+
+Opening that PR needs the repository setting "Allow GitHub Actions to create and approve pull requests", which is off for this repository. With it off the workflow still runs every benchmark, commits the file and pushes `chore/benchmark-v1.X.Y`, and then its last step fails with "GitHub Actions is not permitted to create or approve pull requests". Open the PR yourself:
+
+```bash
+gh pr create --base main --head chore/benchmark-v1.X.Y --title "chore: add benchmark results for v1.X.Y" --body "Benchmark results for v1.X.Y."
 ```
 
 Monitor the workflow:
@@ -436,7 +439,7 @@ benchmarks/
 | Location | `benchmarks/` | `benchmarks/local/` |
 | Consistency | ✅ Reproducible | ❌ Varies with system load |
 | Comparison | ✅ Apples-to-apples | ❌ Cross-platform variance |
-| Creation | Pre-release workflow or tag push | Manual via `make bench-release` |
+| Creation | Pre-release workflow, or a manual dispatch after a tag | Manual via `make bench-release` |
 
 **Best Practice:** Use CI benchmarks for cross-version comparisons. Local benchmarks are useful for quick regression checks during development but should not be used for official release comparisons.
 
@@ -448,7 +451,7 @@ The benchmark workflow supports three output modes via the `output_mode` paramet
 
 | Mode | Use Case | Behavior |
 |------|----------|----------|
-| `pr` | Tag push (default) | Creates PR to add benchmark to main |
+| `pr` | Manual dispatch after a tag (default) | Pushes `chore/benchmark-v1.X.Y` and opens a PR to main; see the note below |
 | `commit` | Pre-release branch | Commits directly to the specified ref |
 | `artifact` | Batch backfill | Uploads artifact only, no commit |
 

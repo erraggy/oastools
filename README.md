@@ -86,7 +86,7 @@ Requires Go 1.26+.
 
 ## Contributing
 
-Fork, branch, `make check`, [conventional commits](https://conventionalcommits.org). See [WORKFLOW.md](WORKFLOW.md) for the full process.
+Fork, branch, `make check`, [conventional commits](https://conventionalcommits.org). See [CONTRIBUTING.md](CONTRIBUTING.md) for the guide and [WORKFLOW.md](WORKFLOW.md) for the full process.
 
 ## License
 

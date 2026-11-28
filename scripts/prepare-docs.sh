@@ -26,7 +26,7 @@ echo "Skipping index.md (hand-crafted landing page, checked into git)"
 
 # 2. Copy root level docs (user-facing only; internal dev docs stay in GitHub)
 echo "Copying root level markdown files..."
-cp CONTRIBUTORS.md "$DOCS_DIR/" || true
+cp CONTRIBUTING.md "$DOCS_DIR/" || true
 cp LICENSE "$DOCS_DIR/LICENSE.md" || true
 cp benchmarks.md "$DOCS_DIR/" || true
 

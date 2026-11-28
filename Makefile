@@ -647,7 +647,7 @@ docs-clean:
 	@rm -rf .tmp/
 	@rm -f mkdocs.log mkdocs_error.log
 	@rm -f docs/index.md.tmp
-	@rm -f docs/CONTRIBUTORS.md docs/LICENSE.md docs/benchmarks.md
+	@rm -f docs/CONTRIBUTING.md docs/CONTRIBUTORS.md docs/LICENSE.md docs/benchmarks.md
 	@rm -rf docs/packages docs/examples
 
 ## lint-links: Check for broken links in assembled docs

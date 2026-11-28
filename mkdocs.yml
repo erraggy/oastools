@@ -120,6 +120,6 @@ nav:
     - Building the MCP Server: blog/building-the-mcp-server.md
   - "📄 White Paper": whitepaper.md
   - Project Info:
-    - Contributing: CONTRIBUTORS.md
+    - Contributing: CONTRIBUTING.md
     - License: LICENSE.md
   - API Documentation: https://pkg.go.dev/github.com/erraggy/oastools
