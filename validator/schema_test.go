@@ -49,6 +49,12 @@ func TestValidateEnumEdgeCases(t *testing.T) {
 			expectError: false,
 		},
 		{
+			name:        "integer enum - uint64 large integer value",
+			schemaType:  "integer",
+			enumValues:  []any{0, uint64(18446744073709551615)},
+			expectError: false,
+		},
+		{
 			name:          "integer enum - float with decimal",
 			schemaType:    "integer",
 			enumValues:    []any{1, 2.5, 3},
@@ -78,6 +84,12 @@ func TestValidateEnumEdgeCases(t *testing.T) {
 			name:        "number enum - mixed int and float",
 			schemaType:  "number",
 			enumValues:  []any{1, 2.5, 3},
+			expectError: false,
+		},
+		{
+			name:        "number enum - uint64 large value",
+			schemaType:  "number",
+			enumValues:  []any{uint64(18446744073709551615), 3.14},
 			expectError: false,
 		},
 		{
@@ -605,3 +617,155 @@ func TestValidate_ValidSchemaNames(t *testing.T) {
 		})
 	}
 }
+
+// TestValidateEnumNullableOAS30 tests that OAS 3.0 nullable schemas allow null in enum.
+func TestValidateEnumNullableOAS30(t *testing.T) {
+	tests := []struct {
+		name          string
+		schemaType    string
+		nullable      bool
+		enumValues    []any
+		expectError   bool
+		errorContains string
+	}{
+		{
+			name:        "nullable string enum with null",
+			schemaType:  "string",
+			nullable:    true,
+			enumValues:  []any{"red", "green", nil},
+			expectError: false,
+		},
+		{
+			name:          "non-nullable string enum with null",
+			schemaType:    "string",
+			nullable:      false,
+			enumValues:    []any{"red", "green", nil},
+			expectError:   true,
+			errorContains: "must be a string",
+		},
+		{
+			name:        "nullable integer enum with null",
+			schemaType:  "integer",
+			nullable:    true,
+			enumValues:  []any{1, 2, nil},
+			expectError: false,
+		},
+		{
+			name:          "non-nullable integer enum with null",
+			schemaType:    "integer",
+			nullable:      false,
+			enumValues:    []any{1, 2, nil},
+			expectError:   true,
+			errorContains: "must be an integer",
+		},
+		{
+			name:        "nullable number enum with null",
+			schemaType:  "number",
+			nullable:    true,
+			enumValues:  []any{1.5, 2.5, nil},
+			expectError: false,
+		},
+		{
+			name:          "non-nullable number enum with null",
+			schemaType:    "number",
+			nullable:      false,
+			enumValues:    []any{1.5, 2.5, nil},
+			expectError:   true,
+			errorContains: "must be a number",
+		},
+		{
+			name:        "nullable boolean enum with null",
+			schemaType:  "boolean",
+			nullable:    true,
+			enumValues:  []any{true, false, nil},
+			expectError: false,
+		},
+		{
+			name:          "non-nullable boolean enum with null",
+			schemaType:    "boolean",
+			nullable:      false,
+			enumValues:    []any{true, false, nil},
+			expectError:   true,
+			errorContains: "must be a boolean",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := &parser.OAS3Document{
+				OpenAPI: "3.0.3",
+				Info: &parser.Info{
+					Title:   "Test API",
+					Version: "1.0.0",
+				},
+				Paths: map[string]*parser.PathItem{},
+				Components: &parser.Components{
+					Schemas: map[string]*parser.Schema{
+						"TestEnum": {
+							Type:     tt.schemaType,
+							Nullable: tt.nullable,
+							Enum:     tt.enumValues,
+						},
+					},
+				},
+			}
+
+			parseResult := &parser.ParseResult{
+				Version:    "3.0.3",
+				OASVersion: parser.OASVersion303,
+				Document:   doc,
+			}
+
+			v := New()
+			result, err := v.ValidateParsed(*parseResult)
+			require.NoError(t, err)
+
+			if tt.expectError {
+				foundEnumError := false
+				for _, e := range result.Errors {
+					if strings.Contains(e.Path, "enum") && strings.Contains(e.Message, tt.errorContains) {
+						foundEnumError = true
+						break
+					}
+				}
+				assert.True(t, foundEnumError, "Expected enum validation error containing %q, got errors: %v", tt.errorContains, result.Errors)
+			} else {
+				for _, e := range result.Errors {
+					if strings.Contains(e.Path, "enum") {
+						t.Errorf("Unexpected enum error: %s", e.String())
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestValidateEnumIssue614 verifies the exact reproduction from issue #614 passes validation.
+func TestValidateEnumIssue614(t *testing.T) {
+	spec := `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color:
+      type: string
+      nullable: true
+      enum: [red, green, null]
+    Counter:
+      type: integer
+      format: uint64
+      enum: [0, 18446744073709551615]
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	result, err := ValidateWithOptions(WithParsed(*parsed))
+	require.NoError(t, err)
+
+	for _, e := range result.Errors {
+		if strings.Contains(e.Path, "enum") {
+			t.Errorf("Unexpected enum validation error: %s", e.String())
+		}
+	}
+}
+

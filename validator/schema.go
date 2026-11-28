@@ -2,6 +2,7 @@ package validator
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -86,6 +87,11 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 	for i, enumVal := range schema.Enum {
 		enumPath := path + ".enum[" + strconv.Itoa(i) + "]"
 
+		// In OAS 3.0, null is allowed as an enum member when nullable is true.
+		if schema.Nullable && enumVal == nil {
+			continue
+		}
+
 		switch schema.Type {
 		case "string":
 			if _, ok := enumVal.(string); !ok {
@@ -97,12 +103,22 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 				)
 			}
 		case "integer":
-			// Check if it's an integer (can be int, int32, int64, or float64 with no decimal part)
+			// Check if it's an integer (can be any int/uint variant, or float with no decimal part)
 			switch ev := enumVal.(type) {
-			case int, int32, int64:
+			case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 				// Valid integer
 			case float64:
-				if ev != float64(int64(ev)) {
+				if ev != math.Trunc(ev) || math.IsNaN(ev) || math.IsInf(ev, 0) {
+					v.addError(result, enumPath,
+						fmt.Sprintf("Enum value must be an integer (found %v)", enumVal),
+						withSpecRef(getJSONSchemaRef()),
+						withField("enum"),
+						withValue(enumVal),
+					)
+				}
+			case float32:
+				f := float64(ev)
+				if f != math.Trunc(f) || math.IsNaN(f) || math.IsInf(f, 0) {
 					v.addError(result, enumPath,
 						fmt.Sprintf("Enum value must be an integer (found %v)", enumVal),
 						withSpecRef(getJSONSchemaRef()),
@@ -119,9 +135,9 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 				)
 			}
 		case "number":
-			// Check if it's a number (int or float)
+			// Check if it's a number (int, uint, or float)
 			switch enumVal.(type) {
-			case int, int32, int64, float32, float64:
+			case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 				// Valid number
 			default:
 				v.addError(result, enumPath,
