@@ -1352,3 +1352,140 @@ func TestValidateOAS3RequestBody_InvalidMediaType(t *testing.T) {
 		})
 	}
 }
+
+// TestComponentResponseAliasNeedsNoDescription covers a `$ref` entry under
+// components.responses. The parser keeps a reference verbatim, with every
+// sibling field empty, and the target carries the description, as the entries
+// of components.parameters and components.requestBodies already allow.
+func TestComponentResponseAliasNeedsNoDescription(t *testing.T) {
+	const missing = "Response must have a description"
+
+	for _, version := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(version, func(t *testing.T) {
+			alias := validateSpec(t, `
+openapi: `+version+`
+info: {title: t, version: "1"}
+paths: {}
+components:
+  responses:
+    Ok:
+      description: ok
+    Alias:
+      $ref: '#/components/responses/Ok'
+`)
+			assert.False(t, resultHasMessage(alias, missing), "a $ref alias takes its description from the target")
+
+			inline := validateSpec(t, `
+openapi: `+version+`
+info: {title: t, version: "1"}
+paths: {}
+components:
+  responses:
+    Bare: {}
+`)
+			assert.True(t, resultHasMessage(inline, missing), "an inline response still needs a description")
+		})
+	}
+}
+
+// TestSecurityRequirementNamesAsURIs covers the 3.2 form of a Security
+// Requirement name: "either correspond to a security scheme declared in the
+// Security Schemes under the Components Object, or be the URI of a Security
+// Scheme Object".
+//
+// A name is read as a URI only when it cannot be a component name and has a
+// URI's shape, so a mistyped component name is still reported. A local pointer
+// into the components is resolved. An external one cannot be, and is left alone.
+func TestSecurityRequirementNamesAsURIs(t *testing.T) {
+	const undefined = "references undefined security scheme"
+
+	doc := func(version, rootSecurity, opSecurity string) string {
+		return `
+openapi: ` + version + `
+info: {title: t, version: "1"}
+security:
+  - ` + rootSecurity + `: []
+paths:
+  /items:
+    get:
+      security:
+        - ` + opSecurity + `: []
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+`
+	}
+
+	tests := []struct {
+		name     string
+		spec     string
+		wantName string // empty when nothing may be reported
+	}{
+		{
+			name: "3.2 a declared name, as before",
+			spec: doc("3.2.0", "bearer", "bearer"),
+		},
+		{
+			name: "3.2 a local pointer to a declared scheme",
+			spec: doc("3.2.0", `"#/components/securitySchemes/bearer"`, `"#/components/securitySchemes/bearer"`),
+		},
+		{
+			name: "3.2 a relative external URI",
+			spec: doc("3.2.0", `"shared.yaml#/components/securitySchemes/apiKey"`, `"shared.yaml#/components/securitySchemes/apiKey"`),
+		},
+		{
+			name: "3.2 an absolute external URI",
+			spec: doc("3.2.0", `"https://example.com/schemes.yaml#/components/securitySchemes/apiKey"`, `"https://example.com/schemes.yaml#/components/securitySchemes/apiKey"`),
+		},
+		{
+			name: "3.2 a local pointer outside the components is left unchecked",
+			spec: doc("3.2.0", `"#/x-schemes/shared"`, `"#/x-schemes/shared"`),
+		},
+		{
+			name:     "3.2 a local pointer to a scheme that is not declared",
+			spec:     doc("3.2.0", `"#/components/securitySchemes/missing"`, "bearer"),
+			wantName: "#/components/securitySchemes/missing",
+		},
+		{
+			name:     "3.2 an undefined plain name is still reported",
+			spec:     doc("3.2.0", "bearer", "nope"),
+			wantName: "nope",
+		},
+		{
+			name:     "3.2 a name that is neither a component name nor a URI",
+			spec:     doc("3.2.0", `"my scheme"`, "bearer"),
+			wantName: "my scheme",
+		},
+		{
+			name:     "3.1 a URI is not a security requirement name before 3.2",
+			spec:     doc("3.1.0", "bearer", `"#/components/securitySchemes/bearer"`),
+			wantName: "#/components/securitySchemes/bearer",
+		},
+		{
+			name:     "3.0 a URI is not a security requirement name before 3.2",
+			spec:     doc("3.0.3", `"shared.yaml#/components/securitySchemes/apiKey"`, "bearer"),
+			wantName: "shared.yaml#/components/securitySchemes/apiKey",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+
+			var reported []string
+			for _, e := range result.Errors {
+				if strings.Contains(e.Message, undefined) {
+					reported = append(reported, e.Message)
+				}
+			}
+			if tt.wantName == "" {
+				assert.Empty(t, reported)
+				return
+			}
+			require.Len(t, reported, 1)
+			assert.Contains(t, reported[0], ": "+tt.wantName)
+		})
+	}
+}

@@ -3,11 +3,13 @@ package validator
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -333,6 +335,13 @@ func (v *Validator) validateOAS3Components(doc *parser.OAS3Document, result *Val
 	// Validate responses
 	for name, response := range doc.Components.Responses {
 		if response == nil {
+			continue
+		}
+		// A pure $ref alias to another response is valid OAS, and arrives from the
+		// parser with every sibling field empty. The target carries the
+		// description, and is validated in its own right. Mirrors the parameter and
+		// request body loops.
+		if response.Ref != "" {
 			continue
 		}
 
@@ -720,6 +729,35 @@ func (v *Validator) warnUnusedPathParams(
 	}
 }
 
+// securitySchemeDefined reports whether a Security Requirement name refers to a
+// security scheme, given the names the Components Object declares.
+//
+// From 3.2 a name may instead be the URI of a Security Scheme Object. A name is
+// read that way only when it cannot be a component name, which is to say it has a
+// "#", "/" or ":" in it, so a mistyped component name is still reported. A local
+// pointer into the declared schemes is resolved. An external URI, and a local
+// pointer elsewhere in the document, cannot be checked here and are accepted.
+func (v *Validator) securitySchemeDefined(name string, declared map[string]bool) bool {
+	if declared[name] {
+		return true
+	}
+	if v.oasVersion < parser.OASVersion320 {
+		return false
+	}
+	if !strings.ContainsAny(name, "#/:") || strings.ContainsAny(name, " \t\r\n") {
+		return false
+	}
+	if _, err := url.Parse(name); err != nil {
+		return false
+	}
+
+	token, local := pathutil.CutRefPrefix(name, pathutil.RefPrefixSecuritySchemes)
+	if !local {
+		return true
+	}
+	return declared[token] || declared[pathutil.DecodeRefToken(token)]
+}
+
 // validateOAS3SecurityRequirements validates security requirements reference existing schemes
 func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
 	// Get available security schemes
@@ -733,7 +771,7 @@ func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, r
 	// Validate root-level security requirements
 	for i, secReq := range doc.Security {
 		for schemeName := range secReq {
-			if !availableSchemes[schemeName] {
+			if !v.securitySchemeDefined(schemeName, availableSchemes) {
 				v.addError(result, "security["+strconv.Itoa(i)+"]."+schemeName,
 					fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
 					withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),
@@ -759,7 +797,7 @@ func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, r
 
 				for i, secReq := range op.Security {
 					for schemeName := range secReq {
-						if !availableSchemes[schemeName] {
+						if !v.securitySchemeDefined(schemeName, availableSchemes) {
 							v.addError(result, "paths."+pathPattern+"."+method+".security["+strconv.Itoa(i)+"]."+schemeName,
 								fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
 								withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),

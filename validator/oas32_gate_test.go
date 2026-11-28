@@ -837,3 +837,47 @@ func TestOAS32FieldGate_BoundsAcyclicPathItemChain(t *testing.T) {
 	assert.Len(t, result.Errors, maxPathItemNestingDepth+1,
 		"the walk should stop at the nesting bound, having reported once per link")
 }
+
+// TestGateLeavesSummaryOnAResponseReferenceAlone covers a response written as a
+// Reference Object. From 3.1 a Reference Object may carry `summary` and
+// `description` beside its `$ref`, so the `summary` there belongs to the
+// reference and not to a Response Object, which is where 3.2 added the field.
+func TestGateLeavesSummaryOnAResponseReferenceAlone(t *testing.T) {
+	const reference = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      responses:
+        "200":
+          $ref: '#/components/responses/Ok'
+          summary: The item list
+components:
+  responses:
+    Ok:
+      description: ok
+    Alias:
+      $ref: '#/components/responses/Ok'
+      summary: Same as Ok
+`
+	assert.Empty(t, gateErrors(t, reference), "summary beside a $ref is a Reference Object field")
+
+	t.Run("an inline response still carries the 3.2 field", func(t *testing.T) {
+		const inline = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      responses:
+        "200":
+          description: ok
+          summary: The item list
+`
+		gate := gateErrors(t, inline)
+		require.Len(t, gate, 1)
+		assert.Equal(t, "summary", gate[0].Field)
+		assert.Equal(t, "paths./items.get.responses.200.summary", gate[0].Path)
+	})
+}

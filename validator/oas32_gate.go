@@ -350,7 +350,10 @@ func (g *oas32Gate) response(resp *parser.Response) {
 	if resp == nil {
 		return
 	}
-	if resp.Summary != "" {
+	// A response written as a Reference Object carries its `summary` as the
+	// reference's own field, which 3.1 introduced, and not as the Response Object
+	// field that 3.2 added.
+	if resp.Ref == "" && resp.Summary != "" {
 		g.reportIn("summary", "summary", refResponse)
 	}
 	g.content(resp.Content)
