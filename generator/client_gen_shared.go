@@ -59,20 +59,29 @@ func writeURLBuilding(buf *bytes.Buffer, path string, pathParams []pathParam) {
 // that fill it, in the order the parameters occur in the path. Each {name} that
 // is a declared path parameter becomes %v; every other character is literal.
 func pathFormat(path string, params []pathParam) (format string, args []string) {
-	vars := make(map[string]string, len(params))
-	for _, pp := range params {
-		vars[pp.name] = pp.varName
+	// Match each placeholder as a declared "{name}" token at the current
+	// position. Searching ahead for a closing brace instead would rescan the
+	// rest of the path at every "{", which is quadratic in a path the spec
+	// controls.
+	tokens := make([]string, len(params))
+	for i, pp := range params {
+		tokens[i] = "{" + pp.name + "}"
 	}
 	var b strings.Builder
 	for i := 0; i < len(path); {
 		if path[i] == '{' {
-			if end := strings.IndexByte(path[i:], '}'); end > 0 {
-				if v, ok := vars[path[i+1:i+end]]; ok {
+			matched := false
+			for k, tok := range tokens {
+				if strings.HasPrefix(path[i:], tok) {
 					b.WriteString("%v")
-					args = append(args, v)
-					i += end + 1
-					continue
+					args = append(args, params[k].varName)
+					i += len(tok)
+					matched = true
+					break
 				}
+			}
+			if matched {
+				continue
 			}
 		}
 		if path[i] == '%' {

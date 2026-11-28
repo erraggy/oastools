@@ -2,9 +2,12 @@ package generator
 
 import (
 	"bytes"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPathFormat(t *testing.T) {
@@ -38,4 +41,19 @@ func TestWriteURLBuildingQuotesTheTemplate(t *testing.T) {
 	buf.Reset()
 	writeURLBuilding(&buf, "/plain", nil)
 	assert.Equal(t, "\tpath := \"/plain\"\n", buf.String())
+}
+
+// A path with many "{" and no matching "}" must not make formatting quadratic:
+// the spec controls the path.
+func TestPathFormatIsLinearOnUnmatchedBraces(t *testing.T) {
+	path := "/" + strings.Repeat("{", 3_000_000) + "x"
+	params := []pathParam{{name: "id", varName: "id"}}
+
+	done := make(chan struct{})
+	go func() { pathFormat(path, params); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "too slow", "formatting a 3,000,000 brace path took over 2s")
+	}
 }
