@@ -12,8 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/erraggy/oastools/oaserrors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 )
 
 // A resolver is allowed to be used for several documents, and its node budget
@@ -80,31 +82,55 @@ func TestResolveAllRefs_ReportsEveryFailureAndDropsTheMemo(t *testing.T) {
 	assert.Nil(t, r.failedLoads)
 }
 
+// fullyConnectedSchemas returns a document of n schemas that each reference
+// every other one. The shallow pass fails on it with ref_depth after a few
+// hundred values, because sharing resolved maps builds pointer cycles; the deep
+// copy pass then walks tens of thousands.
+func fullyConnectedSchemas(n int) string {
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n")
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "    N%d:\n      type: object\n      properties:\n", i)
+		for j := 0; j < n; j++ {
+			if j != i {
+				fmt.Fprintf(&b, "        p%d: {$ref: '#/components/schemas/N%d'}\n", j, j)
+			}
+		}
+	}
+	return b.String()
+}
+
 // The deep copy retry can hit the node limit after the shallow pass failed for
 // another reason. It must return the document as written, as the shallow pass
 // does, not one that is partly inlined.
 func TestResolveRefs_NodeLimitInTheDeepRetryReturnsTheDocumentAsWritten(t *testing.T) {
-	const spec = "../testdata/corpus/digitalocean-public.v2.yaml"
-	if _, err := os.Stat(spec); err != nil {
-		t.Skip("corpus not downloaded (make corpus-download)")
-	}
+	const limit = 1000
+	spec := []byte(fullyConnectedSchemas(3))
 
-	plain, err := ParseWithOptions(WithFilePath(spec))
+	// The premise: the shallow pass stops on ref_depth, under the limit, so the
+	// deep pass is the one that meets it. Without this the test could pass by
+	// exercising the other branch.
+	var raw map[string]any
+	require.NoError(t, yaml.Unmarshal(spec, &raw))
+	shallow := NewRefResolver(".", 0, 0, 0)
+	shallow.ShallowCopy = true
+	shallow.SetMaxResolvedNodes(limit)
+	err := shallow.ResolveAllRefs(raw)
+	var depth *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &depth)
+	require.Equal(t, "ref_depth", depth.ResourceType, "the shallow pass must fail on depth, not on the limit")
+	require.Less(t, shallow.nodesVisited, int64(limit))
+
+	plain, err := ParseWithOptions(WithBytes(spec))
 	require.NoError(t, err)
 	want, err := json.Marshal(plain.Document)
 	require.NoError(t, err)
 
-	// This spec fails the shallow pass with ref_depth after tens of thousands of
-	// values and the deep pass needs over 100,000. Map order decides which pass
-	// meets a limit of 100,000 first, so several runs make sure the deep pass is
-	// the one that stops in at least one: five runs in six, each.
-	for i := 0; i < 8; i++ {
-		limited, err := ParseWithOptions(WithFilePath(spec), WithResolveRefs(true), WithMaxResolvedNodes(100_000))
-		require.NoError(t, err)
-		got, err := json.Marshal(limited.Document)
-		require.NoError(t, err)
+	limited, err := ParseWithOptions(WithBytes(spec), WithResolveRefs(true), WithMaxResolvedNodes(limit))
+	require.NoError(t, err)
+	got, err := json.Marshal(limited.Document)
+	require.NoError(t, err)
 
-		require.Contains(t, strings.Join(limited.Warnings, "\n"), "resolved_nodes", "run %d", i)
-		assert.True(t, string(want) == string(got), "run %d: the document must come back exactly as written", i)
-	}
+	require.Contains(t, strings.Join(limited.Warnings, "\n"), "resolved_nodes")
+	assert.True(t, string(want) == string(got), "the document must come back exactly as written")
 }
