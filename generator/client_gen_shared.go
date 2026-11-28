@@ -3,6 +3,7 @@ package generator
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/parser"
@@ -37,24 +38,51 @@ func writeMethodSignature(buf *bytes.Buffer, methodName string, params []string,
 	fmt.Fprintf(buf, "func (c *Client) %s(%s) (%s, error) {\n", methodName, strings.Join(params, ", "), responseType)
 }
 
-// writeURLBuilding writes the URL path construction code.
+// writeURLBuilding writes the URL path construction code. The path comes from
+// the spec, so it is written as a quoted Go literal, and a literal percent sign
+// is doubled so fmt.Sprintf does not read it as a verb.
 func writeURLBuilding(buf *bytes.Buffer, path string, pathParams []pathParam) {
 	buf.WriteString("\tpath := ")
-	if len(pathParams) > 0 {
-		buf.WriteString("fmt.Sprintf(\"")
-		pathTemplate := path
-		for _, pp := range pathParams {
-			pathTemplate = strings.ReplaceAll(pathTemplate, "{"+pp.name+"}", "%v")
-		}
-		buf.WriteString(pathTemplate)
-		buf.WriteString("\"")
-		for _, pp := range pathParams {
-			buf.WriteString(", " + pp.varName)
-		}
-		buf.WriteString(")\n")
-	} else {
+	template, args := pathFormat(path, pathParams)
+	if len(args) == 0 {
 		fmt.Fprintf(buf, "%q\n", path)
+		return
 	}
+	buf.WriteString("fmt.Sprintf(" + strconv.Quote(template))
+	for _, a := range args {
+		buf.WriteString(", " + a)
+	}
+	buf.WriteString(")\n")
+}
+
+// pathFormat turns an OpenAPI path into a fmt format string and the variables
+// that fill it, in the order the parameters occur in the path. Each {name} that
+// is a declared path parameter becomes %v; every other character is literal.
+func pathFormat(path string, params []pathParam) (format string, args []string) {
+	vars := make(map[string]string, len(params))
+	for _, pp := range params {
+		vars[pp.name] = pp.varName
+	}
+	var b strings.Builder
+	for i := 0; i < len(path); {
+		if path[i] == '{' {
+			if end := strings.IndexByte(path[i:], '}'); end > 0 {
+				if v, ok := vars[path[i+1:i+end]]; ok {
+					b.WriteString("%v")
+					args = append(args, v)
+					i += end + 1
+					continue
+				}
+			}
+		}
+		if path[i] == '%' {
+			b.WriteString("%%")
+		} else {
+			b.WriteByte(path[i])
+		}
+		i++
+	}
+	return b.String(), args
 }
 
 // writeQueryStringBuilding writes the query string construction code.

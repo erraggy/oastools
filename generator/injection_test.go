@@ -27,7 +27,13 @@ type injectionSites struct{ at string }
 
 func (s injectionSites) v(site, benign string) string {
 	if s.at == site {
-		return hostile(strings.NewReplacer(".", "", "-", "").Replace(site))
+		h := hostile(strings.NewReplacer(".", "", "-", "").Replace(site))
+		if strings.HasPrefix(benign, "/") {
+			// A path must start with a slash or the whole document is refused
+			// and the site is never reached.
+			return "/" + h
+		}
+		return h
 	}
 	return benign
 }
@@ -146,6 +152,13 @@ var injectionSiteNames = []string{
 	"sec.name", "sec.apikey.name", "sec.desc", "sec.bearer.format", "sec.authurl", "sec.tokenurl", "sec.refreshurl", "sec.scope", "sec.scope.desc", "sec.oidc.url",
 }
 
+// refusedSites are the sites whose hostile value is a name the generator
+// refuses outright (see rejectUnrepresentableNames). Every other site must
+// generate, so that its output is actually checked.
+var refusedSites = map[string]bool{
+	"prop.name": true, "disc.prop": true, "param.query.name": true, "param.query.int.name": true,
+}
+
 var pwnedIdent = regexp.MustCompile(`^Pwned`)
 
 // assertNoInjection parses every generated Go file and fails if the output
@@ -173,31 +186,40 @@ func assertNoInjection(t *testing.T, result *GenerateResult) {
 
 func generateAll(t *testing.T, doc map[string]any, router string) *GenerateResult {
 	t.Helper()
+	result, err := generateAllErr(t, doc, router)
+	require.NoError(t, err)
+	return result
+}
+
+// generateAllErr is generateAll that hands back the generator's refusal.
+func generateAllErr(t *testing.T, doc map[string]any, router string) (*GenerateResult, error) {
+	t.Helper()
 	data, err := json.Marshal(doc)
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "spec.json")
 	require.NoError(t, os.WriteFile(path, data, 0o600))
 
-	result, err := GenerateWithOptions(
+	return GenerateWithOptions(
 		WithFilePath(path), WithPackageName("api"),
 		WithTypes(true), WithClient(true), WithServer(true), WithServerAll(), WithServerRouter(router),
 		WithSecurity(true), WithOAuth2Flows(true), WithCredentialMgmt(true), WithSecurityEnforce(true), WithOIDCDiscovery(true),
 		WithReadme(true), WithServerEmbedSpec(true),
 	)
-	if err != nil {
-		return nil
-	}
-	return result
 }
 
 func TestGeneratedCodeCannotBeInjected(t *testing.T) {
 	for _, router := range []string{"stdlib", "chi"} {
 		for _, site := range injectionSiteNames {
 			t.Run(router+"/"+site, func(t *testing.T) {
-				result := generateAll(t, injectionSpec(site), router)
-				if result == nil {
-					return // refusing the document is a safe outcome
+				result, err := generateAllErr(t, injectionSpec(site), router)
+				if refusedSites[site] {
+					require.Error(t, err, "the generator must refuse this name")
+					assert.Contains(t, err.Error(), "struct tag")
+					return
 				}
+				// Any other refusal is a failure: a site the generator refuses
+				// is a site this test never reaches, which is how a gap hid.
+				require.NoError(t, err, "an unexpected refusal means this site is not being tested")
 				assertNoInjection(t, result)
 			})
 		}
