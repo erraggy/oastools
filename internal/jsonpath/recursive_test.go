@@ -113,6 +113,19 @@ func within(t *testing.T, d time.Duration, what string, fn func()) {
 func TestRecursiveDescentVisitsSharedChildrenOnce(t *testing.T) {
 	doc := sharedChildren(30)
 
+	// Before the budget is spent the walk takes every path, so the first
+	// visitBudget visits can repeat a result; after it, each container is
+	// walked once. The work and the result are bounded either way.
+	for _, expr := range []string{"$..*", "$..a", "$..v"} {
+		p, err := Parse(expr)
+		require.NoError(t, err)
+		var got []any
+		within(t, 5*time.Second, "Get("+expr+")", func() { got = p.Get(doc) })
+		assert.Less(t, len(got), 3*visitBudget, expr)
+	}
+
+	// Remembering from the start, each is found once.
+	lowerVisitBudget(t, 0)
 	for _, expr := range []string{"$..*", "$..a", "$..v"} {
 		p, err := Parse(expr)
 		require.NoError(t, err)
@@ -138,6 +151,7 @@ func TestRecursiveModifyVisitsSharedChildrenOnce(t *testing.T) {
 // still be searched when another route reaches it at a shallow depth.
 func TestRecursiveDescentRevisitsAContainerReachedMoreShallowly(t *testing.T) {
 	suppressJSONPathLogger(t)
+	lowerVisitBudget(t, 0) // remember containers from the first visit
 
 	shared := map[string]any{"target": map[string]any{"v": 1}}
 	var deep any = shared
@@ -156,4 +170,52 @@ func TestRecursiveDescentRevisitsAContainerReachedMoreShallowly(t *testing.T) {
 	calls := 0
 	require.NoError(t, p.Modify(doc, func(elem any) any { calls++; return elem }))
 	assert.Equal(t, 1, calls)
+}
+
+// lowerVisitBudget makes walks remember containers after n visits for the rest
+// of the test. Tests that use it must not run in parallel.
+func lowerVisitBudget(t *testing.T, n int) {
+	t.Helper()
+	orig := visitBudget
+	visitBudget = n
+	t.Cleanup(func() { visitBudget = orig })
+}
+
+func TestVisitSetRemembersNothingWithinTheBudget(t *testing.T) {
+	v := &visitSet{}
+	a, b := map[string]any{"x": 1}, []any{1}
+	for i := 0; i < visitBudget; i++ {
+		require.True(t, v.first(a, 0))
+		require.True(t, v.first(b, 0))
+		if v.visits >= visitBudget {
+			break
+		}
+	}
+	assert.Nil(t, v.seen, "a tree-sized walk must not allocate the map")
+	assert.True(t, v.first("scalar", 0), "scalars are always walked")
+}
+
+func TestVisitSetRemembersAfterTheBudget(t *testing.T) {
+	lowerVisitBudget(t, 2)
+	v := &visitSet{}
+	m := map[string]any{"x": 1}
+	assert.True(t, v.first(m, 3))
+	assert.True(t, v.first(m, 3))
+	assert.Nil(t, v.seen)
+	assert.True(t, v.first(m, 3), "the first visit once it is remembering")
+	assert.False(t, v.first(m, 3), "then it is seen")
+	assert.False(t, v.first(m, 5), "reached more deeply: skipped")
+	assert.True(t, v.first(m, 1), "reached more shallowly: walked again")
+	assert.False(t, v.first(m, 2))
+}
+
+// Chained descents have several start nodes, one inside another: that is the
+// case the dedupe is for. A single start node needs none.
+func TestChainedDescentsStillTerminateQuicklyWithTheBudget(t *testing.T) {
+	doc := chainDoc(150)
+	p, err := Parse("$..*..*..*..*..*")
+	require.NoError(t, err)
+	var got []any
+	within(t, 2*time.Second, "chained descents", func() { got = p.Get(doc) })
+	assert.LessOrEqual(t, len(got), 50_000)
 }

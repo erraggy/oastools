@@ -154,7 +154,7 @@ func (p *Path) Modify(doc any, fn func(any) any) error {
 		// would call fn on a node once per matched ancestor. Gather every
 		// container once, before any change, and apply the child segment to each.
 		var containers []any
-		seen := make(map[nodeID]int)
+		seen := &visitSet{}
 		for _, parent := range parents {
 			collectContainers(parent, &containers, 0, seen)
 		}
@@ -179,6 +179,7 @@ func (p *Path) Modify(doc any, fn func(any) any) error {
 // applySegment applies a segment to a list of current nodes and returns the results.
 func applySegment(current []any, seg Segment) []any {
 	var results []any
+	var visits *visitSet // shared by every start node of a recursive segment
 
 	for _, node := range current {
 		switch s := seg.(type) {
@@ -231,14 +232,20 @@ func applySegment(current []any, seg Segment) []any {
 
 		case RecursiveSegment:
 			// Recursive descent searches all descendants
-			results = append(results, recursiveDescend(node, s.Child, 0, make(map[nodeID]int))...)
+			if visits == nil {
+				visits = &visitSet{}
+			}
+			results = append(results, recursiveDescend(node, s.Child, 0, visits)...)
 		}
 	}
 
-	if _, ok := seg.(RecursiveSegment); ok {
-		// A node and its descendant can both be in current, so the same
+	if _, ok := seg.(RecursiveSegment); ok && (len(current) > 1 || (visits != nil && visits.seen != nil)) {
+		// With several start nodes, one can be inside another, so the same
 		// subtree is reached twice. Without this, chained descents multiply:
-		// $..*..*..*..* does work polynomial in the document size.
+		// $..*..*..*..* does work polynomial in the document size. A single
+		// start node reaches each container of a tree once, so it is skipped,
+		// unless the walk is remembering containers, which means the document
+		// is not behaving like a tree and one may have been found twice.
 		results = dedupeNodes(results)
 	}
 
@@ -266,21 +273,48 @@ func nodeIDOf(n any) (id nodeID, ok bool) {
 	return nodeID{}, false
 }
 
-// firstVisit records n in seen and reports whether it should be walked: the
-// first time, or again when this route reaches it more shallowly than any
-// before. A walk cut off by the depth cap may have left part of a container
-// unsearched, and a shallower route has to be allowed to finish it. Each
-// container is revisited at most once per depth, so the work stays bounded.
-// Scalars and empty containers are always walked.
-func firstVisit(seen map[nodeID]int, n any, depth int) bool {
+// visitBudget is how many container visits a walk makes before it starts to
+// remember them. A document decoded from YAML or JSON is a tree, in which no
+// container is reached twice, so remembering is pure cost: a map entry per
+// container. Only a document that shares containers needs it, and such a walk
+// does far more visits than the document has containers, so remembering from
+// here on bounds it. The work is at most the budget plus two visits per
+// container. It is a variable so a test can lower it.
+var visitBudget = 1 << 14
+
+// visitSet tracks which containers a walk has been into.
+type visitSet struct {
+	visits int
+	seen   map[nodeID]int // nil until the budget is spent
+}
+
+// first reports whether n should be walked: always within the budget; after
+// it, the first time, or again when this route reaches it more shallowly than
+// any before. A walk cut off by the depth cap may have left part of a
+// container unsearched, and a shallower route has to be allowed to finish it.
+// Each container is then revisited at most once per depth, so the work stays
+// bounded. Scalars and empty containers are always walked.
+func (v *visitSet) first(n any, depth int) bool {
+	switch n.(type) {
+	case map[string]any, []any:
+	default:
+		return true
+	}
+	v.visits++
+	if v.seen == nil {
+		if v.visits <= visitBudget {
+			return true
+		}
+		v.seen = make(map[nodeID]int)
+	}
 	id, ok := nodeIDOf(n)
 	if !ok {
 		return true
 	}
-	if shallowest, dup := seen[id]; dup && shallowest <= depth {
+	if shallowest, dup := v.seen[id]; dup && shallowest <= depth {
 		return false
 	}
-	seen[id] = depth
+	v.seen[id] = depth
 	return true
 }
 
@@ -320,7 +354,7 @@ const maxRecursionDepth = 500
 // seen holds the containers already visited in this descent. A document whose
 // maps share children (built in Go, or resolved with shared copies) would
 // otherwise be walked once per path to each.
-func recursiveDescend(node any, child Segment, depth int, seen map[nodeID]int) []any {
+func recursiveDescend(node any, child Segment, depth int, seen *visitSet) []any {
 	if depth > maxRecursionDepth {
 		jsonpathLogger.Warn("jsonpath recursive descent truncated at depth limit",
 			"depth", depth,
@@ -337,7 +371,7 @@ func recursiveDescend(node any, child Segment, depth int, seen map[nodeID]int) [
 	}
 
 	// The nil-child walk above records its own visits.
-	if !firstVisit(seen, node, depth) {
+	if !seen.first(node, depth) {
 		return nil
 	}
 
@@ -361,8 +395,8 @@ func recursiveDescend(node any, child Segment, depth int, seen map[nodeID]int) [
 }
 
 // collectAllDescendants collects all nodes in the tree (for bare ..)
-func collectAllDescendants(node any, results *[]any, depth int, seen map[nodeID]int) {
-	if !firstVisit(seen, node, depth) {
+func collectAllDescendants(node any, results *[]any, depth int, seen *visitSet) {
+	if !seen.first(node, depth) {
 		return
 	}
 	if depth > maxRecursionDepth {
@@ -592,7 +626,7 @@ func modifyInParentAt(parent any, seg Segment, fn func(any) any, depth int) {
 			// insertions never ends (until the depth cap) when fn adds a
 			// container to each one it visits.
 			var containers []any
-			collectContainers(parent, &containers, depth, make(map[nodeID]int))
+			collectContainers(parent, &containers, depth, &visitSet{})
 			for _, c := range containers {
 				modifyInParentAt(c, s.Child, fn, depth)
 			}
@@ -601,8 +635,8 @@ func modifyInParentAt(parent any, seg Segment, fn func(any) any, depth int) {
 }
 
 // collectContainers appends node and every map or slice beneath it.
-func collectContainers(node any, out *[]any, depth int, seen map[nodeID]int) {
-	if !firstVisit(seen, node, depth) {
+func collectContainers(node any, out *[]any, depth int, seen *visitSet) {
+	if !seen.first(node, depth) {
 		return
 	}
 	if depth > maxRecursionDepth {
