@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"net"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,4 +67,12 @@ func TestIsBlockedIP_ReservedRanges(t *testing.T) {
 			assert.False(t, isBlockedIP(net.ParseIP(s)))
 		})
 	}
+}
+
+// The client is built per request and discarded, so connections must not be
+// kept alive: nothing could reuse them and each would stay open.
+func TestNewSafeHTTPClient_DoesNotKeepConnectionsAlive(t *testing.T) {
+	transport, ok := newSafeHTTPClient().Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.True(t, transport.DisableKeepAlives)
 }

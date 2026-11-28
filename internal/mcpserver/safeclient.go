@@ -63,6 +63,9 @@ func newSafeHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
+			// Each caller builds a client for one request and drops it, so a kept
+			// alive connection could never be reused and would stay open.
+			DisableKeepAlives: true,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				host, port, err := net.SplitHostPort(addr)
 				if err != nil {
