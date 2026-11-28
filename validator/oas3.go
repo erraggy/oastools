@@ -188,6 +188,8 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 		return
 	}
 
+	v.validateEquivalentPaths(doc.Paths, result, baseURL)
+
 	for pathPattern, pathItem := range doc.Paths {
 		if pathItem == nil {
 			continue
@@ -556,6 +558,8 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 		return
 	}
 
+	resolver := paramutil.NewOAS3Resolver(doc)
+
 	for webhookName, pathItem := range doc.Webhooks {
 		if pathItem == nil {
 			continue
@@ -570,6 +574,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 
 		// A path item carries parameters of its own, shared by every operation in it.
 		v.validateParameterListSchemas(pathItem.Parameters, pathPrefix, result)
+		v.validateDuplicateParameters(pathItem.Parameters, pathPrefix, resolver, result, baseURL)
 
 		for method, op := range operations {
 			if op == nil {
@@ -577,6 +582,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 			}
 
 			opPath := pathPrefix + "." + method
+			v.validateDuplicateParameters(op.Parameters, opPath, resolver, result, baseURL)
 			v.validateOAS3Operation(op, opPath, result, baseURL)
 		}
 	}
@@ -615,6 +621,9 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 
 		prefix := "components.pathItems." + name
 
+		resolver := paramutil.NewOAS3Resolver(doc)
+		v.validateDuplicateParameters(pathItem.Parameters, prefix, resolver, result, baseURL)
+
 		// Path-item parameters apply to every operation in the item, so they are
 		// checked once here rather than once per operation — the same requirement
 		// validatePathParamsRequired documents for its callers.
@@ -631,6 +640,7 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 			if op == nil {
 				continue
 			}
+			v.validateDuplicateParameters(op.Parameters, prefix+"."+method, resolver, result, baseURL)
 			v.validateOAS3Operation(op, prefix+"."+method, result, baseURL)
 		}
 	}
@@ -670,6 +680,7 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 		// are checked once here rather than once per operation.
 		v.validatePathParamsRequired(pathItem.Parameters, pathPrefix, result, baseURL)
 		v.validateParameterRefs(pathItem.Parameters, pathPrefix, resolver, validRefs, result, baseURL)
+		v.validateDuplicateParameters(pathItem.Parameters, pathPrefix, resolver, result, baseURL)
 
 		// A path-item parameter is declared once, so an unused one is warned
 		// about once here rather than repeated for every operation in the item.
@@ -686,6 +697,7 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 			opPath := pathPrefix + "." + method
 			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
+			v.validateDuplicateParameters(op.Parameters, opPath, resolver, result, baseURL)
 
 			decls := declaresPathParams(resolver, itemDeclared, itemComplete, op.Parameters)
 			v.reportUndeclaredPathParams(decls, pathParams, opPath, result, baseURL)

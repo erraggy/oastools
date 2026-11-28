@@ -70,6 +70,12 @@ func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *V
 
 // validateOAS2Paths validates paths in OAS 2.0
 func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
+	if doc.Paths == nil {
+		return
+	}
+
+	v.validateEquivalentPaths(doc.Paths, result, baseURL)
+
 	for pathPattern, pathItem := range doc.Paths {
 		if pathItem == nil {
 			continue
@@ -462,6 +468,7 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 		// are checked once here rather than once per operation.
 		v.validatePathParamsRequired(pathItem.Parameters, pathPrefix, result, baseURL)
 		v.validateParameterRefs(pathItem.Parameters, pathPrefix, resolver, validRefs, result, baseURL)
+		v.validateDuplicateParameters(pathItem.Parameters, pathPrefix, resolver, result, baseURL)
 
 		// A path-item parameter is declared once, so an unused one is warned
 		// about once here rather than repeated for every operation in the item.
@@ -478,6 +485,7 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 			opPath := pathPrefix + "." + method
 			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
+			v.validateDuplicateParameters(op.Parameters, opPath, resolver, result, baseURL)
 
 			decls := declaresPathParams(resolver, itemDeclared, itemComplete, op.Parameters)
 			v.reportUndeclaredPathParams(decls, pathParams, opPath, result, baseURL)

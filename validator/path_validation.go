@@ -5,6 +5,8 @@ package validator
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -90,6 +92,31 @@ func checkTrailingSlash(v *Validator, pathPattern string, result *ValidationResu
 			withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
 			withValue(pathPattern),
 		)
+	}
+}
+
+// validateEquivalentPaths reports templated paths that describe identical URL hierarchies
+// with different parameter names.
+func (v *Validator) validateEquivalentPaths(paths parser.Paths, result *ValidationResult, baseURL string) {
+	if len(paths) == 0 {
+		return
+	}
+
+	seen := make(map[string]string, len(paths))
+	for _, pathPattern := range slices.Sorted(maps.Keys(paths)) {
+		if !pathutil.PathParamRegex.MatchString(pathPattern) {
+			continue
+		}
+		normalized := pathutil.PathParamRegex.ReplaceAllString(pathPattern, "{}")
+		if firstSeen, exists := seen[normalized]; exists {
+			v.addError(result, "paths."+pathPattern,
+				fmt.Sprintf("Equivalent templated path '%s' conflicts with '%s'", pathPattern, firstSeen),
+				withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
+				withValue(pathPattern),
+			)
+		} else {
+			seen[normalized] = pathPattern
+		}
 	}
 }
 
@@ -195,6 +222,58 @@ func (v *Validator) validateParameterDefinitionRefs(
 			withField("$ref"),
 			withValue(param.Ref),
 		)
+	}
+}
+
+// paramKey identifies a parameter by its name and location within a parameter list.
+type paramKey struct {
+	name string
+	in   string
+}
+
+// validateDuplicateParameters reports parameters in the same list that share the same
+// name and location, resolving $ref values.
+func (v *Validator) validateDuplicateParameters(
+	params []*parser.Parameter,
+	prefix string,
+	resolver paramutil.Resolver,
+	result *ValidationResult,
+	baseURL string,
+) {
+	if len(params) == 0 {
+		return
+	}
+
+	seen := make(map[paramKey]bool, len(params))
+	for i, param := range params {
+		if param == nil {
+			continue
+		}
+
+		resolved := param
+		if param.Ref != "" {
+			var ok bool
+			resolved, ok = resolver.Resolve(param)
+			if !ok || resolved == nil {
+				continue
+			}
+		}
+
+		if resolved.Name == "" || resolved.In == "" {
+			continue
+		}
+
+		key := paramKey{name: resolved.Name, in: resolved.In}
+		if seen[key] {
+			v.addError(result, prefix+".parameters["+strconv.Itoa(i)+"]",
+				fmt.Sprintf("Duplicate parameter '%s' in '%s'", resolved.Name, resolved.In),
+				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
+				withField("name"),
+				withValue(resolved.Name),
+			)
+			continue
+		}
+		seen[key] = true
 	}
 }
 
