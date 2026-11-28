@@ -75,6 +75,7 @@ site/
 .tmp/
 docs/LICENSE.md
 docs/CONTRIBUTING.md
+docs/CONTRIBUTORS.md
 docs/benchmarks.md
 docs/packages/
 docs/examples/
