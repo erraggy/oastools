@@ -60,7 +60,7 @@ func writeFileIn(dir, name string, data []byte, perm os.FileMode) error {
 	if info, err := root.Lstat(name); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("pathutil: refusing to write to symlink: %s", filepath.Join(dir, name))
 	}
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	f, err := openForWrite(root, name, perm)
 	if err != nil {
 		return fmt.Errorf("pathutil: cannot write %s: %w", filepath.Join(dir, name), err)
 	}
@@ -69,4 +69,34 @@ func writeFileIn(dir, name string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return f.Close()
+}
+
+// openForWrite opens name inside root for writing and empties it, but only if
+// name is a regular file, not a symlink. os.Root refuses a link that leaves the
+// root yet follows one that stays inside, and it ignores O_NOFOLLOW for the final
+// component, so the check is made on the open file: it is opened WITHOUT
+// truncating, then compared with an Lstat of the name. If a link was swapped in
+// at any point before the open, Lstat reports the link and the inode differs, and
+// nothing has been truncated. Once the comparison passes the descriptor is the
+// file that was checked, so a later swap cannot redirect the write.
+func openForWrite(root *os.Root, name string, perm os.FileMode) (*os.File, error) {
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE, perm)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	named, err := root.Lstat(name)
+	if err != nil || named.Mode()&os.ModeSymlink != 0 || !os.SameFile(opened, named) {
+		_ = f.Close()
+		return nil, fmt.Errorf("pathutil: %s is not the regular file that was opened (a symlink was put in its place)", name)
+	}
+	if err := f.Truncate(0); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }

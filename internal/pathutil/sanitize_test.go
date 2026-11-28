@@ -171,3 +171,44 @@ func TestWriteFileIn_RefusesAnyFinalSymlink(t *testing.T) {
 	got, _ := os.ReadFile(target)
 	assert.Equal(t, "original", string(got))
 }
+
+// The Lstat in writeFileIn can lose a race: a link put in the final position
+// after it would then be followed. This drives the open step alone, as it would
+// run after losing that race, with a link that stays inside the root (os.Root
+// would follow that one).
+func TestOpenForWrite_RefusesAFinalSymlinkWithoutTruncating(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.txt")
+	require.NoError(t, os.WriteFile(target, []byte("original"), 0o600))
+	require.NoError(t, os.Symlink("real.txt", filepath.Join(dir, "alias.txt")))
+
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer func() { _ = root.Close() }()
+
+	f, err := openForWrite(root, "alias.txt", 0o600)
+	if f != nil {
+		_ = f.Close()
+	}
+	require.Error(t, err, "the link must not be written through")
+	got, _ := os.ReadFile(target)
+	assert.Equal(t, "original", string(got), "and the file behind it must not be truncated")
+}
+
+func TestOpenForWrite_ReplacesRegularFilesAndCreatesNewOnes(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "old.txt"), []byte("a much longer previous body"), 0o600))
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer func() { _ = root.Close() }()
+
+	for _, name := range []string{"old.txt", "new.txt"} {
+		f, err := openForWrite(root, name, 0o600)
+		require.NoError(t, err, name)
+		_, err = f.Write([]byte("new"))
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+		got, _ := os.ReadFile(filepath.Join(dir, name))
+		assert.Equal(t, "new", string(got), name)
+	}
+}
