@@ -61,8 +61,8 @@ func TestValidateOAS3Servers_VariableMissingDefault(t *testing.T) {
 				URL: "https://{host}.example.com",
 				Variables: map[string]parser.ServerVariable{
 					"host": {
-						// Default intentionally missing
-						Description: "Host name",
+						DefaultAbsent: true, // Default intentionally missing
+						Description:   "Host name",
 					},
 				},
 			},
@@ -184,7 +184,7 @@ func TestValidateOAS3Servers_MultipleServers(t *testing.T) {
 			{
 				URL: "https://{port}.example.com",
 				Variables: map[string]parser.ServerVariable{
-					"port": {}, // Invalid - missing default
+					"port": {DefaultAbsent: true}, // Invalid - missing default
 				},
 			},
 		},
@@ -1351,4 +1351,129 @@ func TestValidateOAS3RequestBody_InvalidMediaType(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestServerVariableDefaultMayBeEmpty covers the Server Variable Object's
+// `default`, which is REQUIRED and a string. "" is a valid string, and the natural
+// way to write an optional URL segment, so only a missing key is an error.
+func TestServerVariableDefaultMayBeEmpty(t *testing.T) {
+	const (
+		missing = "Server variable must have a default value"
+		notInEn = "must be one of the enum values"
+	)
+
+	tests := []struct {
+		name string
+		spec string
+		want string // a message that must be reported, or empty for none
+	}{
+		{
+			name: "3.1 an empty default",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        default: ""
+        description: Empty for the global endpoint, or a prefix such as "eu."
+paths: {}
+`,
+		},
+		{
+			name: "3.0 an empty default that is a member of its enum",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com{basePath}
+    variables:
+      basePath:
+        default: ""
+        enum: ["", /v2]
+paths: {}
+`,
+		},
+		{
+			name: "3.0 an empty default in JSON",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "servers": [{"url": "https://example.com{p}", "variables": {"p": {"default": ""}}}]}`,
+		},
+		{
+			name: "3.0 a missing default is still an error",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        description: no default written
+paths: {}
+`,
+			want: missing,
+		},
+		{
+			name: "3.0 a missing default in JSON is still an error",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "servers": [{"url": "https://example.com{p}", "variables": {"p": {"description": "d"}}}]}`,
+			want: missing,
+		},
+		{
+			name: "3.0 a null default is not a string",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        default: null
+paths: {}
+`,
+			want: missing,
+		},
+		{
+			name: "3.0 an empty default outside its enum is still an error",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        default: ""
+        enum: [eu, us]
+paths: {}
+`,
+			want: notInEn,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+
+			assert.Equal(t, tt.want == missing, resultHasMessage(result, missing))
+			assert.Equal(t, tt.want == notInEn, resultHasMessage(result, notInEn))
+		})
+	}
+
+	t.Run("a variable built in Go with an empty default is valid", func(t *testing.T) {
+		doc := &parser.OAS3Document{
+			OpenAPI:    "3.0.3",
+			OASVersion: parser.OASVersion303,
+			Info:       &parser.Info{Title: "t", Version: "1"},
+			Servers: []*parser.Server{{
+				URL:       "https://{p}example.com",
+				Variables: map[string]parser.ServerVariable{"p": {}},
+			}},
+		}
+		result, err := New().ValidateParsed(parser.ParseResult{
+			Version: "3.0.3", OASVersion: parser.OASVersion303, Document: doc,
+		})
+		require.NoError(t, err)
+		assert.False(t, resultHasMessage(result, missing))
+	})
 }

@@ -239,6 +239,15 @@ func (sv *ServerVariable) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	sv.Extra = jsonhelpers.ExtractExtensions(data)
+
+	// A *string tells a missing key, or a null, from "".
+	var written struct {
+		Default *string `json:"default"`
+	}
+	if err := json.Unmarshal(data, &written); err != nil {
+		return err
+	}
+	sv.DefaultAbsent = written.Default == nil
 	return nil
 }
 
