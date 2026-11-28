@@ -2,10 +2,13 @@ package validator
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
 )
 
 // TestOAS32XMLNodeType covers the XML Object rules. The coexistence rules are
@@ -551,4 +554,128 @@ func TestOAS32AllFieldsFixtureIsValid(t *testing.T) {
 				"the full-field fixture must itself be a valid OAS 3.2 document")
 		})
 	}
+}
+
+// TestCustomMethodPathsUseTheDocumentSpelling pins how a custom OAS 3.2 method is
+// named in a reported path. The document spells it under `additionalOperations`,
+// so a path built from the flat map [parser.GetOperations] returns would lead
+// nowhere in the document, and would disagree with the walks that already name it
+// that way. Every rule that builds an operation path has to agree, in each place a
+// path item appears.
+func TestCustomMethodPathsUseTheDocumentSpelling(t *testing.T) {
+	const spec = `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /pets/{id}:
+    get:
+      operationId: dup
+      description: d
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+    additionalOperations:
+      PURGE:
+        operationId: dup
+        description: d
+        security:
+          - undefinedScheme: []
+        parameters:
+          - {name: id, in: path, schema: {type: string}}
+          - $ref: '#/components/parameters/Missing'
+          - {name: q, in: query, schema: {type: string}, example: 1, examples: {a: {value: 2}}}
+        responses:
+          "99": {description: ok}
+webhooks:
+  hook:
+    additionalOperations:
+      PURGE:
+        description: d
+        parameters:
+          - {name: q, in: query, schema: {type: string}, example: 1, examples: {a: {value: 2}}}
+        responses:
+          "99": {description: ok}
+components:
+  pathItems:
+    Shared:
+      additionalOperations:
+        PURGE:
+          description: d
+          responses:
+            "99": {description: ok}
+`
+	result := validateSpec(t, spec)
+
+	// Each rule is named by what it says, and the path it reports is checked whole.
+	want := []struct{ message, path string }{
+		{"Invalid HTTP status code", "paths./pets/{id}.additionalOperations.PURGE.responses.99"},
+		{"Invalid HTTP status code", "webhooks.hook.additionalOperations.PURGE.responses.99"},
+		{"Invalid HTTP status code", "components.pathItems.Shared.additionalOperations.PURGE.responses.99"},
+		{"Path parameters must have required: true", "paths./pets/{id}.additionalOperations.PURGE.parameters[0]"},
+		{"does not resolve to a valid component", "paths./pets/{id}.additionalOperations.PURGE.parameters[1]"},
+		{"must not have both example and examples", "paths./pets/{id}.additionalOperations.PURGE.parameters[2]"},
+		{"must not have both example and examples", "webhooks.hook.additionalOperations.PURGE.parameters[0]"},
+		{"references undefined security scheme", "paths./pets/{id}.additionalOperations.PURGE.security[0].undefinedScheme"},
+	}
+	for _, w := range want {
+		found := false
+		for _, e := range result.Errors {
+			if strings.Contains(e.Message, w.message) && e.Path == w.path {
+				found = true
+				break
+			}
+		}
+		assert.True(t, found, "no %q error at %s; paths with that message: %v", w.message, w.path, pathsWith(result, w.message))
+	}
+
+	// Which of the two operations carries the error depends on map order, so the
+	// duplicate operationId is checked for the spelling wherever it appears.
+	var duplicate *ValidationError
+	for i, e := range result.Errors {
+		if strings.Contains(e.Message, "Duplicate operationId 'dup'") {
+			duplicate = &result.Errors[i]
+			break
+		}
+	}
+	require.NotNil(t, duplicate, "the duplicate operationId should be reported")
+	assert.Contains(t, duplicate.Path+" "+duplicate.Message, "additionalOperations.PURGE",
+		"the duplicate operationId names the custom method as the document spells it")
+
+	// And nothing the validator reports names the method the flat way.
+	for _, e := range result.Errors {
+		if e.Path == "document" {
+			continue // the parser's own structure check, which is not this rule's
+		}
+		for _, field := range []string{e.Path, e.Message} {
+			flat := strings.ReplaceAll(field, "additionalOperations.PURGE", "")
+			assert.NotContains(t, flat, ".PURGE", "flat custom method spelling in %q", field)
+		}
+	}
+}
+
+func pathsWith(result *ValidationResult, message string) []string {
+	var paths []string
+	for _, e := range result.Errors {
+		if strings.Contains(e.Message, message) {
+			paths = append(paths, e.Path)
+		}
+	}
+	return paths
+}
+
+// TestOperationPathSegment pins the segment that names one operation of a path
+// item: a custom method is spelled under additionalOperations and a standard one
+// is not.
+func TestOperationPathSegment(t *testing.T) {
+	item := &parser.PathItem{
+		Get:                  &parser.Operation{},
+		AdditionalOperations: map[string]*parser.Operation{"PURGE": {}, "M.X": {}},
+	}
+
+	assert.Equal(t, "get", operationPathSegment(item, "get"))
+	assert.Equal(t, "additionalOperations.PURGE", operationPathSegment(item, "PURGE"))
+	assert.Equal(t, "additionalOperations.M.X", operationPathSegment(item, "M.X"), "a method name may hold a dot")
+	assert.Equal(t, "post", operationPathSegment(item, "post"), "a method the item does not hold stays as given")
+	assert.Equal(t, "get", operationPathSegment(&parser.PathItem{}, "get"), "no additionalOperations at all")
 }

@@ -104,6 +104,20 @@ func (rt *refTracker) trackPathItemRefs(item *parser.PathItem, pathPattern strin
 		}
 	}
 
+	// The OAS 3.2 custom methods, named as the document spells them. The order they
+	// are visited in does not matter: lowestOperation picks the one a message names.
+	for method, op := range item.AdditionalOperations {
+		if op != nil {
+			opRef := operationRef{
+				Method:      method,
+				Path:        pathPattern,
+				OperationID: op.OperationID,
+				IsWebhook:   isWebhook,
+			}
+			rt.trackOperationRefs(op, opRef, components)
+		}
+	}
+
 	// Path-level parameters (tracked without method)
 	for _, param := range item.Parameters {
 		if param != nil {
@@ -485,6 +499,9 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 	// Check if next part is a method
 	methodPart := strings.SplitN(remainder, ".", 2)[0]
 	method := parseMethod(methodPart)
+	if method == "" {
+		method = customMethodAt(doc, pathOrName, isWebhook, remainder)
+	}
 
 	if method == "" {
 		// Path-level (e.g., paths./users.parameters, webhooks.orderCreated.parameters)
@@ -600,6 +617,34 @@ func getWebhookOperationID(doc any, webhookName, method string) string {
 	return ""
 }
 
+// customMethodAt returns the custom OAS 3.2 method that rest begins with, when rest
+// is "additionalOperations." followed by a method the path item holds, and "" when
+// it is not. The method is read against the item's own keys, not up to the next
+// dot, since a method name may hold one.
+func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) string {
+	d, ok := doc.(*parser.OAS3Document)
+	if !ok {
+		return ""
+	}
+	items := d.Paths
+	if isWebhook {
+		items = d.Webhooks
+	}
+	item := items[pathOrName]
+	after, ok := strings.CutPrefix(rest, "additionalOperations.")
+	if item == nil || !ok {
+		return ""
+	}
+
+	longest := ""
+	for method := range item.AdditionalOperations {
+		if len(method) > len(longest) && (after == method || strings.HasPrefix(after, method+".")) {
+			longest = method
+		}
+	}
+	return longest
+}
+
 // getOperationIDFromPathItem extracts operationId for a method from a PathItem.
 func getOperationIDFromPathItem(item *parser.PathItem, method string) string {
 	var op *parser.Operation
@@ -622,6 +667,8 @@ func getOperationIDFromPathItem(item *parser.PathItem, method string) string {
 		op = item.Trace
 	case "QUERY":
 		op = item.Query
+	default:
+		op = item.AdditionalOperations[method]
 	}
 	if op != nil {
 		return op.OperationID

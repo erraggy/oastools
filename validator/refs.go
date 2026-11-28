@@ -535,7 +535,7 @@ func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pat
 			continue
 		}
 
-		opPath := pathPrefix + "." + method
+		opPath := pathPrefix + "." + operationPathSegment(pathItem, method)
 
 		// Validate operation parameters
 		for i, param := range op.Parameters {

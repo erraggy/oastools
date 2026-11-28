@@ -450,6 +450,6 @@ components:
 `
 	assertErrorsMatch(t, validationErrors(t, spec), []string{
 		"components.pathItems.Shared.query.requestBody: RequestBody must have a content object with at least one media type",
-		"components.pathItems.Shared.PURGE.requestBody.content.application/json.schema.enum[0]: Enum value must be a string",
+		"components.pathItems.Shared.additionalOperations.PURGE.requestBody.content.application/json.schema.enum[0]: Enum value must be a string",
 	})
 }

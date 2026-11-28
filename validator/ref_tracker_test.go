@@ -342,3 +342,108 @@ func TestRefTrackerWebhooks(t *testing.T) {
 		assert.Equal(t, "handleOrderCreated", ctx.OperationID)
 	})
 }
+
+// TestRefTrackerCustomMethods covers the OAS 3.2 custom methods held under
+// `additionalOperations`. The tracker has to record their operations, or a
+// component only they use is called unused, and read a path that names them, or
+// an error inside one loses its operation and is reported against the path alone.
+func TestRefTrackerCustomMethods(t *testing.T) {
+	useSchema := func(operationID, schema string) *parser.Operation {
+		return &parser.Operation{
+			OperationID: operationID,
+			RequestBody: &parser.RequestBody{
+				Content: map[string]*parser.MediaType{
+					"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/" + schema}},
+				},
+			},
+		}
+	}
+
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0",
+		Paths: parser.Paths{
+			"/pets": &parser.PathItem{
+				Get: useSchema("listPets", "Both"),
+				AdditionalOperations: map[string]*parser.Operation{
+					"PURGE": useSchema("purgePets", "Both"),
+					"M":     useSchema("short", "Short"),
+					"M.X":   useSchema("dotted", "Dotted"),
+				},
+			},
+		},
+		Webhooks: map[string]*parser.PathItem{
+			"hook": {AdditionalOperations: map[string]*parser.Operation{"PURGE": useSchema("purgeHook", "Hooked")}},
+		},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"Both": {Type: "object"}, "Dotted": {Type: "object"}, "Hooked": {Type: "object"}, "Nothing": {Type: "object"}, "Short": {Type: "object"},
+		}},
+	}
+	tracker := buildRefTrackerOAS3(doc)
+
+	t.Run("an error inside a custom method keeps its operation", func(t *testing.T) {
+		ctx := tracker.getOperationContext("paths./pets.additionalOperations.PURGE.parameters[0]", doc)
+		require.NotNil(t, ctx)
+		assert.Equal(t, "PURGE", ctx.Method)
+		assert.Equal(t, "/pets", ctx.Path)
+		assert.Equal(t, "purgePets", ctx.OperationID)
+		assert.Equal(t, "(operationId: purgePets)", ctx.String())
+	})
+
+	t.Run("a method name that holds a dot is read whole, even beside its own prefix", func(t *testing.T) {
+		// The item holds both "M" and "M.X", so "M.X.requestBody" begins with either.
+		// The lookup ranges a map, so it is repeated to make a wrong choice show.
+		for range 50 {
+			ctx := tracker.getOperationContext("paths./pets.additionalOperations.M.X.requestBody", doc)
+			require.NotNil(t, ctx)
+			require.Equal(t, "M.X", ctx.Method)
+			require.Equal(t, "dotted", ctx.OperationID)
+		}
+
+		short := tracker.getOperationContext("paths./pets.additionalOperations.M.requestBody", doc)
+		require.NotNil(t, short)
+		assert.Equal(t, "M", short.Method)
+		assert.Equal(t, "short", short.OperationID)
+	})
+
+	t.Run("a custom method on a webhook", func(t *testing.T) {
+		ctx := tracker.getOperationContext("webhooks.hook.additionalOperations.PURGE.requestBody", doc)
+		require.NotNil(t, ctx)
+		assert.True(t, ctx.IsWebhook)
+		assert.Equal(t, "PURGE", ctx.Method)
+		assert.Equal(t, "purgeHook", ctx.OperationID)
+	})
+
+	t.Run("additionalOperations with no method named is the path item", func(t *testing.T) {
+		ctx := tracker.getOperationContext("paths./pets.additionalOperations", doc)
+		require.NotNil(t, ctx)
+		assert.Empty(t, ctx.Method)
+		assert.Equal(t, "/pets", ctx.Path)
+	})
+
+	t.Run("a method the item does not hold is the path item", func(t *testing.T) {
+		ctx := tracker.getOperationContext("paths./pets.additionalOperations.NOPE.requestBody", doc)
+		require.NotNil(t, ctx)
+		assert.Empty(t, ctx.Method)
+	})
+
+	t.Run("a component used only by a custom method is not unused", func(t *testing.T) {
+		ctx := tracker.getOperationContext("components.schemas.Dotted", doc)
+		require.NotNil(t, ctx)
+		assert.NotEqual(t, -1, ctx.AdditionalRefs, "it is referenced by the M.X operation")
+		assert.Equal(t, "dotted", ctx.OperationID)
+		assert.Equal(t, "M.X", ctx.Method)
+	})
+
+	t.Run("a component used by a standard and a custom method counts both", func(t *testing.T) {
+		ctx := tracker.getOperationContext("components.schemas.Both", doc)
+		require.NotNil(t, ctx)
+		assert.Equal(t, 1, ctx.AdditionalRefs, "two operations reference it, and one is named")
+		assert.Equal(t, "listPets", ctx.OperationID, "the lowest by path then method, which is get before PURGE")
+	})
+
+	t.Run("a component nothing references is still unused", func(t *testing.T) {
+		ctx := tracker.getOperationContext("components.schemas.Nothing", doc)
+		require.NotNil(t, ctx)
+		assert.Equal(t, -1, ctx.AdditionalRefs)
+	})
+}
