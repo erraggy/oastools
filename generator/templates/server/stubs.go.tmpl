@@ -13,7 +13,7 @@ type StubServer struct {
 	mu sync.RWMutex
 
 {{range .Operations}}
-	// {{.MethodName}}Func is called when {{.MethodName}} is invoked.
+	// {{.MethodName | comment}}Func is called when {{.MethodName | comment}} is invoked.
 	// If nil, returns the default response.
 	{{.MethodName}}Func func(ctx context.Context, req *{{.RequestType}}) ({{.ResponseType}}, error)
 {{end}}
@@ -25,7 +25,7 @@ func NewStubServer() *StubServer {
 }
 
 {{range .Operations}}
-// {{.MethodName}} implements ServerInterface.
+// {{.MethodName | comment}} implements ServerInterface.
 func (s *StubServer) {{.MethodName}}(ctx context.Context, req *{{.RequestType}}) ({{.ResponseType}}, error) {
 	s.mu.RLock()
 	fn := s.{{.MethodName}}Func
@@ -54,7 +54,7 @@ func (s *StubServer) Reset() {
 type StubServerOption func(*StubServer)
 
 {{range .Operations}}
-// With{{.MethodName}} sets the function to call for {{.MethodName}}.
+// With{{.MethodName | comment}} sets the function to call for {{.MethodName | comment}}.
 func With{{.MethodName}}(fn func(ctx context.Context, req *{{.RequestType}}) ({{.ResponseType}}, error)) StubServerOption {
 	return func(s *StubServer) {
 		s.{{.MethodName}}Func = fn

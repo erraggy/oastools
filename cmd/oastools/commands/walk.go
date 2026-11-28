@@ -60,6 +60,7 @@ func parseSpec(specPath string, resolveRefs bool) (*parser.ParseResult, error) {
 	p.ResolveRefs = resolveRefs
 
 	if specPath == StdinFilePath {
+		p.BaseDir = "." // stdin is the user's own shell: its working directory is the base
 		return p.ParseReader(os.Stdin)
 	}
 	return p.Parse(specPath)

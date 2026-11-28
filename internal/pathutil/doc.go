@@ -33,11 +33,14 @@
 //
 // # Output Path Sanitization
 //
-// [SanitizeOutputPath] validates and cleans output file paths for security.
-// It rejects directory traversal ("..") and symlinks:
+// [SanitizeOutputPath] resolves ".." and refuses a symlink in the final
+// position. It is not a directory boundary: any location the caller names is
+// accepted, and symlinks in parent directories are followed, as system paths
+// such as /tmp need. [WriteFile] performs the write through the real parent
+// directory opened as a root, so a symlink placed at the final position after
+// the check cannot redirect it:
 //
-//	safe, err := pathutil.SanitizeOutputPath(userProvidedPath)
-//	if err != nil {
-//	    return err // path traversal or symlink detected
+//	if err := pathutil.WriteFile(userProvidedPath, data, 0o600); err != nil {
+//	    return err
 //	}
 package pathutil

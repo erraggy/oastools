@@ -99,6 +99,22 @@
 // When a custom client is provided, the InsecureSkipVerify option is ignored.
 // Configure TLS settings directly on your client's transport instead.
 //
+// # Where File References Resolve
+//
+// A file $ref resolves against the directory of the file being parsed, and may
+// not leave it: the read goes through a root opened on that directory, so a
+// symlink cannot lead out either. A document fetched from a URL never resolves
+// file references. Bytes and readers have no location of their own, so their
+// file references are refused unless the caller names a directory with
+// [WithBaseDir] or [Parser.BaseDir].
+//
+// # Bounded Resolution
+//
+// Inlining copies a $ref's target at every use, so a small document can expand
+// exponentially. Resolution stops after [MaxResolvedNodes] values (see
+// [WithMaxResolvedNodes]); the document is then returned with its references
+// unresolved and a warning in result.Warnings.
+//
 // # Circular Reference Handling
 //
 // The parser resolves non-circular references normally even when circular

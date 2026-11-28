@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"net"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,4 +43,36 @@ func TestNewSafeHTTPClient(t *testing.T) {
 	assert.NotZero(t, client.Timeout)
 	assert.NotNil(t, client.CheckRedirect)
 	assert.NotNil(t, client.Transport)
+}
+
+func TestIsBlockedIP_ReservedRanges(t *testing.T) {
+	for _, s := range []string{
+		"0.1.2.3",            // 0.0.0.0/8
+		"100.64.0.1",         // CGNAT lower bound
+		"100.100.100.200",    // Alibaba metadata
+		"100.127.255.254",    // CGNAT upper bound
+		"198.18.0.1",         // benchmarking
+		"198.19.255.254",     // benchmarking upper bound
+		"64:ff9b::a9fe:a9fe", // NAT64 embedding 169.254.169.254
+		"fec0::1",            // site-local
+	} {
+		t.Run(s, func(t *testing.T) {
+			ip := net.ParseIP(s)
+			require.NotNil(t, ip)
+			assert.True(t, isBlockedIP(ip))
+		})
+	}
+	for _, s := range []string{"100.63.255.255", "100.128.0.0", "198.17.255.255", "198.20.0.0"} {
+		t.Run("outside "+s, func(t *testing.T) {
+			assert.False(t, isBlockedIP(net.ParseIP(s)))
+		})
+	}
+}
+
+// The client is built per request and discarded, so connections must not be
+// kept alive: nothing could reuse them and each would stay open.
+func TestNewSafeHTTPClient_DoesNotKeepConnectionsAlive(t *testing.T) {
+	transport, ok := newSafeHTTPClient().Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.True(t, transport.DisableKeepAlives)
 }

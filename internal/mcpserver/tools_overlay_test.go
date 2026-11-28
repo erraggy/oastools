@@ -2,8 +2,11 @@ package mcpserver
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -273,4 +276,53 @@ func TestOverlayValidateTool_InvalidYAML(t *testing.T) {
 	assert.NotNil(t, result)
 	assert.True(t, result.IsError)
 	assert.Empty(t, output.Errors)
+}
+
+// withConfig swaps the package config for one test, so results do not depend
+// on OASTOOLS_* variables in the environment running the tests.
+func withConfig(t *testing.T, mutate func(*serverConfig)) {
+	t.Helper()
+	orig := cfg
+	t.Cleanup(func() { cfg = orig })
+	c := *orig
+	mutate(&c)
+	cfg = &c
+}
+
+func TestResolveOverlayInput_URLUsesSafeClient(t *testing.T) {
+	withConfig(t, func(c *serverConfig) { c.AllowPrivateIPs = false })
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(overlayTestOverlay))
+	}))
+	defer srv.Close()
+
+	_, err := resolveOverlayInput(context.Background(), specInput{URL: srv.URL})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "blocked request to private/loopback IP")
+	assert.Zero(t, hits.Load(), "the server must never be contacted")
+}
+
+func TestResolveOverlayInput_URLAllowedWhenPrivateIPsEnabled(t *testing.T) {
+	withConfig(t, func(c *serverConfig) { c.AllowPrivateIPs = true })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(overlayTestOverlay))
+	}))
+	defer srv.Close()
+
+	o, err := resolveOverlayInput(context.Background(), specInput{URL: srv.URL})
+	require.NoError(t, err)
+	assert.Equal(t, "Update Title", o.Info.Title)
+}
+
+func TestResolveOverlayInput_InlineContentSizeLimit(t *testing.T) {
+	withConfig(t, func(c *serverConfig) { c.MaxInlineSize = int64(len(overlayTestOverlay)) - 1 })
+	_, err := resolveOverlayInput(context.Background(), specInput{Content: overlayTestOverlay})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds maximum")
+
+	withConfig(t, func(c *serverConfig) { c.MaxInlineSize = int64(len(overlayTestOverlay)) })
+	_, err = resolveOverlayInput(context.Background(), specInput{Content: overlayTestOverlay})
+	require.NoError(t, err)
 }

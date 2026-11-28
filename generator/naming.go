@@ -4,6 +4,7 @@
 package generator
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -126,8 +127,7 @@ func generateMethodNameFromPathMethod(path, method string) string {
 // cleanDescription prepares an OpenAPI description for use in Go comments.
 // It removes newlines, trims whitespace, and truncates long descriptions.
 func cleanDescription(s string) string {
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(oneLine(s))
 	if len(s) > maxDescriptionLength {
 		// Truncate at rune boundary to avoid splitting multi-byte characters
 		runes := []rune(s)
@@ -188,4 +188,25 @@ func formatMultilineComment(text, methodName, indent string) string {
 	}
 
 	return buf.String()
+}
+
+// tagLiteral renders struct tag text as a Go string literal. A raw string is
+// the usual form, but it cannot contain a backtick, so a tag that does (an enum
+// value in a validate tag, say) becomes an interpreted literal. Names that
+// become a json tag never reach this with a backtick: see rejectUnrepresentableNames.
+func tagLiteral(tag string) string {
+	if !strings.ContainsAny(tag, "`\r") {
+		return "`" + tag + "`"
+	}
+	return strconv.Quote(tag)
+}
+
+// lineBreaks replaces every character Go's scanner or a reader could treat as
+// ending a line, so spec text placed in a // comment stays inside it.
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\v", " ", "\f", " ", "\u0085", " ", "\u2028", " ", "\u2029", " ")
+
+// oneLine returns s with every line break replaced by a space. Any text taken
+// from a spec and written into a // comment goes through it.
+func oneLine(s string) string {
+	return lineBreaks.Replace(s)
 }

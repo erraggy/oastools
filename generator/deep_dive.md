@@ -375,6 +375,12 @@ func (t *Pair) UnmarshalJSON(data []byte) error
 
 OAS 3.0 forbids an array-valued `items`, so a tuple there still generates as `[]any`. OAS 3.1 spells a tuple as `prefixItems`, which the generator does not yet read.
 
+### Names the generator refuses
+
+A property name, a query parameter name (when a client is generated) or a discriminator property name becomes the name in a `json` struct tag. `encoding/json` only honors a tag name made of letters, digits, spaces and ``! # $ % & ( ) * + - . / : ; < = > ? @ [ ] ^ _ { | } ~``; for any other name it sends the field under its Go field name instead. Rather than generate a type that silently uses a different wire name than your spec, the generator refuses the document with an error that names each offender and its path. A backtick is the case that matters most for safety: it cannot appear in a raw string tag at all.
+
+Other text from the spec (descriptions, enum values, paths, header names) is escaped wherever it reaches generated source, so it cannot change the meaning of the generated code.
+
 ### File Splitting for Large APIs
 
 See also: [File splitting example](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting) on pkg.go.dev

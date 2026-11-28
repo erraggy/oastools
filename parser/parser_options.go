@@ -23,6 +23,7 @@ type parseConfig struct {
 	// Configuration options
 	resolveRefs        bool
 	resolveHTTPRefs    bool
+	baseDir            string
 	insecureSkipVerify bool
 	validateStructure  bool
 	userAgent          string
@@ -32,6 +33,7 @@ type parseConfig struct {
 	// Resource limits (0 means use default)
 	maxRefDepth        int
 	maxCachedDocuments int
+	maxResolvedNodes   int64
 	maxFileSize        int64
 	maxInputSize       int64
 
@@ -64,6 +66,7 @@ func ParseWithOptions(opts ...Option) (*ParseResult, error) {
 	p := &Parser{
 		ResolveRefs:        cfg.resolveRefs,
 		ResolveHTTPRefs:    cfg.resolveHTTPRefs,
+		BaseDir:            cfg.baseDir,
 		InsecureSkipVerify: cfg.insecureSkipVerify,
 		ValidateStructure:  cfg.validateStructure,
 		UserAgent:          cfg.userAgent,
@@ -71,6 +74,7 @@ func ParseWithOptions(opts ...Option) (*ParseResult, error) {
 		Logger:             cfg.logger,
 		MaxRefDepth:        cfg.maxRefDepth,
 		MaxCachedDocuments: cfg.maxCachedDocuments,
+		MaxResolvedNodes:   cfg.maxResolvedNodes,
 		MaxFileSize:        cfg.maxFileSize,
 		MaxInputSize:       cfg.maxInputSize,
 		BuildSourceMap:     cfg.buildSourceMap,
@@ -220,6 +224,17 @@ func WithHTTPClient(client *http.Client) Option {
 	}
 }
 
+// WithBaseDir sets the directory that file $refs resolve against, and are
+// confined to, when the input is WithReader or WithBytes. Without it those
+// inputs refuse every file ref. It has no effect on WithFilePath, which uses
+// the file's own directory (or none, for a URL).
+func WithBaseDir(dir string) Option {
+	return func(cfg *parseConfig) error {
+		cfg.baseDir = dir
+		return nil
+	}
+}
+
 // WithResolveHTTPRefs enables resolution of HTTP/HTTPS $ref URLs
 // This is disabled by default for security (SSRF protection)
 // Must be explicitly enabled when parsing specifications with HTTP refs
@@ -271,6 +286,22 @@ func WithMaxRefDepth(depth int) Option {
 			return fmt.Errorf("parser: maxRefDepth cannot be negative")
 		}
 		cfg.maxRefDepth = depth
+		return nil
+	}
+}
+
+// WithMaxResolvedNodes sets the maximum number of values reference resolution
+// may walk, which bounds the cost of a document whose $refs expand
+// exponentially. When exceeded the document is returned with its refs
+// unresolved and a warning.
+// A value of 0 means use the default (5,000,000).
+// Returns an error if count is negative.
+func WithMaxResolvedNodes(count int64) Option {
+	return func(cfg *parseConfig) error {
+		if count < 0 {
+			return fmt.Errorf("parser: maxResolvedNodes cannot be negative")
+		}
+		cfg.maxResolvedNodes = count
 		return nil
 	}
 }

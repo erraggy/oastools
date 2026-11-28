@@ -1,6 +1,6 @@
-// {{.TypeName}} {{.Comment}}
+// {{.TypeName | comment}} {{.Comment | comment}}
 type {{.TypeName}} struct {
 {{range .EmbeddedTypes}}	{{.}}
-{{end}}{{range .Fields}}{{if .Comment}}	// {{.Comment}}
-{{end}}	{{.Name}} {{.Type}} `{{.Tags}}`
+{{end}}{{range .Fields}}{{if .Comment}}	// {{.Comment | comment}}
+{{end}}	{{.Name}} {{.Type}} {{tagLiteral .Tags}}
 {{end}}}

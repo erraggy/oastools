@@ -1,5 +1,5 @@
-{{if .Comment}}// {{.TypeName}} {{.Comment}}
-{{else}}// {{.TypeName}} represents the {{.TypeName}} schema.
+{{if .Comment}}// {{.TypeName | comment}} {{.Comment | comment}}
+{{else}}// {{.TypeName | comment}} represents the {{.TypeName | comment}} schema.
 {{end}}type {{.TypeName}} {{.BaseType}}
 
 const (

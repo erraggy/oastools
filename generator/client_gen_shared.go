@@ -3,6 +3,7 @@ package generator
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/parser"
@@ -25,7 +26,7 @@ func writeMethodDoc(buf *bytes.Buffer, op *parser.Operation, methodName, method,
 	} else if op.Description != "" {
 		buf.WriteString(formatMultilineComment(op.Description, methodName, ""))
 	} else {
-		fmt.Fprintf(buf, "// %s calls %s %s\n", methodName, strings.ToUpper(method), path)
+		fmt.Fprintf(buf, "// %s calls %s %s\n", methodName, strings.ToUpper(method), oneLine(path))
 	}
 	if op.Deprecated {
 		buf.WriteString("// Deprecated: This operation is deprecated.\n")
@@ -37,24 +38,60 @@ func writeMethodSignature(buf *bytes.Buffer, methodName string, params []string,
 	fmt.Fprintf(buf, "func (c *Client) %s(%s) (%s, error) {\n", methodName, strings.Join(params, ", "), responseType)
 }
 
-// writeURLBuilding writes the URL path construction code.
+// writeURLBuilding writes the URL path construction code. The path comes from
+// the spec, so it is written as a quoted Go literal, and a literal percent sign
+// is doubled so fmt.Sprintf does not read it as a verb.
 func writeURLBuilding(buf *bytes.Buffer, path string, pathParams []pathParam) {
 	buf.WriteString("\tpath := ")
-	if len(pathParams) > 0 {
-		buf.WriteString("fmt.Sprintf(\"")
-		pathTemplate := path
-		for _, pp := range pathParams {
-			pathTemplate = strings.ReplaceAll(pathTemplate, "{"+pp.name+"}", "%v")
-		}
-		buf.WriteString(pathTemplate)
-		buf.WriteString("\"")
-		for _, pp := range pathParams {
-			buf.WriteString(", " + pp.varName)
-		}
-		buf.WriteString(")\n")
-	} else {
+	template, args := pathFormat(path, pathParams)
+	if len(args) == 0 {
 		fmt.Fprintf(buf, "%q\n", path)
+		return
 	}
+	buf.WriteString("fmt.Sprintf(" + strconv.Quote(template))
+	for _, a := range args {
+		buf.WriteString(", " + a)
+	}
+	buf.WriteString(")\n")
+}
+
+// pathFormat turns an OpenAPI path into a fmt format string and the variables
+// that fill it, in the order the parameters occur in the path. Each {name} that
+// is a declared path parameter becomes %v; every other character is literal.
+func pathFormat(path string, params []pathParam) (format string, args []string) {
+	// Match each placeholder as a declared "{name}" token at the current
+	// position. Searching ahead for a closing brace instead would rescan the
+	// rest of the path at every "{", which is quadratic in a path the spec
+	// controls.
+	tokens := make([]string, len(params))
+	for i, pp := range params {
+		tokens[i] = "{" + pp.name + "}"
+	}
+	var b strings.Builder
+	for i := 0; i < len(path); {
+		if path[i] == '{' {
+			matched := false
+			for k, tok := range tokens {
+				if strings.HasPrefix(path[i:], tok) {
+					b.WriteString("%v")
+					args = append(args, params[k].varName)
+					i += len(tok)
+					matched = true
+					break
+				}
+			}
+			if matched {
+				continue
+			}
+		}
+		if path[i] == '%' {
+			b.WriteString("%%")
+		} else {
+			b.WriteByte(path[i])
+		}
+		i++
+	}
+	return b.String(), args
 }
 
 // writeQueryStringBuilding writes the query string construction code.
@@ -128,7 +165,8 @@ func writeRequestExecution(buf *bytes.Buffer, responseType string) {
 // writeErrorResponseHandling writes the error response handling code.
 func writeErrorResponseHandling(buf *bytes.Buffer, responseType string) {
 	buf.WriteString("\tif resp.StatusCode >= 400 {\n")
-	buf.WriteString("\t\tbody, _ := io.ReadAll(resp.Body)\n")
+	buf.WriteString("\t\t// Keep at most 1 MiB of the error body: a hostile server can send far more.\n")
+	buf.WriteString("\t\tbody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))\n")
 	fmt.Fprintf(buf, "\t\treturn %s, &APIError{StatusCode: resp.StatusCode, Body: body}\n", zeroValue(responseType))
 	buf.WriteString("\t}\n")
 }
@@ -170,9 +208,9 @@ func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*pars
 			fmt.Fprintf(buf, "\t// %s\n", cleanDescription(param.Description))
 		}
 		if !param.Required {
-			fmt.Fprintf(buf, "\t%s *%s `json:%q`\n", fieldName, goType, param.Name+",omitempty")
+			fmt.Fprintf(buf, "\t%s *%s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", param.Name+",omitempty")))
 		} else {
-			fmt.Fprintf(buf, "\t%s %s `json:%q`\n", fieldName, goType, param.Name)
+			fmt.Fprintf(buf, "\t%s %s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", param.Name)))
 		}
 	}
 	buf.WriteString("}\n\n")

@@ -26,6 +26,12 @@ type Parser struct {
 	// This is disabled by default for security (SSRF protection)
 	// Must be explicitly enabled when parsing specifications with HTTP refs
 	ResolveHTTPRefs bool
+	// BaseDir is the directory file $refs resolve against when parsing from
+	// ParseBytes or ParseReader, and the only directory they may read from.
+	// Empty (the default) refuses every file ref, because bytes carry no
+	// location of their own. Parse always derives its own base: the file's
+	// directory for a path, none for a URL.
+	BaseDir string
 	// InsecureSkipVerify disables TLS certificate verification for HTTP refs
 	// Use with caution - only enable for testing or internal servers with self-signed certs
 	InsecureSkipVerify bool
@@ -50,6 +56,11 @@ type Parser struct {
 	// MaxCachedDocuments is the maximum number of external documents to cache.
 	// Default: 100
 	MaxCachedDocuments int
+	// MaxResolvedNodes is the maximum number of values reference resolution may
+	// walk. Inlining copies a $ref's target at every use, so a small document
+	// can expand exponentially. When exceeded, the document is returned with
+	// its refs unresolved and a warning. Zero means use the default (5,000,000).
+	MaxResolvedNodes int64
 	// MaxFileSize is the maximum file size in bytes for external references.
 	// Default: 10MB
 	MaxFileSize int64
@@ -293,9 +304,10 @@ func (p *Parser) Parse(specPath string) (*ParseResult, error) {
 			return nil, err
 		}
 
-		// For URLs, use current directory for local file refs
-		// but store the URL for resolving relative HTTP refs
-		baseDir = "."
+		// A document fetched from a URL never resolves file refs: its
+		// relative refs belong to the remote origin, not to this machine.
+		// The URL is kept for resolving relative HTTP refs.
+		baseDir = ""
 		baseURL = specPath
 
 		// Try to detect format from URL path and Content-Type header
@@ -399,7 +411,7 @@ func (p *Parser) ParseBytes(data []byte) (*ParseResult, error) {
 	if int64(len(data)) > maxSize {
 		return nil, fmt.Errorf("parser: input size %d bytes exceeds maximum %d bytes", len(data), maxSize)
 	}
-	res, err := p.parseBytesWithBaseDir(data, ".")
+	res, err := p.parseBytesWithBaseDir(data, p.BaseDir)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +557,22 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 	// creates Go pointer cycles in the map data. A MaxRefDepth error may also
 	// indicate cycles created by shallow copy (the resolver's value-iteration
 	// loop follows shared map pointers, inflating depth).
+	// unresolved returns the document as written, refs intact, with a warning
+	// for each error. Both passes use it when resolution hits the node limit:
+	// that is unbounded work, not a shallow-copy artifact, and a partly inlined
+	// document would differ from run to run.
+	unresolved := func(err error, partial map[string]any, circular bool) (map[string]any, bool) {
+		for _, e := range joinedErrors(err) {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
+		}
+		if fresh, derr := decodeOriginal(originalBytes); derr == nil {
+			return fresh, false
+		}
+		return partial, circular
+	}
+	if isNodeLimitError(resolveErr) {
+		return unresolved(resolveErr, rawData, resolver.HasCircularRefs())
+	}
 	needsFallback := resolver.HasCircularRefs() || resolveErr != nil
 	if !needsFallback {
 		if p.BuildSourceMap && result.SourceMap != nil {
@@ -555,8 +583,8 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 
 	// Circular refs or resolution error — shallow copy may have created Go
 	// pointer cycles. Re-parse from original bytes and re-resolve with deep copy.
-	var freshData map[string]any
-	if err := yaml.Unmarshal(originalBytes, &freshData); err != nil {
+	freshData, err := decodeOriginal(originalBytes)
+	if err != nil {
 		// If re-parse fails, return the cyclic data with a warning.
 		// This shouldn't happen since the same bytes parsed successfully before.
 		result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: failed to re-parse for deep copy fallback: %v", err))
@@ -569,7 +597,12 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 	}
 	// Deep copy (ShallowCopy=false is the default) — safe for circular refs.
 	if err := freshResolver.ResolveAllRefs(freshData); err != nil {
-		result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", err))
+		if isNodeLimitError(err) {
+			return unresolved(err, freshData, freshResolver.HasCircularRefs())
+		}
+		for _, e := range joinedErrors(err) {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
+		}
 	}
 	if p.BuildSourceMap && result.SourceMap != nil {
 		freshResolver.updateAllRefTargets()
@@ -580,9 +613,18 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 // newRefResolver creates a RefResolver configured for this parser's settings.
 func (p *Parser) newRefResolver(baseDir, baseURL string) *RefResolver {
 	if p.ResolveHTTPRefs {
-		return NewRefResolverWithHTTP(baseDir, baseURL, p.fetchURL, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+		refLimit := p.MaxFileSize
+		if refLimit == 0 {
+			refLimit = MaxFileSize
+		}
+		fetch := func(u string) ([]byte, string, error) { return p.fetchURLLimit(u, refLimit) }
+		r := NewRefResolverWithHTTP(baseDir, baseURL, fetch, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+		r.SetMaxResolvedNodes(p.MaxResolvedNodes)
+		return r
 	}
-	return NewRefResolver(baseDir, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+	r := NewRefResolver(baseDir, p.MaxRefDepth, p.MaxCachedDocuments, p.MaxFileSize)
+	r.SetMaxResolvedNodes(p.MaxResolvedNodes)
+	return r
 }
 
 // parseJSONFastPath parses JSON input directly using encoding/json, bypassing YAML AST overhead.
@@ -628,8 +670,11 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	if p.ResolveRefs {
-		// Decode directly from the resolved map, avoiding the marshal->unmarshal roundtrip.
+	if p.ResolveRefs || jsonNestingDepth(data) > maxStructDecodeDepth {
+		// Decode directly from the map, avoiding the marshal->unmarshal roundtrip.
+		// Deeply nested input takes this path even without ref resolution: each
+		// nested Schema.UnmarshalJSON rescans its own bytes, so decoding into
+		// structs costs O(size x depth), while the map is already decoded once.
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
 	} else {
 		doc, oasVersion, err = p.parseVersionSpecificJSON(data, version)
@@ -1168,4 +1213,67 @@ func (p *Parser) validateOAS3Webhooks(webhooks map[string]*PathItem, version str
 	}
 
 	return errors
+}
+
+// maxStructDecodeDepth is the JSON nesting depth beyond which the fast path
+// decodes from the generic map instead of into structs. Real documents sit well
+// under it; the struct route is quadratic in depth.
+var maxStructDecodeDepth = 32
+
+// jsonNestingDepth returns the deepest nesting of arrays and objects in
+// well-formed JSON, in a single pass without allocating.
+func jsonNestingDepth(data []byte) int {
+	depth, deepest := 0, 0
+	inString := false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if inString {
+			switch c {
+			case '\\':
+				i++
+			case '"':
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '{', '[':
+			depth++
+			if depth > deepest {
+				deepest = depth
+			}
+		case '}', ']':
+			depth--
+		}
+	}
+	return deepest
+}
+
+// joinedErrors returns the errors err was built from by errors.Join, or err
+// itself when it is a single error.
+func joinedErrors(err error) []error {
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		return multi.Unwrap()
+	}
+	return []error{err}
+}
+
+// decodeOriginal decodes the bytes a document was parsed from into a generic
+// map, to get a copy that resolution has not touched. YAML reads both formats,
+// but it refuses a repeated object key, which encoding/json accepts (the last
+// value wins) and which the JSON path therefore parsed; JSON is tried when YAML
+// refuses.
+func decodeOriginal(data []byte) (map[string]any, error) {
+	var m map[string]any
+	yamlErr := yaml.Unmarshal(data, &m)
+	if yamlErr == nil {
+		return m, nil
+	}
+	var j map[string]any
+	if json.Unmarshal(data, &j) == nil {
+		return j, nil
+	}
+	return nil, yamlErr
 }

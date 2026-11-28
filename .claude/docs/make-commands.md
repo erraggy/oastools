@@ -5,7 +5,7 @@
 After making changes to Go source files:
 
 ```bash
-make check  # Runs all quality checks (tidy, fmt, lint, lint-md, test) and shows git status
+make check  # Runs all quality checks (tidy, fmt, lint, lint-md, vuln, build-examples, test) and shows git status
 ```
 
 ## Building
@@ -32,6 +32,7 @@ make vet      # Run go vet
 make lint         # Run golangci-lint
 make lint-install # Install the golangci-lint version the Makefile pins
 make lint-md      # Lint markdown files (markdownlint-cli2)
+make vuln         # govulncheck at the version pinned in the Makefile (needs network; part of make check)
 ```
 
 ## Maintenance

@@ -100,7 +100,7 @@ func (g *SecurityHelperGenerator) generateAPIKeyHelper(name string, scheme *pars
 	switch scheme.In {
 	case "header":
 		fmt.Fprintf(&buf, `// With%sAPIKey sets the %s header for API key authentication.
-`, funcName, keyName)
+`, funcName, oneLine(keyName))
 		if description != "" {
 			fmt.Fprintf(&buf, "// %s\n", cleanDescription(description))
 		}
@@ -117,7 +117,7 @@ func (g *SecurityHelperGenerator) generateAPIKeyHelper(name string, scheme *pars
 
 	case "query":
 		fmt.Fprintf(&buf, `// With%sAPIKeyQuery sets the %s query parameter for API key authentication.
-`, funcName, keyName)
+`, funcName, oneLine(keyName))
 		if description != "" {
 			fmt.Fprintf(&buf, "// %s\n", cleanDescription(description))
 		}
@@ -136,7 +136,7 @@ func (g *SecurityHelperGenerator) generateAPIKeyHelper(name string, scheme *pars
 
 	case "cookie":
 		fmt.Fprintf(&buf, `// With%sAPIKeyCookie sets the %s cookie for API key authentication.
-`, funcName, keyName)
+`, funcName, oneLine(keyName))
 		if description != "" {
 			fmt.Fprintf(&buf, "// %s\n", cleanDescription(description))
 		}
@@ -209,7 +209,7 @@ func (g *SecurityHelperGenerator) generateHTTPAuthHelper(name string, scheme *pa
 			schemeName = "Custom"
 		}
 		fmt.Fprintf(&buf, `// With%sHTTPAuth sets the %s authentication header.
-`, funcName, schemeName)
+`, funcName, oneLine(schemeName))
 		if description != "" {
 			fmt.Fprintf(&buf, "// %s\n", cleanDescription(description))
 		}

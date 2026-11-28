@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/erraggy/oastools/parser"
@@ -603,4 +607,71 @@ func ExampleWithHTTPClient_proxy() {
 	fmt.Printf("Parsed: %s\n", result.Version)
 	// Output:
 	// Parsed: 3.0.3
+}
+
+// ExampleWithBaseDir shows how file references are handled for bytes and reader
+// input. Bytes carry no location of their own, so file $refs are refused unless
+// the caller names the directory they resolve against and stay inside.
+func ExampleWithBaseDir() {
+	dir, err := os.MkdirTemp("", "refs")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	pet := []byte("type: object\ndescription: A pet\n")
+	if err := os.WriteFile(filepath.Join(dir, "pet.yaml"), pet, 0o600); err != nil {
+		log.Fatal(err)
+	}
+
+	spec := []byte(`openapi: 3.0.3
+info: {title: Example, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pet:
+      $ref: ./pet.yaml
+`)
+	pets := func(opts ...parser.Option) *parser.Schema {
+		opts = append([]parser.Option{parser.WithBytes(spec), parser.WithResolveRefs(true)}, opts...)
+		result, err := parser.ParseWithOptions(opts...)
+		if err != nil {
+			log.Fatal(err)
+		}
+		return result.Document.(*parser.OAS3Document).Components.Schemas["Pet"]
+	}
+
+	fmt.Println("no base directory, ref left as written:", pets().Ref)
+	fmt.Println("with a base directory:", pets(parser.WithBaseDir(dir)).Description)
+	// Output:
+	// no base directory, ref left as written: ./pet.yaml
+	// with a base directory: A pet
+}
+
+// ExampleWithMaxResolvedNodes shows the bound on reference resolution. Inlining
+// copies a $ref's target at every use, so a small document can expand
+// exponentially. Past the limit the document is returned with its references
+// unresolved, and a warning says so.
+func ExampleWithMaxResolvedNodes() {
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: Example, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n    L0: {type: string}\n")
+	for i := 1; i <= 20; i++ { // fully inlined, L20 would hold 2^20 leaves
+		prev := "#/components/schemas/L" + strconv.Itoa(i-1)
+		b.WriteString("    L" + strconv.Itoa(i) + ":\n      type: object\n      properties:\n")
+		b.WriteString("        a: {$ref: '" + prev + "'}\n        b: {$ref: '" + prev + "'}\n")
+	}
+
+	result, err := parser.ParseWithOptions(
+		parser.WithBytes([]byte(b.String())),
+		parser.WithResolveRefs(true),
+		parser.WithMaxResolvedNodes(10_000),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	l20 := result.Document.(*parser.OAS3Document).Components.Schemas["L20"]
+	fmt.Println("warnings:", len(result.Warnings))
+	fmt.Println("L20.a left as a reference:", l20.Properties["a"].Ref)
+	// Output:
+	// warnings: 1
+	// L20.a left as a reference: #/components/schemas/L19
 }

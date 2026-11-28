@@ -149,7 +149,7 @@ External `$ref` values are resolved when `ResolveRefs` is enabled:
 | Reference Type | Example | Security |
 |---------------|---------|----------|
 | Local | `#/components/schemas/User` | Always allowed |
-| File | `./common.yaml#/schemas/Error` | Path traversal protected |
+| File | `./common.yaml#/schemas/Error` | Confined to the base directory, symlinks included. Only for file input, or bytes and readers with `WithBaseDir`; never for URL input |
 | HTTP/HTTPS | `https://example.com/schemas.yaml` | Opt-in via `WithResolveHTTPRefs` |
 
 ### Circular Reference Handling
@@ -171,6 +171,7 @@ Detection triggers:
 |-------|---------|-------------|
 | `MaxRefDepth` | 100 | Maximum nested `$ref` resolution depth |
 | `MaxCachedDocuments` | 100 | Maximum external documents to cache |
+| `MaxResolvedNodes` | 5,000,000 | Maximum values reference resolution may walk; beyond it the document is returned unresolved with a warning |
 | `MaxFileSize` | 10MB | Maximum file size for external references |
 
 [Back to top](#top)
@@ -498,6 +499,7 @@ Both copy nil to nil, so an object with no extensions does not gain an empty map
 | `WithBytes(data []byte)` | Parse from byte slice |
 | `WithReader(r io.Reader)` | Parse from an io.Reader |
 | `WithResolveRefs(bool)` | Enable `$ref` resolution (default: true) |
+| `WithBaseDir(dir string)` | Directory file refs resolve against for `WithBytes` and `WithReader` (default: none, file refs refused) |
 | `WithResolveHTTPRefs(bool)` | Enable HTTP/HTTPS ref resolution (default: false) |
 | `WithValidateStructure(bool)` | Validate document structure during parsing |
 | `WithInsecureSkipVerify(bool)` | Skip TLS verification for HTTPS refs |
@@ -507,6 +509,7 @@ Both copy nil to nil, so an object with no extensions does not gain an empty map
 | `WithHTTPClient(client *http.Client)` | Custom HTTP client for remote refs |
 | `WithMaxRefDepth(n)` | Max nested ref depth (default: 100) |
 | `WithMaxCachedDocuments(n)` | Max cached external docs (default: 100) |
+| `WithMaxResolvedNodes(n)` | Max values reference resolution may walk (default: 5,000,000) |
 | `WithMaxFileSize(n)` | Max file size in bytes (default: 10MB) |
 | `WithMaxInputSize(size int)` | Max input size in bytes |
 | `WithSourceName(name string)` | Override source name for bytes/reader input |

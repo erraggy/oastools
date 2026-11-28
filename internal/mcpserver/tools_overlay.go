@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/erraggy/oastools/internal/fileutil"
@@ -97,7 +96,7 @@ func handleOverlayApply(ctx context.Context, _ *mcp.CallToolRequest, input overl
 		if pathErr != nil {
 			return errResult(fmt.Errorf("invalid output path: %w", pathErr)), overlayApplyOutput{}, nil
 		}
-		if err := os.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
+		if err := pathutil.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
 			return errResult(fmt.Errorf("failed to write output file: %w", err)), overlayApplyOutput{}, nil
 		}
 		output.WrittenTo = cleanPath
@@ -165,11 +164,19 @@ func resolveOverlayInput(ctx context.Context, s specInput) (*overlay.Overlay, er
 		return nil, fmt.Errorf("exactly one of file, url, or content must be provided for overlay (got %d)", count)
 	}
 
+	if s.Content != "" && int64(len(s.Content)) > cfg.MaxInlineSize {
+		return nil, fmt.Errorf("inline overlay size %d bytes exceeds maximum %d bytes; use file input instead, or set OASTOOLS_MAX_INLINE_SIZE to increase",
+			len(s.Content), cfg.MaxInlineSize)
+	}
+
 	switch {
 	case s.File != "":
 		return overlay.ParseOverlayFile(s.File)
 	case s.URL != "":
-		client := &http.Client{Timeout: 30 * time.Second}
+		client := urlHTTPClient()
+		if client == nil {
+			client = &http.Client{Timeout: 30 * time.Second}
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL, nil) //nolint:gosec // URL comes from user input
 		if err != nil {
 			return nil, fmt.Errorf("failed to create overlay request: %w", err)

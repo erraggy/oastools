@@ -8,9 +8,50 @@ import (
 	"time"
 )
 
-// isBlockedIP returns true if the IP is private, loopback, link-local, or unspecified.
+// blockedNets lists ranges that net.IP's predicates do not cover but that reach
+// internal hosts or cloud metadata endpoints.
+var blockedNets = mustParseCIDRs(
+	"0.0.0.0/8",     // "this network"
+	"100.64.0.0/10", // carrier-grade NAT (includes 100.100.100.200 metadata)
+	"198.18.0.0/15", // benchmarking
+	"64:ff9b::/96",  // NAT64: embeds an IPv4 address
+	"fec0::/10",     // deprecated site-local
+)
+
+func mustParseCIDRs(cidrs ...string) []*net.IPNet {
+	nets := make([]*net.IPNet, len(cidrs))
+	for i, c := range cidrs {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic(err)
+		}
+		nets[i] = n
+	}
+	return nets
+}
+
+// isBlockedIP returns true if the IP is private, loopback, link-local,
+// unspecified, or in one of blockedNets.
 func isBlockedIP(ip net.IP) bool {
-	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
+	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+		return true
+	}
+	for _, n := range blockedNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// urlHTTPClient returns the client for fetching a user-supplied URL: the
+// SSRF-safe client unless OASTOOLS_ALLOW_PRIVATE_IPS is set, in which case it
+// returns nil so the caller uses its default.
+func urlHTTPClient() *http.Client {
+	if cfg.AllowPrivateIPs {
+		return nil
+	}
+	return newSafeHTTPClient()
 }
 
 // newSafeHTTPClient creates an HTTP client that blocks requests to
@@ -22,6 +63,9 @@ func newSafeHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
+			// Each caller builds a client for one request and drops it, so a kept
+			// alive connection could never be reused and would stay open.
+			DisableKeepAlives: true,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				host, port, err := net.SplitHostPort(addr)
 				if err != nil {

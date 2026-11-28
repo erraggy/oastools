@@ -37,8 +37,10 @@ func getTemplates() (*template.Template, error) {
 // templateFuncs provides custom functions for templates
 var templateFuncs = template.FuncMap{
 	// String manipulation
-	"quote": strconv.Quote,
-	"upper": strings.ToUpper,
+	"quote":      strconv.Quote,
+	"comment":    oneLine,
+	"tagLiteral": tagLiteral,
+	"upper":      strings.ToUpper,
 
 	// Custom helpers
 	"zeroValue":       zeroValue,

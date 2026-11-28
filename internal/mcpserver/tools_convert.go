@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/erraggy/oastools/converter"
@@ -84,7 +83,7 @@ func handleConvert(_ context.Context, _ *mcp.CallToolRequest, input convertInput
 		if pathErr != nil {
 			return errResult(fmt.Errorf("invalid output path: %w", pathErr)), convertOutput{}, nil
 		}
-		if err := os.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
+		if err := pathutil.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
 			return errResult(fmt.Errorf("failed to write output file: %w", err)), convertOutput{}, nil
 		}
 		output.WrittenTo = cleanPath

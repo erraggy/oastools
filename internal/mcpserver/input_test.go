@@ -285,3 +285,18 @@ func TestInlineContentSizeLimit_UnderLimit(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "exceeds maximum")
 }
+
+func TestSpecInputResolve_InlineContentNeverReadsServerFiles(t *testing.T) {
+	cwd := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(cwd, "secret.yaml"), []byte("type: object\ndescription: SERVER-SIDE-SECRET\n"), 0o600))
+	t.Chdir(cwd)
+	withConfig(t, func(c *serverConfig) { c.CacheEnabled = false })
+
+	spec := specInput{Content: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Leak:\n      $ref: ./secret.yaml\n"}
+	res, err := spec.resolve(parser.WithResolveRefs(true))
+	require.NoError(t, err)
+
+	doc, ok := res.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	assert.NotContains(t, doc.Components.Schemas["Leak"].Description, "SERVER-SIDE-SECRET")
+}

@@ -271,14 +271,14 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 					}
 					// If update is not a map, replace the value
 					record.Operation = "replace"
-					return action.Update
+					return deepCopyValue(action.Update)
 				case []any:
 					record.Operation = "append"
-					return append(target, action.Update)
+					return append(target, deepCopyValue(action.Update))
 				default:
 					// For scalar values, replace
 					record.Operation = "replace"
-					return action.Update
+					return deepCopyValue(action.Update)
 				}
 			})
 
@@ -312,7 +312,10 @@ func mergeDeep(target, source map[string]any) map[string]any {
 				continue
 			}
 		}
-		target[key] = srcVal
+		// Copy, so the document never holds the overlay's own value: a later
+		// action matching that value would otherwise edit the overlay, and an
+		// update applied to its own descendant builds a cycle.
+		target[key] = deepCopyValue(srcVal)
 	}
 	return target
 }
@@ -333,6 +336,9 @@ func deepCopyValue(v any) any {
 
 	switch val := v.(type) {
 	case map[string]any:
+		if val == nil {
+			return val // a nil map encodes as null, an empty one as {}
+		}
 		result := make(map[string]any, len(val))
 		for k, v := range val {
 			result[k] = deepCopyValue(v)
@@ -340,6 +346,9 @@ func deepCopyValue(v any) any {
 		return result
 
 	case []any:
+		if val == nil {
+			return val // a nil slice encodes as null, an empty one as []
+		}
 		result := make([]any, len(val))
 		for i, v := range val {
 			result[i] = deepCopyValue(v)

@@ -29,7 +29,7 @@ func WriteNoContent(w http.ResponseWriter) {
 
 {{range .Operations}}
 {{- $respType := .ResponseType -}}
-// {{.ResponseType}} encapsulates possible responses for {{.MethodName}}.
+// {{.ResponseType | comment}} encapsulates possible responses for {{.MethodName | comment}}.
 type {{.ResponseType}} struct {
 	statusCode  int
 	body        any
@@ -61,13 +61,13 @@ func (r {{.ResponseType}}) WriteTo(w http.ResponseWriter) error {
 }
 
 {{range .StatusCodes}}
-// {{.MethodName}} creates a {{.Code}} response{{if .Description}} - {{.Description}}{{end}}.
+// {{.MethodName | comment}} creates a {{.Code | comment}} response{{if .Description}} - {{.Description | comment}}{{end}}.
 {{- if .HasBody}}
 func ({{$respType}}) {{.MethodName}}(body {{.BodyType}}) {{$respType}} {
 	return {{$respType}}{
 		statusCode:  {{if .IsDefault}}500{{else if .IsWildcard}}{{.StatusCodeInt}}{{else}}{{.StatusCodeInt}}{{end}},
 		body:        body,
-		contentType: "{{if .ContentType}}{{.ContentType}}{{else}}application/json{{end}}",
+		contentType: {{if .ContentType}}{{.ContentType | quote}}{{else}}"application/json"{{end}},
 	}
 }
 {{- else}}

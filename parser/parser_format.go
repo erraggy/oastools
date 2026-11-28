@@ -75,6 +75,13 @@ func isURL(path string) bool {
 
 // fetchURL fetches content from a URL and returns the bytes and Content-Type header
 func (p *Parser) fetchURL(urlStr string) ([]byte, string, error) {
+	return p.fetchURLLimit(urlStr, p.maxInputSizeOrDefault())
+}
+
+// fetchURLLimit is fetchURL with an explicit cap on the response body. $ref
+// fetches use the (smaller) external file limit so a hostile host cannot make
+// each ref cost a full input-sized read.
+func (p *Parser) fetchURLLimit(urlStr string, maxSize int64) ([]byte, string, error) {
 	// Create HTTP client with timeout
 	// Use custom client if provided, otherwise create default
 	var client *http.Client
@@ -128,7 +135,6 @@ func (p *Parser) fetchURL(urlStr string) ([]byte, string, error) {
 	}
 
 	// Read response body with size limit
-	maxSize := p.maxInputSizeOrDefault()
 	// Use maxSize+1 to detect oversized input, but cap to avoid int64 overflow.
 	readLimit := maxSize + 1
 	if readLimit <= 0 { // overflow: maxSize == math.MaxInt64

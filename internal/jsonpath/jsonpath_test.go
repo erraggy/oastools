@@ -954,7 +954,7 @@ func TestRecursiveDescentDepthLimit(t *testing.T) {
 
 	// Use a child segment that matches the "nested" key at every level.
 	child := ChildSegment{Key: "nested"}
-	results := recursiveDescend(node, child, 0)
+	results := recursiveDescend(node, child, 0, &visitSet{})
 
 	// Should not panic or stack overflow; results are capped by depth limit.
 	assert.LessOrEqual(t, len(results), 501)
@@ -975,7 +975,7 @@ func TestRecursiveDescentDepthLimit_WarningEmitted(t *testing.T) {
 	}
 
 	child := ChildSegment{Key: "nested"}
-	recursiveDescend(node, child, 0)
+	recursiveDescend(node, child, 0, &visitSet{})
 
 	assert.Contains(t, buf.String(), "truncated at depth limit")
 }
@@ -1134,7 +1134,7 @@ func TestRecursiveDescentDepthLimit_nilChild(t *testing.T) {
 		node = map[string]any{"nested": node}
 	}
 
-	results := recursiveDescend(node, nil, 0)
+	results := recursiveDescend(node, nil, 0, &visitSet{})
 
 	assert.LessOrEqual(t, len(results), 501)
 	assert.Greater(t, len(results), 0, "expected some results before hitting depth cap")
@@ -1151,7 +1151,7 @@ func TestCollectAllDescendantsDepthLimit(t *testing.T) {
 	}
 
 	var results []any
-	collectAllDescendants(node, &results, 0)
+	collectAllDescendants(node, &results, 0, &visitSet{})
 
 	// Each level adds one value; depth cap at 500 means at most ~501 entries.
 	assert.LessOrEqual(t, len(results), 501)

@@ -1,7 +1,7 @@
-// UnmarshalJSON implements json.Unmarshaler for {{.TypeName}}.
+// UnmarshalJSON implements json.Unmarshaler for {{.TypeName | comment}}.
 func (u *{{.TypeName}}) UnmarshalJSON(data []byte) error {
 	var disc struct {
-		{{.DiscriminatorField}} string `json:{{.DiscriminatorJSONName | quote}}`
+		{{.DiscriminatorField}} string {{tagLiteral (printf "json:%s" (quote .DiscriminatorJSONName))}}
 	}
 	if err := json.Unmarshal(data, &disc); err != nil {
 		return err

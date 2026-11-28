@@ -1,7 +1,9 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,6 +28,11 @@ const (
 	// This prevents resource exhaustion from loading arbitrarily large files
 	// Set to 10MB which should be sufficient for most OpenAPI documents
 	MaxFileSize = 10 * 1024 * 1024 // 10MB
+
+	// MaxResolvedNodes is the maximum number of values ResolveAllRefs may walk.
+	// Inlining a $ref copies its target at every use, so a document of a few
+	// kilobytes can expand exponentially; this bounds the work.
+	MaxResolvedNodes = 5_000_000
 )
 
 // HTTPFetcher is a function type for fetching content from HTTP/HTTPS URLs
@@ -44,6 +51,16 @@ type RefResolver struct {
 	visited map[string]bool
 	// resolving tracks refs currently being resolved in the recursion stack
 	resolving map[string]bool
+	// failedLoads remembers, for one ResolveAllRefs pass, documents that could
+	// not be loaded, so many refs into one unreachable file or URL cost one
+	// attempt and not one each.
+	failedLoads map[string]error
+	// refErrors collects refs that could not be resolved during ResolveAllRefs.
+	// Resolution carries on past them, leaving each unresolved $ref in place.
+	refErrors []error
+	// nodesVisited counts values walked by ResolveAllRefs, and maxNodes bounds it.
+	nodesVisited int64
+	maxNodes     int64
 	// documents caches loaded external documents with timestamps for TTL expiration
 	documents map[string]*cacheEntry
 	// cacheTTL is the time-to-live for cached HTTP documents.
@@ -130,6 +147,16 @@ func (r *RefResolver) applyLimitDefaults(maxRefDepth, maxCachedDocs int, maxFile
 	if r.maxFileSize == 0 {
 		r.maxFileSize = MaxFileSize
 	}
+	r.maxNodes = MaxResolvedNodes
+}
+
+// SetMaxResolvedNodes sets the most values ResolveAllRefs may walk before it
+// fails with a resource limit error. A value of 0 or less restores the default.
+func (r *RefResolver) SetMaxResolvedNodes(n int64) {
+	if n <= 0 {
+		n = MaxResolvedNodes
+	}
+	r.maxNodes = n
 }
 
 // SetCacheTTL sets the time-to-live for cached HTTP documents.
@@ -219,6 +246,16 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		internalPath = parts[1]
 	}
 
+	// No base directory means the document has no location on disk to resolve
+	// against (URL, bytes or reader input), so file refs are refused.
+	if r.baseDir == "" {
+		return nil, &oaserrors.ReferenceError{
+			Ref:     ref,
+			RefType: refTypeFile,
+			Message: "file references are not resolved for input without a base directory",
+		}
+	}
+
 	// Resolve the file path relative to baseDir
 	if !filepath.IsAbs(filePath) {
 		filePath = filepath.Clean(filepath.Join(r.baseDir, filePath))
@@ -263,19 +300,18 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 
 		// Load the external document and check size after reading
 		// (combines stat + read into a single ReadFile syscall)
-		data, err := os.ReadFile(filePath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read external file %s: %w", filePath, err)
+		if failed, ok := r.failedLoads[filePath]; ok {
+			return nil, failed
 		}
-		if int64(len(data)) > r.maxFileSize {
-			return nil, fmt.Errorf("external file %s exceeds maximum size limit (%d bytes): file is %d bytes",
-				filePath, r.maxFileSize, len(data))
+		data, err := readConfined(absBase, relPath, r.maxFileSize)
+		if err != nil {
+			return nil, r.failLoad(filePath, fmt.Errorf("failed to read external file %s: %w", filePath, err))
 		}
 
 		// Parse the external document
 		var extDoc map[string]any
 		if err := yaml.Unmarshal(data, &extDoc); err != nil {
-			return nil, fmt.Errorf("failed to parse external file %s: %w", filePath, err)
+			return nil, r.failLoad(filePath, fmt.Errorf("failed to parse external file %s: %w", filePath, err))
 		}
 
 		// Build source map for external document if enabled
@@ -337,22 +373,26 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 			}
 		}
 
+		if failed, ok := r.failedLoads[urlStr]; ok {
+			return nil, failed
+		}
+
 		// Fetch the URL content
 		data, _, err := r.httpFetch(urlStr)
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch HTTP reference %s: %w", urlStr, err)
+			return nil, r.failLoad(urlStr, fmt.Errorf("failed to fetch HTTP reference %s: %w", urlStr, err))
 		}
 
 		// Enforce file size limit
 		if int64(len(data)) > r.maxFileSize {
-			return nil, fmt.Errorf("HTTP response from %s exceeds maximum size limit (%d bytes): response is %d bytes",
-				urlStr, r.maxFileSize, len(data))
+			return nil, r.failLoad(urlStr, fmt.Errorf("HTTP response from %s exceeds maximum size limit (%d bytes): response is %d bytes",
+				urlStr, r.maxFileSize, len(data)))
 		}
 
 		// Parse the document (YAML parser handles both YAML and JSON)
 		var extDoc map[string]any
 		if err := yaml.Unmarshal(data, &extDoc); err != nil {
-			return nil, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err)
+			return nil, r.failLoad(urlStr, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
 		}
 
 		// Build source map for HTTP document if enabled
@@ -443,7 +483,32 @@ func unescapeJSONPointer(token string) string {
 func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 	// Reset circular ref flag for each resolution pass
 	r.hasCircularRefs = false
-	return r.resolveRefsRecursive(doc, doc, 0)
+	r.refErrors = nil
+	r.nodesVisited = 0
+	r.failedLoads = make(map[string]error)
+	defer func() { r.failedLoads = nil }()
+	err := r.resolveRefsRecursive(doc, doc, 0)
+	return errors.Join(append(r.refErrors, err)...)
+}
+
+// failLoad records err as the outcome of loading key for the rest of the pass.
+func (r *RefResolver) failLoad(key string, err error) error {
+	if r.failedLoads != nil {
+		r.failedLoads[key] = err
+	}
+	return err
+}
+
+// recordRefError notes a ref that could not be resolved and reports whether
+// resolution can go on. A resource limit stops it: continuing would repeat the
+// same failure for every remaining ref.
+func (r *RefResolver) recordRefError(err error) error {
+	var limit *oaserrors.ResourceLimitError
+	if errors.As(err, &limit) {
+		return err
+	}
+	r.refErrors = append(r.refErrors, err)
+	return nil
 }
 
 // resolveRefsRecursive recursively walks through the document structure and resolves $ref
@@ -455,6 +520,15 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 			Limit:        int64(r.maxRefDepth),
 			Actual:       int64(depth),
 			Message:      "structure too deeply nested",
+		}
+	}
+	r.nodesVisited++
+	if r.nodesVisited > r.maxNodes {
+		return &oaserrors.ResourceLimitError{
+			ResourceType: "resolved_nodes",
+			Limit:        r.maxNodes,
+			Actual:       r.nodesVisited,
+			Message:      "$ref expansion is too large",
 		}
 	}
 	rootMap, ok := root.(map[string]any)
@@ -490,7 +564,12 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 			resolved, err := r.Resolve(rootMap, ref)
 			if err != nil {
 				delete(r.resolving, ref)
-				return fmt.Errorf("failed to resolve $ref %s: %w", ref, err)
+				return r.recordRefError(fmt.Errorf("failed to resolve $ref %s: %w", ref, err))
+			}
+			resolvedMap, ok := resolved.(map[string]any)
+			if !ok {
+				delete(r.resolving, ref)
+				return r.recordRefError(fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved))
 			}
 
 			// Replace the current object with the resolved content
@@ -499,11 +578,6 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 				if k != jsonKeyRef {
 					delete(v, k)
 				}
-			}
-			resolvedMap, ok := resolved.(map[string]any)
-			if !ok {
-				delete(r.resolving, ref)
-				return fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved)
 			}
 			// Copy resolved content into the target map.
 			// When ShallowCopy is true, references are shared — this is safe when
@@ -543,6 +617,12 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 	}
 
 	return nil
+}
+
+// isNodeLimitError reports whether err is the MaxResolvedNodes limit.
+func isNodeLimitError(err error) bool {
+	var lim *oaserrors.ResourceLimitError
+	return errors.As(err, &lim) && lim.ResourceType == "resolved_nodes"
 }
 
 // HasCircularRefs returns whether the last call to ResolveAllRefs detected circular references.
@@ -635,4 +715,35 @@ func (r *RefResolver) updateAllRefTargets() {
 			r.SourceMap.refs[refPath] = refLoc
 		}
 	}
+}
+
+// readConfined reads rel from within dir, refusing any path whose resolution
+// (including through symlinks) leaves dir, and any file over maxSize.
+func readConfined(dir, rel string, maxSize int64) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	// One byte more than the limit shows the file is too big; saturate so a
+	// limit of math.MaxInt64 does not wrap to a negative and read nothing.
+	readLimit := maxSize + 1
+	if readLimit <= 0 {
+		readLimit = maxSize
+	}
+	data, err := io.ReadAll(io.LimitReader(f, readLimit))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxSize {
+		return nil, fmt.Errorf("exceeds maximum size limit (%d bytes)", maxSize)
+	}
+	return data, nil
 }

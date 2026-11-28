@@ -10,10 +10,15 @@ BENCH_TIME=5s
 # it is a deliberate, reviewable change; see issue #413 for why it is pinned.
 GOLANGCI_VERSION=v2.12.2
 
+# The govulncheck version `make vuln` runs, fetched with `go run` so nothing has
+# to be installed and CI and a laptop run the same scanner. Bumping it is a
+# deliberate, reviewable change.
+GOVULNCHECK_VERSION=v1.10.0
+
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
-QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-debug count-tests count-benchmarks lint vet build-examples check
+QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check
 $(QUALITY_TARGETS): export GOTOOLCHAIN = auto
 
 # Default target
@@ -235,9 +240,17 @@ lint-md:
 		echo "npx not found (Node.js required). Skipping markdown lint."; \
 	fi
 
-## check: Run tidy, fmt, lint, lint-md, build-examples, test, and git status
+## vuln: Check for known vulnerabilities in the module's dependencies and the standard library (govulncheck)
+## Needs network access: it reads the Go vulnerability database. It reports only
+## vulnerabilities in code this module can actually call, and fails if there is one.
+.PHONY: vuln
+vuln:
+	@echo "Running govulncheck $(GOVULNCHECK_VERSION)..."
+	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+
+## check: Run tidy, fmt, lint, lint-md, vuln, build-examples, test, and git status
 .PHONY: check
-check: tidy fmt lint lint-md build-examples test
+check: tidy fmt lint lint-md vuln build-examples test
 	@echo "Running git status..."
 	@git status
 

@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
@@ -144,7 +143,7 @@ func handleJoin(_ context.Context, _ *mcp.CallToolRequest, input joinInput) (*mc
 		if pathErr != nil {
 			return errResult(fmt.Errorf("invalid output path: %w", pathErr)), joinOutput{}, nil
 		}
-		if err := os.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
+		if err := pathutil.WriteFile(cleanPath, data, fileutil.OwnerReadWrite); err != nil {
 			return errResult(fmt.Errorf("failed to write output file: %w", err)), joinOutput{}, nil
 		}
 		output.WrittenTo = cleanPath
