@@ -279,8 +279,12 @@ func nodeIDOf(n any) (id nodeID, ok bool) {
 // container. Only a document that shares containers needs it, and such a walk
 // does far more visits than the document has containers, so remembering from
 // here on bounds it. The work is at most the budget plus two visits per
-// container. It is a variable so a test can lower it.
-var visitBudget = 1 << 14
+// container. Counted on the ten real specs in the test corpus, nine have under
+// 82,000 containers and only Microsoft Graph (about 360,000) goes past the
+// budget, so ordinary documents never pay for remembering; and a document that
+// does share containers costs milliseconds before tracking starts. It is a
+// variable so a test can lower it.
+var visitBudget = 1 << 18
 
 // visitSet tracks which containers a walk has been into.
 type visitSet struct {
