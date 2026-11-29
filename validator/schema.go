@@ -121,7 +121,7 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 			}
 			v.addEnumTypeMismatch(result, enumPath, message, enumVal)
 		case "number":
-			if isNumber, _ := enumNumberKind(enumVal); !isNumber {
+			if isNumber, _ := enumNumberKind(enumVal); !isNumber || isNonFiniteFloat(enumVal) {
 				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a number (found %T)", enumVal), enumVal)
 			}
 		case "boolean":
@@ -182,6 +182,18 @@ func enumNumberKind(val any) (isNumber, isInteger bool) {
 		return true, isIntegralFloat(n)
 	}
 	return false, false
+}
+
+// isNonFiniteFloat reports whether val is a NaN or an infinity, which YAML can
+// decode (.inf, .nan) and JSON cannot spell, so neither is a JSON number.
+func isNonFiniteFloat(val any) bool {
+	switch n := val.(type) {
+	case float32:
+		return math.IsInf(float64(n), 0) || math.IsNaN(float64(n))
+	case float64:
+		return math.IsInf(n, 0) || math.IsNaN(n)
+	}
+	return false
 }
 
 // isIntegralFloat reports whether f is finite and has no fractional part.
