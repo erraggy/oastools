@@ -758,11 +758,6 @@ func (v *Validator) securitySchemeDefined(name string) bool {
 		return false
 	}
 
-	// Only a literal "#" opens a fragment, and CutRefPrefix would read an
-	// escaped one, which is path data, as a pointer too.
-	if !strings.HasPrefix(name, "#") {
-		return true
-	}
 	token, local := pathutil.CutRefPrefix(name, pathutil.RefPrefixSecuritySchemes)
 	if !local {
 		return true
