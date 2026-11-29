@@ -54,8 +54,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://api-engineering.nyc3.digitaloceanspaces.com/spec-ci/DigitalOcean-public.v2.yaml",
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
-		ExpectedValid:  false,
-		ExpectedErrors: 128, // Was a recorded expectation of 496 before #374 resolved $ref path parameters
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 128 (and 496 before #374) until a required name stopped needing a local property (#605)
 		IsLarge:        false,
 		SizeBytes:      2_500_000,
 		// Note: Uses bundled version from DigitalOcean's CI. The unbundled source
@@ -68,7 +68,7 @@ var Corpus = []SpecInfo{
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
 		ExpectedValid:  false,
-		ExpectedErrors: 9, // Was a recorded expectation of 302 before #374 resolved $ref path parameters
+		ExpectedErrors: 5, // Was 9 (and 302 before #374) until a required name stopped needing a local property (#605)
 		IsLarge:        false,
 		SizeBytes:      405_000,
 	},
@@ -109,7 +109,7 @@ var Corpus = []SpecInfo{
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
 		ExpectedValid:  false,
-		ExpectedErrors: 101,
+		ExpectedErrors: 46, // Was 101 until a required name stopped needing a local property (#605)
 		IsLarge:        false,
 		SizeBytes:      1_200_000,
 	},
@@ -131,7 +131,7 @@ var Corpus = []SpecInfo{
 		OASVersion:     "3.0.3",
 		Format:         formatJSON,
 		ExpectedValid:  false,
-		ExpectedErrors: 115, // Was a recorded expectation of 2224 before #374 resolved $ref path parameters
+		ExpectedErrors: 78, // Was 115 (and 2224 before #374) until a required name stopped needing a local property (#605)
 		IsLarge:        false,
 		SizeBytes:      5_000_000,
 	},

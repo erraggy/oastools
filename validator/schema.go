@@ -74,8 +74,9 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 	// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
 	v.validateOAS32SchemaFields(schema, path, result)
 
-	// Validate required fields
-	v.validateRequiredFields(schema, path, result)
+	// `required` is deliberately not checked against `properties`: it constrains
+	// the instance, and allOf siblings, additionalProperties, patternProperties
+	// and composition into another schema can each supply the name (#605).
 
 	// Validate nested schemas
 	v.validateNestedSchemas(schema, path, result, visited, depth)
@@ -268,20 +269,6 @@ func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string
 			withField("discriminator"),
 			withValue(schema.Discriminator.PropertyName),
 		)
-	}
-}
-
-// validateRequiredFields validates that required fields exist in properties
-func (v *Validator) validateRequiredFields(schema *parser.Schema, path string, result *ValidationResult) {
-	for _, reqField := range schema.Required {
-		if _, exists := schema.Properties[reqField]; !exists {
-			v.addError(result, path,
-				fmt.Sprintf("Required field '%s' not found in properties", reqField),
-				withSpecRef(getJSONSchemaRef()),
-				withField("required"),
-				withValue(reqField),
-			)
-		}
 	}
 }
 

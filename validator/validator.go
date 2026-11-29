@@ -1,7 +1,10 @@
 package validator
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/erraggy/oastools/internal/issues"
@@ -325,6 +328,11 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		return nil, fmt.Errorf("validator: unsupported OAS version: %s", parseResult.OASVersion)
 	}
 
+	// The rules walk Go maps, so the order the issues were found in changes from
+	// run to run. Ordering them makes the same document give the same result.
+	sortIssues(result.Errors)
+	sortIssues(result.Warnings)
+
 	// Calculate counts
 	result.ErrorCount = len(result.Errors)
 	result.WarningCount = len(result.Warnings)
@@ -355,4 +363,12 @@ func (v *Validator) Validate(specPath string) (*ValidationResult, error) {
 	}
 
 	return v.ValidateParsed(*parseResult)
+}
+
+// sortIssues orders issues by path, then message. The sort is stable, so issues
+// that match on both keep the order they were found in.
+func sortIssues(issues []ValidationError) {
+	slices.SortStableFunc(issues, func(a, b ValidationError) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Message, b.Message))
+	})
 }

@@ -143,8 +143,11 @@ func (v *Validator) validateOAS3Servers(doc *parser.OAS3Document, result *Valida
 		for varName, varObj := range server.Variables {
 			varPath := path + ".variables." + varName
 
-			if varObj.Default == "" {
-				v.addError(result, varPath, "Server variable must have a default value",
+			// `default` is REQUIRED and is a string, so "" is a valid value and only a
+			// missing key is an error. The decoders record a missing key, which a
+			// string alone cannot show.
+			if !varObj.HasDefault() {
+				v.addError(result, varPath, "Server variable must have a default value, and it must be a string",
 					withSpecRef(fmt.Sprintf("%s#server-variable-object", baseURL)),
 					withField("default"),
 				)

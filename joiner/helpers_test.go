@@ -146,6 +146,18 @@ func TestCopyServers(t *testing.T) {
 			},
 		},
 		{
+			name: "server variable recorded as having no default",
+			servers: []*parser.Server{
+				{
+					URL: "https://{env}.example.com",
+					Variables: map[string]parser.ServerVariable{
+						"env": {DefaultAbsent: true, Description: "no default written"},
+						"opt": {Default: ""},
+					},
+				},
+			},
+		},
+		{
 			name: "servers with nil element",
 			servers: []*parser.Server{
 				{URL: "https://api.example.com"},

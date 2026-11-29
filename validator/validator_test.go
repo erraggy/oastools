@@ -3,6 +3,7 @@ package validator
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -1515,5 +1516,49 @@ func TestOperationContextInErrorString(t *testing.T) {
 	// Note: This test verifies the formatting works, not that all errors have context
 	if foundWithContext {
 		t.Log("Found errors with operation context in string output")
+	}
+}
+
+// TestValidationResultOrderIsDeterministic pins that the same document gives the
+// same ordered result on every run. The rules walk Go maps, so the order the issues
+// were found in varies between runs, and so did the output of a command whose
+// output is diffed or compared. The result is ordered by path, then message.
+func TestValidationResultOrderIsDeterministic(t *testing.T) {
+	var spec strings.Builder
+	spec.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths:\n")
+	for i := range 12 {
+		// No description or summary is a warning, and a status code of 99 is an error.
+		fmt.Fprintf(&spec, "  /p%d:\n    get:\n      responses:\n        \"99\": {description: ok}\n", i)
+	}
+	spec.WriteString("components:\n  schemas:\n")
+	for i := range 12 {
+		fmt.Fprintf(&spec, "    S%d: {type: string, enum: [a, 1]}\n", i)
+	}
+
+	parsed, err := parser.New().ParseBytes([]byte(spec.String()))
+	require.NoError(t, err)
+
+	render := func() (errs, warns []string) {
+		result, err := New().ValidateParsed(*parsed)
+		require.NoError(t, err)
+		for _, e := range result.Errors {
+			errs = append(errs, e.Path+" | "+e.Message)
+		}
+		for _, w := range result.Warnings {
+			warns = append(warns, w.Path+" | "+w.Message)
+		}
+		return errs, warns
+	}
+
+	firstErrs, firstWarns := render()
+	require.NotEmpty(t, firstErrs)
+	require.NotEmpty(t, firstWarns)
+	assert.True(t, sort.StringsAreSorted(firstErrs), "errors are ordered by path, then message")
+	assert.True(t, sort.StringsAreSorted(firstWarns), "warnings are ordered by path, then message")
+
+	for range 30 {
+		errs, warns := render()
+		require.Equal(t, firstErrs, errs)
+		require.Equal(t, firstWarns, warns)
 	}
 }
