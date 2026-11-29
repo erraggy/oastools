@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -56,12 +57,12 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 	// Build maps by name+in for easier comparison
 	sourceMap := make(map[string]*parser.Parameter)
 	for _, param := range source {
-		sourceMap[parameterKey(param)] = param
+		sourceMap[paramutil.Identity(param.Name, param.In)] = param
 	}
 
 	targetMap := make(map[string]*parser.Parameter)
 	for _, param := range target {
-		targetMap[parameterKey(param)] = param
+		targetMap[paramutil.Identity(param.Name, param.In)] = param
 	}
 
 	// Find removed parameters

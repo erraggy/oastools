@@ -1,10 +1,5 @@
 package differ
 
-import (
-	"github.com/erraggy/oastools/internal/httputil"
-	"github.com/erraggy/oastools/parser"
-)
-
 // foldedEntry is a map entry keyed by its comparison form, remembering the name
 // the document wrote so a change still reports it.
 type foldedEntry[V any] struct {
@@ -25,13 +20,4 @@ func foldMap[V any](m map[string]V, fold func(string) string) map[string]foldedE
 		out[key] = foldedEntry[V]{name: name, value: value}
 	}
 	return out
-}
-
-// parameterKey is what two parameters must share to be the same parameter: the
-// name and location, with a header's name compared as HTTP compares it.
-func parameterKey(p *parser.Parameter) string {
-	if p.In == "header" {
-		return httputil.HeaderKey(p.Name) + ":" + p.In
-	}
-	return p.Name + ":" + p.In
 }

@@ -804,6 +804,9 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	if err := rejectUnrepresentableNames(&parseResult, g.GenerateClient); err != nil {
 		return nil, err
 	}
+	if err := rejectDuplicateParameters(&parseResult); err != nil {
+		return nil, err
+	}
 
 	// Create code generator based on OAS version
 	var cg codeGenerator

@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
@@ -145,8 +144,7 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 		return
 	}
 
-	type identity struct{ name, in string }
-	var seen map[identity]int
+	var seen map[string]int
 	for i, param := range params {
 		if param == nil {
 			continue
@@ -158,13 +156,10 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 		if resolved.Name == "" || resolved.In == "" {
 			continue // a missing name or location is its own defect, reported elsewhere
 		}
-		id := identity{resolved.Name, resolved.In}
-		if resolved.In == parser.ParamInHeader {
-			id.name = httputil.HeaderKey(id.name)
-		}
+		id := paramutil.Identity(resolved.Name, resolved.In)
 		if first, dup := seen[id]; dup {
 			v.addError(result, path+".parameters["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", resolved.Name, id.in, first),
+				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", resolved.Name, resolved.In, first),
 				withSpecRef(v.specRef("#parameter-object")),
 				withField("name"),
 				withValue(resolved.Name),
@@ -172,7 +167,7 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 			continue
 		}
 		if seen == nil {
-			seen = make(map[identity]int, len(params))
+			seen = make(map[string]int, len(params))
 		}
 		seen[id] = i
 	}
