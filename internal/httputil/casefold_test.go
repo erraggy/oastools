@@ -7,9 +7,14 @@ import (
 )
 
 func TestHeaderKey(t *testing.T) {
-	assert.Equal(t, "x-trace", HeaderKey("X-Trace"))
-	assert.Equal(t, "x-trace", HeaderKey("x-trace"))
-	assert.Equal(t, "x-trace", HeaderKey("X-TRACE"))
+	// The key is net/http's canonical form, the one a request's header map uses.
+	assert.Equal(t, "X-Trace", HeaderKey("X-Trace"))
+	assert.Equal(t, "X-Trace", HeaderKey("x-trace"))
+	assert.Equal(t, "X-Trace", HeaderKey("X-TRACE"))
+	assert.Equal(t, "Content-Type", HeaderKey("content-type"))
+	// A name that is not a token is returned as written, as net/http does, so
+	// two spellings of it stay two names.
+	assert.Equal(t, "x trace", HeaderKey("x trace"))
 }
 
 func TestEqualHeaderName(t *testing.T) {
@@ -17,6 +22,8 @@ func TestEqualHeaderName(t *testing.T) {
 	assert.True(t, EqualHeaderName("Content-Type", "CONTENT-TYPE"))
 	assert.False(t, EqualHeaderName("X-Trace", "X-Trace-Id"))
 	assert.False(t, EqualHeaderName("", "X-Trace"))
+	// Equality is the key's equality, so it agrees with a map keyed by HeaderKey.
+	assert.False(t, EqualHeaderName("x trace", "X Trace"))
 }
 
 func TestIsIgnoredHeaderName(t *testing.T) {

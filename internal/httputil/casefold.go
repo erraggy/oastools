@@ -2,6 +2,7 @@ package httputil
 
 import (
 	"mime"
+	"net/http"
 	"strings"
 )
 
@@ -11,23 +12,28 @@ import (
 // are all case-insensitive (RFC 9110). A caller comparing or keying one of them
 // goes through this file, so a fourth package cannot write its own `==`.
 
-// HeaderKey returns the form under which a header name is compared and keyed.
+// HeaderKey returns the form under which a header name is compared and keyed:
+// net/http's canonical form, which is the one a request's header map uses. A name
+// that is not an HTTP token is returned as written.
 func HeaderKey(name string) string {
-	return strings.ToLower(name)
+	return http.CanonicalHeaderKey(name)
 }
 
-// EqualHeaderName reports whether two header names are the same header.
+// EqualHeaderName reports whether two header names are the same header. It is
+// the equality of [HeaderKey], so it agrees with a map keyed by it.
 func EqualHeaderName(a, b string) bool {
-	return strings.EqualFold(a, b)
+	return HeaderKey(a) == HeaderKey(b)
 }
 
 // IsIgnoredHeaderName reports whether a header parameter or a response or
 // encoding header of this name is one the specification says SHALL be ignored:
 // Accept, Content-Type and Authorization.
 func IsIgnoredHeaderName(name string) bool {
-	return strings.EqualFold(name, "Accept") ||
-		strings.EqualFold(name, "Content-Type") ||
-		strings.EqualFold(name, "Authorization")
+	switch HeaderKey(name) {
+	case "Accept", "Content-Type", "Authorization":
+		return true
+	}
+	return false
 }
 
 // EqualScheme reports whether two HTTP authentication scheme names are the same

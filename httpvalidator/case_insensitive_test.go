@@ -154,3 +154,27 @@ paths:
 		require.True(t, result.Valid, "run %d: %v", i, result.Errors)
 	}
 }
+
+// In strict mode a header the document defines is known whatever case the
+// document and the request spell it in.
+func TestStrictModeKnowsDefinedHeadersInAnyCase(t *testing.T) {
+	v, err := New(mustParse(t, `
+openapi: "3.0.3"
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    get:
+      parameters:
+        - {name: x-api-key, in: header, required: true, schema: {type: string}}
+      responses:
+        "200": {description: OK}
+`))
+	require.NoError(t, err)
+	v.StrictMode = true
+
+	req := httptest.NewRequest("GET", "/pets", nil)
+	req.Header.Set("X-API-KEY", "secret")
+	result, err := v.ValidateRequest(req)
+	require.NoError(t, err)
+	assert.True(t, result.Valid, "got: %v", result.Errors)
+}

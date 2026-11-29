@@ -222,7 +222,7 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 
 		for headerName := range req.Header {
 			lowerName := strings.ToLower(headerName)
-			if !processed[lowerName] && !standardHeaders[lowerName] && !strings.HasPrefix(lowerName, "sec-") {
+			if !processed[httputil.HeaderKey(headerName)] && !standardHeaders[lowerName] && !strings.HasPrefix(lowerName, "sec-") {
 				result.addError(
 					fmt.Sprintf("header.%s", headerName),
 					fmt.Sprintf("unknown header parameter %q", headerName),
