@@ -3,7 +3,6 @@ package validator
 import (
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -739,7 +739,9 @@ func (v *Validator) warnUnusedPathParams(
 // From 3.2 a name may instead be the URI of a Security Scheme Object. A name is
 // read that way only when it cannot be a component name, which is to say it
 // falls outside the component-name grammar, so a mistyped component name is still
-// reported. Any URI reference qualifies, relative ones included. A local
+// reported. Any URI reference qualifies, relative ones included, and a name that
+// is no URI reference (a space, a caret, an unencoded non-ASCII character, a bad
+// escape, an empty name) is reported. A local
 // pointer into the declared schemes is resolved. An external URI, and a local
 // pointer elsewhere in the document, cannot be checked here and are accepted.
 func (v *Validator) securitySchemeDefined(name string) bool {
@@ -750,15 +752,7 @@ func (v *Validator) securitySchemeDefined(name string) bool {
 	if v.oasVersion < parser.OASVersion320 {
 		return false
 	}
-	if naming.IsValidComponentName(name) || strings.ContainsAny(name, " \t\r\n") {
-		return false
-	}
-	// url.Parse leaves a malformed escape in a query alone, so the escapes are
-	// checked on their own.
-	if _, err := url.Parse(name); err != nil {
-		return false
-	}
-	if _, err := url.PathUnescape(name); err != nil {
+	if naming.IsValidComponentName(name) || !stringutil.IsValidURL(name) {
 		return false
 	}
 

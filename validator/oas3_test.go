@@ -1606,7 +1606,9 @@ components:
 	tests := []struct {
 		name     string
 		spec     string
-		wantName string // empty when nothing may be reported
+		wantName string // empty when nothing may be reported, unless wantEmptyName
+		// wantEmptyName marks a name that is itself the empty string.
+		wantEmptyName bool
 	}{
 		{
 			name: "3.2 a declared name, as before",
@@ -1651,6 +1653,31 @@ components:
 			wantName: "?scheme=%ZZ",
 		},
 		{
+			name:          "3.2 an empty name",
+			spec:          doc("3.2.0", `""`, "bearer"),
+			wantEmptyName: true,
+		},
+		{
+			name:     "3.2 a caret is not a URI character",
+			spec:     doc("3.2.0", `"auth^x"`, "bearer"),
+			wantName: "auth^x",
+		},
+		{
+			name:     "3.2 a non-ASCII name must be percent-encoded",
+			spec:     doc("3.2.0", `"Pét"`, "bearer"),
+			wantName: "Pét",
+		},
+		{
+			name:     "3.2 a second fragment delimiter",
+			spec:     doc("3.2.0", `"a#b#c"`, "bearer"),
+			wantName: "a#b#c",
+		},
+		{
+			name:     "3.2 a scheme that does not start with a letter",
+			spec:     doc("3.2.0", `"1a:b"`, "bearer"),
+			wantName: "1a:b",
+		},
+		{
 			name:     "3.2 a trailing percent sign",
 			spec:     doc("3.2.0", `"auth%"`, "bearer"),
 			wantName: "auth%",
@@ -1687,7 +1714,7 @@ components:
 					reported = append(reported, e.Message)
 				}
 			}
-			if tt.wantName == "" {
+			if tt.wantName == "" && !tt.wantEmptyName {
 				assert.Empty(t, reported)
 				return
 			}
