@@ -794,6 +794,23 @@ components:
 			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'limit' in 'query'"},
 		},
 		{
+			name: "3.0 a reference that begins with an escaped hash is a relative file, not a local pointer",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}}
+        - $ref: '%23/components/parameters/Limit'
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Limit: {name: limit, in: query, schema: {type: integer}}
+`,
+		},
+		{
 			name: "3.0 an operation parameter overrides a path item one",
 			spec: head30 + `
 paths:

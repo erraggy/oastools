@@ -175,6 +175,16 @@ func TestCutRefPrefix(t *testing.T) {
 			wantOK:   true,
 		},
 		{
+			name:   "an escaped hash is path data, not the fragment delimiter",
+			ref:    "%23/components/schemas/Pet",
+			prefix: RefPrefixSchemas,
+		},
+		{
+			name:   "an escaped hash with escaped separators is path data too",
+			ref:    "%23%2Fcomponents%2Fschemas%2FPet",
+			prefix: RefPrefixSchemas,
+		},
+		{
 			name:     "lowercase hex decodes the same as uppercase",
 			ref:      "#%2fcomponents%2fschemas%2fPet",
 			prefix:   RefPrefixSchemas,

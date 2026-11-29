@@ -503,6 +503,8 @@ func TestResolver_ReadsEncodedLocalPointers(t *testing.T) {
 		{"2.0 encoded prefix", oas2, "#%2Fparameters%2FLimit", paramutil.ReasonResolved, "limit"},
 		{"3.x encoded and dangling is a local failure", oas3, "#%2Fcomponents%2Fparameters%2FMissing", paramutil.ReasonNotAParameter, ""},
 		{"3.x an external file reference stays external", oas3, "other.yaml#/components/parameters/Limit", paramutil.ReasonExternal, ""},
+		{"3.x an escaped hash is path data, so the reference is a relative file", oas3, "%23/components/parameters/Limit", paramutil.ReasonExternal, ""},
+		{"3.x an escaped hash before escaped separators is path data too", oas3, "%23%2Fcomponents%2Fparameters%2FLimit", paramutil.ReasonExternal, ""},
 		{"3.x a URL stays external", oas3, "https://example.com/p.yaml#/Limit", paramutil.ReasonExternal, ""},
 	}
 
