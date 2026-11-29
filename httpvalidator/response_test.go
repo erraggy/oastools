@@ -52,18 +52,26 @@ func TestGetResponseDefinition(t *testing.T) {
 		assert.Equal(t, expected, resp)
 	})
 
-	t.Run("finds lowercase 2xx wildcard match", func(t *testing.T) {
-		expected := &parser.Response{Description: "Success"}
+	// The specification allows only the uppercase X and only 1XX to 5XX, so
+	// neither a lowercase range nor a two-digit prefix names a response.
+	t.Run("a lowercase wildcard is not a response range", func(t *testing.T) {
 		v := &Validator{}
 		op := &parser.Operation{
 			Responses: &parser.Responses{
-				Codes: map[string]*parser.Response{
-					"2xx": expected,
-				},
+				Codes: map[string]*parser.Response{"2xx": {Description: "Success"}},
 			},
 		}
-		resp := v.getResponseDefinition(op, 204)
-		assert.Equal(t, expected, resp)
+		assert.Nil(t, v.getResponseDefinition(op, 204))
+	})
+
+	t.Run("a two-digit prefix is not a response range", func(t *testing.T) {
+		v := &Validator{}
+		op := &parser.Operation{
+			Responses: &parser.Responses{
+				Codes: map[string]*parser.Response{"20x": {Description: "Success"}},
+			},
+		}
+		assert.Nil(t, v.getResponseDefinition(op, 204))
 	})
 
 	t.Run("finds 4XX wildcard match", func(t *testing.T) {

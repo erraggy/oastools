@@ -107,7 +107,7 @@ func (v *Validator) validateResponseParts(statusCode int, headers http.Header, b
 }
 
 // getResponseDefinition finds the response definition for a status code.
-// It first tries exact match, then wildcard patterns (2XX, 4XX, 5XX), then default.
+// It first tries exact match, then the class range (2XX, 4XX, 5XX), then default.
 func (v *Validator) getResponseDefinition(operation *parser.Operation, statusCode int) *parser.Response {
 	if operation.Responses == nil {
 		return nil
@@ -122,20 +122,10 @@ func (v *Validator) getResponseDefinition(operation *parser.Operation, statusCod
 			return resp
 		}
 
-		// 2. Try wildcard patterns (2XX, 3XX, 4XX, 5XX)
-		// OAS 3.x supports these patterns
-		wildcards := []string{
-			fmt.Sprintf("%dXX", statusCode/100), // 2XX, 4XX, 5XX
-			fmt.Sprintf("%dx", statusCode/10),   // Less common: 20x, 40x
-		}
-		for _, pattern := range wildcards {
-			// Try both uppercase and lowercase X
-			if resp, ok := responses.Codes[pattern]; ok {
-				return resp
-			}
-			if resp, ok := responses.Codes[strings.ToLower(pattern)]; ok {
-				return resp
-			}
+		// 2. Try the range for the status code's class (1XX to 5XX). The
+		// specification allows only the uppercase X.
+		if resp, ok := responses.Codes[fmt.Sprintf("%dXX", statusCode/100)]; ok {
+			return resp
 		}
 	}
 
