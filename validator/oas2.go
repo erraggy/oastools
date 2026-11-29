@@ -2,11 +2,10 @@ package validator
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -59,7 +58,7 @@ func (v *Validator) validateOAS2Info(doc *parser.OAS2Document, result *Validatio
 func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	operationIds := make(map[string]string) // map of operationId -> path where first seen
 
-	for _, pathPattern := range slices.Sorted(maps.Keys(doc.Paths)) {
+	for _, pathPattern := range maputil.SortedKeys(doc.Paths) {
 		pathItem := doc.Paths[pathPattern]
 		if pathItem == nil {
 			continue

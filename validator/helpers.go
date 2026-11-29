@@ -2,11 +2,10 @@ package validator
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/inforules"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -123,7 +122,7 @@ func (v *Validator) checkDuplicateOperationIds(
 ) {
 	// Sorted by method name, so the operation a duplicate names as the first is
 	// the same on every run.
-	for _, method := range slices.Sorted(maps.Keys(operations)) {
+	for _, method := range maputil.SortedKeys(operations) {
 		op := operations[method]
 		if op == nil || op.OperationID == "" {
 			continue
