@@ -45,7 +45,7 @@ Validation issues are categorized by severity, helping you prioritize fixes and 
 
 **SeverityError** indicates specification violations that make the document invalid according to the OpenAPI Specification. These must be fixed for the document to be compliant.
 
-**SeverityWarning** indicates best practice violations or recommendations that don't prevent the document from being technically valid but may cause issues with tooling or API consumers. Examples include operations without descriptions, trailing slashes in paths, deprecated patterns, or a schema no value can satisfy (an enum member of the wrong type, `minimum` above `maximum`, `minLength` above `maxLength`).
+**SeverityWarning** indicates best practice violations or recommendations that don't prevent the document from being technically valid but may cause issues with tooling or API consumers. Examples include operations without descriptions, trailing slashes in paths, deprecated patterns, an enum member no instance can match (a member of the wrong type, or a NaN or infinity in a number enum), or bounds that contradict each other (`minimum` above `maximum`, `minLength` above `maxLength`).
 
 **SeverityInfo** indicates informational messages that may be useful for debugging or understanding validator behavior but don't require action.
 
@@ -182,7 +182,7 @@ Warnings:
   [warning] paths./users/{userId}.get: Operation should have a description or summary for better documentation
 ```
 
-Errors and warnings are each sorted by path, then message, so the same document gives the same order.
+Errors and warnings are each sorted by path, then message, then field, spec reference and value. That fixes where an issue appears and not what a message says: one that names another site, such as the duplicate `operationId` message, can still vary from run to run (#639).
 
 ### Strict Mode for CI/CD
 

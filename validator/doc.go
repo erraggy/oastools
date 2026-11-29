@@ -69,7 +69,7 @@
 //   - Valid: Boolean indicating if document is valid
 //   - Version: Detected OpenAPI version (e.g., "3.0.3")
 //   - Errors: Validation errors with JSON path locations and optional OperationContext
-//   - Warnings: Best practice warnings and schemas no value can satisfy (if IncludeWarnings is true)
+//   - Warnings: Best practice warnings, enum members no instance can match, and contradictory bounds (if IncludeWarnings is true)
 //   - Errors and Warnings are each sorted by path, then message
 //   - ErrorCount, WarningCount: Issue counts
 //   - Document: The validated document for chaining with other packages

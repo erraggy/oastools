@@ -95,7 +95,7 @@ version is the converter's.
 
 ### Server Variable Defaults
 
-A Server Variable's `default` is REQUIRED and a string, so `""` is a valid default. Every decoder sets `ServerVariable.DefaultAbsent` when the key is missing or is not a string; call `HasDefault()` and not `Default != ""`. A `ServerVariable` built in Go leaves `DefaultAbsent` false, so its default is whatever `Default` holds. `DefaultAbsent` is not written to JSON or YAML, and a JSON round trip loses it, which is one more reason to copy with `DeepCopy()`.
+A Server Variable's `default` is REQUIRED and a string, so `""` is a valid default. Every decoder sets `ServerVariable.DefaultAbsent` when the key is missing or is not a string; call `HasDefault()` and not `Default != ""`. A `ServerVariable` built in Go leaves `DefaultAbsent` false, so its default is whatever `Default` holds. `DefaultAbsent` is not a serialized field: the JSON and YAML marshalers leave `default` out when it is absent and write it, even as `""`, when it is present, so a round trip keeps the difference. Copy with `DeepCopy()` as for any parser type.
 
 ### Callback References
 

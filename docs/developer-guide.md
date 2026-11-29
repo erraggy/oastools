@@ -241,6 +241,9 @@ if doc, ok := result.OAS3Document(); ok {
         // document holds it under additionalOperations: build a path from the
         // owner, not from the key.
         for method, op := range parser.GetOperations(pathItem, result.OASVersion) {
+            if op == nil {
+                continue // GetOperations also holds a key for each method the item does not define
+            }
             fmt.Printf("paths.%s.%s\n", path, parser.OperationPathSegment(pathItem, method, op))
         }
 
