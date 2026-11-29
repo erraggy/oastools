@@ -44,6 +44,7 @@ func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, path s
 	}
 	v.validateCallbackMapSchemas(op.Callbacks, path, result, visited, depth)
 	v.validateParameterListSchemas(op.Parameters, path, result)
+	v.validateSecurityRequirements(op.Security, path, result)
 
 	if op.Responses == nil {
 		return

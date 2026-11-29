@@ -39,7 +39,7 @@ func (v *Validator) validateOAS3(doc *parser.OAS3Document, result *ValidationRes
 	v.validateOAS3PathParameterConsistency(doc, result, baseURL)
 
 	// Validate security requirements reference existing schemes
-	v.validateOAS3SecurityRequirements(doc, result, baseURL)
+	v.validateOAS3SecurityRequirements(doc, result)
 
 	// Validate duplicate operationIds
 	v.validateOAS3OperationIds(doc, result, baseURL)
@@ -737,7 +737,8 @@ func (v *Validator) warnUnusedPathParams(
 // "#", "/" or ":" in it, so a mistyped component name is still reported. A local
 // pointer into the declared schemes is resolved. An external URI, and a local
 // pointer elsewhere in the document, cannot be checked here and are accepted.
-func (v *Validator) securitySchemeDefined(name string, declared map[string]bool) bool {
+func (v *Validator) securitySchemeDefined(name string) bool {
+	declared := v.securitySchemes
 	if declared[name] {
 		return true
 	}
@@ -758,55 +759,44 @@ func (v *Validator) securitySchemeDefined(name string, declared map[string]bool)
 	return declared[token] || declared[pathutil.DecodeRefToken(token)]
 }
 
-// validateOAS3SecurityRequirements validates security requirements reference existing schemes
-func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
-	// Get available security schemes
-	availableSchemes := make(map[string]bool)
-	if doc.Components != nil {
-		for name := range doc.Components.SecuritySchemes {
-			availableSchemes[name] = true
-		}
+// declaredSecuritySchemes returns the names the document's Components Object
+// declares under securitySchemes.
+func declaredSecuritySchemes(doc *parser.OAS3Document) map[string]bool {
+	if doc.Components == nil || len(doc.Components.SecuritySchemes) == 0 {
+		return nil
 	}
+	declared := make(map[string]bool, len(doc.Components.SecuritySchemes))
+	for name := range doc.Components.SecuritySchemes {
+		declared[name] = true
+	}
+	return declared
+}
 
-	// Validate root-level security requirements
-	for i, secReq := range doc.Security {
-		for schemeName := range secReq {
-			if !v.securitySchemeDefined(schemeName, availableSchemes) {
-				v.addError(result, "security["+strconv.Itoa(i)+"]."+schemeName,
-					fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
-					withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),
-					withValue(schemeName),
+// validateSecurityRequirements reports each name in a list of Security
+// Requirements that refers to no security scheme. path is where the list's owner
+// sits, an operation's path or "" for the document root, and the list is its
+// `security` field.
+func (v *Validator) validateSecurityRequirements(requirements []parser.SecurityRequirement, path string, result *ValidationResult) {
+	prefix := "security"
+	if path != "" {
+		prefix = path + ".security"
+	}
+	for i, requirement := range requirements {
+		for name := range requirement {
+			if !v.securitySchemeDefined(name) {
+				v.addError(result, prefix+"["+strconv.Itoa(i)+"]."+name,
+					fmt.Sprintf("Security requirement references undefined security scheme: %s", name),
+					withSpecRef(v.specRef("#security-requirement-object")),
+					withValue(name),
 				)
 			}
 		}
 	}
+}
 
-	// Validate operation-level security requirements
-	if doc.Paths != nil {
-		for pathPattern, pathItem := range doc.Paths {
-			if pathItem == nil {
-				continue
-			}
-
-			operations := parser.GetOperations(pathItem, doc.OASVersion)
-
-			for method, op := range operations {
-				if op == nil {
-					continue
-				}
-
-				for i, secReq := range op.Security {
-					for schemeName := range secReq {
-						if !v.securitySchemeDefined(schemeName, availableSchemes) {
-							v.addError(result, "paths."+pathPattern+"."+method+".security["+strconv.Itoa(i)+"]."+schemeName,
-								fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
-								withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),
-								withValue(schemeName),
-							)
-						}
-					}
-				}
-			}
-		}
-	}
+// validateOAS3SecurityRequirements checks the document's own security
+// requirements. Those of an operation are checked wherever the operation is
+// walked, which includes callbacks, webhooks and component path items.
+func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, result *ValidationResult) {
+	v.validateSecurityRequirements(doc.Security, "", result)
 }

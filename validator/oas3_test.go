@@ -1489,3 +1489,67 @@ components:
 		})
 	}
 }
+
+// TestSecurityRequirementsAreCheckedWhereverAnOperationAppears covers the Security
+// Requirement names of an Operation Object, which can sit under paths, in a
+// callback, under webhooks, and in a component path item. Each is checked against
+// the declared schemes, and a name is reported once.
+func TestSecurityRequirementsAreCheckedWhereverAnOperationAppears(t *testing.T) {
+	result := validateSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+security:
+  - rootUndefined: []
+paths:
+  /subscribe:
+    post:
+      description: d
+      security:
+        - inPaths: []
+      responses:
+        "201": {description: ok}
+      callbacks:
+        onEvent:
+          '{$request.body#/callbackUrl}':
+            post:
+              description: d
+              security:
+                - inCallback: []
+              responses:
+                "200": {description: ok}
+webhooks:
+  hook:
+    post:
+      description: d
+      security:
+        - inWebhook: []
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    declared: {type: http, scheme: bearer}
+  pathItems:
+    Shared:
+      get:
+        description: d
+        security:
+          - inComponent: []
+            declared: []
+        responses:
+          "200": {description: ok}
+`)
+
+	var got []string
+	for _, e := range result.Errors {
+		if strings.Contains(e.Message, "references undefined security scheme") {
+			got = append(got, e.Path)
+		}
+	}
+	assert.ElementsMatch(t, []string{
+		"security[0].rootUndefined",
+		"paths./subscribe.post.security[0].inPaths",
+		"paths./subscribe.post.callbacks.onEvent.{$request.body#/callbackUrl}.post.security[0].inCallback",
+		"webhooks.hook.post.security[0].inWebhook",
+		"components.pathItems.Shared.get.security[0].inComponent",
+	}, got, "each undefined name once, and the declared one not at all")
+}
