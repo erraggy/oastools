@@ -713,21 +713,10 @@ func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
 	if c.SourceMap == nil {
 		return
 	}
-	// Convert path format if needed (converter uses dotted paths like "paths./users.get",
-	// while SourceMap uses JSON path notation like "$.paths./users.get")
-	jsonPath := path
-	if !hasJSONPathPrefix(jsonPath) {
-		jsonPath = "$." + path
-	}
-	loc := c.SourceMap.Get(jsonPath)
+	loc := c.SourceMap.GetPath(path)
 	if loc.IsKnown() {
 		issue.Line = loc.Line
 		issue.Column = loc.Column
 		issue.File = loc.File
 	}
-}
-
-// hasJSONPathPrefix returns true if the path already has a JSON path prefix.
-func hasJSONPathPrefix(path string) bool {
-	return len(path) > 0 && path[0] == '$'
 }

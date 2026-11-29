@@ -490,18 +490,21 @@ func (rt *refTracker) getOperationContext(issuePath string, doc any) *issues.Ope
 func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string, isWebhook bool, doc any) *issues.OperationContext {
 	// Parse: paths./users/{id}.get.parameters[0] -> path=/users/{id}, method=get
 	// Parse: webhooks.orderCreated.post.requestBody -> path=orderCreated, method=post
-	parts := strings.SplitN(strings.TrimPrefix(issuePath, prefix), ".", 2)
-	if len(parts) == 0 {
-		return nil
+	// The path or webhook name is read against the document's own keys, since a
+	// name may hold dots ("/v1.0/users", "order.created").
+	name := strings.TrimPrefix(issuePath, prefix)
+	pathOrName, remainder, hasRemainder, found := cutKey(name, func(key string) bool {
+		return pathItemFor(doc, key, isWebhook) != nil
+	})
+	if !found {
+		// The document holds no such name: read up to the first dot.
+		pathOrName, remainder, hasRemainder = strings.Cut(name, ".")
 	}
-
-	pathOrName := parts[0]
-	if len(parts) == 1 {
+	if !hasRemainder {
 		// Just the path/webhook name itself, no method
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
 	}
 
-	remainder := parts[1]
 	// Check if next part is a method
 	methodPart := strings.SplitN(remainder, ".", 2)[0]
 	method := parseMethod(methodPart)
@@ -648,35 +651,60 @@ func getWebhookOperationID(doc any, webhookName, method string) string {
 	return ""
 }
 
+// pathItemFor returns the path item the document holds under key: a webhook
+// when isWebhook, a path otherwise. Webhooks exist only in OAS 3.1+.
+func pathItemFor(doc any, key string, isWebhook bool) *parser.PathItem {
+	switch d := doc.(type) {
+	case *parser.OAS3Document:
+		if isWebhook {
+			return d.Webhooks[key]
+		}
+		return d.Paths[key]
+	case *parser.OAS2Document:
+		if !isWebhook {
+			return d.Paths[key]
+		}
+	}
+	return nil
+}
+
+// cutKey reads the key a dot-joined path begins with, since a key may hold dots
+// and the path alone cannot say where it ends. It returns the longest leading run
+// of s that holds reports as a key and that ends at a dot or at the end of s,
+// and what follows the dot (more is false when nothing does). Longest first keeps
+// a path "/v1" from claiming an issue under "/v1.0". ok is false when no leading
+// run is a key.
+func cutKey(s string, holds func(string) bool) (key, rest string, more, ok bool) {
+	for end := len(s); end > 0; {
+		if holds(s[:end]) {
+			if end == len(s) {
+				return s, "", false, true
+			}
+			return s[:end], s[end+1:], true, true
+		}
+		end = strings.LastIndex(s[:end], ".")
+	}
+	return "", "", false, false
+}
+
 // customMethodAt returns the custom OAS 3.2 method that rest begins with, and its
 // operation, when rest is "additionalOperations." followed by a method the path
 // item holds. It returns "" and nil when it is not. The method is read against
 // the item's own keys, not up to the next dot, since a method name may hold one.
 func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
-	d, ok := doc.(*parser.OAS3Document)
-	if !ok {
-		return "", nil
-	}
-	items := d.Paths
-	if isWebhook {
-		items = d.Webhooks
-	}
-	item := items[pathOrName]
+	item := pathItemFor(doc, pathOrName, isWebhook)
 	after, ok := strings.CutPrefix(rest, "additionalOperations.")
 	if item == nil || !ok {
 		return "", nil
 	}
-
-	longest := ""
-	for method := range item.AdditionalOperations {
-		if len(method) > len(longest) && (after == method || strings.HasPrefix(after, method+".")) {
-			longest = method
-		}
-	}
-	if longest == "" {
+	method, _, _, found := cutKey(after, func(key string) bool {
+		_, held := item.AdditionalOperations[key]
+		return held
+	})
+	if !found {
 		return "", nil
 	}
-	return longest, item.AdditionalOperations[longest]
+	return method, item.AdditionalOperations[method]
 }
 
 // getOperationIDFromPathItem extracts operationId for a method from a PathItem.

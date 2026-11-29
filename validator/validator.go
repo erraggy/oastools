@@ -195,22 +195,12 @@ func (v *Validator) populateIssueLocation(issue *ValidationError) {
 	if v.SourceMap == nil {
 		return
 	}
-	// Convert validation path to JSON path format (add $ prefix if needed)
-	jsonPath := issue.Path
-	if !hasJSONPathPrefix(jsonPath) {
-		jsonPath = "$." + issue.Path
-	}
-	loc := v.SourceMap.Get(jsonPath)
+	loc := v.SourceMap.GetPath(issue.Path)
 	if loc.IsKnown() {
 		issue.Line = loc.Line
 		issue.Column = loc.Column
 		issue.File = loc.File
 	}
-}
-
-// hasJSONPathPrefix returns true if the path already has a JSON path prefix.
-func hasJSONPathPrefix(path string) bool {
-	return len(path) > 0 && path[0] == '$'
 }
 
 // populateOperationContext attaches operation context to an issue if applicable.
