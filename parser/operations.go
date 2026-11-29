@@ -28,9 +28,13 @@ func GetOperations(pathItem *PathItem, version OASVersion) map[string]*Operation
 	if version >= OASVersion320 {
 		ops[httputil.MethodQuery] = pathItem.Query
 
-		// Include any custom methods from additionalOperations
+		// Include any custom methods from additionalOperations. A key that
+		// names a method with a fixed field never takes that field's place,
+		// which the specification forbids an entry to do anyway.
 		for method, op := range pathItem.AdditionalOperations {
-			ops[method] = op
+			if _, fixed := ops[method]; !fixed {
+				ops[method] = op
+			}
 		}
 	}
 
@@ -45,10 +49,10 @@ func GetOperations(pathItem *PathItem, version OASVersion) map[string]*Operation
 // reports a path from a GetOperations key builds its segment here.
 //
 // The operation is compared, not just the key, because the key cannot say which
-// one GetOperations returned: below 3.2 it ignores additionalOperations, and at
-// 3.2 an entry named like a standard method replaces the standard operation. The
-// segment is "additionalOperations.<method>" only when the operation returned is
-// the additional one, and the key otherwise.
+// one GetOperations returned: below 3.2 it ignores additionalOperations, so an
+// entry there is not the operation a standard key names. The segment is
+// "additionalOperations.<method>" only when the operation returned is the
+// additional one, and the key otherwise.
 func OperationPathSegment(pathItem *PathItem, method string, op *Operation) string {
 	if pathItem != nil && op != nil && pathItem.AdditionalOperations[method] == op {
 		return "additionalOperations." + method

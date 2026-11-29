@@ -15,6 +15,7 @@ package validator
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -83,6 +84,26 @@ func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix st
 // Gated here rather than at the walk: [oas3TraversalApplies] admits 3.0 and 3.1
 // for the rules stated at those versions, and a parameter reaching this function
 // carries no proof the parser refused the location.
+// reportFixedFieldAdditionalOperations refuses an additionalOperations key that
+// names a method with a fixed field. The Path Item Object says the map "MUST NOT
+// contain any entry for the methods that can be defined by other fixed fields
+// with Operation Object values". The comparison ignores case: the lowercase
+// spelling is the one parser.GetOperations keys the fixed fields by, and the
+// specification only says a key keeps the capitalization sent on the wire.
+func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, prefix string, result *ValidationResult) {
+	for key := range item.AdditionalOperations {
+		for _, entry := range pathItemOperations {
+			if !strings.EqualFold(key, entry.method) {
+				continue
+			}
+			v.addError(result, prefix+".additionalOperations."+key,
+				fmt.Sprintf("additionalOperations key %q names the method of the fixed field %q (compared ignoring case): the map must not contain an entry for a method a Path Item defines with a fixed field", key, entry.method),
+				withSpecRef(refPathItem), withValue(key))
+			break
+		}
+	}
+}
+
 func queryStringRulesApply(version parser.OASVersion) bool {
 	return !version.IsValid() || version >= parser.OASVersion320
 }
