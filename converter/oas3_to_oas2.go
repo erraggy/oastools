@@ -355,7 +355,7 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 		}
 
 		// Convert HTTP to basic
-		if scheme.Type == "http" {
+		if scheme.Type == securityTypeHTTP {
 			if httputil.EqualScheme(scheme.Scheme, "basic") {
 				secDef.Type = "basic"
 			} else {

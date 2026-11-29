@@ -17,7 +17,7 @@ func TestConvertHTTPSchemeIsCaseInsensitive(t *testing.T) {
 			src := &parser.OAS3Document{
 				Components: &parser.Components{
 					SecuritySchemes: map[string]*parser.SecurityScheme{
-						"auth": {Type: "http", Scheme: scheme},
+						"auth": {Type: securityTypeHTTP, Scheme: scheme},
 					},
 				},
 			}
@@ -35,7 +35,7 @@ func TestConvertHTTPSchemeIsCaseInsensitive(t *testing.T) {
 		src := &parser.OAS3Document{
 			Components: &parser.Components{
 				SecuritySchemes: map[string]*parser.SecurityScheme{
-					"auth": {Type: "http", Scheme: "Bearer"},
+					"auth": {Type: securityTypeHTTP, Scheme: "Bearer"},
 				},
 			},
 		}

@@ -32,6 +32,7 @@ const (
 	schemeHTTPS        = "https"
 	paramInFormData    = "formData"
 	securityTypeOAuth2 = "oauth2"
+	securityTypeHTTP   = "http"
 )
 
 // OAuth flow names. The two versions agree on implicit and password and rename
