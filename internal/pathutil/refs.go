@@ -80,6 +80,9 @@ func DecodeRefToken(token string) string {
 // spelled that way denotes exactly the same component as the raw form and has
 // to resolve to it.
 //
+// The "#" that opens a fragment has to be literal, since an escaped one is not a
+// fragment delimiter at all.
+//
 // prefix is matched one decoded byte at a time rather than against a wholesale
 // [url.PathUnescape] of ref, because a wholesale decode would also decode the
 // token that follows. That token has to reach [DecodeRefToken] still escaped for
@@ -98,6 +101,12 @@ func CutRefPrefix(ref, prefix string) (rest string, ok bool) {
 	// Only a percent sequence can make the prefix match after decoding; RFC 6901
 	// escapes cannot, because "~0" and "~1" never produce "#" or "/".
 	if !strings.Contains(ref, "%") {
+		return "", false
+	}
+	// A "#" that opens the fragment is a literal one. An escaped hash ("%23") is
+	// path data, so "%23/components/schemas/Pet" is a relative reference to a file
+	// of that name and not a pointer into this document.
+	if strings.HasPrefix(prefix, "#") && !strings.HasPrefix(ref, "#") {
 		return "", false
 	}
 

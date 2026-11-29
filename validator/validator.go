@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools/internal/issues"
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 )
@@ -141,6 +142,9 @@ type Validator struct {
 	// validation declares, which every Security Requirement is checked against.
 	// Built once per run, since an Operation can appear in several places.
 	securitySchemes map[string]bool
+	// paramResolver follows a parameter $ref to its definition in the document
+	// under validation. Built once per run, since every parameter list consults it.
+	paramResolver paramutil.Resolver
 }
 
 // New creates a new Validator instance with default settings
@@ -286,9 +290,11 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	case *parser.OAS3Document:
 		v.refTracker = buildRefTrackerOAS3(doc)
 		v.securitySchemes = declaredSecuritySchemes(doc)
+		v.paramResolver = paramutil.NewOAS3Resolver(doc)
 	case *parser.OAS2Document:
 		v.refTracker = buildRefTrackerOAS2(doc)
 		v.securitySchemes = nil
+		v.paramResolver = paramutil.NewOAS2Resolver(doc)
 	}
 
 	// Add parser errors to validation result

@@ -131,8 +131,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
 		OASVersion:     "3.0.3",
 		Format:         formatJSON,
-		ExpectedValid:  true,
-		ExpectedErrors: 0, // Was 115 (and 2224 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614)
+		ExpectedValid:  false,
+		ExpectedErrors: 2, // Was 115 (and 2224 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614). The two left are the spec's own pairs of equivalent templated paths (#607)
 		IsLarge:        false,
 		SizeBytes:      5_000_000,
 	},

@@ -193,8 +193,10 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, r
 	}
 }
 
-// validateParameterListSchemas validates the schemas of a parameter list.
+// validateParameterListSchemas validates a parameter list: the schemas of its
+// parameters, and that no two of them are the same parameter.
 func (v *Validator) validateParameterListSchemas(params []*parser.Parameter, path string, result *ValidationResult) {
+	v.validateDuplicateParameters(params, path, result)
 	for i, param := range params {
 		v.validateParameterSchemas(param, path+".parameters["+strconv.Itoa(i)+"]", result)
 	}

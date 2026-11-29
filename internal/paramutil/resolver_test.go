@@ -470,3 +470,53 @@ func TestResolver_DeclaredPathParams(t *testing.T) {
 		})
 	}
 }
+
+// TestResolver_ReadsEncodedLocalPointers covers a local reference whose pointer is
+// percent-encoded, in the prefix or in the name. Both name the same definition as
+// the raw spelling, so both resolve, and a dangling one is a local failure and not
+// an external reference. A reference that is not local at all stays external.
+func TestResolver_ReadsEncodedLocalPointers(t *testing.T) {
+	oas3 := paramutil.NewOAS3Resolver(&parser.OAS3Document{Components: &parser.Components{
+		Parameters: map[string]*parser.Parameter{
+			"Limit":       {Name: "limit", In: parser.ParamInQuery},
+			"Paged%5BPet": {Name: "pagedLiteral", In: parser.ParamInQuery},
+		},
+	}})
+	oas2 := paramutil.NewOAS2Resolver(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{
+		"Limit": {Name: "limit", In: parser.ParamInQuery},
+	}})
+
+	tests := []struct {
+		name     string
+		resolver paramutil.Resolver
+		ref      string
+		reason   paramutil.Reason
+		wantName string
+	}{
+		{"3.x raw", oas3, "#/components/parameters/Limit", paramutil.ReasonResolved, "limit"},
+		{"3.x encoded prefix", oas3, "#%2Fcomponents%2Fparameters%2FLimit", paramutil.ReasonResolved, "limit"},
+		{"3.x encoded prefix, lowercase hex", oas3, "#%2fcomponents%2fparameters%2fLimit", paramutil.ReasonResolved, "limit"},
+		{"3.x encoded name", oas3, "#/components/parameters/Lim%69t", paramutil.ReasonResolved, "limit"},
+		{"3.x encoded prefix and name", oas3, "#%2Fcomponents%2Fparameters%2FLim%69t", paramutil.ReasonResolved, "limit"},
+		{"3.x a name that holds a literal percent sequence matches itself first", oas3, "#/components/parameters/Paged%5BPet", paramutil.ReasonResolved, "pagedLiteral"},
+		{"3.x an encoded prefix before a literal percent name still matches the name itself", oas3, "#%2Fcomponents%2Fparameters%2FPaged%5BPet", paramutil.ReasonResolved, "pagedLiteral"},
+		{"2.0 encoded prefix", oas2, "#%2Fparameters%2FLimit", paramutil.ReasonResolved, "limit"},
+		{"3.x encoded and dangling is a local failure", oas3, "#%2Fcomponents%2Fparameters%2FMissing", paramutil.ReasonNotAParameter, ""},
+		{"3.x an external file reference stays external", oas3, "other.yaml#/components/parameters/Limit", paramutil.ReasonExternal, ""},
+		{"3.x an escaped hash is path data, so the reference is a relative file", oas3, "%23/components/parameters/Limit", paramutil.ReasonExternal, ""},
+		{"3.x an escaped hash before escaped separators is path data too", oas3, "%23%2Fcomponents%2Fparameters%2FLimit", paramutil.ReasonExternal, ""},
+		{"3.x a URL stays external", oas3, "https://example.com/p.yaml#/Limit", paramutil.ReasonExternal, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resolved, reason := tt.resolver.Classify(ref(tt.ref))
+			assert.Equal(t, tt.reason, reason)
+			if tt.reason == paramutil.ReasonResolved {
+				require.NotNil(t, resolved)
+				assert.Equal(t, tt.wantName, resolved.Name)
+				assert.True(t, tt.resolver.Defines(tt.ref), "Defines agrees with Classify")
+			}
+		})
+	}
+}

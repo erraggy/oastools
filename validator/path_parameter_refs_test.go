@@ -712,3 +712,374 @@ paths:
 	assert.Equal(t, []string{"components.parameters.petIdParam"}, requiredErrorPaths(t, spec),
 		"the defect belongs to the definition, not to each use site")
 }
+
+// TestParameterListsHoldNoDuplicates covers the rule that a parameter list "MUST
+// NOT include duplicated parameters", where a parameter is identified by its
+// `name` and `in`. Each list is judged alone: an operation parameter that matches
+// a path item one is an override the specification allows, and parameters of the
+// same name in different locations are different parameters.
+//
+// Names are compared exactly. The specification calls parameter names
+// case-sensitive and also says names that map to HTTP concepts follow HTTP's
+// rules, which makes `X-Trace` and `x-trace` the same header; Redocly and
+// Spectral both compare exactly, so this does too.
+func TestParameterListsHoldNoDuplicates(t *testing.T) {
+	const head30 = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+`
+	tests := []struct {
+		name       string
+		spec       string
+		wantErrors []string // a substring per expected error; empty means completely clean
+	}{
+		{
+			name: "3.0 a path item list and an operation list, one duplicate each",
+			spec: head30 + `
+paths:
+  /pets:
+    parameters:
+      - {name: limit, in: query, schema: {type: integer}}
+      - {name: limit, in: query, schema: {type: string}}
+    get:
+      description: d
+      parameters:
+        - $ref: '#/components/parameters/Trace'
+        - {name: X-Trace, in: header, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Trace: {name: X-Trace, in: header, schema: {type: string}}
+`,
+			wantErrors: []string{
+				"paths./pets.parameters[1]: Duplicate parameter 'limit' in 'query'",
+				"paths./pets.get.parameters[1]: Duplicate parameter 'X-Trace' in 'header'",
+			},
+		},
+		{
+			name: "3.0 two references to the same parameter",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Limit: {name: limit, in: query, schema: {type: integer}}
+`,
+			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'limit' in 'query'"},
+		},
+		{
+			name: "3.0 a reference whose pointer is percent-encoded names the same parameter",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}}
+        - $ref: '#%2Fcomponents%2Fparameters%2FLimit'
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Limit: {name: limit, in: query, schema: {type: integer}}
+`,
+			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'limit' in 'query'"},
+		},
+		{
+			name: "3.0 a reference that begins with an escaped hash is a relative file, not a local pointer",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}}
+        - $ref: '%23/components/parameters/Limit'
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Limit: {name: limit, in: query, schema: {type: integer}}
+`,
+		},
+		{
+			name: "3.0 an operation parameter overrides a path item one",
+			spec: head30 + `
+paths:
+  /pets:
+    parameters:
+      - {name: limit, in: query, schema: {type: integer}}
+    get:
+      description: d
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, maximum: 10}}
+      responses:
+        "200": {description: ok}
+`,
+		},
+		{
+			name: "3.0 the same name in two locations",
+			spec: head30 + `
+paths:
+  /pets/{id}:
+    get:
+      description: d
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: id, in: query, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`,
+		},
+		{
+			name: "3.0 header names that differ only in case are not compared as equal",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: X-Trace, in: header, schema: {type: string}}
+        - {name: x-trace, in: header, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`,
+		},
+		{
+			name: "3.0 references that cannot be followed are not counted as duplicates",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - $ref: 'other.yaml#/Limit'
+        - $ref: 'other.yaml#/Limit'
+      responses:
+        "200": {description: ok}
+`,
+		},
+		{
+			name: "3.1 a webhook, a component path item and a callback are lists too",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    post:
+      description: d
+      responses:
+        "200": {description: ok}
+      callbacks:
+        done:
+          '{$request.body#/url}':
+            post:
+              description: d
+              parameters:
+                - {name: q, in: query, schema: {type: string}}
+                - {name: q, in: query, schema: {type: string}}
+              responses:
+                "200": {description: ok}
+webhooks:
+  hook:
+    post:
+      description: d
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+components:
+  pathItems:
+    Shared:
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+      get:
+        description: d
+        responses:
+          "200": {description: ok}
+`,
+			wantErrors: []string{
+				"paths./pets.post.callbacks.done.{$request.body#/url}.post.parameters[1]: Duplicate parameter 'q' in 'query'",
+				"webhooks.hook.post.parameters[1]: Duplicate parameter 'q' in 'query'",
+				"components.pathItems.Shared.parameters[1]: Duplicate parameter 'q' in 'query'",
+			},
+		},
+		{
+			name: "3.2 a custom method is a list too",
+			spec: `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    additionalOperations:
+      PURGE:
+        description: d
+        parameters:
+          - {name: q, in: query, schema: {type: string}}
+          - {name: q, in: query, schema: {type: string}}
+        responses:
+          "200": {description: ok}
+`,
+			wantErrors: []string{"paths./pets.additionalOperations.PURGE.parameters[1]: Duplicate parameter 'q' in 'query'"},
+		},
+		{
+			name: "2.0 an operation list and a path item list, and an override",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    parameters:
+      - {name: limit, in: query, type: integer}
+      - {name: limit, in: query, type: integer}
+    get:
+      description: d
+      parameters:
+        - {name: offset, in: query, type: integer}
+        - {name: offset, in: query, type: integer}
+      responses:
+        "200": {description: ok}
+    post:
+      description: d
+      parameters:
+        - {name: limit, in: query, type: integer}
+      responses:
+        "200": {description: ok}
+`,
+			wantErrors: []string{
+				"paths./pets.parameters[1]: Duplicate parameter 'limit' in 'query'",
+				"paths./pets.get.parameters[1]: Duplicate parameter 'offset' in 'query'",
+			},
+		},
+		{
+			name: "2.0 a reference to a root-level parameter and an inline duplicate of it",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - $ref: '#/parameters/Limit'
+        - {name: limit, in: query, type: integer}
+      responses:
+        "200": {description: ok}
+parameters:
+  Limit: {name: limit, in: query, type: integer}
+`,
+			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'limit' in 'query'"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertErrorsMatch(t, validationErrors(t, tt.spec), tt.wantErrors)
+		})
+	}
+}
+
+// TestPathsDifferingOnlyInTemplateNamesAreEquivalent covers the Paths Object
+// rule: "Templated paths with the same hierarchy but different templated names
+// MUST NOT exist as they are identical."
+//
+// The paths are compared in sorted order and each later one is reported against
+// the first, so the message is the same on every run.
+func TestPathsDifferingOnlyInTemplateNamesAreEquivalent(t *testing.T) {
+	op := `
+    get:
+      description: d
+      parameters:
+        - {name: %s, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`
+	path := func(template, param string) string {
+		return "  " + template + ":" + strings.Replace(op, "%s", param, 1)
+	}
+	concrete := func(template string) string {
+		return "  " + template + ":\n    get:\n      description: d\n      responses:\n        \"200\": {description: ok}\n"
+	}
+	doc := func(header string, entries ...string) string {
+		return header + "\npaths:\n" + strings.Join(entries, "")
+	}
+
+	const oas3 = "openapi: 3.0.3\ninfo: {title: t, version: \"1\"}"
+	const oas2 = "swagger: \"2.0\"\ninfo: {title: t, version: \"1\"}"
+
+	tests := []struct {
+		name       string
+		spec       string
+		wantErrors []string
+	}{
+		{
+			name:       "3.0 two paths that differ in the template name",
+			spec:       doc(oas3, path("/pets/{petId}", "petId"), path("/pets/{name}", "name")),
+			wantErrors: []string{"paths./pets/{petId}: Equivalent templated path '/pets/{petId}' conflicts with '/pets/{name}'"},
+		},
+		{
+			name: "3.0 three equivalent paths are each reported against the first",
+			spec: doc(oas3, path("/a/{z}", "z"), path("/a/{x}", "x"), path("/a/{y}", "y")),
+			wantErrors: []string{
+				"paths./a/{y}: Equivalent templated path '/a/{y}' conflicts with '/a/{x}'",
+				"paths./a/{z}: Equivalent templated path '/a/{z}' conflicts with '/a/{x}'",
+			},
+		},
+		{
+			name:       "3.0 a template in the middle of the hierarchy",
+			spec:       doc(oas3, path("/a/{x}/b", "x"), path("/a/{y}/b", "y")),
+			wantErrors: []string{"Equivalent templated path '/a/{y}/b' conflicts with '/a/{x}/b'"},
+		},
+		{
+			name:       "2.0 two paths that differ in the template name",
+			spec:       doc(oas2, path("/pets/{petId}", "petId"), path("/pets/{name}", "name")),
+			wantErrors: []string{"Equivalent templated path '/pets/{petId}' conflicts with '/pets/{name}'"},
+		},
+		{
+			name: "3.0 a concrete path beside a templated one",
+			spec: doc(oas3, concrete("/pets/mine"), path("/pets/{id}", "id")),
+		},
+		{
+			name: "3.0 templates in different positions or counts are different hierarchies",
+			spec: doc(oas3, path("/a/{x}", "x"), path("/a/{x}/", "x"), path("/{x}/a", "x")),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertErrorsMatch(t, validationErrors(t, tt.spec), tt.wantErrors)
+		})
+	}
+}
+
+// TestParameterWithoutNameOrLocationIsNotADuplicate keeps the duplicate rule to
+// what it says. A parameter with no name, or no `in`, is a defect other rules
+// report, and two of them are not "duplicates of ”".
+func TestParameterWithoutNameOrLocationIsNotADuplicate(t *testing.T) {
+	result := validateSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {in: query, schema: {type: string}}
+        - {in: query, schema: {type: string}}
+        - {name: q, schema: {type: string}}
+        - {name: q, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`)
+	assert.False(t, resultHasMessage(result, "Duplicate parameter"))
+}

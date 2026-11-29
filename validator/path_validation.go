@@ -5,6 +5,8 @@ package validator
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -90,6 +92,80 @@ func checkTrailingSlash(v *Validator, pathPattern string, result *ValidationResu
 			withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
 			withValue(pathPattern),
 		)
+	}
+}
+
+// validateEquivalentPaths reports templated paths that describe the same URLs
+// under different template names. The Paths Object says such paths "MUST NOT
+// exist as they are identical", so `/pets/{petId}` and `/pets/{name}` cannot
+// both be present.
+//
+// The paths are taken in sorted order and each later one is reported against the
+// first, so the message does not depend on map order.
+func (v *Validator) validateEquivalentPaths(paths parser.Paths, result *ValidationResult, baseURL string) {
+	var first map[string]string // the path template with its names blanked, to the first path having it
+	for _, pathPattern := range slices.Sorted(maps.Keys(paths)) {
+		if !strings.Contains(pathPattern, "{") {
+			continue
+		}
+		shape := pathutil.PathParamRegex.ReplaceAllString(pathPattern, "{}")
+		if shape == pathPattern {
+			continue
+		}
+		if first == nil {
+			first = make(map[string]string)
+		}
+		earlier, seen := first[shape]
+		if !seen {
+			first[shape] = pathPattern
+			continue
+		}
+		v.addError(result, "paths."+pathPattern,
+			fmt.Sprintf("Equivalent templated path '%s' conflicts with '%s'", pathPattern, earlier),
+			withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
+			withValue(pathPattern),
+		)
+	}
+}
+
+// validateDuplicateParameters reports a parameter that repeats the name and
+// location of an earlier one in the same list. The specification says the list
+// "MUST NOT include duplicated parameters", and a parameter is unique by its
+// name and location.
+//
+// A reference is followed to the parameter it names. One that cannot be followed
+// is skipped, since validateParameterRefs reports it. Each list stands alone: a
+// path item parameter and an operation one with the same name and location is an
+// override, which the specification allows.
+func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path string, result *ValidationResult) {
+	if len(params) < 2 {
+		return
+	}
+
+	type identity struct{ name, in string }
+	var seen map[identity]int
+	for i, param := range params {
+		resolved, ok := v.paramResolver.Resolve(param)
+		if param == nil || !ok || resolved == nil {
+			continue
+		}
+		if resolved.Name == "" || resolved.In == "" {
+			continue // a missing name or location is its own defect, reported elsewhere
+		}
+		id := identity{resolved.Name, resolved.In}
+		if first, dup := seen[id]; dup {
+			v.addError(result, path+".parameters["+strconv.Itoa(i)+"]",
+				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", id.name, id.in, first),
+				withSpecRef(v.specRef("#parameter-object")),
+				withField("name"),
+				withValue(id.name),
+			)
+			continue
+		}
+		if seen == nil {
+			seen = make(map[identity]int, len(params))
+		}
+		seen[id] = i
 	}
 }
 

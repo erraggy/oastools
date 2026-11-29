@@ -9,8 +9,6 @@
 package paramutil
 
 import (
-	"strings"
-
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -73,8 +71,34 @@ func newResolver(params map[string]*parser.Parameter, oas2 bool) Resolver {
 // parameter at all" from "this is a parameter that fails to resolve" need that
 // distinction — the two are different defects.
 func (r Resolver) Defines(ref string) bool {
-	_, ok := r[ref]
+	_, ok := r.lookup(ref)
 	return ok
+}
+
+// lookup finds the definition a local reference names. A reference may spell its
+// pointer percent-encoded, in the prefix ("#%2Fcomponents%2F...", from a generator
+// that escapes a whole pointer) or in the name ("Lim%69t"), and either denotes the
+// same definition as the raw spelling. The exact spelling is tried first and the
+// decoded one second, since a definition may be named with a literal percent
+// sequence and decoding it would stop it matching itself. See
+// [pathutil.CutRefPrefix] and [pathutil.DecodeRefToken].
+func (r Resolver) lookup(ref string) (*parser.Parameter, bool) {
+	if target, ok := r[ref]; ok {
+		return target, true
+	}
+	for _, prefix := range [...]string{pathutil.RefPrefixParameters3, pathutil.RefPrefixParameters} {
+		token, ok := pathutil.CutRefPrefix(ref, prefix)
+		if !ok {
+			continue
+		}
+		if target, found := r[prefix+token]; found {
+			return target, true
+		}
+		if target, found := r[prefix+pathutil.EscapeRefToken(pathutil.DecodeRefToken(token))]; found {
+			return target, true
+		}
+	}
+	return nil, false
 }
 
 // Reason explains the outcome of following a parameter's $ref chain.
@@ -116,7 +140,7 @@ func (r Resolver) Classify(param *parser.Parameter) (*parser.Parameter, Reason) 
 	var visited map[string]bool
 
 	for param != nil && param.Ref != "" {
-		if !strings.HasPrefix(param.Ref, localRefPrefix) {
+		if _, local := pathutil.CutRefPrefix(param.Ref, localRefPrefix); !local {
 			return nil, ReasonExternal
 		}
 		if visited[param.Ref] {
@@ -130,7 +154,7 @@ func (r Resolver) Classify(param *parser.Parameter) (*parser.Parameter, Reason) 
 		}
 		visited[param.Ref] = true
 
-		target, found := r[param.Ref]
+		target, found := r.lookup(param.Ref)
 		if !found {
 			return nil, ReasonNotAParameter
 		}

@@ -70,6 +70,8 @@ func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *V
 
 // validateOAS2Paths validates paths in OAS 2.0
 func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
+	v.validateEquivalentPaths(doc.Paths, result, baseURL)
+
 	for pathPattern, pathItem := range doc.Paths {
 		if pathItem == nil {
 			continue
@@ -102,6 +104,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 		// primitives constraints apply to them just as they do to an
 		// operation's own parameters.
 		v.validateOAS2PrimitiveParameters(pathItem.Parameters, pathPrefix, result, baseURL)
+		v.validateDuplicateParameters(pathItem.Parameters, pathPrefix, result)
 
 		// Validate QUERY method is not used in OAS 2.0
 		if pathItem.Query != nil {
@@ -152,6 +155,7 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	// Validate the primitives constraints on this operation's own parameters
 	// and on the headers of its responses.
 	v.validateOAS2PrimitiveParameters(op.Parameters, path, result, baseURL)
+	v.validateDuplicateParameters(op.Parameters, path, result)
 	if op.Responses != nil {
 		if op.Responses.Default != nil {
 			v.validateOAS2ResponseHeaders(op.Responses.Default, path+".responses.default", result, baseURL)
