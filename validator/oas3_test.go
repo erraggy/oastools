@@ -1537,3 +1537,253 @@ paths: {}
 	assert.Equal(t, "default", found.Field)
 	assert.Equal(t, "servers[0].variables.port", found.Path)
 }
+
+// TestComponentResponseAliasNeedsNoDescription covers a `$ref` entry under
+// components.responses. The parser keeps a reference verbatim, with every
+// sibling field empty, and the target carries the description, as the entries
+// of components.parameters and components.requestBodies already allow.
+func TestComponentResponseAliasNeedsNoDescription(t *testing.T) {
+	const missing = "Response must have a description"
+
+	for _, version := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(version, func(t *testing.T) {
+			alias := validateSpec(t, `
+openapi: `+version+`
+info: {title: t, version: "1"}
+paths: {}
+components:
+  responses:
+    Ok:
+      description: ok
+    Alias:
+      $ref: '#/components/responses/Ok'
+`)
+			assert.False(t, resultHasMessage(alias, missing), "a $ref alias takes its description from the target")
+
+			inline := validateSpec(t, `
+openapi: `+version+`
+info: {title: t, version: "1"}
+paths: {}
+components:
+  responses:
+    Bare: {}
+`)
+			assert.True(t, resultHasMessage(inline, missing), "an inline response still needs a description")
+		})
+	}
+}
+
+// TestSecurityRequirementNamesAsURIs covers the 3.2 form of a Security
+// Requirement name: "either correspond to a security scheme declared in the
+// Security Schemes under the Components Object, or be the URI of a Security
+// Scheme Object".
+//
+// A name is read as a URI only when it cannot be a component name and has a
+// URI's shape, so a mistyped component name is still reported. A local pointer
+// into the components is resolved. An external one cannot be, and is left alone.
+func TestSecurityRequirementNamesAsURIs(t *testing.T) {
+	const undefined = "references undefined security scheme"
+
+	doc := func(version, rootSecurity, opSecurity string) string {
+		return `
+openapi: ` + version + `
+info: {title: t, version: "1"}
+security:
+  - ` + rootSecurity + `: []
+paths:
+  /items:
+    get:
+      security:
+        - ` + opSecurity + `: []
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+`
+	}
+
+	tests := []struct {
+		name     string
+		spec     string
+		wantName string // empty when nothing may be reported, unless wantEmptyName
+		// wantEmptyName marks a name that is itself the empty string.
+		wantEmptyName bool
+	}{
+		{
+			name: "3.2 a declared name, as before",
+			spec: doc("3.2.0", "bearer", "bearer"),
+		},
+		{
+			name: "3.2 a local pointer to a declared scheme",
+			spec: doc("3.2.0", `"#/components/securitySchemes/bearer"`, `"#/components/securitySchemes/bearer"`),
+		},
+		{
+			name: "3.2 a relative external URI",
+			spec: doc("3.2.0", `"shared.yaml#/components/securitySchemes/apiKey"`, `"shared.yaml#/components/securitySchemes/apiKey"`),
+		},
+		{
+			name: "3.2 an absolute external URI",
+			spec: doc("3.2.0", `"https://example.com/schemes.yaml#/components/securitySchemes/apiKey"`, `"https://example.com/schemes.yaml#/components/securitySchemes/apiKey"`),
+		},
+		{
+			name: "3.2 a local pointer outside the components is left unchecked",
+			spec: doc("3.2.0", `"#/x-schemes/shared"`, `"#/x-schemes/shared"`),
+		},
+		{
+			name:     "3.2 a local pointer to a scheme that is not declared",
+			spec:     doc("3.2.0", `"#/components/securitySchemes/missing"`, "bearer"),
+			wantName: "#/components/securitySchemes/missing",
+		},
+		{
+			name: "3.2 a query-only relative reference",
+			spec: doc("3.2.0", `"?scheme=bearer"`, `"?scheme=bearer"`),
+		},
+		{
+			name: "3.2 a relative reference with an escape and no delimiter",
+			spec: doc("3.2.0", `auth%20scheme`, `auth%20scheme`),
+		},
+		{
+			name: "3.2 an escaped hash is path data, not a fragment",
+			spec: doc("3.2.0", `"%23/components/securitySchemes/missing"`, `"%23/components/securitySchemes/missing"`),
+		},
+		{
+			name:     "3.2 a malformed escape in a query-only reference",
+			spec:     doc("3.2.0", `"?scheme=%ZZ"`, "bearer"),
+			wantName: "?scheme=%ZZ",
+		},
+		{
+			name:          "3.2 an empty name",
+			spec:          doc("3.2.0", `""`, "bearer"),
+			wantEmptyName: true,
+		},
+		{
+			name:     "3.2 a caret is not a URI character",
+			spec:     doc("3.2.0", `"auth^x"`, "bearer"),
+			wantName: "auth^x",
+		},
+		{
+			name:     "3.2 a non-ASCII name must be percent-encoded",
+			spec:     doc("3.2.0", `"Pét"`, "bearer"),
+			wantName: "Pét",
+		},
+		{
+			name:     "3.2 a second fragment delimiter",
+			spec:     doc("3.2.0", `"a#b#c"`, "bearer"),
+			wantName: "a#b#c",
+		},
+		{
+			name:     "3.2 a scheme that does not start with a letter",
+			spec:     doc("3.2.0", `"1a:b"`, "bearer"),
+			wantName: "1a:b",
+		},
+		{
+			name:     "3.2 a trailing percent sign",
+			spec:     doc("3.2.0", `"auth%"`, "bearer"),
+			wantName: "auth%",
+		},
+		{
+			name:     "3.2 an undefined plain name is still reported",
+			spec:     doc("3.2.0", "bearer", "nope"),
+			wantName: "nope",
+		},
+		{
+			name:     "3.2 a name that is neither a component name nor a URI",
+			spec:     doc("3.2.0", `"my scheme"`, "bearer"),
+			wantName: "my scheme",
+		},
+		{
+			name:     "3.1 a URI is not a security requirement name before 3.2",
+			spec:     doc("3.1.0", "bearer", `"#/components/securitySchemes/bearer"`),
+			wantName: "#/components/securitySchemes/bearer",
+		},
+		{
+			name:     "3.0 a URI is not a security requirement name before 3.2",
+			spec:     doc("3.0.3", `"shared.yaml#/components/securitySchemes/apiKey"`, "bearer"),
+			wantName: "shared.yaml#/components/securitySchemes/apiKey",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+
+			var reported []string
+			for _, e := range result.Errors {
+				if strings.Contains(e.Message, undefined) {
+					reported = append(reported, e.Message)
+				}
+			}
+			if tt.wantName == "" && !tt.wantEmptyName {
+				assert.Empty(t, reported)
+				return
+			}
+			require.Len(t, reported, 1)
+			assert.Contains(t, reported[0], ": "+tt.wantName)
+		})
+	}
+}
+
+// TestSecurityRequirementsAreCheckedWhereverAnOperationAppears covers the Security
+// Requirement names of an Operation Object, which can sit under paths, in a
+// callback, under webhooks, and in a component path item. Each is checked against
+// the declared schemes, and a name is reported once.
+func TestSecurityRequirementsAreCheckedWhereverAnOperationAppears(t *testing.T) {
+	result := validateSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+security:
+  - rootUndefined: []
+paths:
+  /subscribe:
+    post:
+      description: d
+      security:
+        - inPaths: []
+      responses:
+        "201": {description: ok}
+      callbacks:
+        onEvent:
+          '{$request.body#/callbackUrl}':
+            post:
+              description: d
+              security:
+                - inCallback: []
+              responses:
+                "200": {description: ok}
+webhooks:
+  hook:
+    post:
+      description: d
+      security:
+        - inWebhook: []
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    declared: {type: http, scheme: bearer}
+  pathItems:
+    Shared:
+      get:
+        description: d
+        security:
+          - inComponent: []
+            declared: []
+        responses:
+          "200": {description: ok}
+`)
+
+	var got []string
+	for _, e := range result.Errors {
+		if strings.Contains(e.Message, "references undefined security scheme") {
+			got = append(got, e.Path)
+		}
+	}
+	assert.ElementsMatch(t, []string{
+		"security[0].rootUndefined",
+		"paths./subscribe.post.security[0].inPaths",
+		"paths./subscribe.post.callbacks.onEvent.{$request.body#/callbackUrl}.post.security[0].inCallback",
+		"webhooks.hook.post.security[0].inWebhook",
+		"components.pathItems.Shared.get.security[0].inComponent",
+	}, got, "each undefined name once, and the declared one not at all")
+}

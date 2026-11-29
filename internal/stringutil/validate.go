@@ -187,14 +187,21 @@ func IsValidURL(s string) bool {
 
 // isURIReferenceText reports whether every character of s may appear in an
 // RFC 3986 URI reference: unreserved and reserved characters, and "%" followed
-// by two hex digits. Anything else, including spaces and non-ASCII characters,
-// must be percent-encoded.
+// by two hex digits, with at most one "#". Anything else, including spaces and
+// non-ASCII characters, must be percent-encoded.
 func isURIReferenceText(s string) bool {
+	fragment := false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case strings.IndexByte("-._~:/?#[]@!$&'()*+,;=", c) >= 0:
+		case c == '#':
+			// The first "#" opens the fragment, which may not hold another.
+			if fragment {
+				return false
+			}
+			fragment = true
+		case strings.IndexByte("-._~:/?[]@!$&'()*+,;=", c) >= 0:
 		case c == '%':
 			if i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]) {
 				return false

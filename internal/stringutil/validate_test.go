@@ -231,6 +231,8 @@ func TestIsValidURL(t *testing.T) {
 		{name: "bad percent escape", input: "/a%zz", want: false},
 		{name: "truncated percent escape", input: "/a%2", want: false},
 		{name: "angle bracket", input: "/a<b", want: false},
+		{name: "second fragment delimiter", input: "/a#b#c", want: false},
+		{name: "escaped hash in a fragment", input: "/a#b%23c", want: true},
 		{name: "malformed host", input: "http://[::1", want: false},
 		{name: "first segment with a colon", input: "1:2", want: false},
 		{name: "https without host", input: "https://", want: false},

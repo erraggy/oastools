@@ -137,6 +137,10 @@ type Validator struct {
 	// Set during ValidateParsed so version-sensitive checks (e.g., type "null"
 	// being illegal in OAS 3.0.x) can consult it without plumbing through every call.
 	oasVersion parser.OASVersion
+	// securitySchemes holds the names of the security schemes the document under
+	// validation declares, which every Security Requirement is checked against.
+	// Built once per run, since an Operation can appear in several places.
+	securitySchemes map[string]bool
 }
 
 // New creates a new Validator instance with default settings
@@ -281,8 +285,10 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	switch doc := parseResult.Document.(type) {
 	case *parser.OAS3Document:
 		v.refTracker = buildRefTrackerOAS3(doc)
+		v.securitySchemes = declaredSecuritySchemes(doc)
 	case *parser.OAS2Document:
 		v.refTracker = buildRefTrackerOAS2(doc)
+		v.securitySchemes = nil
 	}
 
 	// Add parser errors to validation result
