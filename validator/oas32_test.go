@@ -666,16 +666,67 @@ func pathsWith(result *ValidationResult, message string) []string {
 
 // TestOperationPathSegment pins the segment that names one operation of a path
 // item: a custom method is spelled under additionalOperations and a standard one
-// is not.
+// is not. The operation GetOperations returned decides it, not the key alone.
 func TestOperationPathSegment(t *testing.T) {
+	get := &parser.Operation{}
+	purge := &parser.Operation{}
+	dotted := &parser.Operation{}
+	shadow := &parser.Operation{}
 	item := &parser.PathItem{
-		Get:                  &parser.Operation{},
-		AdditionalOperations: map[string]*parser.Operation{"PURGE": {}, "M.X": {}},
+		Get:                  get,
+		AdditionalOperations: map[string]*parser.Operation{"PURGE": purge, "M.X": dotted, "get": shadow},
 	}
 
-	assert.Equal(t, "get", operationPathSegment(item, "get"))
-	assert.Equal(t, "additionalOperations.PURGE", operationPathSegment(item, "PURGE"))
-	assert.Equal(t, "additionalOperations.M.X", operationPathSegment(item, "M.X"), "a method name may hold a dot")
-	assert.Equal(t, "post", operationPathSegment(item, "post"), "a method the item does not hold stays as given")
-	assert.Equal(t, "get", operationPathSegment(&parser.PathItem{}, "get"), "no additionalOperations at all")
+	assert.Equal(t, "additionalOperations.PURGE", operationPathSegment(item, "PURGE", purge))
+	assert.Equal(t, "additionalOperations.M.X", operationPathSegment(item, "M.X", dotted), "a method name may hold a dot")
+	assert.Equal(t, "get", operationPathSegment(item, "get", get),
+		"the standard operation under a key an additionalOperations entry also uses, as GetOperations returns it below 3.2")
+	assert.Equal(t, "additionalOperations.get", operationPathSegment(item, "get", shadow),
+		"the additional entry that replaced the standard one, as GetOperations returns it at 3.2")
+	assert.Equal(t, "post", operationPathSegment(item, "post", &parser.Operation{}), "a key the item holds no custom method for")
+	assert.Equal(t, "PURGE", operationPathSegment(item, "PURGE", nil), "no operation to compare")
+	assert.Equal(t, "get", operationPathSegment(&parser.PathItem{}, "get", get), "no additionalOperations at all")
+	assert.Equal(t, "get", operationPathSegment(nil, "get", get), "no path item")
+}
+
+// TestStandardMethodKeepsItsSpellingBeforeCustomMethodsExist covers a path item
+// that holds both a standard operation and an additionalOperations entry under
+// the same key. Below 3.2 parser.GetOperations ignores additionalOperations, so
+// the operation a rule sees under that key is the standard one, and the path it
+// reports must say so, not name an additionalOperations entry the walk never saw.
+func TestStandardMethodKeepsItsSpellingBeforeCustomMethodsExist(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: dup
+      description: d
+      responses:
+        "200": {description: ok}
+    post:
+      operationId: dup
+      description: d
+      responses:
+        "200": {description: ok}
+    additionalOperations:
+      get:
+        operationId: other
+        description: d
+        responses:
+          "200": {description: ok}
+`
+	result := validateSpec(t, spec)
+
+	var duplicate *ValidationError
+	for i, e := range result.Errors {
+		if strings.Contains(e.Message, "Duplicate operationId 'dup'") {
+			duplicate = &result.Errors[i]
+			break
+		}
+	}
+	require.NotNil(t, duplicate, "the duplicate operationId should be reported")
+	assert.NotContains(t, duplicate.Path+" "+duplicate.Message, "additionalOperations",
+		"both operations are standard ones, and 3.1 does not read additionalOperations")
 }
