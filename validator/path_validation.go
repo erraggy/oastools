@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
@@ -131,7 +132,9 @@ func (v *Validator) validateEquivalentPaths(paths parser.Paths, result *Validati
 // validateDuplicateParameters reports a parameter that repeats the name and
 // location of an earlier one in the same list. The specification says the list
 // "MUST NOT include duplicated parameters", and a parameter is unique by its
-// name and location.
+// name and location. A header parameter's name is compared as HTTP compares it,
+// so `X-Trace` and `x-trace` are one parameter in every version; the names of the
+// other locations are case-sensitive.
 //
 // A reference is followed to the parameter it names. One that cannot be followed
 // is skipped, since validateParameterRefs reports it. Each list stands alone: a
@@ -156,12 +159,15 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 			continue // a missing name or location is its own defect, reported elsewhere
 		}
 		id := identity{resolved.Name, resolved.In}
+		if resolved.In == parser.ParamInHeader {
+			id.name = httputil.HeaderKey(id.name)
+		}
 		if first, dup := seen[id]; dup {
 			v.addError(result, path+".parameters["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", id.name, id.in, first),
+				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", resolved.Name, id.in, first),
 				withSpecRef(v.specRef("#parameter-object")),
 				withField("name"),
-				withValue(id.name),
+				withValue(resolved.Name),
 			)
 			continue
 		}
