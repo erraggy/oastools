@@ -54,9 +54,9 @@ type ValidationResult struct {
 	Version string
 	// OASVersion is the enumerated OAS version
 	OASVersion parser.OASVersion
-	// Errors contains all validation errors
+	// Errors contains all validation errors, sorted by path then message
 	Errors []ValidationError
-	// Warnings contains all validation warnings
+	// Warnings contains all validation warnings, sorted by path then message
 	Warnings []ValidationError
 	// ErrorCount is the total number of errors
 	ErrorCount int
@@ -371,10 +371,16 @@ func (v *Validator) Validate(specPath string) (*ValidationResult, error) {
 	return v.ValidateParsed(*parseResult)
 }
 
-// sortIssues orders issues by path, then message. The sort is stable, so issues
-// that match on both keep the order they were found in.
+// sortIssues orders issues by path, then message, then the fields that remain
+// (field, spec reference, value), so that two issues differing only in those keep
+// the same order whichever order they were found in. The value is compared last,
+// by its printed form, and only when everything before it matches.
 func sortIssues(issues []ValidationError) {
 	slices.SortStableFunc(issues, func(a, b ValidationError) int {
-		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Message, b.Message))
+		if c := cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Message, b.Message),
+			strings.Compare(a.Field, b.Field), strings.Compare(a.SpecRef, b.SpecRef)); c != 0 {
+			return c
+		}
+		return strings.Compare(fmt.Sprint(a.Value), fmt.Sprint(b.Value))
 	})
 }

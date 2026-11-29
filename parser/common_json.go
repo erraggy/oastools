@@ -216,7 +216,7 @@ func (s *Server) UnmarshalJSON(data []byte) error {
 //
 // It has a value receiver because ServerVariable is held by value in
 // Server.Variables, and encoding/json cannot call a pointer receiver method on a
-// map element, so the extensions of every variable in a map were dropped.
+// map element, which would drop the extensions of every variable in a map.
 //
 // The default is written when the variable has one, including "", and left out
 // when the document wrote none, so writing a document out does not turn a missing

@@ -45,7 +45,7 @@ Validation issues are categorized by severity, helping you prioritize fixes and 
 
 **SeverityError** indicates specification violations that make the document invalid according to the OpenAPI Specification. These must be fixed for the document to be compliant.
 
-**SeverityWarning** indicates best practice violations or recommendations that don't prevent the document from being technically valid but may cause issues with tooling or API consumers. Examples include operations without descriptions, trailing slashes in paths, or deprecated patterns.
+**SeverityWarning** indicates best practice violations or recommendations that don't prevent the document from being technically valid but may cause issues with tooling or API consumers. Examples include operations without descriptions, trailing slashes in paths, deprecated patterns, an enum member no instance can match (a member of the wrong type, or a NaN or infinity in a number enum), or bounds that contradict each other (`minimum` above `maximum`, `minLength` above `maxLength`).
 
 **SeverityInfo** indicates informational messages that may be useful for debugging or understanding validator behavior but don't require action.
 
@@ -149,10 +149,9 @@ info:
 paths:
   /users/:           # Trailing slash (warning)
     get:
-      # Missing operationId (warning)
       responses:
         '200':
-          # Missing description (error)
+          description: Success
   /users/{userId}:
     get:
       operationId: getUser
@@ -168,20 +167,22 @@ paths:
 OAS Version: 3.0.3
 Valid: false
 Errors: 3
-Warnings: 2
+Warnings: 3
 
 Validation Errors:
-  [error] info.version: missing required field 'version'
+  [error] document: oas 3.0.3: missing required field 'info.version': Info object must have a version string per spec
+  [error] info.version: Info object must have a version
        Spec: https://spec.openapis.org/oas/v3.0.3.html#info-object
-  [error] paths./users/.get.responses.200: missing required field 'description'
-       Spec: https://spec.openapis.org/oas/v3.0.3.html#response-object
   [error] paths./users/{userId}.get: Path template references parameter '{userId}' but it is not declared in parameters
        Spec: https://spec.openapis.org/oas/v3.0.3.html#path-item-object
 
 Warnings:
-  [warning] paths./users/: Path should not have a trailing slash
-  [warning] paths./users/.get: Operation should have an operationId
+  [warning] paths./users/: Path has trailing slash, which is discouraged by REST best practices
+  [warning] paths./users/.get: Operation should have a description or summary for better documentation
+  [warning] paths./users/{userId}.get: Operation should have a description or summary for better documentation
 ```
+
+Errors and warnings are each sorted by path, then message, then field, spec reference and value. That fixes where an issue appears and not what a message says: one that names another site, such as the duplicate `operationId` message, can still vary from run to run (#639).
 
 ### Strict Mode for CI/CD
 
@@ -553,7 +554,7 @@ produces always passes these checks.
 - `title`, `version` (required; the spec sets no minimum length, so any non-empty string is accepted)
 - `termsOfService` (URI reference when present, from 3.0; 2.0 describes it as free text)
 - `contact.url` (URI reference when present)
-- `contact.email` (email format when present)
+- `contact.email` (an RFC 5321 Mailbox when present)
 - `license.name` (required when a `license` is present, in every version)
 - `license.url` (URI reference when present)
 - `summary`, `license.identifier` (an error before 3.1, which introduced them)
@@ -574,7 +575,7 @@ Paths receive thorough structural and semantic validation.
 **Path Parameter Consistency:**
 
 - Every `{param}` in the path template must have a corresponding parameter definition with `in: path`
-- Path parameters must be marked as `required: true` (checked for OAS 3.x only — the OAS 2.0 validator does not yet implement this, though the specification requires it)
+- Path parameters must be marked as `required: true` (in every version)
 - Declared path parameters should be used in the template
 
 Parameters may be declared on the operation or on the path item (where they
@@ -640,14 +641,16 @@ Each operation (GET, POST, PUT, etc.) is validated for completeness and correctn
 - `responses` object must be present, **at OAS 2.0 and OAS 3.0.x only**. OAS 3.1
   removed the requirement, so an operation without one is valid from 3.1 onward
   and is not reported. See [Version-Specific Field Gating](#version-specific-field-gating)
-- At least one response code or `default` response, where `responses` is present
-- Each response must have a `description`
+- Each response under `components.responses` (or root `responses` at OAS 2.0) must have a `description`; a `$ref` alias is accepted
+- An operation under `additionalOperations` (OAS 3.2) is reported at `paths./p.additionalOperations.PURGE`, where the document spells it
+
+**Errors:**
+
+- Duplicate `operationId` values across operations, webhooks, callbacks and `components.pathItems`
 
 **Best Practice Warnings:**
 
-- Missing `operationId`
 - Missing `summary` or `description`
-- Duplicate `operationId` values across operations
 
 ### Parameter Validation
 
@@ -659,6 +662,8 @@ Parameters are checked for correct structure and usage.
 - `in` is required and must be one of: path, query, header, cookie
 - Path parameters must have `required: true`
 - Schema or content must be defined (OAS 3.x)
+- No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone
+- Templated paths that differ only in the names of their variables (`/pets/{id}` and `/pets/{name}`) are an error, reported against each later path in sorted order
 
 **Format Checks:**
 
@@ -681,6 +686,9 @@ appears, so the same checks apply in each place.
 - Correct `format` for the specified `type`
 - `$ref` targets must resolve to existing schemas
 - Nested schema structures (allOf, oneOf, anyOf, properties, items, additionalProperties)
+- `enum` members must match `type`; a mismatch is a warning. `null` is accepted with `nullable: true` at 3.0 and `x-nullable: true` at 2.0, integers beyond int64 are accepted, and NaN and infinity are not
+- `minimum` above `maximum`, or `minLength` above `maxLength`, is a warning
+- `required` names need not appear in `properties`, since composition and `additionalProperties` can supply them
 - `discriminator` uses the form its version requires: a bare string in OAS 2.0, an object with `propertyName` in OAS 3.0+. Skipped when `ParseResult.OASVersion` is unset or invalid, since an unrecognized version says nothing about which form is correct
 
 **Reference Validation:**
@@ -699,6 +707,7 @@ Security definitions are validated for completeness.
 - `http`: `scheme` is required
 - `oauth2`: `flows` object with required flow properties
 - `openIdConnect`: `openIdConnectUrl` is required and valid URL
+- Every name in a Security Requirement must match a declared scheme, wherever the requirement sits (root, operations, callbacks, webhooks, `components.pathItems`). From 3.2 a name outside the component-name grammar may be the URI of a scheme: a local pointer is resolved and an external URI is accepted
 
 ### Server Validation (OAS 3.x)
 
@@ -707,7 +716,7 @@ Server objects are checked for correct structure.
 **Checked Items:**
 
 - `url` is required and valid format
-- Server variables have `default` values
+- Server variables have a string `default`: an empty string is valid, a missing or non-string default is an error. A `default` outside a non-empty `enum` is an error, and an empty `enum` is an error from OAS 3.1
 - Variable placeholders in URL match defined variables
 
 [↑ Back to top](#top)
@@ -734,10 +743,10 @@ type ValidationResult struct {
     // SourcePath is the original source path from the parsed document
     SourcePath string
 
-    // Errors contains all validation errors
+    // Errors contains all validation errors, sorted by path then message
     Errors []ValidationError
 
-    // Warnings contains all validation warnings (if IncludeWarnings is true)
+    // Warnings contains all validation warnings (if IncludeWarnings is true), sorted by path then message
     Warnings []ValidationError
 
     // Counts

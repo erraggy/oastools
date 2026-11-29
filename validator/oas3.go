@@ -743,9 +743,9 @@ func (v *Validator) warnUnusedPathParams(
 // falls outside the component-name grammar, so a mistyped component name is still
 // reported. Any URI reference qualifies, relative ones included, and a name that
 // is no URI reference (a space, a caret, an unencoded non-ASCII character, a bad
-// escape, an empty name) is reported. A local
-// pointer into the declared schemes is resolved. An external URI, and a local
-// pointer elsewhere in the document, cannot be checked here and are accepted.
+// escape, an empty name) is reported. A local pointer into the declared schemes
+// is resolved. An external URI, and a local pointer elsewhere in the document,
+// cannot be checked here and are accepted.
 func (v *Validator) securitySchemeDefined(name string) bool {
 	declared := v.securitySchemes
 	if declared[name] {

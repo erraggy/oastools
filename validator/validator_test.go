@@ -1562,3 +1562,28 @@ func TestValidationResultOrderIsDeterministic(t *testing.T) {
 		require.Equal(t, firstWarns, warns)
 	}
 }
+
+// TestSortIssuesBreaksTiesOnTheRemainingFields covers issues that match on path
+// and message and differ only in their other fields. A stable sort alone would
+// leave them in the order they were found, which can come from ranging a map.
+func TestSortIssuesBreaksTiesOnTheRemainingFields(t *testing.T) {
+	issue := func(field, specRef string, value any) ValidationError {
+		return ValidationError{Path: "paths./a", Message: "same", Field: field, SpecRef: specRef, Value: value}
+	}
+	want := []ValidationError{
+		issue("a", "ref1", 1),
+		issue("a", "ref1", 2),
+		issue("a", "ref2", 0),
+		issue("b", "ref0", 0),
+		issue("b", "ref0", "x"),
+	}
+
+	for _, order := range [][]int{{0, 1, 2, 3, 4}, {4, 3, 2, 1, 0}, {2, 4, 0, 3, 1}, {3, 0, 4, 1, 2}} {
+		got := make([]ValidationError, 0, len(want))
+		for _, i := range order {
+			got = append(got, want[i])
+		}
+		sortIssues(got)
+		assert.Equal(t, want, got, "input order %v", order)
+	}
+}

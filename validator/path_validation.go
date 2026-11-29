@@ -145,8 +145,11 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 	type identity struct{ name, in string }
 	var seen map[identity]int
 	for i, param := range params {
+		if param == nil {
+			continue
+		}
 		resolved, ok := v.paramResolver.Resolve(param)
-		if param == nil || !ok || resolved == nil {
+		if !ok || resolved == nil {
 			continue
 		}
 		if resolved.Name == "" || resolved.In == "" {
