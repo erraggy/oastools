@@ -930,6 +930,8 @@ func (x *ServerVariable) decodeFromMap(m map[string]any) {
 	x.Enum = mapGetStringSlice(m, "enum")
 	x.Default, _ = m["default"].(string)
 	x.Description, _ = m["description"].(string)
+	_, written := m["default"].(string)
+	x.DefaultAbsent = !written
 	x.Extra = extractExtensionsFromMap(m)
 }
 

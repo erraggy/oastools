@@ -38,8 +38,9 @@ func copyServers(servers []*parser.Server) []*parser.Server {
 				for k, v := range server.Variables {
 					// Deep copy ServerVariable fields (Enum slice and Extra map)
 					varCopy := parser.ServerVariable{
-						Default:     v.Default,
-						Description: v.Description,
+						Default:       v.Default,
+						DefaultAbsent: v.DefaultAbsent,
+						Description:   v.Description,
 					}
 					if v.Enum != nil {
 						varCopy.Enum = make([]string, len(v.Enum))
