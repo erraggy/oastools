@@ -54,8 +54,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://api-engineering.nyc3.digitaloceanspaces.com/spec-ci/DigitalOcean-public.v2.yaml",
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
-		ExpectedValid:  false,
-		ExpectedErrors: 128, // Was a recorded expectation of 496 before #374 resolved $ref path parameters
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 128 (and 496 before #374) until a required name stopped needing a local property (#605)
 		IsLarge:        false,
 		SizeBytes:      2_500_000,
 		// Note: Uses bundled version from DigitalOcean's CI. The unbundled source
@@ -67,8 +67,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml",
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
-		ExpectedValid:  false,
-		ExpectedErrors: 12, // Was 9 (and 302 before #374) until a nullable 3.0 enum stopped rejecting null (#614)
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 9 (and 302 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614)
 		IsLarge:        false,
 		SizeBytes:      405_000,
 	},
@@ -109,8 +109,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://raw.githubusercontent.com/plaid/plaid-openapi/master/2020-09-14.yml",
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
-		ExpectedValid:  false,
-		ExpectedErrors: 47, // Was 101 until a nullable 3.0 enum stopped rejecting null, and a mismatched enum member became a warning (#614)
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 101 until a required name stopped needing a local property (#605), a nullable 3.0 enum stopped rejecting null, and a mismatched enum member became a warning (#614)
 		IsLarge:        false,
 		SizeBytes:      1_200_000,
 	},
@@ -131,8 +131,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
 		OASVersion:     "3.0.3",
 		Format:         formatJSON,
-		ExpectedValid:  false,
-		ExpectedErrors: 37, // Was 115 (and 2224 before #374) until a nullable 3.0 enum stopped rejecting null (#614)
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 115 (and 2224 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614)
 		IsLarge:        false,
 		SizeBytes:      5_000_000,
 	},

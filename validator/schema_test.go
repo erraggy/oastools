@@ -889,6 +889,176 @@ func TestValidate_ValidSchemaNames(t *testing.T) {
 	}
 }
 
+// TestRequiredNeedNotBeDeclaredLocally covers the removal of the
+// "Required field '<name>' not found in properties" rule (#605).
+//
+// `required` constrains the instance, not the schema that lists it: JSON Schema
+// 2020-12 section 6.5.3 makes an object valid when every listed name is a
+// property of the instance, and draft 4 (OAS 2.0 and 3.0) says the same. A name
+// may be supplied by a sibling in `allOf`, by `additionalProperties`, by
+// `patternProperties`, or by a schema that is composed into another one, so no
+// check that looks at one schema's `properties` can tell a mistake from valid
+// composition.
+func TestRequiredNeedNotBeDeclaredLocally(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "3.0 required supplied by an allOf sibling",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Base:
+      type: object
+      properties:
+        id: {type: string}
+    Derived:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+        - required: [id]
+`,
+		},
+		{
+			name: "3.0 required admitted through additionalProperties",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Labels:
+      type: object
+      required: [owner]
+      additionalProperties: {type: string}
+`,
+		},
+		{
+			name: "3.1 required admitted through patternProperties",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Extensions:
+      type: object
+      required: [x-team]
+      patternProperties:
+        "^x-": {type: string}
+`,
+		},
+		{
+			name: "3.1 required beside an unevaluatedProperties schema",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Open:
+      type: object
+      required: [anything]
+      unevaluatedProperties: {type: string}
+`,
+		},
+		{
+			name: "2.0 required supplied by an allOf sibling",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Base:
+    type: object
+    properties:
+      id: {type: string}
+  Derived:
+    allOf:
+      - $ref: '#/definitions/Base'
+      - required: [id]
+`,
+		},
+		{
+			name: "3.0 required with no properties at all, as a bare fragment",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    NeedsId:
+      required: [id]
+`,
+		},
+		{
+			name: "3.0 JSON document",
+			spec: `{
+  "openapi": "3.0.3",
+  "info": {"title": "t", "version": "1"},
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Derived": {
+        "allOf": [
+          {"type": "object", "properties": {"id": {"type": "string"}}},
+          {"required": ["id"]}
+        ]
+      }
+    }
+  }
+}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+			require.Empty(t, result.Errors, "a required name is checked against the instance, not the schema")
+			assert.True(t, result.Valid)
+			assert.False(t, resultHasMessage(result, "not found in properties"))
+		})
+	}
+}
+
+// TestRequiredWarnsNothingUnderStrict pins that the removal is not a downgrade
+// to a warning either: strict mode and warnings enabled still report nothing
+// about a required name the schema does not declare, because the same
+// composition makes that name valid.
+func TestRequiredWarnsNothingUnderStrict(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Derived:
+      allOf:
+        - type: object
+          properties:
+            id: {type: string}
+        - required: [id]
+`
+	v := New()
+	v.StrictMode = true
+	v.IncludeWarnings = true
+
+	parsed, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err, "ParseBytes")
+	result, err := v.ValidateParsed(*parsed)
+	require.NoError(t, err)
+
+	for _, w := range result.Warnings {
+		assert.NotContains(t, w.Message, "required", "no warning about a required name: %s", w.Message)
+	}
+	for _, e := range result.Errors {
+		assert.NotContains(t, e.Message, "Required field", "no error about a required name: %s", e.Message)
+	}
+}
+
 // TestContradictoryBoundsAreWarnings pins the severity of a schema whose bounds
 // contradict each other. A minimum above its maximum, or a minLength above its
 // maxLength, is a valid schema that no value can satisfy, which is the same shape

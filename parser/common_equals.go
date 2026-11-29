@@ -191,8 +191,12 @@ func equalServerVariableMap(a, b map[string]ServerVariable) bool {
 
 // equalServerVariable compares two ServerVariable values for equality.
 // ServerVariable is a value type, not a pointer.
+//
+// A missing default and a default of "" differ: the document with the key is
+// valid and the one without it is not, so DefaultAbsent counts as meaning and
+// not as spelling.
 func equalServerVariable(a, b ServerVariable) bool {
-	if a.Default != b.Default {
+	if a.Default != b.Default || a.HasDefault() != b.HasDefault() {
 		return false
 	}
 	if a.Description != b.Description {
