@@ -3,6 +3,7 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -55,14 +56,12 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 	// Build maps by name+in for easier comparison
 	sourceMap := make(map[string]*parser.Parameter)
 	for _, param := range source {
-		key := param.Name + ":" + param.In
-		sourceMap[key] = param
+		sourceMap[parameterKey(param)] = param
 	}
 
 	targetMap := make(map[string]*parser.Parameter)
 	for _, param := range target {
-		key := param.Name + ":" + param.In
-		targetMap[key] = param
+		targetMap[parameterKey(param)] = param
 	}
 
 	// Find removed parameters
@@ -72,7 +71,7 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 			if d.Mode == ModeBreaking && sourceParam.Required {
 				severity = SeverityError
 			}
-			d.addChange(result, fmt.Sprintf("%s[%s]", path, key), ChangeTypeRemoved, CategoryParameter,
+			d.addChange(result, fmt.Sprintf("%s[%s:%s]", path, sourceParam.Name, sourceParam.In), ChangeTypeRemoved, CategoryParameter,
 				severity, sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
 		}
 	}
@@ -85,13 +84,13 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 			if d.Mode == ModeBreaking && targetParam.Required {
 				severity = SeverityWarning
 			}
-			d.addChange(result, fmt.Sprintf("%s[%s]", path, key), ChangeTypeAdded, CategoryParameter,
+			d.addChange(result, fmt.Sprintf("%s[%s:%s]", path, targetParam.Name, targetParam.In), ChangeTypeAdded, CategoryParameter,
 				severity, nil, targetParam, fmt.Sprintf("parameter %q in %s added", targetParam.Name, targetParam.In))
 			continue
 		}
 
 		// Compare parameter details
-		d.diffParameterUnified(sourceParam, targetParam, fmt.Sprintf("%s[%s]", path, key), result)
+		d.diffParameterUnified(sourceParam, targetParam, fmt.Sprintf("%s[%s:%s]", path, sourceParam.Name, sourceParam.In), result)
 	}
 }
 
@@ -142,25 +141,28 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 		return
 	}
 
+	sourceFolded := foldMap(source, httputil.MediaTypeKey)
+	targetFolded := foldMap(target, httputil.MediaTypeKey)
+
 	// Find removed media types
-	for mediaType := range source {
-		if _, exists := target[mediaType]; !exists {
-			d.addChange(result, fmt.Sprintf("%s.content.%s", path, mediaType), ChangeTypeRemoved, CategoryRequestBody,
-				SeverityError, nil, nil, fmt.Sprintf("request body media type %q removed", mediaType))
+	for key, entry := range sourceFolded {
+		if _, exists := targetFolded[key]; !exists {
+			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryRequestBody,
+				SeverityError, nil, nil, fmt.Sprintf("request body media type %q removed", entry.name))
 		}
 	}
 
 	// Find added or modified media types
-	for mediaType, targetMedia := range target {
-		sourceMedia, exists := source[mediaType]
+	for key, targetEntry := range targetFolded {
+		sourceEntry, exists := sourceFolded[key]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s.content.%s", path, mediaType), ChangeTypeAdded, CategoryRequestBody,
-				SeverityInfo, nil, nil, fmt.Sprintf("request body media type %q added", mediaType))
+			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryRequestBody,
+				SeverityInfo, nil, nil, fmt.Sprintf("request body media type %q added", targetEntry.name))
 			continue
 		}
 
 		// Compare media type details
-		d.diffRequestBodyMediaTypeUnified(sourceMedia, targetMedia, fmt.Sprintf("%s.content.%s", path, mediaType), result)
+		d.diffRequestBodyMediaTypeUnified(sourceEntry.value, targetEntry.value, fmt.Sprintf("%s.content.%s", path, sourceEntry.name), result)
 	}
 }
 
