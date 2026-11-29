@@ -22,7 +22,7 @@ func validateOnce(t *testing.T, spec string) []string {
 	v.IncludeWarnings = true
 	result, err := v.ValidateParsed(*parseResult)
 	require.NoError(t, err)
-	var out []string
+	out := make([]string, 0, len(result.Errors)+len(result.Warnings))
 	for _, e := range result.Errors {
 		out = append(out, e.Path+": "+e.Message)
 	}
