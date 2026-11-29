@@ -125,3 +125,32 @@ paths:
 	require.NoError(t, err)
 	assert.True(t, resp.Valid, "got: %v", resp.Errors)
 }
+
+// With no key naming the media type, `type/*` outranks `*/*`, however the map
+// is ranged and whichever key sorts first.
+func TestMediaTypeRangesPreferTheNarrowerOne(t *testing.T) {
+	v, err := New(mustParse(t, `
+openapi: "3.0.3"
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          "*/*":
+            schema: {type: string}
+          "application/*":
+            schema: {type: object, required: [name]}
+      responses:
+        "200": {description: OK}
+`))
+	require.NoError(t, err)
+
+	for i := 0; i < 50; i++ {
+		req := httptest.NewRequest("POST", "/pets", bytes.NewBufferString(`{"name":"x"}`))
+		req.Header.Set("Content-Type", "application/json")
+		result, err := v.ValidateRequest(req)
+		require.NoError(t, err)
+		require.True(t, result.Valid, "run %d: %v", i, result.Errors)
+	}
+}
