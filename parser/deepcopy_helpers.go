@@ -192,8 +192,9 @@ func deepCopyServerVariables(v map[string]ServerVariable) map[string]ServerVaria
 	cp := make(map[string]ServerVariable, len(v))
 	for k, sv := range v {
 		cpSV := ServerVariable{
-			Default:     sv.Default,
-			Description: sv.Description,
+			Default:       sv.Default,
+			DefaultAbsent: sv.DefaultAbsent,
+			Description:   sv.Description,
 		}
 		if sv.Enum != nil {
 			cpSV.Enum = make([]string, len(sv.Enum))

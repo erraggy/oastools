@@ -56,6 +56,15 @@ var polymorphicFields = map[string]bool{
 	"Schema.UnevaluatedProperties": true,
 }
 
+// absenceFlags maps "StructName.FieldName" to the JSON key whose absence the
+// field records. The field is a bool excluded from the serialized form, so it has
+// no key of its own, and it is true unless a string was written under the key.
+// ServerVariable.DefaultAbsent is one: "" is a valid default, and a string field
+// cannot tell it from a default that was never written.
+var absenceFlags = map[string]string{
+	"ServerVariable.DefaultAbsent": "default",
+}
+
 // stringOrObjectFields maps "StructName.FieldName" to true for pointer-to-OAS-struct
 // fields that a document may also spell as a bare string. Schema.Discriminator is
 // an object in OAS 3.0+ but a plain string in OAS 2.0, so the default oas_ptr
@@ -174,6 +183,11 @@ func (x *Reference) decodeFromMap(m map[string]any)     {}
 			}
 
 			fieldName := f.Name()
+
+			if key, ok := absenceFlags[name+"."+fieldName]; ok {
+				fields = append(fields, fieldInfo{FieldName: fieldName, JSONKey: key, Strategy: "absent_string"})
+				continue
+			}
 
 			// Parse the JSON key from the struct tag
 			jsonKey := parseJSONKey(tag)
@@ -477,6 +491,9 @@ func (x *{{.Name}}) decodeFromMap(m map[string]any) {
 {{- range .Fields}}
 {{- if eq .Strategy "string"}}
 	x.{{.FieldName}}, _ = m["{{.JSONKey}}"].(string)
+{{- else if eq .Strategy "absent_string"}}
+	_, written := m["{{.JSONKey}}"].(string)
+	x.{{.FieldName}} = !written
 {{- else if eq .Strategy "bool"}}
 	x.{{.FieldName}}, _ = m["{{.JSONKey}}"].(bool)
 {{- else if eq .Strategy "ptr_bool"}}

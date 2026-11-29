@@ -128,6 +128,9 @@ func TestSchemaValidator_ValidateString(t *testing.T) {
 	}
 }
 
+// formatEmail is the `email` format name, which the rows below repeat.
+const formatEmail = "email"
+
 func TestSchemaValidator_ValidateFormat(t *testing.T) {
 	v := NewSchemaValidator()
 
@@ -139,6 +142,10 @@ func TestSchemaValidator_ValidateFormat(t *testing.T) {
 	}{
 		{"valid email", "test@example.com", "email", false},
 		{"invalid email", "not-an-email", "email", true},
+		{"email with atext punctuation in the local part", "ops!team+x/y@example", formatEmail, false},
+		{"email with a quoted local part", `"john doe"@example.com`, formatEmail, false},
+		{"email with consecutive dots in the local part", "te..st@example.com", formatEmail, true},
+		{"email with a display name", "John <john@example.com>", formatEmail, true},
 		{"valid uri http", "http://example.com", "uri", false},
 		{"valid uri https", "https://example.com", "uri", false},
 		{"valid uri custom scheme", "ftp://files.example.com", "uri", false},
