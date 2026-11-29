@@ -115,6 +115,18 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 			SeverityInfo, source.Style, target.Style, fmt.Sprintf("style changed from %q to %q", source.Style, target.Style))
 	}
 
+	// Schema comparison (OAS 3.x)
+	switch {
+	case source.Schema != nil && target.Schema != nil:
+		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+	case source.Schema == nil && target.Schema != nil:
+		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryResponse,
+			SeverityInfo, nil, target.Schema, "header schema added")
+	case source.Schema != nil:
+		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryResponse,
+			SeverityWarning, source.Schema, nil, "header schema removed")
+	}
+
 	// Compare Header extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
