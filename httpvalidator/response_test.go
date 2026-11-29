@@ -74,6 +74,19 @@ func TestGetResponseDefinition(t *testing.T) {
 		assert.Nil(t, v.getResponseDefinition(op, 204))
 	})
 
+	// The classes are 1XX to 5XX, so a 6XX key names nothing and 600 reaches default.
+	t.Run("a 6XX key is not a response range", func(t *testing.T) {
+		v := &Validator{}
+		fallback := &parser.Response{Description: "fallback"}
+		op := &parser.Operation{
+			Responses: &parser.Responses{
+				Codes:   map[string]*parser.Response{"6XX": {Description: "nope"}},
+				Default: fallback,
+			},
+		}
+		assert.Same(t, fallback, v.getResponseDefinition(op, 600))
+	})
+
 	t.Run("finds 4XX wildcard match", func(t *testing.T) {
 		expected := &parser.Response{Description: "Client Error"}
 		v := &Validator{}

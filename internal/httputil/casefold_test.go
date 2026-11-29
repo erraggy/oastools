@@ -114,3 +114,14 @@ func TestMediaTypeMatchRank(t *testing.T) {
 	_, ok = MediaTypeMatchRank("application/xml", "application/json")
 	assert.False(t, ok)
 }
+
+// A range covers a media type that has a subtype. A bare token parses as a media
+// type but is not one, so no range covers it.
+func TestMediaTypeRangeNeedsASubtype(t *testing.T) {
+	for _, mediaType := range []string{"application", "application/", "/json", ""} {
+		_, ok := MediaTypeMatchRank("application/*", mediaType)
+		assert.False(t, ok, "application/* vs %q", mediaType)
+	}
+	_, ok := MediaTypeMatchRank("application/*", "application/json")
+	assert.True(t, ok)
+}

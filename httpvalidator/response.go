@@ -122,10 +122,12 @@ func (v *Validator) getResponseDefinition(operation *parser.Operation, statusCod
 			return resp
 		}
 
-		// 2. Try the range for the status code's class (1XX to 5XX). The
-		// specification allows only the uppercase X.
-		if resp, ok := responses.Codes[fmt.Sprintf("%dXX", statusCode/100)]; ok {
-			return resp
+		// 2. Try the range for the status code's class. The specification allows
+		// only the uppercase X and only 1XX to 5XX.
+		if class := statusCode / 100; class >= 1 && class <= 5 {
+			if resp, ok := responses.Codes[fmt.Sprintf("%dXX", class)]; ok {
+				return resp
+			}
 		}
 	}
 

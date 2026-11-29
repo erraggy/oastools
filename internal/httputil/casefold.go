@@ -99,8 +99,8 @@ func MediaTypeMatchRank(pattern, mediaType string) (int, bool) {
 		return MediaTypeMatchAny, true
 	}
 	if prefix, ok := strings.CutSuffix(pattern, "/*"); ok {
-		typ, _, _ := strings.Cut(mediaType, "/")
-		return MediaTypeMatchType, typ == prefix
+		typ, subtype, hasSlash := strings.Cut(mediaType, "/")
+		return MediaTypeMatchType, hasSlash && subtype != "" && typ == prefix
 	}
 	return MediaTypeMatchExact, pattern == mediaType
 }
