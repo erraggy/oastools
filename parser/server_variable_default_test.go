@@ -178,3 +178,19 @@ func TestServerVariableEqualityDistinguishesAbsentFromEmpty(t *testing.T) {
 	assert.False(t, equalServerVariable(absent, empty))
 	assert.True(t, equalServerVariable(absent, ServerVariable{DefaultAbsent: true}))
 }
+
+// TestServerVariableYAMLRefusesAFieldOfTheWrongType covers the decoder's error
+// return: a field the struct cannot hold stops the parse, as it does for every
+// other object.
+func TestServerVariableYAMLRefusesAFieldOfTheWrongType(t *testing.T) {
+	_, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.0.3
+info: {title: T, version: "1.0.0"}
+servers:
+  - url: https://{v}.example.com
+    variables:
+      v: {default: eu, enum: not-a-list}
+paths: {}
+`)))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "into []string", "the enum could not be read as a list of strings")
+}

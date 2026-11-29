@@ -235,13 +235,13 @@ func (sv *ServerVariable) MarshalJSON() ([]byte, error) {
 // This captures unknown fields (specification extensions like x-*) in the Extra map.
 func (sv *ServerVariable) UnmarshalJSON(data []byte) error {
 	type Alias ServerVariable
-	// The outer Default shadows the alias's string one, so the raw value is read
+	// The outer Default shadows the alias's string one, so the value is read
 	// whatever its type. A string field would refuse a number outright and fail the
 	// whole document, where the other decoders read it as no default and leave the
 	// validator to say so.
 	aux := struct {
 		*Alias
-		Default json.RawMessage `json:"default"`
+		Default any `json:"default"`
 	}{Alias: (*Alias)(sv)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
@@ -251,14 +251,8 @@ func (sv *ServerVariable) UnmarshalJSON(data []byte) error {
 	// Only a string is a default. A missing key, a null, a number or a boolean is
 	// none, and clears one the receiver already held, as the YAML and map decoders
 	// do by replacing the value.
-	sv.Default, sv.DefaultAbsent = "", true
-	if len(aux.Default) > 0 && aux.Default[0] == '"' {
-		var text string
-		if err := json.Unmarshal(aux.Default, &text); err != nil {
-			return err
-		}
-		sv.Default, sv.DefaultAbsent = text, false
-	}
+	text, isString := aux.Default.(string)
+	sv.Default, sv.DefaultAbsent = text, !isString
 	return nil
 }
 

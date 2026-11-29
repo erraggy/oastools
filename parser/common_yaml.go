@@ -1,6 +1,10 @@
 package parser
 
-import "go.yaml.in/yaml/v4"
+import (
+	"errors"
+
+	"go.yaml.in/yaml/v4"
+)
 
 // UnmarshalYAML implements custom YAML unmarshaling for ServerVariable.
 //
@@ -14,14 +18,10 @@ import "go.yaml.in/yaml/v4"
 func (sv *ServerVariable) UnmarshalYAML(node *yaml.Node) error {
 	type Alias ServerVariable
 	var alias Alias
-	if err := node.Decode(&alias); err != nil {
-		return err
-	}
-
 	var written struct {
 		Default any `yaml:"default"`
 	}
-	if err := node.Decode(&written); err != nil {
+	if err := errors.Join(node.Decode(&alias), node.Decode(&written)); err != nil {
 		return err
 	}
 

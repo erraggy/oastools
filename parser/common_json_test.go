@@ -639,3 +639,15 @@ func TestServerVariableUnmarshalJSONReusedReceiver(t *testing.T) {
 		assert.True(t, sv.HasDefault())
 	})
 }
+
+// TestServerVariableUnmarshalJSONRefusesMalformedInput covers the decoder's own
+// error return. A caller can hand UnmarshalJSON anything, and a value that is not
+// an object has no variable to decode into.
+func TestServerVariableUnmarshalJSONRefusesMalformedInput(t *testing.T) {
+	for _, input := range []string{`[1]`, `"eu"`, `{"enum": "not a list"}`} {
+		t.Run(input, func(t *testing.T) {
+			var sv ServerVariable
+			assert.Error(t, sv.UnmarshalJSON([]byte(input)))
+		})
+	}
+}
