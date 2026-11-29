@@ -776,6 +776,24 @@ components:
 			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'limit' in 'query'"},
 		},
 		{
+			name: "3.0 a reference whose pointer is percent-encoded names the same parameter",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}}
+        - $ref: '#%2Fcomponents%2Fparameters%2FLimit'
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Limit: {name: limit, in: query, schema: {type: integer}}
+`,
+			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'limit' in 'query'"},
+		},
+		{
 			name: "3.0 an operation parameter overrides a path item one",
 			spec: head30 + `
 paths:
