@@ -20,6 +20,10 @@ type OperationMapping struct {
 	Path   string
 	Method string
 	Op     *parser.Operation
+
+	// segment is the path segment that names the operation in the document, which
+	// differs from Method for an OAS 3.2 custom method.
+	segment string
 }
 
 // buildOperationMap builds a map of operation IDs to their path/method/operation info.
@@ -43,9 +47,10 @@ func buildOperationMap(paths parser.Paths, version parser.OASVersion) map[string
 			}
 			opID := operationToMethodName(op, path, method)
 			result[opID] = OperationMapping{
-				Path:   path,
-				Method: method,
-				Op:     op,
+				Path:    path,
+				Method:  method,
+				Op:      op,
+				segment: parser.OperationPathSegment(pathItem, method, op),
 			}
 		}
 	}

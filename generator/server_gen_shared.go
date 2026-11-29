@@ -82,7 +82,7 @@ func generateGroupClientMethods(
 
 		code, err := generateMethod(info.Path, info.Method, info.Op)
 		if err != nil {
-			addIssue(fmt.Sprintf("paths.%s.%s", info.Path, info.Method),
+			addIssue(fmt.Sprintf("paths.%s.%s", info.Path, info.segment),
 				fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
 			continue
 		}
@@ -352,7 +352,7 @@ func generateBaseServerShared(ctx *baseServerContext) (map[string]bool, error) {
 
 				methodName := operationToMethodName(op, path, method)
 				if generatedMethods[methodName] {
-					ctx.addIssue(fmt.Sprintf("paths.%s.%s", path, method),
+					ctx.addIssue(fmt.Sprintf("paths.%s.%s", path, parser.OperationPathSegment(pathItem, method, op)),
 						fmt.Sprintf("duplicate method name %s - skipping", methodName), SeverityWarning)
 					continue
 				}
