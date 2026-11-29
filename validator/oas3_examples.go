@@ -111,6 +111,10 @@ func (v *Validator) traversePathItem(
 		v.validateQueryStringParam(param, paramPath, result)
 	}
 
+	if version >= parser.OASVersion320 {
+		v.reportFixedFieldAdditionalOperations(item, prefix, result)
+	}
+
 	// Reported against the path item so a conflict wholly inside its own
 	// parameter list is not repeated for every operation it contains.
 	itemQueryString, itemQuery := countQueryLocations(item.Parameters)

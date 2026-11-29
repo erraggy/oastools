@@ -142,6 +142,43 @@ func TestOAS32GetOperationsIncludesAdditionalOperations(t *testing.T) {
 	assert.Nil(t, ops31["LINK"])
 }
 
+// TestGetOperationsFixedFieldIsNeverReplaced pins that an additionalOperations
+// entry named like a method with a fixed field does not take that field's place
+// in the map, whether the field is set or not.
+func TestGetOperationsFixedFieldIsNeverReplaced(t *testing.T) {
+	std := &Operation{OperationID: "std"}
+	custom := &Operation{OperationID: "custom"}
+
+	t.Run("fixed field set", func(t *testing.T) {
+		pathItem := &PathItem{
+			Get:                  std,
+			AdditionalOperations: map[string]*Operation{"get": custom},
+		}
+		ops := GetOperations(pathItem, OASVersion320)
+		assert.Same(t, std, ops["get"])
+		assert.Equal(t, "get", OperationPathSegment(pathItem, "get", ops["get"]))
+	})
+
+	t.Run("fixed field unset", func(t *testing.T) {
+		pathItem := &PathItem{
+			AdditionalOperations: map[string]*Operation{"query": custom},
+		}
+		ops := GetOperations(pathItem, OASVersion320)
+		assert.Nil(t, ops["query"])
+	})
+
+	t.Run("other capitalization is a separate key", func(t *testing.T) {
+		pathItem := &PathItem{
+			Get:                  std,
+			AdditionalOperations: map[string]*Operation{"GET": custom},
+		}
+		ops := GetOperations(pathItem, OASVersion320)
+		assert.Same(t, std, ops["get"])
+		assert.Same(t, custom, ops["GET"])
+		assert.Equal(t, "additionalOperations.GET", OperationPathSegment(pathItem, "GET", ops["GET"]))
+	})
+}
+
 // TestOAS32QueryMethod tests that the QUERY method is supported in OAS 3.2+
 func TestOAS32QueryMethod(t *testing.T) {
 	spec := `
