@@ -1642,6 +1642,16 @@ components:
 			spec: doc("3.2.0", `auth%20scheme`, `auth%20scheme`),
 		},
 		{
+			name:     "3.2 a malformed escape in a query-only reference",
+			spec:     doc("3.2.0", `"?scheme=%ZZ"`, "bearer"),
+			wantName: "?scheme=%ZZ",
+		},
+		{
+			name:     "3.2 a trailing percent sign",
+			spec:     doc("3.2.0", `"auth%"`, "bearer"),
+			wantName: "auth%",
+		},
+		{
 			name:     "3.2 an undefined plain name is still reported",
 			spec:     doc("3.2.0", "bearer", "nope"),
 			wantName: "nope",

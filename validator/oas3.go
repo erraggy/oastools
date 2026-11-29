@@ -753,7 +753,12 @@ func (v *Validator) securitySchemeDefined(name string) bool {
 	if naming.IsValidComponentName(name) || strings.ContainsAny(name, " \t\r\n") {
 		return false
 	}
+	// url.Parse leaves a malformed escape in a query alone, so the escapes are
+	// checked on their own.
 	if _, err := url.Parse(name); err != nil {
+		return false
+	}
+	if _, err := url.PathUnescape(name); err != nil {
 		return false
 	}
 
