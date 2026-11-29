@@ -1642,6 +1642,10 @@ components:
 			spec: doc("3.2.0", `auth%20scheme`, `auth%20scheme`),
 		},
 		{
+			name: "3.2 an escaped hash is path data, not a fragment",
+			spec: doc("3.2.0", `"%23/components/securitySchemes/missing"`, `"%23/components/securitySchemes/missing"`),
+		},
+		{
 			name:     "3.2 a malformed escape in a query-only reference",
 			spec:     doc("3.2.0", `"?scheme=%ZZ"`, "bearer"),
 			wantName: "?scheme=%ZZ",
