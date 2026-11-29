@@ -342,3 +342,48 @@ func TestRefTrackerWebhooks(t *testing.T) {
 		assert.Equal(t, "handleOrderCreated", ctx.OperationID)
 	})
 }
+
+// TestRefTrackerComponentContextIsDeterministic pins which operation names a
+// shared component. The tracker records operations in the order it ranges the
+// document's maps, which Go randomizes, so taking the first one recorded gave
+// a different operation, and so a different message, from one run to the next.
+//
+// The operation named is the lowest by: paths before webhooks, then path, then
+// method. The webhook's name sorts below every path here, so only the
+// paths-first rule keeps it from being named.
+func TestRefTrackerComponentContextIsDeterministic(t *testing.T) {
+	useShared := func(operationID string) *parser.Operation {
+		return &parser.Operation{
+			OperationID: operationID,
+			RequestBody: &parser.RequestBody{
+				Content: map[string]*parser.MediaType{
+					"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/Shared"}},
+				},
+			},
+		}
+	}
+
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.1.0",
+		Paths: parser.Paths{
+			"/b": &parser.PathItem{Get: useShared("bGet"), Put: useShared("bPut")},
+			"/a": &parser.PathItem{Post: useShared("aPost"), Get: useShared("aGet"), Delete: useShared("aDelete")},
+			"/c": &parser.PathItem{Get: useShared("cGet")},
+		},
+		Webhooks: map[string]*parser.PathItem{
+			"!first": {Get: useShared("hookGet")},
+		},
+		Components: &parser.Components{
+			Schemas: map[string]*parser.Schema{"Shared": {Type: "object"}},
+		},
+	}
+
+	for range 200 {
+		ctx := buildRefTrackerOAS3(doc).getComponentOperationContext("components.schemas.Shared")
+		require.NotNil(t, ctx)
+		require.Equal(t, "aDelete", ctx.OperationID, "the lowest path, then the lowest method, in every run")
+		assert.Equal(t, "/a", ctx.Path)
+		assert.False(t, ctx.IsWebhook)
+		assert.Equal(t, 6, ctx.AdditionalRefs, "seven operations reference it and one is named")
+	}
+}

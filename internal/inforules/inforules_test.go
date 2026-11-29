@@ -84,6 +84,9 @@ func TestCheck_VersionScopedRules(t *testing.T) {
 
 		{"contact", func(i *parser.Info) { i.Contact = &parser.Contact{URL: "x y", Email: "y"} }, parser.OASVersion20,
 			[]string{"info.contact.url", "info.contact.email"}},
+		{"contact email the Mailbox rule allows", func(i *parser.Info) { i.Contact = &parser.Contact{Email: `"john doe"@[IPv6:::1]`} }, parser.OASVersion303, nil},
+		{"contact email the Mailbox rule refuses", func(i *parser.Info) { i.Contact = &parser.Contact{Email: "te..st@example.com"} }, parser.OASVersion303,
+			[]string{"info.contact.email"}},
 	}
 
 	for _, tt := range tests {

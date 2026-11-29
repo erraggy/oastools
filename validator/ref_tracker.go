@@ -1,6 +1,8 @@
 package validator
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/issues"
@@ -522,7 +524,7 @@ func (rt *refTracker) getComponentOperationContext(issuePath string) *issues.Ope
 		}
 	}
 
-	first := ops[0]
+	first := lowestOperation(ops)
 	return &issues.OperationContext{
 		Method:              first.Method,
 		Path:                first.Path,
@@ -531,6 +533,22 @@ func (rt *refTracker) getComponentOperationContext(issuePath string) *issues.Ope
 		IsWebhook:           first.IsWebhook,
 		AdditionalRefs:      len(ops) - 1,
 	}
+}
+
+// lowestOperation picks the operation that names a shared component in a
+// message. The tracker records operations in the order it ranges the document's
+// maps, so the first one recorded differs between runs; the lowest by paths
+// before webhooks, then path, then method does not. ops must not be empty.
+func lowestOperation(ops []operationRef) operationRef {
+	return slices.MinFunc(ops, func(a, b operationRef) int {
+		if a.IsWebhook != b.IsWebhook {
+			if b.IsWebhook {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Method, b.Method))
+	})
 }
 
 // isReusableComponentPath returns true if the path is under a reusable component section.

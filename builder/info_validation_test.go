@@ -154,6 +154,11 @@ func TestBuilder_InfoFieldRules(t *testing.T) {
 			scope: all,
 		},
 		{
+			name:  "contact email with atext punctuation and a single-label domain",
+			apply: func(i *parser.Info) { i.Contact = &parser.Contact{Email: "ops!team+x@example"} },
+			scope: all,
+		},
+		{
 			name: "relative references are URLs",
 			apply: func(i *parser.Info) {
 				i.TermsOfService = "./terms.html"
@@ -182,6 +187,12 @@ func TestBuilder_InfoFieldRules(t *testing.T) {
 		{
 			name:   "contact email not an email",
 			apply:  func(i *parser.Info) { i.Contact = &parser.Contact{Email: "not-an-email"} },
+			scope:  all,
+			fields: []string{"info.contact.email"},
+		},
+		{
+			name:   "contact email with a leading dot",
+			apply:  func(i *parser.Info) { i.Contact = &parser.Contact{Email: ".user@example.com"} },
 			scope:  all,
 			fields: []string{"info.contact.email"},
 		},

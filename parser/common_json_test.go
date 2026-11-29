@@ -610,3 +610,44 @@ func TestJSONRoundTripCommonTypes(t *testing.T) {
 		assert.Equal(t, original.Extra, decoded.Extra)
 	})
 }
+
+// TestServerVariableUnmarshalJSONReusedReceiver covers decoding into a value that
+// already holds a default. encoding/json leaves a string alone for a null or a
+// missing key, so a decoder that only recorded the absence would leave the old
+// default behind and HasDefault would still be true. The YAML and map decoders
+// replace the value, and this one has to agree with them.
+func TestServerVariableUnmarshalJSONReusedReceiver(t *testing.T) {
+	for _, next := range []string{`{"default":null}`, `{"description":"no default"}`, `{}`} {
+		t.Run(next, func(t *testing.T) {
+			var sv ServerVariable
+			require.NoError(t, json.Unmarshal([]byte(`{"default":"eu"}`), &sv))
+			require.True(t, sv.HasDefault())
+
+			require.NoError(t, json.Unmarshal([]byte(next), &sv))
+			assert.True(t, sv.DefaultAbsent)
+			assert.Empty(t, sv.Default, "the earlier default is not carried over")
+			assert.False(t, sv.HasDefault())
+		})
+	}
+
+	t.Run("an empty string replaces an earlier default and is a default", func(t *testing.T) {
+		var sv ServerVariable
+		require.NoError(t, json.Unmarshal([]byte(`{"default":"eu"}`), &sv))
+		require.NoError(t, json.Unmarshal([]byte(`{"default":""}`), &sv))
+		assert.False(t, sv.DefaultAbsent)
+		assert.Empty(t, sv.Default)
+		assert.True(t, sv.HasDefault())
+	})
+}
+
+// TestServerVariableUnmarshalJSONRefusesMalformedInput covers the decoder's own
+// error return. A caller can hand UnmarshalJSON anything, and a value that is not
+// an object has no variable to decode into.
+func TestServerVariableUnmarshalJSONRefusesMalformedInput(t *testing.T) {
+	for _, input := range []string{`[1]`, `"eu"`, `{"enum": "not a list"}`} {
+		t.Run(input, func(t *testing.T) {
+			var sv ServerVariable
+			assert.Error(t, sv.UnmarshalJSON([]byte(input)))
+		})
+	}
+}
