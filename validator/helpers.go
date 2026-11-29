@@ -112,6 +112,7 @@ func (v *Validator) validateResponseStatusCodes(responses *parser.Responses, pat
 // checkDuplicateOperationIds checks for duplicate operationIds in a set of operations
 // and reports errors when found. Updates the operationIds map as it processes operations.
 func (v *Validator) checkDuplicateOperationIds(
+	pathItem *parser.PathItem,
 	operations map[string]*parser.Operation,
 	pathType string,
 	pathPattern string,
@@ -124,7 +125,7 @@ func (v *Validator) checkDuplicateOperationIds(
 			continue
 		}
 
-		opPath := pathType + "." + pathPattern + "." + method
+		opPath := pathType + "." + pathPattern + "." + parser.OperationPathSegment(pathItem, method, op)
 
 		if firstSeenAt, exists := operationIds[op.OperationID]; exists {
 			// Determine the correct spec reference based on path type

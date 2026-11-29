@@ -367,7 +367,7 @@ func (cg *oas3CodeGenerator) generateSingleClient() error {
 
 				code, err := cg.generateClientMethod(path, method, op)
 				if err != nil {
-					cg.addIssue(fmt.Sprintf("paths.%s.%s", path, method), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
+					cg.addIssue(fmt.Sprintf("paths.%s.%s", path, parser.OperationPathSegment(pathItem, method, op)), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
 					continue
 				}
 				buf.WriteString(code)

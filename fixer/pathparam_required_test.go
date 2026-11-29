@@ -585,3 +585,36 @@ func TestFix_AdditionalOperationsDuplicateOperationId(t *testing.T) {
 	require.Len(t, result.Fixes, 1)
 	assert.Equal(t, "paths./items.additionalOperations.PURGE.operationId", result.Fixes[0].Path)
 }
+
+// TestFix_StandardOperationKeepsItsPathBeforeCustomMethodsExist is the 3.1 case of
+// the test above. Below 3.2 GetOperations ignores additionalOperations, so the
+// operation the pass renames under a key that an additionalOperations entry also
+// uses is the standard one, and its path must not name the entry.
+func TestFix_StandardOperationKeepsItsPathBeforeCustomMethodsExist(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.1.0",
+		OASVersion: parser.OASVersion310,
+		Info:       &parser.Info{Title: "Test", Version: "1.0.0"},
+		Paths: map[string]*parser.PathItem{
+			"/items": {
+				Get:  &parser.Operation{OperationID: "handleItems"},
+				Post: &parser.Operation{OperationID: "handleItems"},
+				AdditionalOperations: map[string]*parser.Operation{
+					"post": {OperationID: "other"},
+				},
+			},
+		},
+	}
+
+	f := New()
+	f.EnabledFixes = []FixType{FixTypeDuplicateOperationId}
+	result, err := f.FixParsed(parser.ParseResult{
+		Document:   doc,
+		OASVersion: parser.OASVersion310,
+		Version:    "3.1.0",
+	})
+	require.NoError(t, err)
+
+	require.Len(t, result.Fixes, 1)
+	assert.Equal(t, "paths./items.post.operationId", result.Fixes[0].Path)
+}

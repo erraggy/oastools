@@ -64,7 +64,7 @@ func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *V
 
 		operations := parser.GetOperations(pathItem, parser.OASVersion20)
 
-		v.checkDuplicateOperationIds(operations, "paths", pathPattern, operationIds, result, baseURL)
+		v.checkDuplicateOperationIds(pathItem, operations, "paths", pathPattern, operationIds, result, baseURL)
 	}
 }
 

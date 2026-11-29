@@ -120,7 +120,7 @@ func (v *Validator) traversePathItem(
 		if op == nil {
 			continue
 		}
-		opPath := prefix + "." + method
+		opPath := prefix + "." + parser.OperationPathSegment(item, method, op)
 
 		for i, param := range op.Parameters {
 			if !paramNeedsPath(param) {

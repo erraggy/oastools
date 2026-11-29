@@ -1,0 +1,80 @@
+package parser
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestOperationPathSegment pins the segment that names one operation of a path
+// item: a custom method is spelled under additionalOperations and a standard one
+// is not. The operation GetOperations returned decides it, not the key alone,
+// because below 3.2 GetOperations ignores additionalOperations, and at 3.2 an
+// entry named like a standard method replaces the standard operation.
+func TestOperationPathSegment(t *testing.T) {
+	get := &Operation{}
+	purge := &Operation{}
+	dotted := &Operation{}
+	shadow := &Operation{}
+	item := &PathItem{
+		Get:                  get,
+		AdditionalOperations: map[string]*Operation{"PURGE": purge, "M.X": dotted, "get": shadow},
+	}
+
+	assert.Equal(t, "additionalOperations.PURGE", OperationPathSegment(item, "PURGE", purge))
+	assert.Equal(t, "additionalOperations.M.X", OperationPathSegment(item, "M.X", dotted), "a method name may hold a dot")
+	assert.Equal(t, "get", OperationPathSegment(item, "get", get),
+		"the standard operation under a key an additionalOperations entry also uses, as GetOperations returns it below 3.2")
+	assert.Equal(t, "additionalOperations.get", OperationPathSegment(item, "get", shadow),
+		"the additional entry that replaced the standard one, as GetOperations returns it at 3.2")
+	assert.Equal(t, "post", OperationPathSegment(item, "post", &Operation{}), "a key the item holds no custom method for")
+	assert.Equal(t, "PURGE", OperationPathSegment(item, "PURGE", nil), "no operation to compare")
+	assert.Equal(t, "get", OperationPathSegment(&PathItem{}, "get", get), "no additionalOperations at all")
+	assert.Equal(t, "get", OperationPathSegment(nil, "get", get), "no path item")
+}
+
+// TestStructureCheckNamesOperationsWhereTheDocumentSpellsThem pins the paths the
+// parser's own structure check reports. A webhook is under `webhooks`, not under
+// `paths.webhooks`, and a custom method is under `additionalOperations`.
+func TestStructureCheckNamesOperationsWhereTheDocumentSpellsThem(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.2.0
+info: {title: T, version: "1.0.0"}
+paths:
+  /pets:
+    get:
+      responses:
+        "99": {description: ok}
+    additionalOperations:
+      PURGE:
+        responses:
+          "99": {description: ok}
+webhooks:
+  hook:
+    post:
+      responses:
+        "99": {description: ok}
+    additionalOperations:
+      PURGE:
+        responses:
+          "99": {description: ok}
+`)))
+	require.NoError(t, err)
+
+	var found strings.Builder
+	for _, e := range result.Errors {
+		found.WriteString(e.Error() + "\n")
+	}
+	joined := found.String()
+
+	for _, want := range []string{
+		"'paths./pets.get.responses'",
+		"'paths./pets.additionalOperations.PURGE.responses'",
+		"'webhooks.hook.post.responses'",
+		"'webhooks.hook.additionalOperations.PURGE.responses'",
+	} {
+		assert.Contains(t, joined, want)
+	}
+	assert.NotContains(t, joined, "paths.webhooks", "a webhook is not under paths")
+}

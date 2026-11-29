@@ -36,3 +36,22 @@ func GetOperations(pathItem *PathItem, version OASVersion) map[string]*Operation
 
 	return ops
 }
+
+// OperationPathSegment returns the path segment that names one operation of a
+// path item, given the key and operation GetOperations returned for it.
+// GetOperations flattens the custom methods OAS 3.2 allows into the same map as
+// the standard ones, but a document holds them under additionalOperations, so a
+// path built from the key alone leads nowhere in the document. A caller that
+// reports a path from a GetOperations key builds its segment here.
+//
+// The operation is compared, not just the key, because the key cannot say which
+// one GetOperations returned: below 3.2 it ignores additionalOperations, and at
+// 3.2 an entry named like a standard method replaces the standard operation. The
+// segment is "additionalOperations.<method>" only when the operation returned is
+// the additional one, and the key otherwise.
+func OperationPathSegment(pathItem *PathItem, method string, op *Operation) string {
+	if pathItem != nil && op != nil && pathItem.AdditionalOperations[method] == op {
+		return "additionalOperations." + method
+	}
+	return method
+}

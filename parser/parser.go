@@ -1077,13 +1077,15 @@ func (p *Parser) validateOAS3Paths(paths map[string]*PathItem, version string) [
 		}
 
 		// Check all operations in this path
-		errors = append(errors, p.validateOAS3PathItem(pathItem, pathPattern, operationIDs, version)...)
+		errors = append(errors, p.validateOAS3PathItem(pathItem, "paths."+pathPattern, operationIDs, version)...)
 	}
 
 	return errors
 }
 
-func (p *Parser) validateOAS3PathItem(pathItem *PathItem, pathPattern string, operationIDs map[string]string, version string) []error {
+// validateOAS3PathItem checks the operations of one path item. prefix is where
+// the path item sits in the document, "paths./pets" or "webhooks.hook".
+func (p *Parser) validateOAS3PathItem(pathItem *PathItem, prefix string, operationIDs map[string]string, version string) []error {
 	errors := make([]error, 0)
 	oasVersion, _ := ParseVersion(version)
 	operations := GetOperations(pathItem, oasVersion)
@@ -1093,7 +1095,7 @@ func (p *Parser) validateOAS3PathItem(pathItem *PathItem, pathPattern string, op
 			continue
 		}
 
-		opPath := fmt.Sprintf("paths.%s.%s", pathPattern, method)
+		opPath := prefix + "." + OperationPathSegment(pathItem, method, op)
 		errors = append(errors, p.validateOAS3Operation(op, opPath, operationIDs, version)...)
 	}
 

@@ -193,7 +193,7 @@ func (f *Fixer) fixPathItemCSVEnumsOAS3(pathItem *parser.PathItem, path string, 
 		if op == nil {
 			continue
 		}
-		basePath := path + "." + operationPathSegment(pathItem, method)
+		basePath := path + "." + parser.OperationPathSegment(pathItem, method, op)
 
 		f.fixParametersCSVEnumsOAS3(op.Parameters, basePath, result)
 

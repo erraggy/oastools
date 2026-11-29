@@ -78,7 +78,7 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 			operations := parser.GetOperations(pathItem, doc.OASVersion)
 
-			v.checkDuplicateOperationIds(operations, "paths", pathPattern, operationIds, result, baseURL)
+			v.checkDuplicateOperationIds(pathItem, operations, "paths", pathPattern, operationIds, result, baseURL)
 		}
 	}
 
@@ -90,7 +90,7 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 		operations := parser.GetOperations(pathItem, doc.OASVersion)
 
-		v.checkDuplicateOperationIds(operations, "webhooks", webhookName, operationIds, result, baseURL)
+		v.checkDuplicateOperationIds(pathItem, operations, "webhooks", webhookName, operationIds, result, baseURL)
 	}
 
 	// Check reusable path items (OAS 3.1+).
@@ -123,7 +123,7 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 			operations := parser.GetOperations(pathItem, doc.OASVersion)
 
-			v.checkDuplicateOperationIds(operations, "components.pathItems", name, operationIds, result, baseURL)
+			v.checkDuplicateOperationIds(pathItem, operations, "components.pathItems", name, operationIds, result, baseURL)
 		}
 	}
 }
@@ -245,7 +245,7 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 				continue
 			}
 
-			opPath := pathPrefix + "." + method
+			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
 			v.validateOAS3Operation(op, opPath, result, baseURL)
 
 			// Warning: recommend description
@@ -589,7 +589,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 				continue
 			}
 
-			opPath := pathPrefix + "." + method
+			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
 			v.validateOAS3Operation(op, opPath, result, baseURL)
 		}
 	}
@@ -644,7 +644,7 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 			if op == nil {
 				continue
 			}
-			v.validateOAS3Operation(op, prefix+"."+method, result, baseURL)
+			v.validateOAS3Operation(op, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
 		}
 	}
 }
@@ -696,7 +696,7 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 				continue
 			}
 
-			opPath := pathPrefix + "." + method
+			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
 			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 
