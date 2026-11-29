@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 )
 
 // Parser handles OpenAPI specification parsing
@@ -878,7 +879,10 @@ func (p *Parser) validateOAS2Paths(paths map[string]*PathItem) []error {
 	errors := make([]error, 0)
 	operationIDs := make(map[string]string)
 
-	for pathPattern, pathItem := range paths {
+	// Sorted, so the error list and the operation a duplicate operationId names as
+	// the first are the same on every run.
+	for _, pathPattern := range maputil.SortedKeys(paths) {
+		pathItem := paths[pathPattern]
 		if pathItem == nil {
 			continue
 		}
@@ -899,7 +903,8 @@ func (p *Parser) validateOAS2PathItem(pathItem *PathItem, pathPattern string, op
 	errors := make([]error, 0)
 	operations := GetOperations(pathItem, OASVersion20)
 
-	for method, op := range operations {
+	for _, method := range maputil.SortedKeys(operations) {
+		op := operations[method]
 		if op == nil {
 			continue
 		}
@@ -934,7 +939,7 @@ func (p *Parser) validateOAS2Operation(op *Operation, opPath string, operationID
 		//
 		// Wildcard ranges are not among them: OAS 3.0 introduced those, and 2.0
 		// admits one property per HTTP status code (#467).
-		for code := range op.Responses.Codes {
+		for _, code := range maputil.SortedKeys(op.Responses.Codes) {
 			if httputil.IsNumericStatusCode(code) {
 				continue
 			}
@@ -1066,7 +1071,8 @@ func (p *Parser) validateOAS3Paths(paths map[string]*PathItem, version string) [
 	errors := make([]error, 0)
 	operationIDs := make(map[string]string)
 
-	for pathPattern, pathItem := range paths {
+	for _, pathPattern := range maputil.SortedKeys(paths) {
+		pathItem := paths[pathPattern]
 		if pathItem == nil {
 			continue
 		}
@@ -1090,7 +1096,8 @@ func (p *Parser) validateOAS3PathItem(pathItem *PathItem, prefix string, operati
 	oasVersion, _ := ParseVersion(version)
 	operations := GetOperations(pathItem, oasVersion)
 
-	for method, op := range operations {
+	for _, method := range maputil.SortedKeys(operations) {
+		op := operations[method]
 		if op == nil {
 			continue
 		}
@@ -1128,7 +1135,7 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 		// cannot use rather than refusing the document (#449), so this loop is
 		// what reports one whichever decoder ran. Every 3.x version defines the
 		// wildcard ranges, so both forms are accepted here.
-		for code := range op.Responses.Codes {
+		for _, code := range maputil.SortedKeys(op.Responses.Codes) {
 			if !httputil.IsStatusCode(code) {
 				errors = append(errors, fmt.Errorf("oas %s: invalid status code '%s' in '%s.responses': must be a valid HTTP status code (e.g., \"200\", \"404\") or wildcard pattern (e.g., \"2XX\")", version, code, opPath))
 			}
@@ -1203,7 +1210,8 @@ func (p *Parser) validateOAS3Webhooks(webhooks map[string]*PathItem, version str
 	errors := make([]error, 0)
 	operationIDs := make(map[string]string)
 
-	for webhookName, pathItem := range webhooks {
+	for _, webhookName := range maputil.SortedKeys(webhooks) {
+		pathItem := webhooks[webhookName]
 		if pathItem == nil {
 			continue
 		}

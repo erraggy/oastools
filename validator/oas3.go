@@ -2,11 +2,11 @@ package validator
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -71,7 +71,8 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 	// Check paths
 	if doc.Paths != nil {
-		for pathPattern, pathItem := range doc.Paths {
+		for _, pathPattern := range maputil.SortedKeys(doc.Paths) {
+			pathItem := doc.Paths[pathPattern]
 			if pathItem == nil {
 				continue
 			}
@@ -83,7 +84,8 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 	}
 
 	// Check webhooks (OAS 3.1+)
-	for webhookName, pathItem := range doc.Webhooks {
+	for _, webhookName := range maputil.SortedKeys(doc.Webhooks) {
+		pathItem := doc.Webhooks[webhookName]
 		if pathItem == nil {
 			continue
 		}
@@ -115,7 +117,7 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 	// components site, and in sorted name order so the same one of a colliding
 	// pair is named on every run.
 	if doc.Components != nil {
-		for _, name := range slices.Sorted(maps.Keys(doc.Components.PathItems)) {
+		for _, name := range maputil.SortedKeys(doc.Components.PathItems) {
 			pathItem := doc.Components.PathItems[name]
 			if pathItem == nil {
 				continue
