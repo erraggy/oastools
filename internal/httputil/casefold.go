@@ -25,15 +25,22 @@ func EqualHeaderName(a, b string) bool {
 	return HeaderKey(a) == HeaderKey(b)
 }
 
-// IsIgnoredHeaderName reports whether a header parameter or a response or
-// encoding header of this name is one the specification says SHALL be ignored:
-// Accept, Content-Type and Authorization.
-func IsIgnoredHeaderName(name string) bool {
+// IsIgnoredHeaderParam reports whether a header parameter of this name is one the
+// specification says SHALL be ignored: Accept, Content-Type and Authorization.
+func IsIgnoredHeaderParam(name string) bool {
 	switch HeaderKey(name) {
 	case "Accept", "Content-Type", "Authorization":
 		return true
 	}
 	return false
+}
+
+// IsIgnoredHeaderField reports whether a response header, or an encoding header,
+// of this name is one the specification says SHALL be ignored. Only Content-Type
+// is: the other two names IsIgnoredHeaderParam lists are ordinary response
+// headers.
+func IsIgnoredHeaderField(name string) bool {
+	return HeaderKey(name) == "Content-Type"
 }
 
 // EqualScheme reports whether two HTTP authentication scheme names are the same

@@ -165,7 +165,7 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 	// Build a map of defined parameters (case-insensitive)
 	defined := make(map[string]*parser.Parameter)
 	for _, param := range paramDefs {
-		if httputil.IsIgnoredHeaderName(param.Name) {
+		if httputil.IsIgnoredHeaderParam(param.Name) {
 			continue // the specification says such a header parameter SHALL be ignored
 		}
 		defined[httputil.HeaderKey(param.Name)] = param

@@ -26,12 +26,21 @@ func TestEqualHeaderName(t *testing.T) {
 	assert.False(t, EqualHeaderName("x trace", "X Trace"))
 }
 
-func TestIsIgnoredHeaderName(t *testing.T) {
+func TestIsIgnoredHeaderParam(t *testing.T) {
 	for _, name := range []string{"Accept", "accept", "Content-Type", "CONTENT-TYPE", "authorization", "Authorization"} {
-		assert.True(t, IsIgnoredHeaderName(name), name)
+		assert.True(t, IsIgnoredHeaderParam(name), name)
 	}
 	for _, name := range []string{"Accept-Language", "Content-Length", "X-Authorization", ""} {
-		assert.False(t, IsIgnoredHeaderName(name), name)
+		assert.False(t, IsIgnoredHeaderParam(name), name)
+	}
+}
+
+// A response or encoding header is ignored only when it is Content-Type.
+func TestIsIgnoredHeaderField(t *testing.T) {
+	assert.True(t, IsIgnoredHeaderField("Content-Type"))
+	assert.True(t, IsIgnoredHeaderField("content-type"))
+	for _, name := range []string{"Accept", "Authorization", "Content-Length", ""} {
+		assert.False(t, IsIgnoredHeaderField(name), name)
 	}
 }
 

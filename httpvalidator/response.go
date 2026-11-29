@@ -154,7 +154,7 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 	}
 
 	for headerName, headerDef := range responseDef.Headers {
-		if httputil.IsIgnoredHeaderName(headerName) {
+		if httputil.IsIgnoredHeaderField(headerName) {
 			continue // the specification says a response header named Content-Type SHALL be ignored
 		}
 		canonicalName := http.CanonicalHeaderKey(headerName)
