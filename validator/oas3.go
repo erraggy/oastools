@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
@@ -736,8 +737,9 @@ func (v *Validator) warnUnusedPathParams(
 // security scheme, given the names the Components Object declares.
 //
 // From 3.2 a name may instead be the URI of a Security Scheme Object. A name is
-// read that way only when it cannot be a component name, which is to say it has a
-// "#", "/" or ":" in it, so a mistyped component name is still reported. A local
+// read that way only when it cannot be a component name, which is to say it
+// falls outside the component-name grammar, so a mistyped component name is still
+// reported. Any URI reference qualifies, relative ones included. A local
 // pointer into the declared schemes is resolved. An external URI, and a local
 // pointer elsewhere in the document, cannot be checked here and are accepted.
 func (v *Validator) securitySchemeDefined(name string) bool {
@@ -748,7 +750,7 @@ func (v *Validator) securitySchemeDefined(name string) bool {
 	if v.oasVersion < parser.OASVersion320 {
 		return false
 	}
-	if !strings.ContainsAny(name, "#/:") || strings.ContainsAny(name, " \t\r\n") {
+	if naming.IsValidComponentName(name) || strings.ContainsAny(name, " \t\r\n") {
 		return false
 	}
 	if _, err := url.Parse(name); err != nil {

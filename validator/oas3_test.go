@@ -1634,6 +1634,14 @@ components:
 			wantName: "#/components/securitySchemes/missing",
 		},
 		{
+			name: "3.2 a query-only relative reference",
+			spec: doc("3.2.0", `"?scheme=bearer"`, `"?scheme=bearer"`),
+		},
+		{
+			name: "3.2 a relative reference with an escape and no delimiter",
+			spec: doc("3.2.0", `auth%20scheme`, `auth%20scheme`),
+		},
+		{
 			name:     "3.2 an undefined plain name is still reported",
 			spec:     doc("3.2.0", "bearer", "nope"),
 			wantName: "nope",
