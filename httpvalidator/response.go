@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -153,6 +154,9 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 	}
 
 	for headerName, headerDef := range responseDef.Headers {
+		if httputil.IsIgnoredHeaderName(headerName) {
+			continue // the specification says a response header named Content-Type SHALL be ignored
+		}
 		canonicalName := http.CanonicalHeaderKey(headerName)
 		value := headers.Get(canonicalName)
 
@@ -249,23 +253,7 @@ func (v *Validator) validateResponseBody(body []byte, contentType string, respon
 
 // getResponseSchema returns the schema for the given media type from a response.
 func (v *Validator) getResponseSchema(responseDef *parser.Response, mediaType string) *parser.Schema {
-	if responseDef.Content == nil {
-		return nil
-	}
-
-	// Try exact match first
-	if content, ok := responseDef.Content[mediaType]; ok {
-		return content.Schema
-	}
-
-	// Try wildcard matches
-	for contentType, content := range responseDef.Content {
-		if matchMediaType(contentType, mediaType) {
-			return content.Schema
-		}
-	}
-
-	return nil
+	return contentSchema(responseDef.Content, mediaType)
 }
 
 // validateJSONResponseBody validates a JSON response body against a schema.
