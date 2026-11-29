@@ -32,15 +32,15 @@ func validateSpecFile(t *testing.T, ext, spec string) *ValidationResult {
 	return result
 }
 
-// enumTypeErrorPaths returns the paths of the enum-type errors in result. Paths
+// enumTypeWarningPaths returns the paths of the enum-type warnings in result. Paths
 // rather than messages, because the messages name the Go type of the offending
 // value and YAML decodes an integer to int where JSON decodes it to float64 —
 // a difference unrelated to which schemas were visited.
-func enumTypeErrorPaths(t *testing.T, result *ValidationResult) []string {
+func enumTypeWarningPaths(t *testing.T, result *ValidationResult) []string {
 	t.Helper()
 
 	var paths []string
-	for _, e := range result.Errors {
+	for _, e := range result.Warnings {
 		if strings.Contains(e.Message, "Enum value must be a string") {
 			paths = append(paths, e.Path)
 		}
@@ -48,10 +48,10 @@ func enumTypeErrorPaths(t *testing.T, result *ValidationResult) []string {
 	return paths
 }
 
-// wantEnumErrorPaths is one path per schema in the fixtures below: the direct
+// wantEnumWarningPaths is one path per schema in the fixtures below: the direct
 // case that always worked, plus the three that are only reachable once the
 // schema-or-bool fields hold a *parser.Schema.
-var wantEnumErrorPaths = []string{
+var wantEnumWarningPaths = []string{
 	"components.schemas.Direct.enum[1]",
 	"components.schemas.UnderItems.items.enum[1]",
 	"components.schemas.UnderAdditionalProperties.additionalProperties.enum[1]",
@@ -116,24 +116,24 @@ const nestedEnumSpecJSON = `{
   }
 }`
 
-func TestValidateReportsEnumErrorsNestedInYAMLSpec(t *testing.T) {
+func TestValidateReportsEnumWarningsNestedInYAMLSpec(t *testing.T) {
 	result := validateSpecFile(t, ".yaml", nestedEnumSpecYAML)
 
-	assert.ElementsMatch(t, wantEnumErrorPaths, enumTypeErrorPaths(t, result))
-	assert.False(t, result.Valid)
+	assert.ElementsMatch(t, wantEnumWarningPaths, enumTypeWarningPaths(t, result))
+	assert.True(t, result.Valid, "an enum member of the wrong type is a warning, not an error")
 }
 
-func TestValidateReportsSameNestedErrorsForYAMLAndJSON(t *testing.T) {
+func TestValidateReportsSameNestedWarningsForYAMLAndJSON(t *testing.T) {
 	// Identical documents must validate identically; before the YAML decode
 	// path promoted its schema-or-bool fields, only the JSON form reported the
 	// three nested errors.
-	fromYAML := enumTypeErrorPaths(t, validateSpecFile(t, ".yaml", nestedEnumSpecYAML))
-	fromJSON := enumTypeErrorPaths(t, validateSpecFile(t, ".json", nestedEnumSpecJSON))
+	fromYAML := enumTypeWarningPaths(t, validateSpecFile(t, ".yaml", nestedEnumSpecYAML))
+	fromJSON := enumTypeWarningPaths(t, validateSpecFile(t, ".json", nestedEnumSpecJSON))
 
 	assert.ElementsMatch(t, fromJSON, fromYAML)
 }
 
-func TestValidateReportsNestedErrorsForYAMLPathsUnderResolveRefs(t *testing.T) {
+func TestValidateReportsNestedWarningsForYAMLPathsUnderResolveRefs(t *testing.T) {
 	// The ResolveRefs path decodes through decodeFromMap rather than the YAML
 	// struct decoder, so it is a third implementation that has to agree.
 	path := filepath.Join(t.TempDir(), "spec.yaml")
@@ -147,5 +147,5 @@ func TestValidateReportsNestedErrorsForYAMLPathsUnderResolveRefs(t *testing.T) {
 	result, err := New().ValidateParsed(*parseResult)
 	require.NoError(t, err)
 
-	assert.ElementsMatch(t, wantEnumErrorPaths, enumTypeErrorPaths(t, result))
+	assert.ElementsMatch(t, wantEnumWarningPaths, enumTypeWarningPaths(t, result))
 }

@@ -67,8 +67,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml",
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
-		ExpectedValid:  false,
-		ExpectedErrors: 5, // Was 9 (and 302 before #374) until a required name stopped needing a local property (#605)
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 9 (and 302 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614)
 		IsLarge:        false,
 		SizeBytes:      405_000,
 	},
@@ -78,16 +78,17 @@ var Corpus = []SpecInfo{
 		URL:        "https://raw.githubusercontent.com/googlemaps/openapi-specification/main/dist/google-maps-platform-openapi3.json",
 		OASVersion: "3.0.3",
 		Format:     formatJSON,
-		// Invalid again as of #423, and correctly so. Two parameters declare
-		// `"type": "string"` with `"enum": [0, 1, 2, 3, 4]`, five integers in a
-		// string-typed enum. The spec's own description says the values "range
-		// between 0 and 4", so the type is the mistake, not the enum.
+		// Valid, with 10 warnings. Two parameters declare `"type": "string"` with
+		// `"enum": [0, 1, 2, 3, 4]`, five integers in a string-typed enum. The spec's
+		// own description says the values "range between 0 and 4", so the type is the
+		// mistake, not the enum. JSON Schema lets an enum hold a value of any type, so
+		// the document is valid and the validator warns about each member (#614).
 		//
-		// It read as valid only because parameter schemas were never validated:
-		// validateSchema was reached from the request body and components.schemas
-		// alone. The earlier note below is still true of the $ref work it describes.
-		ExpectedValid:  false, // Was true after $ref parameter validation removed 228 false positives
-		ExpectedErrors: 10,
+		// It was an error from #423, when parameter schemas began to be validated,
+		// until then. The earlier note below is still true of the $ref work it
+		// describes.
+		ExpectedValid:  true, // Was true after $ref parameter validation removed 228 false positives
+		ExpectedErrors: 0,
 		IsLarge:        false,
 		SizeBytes:      500_000,
 	},
@@ -108,8 +109,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://raw.githubusercontent.com/plaid/plaid-openapi/master/2020-09-14.yml",
 		OASVersion:     "3.0.0",
 		Format:         "yaml",
-		ExpectedValid:  false,
-		ExpectedErrors: 46, // Was 101 until a required name stopped needing a local property (#605)
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 101 until a required name stopped needing a local property (#605), a nullable 3.0 enum stopped rejecting null, and a mismatched enum member became a warning (#614)
 		IsLarge:        false,
 		SizeBytes:      1_200_000,
 	},
@@ -130,8 +131,8 @@ var Corpus = []SpecInfo{
 		URL:            "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
 		OASVersion:     "3.0.3",
 		Format:         formatJSON,
-		ExpectedValid:  false,
-		ExpectedErrors: 78, // Was 115 (and 2224 before #374) until a required name stopped needing a local property (#605)
+		ExpectedValid:  true,
+		ExpectedErrors: 0, // Was 115 (and 2224 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614)
 		IsLarge:        false,
 		SizeBytes:      5_000_000,
 	},
