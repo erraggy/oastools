@@ -1,0 +1,79 @@
+package httputil
+
+import (
+	"mime"
+	"strings"
+)
+
+// Names and values that map to HTTP concepts follow HTTP's case rules, whatever
+// version of the OpenAPI Specification a document declares: a header name, an
+// HTTP authentication scheme and a media type's type, subtype and parameter names
+// are all case-insensitive (RFC 9110). A caller comparing or keying one of them
+// goes through this file, so a fourth package cannot write its own `==`.
+
+// HeaderKey returns the form under which a header name is compared and keyed.
+func HeaderKey(name string) string {
+	return strings.ToLower(name)
+}
+
+// EqualHeaderName reports whether two header names are the same header.
+func EqualHeaderName(a, b string) bool {
+	return strings.EqualFold(a, b)
+}
+
+// IsIgnoredHeaderName reports whether a header parameter or a response or
+// encoding header of this name is one the specification says SHALL be ignored:
+// Accept, Content-Type and Authorization.
+func IsIgnoredHeaderName(name string) bool {
+	return strings.EqualFold(name, "Accept") ||
+		strings.EqualFold(name, "Content-Type") ||
+		strings.EqualFold(name, "Authorization")
+}
+
+// EqualScheme reports whether two HTTP authentication scheme names are the same
+// scheme.
+func EqualScheme(a, b string) bool {
+	return strings.EqualFold(a, b)
+}
+
+// MediaTypeKey returns the form under which a media type is compared and keyed:
+// type, subtype and parameter names in lower case, parameter values as written.
+// Text that is not a media type, which includes the ranges `*/*` and `text/*`
+// only where mime cannot parse them, is lower-cased whole.
+func MediaTypeKey(mediaType string) string {
+	trimmed := strings.TrimSpace(mediaType)
+	parsed, params, err := mime.ParseMediaType(trimmed)
+	if err != nil {
+		return strings.ToLower(trimmed)
+	}
+	if len(params) == 0 {
+		return parsed
+	}
+	return mime.FormatMediaType(parsed, params)
+}
+
+// mediaTypeEssence is MediaTypeKey without parameters.
+func mediaTypeEssence(mediaType string) string {
+	trimmed := strings.TrimSpace(mediaType)
+	if parsed, _, err := mime.ParseMediaType(trimmed); err == nil {
+		return parsed
+	}
+	essence, _, _ := strings.Cut(trimmed, ";")
+	return strings.ToLower(strings.TrimSpace(essence))
+}
+
+// MatchMediaType reports whether a media type, or a media type range such as
+// `text/*` or `*/*`, covers a media type. Parameters are ignored on both sides.
+func MatchMediaType(pattern, mediaType string) bool {
+	pattern = mediaTypeEssence(pattern)
+	mediaType = mediaTypeEssence(mediaType)
+
+	if pattern == "*/*" {
+		return true
+	}
+	if prefix, ok := strings.CutSuffix(pattern, "/*"); ok {
+		typ, _, _ := strings.Cut(mediaType, "/")
+		return typ == prefix
+	}
+	return pattern == mediaType
+}
