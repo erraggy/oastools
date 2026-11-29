@@ -228,7 +228,7 @@
 //
 //   - OpenAPI Object: $self (OAS3Document.Self)
 //   - Components Object: mediaTypes (Components.MediaTypes)
-//   - Path Item Object: query, additionalOperations
+//   - Path Item Object: query, additionalOperations (OperationPathSegment names the segment a GetOperations entry lives under)
 //   - Tag Object: summary, parent, kind
 //   - Server Object: name
 //   - Response Object: summary

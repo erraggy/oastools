@@ -485,6 +485,95 @@ components:
 	// Strict additionalProperties: false
 }
 
+// ExampleOperationPathSegment demonstrates building a document path from the
+// operations GetOperations returns. GetOperations keys an OAS 3.2 custom method
+// by its own name beside the standard ones, while the document holds it under
+// additionalOperations; OperationPathSegment gives the segment the document uses.
+func ExampleOperationPathSegment() {
+	spec := []byte(`openapi: 3.2.0
+info:
+  title: Cache API
+  version: "1.0"
+paths:
+  /items:
+    get:
+      responses:
+        "200":
+          description: OK
+    additionalOperations:
+      PURGE:
+        responses:
+          "204":
+            description: Purged
+`)
+
+	result, err := parser.ParseWithOptions(parser.WithBytes(spec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	doc, ok := result.OAS3Document()
+	if !ok {
+		log.Fatal("expected OAS3 document")
+	}
+
+	pathItem := doc.Paths["/items"]
+	ops := parser.GetOperations(pathItem, result.OASVersion)
+	for _, method := range []string{"get", "PURGE"} {
+		segment := parser.OperationPathSegment(pathItem, method, ops[method])
+		fmt.Printf("paths./items.%s\n", segment)
+	}
+	// Output:
+	// paths./items.get
+	// paths./items.additionalOperations.PURGE
+}
+
+// ExampleServerVariable_HasDefault demonstrates telling an empty default apart
+// from a missing one. The specification requires a server variable's default,
+// and "" is a valid value for it, so Default alone cannot say whether the
+// document wrote one.
+func ExampleServerVariable_HasDefault() {
+	spec := []byte(`openapi: 3.0.3
+info:
+  title: Regional API
+  version: "1.0"
+servers:
+  - url: https://{region}api.example.com/{version}
+    variables:
+      region:
+        default: ""
+      version:
+        enum:
+          - v1
+          - v2
+paths: {}
+`)
+
+	result, err := parser.ParseWithOptions(parser.WithBytes(spec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	doc, ok := result.OAS3Document()
+	if !ok {
+		log.Fatal("expected OAS3 document")
+	}
+
+	variables := doc.Servers[0].Variables
+	for _, name := range []string{"region", "version"} {
+		variable := variables[name]
+		fmt.Printf("%s: default %q, has default: %v\n", name, variable.Default, variable.HasDefault())
+	}
+
+	// A ServerVariable built in Go has a default, even an empty one
+	built := parser.ServerVariable{}
+	fmt.Printf("built: has default: %v\n", built.HasDefault())
+	// Output:
+	// region: default "", has default: true
+	// version: default "", has default: false
+	// built: has default: true
+}
+
 // ExampleOAS3Document_Equals demonstrates comparing two OAS 3.x documents for equality.
 func ExampleOAS3Document_Equals() {
 	result, err := parser.ParseWithOptions(

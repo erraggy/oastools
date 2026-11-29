@@ -127,7 +127,7 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: v1.17.1
+oastools version: v1.69.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 2.5 KB
@@ -138,16 +138,18 @@ Load Time: 125ms
 Total Time: 140ms
 
 Errors (2):
-  ✗ paths./users.get.responses: missing required field '200' or 'default'
-    Spec: https://spec.openapis.org/oas/v3.0.3.html#responses-object
-  ✗ components.schemas.User.properties.id: missing required 'type' field
-    Spec: https://spec.openapis.org/oas/v3.0.3.html#schema-object
+  ✗ paths./users.get.parameters[1] (operationId: listUsers): Duplicate parameter 'limit' in 'query' (first at parameters[0])
+    Spec: https://spec.openapis.org/oas/v3.0.3.html#parameter-object
+  ✗ paths./users/{name} (path: /users/{name}): Equivalent templated path '/users/{name}' conflicts with '/users/{id}'
+    Spec: https://spec.openapis.org/oas/v3.0.3.html#paths-object
 
-Warnings (1):
-  ⚠ paths./users/{id}.get: Operation should have a description or summary
+Warnings (2):
+  ⚠ components.schemas.Limit (operationId: listUsers): minimum (100) cannot be greater than maximum (1), so no number can satisfy this schema
+    Spec: https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html
+  ⚠ paths./users/{id}.get (operationId: getUser): Operation should have a description or summary for better documentation
     Spec: https://spec.openapis.org/oas/v3.0.3.html#operation-object
 
-✗ Validation failed: 2 error(s), 1 warning(s)
+✗ Validation failed: 2 error(s), 2 warning(s)
 ```
 
 ### Exit Codes
@@ -333,7 +335,7 @@ curl -s https://example.com/openapi.yaml | oastools fix -q - > fixed.yaml
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: v1.17.1
+oastools version: v1.69.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 2.5 KB
@@ -451,7 +453,7 @@ curl -s https://example.com/openapi.yaml | oastools parse -q -
 OpenAPI Specification Parser
 ============================
 
-oastools version: v1.17.1
+oastools version: v1.69.0
 Specification: petstore.yaml
 OAS Version: 3.0.3
 Source Size: 15.2 KB
@@ -574,7 +576,7 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: v1.17.1
+oastools version: v1.69.0
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
@@ -836,7 +838,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: v1.17.1
+oastools version: v1.69.0
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3

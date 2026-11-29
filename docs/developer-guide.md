@@ -237,6 +237,13 @@ if doc, ok := result.OAS3Document(); ok {
             fmt.Printf("Custom %s at %s\n", method, path)
         }
 
+        // GetOperations returns a custom method under its bare name, but the
+        // document holds it under additionalOperations: build a path from the
+        // owner, not from the key.
+        for method, op := range parser.GetOperations(pathItem, result.OASVersion) {
+            fmt.Printf("paths.%s.%s\n", path, parser.OperationPathSegment(pathItem, method, op))
+        }
+
         // The whole query string described as one parameter, which 3.2 adds
         // as a parameter location rather than a field
         for _, param := range pathItem.Parameters {
@@ -364,7 +371,7 @@ for _, err := range result.Errors {
 }
 
 // The String() method automatically includes operation context
-fmt.Println(err.String()) // "GET /users/{id} (getUser): parameter 'id' is required"
+fmt.Println(err.String()) // "✗ paths./users/{id}.get.parameters[0] (operationId: getUser): ..."
 ```
 
 > 📚 **Deep Dive:** For comprehensive examples and advanced patterns, see the [Validator Deep Dive](packages/validator.md).

@@ -93,6 +93,10 @@ is decoded before the document version is known to it. Rejecting the form that i
 wrong for the version is the validator's job, and re-spelling it for a target
 version is the converter's.
 
+### Server Variable Defaults
+
+A Server Variable's `default` is REQUIRED and a string, so `""` is a valid default. Every decoder sets `ServerVariable.DefaultAbsent` when the key is missing or is not a string; call `HasDefault()` and not `Default != ""`. A `ServerVariable` built in Go leaves `DefaultAbsent` false, so its default is whatever `Default` holds. `DefaultAbsent` is not written to JSON or YAML, and a JSON round trip loses it, which is one more reason to copy with `DeepCopy()`.
+
 ### Callback References
 
 A `callbacks` entry is either a [Callback Object](https://spec.openapis.org/oas/v3.2.0.html#callback-object)
@@ -214,6 +218,8 @@ for method, op := range pathItem.AdditionalOperations {
 // Use GetOperations to get all operations including custom methods
 allOps := parser.GetOperations(pathItem, parser.OASVersion320)
 ```
+
+`GetOperations` returns a custom method under its bare name, but the document holds it under `additionalOperations`. Build a path segment with `parser.OperationPathSegment(pathItem, method, op)`, which returns `additionalOperations.PURGE` for a custom method and `get` for a standard one. It compares the operation, not just the key, because `GetOperations` ignores `additionalOperations` below 3.2 and, at 3.2, an entry named like a standard method replaces that operation.
 
 ### Reusable Media Types (components/mediaTypes)
 
