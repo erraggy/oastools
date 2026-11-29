@@ -109,26 +109,6 @@ func (v *Validator) validateResponseStatusCodes(responses *parser.Responses, pat
 	}
 }
 
-// operationPathSegment returns the path segment naming one operation of a path
-// item, given the key and operation parser.GetOperations returned for it.
-// GetOperations flattens the custom methods OAS 3.2 allows into the same map as
-// the standard ones, but the document spells them under additionalOperations,
-// which is where the schema traversal and the 3.2 gate already report them. Every
-// rule that builds a path from a GetOperations key goes through here so a
-// reported path leads to the place it names.
-//
-// The operation is compared, not just the key, because the key alone cannot say
-// which one GetOperations returned: below 3.2 it ignores additionalOperations, and
-// at 3.2 an entry named like a standard method replaces the standard operation.
-// Only when the operation it returned is the additional one is the path spelled
-// under additionalOperations.
-func operationPathSegment(pathItem *parser.PathItem, method string, op *parser.Operation) string {
-	if pathItem != nil && op != nil && pathItem.AdditionalOperations[method] == op {
-		return "additionalOperations." + method
-	}
-	return method
-}
-
 // checkDuplicateOperationIds checks for duplicate operationIds in a set of operations
 // and reports errors when found. Updates the operationIds map as it processes operations.
 func (v *Validator) checkDuplicateOperationIds(
@@ -145,7 +125,7 @@ func (v *Validator) checkDuplicateOperationIds(
 			continue
 		}
 
-		opPath := pathType + "." + pathPattern + "." + operationPathSegment(pathItem, method, op)
+		opPath := pathType + "." + pathPattern + "." + parser.OperationPathSegment(pathItem, method, op)
 
 		if firstSeenAt, exists := operationIds[op.OperationID]; exists {
 			// Determine the correct spec reference based on path type

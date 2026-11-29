@@ -7,8 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/erraggy/oastools/parser"
 )
 
 // TestOAS32XMLNodeType covers the XML Object rules. The coexistence rules are
@@ -662,31 +660,6 @@ func pathsWith(result *ValidationResult, message string) []string {
 		}
 	}
 	return paths
-}
-
-// TestOperationPathSegment pins the segment that names one operation of a path
-// item: a custom method is spelled under additionalOperations and a standard one
-// is not. The operation GetOperations returned decides it, not the key alone.
-func TestOperationPathSegment(t *testing.T) {
-	get := &parser.Operation{}
-	purge := &parser.Operation{}
-	dotted := &parser.Operation{}
-	shadow := &parser.Operation{}
-	item := &parser.PathItem{
-		Get:                  get,
-		AdditionalOperations: map[string]*parser.Operation{"PURGE": purge, "M.X": dotted, "get": shadow},
-	}
-
-	assert.Equal(t, "additionalOperations.PURGE", operationPathSegment(item, "PURGE", purge))
-	assert.Equal(t, "additionalOperations.M.X", operationPathSegment(item, "M.X", dotted), "a method name may hold a dot")
-	assert.Equal(t, "get", operationPathSegment(item, "get", get),
-		"the standard operation under a key an additionalOperations entry also uses, as GetOperations returns it below 3.2")
-	assert.Equal(t, "additionalOperations.get", operationPathSegment(item, "get", shadow),
-		"the additional entry that replaced the standard one, as GetOperations returns it at 3.2")
-	assert.Equal(t, "post", operationPathSegment(item, "post", &parser.Operation{}), "a key the item holds no custom method for")
-	assert.Equal(t, "PURGE", operationPathSegment(item, "PURGE", nil), "no operation to compare")
-	assert.Equal(t, "get", operationPathSegment(&parser.PathItem{}, "get", get), "no additionalOperations at all")
-	assert.Equal(t, "get", operationPathSegment(nil, "get", get), "no path item")
 }
 
 // TestStandardMethodKeepsItsSpellingBeforeCustomMethodsExist covers a path item

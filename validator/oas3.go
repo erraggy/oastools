@@ -239,7 +239,7 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 				continue
 			}
 
-			opPath := pathPrefix + "." + operationPathSegment(pathItem, method, op)
+			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
 			v.validateOAS3Operation(op, opPath, result, baseURL)
 
 			// Warning: recommend description
@@ -576,7 +576,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 				continue
 			}
 
-			opPath := pathPrefix + "." + operationPathSegment(pathItem, method, op)
+			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
 			v.validateOAS3Operation(op, opPath, result, baseURL)
 		}
 	}
@@ -631,7 +631,7 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 			if op == nil {
 				continue
 			}
-			v.validateOAS3Operation(op, prefix+"."+operationPathSegment(pathItem, method, op), result, baseURL)
+			v.validateOAS3Operation(op, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
 		}
 	}
 }
@@ -683,7 +683,7 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 				continue
 			}
 
-			opPath := pathPrefix + "." + operationPathSegment(pathItem, method, op)
+			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
 			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 
@@ -760,7 +760,7 @@ func (v *Validator) validateOAS3SecurityRequirements(doc *parser.OAS3Document, r
 				for i, secReq := range op.Security {
 					for schemeName := range secReq {
 						if !availableSchemes[schemeName] {
-							v.addError(result, "paths."+pathPattern+"."+operationPathSegment(pathItem, method, op)+".security["+strconv.Itoa(i)+"]."+schemeName,
+							v.addError(result, "paths."+pathPattern+"."+parser.OperationPathSegment(pathItem, method, op)+".security["+strconv.Itoa(i)+"]."+schemeName,
 								fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
 								withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),
 								withValue(schemeName),
