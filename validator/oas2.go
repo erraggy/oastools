@@ -2,6 +2,8 @@ package validator
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -57,7 +59,8 @@ func (v *Validator) validateOAS2Info(doc *parser.OAS2Document, result *Validatio
 func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	operationIds := make(map[string]string) // map of operationId -> path where first seen
 
-	for pathPattern, pathItem := range doc.Paths {
+	for _, pathPattern := range slices.Sorted(maps.Keys(doc.Paths)) {
+		pathItem := doc.Paths[pathPattern]
 		if pathItem == nil {
 			continue
 		}

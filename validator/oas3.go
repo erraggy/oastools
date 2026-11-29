@@ -71,7 +71,8 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 	// Check paths
 	if doc.Paths != nil {
-		for pathPattern, pathItem := range doc.Paths {
+		for _, pathPattern := range slices.Sorted(maps.Keys(doc.Paths)) {
+			pathItem := doc.Paths[pathPattern]
 			if pathItem == nil {
 				continue
 			}
@@ -83,7 +84,8 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 	}
 
 	// Check webhooks (OAS 3.1+)
-	for webhookName, pathItem := range doc.Webhooks {
+	for _, webhookName := range slices.Sorted(maps.Keys(doc.Webhooks)) {
+		pathItem := doc.Webhooks[webhookName]
 		if pathItem == nil {
 			continue
 		}

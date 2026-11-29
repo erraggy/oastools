@@ -2,7 +2,8 @@ package validator
 
 import (
 	"fmt"
-	"strings"
+	"maps"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/inforules"
@@ -120,7 +121,10 @@ func (v *Validator) checkDuplicateOperationIds(
 	result *ValidationResult,
 	baseURL string,
 ) {
-	for method, op := range operations {
+	// Sorted by method name, so the operation a duplicate names as the first is
+	// the same on every run.
+	for _, method := range slices.Sorted(maps.Keys(operations)) {
+		op := operations[method]
 		if op == nil || op.OperationID == "" {
 			continue
 		}
@@ -128,15 +132,9 @@ func (v *Validator) checkDuplicateOperationIds(
 		opPath := pathType + "." + pathPattern + "." + parser.OperationPathSegment(pathItem, method, op)
 
 		if firstSeenAt, exists := operationIds[op.OperationID]; exists {
-			// Determine the correct spec reference based on path type
-			specRef := fmt.Sprintf("%s#operation-object", baseURL)
-			if pathType == "webhooks" || strings.Contains(baseURL, "v3") {
-				specRef = fmt.Sprintf("%s#operation-object", baseURL)
-			}
-
 			v.addError(result, opPath,
 				fmt.Sprintf("Duplicate operationId '%s' (first seen at %s)", op.OperationID, firstSeenAt),
-				withSpecRef(specRef),
+				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withField("operationId"),
 				withValue(op.OperationID),
 			)
