@@ -3,8 +3,10 @@
 // through UnmarshalJSON, and the map decode that ResolveRefs uses.
 //
 // `default` is REQUIRED and is a string, so "" is a valid value and only a
-// missing key is an error. A string field cannot tell the two apart, so a
-// decoder records DefaultAbsent when no string default was written.
+// missing key, or a value that is not a string, is an error. A string field
+// cannot tell those apart from "", so a decoder records DefaultAbsent when no
+// string default was written, and every path reads a number, a boolean or a null
+// the same way: as no default.
 package parser
 
 import (
@@ -67,6 +69,24 @@ func TestServerVariableDefaultPresenceAcrossPaths(t *testing.T) {
 			yaml:       `{default: null}`,
 			json:       `{"default": null}`,
 			wantAbsent: true,
+		},
+		{
+			name:       "a number is not a string, however it is written",
+			yaml:       `{default: 8443}`,
+			json:       `{"default": 8443}`,
+			wantAbsent: true,
+		},
+		{
+			name:       "a boolean is not a string",
+			yaml:       `{default: true}`,
+			json:       `{"default": true}`,
+			wantAbsent: true,
+		},
+		{
+			name: "a quoted number is a string",
+			yaml: `{default: "8443"}`,
+			json: `{"default": "8443"}`,
+			want: "8443",
 		},
 	}
 

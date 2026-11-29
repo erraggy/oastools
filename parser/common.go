@@ -83,12 +83,12 @@ type ServerVariable struct {
 	// Extra captures specification extensions (fields starting with "x-")
 	Extra map[string]any `yaml:",inline" json:"-"`
 
-	// DefaultAbsent records that the document wrote no string `default`. The
-	// field is REQUIRED, so that is an error, but "" is a valid default and a
-	// string cannot tell the two apart. A decoder sets this when the key is
-	// missing or is not a string; a ServerVariable built in Go leaves it false,
-	// which reads as "the default is whatever Default holds". It is not part of
-	// the serialized form.
+	// DefaultAbsent records that the document wrote no string `default`. The field
+	// is REQUIRED and is a string, so that is an error, but "" is a valid default
+	// and a string cannot tell the two apart. Every decoder sets this when the key
+	// is missing or its value is not a string, a null, a number and a boolean
+	// included; a ServerVariable built in Go leaves it false, which reads as "the
+	// default is whatever Default holds". It is not part of the serialized form.
 	DefaultAbsent bool `yaml:"-" json:"-"`
 }
 

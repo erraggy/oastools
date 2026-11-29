@@ -145,7 +145,7 @@ func (v *Validator) validateOAS3Servers(doc *parser.OAS3Document, result *Valida
 			// missing key is an error. The decoders record a missing key, which a
 			// string alone cannot show.
 			if !varObj.HasDefault() {
-				v.addError(result, varPath, "Server variable must have a default value",
+				v.addError(result, varPath, "Server variable must have a default value, and it must be a string",
 					withSpecRef(fmt.Sprintf("%s#server-variable-object", baseURL)),
 					withField("default"),
 				)

@@ -1435,6 +1435,39 @@ paths: {}
 			want: missing,
 		},
 		{
+			name: "3.0 a number is not a string default in YAML",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com:{port}
+    variables:
+      port:
+        default: 8443
+paths: {}
+`,
+			want: missing,
+		},
+		{
+			name: "3.0 a number is not a string default in JSON",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "servers": [{"url": "https://example.com:{port}", "variables": {"port": {"default": 8443}}}]}`,
+			want: missing,
+		},
+		{
+			name: "3.0 a quoted number is a string default",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com:{port}
+    variables:
+      port:
+        default: "8443"
+paths: {}
+`,
+		},
+		{
 			name: "3.0 an empty default outside its enum is still an error",
 			spec: `
 openapi: 3.0.3
@@ -1476,4 +1509,31 @@ paths: {}
 		require.NoError(t, err)
 		assert.False(t, resultHasMessage(result, missing))
 	})
+}
+
+// TestServerVariableNonStringDefaultSaysSo checks the wording a user reads for a
+// default that was written but is not a string. "Must have a default value"
+// alone would send them looking for a key they already wrote.
+func TestServerVariableNonStringDefaultSaysSo(t *testing.T) {
+	result := validateSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com:{port}
+    variables:
+      port:
+        default: 8443
+paths: {}
+`)
+	var found *ValidationError
+	for i, e := range result.Errors {
+		if strings.Contains(e.Message, "Server variable must have a default value") {
+			found = &result.Errors[i]
+			break
+		}
+	}
+	require.NotNil(t, found)
+	assert.Equal(t, "Server variable must have a default value, and it must be a string", found.Message)
+	assert.Equal(t, "default", found.Field)
+	assert.Equal(t, "servers[0].variables.port", found.Path)
 }
