@@ -425,38 +425,26 @@ func (v *Validator) getRequestBodySchema(requestBody *parser.RequestBody, mediaT
 
 // contentSchema returns the schema a content map holds for a media type, or nil.
 // A media type's type and subtype are case-insensitive, so a key is compared as
-// HTTP compares it. A key naming the media type outranks `type/*`, which outranks
-// `*/*`, and the keys are visited in sorted order, so the answer does not depend
-// on the order the map is ranged in.
+// HTTP compares it, and the most specific key that covers the media type wins: a
+// key naming it, then `type/*`, then `*/*`. The keys are visited in sorted order
+// and the first of equal specificity is kept, so the answer does not depend on
+// the order the map is ranged in.
 func contentSchema(content map[string]*parser.MediaType, mediaType string) *parser.Schema {
-	var typeRange, anyRange *parser.MediaType
+	var best *parser.MediaType
+	bestRank := 0
 	for _, key := range maputil.SortedKeys(content) {
 		entry := content[key]
-		switch {
-		case entry == nil || !httputil.MatchMediaType(key, mediaType):
-		case key == "*/*":
-			anyRange = keepFirst(anyRange, entry)
-		case strings.HasSuffix(key, "/*"):
-			typeRange = keepFirst(typeRange, entry)
-		default:
-			return entry.Schema
+		if entry == nil {
+			continue
+		}
+		if rank, ok := httputil.MediaTypeMatchRank(key, mediaType); ok && rank > bestRank {
+			best, bestRank = entry, rank
 		}
 	}
-	if typeRange != nil {
-		return typeRange.Schema
+	if best == nil {
+		return nil
 	}
-	if anyRange != nil {
-		return anyRange.Schema
-	}
-	return nil
-}
-
-// keepFirst keeps the first entry found, which is the smallest key.
-func keepFirst(held, entry *parser.MediaType) *parser.MediaType {
-	if held != nil {
-		return held
-	}
-	return entry
+	return best.Schema
 }
 
 // validateJSONBody validates a JSON request body against a schema.

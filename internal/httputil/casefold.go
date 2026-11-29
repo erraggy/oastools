@@ -75,18 +75,39 @@ func mediaTypeEssence(mediaType string) string {
 	return strings.ToLower(strings.TrimSpace(essence))
 }
 
-// MatchMediaType reports whether a media type, or a media type range such as
-// `text/*` or `*/*`, covers a media type. Parameters are ignored on both sides.
-func MatchMediaType(pattern, mediaType string) bool {
+// Specificity of a content key against a media type, lowest first. The
+// specification says that for a request matching several keys "only the most
+// specific key is applicable".
+const (
+	// MediaTypeMatchAny is the range `*/*`.
+	MediaTypeMatchAny = iota + 1
+	// MediaTypeMatchType is a range such as `text/*`.
+	MediaTypeMatchType
+	// MediaTypeMatchExact names the media type itself.
+	MediaTypeMatchExact
+)
+
+// MediaTypeMatchRank reports how specifically a content key covers a media type,
+// as one of the MediaTypeMatch constants, or false when it does not cover it.
+// Parameters are ignored on both sides, so `application/*; charset=utf-8` is the
+// range `application/*`.
+func MediaTypeMatchRank(pattern, mediaType string) (int, bool) {
 	pattern = mediaTypeEssence(pattern)
 	mediaType = mediaTypeEssence(mediaType)
 
 	if pattern == "*/*" {
-		return true
+		return MediaTypeMatchAny, true
 	}
 	if prefix, ok := strings.CutSuffix(pattern, "/*"); ok {
 		typ, _, _ := strings.Cut(mediaType, "/")
-		return typ == prefix
+		return MediaTypeMatchType, typ == prefix
 	}
-	return pattern == mediaType
+	return MediaTypeMatchExact, pattern == mediaType
+}
+
+// MatchMediaType reports whether a media type, or a media type range such as
+// `text/*` or `*/*`, covers a media type. Parameters are ignored on both sides.
+func MatchMediaType(pattern, mediaType string) bool {
+	_, ok := MediaTypeMatchRank(pattern, mediaType)
+	return ok
 }

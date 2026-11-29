@@ -83,3 +83,34 @@ func TestMatchMediaType(t *testing.T) {
 		assert.Equal(t, tc.want, MatchMediaType(tc.pattern, tc.mediaType), "%q vs %q", tc.pattern, tc.mediaType)
 	}
 }
+
+// A key that names the media type outranks `type/*`, which outranks `*/*`, with
+// or without parameters on the key: the specification says "only the most
+// specific key is applicable".
+func TestMediaTypeMatchRank(t *testing.T) {
+	exact, _ := MediaTypeMatchRank("application/json", "application/json")
+	typeRange, _ := MediaTypeMatchRank("application/*", "application/json")
+	anyRange, _ := MediaTypeMatchRank("*/*", "application/json")
+	assert.Greater(t, exact, typeRange)
+	assert.Greater(t, typeRange, anyRange)
+	assert.Positive(t, anyRange)
+
+	for _, pattern := range []string{"Application/JSON", "application/json; charset=utf-8"} {
+		got, ok := MediaTypeMatchRank(pattern, "application/json")
+		assert.True(t, ok, pattern)
+		assert.Equal(t, exact, got, pattern)
+	}
+	for _, pattern := range []string{"application/*; charset=utf-8", "APPLICATION/*"} {
+		got, ok := MediaTypeMatchRank(pattern, "application/json")
+		assert.True(t, ok, pattern)
+		assert.Equal(t, typeRange, got, pattern)
+	}
+	got, ok := MediaTypeMatchRank("*/*; q=0.5", "application/json")
+	assert.True(t, ok)
+	assert.Equal(t, anyRange, got)
+
+	_, ok = MediaTypeMatchRank("text/*", "application/json")
+	assert.False(t, ok)
+	_, ok = MediaTypeMatchRank("application/xml", "application/json")
+	assert.False(t, ok)
+}

@@ -39,8 +39,9 @@ func (v *Validator) reportIgnoredHeaderParam(name, path string, result *Validati
 
 // validateHeaderMapNames applies the rules about the names of a Response Object's
 // or an Encoding Object's headers map: a Content-Type header SHALL be ignored,
-// and two keys that differ only in case name one header.
-func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, path string, result *ValidationResult) {
+// and two keys that differ only in case name one header. specRef is the object
+// that owns the map.
+func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, path, specRef string, result *ValidationResult) {
 	if !headerIgnoreRulesApply(v.oasVersion) {
 		return
 	}
@@ -59,7 +60,7 @@ func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, pa
 		if httputil.IsIgnoredHeaderField(name) {
 			v.addWarning(result, headerPath,
 				fmt.Sprintf("Header %q SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case)", name),
-				withSpecRef(oas32SpecRef+"#response-object"),
+				withSpecRef(specRef),
 				withField("headers"),
 				withValue(name),
 			)
@@ -71,7 +72,7 @@ func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, pa
 		if earlier, dup := first[key]; dup {
 			v.addWarning(result, headerPath,
 				fmt.Sprintf("Header %q is the same header as %q: header names are case-insensitive, so one definition replaces the other", name, earlier),
-				withSpecRef(oas32SpecRef+"#response-object"),
+				withSpecRef(specRef),
 				withField("headers"),
 				withValue(name),
 			)

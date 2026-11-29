@@ -5,7 +5,28 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
 )
+
+func warningRef(t *testing.T, spec, pathPrefix string) string {
+	t.Helper()
+	p := parser.New()
+	p.ValidateStructure = false
+	parseResult, err := p.ParseBytes([]byte(spec))
+	require.NoError(t, err)
+	v := New()
+	v.IncludeWarnings = true
+	result, err := v.ValidateParsed(*parseResult)
+	require.NoError(t, err)
+	for _, w := range result.Warnings {
+		if strings.HasPrefix(w.Path, pathPrefix) && strings.Contains(w.Message, "SHALL be ignored") {
+			return w.SpecRef
+		}
+	}
+	return ""
+}
 
 func warningAt(warnings []string, path, contains string) bool {
 	for _, w := range warnings {
@@ -127,4 +148,32 @@ paths:
 	for _, w := range warnings {
 		assert.NotContains(t, w, "X-Other: ")
 	}
+}
+
+// The warning points at the object that states the rule: the Response Object for
+// a response header and the Encoding Object for an encoding header.
+func TestIgnoredHeaderWarningsCiteTheirOwnObject(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    post:
+      description: d
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {type: object, properties: {file: {type: string}}}
+            encoding:
+              file:
+                headers:
+                  Content-Type: {schema: {type: string}}
+      responses:
+        "200":
+          description: OK
+          headers:
+            Content-Type: {schema: {type: string}}
+`
+	assert.True(t, strings.HasSuffix(warningRef(t, spec, "paths./pets.post.responses.200.headers"), "#response-object"))
+	assert.True(t, strings.HasSuffix(warningRef(t, spec, "paths./pets.post.requestBody"), "#encoding-object"))
 }

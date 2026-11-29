@@ -90,6 +90,14 @@ paths:
 		result, err := v.ValidateRequest(req)
 		require.NoError(t, err)
 		require.True(t, result.Valid, "run %d: %v", i, result.Errors)
+
+		// {} satisfies application/* and not the exact entry, so a rejection
+		// proves the exact entry's schema was the one applied.
+		req = httptest.NewRequest("POST", "/pets", bytes.NewBufferString(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		result, err = v.ValidateRequest(req)
+		require.NoError(t, err)
+		require.False(t, result.Valid, "run %d: the exact entry must win", i)
 	}
 }
 
@@ -177,4 +185,64 @@ paths:
 	result, err := v.ValidateRequest(req)
 	require.NoError(t, err)
 	assert.True(t, result.Valid, "got: %v", result.Errors)
+}
+
+// A key's parameters do not make it less of a range, and do not make a range
+// more specific than a key naming the media type.
+func TestMediaTypeKeysWithParametersKeepTheirSpecificity(t *testing.T) {
+	for _, wildcard := range []string{"application/*; charset=utf-8", "*/*; q=0.5"} {
+		t.Run(wildcard, func(t *testing.T) {
+			v, err := New(mustParse(t, `
+openapi: "3.0.3"
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          "`+wildcard+`":
+            schema: {type: object}
+          application/json:
+            schema: {type: object, required: [name]}
+      responses:
+        "200": {description: OK}
+`))
+			require.NoError(t, err)
+
+			req := httptest.NewRequest("POST", "/pets", bytes.NewBufferString(`{}`))
+			req.Header.Set("Content-Type", "application/json")
+			result, err := v.ValidateRequest(req)
+			require.NoError(t, err)
+			assert.False(t, result.Valid, "the exact entry's required property must be enforced")
+		})
+	}
+}
+
+// Two keys spelling the same media type differently are equally specific, and
+// the sorted-first one is applied every time, whatever order the map is ranged in.
+func TestEquallySpecificKeysResolveInSortedOrder(t *testing.T) {
+	v, err := New(mustParse(t, `
+openapi: "3.0.3"
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object}
+          Application/JSON:
+            schema: {type: object, required: [name]}
+      responses:
+        "200": {description: OK}
+`))
+	require.NoError(t, err)
+
+	for i := 0; i < 50; i++ {
+		req := httptest.NewRequest("POST", "/pets", bytes.NewBufferString(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		result, err := v.ValidateRequest(req)
+		require.NoError(t, err)
+		require.False(t, result.Valid, "run %d: Application/JSON sorts first and must apply", i)
+	}
 }
