@@ -467,19 +467,19 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Bad'}}}
 components:
   schemas:
-    Bad: {type: string, enum: [1]}
+    Bad: {type: string, minLength: 2, maxLength: 1}
 `
-	errs := validationErrors(t, spec)
+	warnings := validationWarnings(t, spec)
 
-	var enumErrors []string
-	for _, e := range errs {
-		if strings.Contains(e, "Enum value") {
-			enumErrors = append(enumErrors, e)
+	var lengthWarnings []string
+	for _, w := range warnings {
+		if strings.Contains(w, "minLength") {
+			lengthWarnings = append(lengthWarnings, w)
 		}
 	}
-	require.Len(t, enumErrors, 1,
-		"the shared schema should be reported once, at its definition; got %v", enumErrors)
-	assert.Contains(t, enumErrors[0], "components.schemas.Bad.enum[0]")
+	require.Len(t, lengthWarnings, 1,
+		"the shared schema should be reported once, at its definition; got %v", lengthWarnings)
+	assert.Contains(t, lengthWarnings[0], "components.schemas.Bad:")
 }
 
 // TestSchemaValidationBoundsCyclicCallbacks pins termination for the one graph the
@@ -495,12 +495,11 @@ components:
 // ValidateParsed takes the caller's.
 func TestSchemaValidationBoundsCyclicCallbacks(t *testing.T) {
 	item := &parser.PathItem{
-		// An enum that disagrees with its type, so each pass round the loop has
+		// A minLength above its maxLength, so each pass round the loop has
 		// something to report. Not a 3.2 field: this calls the traversal directly,
 		// with no document to carry a version for the 3.2 rules to read.
 		Parameters: []*parser.Parameter{
-			{Name: "q", In: "query", Schema: &parser.Schema{
-				Type: "string", Enum: []any{1}}},
+			{Name: "q", In: "query", Schema: contradictoryLengths()},
 		},
 	}
 	callback := parser.Callback{"loop": item}
@@ -521,6 +520,6 @@ func TestSchemaValidationBoundsCyclicCallbacks(t *testing.T) {
 		t.Fatal("the callback walk did not terminate; the cycle guard is gone")
 	}
 
-	assert.Len(t, result.Errors, 1,
+	assert.Len(t, result.Warnings, 1,
 		"the cycle should be walked once, reporting the parameter schema a single time")
 }
