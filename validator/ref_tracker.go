@@ -17,6 +17,9 @@ type operationRef struct {
 	Path        string
 	OperationID string
 	IsWebhook   bool
+	// Custom marks an operation held under additionalOperations. Its method can
+	// be spelled like a standard one's, so the method alone does not identify it.
+	Custom bool
 }
 
 // refTracker tracks which operations reference which components.
@@ -115,6 +118,7 @@ func (rt *refTracker) trackPathItemRefs(item *parser.PathItem, pathPattern strin
 				Path:        pathPattern,
 				OperationID: op.OperationID,
 				IsWebhook:   isWebhook,
+				Custom:      true,
 			}
 			rt.trackOperationRefs(op, opRef, components)
 		}
@@ -375,7 +379,7 @@ func (rt *refTracker) addRef(ref string, opRef operationRef) {
 	// Check if this operation is already recorded for this component
 	existing := rt.componentToOps[normalized]
 	for _, op := range existing {
-		if op.Method == opRef.Method && op.Path == opRef.Path {
+		if op.Method == opRef.Method && op.Path == opRef.Path && op.IsWebhook == opRef.IsWebhook && op.Custom == opRef.Custom {
 			return // Already tracked
 		}
 	}
@@ -501,8 +505,9 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 	// Check if next part is a method
 	methodPart := strings.SplitN(remainder, ".", 2)[0]
 	method := parseMethod(methodPart)
+	var custom *parser.Operation
 	if method == "" {
-		method = customMethodAt(doc, pathOrName, isWebhook, remainder)
+		method, custom = customMethodAt(doc, pathOrName, isWebhook, remainder)
 	}
 
 	if method == "" {
@@ -512,9 +517,14 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 
 	// Get operationId from document (only for paths, not webhooks - webhooks use different lookup)
 	var operationID string
-	if !isWebhook {
+	switch {
+	case custom != nil:
+		// Read from the operation itself: the method name may be spelled like a
+		// standard one's, which a lookup by name would take for the standard one.
+		operationID = custom.OperationID
+	case !isWebhook:
 		operationID = getOperationID(doc, pathOrName, method)
-	} else {
+	default:
 		operationID = getWebhookOperationID(doc, pathOrName, method)
 	}
 
@@ -564,6 +574,9 @@ func lowestOperation(ops []operationRef) operationRef {
 			}
 			return 1
 		}
+		// A standard operation and a custom one can share a path and a method name.
+		// MinFunc keeps the first of equals, and trackPathItemRefs records the
+		// standard operations first.
 		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Method, b.Method))
 	})
 }
@@ -635,14 +648,14 @@ func getWebhookOperationID(doc any, webhookName, method string) string {
 	return ""
 }
 
-// customMethodAt returns the custom OAS 3.2 method that rest begins with, when rest
-// is "additionalOperations." followed by a method the path item holds, and "" when
-// it is not. The method is read against the item's own keys, not up to the next
-// dot, since a method name may hold one.
-func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) string {
+// customMethodAt returns the custom OAS 3.2 method that rest begins with, and its
+// operation, when rest is "additionalOperations." followed by a method the path
+// item holds. It returns "" and nil when it is not. The method is read against
+// the item's own keys, not up to the next dot, since a method name may hold one.
+func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
 	d, ok := doc.(*parser.OAS3Document)
 	if !ok {
-		return ""
+		return "", nil
 	}
 	items := d.Paths
 	if isWebhook {
@@ -651,7 +664,7 @@ func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) str
 	item := items[pathOrName]
 	after, ok := strings.CutPrefix(rest, "additionalOperations.")
 	if item == nil || !ok {
-		return ""
+		return "", nil
 	}
 
 	longest := ""
@@ -660,7 +673,10 @@ func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) str
 			longest = method
 		}
 	}
-	return longest
+	if longest == "" {
+		return "", nil
+	}
+	return longest, item.AdditionalOperations[longest]
 }
 
 // getOperationIDFromPathItem extracts operationId for a method from a PathItem.
@@ -685,8 +701,6 @@ func getOperationIDFromPathItem(item *parser.PathItem, method string) string {
 		op = item.Trace
 	case "QUERY":
 		op = item.Query
-	default:
-		op = item.AdditionalOperations[method]
 	}
 	if op != nil {
 		return op.OperationID

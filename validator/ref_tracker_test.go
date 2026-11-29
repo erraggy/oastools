@@ -492,3 +492,81 @@ func TestRefTrackerCustomMethods(t *testing.T) {
 		assert.Equal(t, -1, ctx.AdditionalRefs)
 	})
 }
+
+// TestRefTrackerCustomMethodNamedLikeAStandardOne covers an additionalOperations
+// entry whose name is also a standard method's. The tracker keys an operation by
+// method and path, so the two have to stay apart: a shared key made it record the
+// standard operation and drop the custom one, and read the standard operation's ID
+// for an error inside the custom one.
+func TestRefTrackerCustomMethodNamedLikeAStandardOne(t *testing.T) {
+	use := func(operationID string) *parser.Operation {
+		return &parser.Operation{
+			OperationID: operationID,
+			RequestBody: &parser.RequestBody{
+				Content: map[string]*parser.MediaType{
+					"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/Twin"}},
+				},
+			},
+		}
+	}
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0",
+		Paths: parser.Paths{
+			"/pets": &parser.PathItem{
+				Get:                  use("stdGet"),
+				AdditionalOperations: map[string]*parser.Operation{"GET": use("customGet")},
+			},
+			"/bare": &parser.PathItem{
+				AdditionalOperations: map[string]*parser.Operation{"GET": use("bareCustomGet")},
+			},
+			"shared": &parser.PathItem{Get: use("pathShared")},
+		},
+		Webhooks: map[string]*parser.PathItem{
+			"shared": {Get: use("hookShared")},
+		},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Twin": {Type: "object"}}},
+	}
+	tracker := buildRefTrackerOAS3(doc)
+
+	t.Run("both operations are recorded", func(t *testing.T) {
+		ctx := tracker.getOperationContext("components.schemas.Twin", doc)
+		require.NotNil(t, ctx)
+		assert.Equal(t, 4, ctx.AdditionalRefs, "five operations reference it and one is named")
+	})
+
+	t.Run("an error inside the custom method reads the custom operation's ID", func(t *testing.T) {
+		ctx := tracker.getOperationContext("paths./pets.additionalOperations.GET.requestBody", doc)
+		require.NotNil(t, ctx)
+		assert.Equal(t, "customGet", ctx.OperationID)
+	})
+
+	t.Run("and not the standard operation's ID, or none, when there is no standard one", func(t *testing.T) {
+		ctx := tracker.getOperationContext("paths./bare.additionalOperations.GET.requestBody", doc)
+		require.NotNil(t, ctx)
+		assert.Equal(t, "bareCustomGet", ctx.OperationID)
+	})
+
+	t.Run("the standard operation is the one a shared component names", func(t *testing.T) {
+		// Only /pets holds both, and the key they share is the same method and path.
+		pets := &parser.OAS3Document{
+			OpenAPI: "3.2.0",
+			Paths: parser.Paths{"/pets": &parser.PathItem{
+				AdditionalOperations: map[string]*parser.Operation{"GET": use("customGet")},
+				Get:                  use("stdGet"),
+			}},
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{"Twin": {Type: "object"}}},
+		}
+		for range 50 {
+			ctx := buildRefTrackerOAS3(pets).getOperationContext("components.schemas.Twin", pets)
+			require.NotNil(t, ctx)
+			require.Equal(t, "stdGet", ctx.OperationID)
+			require.Equal(t, 1, ctx.AdditionalRefs)
+		}
+	})
+
+	t.Run("the standard operation still reads its own ID", func(t *testing.T) {
+		ctx := tracker.getOperationContext("paths./pets.get.requestBody", doc)
+		require.NotNil(t, ctx)
+		assert.Equal(t, "stdGet", ctx.OperationID)
+	})
+}
