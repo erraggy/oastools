@@ -30,3 +30,21 @@ func (sv *ServerVariable) UnmarshalYAML(node *yaml.Node) error {
 	sv.Default, sv.DefaultAbsent = text, !isString
 	return nil
 }
+
+// MarshalYAML writes the variable with its default only when it has one, including
+// "", so that writing a document out does not turn a missing default into a valid
+// empty one. It has a value receiver because ServerVariable is held by value in
+// Server.Variables.
+func (sv ServerVariable) MarshalYAML() (any, error) {
+	var out struct {
+		Enum        []string       `yaml:"enum,omitempty"`
+		Default     *string        `yaml:"default,omitempty"`
+		Description string         `yaml:"description,omitempty"`
+		Extra       map[string]any `yaml:",inline"`
+	}
+	out.Enum, out.Description, out.Extra = sv.Enum, sv.Description, sv.Extra
+	if sv.HasDefault() {
+		out.Default = &sv.Default
+	}
+	return out, nil
+}

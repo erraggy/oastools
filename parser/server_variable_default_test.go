@@ -10,11 +10,13 @@
 package parser
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 )
 
 const serverVariableYAML = `openapi: 3.0.3
@@ -193,4 +195,92 @@ paths: {}
 `)))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "into []string", "the enum could not be read as a list of strings")
+}
+
+// TestServerVariableSerializationKeepsWhatTheDocumentWrote covers writing a
+// variable back out. A variable with no default must not gain `default: ""`, which
+// would make it a different, valid document the next time it is read, and a variable
+// must keep its extensions in either format whether it is held in a map or not.
+func TestServerVariableSerializationKeepsWhatTheDocumentWrote(t *testing.T) {
+	const source = `openapi: 3.0.3
+info: {title: T, version: "1.0.0"}
+servers:
+  - url: https://{a}{b}{c}{d}
+    variables:
+      a: {description: no default}
+      b: {default: ""}
+      c: {default: eu, x-note: kept}
+      d: {x-note: absent with extension}
+paths: {}
+`
+	result, err := ParseWithOptions(WithBytes([]byte(source)))
+	require.NoError(t, err)
+	variables := result.Document.(*OAS3Document).Servers[0].Variables
+
+	// What each variable wrote, which every serialization has to keep.
+	wantDefault := map[string]bool{"a": false, "b": true, "c": true, "d": false}
+	wantNote := map[string]any{"c": "kept", "d": "absent with extension"}
+
+	check := func(t *testing.T, got map[string]map[string]any) {
+		t.Helper()
+		for name, hasDefault := range wantDefault {
+			_, written := got[name]["default"]
+			assert.Equal(t, hasDefault, written, "variable %s: default written", name)
+			note, hasNote := wantNote[name]
+			if hasNote {
+				assert.Equal(t, note, got[name]["x-note"], "variable %s: extension kept", name)
+			} else {
+				assert.NotContains(t, got[name], "x-note", "variable %s", name)
+			}
+		}
+		assert.Equal(t, "", got["b"]["default"], "an empty default is written as one")
+	}
+
+	t.Run("JSON of the map", func(t *testing.T) {
+		data, err := json.Marshal(variables)
+		require.NoError(t, err)
+		var got map[string]map[string]any
+		require.NoError(t, json.Unmarshal(data, &got))
+		check(t, got)
+	})
+
+	t.Run("JSON of the document, read back", func(t *testing.T) {
+		data, err := json.Marshal(result.Document)
+		require.NoError(t, err)
+		again, err := ParseWithOptions(WithBytes(data))
+		require.NoError(t, err)
+		for name, v := range again.Document.(*OAS3Document).Servers[0].Variables {
+			assert.Equal(t, wantDefault[name], v.HasDefault(), "variable %s after a JSON round trip", name)
+			assert.Equal(t, wantNote[name], v.Extra["x-note"], "variable %s extension after a JSON round trip", name)
+		}
+	})
+
+	t.Run("YAML of the map", func(t *testing.T) {
+		data, err := yaml.Marshal(variables)
+		require.NoError(t, err)
+		var got map[string]map[string]any
+		require.NoError(t, yaml.Unmarshal(data, &got))
+		check(t, got)
+	})
+
+	t.Run("YAML of the document, read back", func(t *testing.T) {
+		data, err := yaml.Marshal(result.Document)
+		require.NoError(t, err)
+		again, err := ParseWithOptions(WithBytes(data))
+		require.NoError(t, err)
+		for name, v := range again.Document.(*OAS3Document).Servers[0].Variables {
+			assert.Equal(t, wantDefault[name], v.HasDefault(), "variable %s after a YAML round trip", name)
+			assert.Equal(t, wantNote[name], v.Extra["x-note"], "variable %s extension after a YAML round trip", name)
+		}
+	})
+
+	t.Run("a variable built in Go writes the default it holds", func(t *testing.T) {
+		built := map[string]ServerVariable{"v": {Default: ""}, "w": {Default: "eu", Enum: []string{"eu", "us"}, Description: "d"}}
+		data, err := json.Marshal(built)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"v":{"default":""},"w":{"default":"eu","enum":["eu","us"],"description":"d"}}`, string(data))
+		data, err = yaml.Marshal(built)
+		require.NoError(t, err)
+		assert.Equal(t, "v:\n    default: \"\"\nw:\n    enum:\n        - eu\n        - us\n    default: eu\n    description: d\n", string(data))
+	})
 }

@@ -213,16 +213,33 @@ func (s *Server) UnmarshalJSON(data []byte) error {
 // This is required to flatten Extra fields (specification extensions like x-*)
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
-func (sv *ServerVariable) MarshalJSON() ([]byte, error) {
+//
+// It has a value receiver because ServerVariable is held by value in
+// Server.Variables, and encoding/json cannot call a pointer receiver method on a
+// map element, so the extensions of every variable in a map were dropped.
+//
+// The default is written when the variable has one, including "", and left out
+// when the document wrote none, so writing a document out does not turn a missing
+// default into a valid empty one.
+func (sv ServerVariable) MarshalJSON() ([]byte, error) {
 	// Fast path: no Extra fields, use standard marshaling
 	if len(sv.Extra) == 0 {
-		type Alias ServerVariable
-		return marshalToJSON((*Alias)(sv))
+		var out struct {
+			Enum        []string `json:"enum,omitempty"`
+			Default     *string  `json:"default,omitempty"`
+			Description string   `json:"description,omitempty"`
+		}
+		out.Enum, out.Description = sv.Enum, sv.Description
+		if sv.HasDefault() {
+			out.Default = &sv.Default
+		}
+		return marshalToJSON(out)
 	}
 
 	// Build map with known fields
-	m := map[string]any{
-		jsonKeyDefault: sv.Default, // Required field, always include
+	m := map[string]any{}
+	if sv.HasDefault() {
+		m[jsonKeyDefault] = sv.Default
 	}
 	jsonhelpers.SetIfNotNil(m, "enum", sv.Enum)
 	jsonhelpers.SetIfNotEmpty(m, jsonKeyDescription, sv.Description)
