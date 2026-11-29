@@ -888,3 +888,47 @@ func TestValidate_ValidSchemaNames(t *testing.T) {
 		})
 	}
 }
+
+// TestContradictoryBoundsAreWarnings pins the severity of a schema whose bounds
+// contradict each other. A minimum above its maximum, or a minLength above its
+// maxLength, is a valid schema that no value can satisfy, which is the same shape
+// as an enum member of the wrong type: worth pointing out and not a reason to fail
+// a document. Neither Redocly, Spectral nor vacuum reports it at all.
+func TestContradictoryBoundsAreWarnings(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Name: {type: string, minLength: 5, maxLength: 1}
+    Count: {type: integer, minimum: 10, maximum: 1}
+    Fine: {type: string, minLength: 1, maxLength: 1}
+`
+	parsed, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err, "ParseBytes")
+
+	t.Run("reported as warnings, and the document stays valid", func(t *testing.T) {
+		result, err := New().ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		paths := make([]string, 0, len(result.Warnings))
+		for _, w := range result.Warnings {
+			paths = append(paths, w.Path)
+		}
+		assert.ElementsMatch(t, []string{"components.schemas.Name", "components.schemas.Count"}, paths)
+	})
+
+	t.Run("not reported when warnings are off", func(t *testing.T) {
+		v := New()
+		v.IncludeWarnings = false
+		result, err := v.ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		assert.Empty(t, result.Warnings)
+	})
+}

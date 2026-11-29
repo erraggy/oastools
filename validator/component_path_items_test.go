@@ -77,28 +77,6 @@ components:
 			},
 		},
 		{
-			name: "schema defect inside a request body media type",
-			spec: `
-openapi: 3.1.0
-info: {title: T, version: "1.0.0"}
-paths: {}
-components:
-  pathItems:
-    Shared:
-      post:
-        operationId: sharedPost
-        requestBody:
-          content:
-            application/json:
-              schema: {type: string, minLength: 2, maxLength: 1}
-        responses:
-          "201": {description: Created}
-`,
-			wantErrors: []string{
-				"components.pathItems.Shared.post.requestBody.content.application/json.schema: minLength (2) cannot be greater than maxLength (1)",
-			},
-		},
-		{
 			name: "invalid media type in a request body",
 			spec: `
 openapi: 3.1.0
@@ -167,6 +145,36 @@ components:
 			assertErrorsMatch(t, validationErrors(t, tt.spec), tt.wantErrors)
 		})
 	}
+}
+
+// TestComponentPathItemsRequestBodySchemasAreValidated covers the schema of a
+// request body media type inside a component path item. The defect it plants is a
+// minLength above its maxLength, which is reported as a warning, so it is read from
+// the warnings.
+func TestComponentPathItemsRequestBodySchemasAreValidated(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1.0.0"}
+paths: {}
+components:
+  pathItems:
+    Shared:
+      post:
+        operationId: sharedPost
+        requestBody:
+          content:
+            application/json:
+              schema: {type: string, minLength: 2, maxLength: 1}
+        responses:
+          "201": {description: Created}
+`
+	var found bool
+	for _, w := range validationWarnings(t, spec) {
+		if strings.Contains(w, "components.pathItems.Shared.post.requestBody.content.application/json.schema: minLength (2) cannot be greater than maxLength (1)") {
+			found = true
+		}
+	}
+	assert.True(t, found, "the request body schema should be validated; warnings: %v", validationWarnings(t, spec))
 }
 
 // TestComponentPathItemsResponsesAreValidated covers the responses half of #392
@@ -450,6 +458,14 @@ components:
 `
 	assertErrorsMatch(t, validationErrors(t, spec), []string{
 		"components.pathItems.Shared.query.requestBody: RequestBody must have a content object with at least one media type",
-		"components.pathItems.Shared.PURGE.requestBody.content.application/json.schema: minLength (2) cannot be greater than maxLength (1)",
 	})
+
+	// The custom method's schema is reached too; its defect is a warning.
+	var found bool
+	for _, w := range validationWarnings(t, spec) {
+		if strings.Contains(w, "PURGE.requestBody.content.application/json.schema: minLength (2) cannot be greater than maxLength (1)") {
+			found = true
+		}
+	}
+	assert.True(t, found, "the custom method's request body schema should be validated")
 }

@@ -469,17 +469,17 @@ components:
   schemas:
     Bad: {type: string, minLength: 2, maxLength: 1}
 `
-	errs := validationErrors(t, spec)
+	warnings := validationWarnings(t, spec)
 
-	var lengthErrors []string
-	for _, e := range errs {
-		if strings.Contains(e, "minLength") {
-			lengthErrors = append(lengthErrors, e)
+	var lengthWarnings []string
+	for _, w := range warnings {
+		if strings.Contains(w, "minLength") {
+			lengthWarnings = append(lengthWarnings, w)
 		}
 	}
-	require.Len(t, lengthErrors, 1,
-		"the shared schema should be reported once, at its definition; got %v", lengthErrors)
-	assert.Contains(t, lengthErrors[0], "components.schemas.Bad:")
+	require.Len(t, lengthWarnings, 1,
+		"the shared schema should be reported once, at its definition; got %v", lengthWarnings)
+	assert.Contains(t, lengthWarnings[0], "components.schemas.Bad:")
 }
 
 // TestSchemaValidationBoundsCyclicCallbacks pins termination for the one graph the
@@ -520,6 +520,6 @@ func TestSchemaValidationBoundsCyclicCallbacks(t *testing.T) {
 		t.Fatal("the callback walk did not terminate; the cycle guard is gone")
 	}
 
-	assert.Len(t, result.Errors, 1,
+	assert.Len(t, result.Warnings, 1,
 		"the cycle should be walked once, reporting the parameter schema a single time")
 }

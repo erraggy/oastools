@@ -136,16 +136,19 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 }
 
 // addEnumTypeMismatch records an enum member that does not match the schema's
-// type as a warning, which is dropped when warnings are off.
+// type as a warning.
 func (v *Validator) addEnumTypeMismatch(result *ValidationResult, enumPath, message string, enumVal any) {
-	if !v.IncludeWarnings {
-		return
-	}
-	v.addWarning(result, enumPath, message,
-		withSpecRef(getJSONSchemaRef()),
+	v.addSchemaWarning(result, enumPath, message,
 		withField("enum"),
 		withValue(enumVal),
 	)
+}
+
+// addSchemaWarning records a warning about a schema. A schema that no value can
+// satisfy is valid JSON Schema, so it is something to point out, not a reason to
+// fail a document. Warnings are dropped when the validation ends if they are off.
+func (v *Validator) addSchemaWarning(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
+	v.addWarning(result, path, message, append([]func(*ValidationError){withSpecRef(getJSONSchemaRef())}, opts...)...)
 }
 
 // schemaIsNullable reports whether schema declares itself nullable in the
@@ -203,17 +206,15 @@ func (v *Validator) validateSchemaTypeConstraints(schema *parser.Schema, path st
 	case "string":
 		// Validate min/max length
 		if schema.MinLength != nil && schema.MaxLength != nil && *schema.MinLength > *schema.MaxLength {
-			v.addError(result, path,
-				fmt.Sprintf("minLength (%d) cannot be greater than maxLength (%d)", *schema.MinLength, *schema.MaxLength),
-				withSpecRef(getJSONSchemaRef()),
+			v.addSchemaWarning(result, path,
+				fmt.Sprintf("minLength (%d) cannot be greater than maxLength (%d), so no string can satisfy this schema", *schema.MinLength, *schema.MaxLength),
 			)
 		}
 	case "number", "integer":
 		// Validate minimum/maximum
 		if schema.Minimum != nil && schema.Maximum != nil && *schema.Minimum > *schema.Maximum {
-			v.addError(result, path,
-				fmt.Sprintf("minimum (%v) cannot be greater than maximum (%v)", *schema.Minimum, *schema.Maximum),
-				withSpecRef(getJSONSchemaRef()),
+			v.addSchemaWarning(result, path,
+				fmt.Sprintf("minimum (%v) cannot be greater than maximum (%v), so no number can satisfy this schema", *schema.Minimum, *schema.Maximum),
 			)
 		}
 	case "null":
