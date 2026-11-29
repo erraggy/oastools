@@ -1,7 +1,10 @@
 package validator
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/erraggy/oastools/internal/issues"
@@ -134,6 +137,10 @@ type Validator struct {
 	// Set during ValidateParsed so version-sensitive checks (e.g., type "null"
 	// being illegal in OAS 3.0.x) can consult it without plumbing through every call.
 	oasVersion parser.OASVersion
+	// securitySchemes holds the names of the security schemes the document under
+	// validation declares, which every Security Requirement is checked against.
+	// Built once per run, since an Operation can appear in several places.
+	securitySchemes map[string]bool
 }
 
 // New creates a new Validator instance with default settings
@@ -278,8 +285,10 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	switch doc := parseResult.Document.(type) {
 	case *parser.OAS3Document:
 		v.refTracker = buildRefTrackerOAS3(doc)
+		v.securitySchemes = declaredSecuritySchemes(doc)
 	case *parser.OAS2Document:
 		v.refTracker = buildRefTrackerOAS2(doc)
+		v.securitySchemes = nil
 	}
 
 	// Add parser errors to validation result
@@ -319,6 +328,11 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		return nil, fmt.Errorf("validator: unsupported OAS version: %s", parseResult.OASVersion)
 	}
 
+	// The rules walk Go maps, so the order the issues were found in changes from
+	// run to run. Ordering them makes the same document give the same result.
+	sortIssues(result.Errors)
+	sortIssues(result.Warnings)
+
 	// Calculate counts
 	result.ErrorCount = len(result.Errors)
 	result.WarningCount = len(result.Warnings)
@@ -349,4 +363,12 @@ func (v *Validator) Validate(specPath string) (*ValidationResult, error) {
 	}
 
 	return v.ValidateParsed(*parseResult)
+}
+
+// sortIssues orders issues by path, then message. The sort is stable, so issues
+// that match on both keep the order they were found in.
+func sortIssues(issues []ValidationError) {
+	slices.SortStableFunc(issues, func(a, b ValidationError) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Message, b.Message))
+	})
 }

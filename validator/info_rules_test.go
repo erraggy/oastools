@@ -39,7 +39,7 @@ info:
     identifier: MIT
 paths: {}
 `
-	assert.Equal(t, []string{
+	assert.ElementsMatch(t, []string{
 		"info.summary", "info.termsOfService", "info.license.name", "info.license.identifier",
 	}, infoErrorPaths(t, spec))
 }

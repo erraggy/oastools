@@ -10,16 +10,24 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
+// contradictoryLengths returns a schema with one warning at every OAS version: a
+// minLength above its maxLength. The traversal tests use it to tell whether a
+// walk reached a schema, and count it in the result's warnings.
+func contradictoryLengths() *parser.Schema {
+	minLength, maxLength := 2, 1
+	return &parser.Schema{Type: "string", MinLength: &minLength, MaxLength: &maxLength}
+}
+
 // callbackCarrier is a parameter holding one violation for each walk below:
-// `example` beside `examples` for the Example rules, and an enum disagreeing with
-// its type for the schema rules.
+// `example` beside `examples` for the Example rules, and a minLength above its
+// maxLength for the schema rules.
 func callbackCarrier() []*parser.Parameter {
 	return []*parser.Parameter{{
 		Name:     "q",
 		In:       "query",
 		Example:  "one",
 		Examples: map[string]*parser.Example{"other": {Value: "two"}},
-		Schema:   &parser.Schema{Type: "string", Enum: []any{1}},
+		Schema:   contradictoryLengths(),
 	}}
 }
 
@@ -76,7 +84,7 @@ var walkFromPathItem = map[string]func(*parser.PathItem) int{
 	"validatePathItemSchemas": func(item *parser.PathItem) int {
 		result := &ValidationResult{}
 		New().validateOAS3OperationSchemas(item.Get, "paths./a.get", result)
-		return len(result.Errors)
+		return len(result.Warnings)
 	},
 }
 

@@ -61,8 +61,8 @@ func TestValidateOAS3Servers_VariableMissingDefault(t *testing.T) {
 				URL: "https://{host}.example.com",
 				Variables: map[string]parser.ServerVariable{
 					"host": {
-						// Default intentionally missing
-						Description: "Host name",
+						DefaultAbsent: true, // Default intentionally missing
+						Description:   "Host name",
 					},
 				},
 			},
@@ -184,7 +184,7 @@ func TestValidateOAS3Servers_MultipleServers(t *testing.T) {
 			{
 				URL: "https://{port}.example.com",
 				Variables: map[string]parser.ServerVariable{
-					"port": {}, // Invalid - missing default
+					"port": {DefaultAbsent: true}, // Invalid - missing default
 				},
 			},
 		},
@@ -1351,4 +1351,439 @@ func TestValidateOAS3RequestBody_InvalidMediaType(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestServerVariableDefaultMayBeEmpty covers the Server Variable Object's
+// `default`, which is REQUIRED and a string. "" is a valid string, and the natural
+// way to write an optional URL segment, so only a missing key is an error.
+func TestServerVariableDefaultMayBeEmpty(t *testing.T) {
+	const (
+		missing = "Server variable must have a default value"
+		notInEn = "must be one of the enum values"
+	)
+
+	tests := []struct {
+		name string
+		spec string
+		want string // a message that must be reported, or empty for none
+	}{
+		{
+			name: "3.1 an empty default",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        default: ""
+        description: Empty for the global endpoint, or a prefix such as "eu."
+paths: {}
+`,
+		},
+		{
+			name: "3.0 an empty default that is a member of its enum",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com{basePath}
+    variables:
+      basePath:
+        default: ""
+        enum: ["", /v2]
+paths: {}
+`,
+		},
+		{
+			name: "3.0 an empty default in JSON",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "servers": [{"url": "https://example.com{p}", "variables": {"p": {"default": ""}}}]}`,
+		},
+		{
+			name: "3.0 a missing default is still an error",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        description: no default written
+paths: {}
+`,
+			want: missing,
+		},
+		{
+			name: "3.0 a missing default in JSON is still an error",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "servers": [{"url": "https://example.com{p}", "variables": {"p": {"description": "d"}}}]}`,
+			want: missing,
+		},
+		{
+			name: "3.0 a null default is not a string",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        default: null
+paths: {}
+`,
+			want: missing,
+		},
+		{
+			name: "3.0 a number is not a string default in YAML",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com:{port}
+    variables:
+      port:
+        default: 8443
+paths: {}
+`,
+			want: missing,
+		},
+		{
+			name: "3.0 a number is not a string default in JSON",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "servers": [{"url": "https://example.com:{port}", "variables": {"port": {"default": 8443}}}]}`,
+			want: missing,
+		},
+		{
+			name: "3.0 a quoted number is a string default",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com:{port}
+    variables:
+      port:
+        default: "8443"
+paths: {}
+`,
+		},
+		{
+			name: "3.0 an empty default outside its enum is still an error",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://{region}example.com
+    variables:
+      region:
+        default: ""
+        enum: [eu, us]
+paths: {}
+`,
+			want: notInEn,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+
+			assert.Equal(t, tt.want == missing, resultHasMessage(result, missing))
+			assert.Equal(t, tt.want == notInEn, resultHasMessage(result, notInEn))
+		})
+	}
+
+	t.Run("a variable built in Go with an empty default is valid", func(t *testing.T) {
+		doc := &parser.OAS3Document{
+			OpenAPI:    "3.0.3",
+			OASVersion: parser.OASVersion303,
+			Info:       &parser.Info{Title: "t", Version: "1"},
+			Servers: []*parser.Server{{
+				URL:       "https://{p}example.com",
+				Variables: map[string]parser.ServerVariable{"p": {}},
+			}},
+		}
+		result, err := New().ValidateParsed(parser.ParseResult{
+			Version: "3.0.3", OASVersion: parser.OASVersion303, Document: doc,
+		})
+		require.NoError(t, err)
+		assert.False(t, resultHasMessage(result, missing))
+	})
+}
+
+// TestServerVariableNonStringDefaultSaysSo checks the wording a user reads for a
+// default that was written but is not a string. "Must have a default value"
+// alone would send them looking for a key they already wrote.
+func TestServerVariableNonStringDefaultSaysSo(t *testing.T) {
+	result := validateSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://example.com:{port}
+    variables:
+      port:
+        default: 8443
+paths: {}
+`)
+	var found *ValidationError
+	for i, e := range result.Errors {
+		if strings.Contains(e.Message, "Server variable must have a default value") {
+			found = &result.Errors[i]
+			break
+		}
+	}
+	require.NotNil(t, found)
+	assert.Equal(t, "Server variable must have a default value, and it must be a string", found.Message)
+	assert.Equal(t, "default", found.Field)
+	assert.Equal(t, "servers[0].variables.port", found.Path)
+}
+
+// TestComponentResponseAliasNeedsNoDescription covers a `$ref` entry under
+// components.responses. The parser keeps a reference verbatim, with every
+// sibling field empty, and the target carries the description, as the entries
+// of components.parameters and components.requestBodies already allow.
+func TestComponentResponseAliasNeedsNoDescription(t *testing.T) {
+	const missing = "Response must have a description"
+
+	for _, version := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(version, func(t *testing.T) {
+			alias := validateSpec(t, `
+openapi: `+version+`
+info: {title: t, version: "1"}
+paths: {}
+components:
+  responses:
+    Ok:
+      description: ok
+    Alias:
+      $ref: '#/components/responses/Ok'
+`)
+			assert.False(t, resultHasMessage(alias, missing), "a $ref alias takes its description from the target")
+
+			inline := validateSpec(t, `
+openapi: `+version+`
+info: {title: t, version: "1"}
+paths: {}
+components:
+  responses:
+    Bare: {}
+`)
+			assert.True(t, resultHasMessage(inline, missing), "an inline response still needs a description")
+		})
+	}
+}
+
+// TestSecurityRequirementNamesAsURIs covers the 3.2 form of a Security
+// Requirement name: "either correspond to a security scheme declared in the
+// Security Schemes under the Components Object, or be the URI of a Security
+// Scheme Object".
+//
+// A name is read as a URI only when it cannot be a component name and has a
+// URI's shape, so a mistyped component name is still reported. A local pointer
+// into the components is resolved. An external one cannot be, and is left alone.
+func TestSecurityRequirementNamesAsURIs(t *testing.T) {
+	const undefined = "references undefined security scheme"
+
+	doc := func(version, rootSecurity, opSecurity string) string {
+		return `
+openapi: ` + version + `
+info: {title: t, version: "1"}
+security:
+  - ` + rootSecurity + `: []
+paths:
+  /items:
+    get:
+      security:
+        - ` + opSecurity + `: []
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+`
+	}
+
+	tests := []struct {
+		name     string
+		spec     string
+		wantName string // empty when nothing may be reported, unless wantEmptyName
+		// wantEmptyName marks a name that is itself the empty string.
+		wantEmptyName bool
+	}{
+		{
+			name: "3.2 a declared name, as before",
+			spec: doc("3.2.0", "bearer", "bearer"),
+		},
+		{
+			name: "3.2 a local pointer to a declared scheme",
+			spec: doc("3.2.0", `"#/components/securitySchemes/bearer"`, `"#/components/securitySchemes/bearer"`),
+		},
+		{
+			name: "3.2 a relative external URI",
+			spec: doc("3.2.0", `"shared.yaml#/components/securitySchemes/apiKey"`, `"shared.yaml#/components/securitySchemes/apiKey"`),
+		},
+		{
+			name: "3.2 an absolute external URI",
+			spec: doc("3.2.0", `"https://example.com/schemes.yaml#/components/securitySchemes/apiKey"`, `"https://example.com/schemes.yaml#/components/securitySchemes/apiKey"`),
+		},
+		{
+			name: "3.2 a local pointer outside the components is left unchecked",
+			spec: doc("3.2.0", `"#/x-schemes/shared"`, `"#/x-schemes/shared"`),
+		},
+		{
+			name:     "3.2 a local pointer to a scheme that is not declared",
+			spec:     doc("3.2.0", `"#/components/securitySchemes/missing"`, "bearer"),
+			wantName: "#/components/securitySchemes/missing",
+		},
+		{
+			name: "3.2 a query-only relative reference",
+			spec: doc("3.2.0", `"?scheme=bearer"`, `"?scheme=bearer"`),
+		},
+		{
+			name: "3.2 a relative reference with an escape and no delimiter",
+			spec: doc("3.2.0", `auth%20scheme`, `auth%20scheme`),
+		},
+		{
+			name: "3.2 an escaped hash is path data, not a fragment",
+			spec: doc("3.2.0", `"%23/components/securitySchemes/missing"`, `"%23/components/securitySchemes/missing"`),
+		},
+		{
+			name:     "3.2 a malformed escape in a query-only reference",
+			spec:     doc("3.2.0", `"?scheme=%ZZ"`, "bearer"),
+			wantName: "?scheme=%ZZ",
+		},
+		{
+			name:          "3.2 an empty name",
+			spec:          doc("3.2.0", `""`, "bearer"),
+			wantEmptyName: true,
+		},
+		{
+			name:     "3.2 a caret is not a URI character",
+			spec:     doc("3.2.0", `"auth^x"`, "bearer"),
+			wantName: "auth^x",
+		},
+		{
+			name:     "3.2 a non-ASCII name must be percent-encoded",
+			spec:     doc("3.2.0", `"Pét"`, "bearer"),
+			wantName: "Pét",
+		},
+		{
+			name:     "3.2 a second fragment delimiter",
+			spec:     doc("3.2.0", `"a#b#c"`, "bearer"),
+			wantName: "a#b#c",
+		},
+		{
+			name:     "3.2 a scheme that does not start with a letter",
+			spec:     doc("3.2.0", `"1a:b"`, "bearer"),
+			wantName: "1a:b",
+		},
+		{
+			name:     "3.2 a trailing percent sign",
+			spec:     doc("3.2.0", `"auth%"`, "bearer"),
+			wantName: "auth%",
+		},
+		{
+			name:     "3.2 an undefined plain name is still reported",
+			spec:     doc("3.2.0", "bearer", "nope"),
+			wantName: "nope",
+		},
+		{
+			name:     "3.2 a name that is neither a component name nor a URI",
+			spec:     doc("3.2.0", `"my scheme"`, "bearer"),
+			wantName: "my scheme",
+		},
+		{
+			name:     "3.1 a URI is not a security requirement name before 3.2",
+			spec:     doc("3.1.0", "bearer", `"#/components/securitySchemes/bearer"`),
+			wantName: "#/components/securitySchemes/bearer",
+		},
+		{
+			name:     "3.0 a URI is not a security requirement name before 3.2",
+			spec:     doc("3.0.3", `"shared.yaml#/components/securitySchemes/apiKey"`, "bearer"),
+			wantName: "shared.yaml#/components/securitySchemes/apiKey",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+
+			var reported []string
+			for _, e := range result.Errors {
+				if strings.Contains(e.Message, undefined) {
+					reported = append(reported, e.Message)
+				}
+			}
+			if tt.wantName == "" && !tt.wantEmptyName {
+				assert.Empty(t, reported)
+				return
+			}
+			require.Len(t, reported, 1)
+			assert.Contains(t, reported[0], ": "+tt.wantName)
+		})
+	}
+}
+
+// TestSecurityRequirementsAreCheckedWhereverAnOperationAppears covers the Security
+// Requirement names of an Operation Object, which can sit under paths, in a
+// callback, under webhooks, and in a component path item. Each is checked against
+// the declared schemes, and a name is reported once.
+func TestSecurityRequirementsAreCheckedWhereverAnOperationAppears(t *testing.T) {
+	result := validateSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+security:
+  - rootUndefined: []
+paths:
+  /subscribe:
+    post:
+      description: d
+      security:
+        - inPaths: []
+      responses:
+        "201": {description: ok}
+      callbacks:
+        onEvent:
+          '{$request.body#/callbackUrl}':
+            post:
+              description: d
+              security:
+                - inCallback: []
+              responses:
+                "200": {description: ok}
+webhooks:
+  hook:
+    post:
+      description: d
+      security:
+        - inWebhook: []
+      responses:
+        "200": {description: ok}
+components:
+  securitySchemes:
+    declared: {type: http, scheme: bearer}
+  pathItems:
+    Shared:
+      get:
+        description: d
+        security:
+          - inComponent: []
+            declared: []
+        responses:
+          "200": {description: ok}
+`)
+
+	var got []string
+	for _, e := range result.Errors {
+		if strings.Contains(e.Message, "references undefined security scheme") {
+			got = append(got, e.Path)
+		}
+	}
+	assert.ElementsMatch(t, []string{
+		"security[0].rootUndefined",
+		"paths./subscribe.post.security[0].inPaths",
+		"paths./subscribe.post.callbacks.onEvent.{$request.body#/callbackUrl}.post.security[0].inCallback",
+		"webhooks.hook.post.security[0].inWebhook",
+		"components.pathItems.Shared.get.security[0].inComponent",
+	}, got, "each undefined name once, and the declared one not at all")
 }

@@ -1,6 +1,7 @@
 package validator
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -46,6 +47,78 @@ func TestValidateEnumEdgeCases(t *testing.T) {
 			name:        "integer enum - float64 whole number (valid from JSON parsing)",
 			schemaType:  "integer",
 			enumValues:  []any{float64(1), float64(2), float64(3)},
+			expectError: false,
+		},
+		{
+			name:        "integer enum - every Go integer width",
+			schemaType:  "integer",
+			enumValues:  []any{int8(1), int16(2), int32(3), int64(4), uint(5), uint8(6), uint16(7), uint32(8), uint64(9)},
+			expectError: false,
+		},
+		{
+			name:        "integer enum - uint64 above the int64 range (YAML decodes it so)",
+			schemaType:  "integer",
+			enumValues:  []any{uint64(0), uint64(math.MaxUint64)},
+			expectError: false,
+		},
+		{
+			name:        "number enum - uint64 above the int64 range",
+			schemaType:  "number",
+			enumValues:  []any{uint64(math.MaxUint64), float32(1.5)},
+			expectError: false,
+		},
+		{
+			name:        "integer enum - integer-valued float64 beyond the int64 range (JSON decodes it so)",
+			schemaType:  "integer",
+			enumValues:  []any{float64(1e20), float64(math.MaxUint64), float64(-1e20)},
+			expectError: false,
+		},
+		{
+			name:          "integer enum - infinity is not an integer",
+			schemaType:    "integer",
+			enumValues:    []any{math.Inf(1)},
+			expectError:   true,
+			errorContains: "must be an integer",
+		},
+		{
+			name:          "integer enum - NaN is not an integer",
+			schemaType:    "integer",
+			enumValues:    []any{math.NaN()},
+			expectError:   true,
+			errorContains: "must be an integer",
+		},
+		{
+			name:          "number enum - infinity is not a JSON number",
+			schemaType:    "number",
+			enumValues:    []any{math.Inf(-1)},
+			expectError:   true,
+			errorContains: "must be a number",
+		},
+		{
+			name:          "number enum - NaN is not a JSON number",
+			schemaType:    "number",
+			enumValues:    []any{math.NaN()},
+			expectError:   true,
+			errorContains: "must be a number",
+		},
+		{
+			name:          "number enum - float32 infinity is not a JSON number",
+			schemaType:    "number",
+			enumValues:    []any{float32(math.Inf(1))},
+			expectError:   true,
+			errorContains: "must be a number",
+		},
+		{
+			name:          "number enum - float32 NaN is not a JSON number",
+			schemaType:    "number",
+			enumValues:    []any{float32(math.NaN())},
+			expectError:   true,
+			errorContains: "must be a number",
+		},
+		{
+			name:        "number enum - finite fractions and the largest finite float stay valid",
+			schemaType:  "number",
+			enumValues:  []any{1.5, float32(2.5), math.MaxFloat64, 3},
 			expectError: false,
 		},
 		{
@@ -144,26 +217,270 @@ func TestValidateEnumEdgeCases(t *testing.T) {
 			result, err := v.ValidateParsed(*parseResult)
 			require.NoError(t, err)
 
+			// An enum member of the wrong type is a warning and never an error.
+			assert.True(t, result.Valid, "got errors: %v", result.Errors)
+
 			if tt.expectError {
-				// Find the enum-related error
-				foundEnumError := false
-				for _, e := range result.Errors {
-					if strings.Contains(e.Path, "enum") && strings.Contains(e.Message, tt.errorContains) {
-						foundEnumError = true
+				// Find the enum-related warning
+				foundEnumWarning := false
+				for _, w := range result.Warnings {
+					if strings.Contains(w.Path, "enum") && strings.Contains(w.Message, tt.errorContains) {
+						foundEnumWarning = true
 						break
 					}
 				}
-				assert.True(t, foundEnumError, "Expected enum validation error containing %q, got errors: %v", tt.errorContains, result.Errors)
+				assert.True(t, foundEnumWarning, "Expected enum warning containing %q, got warnings: %v", tt.errorContains, result.Warnings)
 			} else {
-				// Should not have enum-related errors
-				for _, e := range result.Errors {
-					if strings.Contains(e.Path, "enum") {
-						t.Errorf("Unexpected enum error: %s", e.String())
+				// Should have no enum-related warnings
+				for _, w := range result.Warnings {
+					if strings.Contains(w.Path, "enum") {
+						t.Errorf("Unexpected enum warning: %s", w.String())
 					}
 				}
 			}
 		})
 	}
+}
+
+// TestValidateEnumFromDocuments runs enum validation on parsed documents, since
+// what an enum member's Go type is depends on the decoder: YAML yields int,
+// uint64 or float64 by magnitude, and JSON yields float64 for every number.
+func TestValidateEnumFromDocuments(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+		// wantMessage is empty when the document must have no enum error.
+		wantMessage string
+	}{
+		{
+			name: "3.0 nullable string enum lists null",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color:
+      type: string
+      nullable: true
+      enum: [red, green, null]
+`,
+		},
+		{
+			name: "3.0 nullable integer, number and boolean enums list null",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    I: {type: integer, nullable: true, enum: [1, 2, null]}
+    N: {type: number, nullable: true, enum: [1.5, null]}
+    B: {type: boolean, nullable: true, enum: [true, null]}
+`,
+		},
+		{
+			name: "3.0 nullable enum in JSON",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "components": {"schemas": {"Color": {"type": "string", "nullable": true, "enum": ["red", null]}}}}`,
+		},
+		{
+			name: "3.0 null without nullable is still rejected",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.0 nullable false does not admit null",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, nullable: false, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.0 nullable does not excuse a member of the wrong type",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, nullable: true, enum: [red, 7, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "2.0 x-nullable enum lists null",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Color:
+    type: string
+    x-nullable: true
+    enum: [red, green, null]
+`,
+		},
+		{
+			name: "2.0 null without x-nullable is still reported",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Color: {type: string, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "2.0 x-nullable false does not admit null",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Color: {type: string, x-nullable: false, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.0 x-nullable is not the 3.0 spelling and admits nothing",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, x-nullable: true, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "3.1 nullable is not a keyword and admits nothing",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, nullable: true, enum: [red, null]}
+`,
+			wantMessage: "Enum value must be a string",
+		},
+		{
+			name: "yaml integer above the int64 range",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Counter:
+      type: integer
+      format: uint64
+      enum: [0, 18446744073709551615]
+`,
+		},
+		{
+			name: "yaml number above the int64 range",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Big: {type: number, enum: [18446744073709551615, 0.5]}
+`,
+		},
+		{
+			name: "json integers above the int64 range",
+			spec: `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+  "components": {"schemas": {"Counter": {"type": "integer", "enum": [0, 18446744073709551615, 1e20]}}}}`,
+		},
+		{
+			name: "a fractional member of an integer enum is still rejected",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Counter: {type: integer, enum: [1, 1.5]}
+`,
+			wantMessage: "Enum value must be an integer",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+			var enumErrors []string
+			for _, e := range append(append([]ValidationError{}, result.Errors...), result.Warnings...) {
+				if strings.Contains(e.Message, "Enum value must") {
+					enumErrors = append(enumErrors, e.String())
+				}
+			}
+			if tt.wantMessage == "" {
+				assert.Empty(t, enumErrors)
+				return
+			}
+			require.NotEmpty(t, enumErrors)
+			assert.Contains(t, enumErrors[0], tt.wantMessage)
+		})
+	}
+}
+
+// TestEnumTypeMismatchIsAWarning pins the severity of an enum member that does
+// not match the schema's type. JSON Schema lets an enum hold a value of any
+// type, so such a schema is valid, only with a member no instance can match, and
+// that is something to point out and not something to fail a document for.
+// Spectral and vacuum report it as a warning, and Redocly's spec-only ruleset
+// leaves it off.
+func TestEnumTypeMismatchIsAWarning(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Color: {type: string, enum: [red, 7]}
+`
+	parsed, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err, "ParseBytes")
+
+	t.Run("reported as a warning, and the document stays valid", func(t *testing.T) {
+		result, err := New().ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		require.Len(t, result.Warnings, 1)
+		assert.Equal(t, "components.schemas.Color.enum[1]", result.Warnings[0].Path)
+		assert.Contains(t, result.Warnings[0].Message, "Enum value must be a string")
+	})
+
+	t.Run("not reported when warnings are off", func(t *testing.T) {
+		v := New()
+		v.IncludeWarnings = false
+		result, err := v.ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		assert.Empty(t, result.Warnings)
+	})
 }
 
 // TestValidateEnumWithArrayType tests that array-type enums work correctly.
@@ -604,4 +921,218 @@ func TestValidate_ValidSchemaNames(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRequiredNeedNotBeDeclaredLocally covers the removal of the
+// "Required field '<name>' not found in properties" rule (#605).
+//
+// `required` constrains the instance, not the schema that lists it: JSON Schema
+// 2020-12 section 6.5.3 makes an object valid when every listed name is a
+// property of the instance, and draft 4 (OAS 2.0 and 3.0) says the same. A name
+// may be supplied by a sibling in `allOf`, by `additionalProperties`, by
+// `patternProperties`, or by a schema that is composed into another one, so no
+// check that looks at one schema's `properties` can tell a mistake from valid
+// composition.
+func TestRequiredNeedNotBeDeclaredLocally(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "3.0 required supplied by an allOf sibling",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Base:
+      type: object
+      properties:
+        id: {type: string}
+    Derived:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+        - required: [id]
+`,
+		},
+		{
+			name: "3.0 required admitted through additionalProperties",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Labels:
+      type: object
+      required: [owner]
+      additionalProperties: {type: string}
+`,
+		},
+		{
+			name: "3.1 required admitted through patternProperties",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Extensions:
+      type: object
+      required: [x-team]
+      patternProperties:
+        "^x-": {type: string}
+`,
+		},
+		{
+			name: "3.1 required beside an unevaluatedProperties schema",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Open:
+      type: object
+      required: [anything]
+      unevaluatedProperties: {type: string}
+`,
+		},
+		{
+			name: "2.0 required supplied by an allOf sibling",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Base:
+    type: object
+    properties:
+      id: {type: string}
+  Derived:
+    allOf:
+      - $ref: '#/definitions/Base'
+      - required: [id]
+`,
+		},
+		{
+			name: "3.0 required with no properties at all, as a bare fragment",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    NeedsId:
+      required: [id]
+`,
+		},
+		{
+			name: "3.0 JSON document",
+			spec: `{
+  "openapi": "3.0.3",
+  "info": {"title": "t", "version": "1"},
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Derived": {
+        "allOf": [
+          {"type": "object", "properties": {"id": {"type": "string"}}},
+          {"required": ["id"]}
+        ]
+      }
+    }
+  }
+}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+			require.Empty(t, result.Errors, "a required name is checked against the instance, not the schema")
+			assert.True(t, result.Valid)
+			assert.False(t, resultHasMessage(result, "not found in properties"))
+		})
+	}
+}
+
+// TestRequiredWarnsNothingUnderStrict pins that the removal is not a downgrade
+// to a warning either: strict mode and warnings enabled still report nothing
+// about a required name the schema does not declare, because the same
+// composition makes that name valid.
+func TestRequiredWarnsNothingUnderStrict(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Derived:
+      allOf:
+        - type: object
+          properties:
+            id: {type: string}
+        - required: [id]
+`
+	v := New()
+	v.StrictMode = true
+	v.IncludeWarnings = true
+
+	parsed, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err, "ParseBytes")
+	result, err := v.ValidateParsed(*parsed)
+	require.NoError(t, err)
+
+	for _, w := range result.Warnings {
+		assert.NotContains(t, w.Message, "required", "no warning about a required name: %s", w.Message)
+	}
+	for _, e := range result.Errors {
+		assert.NotContains(t, e.Message, "Required field", "no error about a required name: %s", e.Message)
+	}
+}
+
+// TestContradictoryBoundsAreWarnings pins the severity of a schema whose bounds
+// contradict each other. A minimum above its maximum, or a minLength above its
+// maxLength, is a valid schema that no value can satisfy, which is the same shape
+// as an enum member of the wrong type: worth pointing out and not a reason to fail
+// a document. Neither Redocly, Spectral nor vacuum reports it at all.
+func TestContradictoryBoundsAreWarnings(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Name: {type: string, minLength: 5, maxLength: 1}
+    Count: {type: integer, minimum: 10, maximum: 1}
+    Fine: {type: string, minLength: 1, maxLength: 1}
+`
+	parsed, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err, "ParseBytes")
+
+	t.Run("reported as warnings, and the document stays valid", func(t *testing.T) {
+		result, err := New().ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		paths := make([]string, 0, len(result.Warnings))
+		for _, w := range result.Warnings {
+			paths = append(paths, w.Path)
+		}
+		assert.ElementsMatch(t, []string{"components.schemas.Name", "components.schemas.Count"}, paths)
+	})
+
+	t.Run("not reported when warnings are off", func(t *testing.T) {
+		v := New()
+		v.IncludeWarnings = false
+		result, err := v.ValidateParsed(*parsed)
+		require.NoError(t, err)
+
+		assert.True(t, result.Valid)
+		assert.Empty(t, result.Errors)
+		assert.Empty(t, result.Warnings)
+	})
 }

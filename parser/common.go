@@ -82,6 +82,21 @@ type ServerVariable struct {
 	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
 	// Extra captures specification extensions (fields starting with "x-")
 	Extra map[string]any `yaml:",inline" json:"-"`
+
+	// DefaultAbsent records that the document wrote no string `default`. The field
+	// is REQUIRED and is a string, so that is an error, but "" is a valid default
+	// and a string cannot tell the two apart. Every decoder sets this when the key
+	// is missing or its value is not a string, a null, a number and a boolean
+	// included; a ServerVariable built in Go leaves it false, which reads as "the
+	// default is whatever Default holds". It is not part of the serialized form.
+	DefaultAbsent bool `yaml:"-" json:"-"`
+}
+
+// HasDefault reports whether the variable has the default the specification
+// requires. An empty Default counts, unless a decoder recorded that none was
+// written.
+func (sv ServerVariable) HasDefault() bool {
+	return sv.Default != "" || !sv.DefaultAbsent
 }
 
 // Reference represents a JSON Reference ($ref)
