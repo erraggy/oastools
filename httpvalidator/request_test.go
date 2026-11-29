@@ -13,44 +13,6 @@ import (
 )
 
 // =============================================================================
-// matchMediaType Tests
-// =============================================================================
-
-func TestMatchMediaType(t *testing.T) {
-	tests := []struct {
-		name      string
-		pattern   string
-		mediaType string
-		want      bool
-	}{
-		// Full wildcard
-		{"full wildcard matches json", "*/*", "application/json", true},
-		{"full wildcard matches xml", "*/*", "application/xml", true},
-		{"full wildcard matches text", "*/*", "text/plain", true},
-
-		// Prefix wildcard
-		{"application/* matches json", "application/*", "application/json", true},
-		{"application/* matches xml", "application/*", "application/xml", true},
-		{"application/* does not match text", "application/*", "text/plain", false},
-		{"text/* matches plain", "text/*", "text/plain", true},
-		{"text/* matches html", "text/*", "text/html", true},
-
-		// Exact match
-		{"exact match json", "application/json", "application/json", true},
-		{"exact match xml", "application/xml", "application/xml", true},
-		{"no match different types", "application/json", "application/xml", false},
-		{"no match different categories", "application/json", "text/plain", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := matchMediaType(tt.pattern, tt.mediaType)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-// =============================================================================
 // getRequestBodySchema Tests
 // =============================================================================
 

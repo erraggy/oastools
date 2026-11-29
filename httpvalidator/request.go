@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -163,7 +165,10 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 	// Build a map of defined parameters (case-insensitive)
 	defined := make(map[string]*parser.Parameter)
 	for _, param := range paramDefs {
-		defined[strings.ToLower(param.Name)] = param
+		if httputil.IsIgnoredHeaderParam(param.Name) {
+			continue // the specification says such a header parameter SHALL be ignored
+		}
+		defined[httputil.HeaderKey(param.Name)] = param
 	}
 
 	// Track which headers we've processed
@@ -217,7 +222,7 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 
 		for headerName := range req.Header {
 			lowerName := strings.ToLower(headerName)
-			if !processed[lowerName] && !standardHeaders[lowerName] && !strings.HasPrefix(lowerName, "sec-") {
+			if !processed[httputil.HeaderKey(headerName)] && !standardHeaders[lowerName] && !strings.HasPrefix(lowerName, "sec-") {
 				result.addError(
 					fmt.Sprintf("header.%s", headerName),
 					fmt.Sprintf("unknown header parameter %q", headerName),
@@ -412,38 +417,34 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 
 // getRequestBodySchema returns the schema for the given media type from a request body.
 func (v *Validator) getRequestBodySchema(requestBody *parser.RequestBody, mediaType string) *parser.Schema {
-	if requestBody == nil || requestBody.Content == nil {
+	if requestBody == nil {
 		return nil
 	}
-
-	// Try exact match first
-	if content, ok := requestBody.Content[mediaType]; ok {
-		return content.Schema
-	}
-
-	// Try wildcard matches
-	for contentType, content := range requestBody.Content {
-		if matchMediaType(contentType, mediaType) {
-			return content.Schema
-		}
-	}
-
-	return nil
+	return contentSchema(requestBody.Content, mediaType)
 }
 
-// matchMediaType checks if a pattern matches a media type.
-// Supports wildcards like "application/*" and "*/*".
-func matchMediaType(pattern, mediaType string) bool {
-	if pattern == "*/*" {
-		return true
+// contentSchema returns the schema a content map holds for a media type, or nil.
+// A media type's type and subtype are case-insensitive, so a key is compared as
+// HTTP compares it, and the most specific key that covers the media type wins: a
+// key naming it, then `type/*`, then `*/*`. The keys are visited in sorted order
+// and the first of equal specificity is kept, so the answer does not depend on
+// the order the map is ranged in.
+func contentSchema(content map[string]*parser.MediaType, mediaType string) *parser.Schema {
+	var best *parser.MediaType
+	bestRank := 0
+	for _, key := range maputil.SortedKeys(content) {
+		entry := content[key]
+		if entry == nil {
+			continue
+		}
+		if rank, ok := httputil.MediaTypeMatchRank(key, mediaType); ok && rank > bestRank {
+			best, bestRank = entry, rank
+		}
 	}
-
-	if strings.HasSuffix(pattern, "/*") {
-		prefix := pattern[:len(pattern)-1]
-		return strings.HasPrefix(mediaType, prefix)
+	if best == nil {
+		return nil
 	}
-
-	return pattern == mediaType
+	return best.Schema
 }
 
 // validateJSONBody validates a JSON request body against a schema.

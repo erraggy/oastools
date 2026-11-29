@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -106,7 +107,7 @@ func (v *Validator) validateResponseParts(statusCode int, headers http.Header, b
 }
 
 // getResponseDefinition finds the response definition for a status code.
-// It first tries exact match, then wildcard patterns (2XX, 4XX, 5XX), then default.
+// It first tries exact match, then the class range (2XX, 4XX, 5XX), then default.
 func (v *Validator) getResponseDefinition(operation *parser.Operation, statusCode int) *parser.Response {
 	if operation.Responses == nil {
 		return nil
@@ -121,18 +122,10 @@ func (v *Validator) getResponseDefinition(operation *parser.Operation, statusCod
 			return resp
 		}
 
-		// 2. Try wildcard patterns (2XX, 3XX, 4XX, 5XX)
-		// OAS 3.x supports these patterns
-		wildcards := []string{
-			fmt.Sprintf("%dXX", statusCode/100), // 2XX, 4XX, 5XX
-			fmt.Sprintf("%dx", statusCode/10),   // Less common: 20x, 40x
-		}
-		for _, pattern := range wildcards {
-			// Try both uppercase and lowercase X
-			if resp, ok := responses.Codes[pattern]; ok {
-				return resp
-			}
-			if resp, ok := responses.Codes[strings.ToLower(pattern)]; ok {
+		// 2. Try the range for the status code's class. The specification allows
+		// only the uppercase X and only 1XX to 5XX.
+		if class := statusCode / 100; class >= 1 && class <= 5 {
+			if resp, ok := responses.Codes[fmt.Sprintf("%dXX", class)]; ok {
 				return resp
 			}
 		}
@@ -153,6 +146,9 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 	}
 
 	for headerName, headerDef := range responseDef.Headers {
+		if httputil.IsIgnoredHeaderField(headerName) {
+			continue // the specification says a response header named Content-Type SHALL be ignored
+		}
 		canonicalName := http.CanonicalHeaderKey(headerName)
 		value := headers.Get(canonicalName)
 
@@ -249,23 +245,7 @@ func (v *Validator) validateResponseBody(body []byte, contentType string, respon
 
 // getResponseSchema returns the schema for the given media type from a response.
 func (v *Validator) getResponseSchema(responseDef *parser.Response, mediaType string) *parser.Schema {
-	if responseDef.Content == nil {
-		return nil
-	}
-
-	// Try exact match first
-	if content, ok := responseDef.Content[mediaType]; ok {
-		return content.Schema
-	}
-
-	// Try wildcard matches
-	for contentType, content := range responseDef.Content {
-		if matchMediaType(contentType, mediaType) {
-			return content.Schema
-		}
-	}
-
-	return nil
+	return contentSchema(responseDef.Content, mediaType)
 }
 
 // validateJSONResponseBody validates a JSON response body against a schema.

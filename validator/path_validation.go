@@ -131,7 +131,9 @@ func (v *Validator) validateEquivalentPaths(paths parser.Paths, result *Validati
 // validateDuplicateParameters reports a parameter that repeats the name and
 // location of an earlier one in the same list. The specification says the list
 // "MUST NOT include duplicated parameters", and a parameter is unique by its
-// name and location.
+// name and location. A header parameter's name is compared as HTTP compares it,
+// so `X-Trace` and `x-trace` are one parameter in every version; the names of the
+// other locations are case-sensitive.
 //
 // A reference is followed to the parameter it names. One that cannot be followed
 // is skipped, since validateParameterRefs reports it. Each list stands alone: a
@@ -142,8 +144,7 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 		return
 	}
 
-	type identity struct{ name, in string }
-	var seen map[identity]int
+	var seen map[string]int
 	for i, param := range params {
 		if param == nil {
 			continue
@@ -155,18 +156,18 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 		if resolved.Name == "" || resolved.In == "" {
 			continue // a missing name or location is its own defect, reported elsewhere
 		}
-		id := identity{resolved.Name, resolved.In}
+		id := paramutil.Identity(resolved.Name, resolved.In)
 		if first, dup := seen[id]; dup {
 			v.addError(result, path+".parameters["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", id.name, id.in, first),
+				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", resolved.Name, resolved.In, first),
 				withSpecRef(v.specRef("#parameter-object")),
 				withField("name"),
-				withValue(id.name),
+				withValue(resolved.Name),
 			)
 			continue
 		}
 		if seen == nil {
-			seen = make(map[identity]int, len(params))
+			seen = make(map[string]int, len(params))
 		}
 		seen[id] = i
 	}

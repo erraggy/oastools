@@ -477,7 +477,7 @@ func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *pa
 
 		// Convert basic/apiKey (these are compatible)
 		if secDef.Type == "basic" {
-			scheme.Type = "http"
+			scheme.Type = securityTypeHTTP
 			scheme.Scheme = "basic"
 		}
 

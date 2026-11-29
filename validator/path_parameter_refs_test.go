@@ -719,10 +719,11 @@ paths:
 // a path item one is an override the specification allows, and parameters of the
 // same name in different locations are different parameters.
 //
-// Names are compared exactly. The specification calls parameter names
-// case-sensitive and also says names that map to HTTP concepts follow HTTP's
-// rules, which makes `X-Trace` and `x-trace` the same header; Redocly and
-// Spectral both compare exactly, so this does too.
+// A header parameter's name is compared as HTTP compares it, in every version:
+// `X-Trace` and `x-trace` are one header on the wire. The 3.x text says so for
+// header parameters, and OAS 2.0 is silent on header case, not opposed to it.
+// Every other location compares names exactly. Redocly and Spectral compare
+// exactly everywhere; the specification outranks them here.
 func TestParameterListsHoldNoDuplicates(t *testing.T) {
 	const head30 = `
 openapi: 3.0.3
@@ -840,7 +841,7 @@ paths:
 `,
 		},
 		{
-			name: "3.0 header names that differ only in case are not compared as equal",
+			name: "3.0 header names that differ only in case are one header",
 			spec: head30 + `
 paths:
   /pets:
@@ -849,6 +850,38 @@ paths:
       parameters:
         - {name: X-Trace, in: header, schema: {type: string}}
         - {name: x-trace, in: header, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`,
+			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'x-trace' in 'header' (first at parameters[0]"},
+		},
+		{
+			name: "2.0 header names that differ only in case are one header",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: X-Trace, in: header, type: string}
+        - {name: X-TRACE, in: header, type: string}
+      responses:
+        "200": {description: ok}
+`,
+			wantErrors: []string{"paths./pets.get.parameters[1]: Duplicate parameter 'X-TRACE' in 'header'"},
+		},
+		{
+			name: "3.0 query names that differ only in case are two parameters",
+			spec: head30 + `
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: Limit, in: query, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: integer}}
       responses:
         "200": {description: ok}
 `,

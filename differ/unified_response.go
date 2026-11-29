@@ -3,6 +3,7 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -114,6 +115,18 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 			SeverityInfo, source.Style, target.Style, fmt.Sprintf("style changed from %q to %q", source.Style, target.Style))
 	}
 
+	// Schema comparison (OAS 3.x)
+	switch {
+	case source.Schema != nil && target.Schema != nil:
+		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+	case source.Schema == nil && target.Schema != nil:
+		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryResponse,
+			SeverityInfo, nil, target.Schema, "header schema added")
+	case source.Schema != nil:
+		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryResponse,
+			SeverityWarning, source.Schema, nil, "header schema removed")
+	}
+
 	// Compare Header extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
@@ -124,25 +137,28 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 		return
 	}
 
+	sourceFolded := foldMap(source, httputil.HeaderKey)
+	targetFolded := foldMap(target, httputil.HeaderKey)
+
 	// Find removed headers
-	for name := range source {
-		if _, exists := target[name]; !exists {
-			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response header %q removed", name))
+	for key, entry := range sourceFolded {
+		if _, exists := targetFolded[key]; !exists {
+			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
+				SeverityWarning, nil, nil, fmt.Sprintf("response header %q removed", entry.name))
 		}
 	}
 
 	// Find added or modified headers
-	for name, targetHeader := range target {
-		sourceHeader, exists := source[name]
+	for key, targetEntry := range targetFolded {
+		sourceEntry, exists := sourceFolded[key]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response header %q added", name))
+			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
+				SeverityInfo, nil, nil, fmt.Sprintf("response header %q added", targetEntry.name))
 			continue
 		}
 
 		// Compare header details
-		d.diffHeaderUnified(sourceHeader, targetHeader, fmt.Sprintf("%s.headers.%s", path, name), result)
+		d.diffHeaderUnified(sourceEntry.value, targetEntry.value, fmt.Sprintf("%s.headers.%s", path, sourceEntry.name), result)
 	}
 }
 
@@ -169,25 +185,28 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 		return
 	}
 
+	sourceFolded := foldMap(source, httputil.MediaTypeKey)
+	targetFolded := foldMap(target, httputil.MediaTypeKey)
+
 	// Find removed media types
-	for mediaType := range source {
-		if _, exists := target[mediaType]; !exists {
-			d.addChange(result, fmt.Sprintf("%s.content.%s", path, mediaType), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response media type %q removed", mediaType))
+	for key, entry := range sourceFolded {
+		if _, exists := targetFolded[key]; !exists {
+			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
+				SeverityWarning, nil, nil, fmt.Sprintf("response media type %q removed", entry.name))
 		}
 	}
 
 	// Find added or modified media types
-	for mediaType, targetMedia := range target {
-		sourceMedia, exists := source[mediaType]
+	for key, targetEntry := range targetFolded {
+		sourceEntry, exists := sourceFolded[key]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s.content.%s", path, mediaType), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response media type %q added", mediaType))
+			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
+				SeverityInfo, nil, nil, fmt.Sprintf("response media type %q added", targetEntry.name))
 			continue
 		}
 
 		// Compare media type details
-		d.diffMediaTypeUnified(sourceMedia, targetMedia, fmt.Sprintf("%s.content.%s", path, mediaType), result)
+		d.diffMediaTypeUnified(sourceEntry.value, targetEntry.value, fmt.Sprintf("%s.content.%s", path, sourceEntry.name), result)
 	}
 }
 

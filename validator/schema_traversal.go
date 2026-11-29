@@ -132,6 +132,7 @@ func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, 
 		return
 	}
 	v.validateContentSchemas(resp.Content, path, result)
+	v.validateHeaderMapNames(resp.Headers, path, refResponse, result)
 	v.validateHeaderMapSchemas(resp.Headers, path, result)
 }
 
@@ -174,6 +175,7 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, r
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return
 	}
+	v.validateHeaderMapNames(enc.Headers, path, refEncoding, result)
 	v.validateHeaderMapSchemas(enc.Headers, path, result)
 
 	if !encodingNests(enc) {
@@ -215,6 +217,7 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 	v.validateParameterAllowReserved(param, path, result)
 	if param.In == parser.ParamInHeader {
 		v.validateHeaderName(param.Name, path, "name", result)
+		v.reportIgnoredHeaderParam(param.Name, path, result)
 	}
 	if param.Schema != nil {
 		v.validateSchema(param.Schema, path+".schema", result)
