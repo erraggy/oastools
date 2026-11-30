@@ -934,7 +934,11 @@ func (p *Parser) validateOAS2Operation(op *Operation, opPath string, operationID
 		errors = append(errors, fmt.Errorf("oas 2.0: missing required field '%s.responses': Operation must have a responses object", opPath))
 	} else {
 		if op.Responses.IsEmpty() {
-			errors = append(errors, fmt.Errorf("oas 2.0: invalid '%s.responses': Responses Object must contain at least one response code (a status code or default)", opPath))
+			errors = append(errors, &StructureError{
+				Kind:    StructureEmptyResponses,
+				Path:    opPath + ".responses",
+				Message: fmt.Sprintf("oas 2.0: invalid '%s.responses': Responses Object must contain at least one response code (a status code or default)", opPath),
+			})
 		}
 		// Validate status codes in responses. Every decode path keeps a key it
 		// cannot use rather than refusing the document (#449), so this loop is
@@ -1135,7 +1139,11 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 		}
 	} else {
 		if op.Responses.IsEmpty() {
-			errors = append(errors, fmt.Errorf("oas %s: invalid '%s.responses': Responses Object must contain at least one response code (a status code, a range such as 2XX, or default)", version, opPath))
+			errors = append(errors, &StructureError{
+				Kind:    StructureEmptyResponses,
+				Path:    opPath + ".responses",
+				Message: fmt.Sprintf("oas %s: invalid '%s.responses': Responses Object must contain at least one response code (a status code, a range such as 2XX, or default)", version, opPath),
+			})
 		}
 		// Validate status codes in responses. Every decode path keeps a key it
 		// cannot use rather than refusing the document (#449), so this loop is

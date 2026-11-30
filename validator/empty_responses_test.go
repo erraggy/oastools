@@ -123,16 +123,14 @@ components:
 }
 
 // emptyResponsesPaths returns the paths of every empty-Responses error the
-// validator's own rule produces. The parser's structure check reports the same
-// fault for the operations it walks, under the path "document", and that copy
-// is the parser's to test.
+// document produces, in the order the validator reports them.
 func emptyResponsesPaths(t *testing.T, spec string) []string {
 	t.Helper()
 
 	result := validateSpec(t, spec)
 	var paths []string
 	for _, e := range result.Errors {
-		if e.Path != "document" && strings.Contains(e.Message, emptyResponsesMarker) {
+		if strings.Contains(e.Message, emptyResponsesMarker) {
 			paths = append(paths, e.Path)
 		}
 	}
@@ -246,4 +244,52 @@ paths:
 
 	assert.NotContains(t, warnings, "paths./a.get.responses")
 	assert.Contains(t, warnings, "paths./b.get.responses: Operation should define at least one successful response")
+}
+
+// The parser's structure check finds the same fault for the operations under
+// paths and webhooks. validate reports it once, at the Responses Object with its
+// specification link, and not a second time under "document".
+func TestEmptyResponsesIsReportedOnce(t *testing.T) {
+	for name, spec := range map[string]string{
+		"3.0 paths": `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      description: d
+      responses: {}
+`,
+		"2.0 paths": `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      description: d
+      responses: {}
+`,
+		"3.1 webhooks": `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+webhooks:
+  hook:
+    post:
+      description: d
+      responses: {}
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := validateSpec(t, spec)
+			var found []ValidationError
+			for _, e := range result.Errors {
+				if strings.Contains(e.Message, emptyResponsesMarker) {
+					found = append(found, e)
+				}
+			}
+			require.Len(t, found, 1, "errors: %v", result.Errors)
+			assert.NotEqual(t, "document", found[0].Path)
+			assert.NotEmpty(t, found[0].SpecRef)
+		})
+	}
 }

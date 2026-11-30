@@ -436,6 +436,11 @@ decodes but breaks a rule of the specification comes back with the problem in
 `responses` object that is present and holds no response. Treating a
 nil `err` as "this document is valid" misses every structural fault.
 
+A structure error that names the object it concerns is a `*parser.StructureError`,
+which carries a `Kind`, the dot-joined `Path` and the `Message` (use
+`errors.As`). Today only the empty Responses Object has one; the rest are plain
+errors.
+
 `result.Errors` is filled by structure validation, which
 `WithValidateStructure(false)` turns off. Disable it and these findings go with
 it; the `validator` package reports them independently.

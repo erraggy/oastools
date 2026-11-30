@@ -122,3 +122,25 @@ func TestResponsesIsEmpty(t *testing.T) {
 	assert.False(t, (&Responses{Default: &Response{}}).IsEmpty())
 	assert.False(t, (&Responses{Codes: map[string]*Response{"200": {}}}).IsEmpty())
 }
+
+// The structure check hands back the finding as a *StructureError, so a caller
+// that also runs its own check for the same fault can tell it was reported.
+func TestEmptyResponsesIsATypedStructureError(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      responses: {}
+`)))
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 1)
+
+	var se *StructureError
+	require.ErrorAs(t, result.Errors[0], &se)
+	assert.Equal(t, StructureEmptyResponses, se.Kind)
+	assert.Equal(t, "paths./a.get.responses", se.Path)
+	assert.Equal(t, se.Message, se.Error())
+	assert.Contains(t, se.Error(), "at least one response")
+}
