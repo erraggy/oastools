@@ -518,24 +518,15 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
 	}
 
-	method, custom := methodAt(doc, pathOrName, isWebhook, remainder)
-
+	method, op := methodAt(doc, pathOrName, isWebhook, remainder)
 	if method == "" {
 		// Path-level (e.g., paths./users.parameters, webhooks.orderCreated.parameters)
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
 	}
 
-	// Get operationId from document (only for paths, not webhooks - webhooks use different lookup)
 	var operationID string
-	switch {
-	case custom != nil:
-		// Read from the operation itself: the method name may be spelled like a
-		// standard one's, which a lookup by name would take for the standard one.
-		operationID = custom.OperationID
-	case !isWebhook:
-		operationID = getOperationID(doc, pathOrName, method)
-	default:
-		operationID = getWebhookOperationID(doc, pathOrName, method)
+	if op != nil {
+		operationID = op.OperationID
 	}
 
 	return &issues.OperationContext{
@@ -631,33 +622,6 @@ func parseMethod(s string) string {
 	return methods[s]
 }
 
-// getOperationID looks up the operationId for a given path and method from the document.
-func getOperationID(doc any, apiPath, method string) string {
-	switch d := doc.(type) {
-	case *parser.OAS3Document:
-		if pathItem, ok := d.Paths[apiPath]; ok && pathItem != nil {
-			return getOperationIDFromPathItem(pathItem, method)
-		}
-	case *parser.OAS2Document:
-		if pathItem, ok := d.Paths[apiPath]; ok && pathItem != nil {
-			return getOperationIDFromPathItem(pathItem, method)
-		}
-	}
-	return ""
-}
-
-// getWebhookOperationID looks up operationId for a webhook operation.
-// Webhooks are only available in OAS 3.1+.
-func getWebhookOperationID(doc any, webhookName, method string) string {
-	if d, ok := doc.(*parser.OAS3Document); ok {
-		if pathItem, ok := d.Webhooks[webhookName]; ok && pathItem != nil {
-			return getOperationIDFromPathItem(pathItem, method)
-		}
-	}
-	// OAS2 doesn't have webhooks
-	return ""
-}
-
 // pathItemFor returns the path item the document holds under key: a webhook
 // when isWebhook, a path otherwise. held reports whether the document has the
 // key at all, since an entry may be nil. Webhooks exist only in OAS 3.1+.
@@ -678,24 +642,23 @@ func pathItemFor(doc any, key string, isWebhook bool) (item *parser.PathItem, he
 }
 
 // operationAt returns the operation rest begins with under the path item held at
-// pathOrName, or nil when rest begins with no method the item has an operation for.
+// pathOrName, or nil when rest begins with no method that has an operation.
 func operationAt(doc any, pathOrName string, isWebhook bool, rest string) *parser.Operation {
-	item, _ := pathItemFor(doc, pathOrName, isWebhook)
-	method, custom := methodAt(doc, pathOrName, isWebhook, rest)
-	if custom != nil {
-		return custom
-	}
-	if item == nil || method == "" {
-		return nil
-	}
-	return operationFor(item, method)
+	_, op := methodAt(doc, pathOrName, isWebhook, rest)
+	return op
 }
 
-// methodAt returns the method rest begins with: a standard one, or a custom
-// OAS 3.2 one with its operation. It returns "" when rest begins with neither.
-func methodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
-	if method := parseMethod(strings.SplitN(rest, ".", 2)[0]); method != "" {
-		return method, nil
+// methodAt returns the method rest begins with and its operation: a standard one
+// from the path item, or a custom OAS 3.2 one from additionalOperations. A custom
+// method may be spelled like a standard one and may hold no operation, so its
+// operation is never looked up as the standard one's. The method is "" when rest
+// begins with neither.
+func methodAt(doc any, pathOrName string, isWebhook bool, rest string) (method string, op *parser.Operation) {
+	if method = parseMethod(strings.SplitN(rest, ".", 2)[0]); method != "" {
+		if item, _ := pathItemFor(doc, pathOrName, isWebhook); item != nil {
+			op = operationFor(item, method)
+		}
+		return method, op
 	}
 	return customMethodAt(doc, pathOrName, isWebhook, rest)
 }
@@ -738,14 +701,6 @@ func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (st
 		return "", nil
 	}
 	return method, item.AdditionalOperations[method]
-}
-
-// getOperationIDFromPathItem extracts operationId for a method from a PathItem.
-func getOperationIDFromPathItem(item *parser.PathItem, method string) string {
-	if op := operationFor(item, method); op != nil {
-		return op.OperationID
-	}
-	return ""
 }
 
 // operationFor returns the item's operation for an upper case standard method,

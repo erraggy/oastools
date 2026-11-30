@@ -158,6 +158,34 @@ func TestOperationContext_PreferredReadingNeedsTheOperation(t *testing.T) {
 	assert.Equal(t, "/v3.additionalOperations.PURGE", ctx.Path, "a nil custom operation is no operation")
 }
 
+// A custom method named like a standard one is its own operation, even when its
+// entry is nil: it never reads as the standard one.
+func TestOperationContext_NilCustomMethodIsNotTheStandardOne(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0",
+		Paths: parser.Paths{
+			"/a": &parser.PathItem{
+				Get:                  &parser.Operation{OperationID: "getA"},
+				AdditionalOperations: map[string]*parser.Operation{"GET": nil},
+			},
+			"/a.additionalOperations.GET": &parser.PathItem{},
+		},
+	}
+	tracker := buildRefTrackerOAS3(doc)
+
+	ctx := tracker.getOperationContext("paths./a.additionalOperations.GET.parameters[0]", doc)
+	require.NotNil(t, ctx)
+	assert.Equal(t, "/a.additionalOperations.GET", ctx.Path, "a nil custom operation is no operation to prefer")
+	assert.Empty(t, ctx.Method)
+
+	only := &parser.OAS3Document{OpenAPI: "3.2.0", Paths: parser.Paths{"/a": doc.Paths["/a"]}}
+	ctx = buildRefTrackerOAS3(only).getOperationContext("paths./a.additionalOperations.GET.parameters[0]", only)
+	require.NotNil(t, ctx)
+	assert.Equal(t, "/a", ctx.Path)
+	assert.Equal(t, ctxGet, ctx.Method)
+	assert.Empty(t, ctx.OperationID, "the standard GET's id belongs to the standard operation")
+}
+
 // A text that is no key of the document is never taken as one because a method
 // follows it.
 func TestOperationContext_ANameTheDocumentDoesNotHoldIsNotTaken(t *testing.T) {
