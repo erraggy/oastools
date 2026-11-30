@@ -62,12 +62,6 @@ func (c *Converter) convertOAS2ParameterToOAS3(param *parser.Parameter, result *
 		converted.Schema = c.oas2TypedValueToSchema(oas2TypedValueOfParameter(param), "Parameter", result, path)
 	}
 
-	// AllowEmptyValue was removed in OAS 3.0
-	if param.AllowEmptyValue {
-		c.addIssueWithContext(result, path, "Parameter uses 'allowEmptyValue'",
-			"This field was removed in OAS 3.0")
-	}
-
 	return converted
 }
 

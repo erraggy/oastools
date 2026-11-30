@@ -554,7 +554,6 @@ if typeStr, ok := schema.Type.(string); ok {
 
 **OAS 2.0 Only:**
 
-- `allowEmptyValue` (removed in 3.0+)
 - `collectionFormat` (replaced by `style`/`explode`)
 - `discriminator` as a bare string (object form in 3.0+)
 

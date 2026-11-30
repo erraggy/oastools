@@ -77,7 +77,6 @@ The converter follows these principles:
 **OAS 2.0 -> OAS 3.x:**
 
 - `collectionFormat` (may not map perfectly to `style`/`explode`)
-- `allowEmptyValue` (deprecated in 3.x)
 - File upload patterns differ significantly
 
 [Back to top](#top)
@@ -847,7 +846,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Feature | Impact | Mitigation |
 |---------|--------|------------|
 | `collectionFormat` | Mapped to style/explode | Verify serialization behavior |
-| `allowEmptyValue` | Deprecated in 3.x | Behavior preserved if set |
+| `allowEmptyValue` | Defined for query parameters in 3.x too | Kept as is |
 | File type | Becomes binary string | Functionally equivalent |
 
 ### OAS 3.0 <-> OAS 3.1 (Semantic Only)

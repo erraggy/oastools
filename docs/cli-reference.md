@@ -586,10 +586,9 @@ Load Time: 85ms
 Total Time: 95ms
 
 Conversion Issues (1):
-  ⚠ paths./a.get.parameters[0]: Parameter uses 'allowEmptyValue'
-    Context: This field was removed in OAS 3.0
+  ℹ servers: No host specified in OAS 2.0 document, using default server
 
-✓ Conversion successful (0 info, 1 warnings)
+✓ Conversion successful (1 info, 0 warnings)
 
 Output written to: openapi.yaml
 ```

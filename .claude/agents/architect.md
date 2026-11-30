@@ -223,7 +223,7 @@ if typeStr, ok := schema.Type.(string); ok {
 
 ### OAS Version Features
 
-- **2.0 only:** `allowEmptyValue`, `collectionFormat`, single host/basePath/schemes
+- **2.0 only:** `collectionFormat`, single host/basePath/schemes
 - **3.0+ only:** `requestBody`, `callbacks`, `links`, cookie params, servers array
 - **3.1+ only:** `webhooks`, type arrays, JSON Schema 2020-12 alignment
 

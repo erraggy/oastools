@@ -1509,3 +1509,34 @@ paths:
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parse error")
 }
+
+// allowEmptyValue is defined by OAS 2.0, 3.0 and 3.1 alike, for query parameters,
+// so a conversion keeps it and has nothing to report.
+func TestConvertKeepsAllowEmptyValueWithoutAWarning(t *testing.T) {
+	const spec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+paths:
+  /a:
+    get:
+      description: d
+      parameters:
+        - {name: q, in: query, type: string, allowEmptyValue: true}
+      responses:
+        "200": {description: OK}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	result, err := New().ConvertParsed(*parseResult, "3.0.3")
+	require.NoError(t, err)
+
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "allowEmptyValue")
+	}
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	require.Len(t, doc.Paths["/a"].Get.Parameters, 1)
+	assert.True(t, doc.Paths["/a"].Get.Parameters[0].AllowEmptyValue)
+}
