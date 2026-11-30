@@ -83,7 +83,7 @@ var walkFromPathItem = map[string]func(*parser.PathItem) int{
 	// The schema traversal, entered at an operation rather than a path item.
 	"validatePathItemSchemas": func(item *parser.PathItem) int {
 		result := &ValidationResult{}
-		New().validateOAS3OperationSchemas(item.Get, "paths./a.get", result)
+		New().validateOAS3OperationSchemas(item.Get, item, "paths./a.get", result)
 		return len(result.Warnings)
 	},
 }

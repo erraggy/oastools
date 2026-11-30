@@ -250,7 +250,7 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validateOAS3Operation(op, opPath, result, baseURL)
+			v.validateOAS3Operation(op, pathItem, opPath, result, baseURL)
 
 			// Warning: recommend description
 			if v.IncludeWarnings && op.Description == "" && op.Summary == "" {
@@ -264,7 +264,7 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 }
 
 // validateOAS3Operation validates an operation in OAS 3.x
-func (v *Validator) validateOAS3Operation(op *parser.Operation, path string, result *ValidationResult, baseURL string) {
+func (v *Validator) validateOAS3Operation(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult, baseURL string) {
 	// Validate request body if present
 	if op.RequestBody != nil {
 		v.validateOAS3RequestBody(op.RequestBody, path+".requestBody", result, baseURL)
@@ -275,7 +275,7 @@ func (v *Validator) validateOAS3Operation(op *parser.Operation, path string, res
 
 	// Every schema this operation carries beyond the request body, which
 	// validateOAS3RequestBody already reaches. See schema_traversal.go.
-	v.validateOAS3OperationSchemas(op, path, result)
+	v.validateOAS3OperationSchemas(op, item, path, result)
 }
 
 // validateOAS3RequestBody validates a request body in OAS 3.x
@@ -594,7 +594,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validateOAS3Operation(op, opPath, result, baseURL)
+			v.validateOAS3Operation(op, pathItem, opPath, result, baseURL)
 		}
 	}
 }
@@ -648,7 +648,7 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 			if op == nil {
 				continue
 			}
-			v.validateOAS3Operation(op, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
+			v.validateOAS3Operation(op, pathItem, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
 		}
 	}
 }

@@ -511,7 +511,7 @@ func TestSchemaValidationBoundsCyclicCallbacks(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		New().validateOAS3OperationSchemas(item.Get, "paths./a.get", result)
+		New().validateOAS3OperationSchemas(item.Get, item, "paths./a.get", result)
 	}()
 
 	select {

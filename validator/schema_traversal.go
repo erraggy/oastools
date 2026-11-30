@@ -24,7 +24,7 @@ import (
 
 // validateOAS3OperationSchemas validates the schemas an operation carries that
 // [Validator.validateOAS3RequestBody] does not already reach.
-func (v *Validator) validateOAS3OperationSchemas(op *parser.Operation, path string, result *ValidationResult) {
+func (v *Validator) validateOAS3OperationSchemas(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult) {
 	// The visited set exists only for the callback traversal, and most operations
 	// carry no callbacks. Allocating it unconditionally cost one map per operation
 	// in the document; nil is never written, because validatePathItemSchemas is
@@ -33,16 +33,18 @@ func (v *Validator) validateOAS3OperationSchemas(op *parser.Operation, path stri
 	if op != nil && len(op.Callbacks) > 0 {
 		visited = make(map[*parser.PathItem]bool)
 	}
-	v.validateOperationSchemasAtDepth(op, path, result, visited, 0)
+	v.validateOperationSchemasAtDepth(op, item, path, result, visited, 0)
 }
 
 // validateOperationSchemasAtDepth carries the callback traversal's cycle state,
 // which only that traversal needs.
-func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	if op == nil {
 		return
 	}
-	v.validateCallbackMapSchemas(op.Callbacks, path, result, visited, depth)
+	scope := exprScope{item: item, op: op}
+	v.validateCallbackMapSchemas(op.Callbacks, path, scope, result, visited, depth)
+	v.validateCallbackRefExpressions(op.CallbackRefs, path, scope, result)
 	v.validateParameterListSchemas(op.Parameters, path, result)
 	v.validateSecurityRequirements(op.Security, path, result)
 	v.validateResponsesNotEmpty(op.Responses, path, result)
@@ -51,10 +53,10 @@ func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, path s
 		return
 	}
 	if op.Responses.Default != nil {
-		v.validateResponseSchemas(op.Responses.Default, path+".responses.default", result)
+		v.validateResponseSchemas(op.Responses.Default, path+".responses.default", scope, result)
 	}
 	for code, resp := range op.Responses.Codes {
-		v.validateResponseSchemas(resp, path+".responses."+code, result)
+		v.validateResponseSchemas(resp, path+".responses."+code, scope, result)
 	}
 }
 
@@ -87,12 +89,16 @@ var pathItemOperations = []struct {
 const maxCallbackNestingDepth = 100
 
 // validateCallbackMapSchemas validates the schemas held by a named callback map.
-func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Callback, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Callback, path string, scope exprScope, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	for name, cb := range callbacks {
 		if cb == nil {
 			continue
 		}
 		for expr, item := range *cb {
+			if httputil.IsExtensionKey(expr) {
+				continue
+			}
+			v.checkRuntimeExpression(expr, path+".callbacks."+name+"."+expr, scope, result)
 			v.validatePathItemSchemas(item, path+".callbacks."+name+"."+expr, result, visited, depth)
 		}
 	}
@@ -119,18 +125,23 @@ func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, 
 	v.validateParameterListSchemas(item.Parameters, path, result)
 
 	for _, entry := range pathItemOperations {
-		v.validateOperationSchemasAtDepth(entry.get(item), path+"."+entry.method, result, visited, depth+1)
+		v.validateOperationSchemasAtDepth(entry.get(item), item, path+"."+entry.method, result, visited, depth+1)
 	}
 	for method, op := range item.AdditionalOperations {
-		v.validateOperationSchemasAtDepth(op, path+".additionalOperations."+method, result, visited, depth+1)
+		v.validateOperationSchemasAtDepth(op, item, path+".additionalOperations."+method, result, visited, depth+1)
 	}
 }
 
 // validateResponseSchemas validates a Response Object's content and header
 // schemas.
-func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, result *ValidationResult) {
+func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, scope exprScope, result *ValidationResult) {
 	if resp == nil {
 		return
+	}
+	if resp.Ref == "" {
+		v.validateLinkExpressions(resp.Links, path, scope, result)
+	} else {
+		v.validateResponseRefExpressions(resp, path, scope, result)
 	}
 	v.validateContentSchemas(resp.Content, path, result)
 	v.validateHeaderMapNames(resp.Headers, path, refResponse, result)
@@ -262,7 +273,10 @@ func (v *Validator) validateOAS3ComponentSchemas(c *parser.Components, result *V
 		return
 	}
 	for name, resp := range c.Responses {
-		v.validateResponseSchemas(resp, "components.responses."+name, result)
+		v.validateResponseSchemas(resp, "components.responses."+name, exprScope{}, result)
+	}
+	for name, link := range c.Links {
+		v.validateLinkObjectExpressions(link, "components.links."+name, exprScope{}, result)
 	}
 	for name, param := range c.Parameters {
 		v.validateParameterSchemas(param, "components.parameters."+name, result)
@@ -276,6 +290,6 @@ func (v *Validator) validateOAS3ComponentSchemas(c *parser.Components, result *V
 		v.validateMediaTypeSchemas(mt, "components.mediaTypes."+name, result)
 	}
 	if len(c.Callbacks) > 0 {
-		v.validateCallbackMapSchemas(c.Callbacks, "components", result, make(map[*parser.PathItem]bool), 0)
+		v.validateCallbackMapSchemas(c.Callbacks, "components", exprScope{}, result, make(map[*parser.PathItem]bool), 0)
 	}
 }
