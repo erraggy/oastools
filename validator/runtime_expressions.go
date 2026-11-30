@@ -74,6 +74,9 @@ func (v *Validator) validateCallbackRefExpressions(refs map[string]*parser.Refer
 			continue
 		}
 		for key := range *callback {
+			if httputil.IsExtensionKey(key) {
+				continue
+			}
 			v.checkDeclarations(key, path+".callbacks."+name+".$ref", scope, result)
 		}
 	}

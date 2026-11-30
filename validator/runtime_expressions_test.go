@@ -677,3 +677,35 @@ components:
 `
 	assert.Empty(t, undeclaredPaths(t, spec))
 }
+
+// TestCallbackExtensionsAreNotKeysToRead: a Callback Object may carry `x-`
+// extensions beside its expressions, and an extension's name is not one, even
+// when it contains `{$`. A real key beside it is still read.
+func TestCallbackExtensionsAreNotKeysToRead(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      callbacks:
+        inline:
+          x-{$foo}: null
+          x-{$request.query.nope}: {note: kept}
+          '{$request.query.nope}':
+            post: {responses: {"200": {description: OK}}}
+        byRef: {$ref: '#/components/callbacks/C'}
+      responses: {"200": {description: OK}}
+components:
+  callbacks:
+    C:
+      x-{$request.query.nope}: null
+      '{$request.query.fine}':
+        post: {responses: {"200": {description: OK}}}
+`
+	assert.Empty(t, runtimeExpressionPaths(t, spec))
+	assert.ElementsMatch(t, []string{
+		"paths./a.get.callbacks.inline.{$request.query.nope}",
+		"paths./a.get.callbacks.byRef.$ref",
+	}, undeclaredPaths(t, spec))
+}

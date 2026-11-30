@@ -95,6 +95,9 @@ func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Call
 			continue
 		}
 		for expr, item := range *cb {
+			if httputil.IsExtensionKey(expr) {
+				continue
+			}
 			v.checkRuntimeExpression(expr, path+".callbacks."+name+"."+expr, scope, result)
 			v.validatePathItemSchemas(item, path+".callbacks."+name+"."+expr, result, visited, depth)
 		}
