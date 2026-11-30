@@ -27,7 +27,8 @@ func TestParseAcceptsTheGrammar(t *testing.T) {
 		`$request.body#/unterminated{`, // { and } are unescaped characters of a JSON Pointer token
 		`$request.body#//`,             // an empty reference token
 	} {
-		assert.NoError(t, Parse(expr), expr)
+		_, err := Parse(expr)
+		assert.NoError(t, err, expr)
 	}
 }
 
@@ -55,11 +56,12 @@ func TestParseRejectsWhatTheGrammarDoesNot(t *testing.T) {
 		`$request.body#/a~2`:      "~ must begin ~0 or ~1",
 		`$request.body#/a~~0`:     "~ must begin ~0 or ~1",
 	} {
-		assert.Error(t, Parse(expr), "%q: %s", expr, why)
+		_, err := Parse(expr)
+		assert.Error(t, err, "%q: %s", expr, why)
 	}
 }
 
-func TestCheckPassesConstants(t *testing.T) {
+func TestScanPassesConstants(t *testing.T) {
 	for _, value := range []string{
 		``,
 		`constant`,
@@ -73,11 +75,12 @@ func TestCheckPassesConstants(t *testing.T) {
 		`a { b`,
 		`$`,
 	} {
-		assert.NoError(t, Check(value), value)
+		_, err := Scan(value)
+		assert.NoError(t, err, value)
 	}
 }
 
-func TestCheckValidatesAnExpressionTheValueClaimsToBe(t *testing.T) {
+func TestScanValidatesAnExpressionTheValueClaimsToBe(t *testing.T) {
 	for _, value := range []string{
 		`$url`,
 		`$request.path.id`,
@@ -89,7 +92,8 @@ func TestCheckValidatesAnExpressionTheValueClaimsToBe(t *testing.T) {
 		`{$method}{$statusCode}`,
 		`{$request.body#/unterminated{}`,
 	} {
-		assert.NoError(t, Check(value), value)
+		_, err := Scan(value)
+		assert.NoError(t, err, value)
 	}
 
 	for value, why := range map[string]string{
@@ -105,16 +109,17 @@ func TestCheckValidatesAnExpressionTheValueClaimsToBe(t *testing.T) {
 		`{$request.body#/a}/{$request.body#/b`:  "second segment is unterminated",
 		`{$request.header.}`:                    "empty token inside braces",
 	} {
-		assert.Error(t, Check(value), "%q: %s", value, why)
+		_, err := Scan(value)
+		assert.Error(t, err, "%q: %s", value, why)
 	}
 }
 
-func TestCheckNamesTheProblem(t *testing.T) {
-	err := Check(`$request.heder.X`)
+func TestScanNamesTheProblem(t *testing.T) {
+	_, err := Scan(`$request.heder.X`)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "header")
 
-	err = Check(`{$request.body#/url`)
+	_, err = Scan(`{$request.body#/url`)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "closing")
 }
@@ -126,8 +131,45 @@ func TestParseExplainsWhichRuleFailed(t *testing.T) {
 		`url`:            "does not begin with $",
 		`$request.what`:  "unknown source",
 	} {
-		err := Parse(expr)
+		_, err := Parse(expr)
 		require.Error(t, err, expr)
 		assert.Contains(t, err.Error(), want, expr)
 	}
+}
+
+func TestParseReportsWhatTheExpressionNames(t *testing.T) {
+	for expr, want := range map[string]Expression{
+		`$url`:                     {},
+		`$method`:                  {},
+		`$statusCode`:              {},
+		`$request.path.id`:         {Request: true, Source: SourcePath, Name: "id"},
+		`$request.query.q`:         {Request: true, Source: SourceQuery, Name: "q"},
+		`$request.header.X-Trace`:  {Request: true, Source: SourceHeader, Name: "X-Trace"},
+		`$response.header.Server`:  {Source: SourceHeader, Name: "Server"},
+		`$response.query.x`:        {Source: SourceQuery, Name: "x"},
+		`$request.body#/user/uuid`: {Request: true, Source: SourceBody},
+		`$response.body`:           {Source: SourceBody},
+	} {
+		got, err := Parse(expr)
+		require.NoError(t, err, expr)
+		assert.Equal(t, want, got, expr)
+	}
+}
+
+func TestScanReturnsEveryExpressionTheValueHolds(t *testing.T) {
+	got, err := Scan(`http://x/{$request.path.id}/{$url}?q={$request.query.q}`)
+	require.NoError(t, err)
+	assert.Equal(t, []Expression{
+		{Request: true, Source: SourcePath, Name: "id"},
+		{},
+		{Request: true, Source: SourceQuery, Name: "q"},
+	}, got)
+
+	got, err = Scan(`$request.header.Accept`)
+	require.NoError(t, err)
+	assert.Equal(t, []Expression{{Request: true, Source: SourceHeader, Name: "Accept"}}, got)
+
+	got, err = Scan(`constant`)
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }

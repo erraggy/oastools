@@ -28,73 +28,111 @@ const (
 	responsePrefix = "$response."
 )
 
-// Parse reports whether s is exactly one runtime expression, and says what is
-// wrong when it is not.
+// The sources an expression can read from.
+const (
+	SourceHeader = "header"
+	SourceQuery  = "query"
+	SourcePath   = "path"
+	SourceBody   = "body"
+)
+
+// Expression is what one runtime expression names. The zero value is `$url`,
+// `$method` or `$statusCode`, which name no source.
+type Expression struct {
+	// Request is true for `$request.` and false for `$response.`.
+	Request bool
+	// Source is one of the Source constants, empty for `$url`, `$method` and
+	// `$statusCode`.
+	Source string
+	// Name is the header token, query name or path name. It is empty for a body
+	// reference, whose JSON Pointer the grammar checks and nothing else needs.
+	Name string
+}
+
+// Parse reads s as exactly one runtime expression, and says what is wrong when
+// it is not one.
 //
 // The `name` of a query or path reference is `*char`, so it can be empty and
 // holds nearly anything; only the header token and the body's JSON Pointer
 // carry a real restriction.
-func Parse(s string) error {
+func Parse(s string) (Expression, error) {
 	switch s {
 	case "$url", "$method", "$statusCode":
-		return nil
+		return Expression{}, nil
 	}
 
+	var expr Expression
 	var source string
 	switch {
 	case strings.HasPrefix(s, requestPrefix):
+		expr.Request = true
 		source = s[len(requestPrefix):]
 	case strings.HasPrefix(s, responsePrefix):
 		source = s[len(responsePrefix):]
 	case strings.HasPrefix(s, "$"):
-		return errors.New("not a runtime expression: expected $url, $method, $statusCode, $request.<source> or $response.<source>")
+		return Expression{}, errors.New("not a runtime expression: expected $url, $method, $statusCode, $request.<source> or $response.<source>")
 	default:
-		return errors.New("not a runtime expression: it does not begin with $")
+		return Expression{}, errors.New("not a runtime expression: it does not begin with $")
 	}
 
 	switch {
 	case strings.HasPrefix(source, "header."):
-		return checkToken(source[len("header."):])
-	case strings.HasPrefix(source, "query."), strings.HasPrefix(source, "path."):
-		return nil
+		expr.Source, expr.Name = SourceHeader, source[len("header."):]
+		return expr, checkToken(expr.Name)
+	case strings.HasPrefix(source, "query."):
+		expr.Source, expr.Name = SourceQuery, source[len("query."):]
+		return expr, nil
+	case strings.HasPrefix(source, "path."):
+		expr.Source, expr.Name = SourcePath, source[len("path."):]
+		return expr, nil
 	case source == "body":
-		return nil
+		expr.Source = SourceBody
+		return expr, nil
 	case strings.HasPrefix(source, "body#"):
-		return checkPointer(source[len("body#"):])
+		expr.Source = SourceBody
+		return expr, checkPointer(source[len("body#"):])
 	case strings.HasPrefix(source, "body"):
-		return errors.New("body may only be followed by # and a JSON Pointer")
+		return Expression{}, errors.New("body may only be followed by # and a JSON Pointer")
 	default:
-		return errors.New("unknown source: expected header.<token>, query.<name>, path.<name> or body[#<json-pointer>]")
+		return Expression{}, errors.New("unknown source: expected header.<token>, query.<name>, path.<name> or body[#<json-pointer>]")
 	}
 }
 
-// Check validates a string value that may be a runtime expression. A value is
-// held to the grammar only when it claims to be one: it begins with `$request.`
-// or `$response.`, or it embeds an expression between braces (`{$...}`), which
-// is how the specification embeds one in a longer string. Anything else is a
-// constant, which a Link parameter and a Callback key may also be, so it passes.
+// Scan reads a string value that may be a runtime expression and returns every
+// expression it holds. A value is held to the grammar only when it claims to be
+// an expression: it begins with `$request.` or `$response.`, or it embeds one
+// between braces (`{$...}`), which is how the specification embeds one in a
+// longer string. Anything else is a constant, which a Link parameter and a
+// Callback key may also be, so it yields no expression and no error.
 //
 // A brace that opens with `{$` must close, and what lies between must be an
 // expression. An embedded expression ends at the first `}`.
-func Check(value string) error {
+func Scan(value string) ([]Expression, error) {
 	if strings.HasPrefix(value, requestPrefix) || strings.HasPrefix(value, responsePrefix) {
-		return Parse(value)
+		expr, err := Parse(value)
+		if err != nil {
+			return nil, err
+		}
+		return []Expression{expr}, nil
 	}
 
+	var found []Expression
 	rest := value
 	for {
 		start := strings.Index(rest, "{$")
 		if start < 0 {
-			return nil
+			return found, nil
 		}
 		rest = rest[start+1:]
 		end := strings.IndexByte(rest, '}')
 		if end < 0 {
-			return errors.New("embedded runtime expression has no closing brace")
+			return nil, errors.New("embedded runtime expression has no closing brace")
 		}
-		if err := Parse(rest[:end]); err != nil {
-			return fmt.Errorf("embedded expression %q: %w", rest[:end], err)
+		expr, err := Parse(rest[:end])
+		if err != nil {
+			return nil, fmt.Errorf("embedded expression %q: %w", rest[:end], err)
 		}
+		found = append(found, expr)
 		rest = rest[end+1:]
 	}
 }

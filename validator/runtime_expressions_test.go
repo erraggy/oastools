@@ -204,3 +204,246 @@ paths:
 `
 	assert.Empty(t, runtimeExpressionPaths(t, spec))
 }
+
+const undeclaredMarker = "does not declare"
+
+func undeclaredPaths(t *testing.T, spec string) []string {
+	t.Helper()
+
+	var paths []string
+	for _, e := range validateSpec(t, spec).Errors {
+		if strings.Contains(e.Message, undeclaredMarker) {
+			paths = append(paths, e.Path)
+		}
+	}
+	return paths
+}
+
+// TestExpressionNamingAnUndeclaredParameterIsAnError covers the specification's
+// MUST: "Request parameters MUST be declared in the parameters section of the
+// parent operation or they cannot be evaluated". The documents declare no
+// parameter anywhere, so every request expression that has a parent operation
+// is reported. A link under components has none, so it is not.
+func TestExpressionNamingAnUndeclaredParameterIsAnError(t *testing.T) {
+	const value, key = `$request.query.nope`, `{$request.query.nope}`
+
+	for _, tc := range runtimeExpressionDocs {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := strings.NewReplacer("VALUE", value, "KEY", key).Replace(tc.spec)
+
+			var expected []string
+			for _, p := range tc.expected(key) {
+				if !strings.HasPrefix(p, "components.") || strings.HasPrefix(p, "components.pathItems.") {
+					expected = append(expected, p)
+				}
+			}
+			assert.ElementsMatch(t, expected, undeclaredPaths(t, spec))
+		})
+	}
+}
+
+// TestExpressionsThatNeedNoDeclarationAreAccepted: the body and the response are
+// not request parameters, and the specification's own `$request.header.accept`
+// example names a header it also says SHALL be ignored as a parameter, so
+// Accept, Content-Type and Authorization cannot be declared.
+func TestExpressionsThatNeedNoDeclarationAreAccepted(t *testing.T) {
+	for _, tc := range runtimeExpressionDocs {
+		for _, value := range []string{
+			`$request.body#/x`, `$response.body#/x`, `$response.header.Server`, `$response.query.q`,
+			`$request.header.accept`, `$request.header.Content-Type`, `$request.header.AUTHORIZATION`,
+			`$url`, `$method`, `$statusCode`,
+		} {
+			t.Run(tc.name+"/"+value, func(t *testing.T) {
+				spec := strings.NewReplacer("VALUE", value, "KEY", `{`+value+`}`).Replace(tc.spec)
+
+				assert.Empty(t, undeclaredPaths(t, spec))
+			})
+		}
+	}
+}
+
+// TestDeclaredParametersSatisfyAnExpression covers how a declaration is found:
+// the path item's parameters and the operation's, a $ref to a component, the
+// name's case (a header token is not case-sensitive, a query or path name is),
+// and the location.
+func TestDeclaredParametersSatisfyAnExpression(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}}
+        - {name: X-Trace, in: header, schema: {type: string}}
+        - $ref: '#/components/parameters/Shared'
+      responses:
+        "200":
+          description: OK
+          links:
+            l:
+              operationId: x
+              parameters:
+                declaredAtPathItem: $request.path.id
+                declaredQuery: $request.query.limit
+                declaredByRef: $request.query.shared
+                headerAnyCase: $request.header.x-trace
+                inText: '/pets/{$request.path.id}?limit={$request.query.limit}'
+                undeclaredPath: $request.path.pet
+                undeclaredQuery: $request.query.nope
+                queryIsCaseSensitive: $request.query.Limit
+                wrongLocation: $request.header.limit
+                undeclaredHeader: $request.header.X-Other
+components:
+  parameters:
+    Shared: {name: shared, in: query, schema: {type: string}}
+`
+	assert.ElementsMatch(t, []string{
+		"paths./pets/{id}.get.responses.200.links.l.parameters.undeclaredPath",
+		"paths./pets/{id}.get.responses.200.links.l.parameters.undeclaredQuery",
+		"paths./pets/{id}.get.responses.200.links.l.parameters.queryIsCaseSensitive",
+		"paths./pets/{id}.get.responses.200.links.l.parameters.wrongLocation",
+		"paths./pets/{id}.get.responses.200.links.l.parameters.undeclaredHeader",
+	}, undeclaredPaths(t, spec))
+}
+
+// TestAQuerystringParameterCanSupplyAnyQueryName covers OAS 3.2's
+// `in: querystring`, which carries the whole query string as one parameter, so a
+// query name cannot be called undeclared.
+func TestAQuerystringParameterCanSupplyAnyQueryName(t *testing.T) {
+	spec := `
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - name: qs
+          in: querystring
+          content: {application/x-www-form-urlencoded: {schema: {type: object}}}
+      responses:
+        "200":
+          description: OK
+          links:
+            l: {operationId: x, parameters: {a: $request.query.anything, b: $request.path.nope}}
+`
+	assert.Equal(t, []string{"paths./a.get.responses.200.links.l.parameters.b"}, undeclaredPaths(t, spec))
+}
+
+// TestAnUnresolvedParameterMeansTheDeclarationIsUnknown covers a parameter whose
+// $ref cannot be followed: it might declare the name, so the expression is not
+// reported as undeclared.
+func TestAnUnresolvedParameterMeansTheDeclarationIsUnknown(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - $ref: 'other.yaml#/components/parameters/Q'
+      responses:
+        "200":
+          description: OK
+          links:
+            l: {operationId: x, parameters: {a: $request.query.q}}
+`
+	assert.Empty(t, undeclaredPaths(t, spec))
+}
+
+// TestALinkReferenceIgnoresItsSiblings: a Link entry holding `$ref` is a
+// Reference Object, whose other properties SHALL be ignored, so a malformed one
+// beside the `$ref` is not reported.
+func TestALinkReferenceIgnoresItsSiblings(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: OK
+          links:
+            l:
+              $ref: '#/components/links/Shared'
+              parameters: {a: $request.heder.X, b: $request.query.nope}
+              requestBody: $request.heder.X
+components:
+  links:
+    Shared: {operationId: x}
+`
+	assert.Empty(t, runtimeExpressionPaths(t, spec))
+	assert.Empty(t, undeclaredPaths(t, spec))
+}
+
+// TestPathItemParametersDeclareForEveryOperationPosition: a parameter declared on
+// the path item serves each operation under it, wherever that path item sits.
+func TestPathItemParametersDeclareForEveryOperationPosition(t *testing.T) {
+	spec := `
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    parameters: [{name: p, in: query, schema: {type: string}}]
+    get:
+      callbacks:
+        cb:
+          '{$request.query.p}':
+            parameters: [{name: cbp, in: query, schema: {type: string}}]
+            post:
+              responses:
+                "200":
+                  description: OK
+                  links:
+                    l: {operationId: x, parameters: {declared: $request.query.cbp, undeclared: $request.query.p}}
+            additionalOperations:
+              PURGE:
+                responses:
+                  "200":
+                    description: OK
+                    links:
+                      l: {operationId: x, parameters: {declared: $request.query.cbp, undeclared: $request.query.p}}
+      responses:
+        "200":
+          description: OK
+          links:
+            l: {operationId: x, parameters: {declared: $request.query.p, undeclared: $request.query.cbp}}
+    additionalOperations:
+      PURGE:
+        responses:
+          "200":
+            description: OK
+            links:
+              l: {operationId: x, parameters: {declared: $request.query.p, undeclared: $request.query.cbp}}
+webhooks:
+  hook:
+    parameters: [{name: wp, in: query, schema: {type: string}}]
+    post:
+      responses:
+        "200":
+          description: OK
+          links:
+            l: {operationId: x, parameters: {declared: $request.query.wp, undeclared: $request.query.p}}
+components:
+  pathItems:
+    pi:
+      parameters: [{name: cp, in: query, schema: {type: string}}]
+      get:
+        responses:
+          "200":
+            description: OK
+            links:
+              l: {operationId: x, parameters: {declared: $request.query.cp, undeclared: $request.query.p}}
+`
+	assert.ElementsMatch(t, []string{
+		"paths./a.get.callbacks.cb.{$request.query.p}.post.responses.200.links.l.parameters.undeclared",
+		"paths./a.get.callbacks.cb.{$request.query.p}.additionalOperations.PURGE.responses.200.links.l.parameters.undeclared",
+		"paths./a.get.responses.200.links.l.parameters.undeclared",
+		"paths./a.additionalOperations.PURGE.responses.200.links.l.parameters.undeclared",
+		"webhooks.hook.post.responses.200.links.l.parameters.undeclared",
+		"components.pathItems.pi.get.responses.200.links.l.parameters.undeclared",
+	}, undeclaredPaths(t, spec))
+}

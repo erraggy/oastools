@@ -38,6 +38,12 @@ is schema-valid and specification-invalid, violating both path-template paramete
 correspondence and the requirement that a security requirement name a declared
 scheme, so oastools is right to reject it.
 
+`3.1/pass/path_item_servers_parameters.yaml` and its 3.2 twin are the same kind. Their callback key
+`{$request.query.queryUrl}` sits on a POST that declares no `queryUrl`, and the specification says request
+parameters MUST be declared in the parameters of the parent operation. The specification's own Callback Object
+example is that key without an operation around it, and its text calls `queryUrl` a user provided query string
+parameter. oastools reports the undeclared name, so it rejects both.
+
 The number to watch is not "every pass fixture passes" but "no *unexplained*
 rejection".
 
