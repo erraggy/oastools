@@ -148,6 +148,9 @@ type Validator struct {
 	// refs answers whether a local $ref resolves. Built once per run, so the
 	// document is written out at most once however many checks ask.
 	refs *refIndex
+	// components holds the reusable objects a `$ref` can lead to whose runtime
+	// expressions read the request of the operation using them. Nil for OAS 2.0.
+	components *parser.Components
 }
 
 // New creates a new Validator instance with default settings
@@ -285,12 +288,14 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		v.securitySchemes = declaredSecuritySchemes(doc)
 		v.paramResolver = paramutil.NewOAS3Resolver(doc)
 		v.refs = buildOAS3ValidRefs(doc)
+		v.components = doc.Components
 		v.refTracker.exact = v.refs.components
 	case *parser.OAS2Document:
 		v.refTracker = buildRefTrackerOAS2(doc)
 		v.securitySchemes = nil
 		v.paramResolver = paramutil.NewOAS2Resolver(doc)
 		v.refs = buildOAS2ValidRefs(doc)
+		v.components = nil
 		v.refTracker.exact = v.refs.components
 	}
 

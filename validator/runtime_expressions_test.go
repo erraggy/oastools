@@ -447,3 +447,137 @@ components:
 		"components.pathItems.pi.get.responses.200.links.l.parameters.undeclared",
 	}, undeclaredPaths(t, spec))
 }
+
+// TestReusableComponentsAreCheckedAgainstTheOperationUsingThem: a link, a callback
+// or a response written once under components and reached by `$ref` reads the
+// request of whichever operation uses it, so its `$request` expressions have to
+// name parameters that operation declares. The same component can pass in one
+// operation and fail in another.
+func TestReusableComponentsAreCheckedAgainstTheOperationUsingThem(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /declares:
+    get:
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      callbacks:
+        byRef: {$ref: '#/components/callbacks/C'}
+      responses:
+        "200":
+          description: OK
+          links:
+            byRef: {$ref: '#/components/links/L'}
+        "201": {$ref: '#/components/responses/R'}
+  /missing:
+    get:
+      callbacks:
+        byRef: {$ref: '#/components/callbacks/C'}
+      responses:
+        "200":
+          description: OK
+          links:
+            byRef: {$ref: '#/components/links/L'}
+        "201": {$ref: '#/components/responses/R'}
+components:
+  links:
+    L: {operationId: x, parameters: {a: $request.query.q}, requestBody: '{$request.query.q}'}
+  callbacks:
+    C:
+      '{$request.query.q}':
+        post: {responses: {"200": {description: OK}}}
+  responses:
+    R:
+      description: OK
+      links:
+        inner: {operationId: x, parameters: {a: $request.query.q}}
+`
+	assert.ElementsMatch(t, []string{
+		"paths./missing.get.callbacks.byRef.$ref",
+		"paths./missing.get.responses.200.links.byRef.$ref",
+		"paths./missing.get.responses.200.links.byRef.$ref",
+		"paths./missing.get.responses.201.$ref",
+	}, undeclaredPaths(t, spec))
+}
+
+// TestAReferenceThatDoesNotResolveAddsNothing: a dangling reference is reported
+// by the reference check, and this rule does not guess at what it held.
+func TestAReferenceThatDoesNotResolveAddsNothing(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      callbacks:
+        byRef: {$ref: '#/components/callbacks/Nope'}
+      responses:
+        "200":
+          description: OK
+          links:
+            byRef: {$ref: '#/components/links/Nope'}
+        "201": {$ref: 'other.yaml#/R'}
+`
+	assert.Empty(t, undeclaredPaths(t, spec))
+}
+
+// TestAResponseReferenceIgnoresItsSiblingLinks: like a Link, a Response holding
+// `$ref` is a Reference Object whose other properties SHALL be ignored.
+func TestAResponseReferenceIgnoresItsSiblingLinks(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          $ref: '#/components/responses/R'
+          links:
+            l: {operationId: x, parameters: {a: $request.heder.X, b: $request.query.nope}}
+components:
+  responses:
+    R: {description: OK}
+`
+	assert.Empty(t, runtimeExpressionPaths(t, spec))
+	assert.Empty(t, undeclaredPaths(t, spec))
+}
+
+// TestReferencesToReusableLinksAreFollowed covers how a link reference is read:
+// through a chain of references, through a percent-encoded name, and without
+// looping on a cycle.
+func TestReferencesToReusableLinksAreFollowed(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: OK
+          links:
+            chained: {$ref: '#/components/links/First'}
+            encoded: {$ref: '#/components/links/Fin%61l'}
+            cyclic: {$ref: '#/components/links/LoopA'}
+        "201": {$ref: '#/components/responses/Outer'}
+components:
+  links:
+    First: {$ref: '#/components/links/Second'}
+    Second: {$ref: '#/components/links/Final'}
+    Final: {operationId: x, parameters: {a: $request.query.nope}}
+    LoopA: {$ref: '#/components/links/LoopB'}
+    LoopB: {$ref: '#/components/links/LoopA'}
+  responses:
+    Outer: {$ref: '#/components/responses/Inner'}
+    Inner:
+      description: OK
+      links:
+        l: {operationId: x, parameters: {a: $request.query.nope}}
+`
+	assert.ElementsMatch(t, []string{
+		"paths./a.get.responses.200.links.chained.$ref",
+		"paths./a.get.responses.200.links.encoded.$ref",
+		"paths./a.get.responses.201.$ref",
+	}, undeclaredPaths(t, spec))
+}

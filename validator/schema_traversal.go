@@ -44,6 +44,7 @@ func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, item *
 	}
 	scope := exprScope{item: item, op: op}
 	v.validateCallbackMapSchemas(op.Callbacks, path, scope, result, visited, depth)
+	v.validateCallbackRefExpressions(op.CallbackRefs, path, scope, result)
 	v.validateParameterListSchemas(op.Parameters, path, result)
 	v.validateSecurityRequirements(op.Security, path, result)
 	v.validateResponsesNotEmpty(op.Responses, path, result)
@@ -134,7 +135,11 @@ func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, 
 	if resp == nil {
 		return
 	}
-	v.validateLinkExpressions(resp.Links, path, scope, result)
+	if resp.Ref == "" {
+		v.validateLinkExpressions(resp.Links, path, scope, result)
+	} else {
+		v.validateResponseRefExpressions(resp, path, scope, result)
+	}
 	v.validateContentSchemas(resp.Content, path, result)
 	v.validateHeaderMapNames(resp.Headers, path, refResponse, result)
 	v.validateHeaderMapSchemas(resp.Headers, path, result)
