@@ -177,3 +177,26 @@ paths:
 	assert.True(t, strings.HasSuffix(warningRef(t, spec, "paths./pets.post.responses.200.headers"), "#response-object"))
 	assert.True(t, strings.HasSuffix(warningRef(t, spec, "paths./pets.post.requestBody"), "#encoding-object"))
 }
+
+// A header rule cites the specification of the document it fires on, not 3.2's.
+func TestHeaderRuleSpecRefsFollowTheDocumentVersion(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    get:
+      description: d
+      parameters:
+        - {name: Accept, in: header, schema: {type: string}}
+      responses:
+        "200":
+          description: OK
+          headers:
+            Content-Type: {schema: {type: string}}
+`
+	for _, prefix := range []string{"paths./pets.get.parameters[0]", "paths./pets.get.responses.200.headers"} {
+		ref := warningRef(t, spec, prefix)
+		assert.True(t, strings.HasPrefix(ref, "https://spec.openapis.org/oas/v3.0"), "%s cites %q", prefix, ref)
+	}
+}

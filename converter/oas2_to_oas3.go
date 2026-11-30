@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/parser"
@@ -131,16 +132,25 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 		return nil
 	}
 
+	// OAS 3.x has no body or formData parameter location, so a path item's own
+	// belong to each operation under it, which turns them into a request body.
+	var remapped []*parser.Parameter
+	for _, param := range src.Parameters {
+		if isRequestBodyParam(param) {
+			remapped = append(remapped, param)
+		}
+	}
+
 	dst := &parser.PathItem{
 		Summary:     src.Summary,
 		Description: src.Description,
-		Parameters:  c.convertParameters(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
+		Parameters:  c.convertNonBodyParameters(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
 		Extra:       parser.DeepCopyExtensions(src.Extra),
 	}
 
 	// Convert each standard operation using the shared helper
 	convertStandardOperations(src, dst, pathPrefix, func(op *parser.Operation, path string) *parser.Operation {
-		return c.convertOAS2OperationToOAS3(op, doc, result, path)
+		return c.convertOAS2OperationToOAS3(withInheritedBodyParams(op, remapped), doc, result, path)
 	})
 
 	return dst
@@ -148,22 +158,13 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 
 // convertOAS2OperationToOAS3 converts an OAS 2.0 operation to OAS 3.x
 func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath string) *parser.Operation {
-	// Exclude body and formData parameters before conversion — they are remapped
-	// to requestBody separately and must not be converted twice (which would
-	// emit duplicate warnings and produce unused converted parameters).
-	var nonBodyParams []*parser.Parameter
-	for _, p := range src.Parameters {
-		if p != nil && p.In != "body" && p.In != paramInFormData {
-			nonBodyParams = append(nonBodyParams, p)
-		}
-	}
 	dst := &parser.Operation{
 		Tags:         deepCopyStrings(src.Tags),
 		Summary:      src.Summary,
 		Description:  src.Description,
 		ExternalDocs: src.ExternalDocs.DeepCopy(),
 		OperationID:  src.OperationID,
-		Parameters:   c.convertParameters(nonBodyParams, result, fmt.Sprintf("%s.parameters", opPath)),
+		Parameters:   c.convertNonBodyParameters(src.Parameters, result, fmt.Sprintf("%s.parameters", opPath)),
 		Deprecated:   src.Deprecated,
 		Security:     parser.DeepCopySecurityRequirements(src.Security),
 		Extra:        parser.DeepCopyExtensions(src.Extra),
@@ -210,7 +211,7 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 				"Operation has both body and formData parameters",
 				"OAS 2.0 spec forbids this; formData parameters ignored")
 		} else {
-			dst.RequestBody = c.convertOAS2FormDataToRequestBody(src, doc, result)
+			dst.RequestBody = c.convertOAS2FormDataToRequestBody(src, doc, result, opPath)
 		}
 	}
 
@@ -257,7 +258,7 @@ func (c *Converter) convertOAS2RequestBody(src *parser.Operation, doc *parser.OA
 }
 
 // convertOAS2FormDataToRequestBody converts OAS 2.0 formData parameters to OAS 3.x requestBody.
-func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult) *parser.RequestBody {
+func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath string) *parser.RequestBody {
 	var formDataParams []*parser.Parameter
 	hasFile := false
 	for _, param := range src.Parameters {
@@ -278,6 +279,11 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 	}
 	var required []string
 	for _, param := range formDataParams {
+		if param.AllowEmptyValue {
+			c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
+				"FormData parameter has 'allowEmptyValue'; it is dropped",
+				"OAS 3.x defines allowEmptyValue only for query parameters, and a request body property has no equivalent")
+		}
 		propSchema := &parser.Schema{}
 		switch param.Type {
 		case "file":
@@ -287,7 +293,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 			propSchema.Type = "array"
 			propSchema.Format = param.Format
 			if param.Items != nil {
-				propSchema.Items = convertOAS2ItemsToSchema(c, param.Items, result, fmt.Sprintf("requestBody.properties.%s.items", param.Name))
+				propSchema.Items = convertOAS2ItemsToSchema(c, param.Items, result, fmt.Sprintf("%s.requestBody.properties.%s.items", opPath, param.Name))
 			}
 		default:
 			propSchema.Type = param.Type
@@ -311,7 +317,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 					propSchema.ExclusiveMaximum = *param.Maximum
 					propSchema.Maximum = nil
 				} else {
-					c.addIssueWithContext(result, fmt.Sprintf("requestBody.properties.%s", param.Name),
+					c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
 						"FormData parameter has 'exclusiveMaximum: true' but no 'maximum' value; constraint dropped in OAS 3.1 conversion",
 						"Add a 'maximum' value to preserve this exclusive boundary in OAS 3.1")
 				}
@@ -325,7 +331,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 					propSchema.ExclusiveMinimum = *param.Minimum
 					propSchema.Minimum = nil
 				} else {
-					c.addIssueWithContext(result, fmt.Sprintf("requestBody.properties.%s", param.Name),
+					c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
 						"FormData parameter has 'exclusiveMinimum: true' but no 'minimum' value; constraint dropped in OAS 3.1 conversion",
 						"Add a 'minimum' value to preserve this exclusive boundary in OAS 3.1")
 				}
@@ -425,6 +431,25 @@ func convertOAS2ItemsToSchema(c *Converter, items *parser.Items, result *Convers
 }
 
 // convertParameters converts a list of parameters from OAS 2.0 to OAS 3.x
+// isRequestBodyParam reports whether a parameter is one OAS 3.x has no location for,
+// which becomes part of a request body.
+func isRequestBodyParam(param *parser.Parameter) bool {
+	return param != nil && (param.In == "body" || param.In == paramInFormData)
+}
+
+// convertNonBodyParameters converts the parameters OAS 3.x keeps as parameters.
+// Body and formData parameters are remapped to a request body separately, so
+// converting them here too would repeat their warnings. They are skipped in
+// place, which keeps each report's index the parameter's place in the source.
+func (c *Converter) convertNonBodyParameters(params []*parser.Parameter, result *ConversionResult, path string) []*parser.Parameter {
+	return c.convertParameterSlice(params, result, path, func(param *parser.Parameter, result *ConversionResult, path string) *parser.Parameter {
+		if isRequestBodyParam(param) {
+			return nil
+		}
+		return c.convertOAS2ParameterToOAS3(param, result, path)
+	})
+}
+
 func (c *Converter) convertParameters(params []*parser.Parameter, result *ConversionResult, path string) []*parser.Parameter {
 	return c.convertParameterSlice(params, result, path, c.convertOAS2ParameterToOAS3)
 }
@@ -499,4 +524,37 @@ func (c *Converter) getProduces(op *parser.Operation, doc *parser.OAS2Document) 
 		return op.Produces
 	}
 	return doc.Produces
+}
+
+// withInheritedBodyParams returns op with the path item's body and formData
+// parameters added to its own, those of the same name and location overridden by
+// the operation's, and a body parameter by any body parameter it declares. op is
+// returned as it is when there is nothing to add.
+func withInheritedBodyParams(op *parser.Operation, inherited []*parser.Parameter) *parser.Operation {
+	if len(inherited) == 0 {
+		return op
+	}
+	own := make(map[string]bool, len(op.Parameters))
+	for _, param := range op.Parameters {
+		if param != nil {
+			own[bodyParamKey(param)] = true
+		}
+	}
+	merged := *op
+	merged.Parameters = slices.Clone(op.Parameters)
+	for _, param := range inherited {
+		if !own[bodyParamKey(param)] {
+			merged.Parameters = append(merged.Parameters, param)
+		}
+	}
+	return &merged
+}
+
+// bodyParamKey identifies a body or formData parameter for overriding: an
+// operation takes one body parameter whatever its name.
+func bodyParamKey(param *parser.Parameter) string {
+	if param.In == "body" {
+		return "body"
+	}
+	return param.In + ":" + param.Name
 }

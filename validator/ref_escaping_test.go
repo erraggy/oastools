@@ -124,6 +124,6 @@ paths:
 `
 
 	assertErrorsMatch(t, validationErrors(t, spec), []string{
-		"$ref '#/definitions/pet/summary' does not resolve to a valid component",
+		"$ref '#/definitions/pet/summary' does not resolve to a location",
 	})
 }

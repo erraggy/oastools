@@ -173,11 +173,11 @@ Examples:
   oastools validate openapi.yaml
   oastools fix api.yaml | oastools validate -q -
   oastools validate https://example.com/api/openapi.yaml
-  oastools convert -t 3.0.3 swagger.yaml -o openapi.yaml
+  oastools convert -t 3.0.3 -o openapi.yaml swagger.yaml
   oastools diff --breaking api-v1.yaml api-v2.yaml
   oastools generate --client -o ./client openapi.yaml
   oastools join -o merged.yaml base.yaml extensions.yaml
-  oastools overlay apply -s openapi.yaml changes.yaml -o production.yaml
+  oastools overlay apply -s openapi.yaml -o production.yaml changes.yaml
   oastools parse https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/examples/v3.0/petstore.yaml
 
 Run 'oastools <command> --help' for more information on a command.`)

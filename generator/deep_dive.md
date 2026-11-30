@@ -199,12 +199,12 @@ http.ListenAndServe(":8080", router)
 
 **Error Handling:** The router returns a generic "internal server error" message to clients to prevent information disclosure. Use `WithErrorHandler` to log the actual error for debugging.
 
-### Chi Router (`server_router_chi.go`)
+### Chi Router (`server_router.go`)
 
 For projects using [chi](https://github.com/go-chi/chi), enable the chi router with `--server-router chi`:
 
 ```bash
-oastools generate server -i openapi.yaml -o petstore --server-router chi
+oastools generate --server --server-router chi -o petstore openapi.yaml
 ```
 
 ```go
@@ -378,6 +378,8 @@ OAS 3.0 forbids an array-valued `items`, so a tuple there still generates as `[]
 ### Names the generator refuses
 
 A property name, a query parameter name (when a client is generated) or a discriminator property name becomes the name in a `json` struct tag. `encoding/json` only honors a tag name made of letters, digits, spaces and ``! # $ % & ( ) * + - . / : ; < = > ? @ [ ] ^ _ { | } ~``; for any other name it sends the field under its Go field name instead. Rather than generate a type that silently uses a different wire name than your spec, the generator refuses the document with an error that names each offender and its path. A backtick is the case that matters most for safety: it cannot appear in a raw string tag at all.
+
+The generator also refuses a parameter list that repeats a parameter, which the specification forbids. A parameter is identified by `name` and `in`, with a header name compared ignoring case (`X-Id` and `x-id` are one header). Each list stands alone, so an operation parameter overriding a path item one is allowed. A repeat would become two struct fields of one name. The error lists up to five repeats: `generator: a parameter may appear once in a list, and a header name is compared ignoring case: duplicate parameter "x-id" in header at paths./a.get.parameters[1] (first at parameters[0])`.
 
 Other text from the spec (descriptions, enum values, paths, header names) is escaped wherever it reaches generated source, so it cannot change the meaning of the generated code.
 

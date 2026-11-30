@@ -36,7 +36,7 @@
 // OAS 2.0. Additionally, OAS 3.x schema keywords that lack OAS 2.0 equivalents
 // (writeOnly, deprecated, if/then/else, prefixItems, contains, propertyNames)
 // are detected and emit warnings during downgrade. Some OAS 2.0 features
-// (collectionFormat, allowEmptyValue) may not map perfectly to OAS 3.x. See the
+// (collectionFormat) may not map perfectly to OAS 3.x. See the
 // examples in example_test.go for handling issues.
 //
 // # What the Converted Document Carries

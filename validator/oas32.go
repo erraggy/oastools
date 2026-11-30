@@ -77,13 +77,6 @@ func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix st
 	}
 }
 
-// queryStringRulesApply reports whether the `in: "querystring"` rules are in
-// force. 3.2 introduced the location, so a document below it describes something
-// else by that name and is left alone.
-//
-// Gated here rather than at the walk: [oas3TraversalApplies] admits 3.0 and 3.1
-// for the rules stated at those versions, and a parameter reaching this function
-// carries no proof the parser refused the location.
 // reportFixedFieldAdditionalOperations refuses an additionalOperations key that
 // names a method with a fixed field. The Path Item Object says the map "MUST NOT
 // contain any entry for the methods that can be defined by other fixed fields
@@ -104,6 +97,13 @@ func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, 
 	}
 }
 
+// queryStringRulesApply reports whether the `in: "querystring"` rules are in
+// force. 3.2 introduced the location, so a document below it describes something
+// else by that name and is left alone.
+//
+// Gated here rather than at the walk: [oas3TraversalApplies] admits 3.0 and 3.1
+// for the rules stated at those versions, and a parameter reaching this function
+// carries no proof the parser refused the location.
 func queryStringRulesApply(version parser.OASVersion) bool {
 	return !version.IsValid() || version >= parser.OASVersion320
 }

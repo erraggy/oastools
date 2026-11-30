@@ -71,7 +71,7 @@ Nested structures are pointer slices (`[]*parser.Server`), so construct them wit
 
 **OAS 2.0 Only:**
 
-- `allowEmptyValue`, `collectionFormat`, single `host`/`basePath`/`schemes`
+- `collectionFormat`, single `host`/`basePath`/`schemes`
 
 **OAS 3.0+ Only:**
 

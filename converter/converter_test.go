@@ -1489,3 +1489,259 @@ func TestConvertWithOptionsReturnsNilResultOnFailure(t *testing.T) {
 		})
 	}
 }
+
+// A Responses Object that is present and empty is a structure error, and the
+// converter refuses a document with one rather than carrying it to the target.
+func TestConvertRefusesEmptyResponses(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info:
+  title: T
+  version: "1"
+paths:
+  /a:
+    get:
+      responses: {}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	_, err = New().ConvertParsed(*parseResult, "3.1.0")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parse error")
+}
+
+// allowEmptyValue is defined by OAS 2.0, 3.0 and 3.1 alike, for query parameters,
+// so a conversion keeps it and has nothing to report.
+func TestConvertKeepsAllowEmptyValueWithoutAWarning(t *testing.T) {
+	const spec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+paths:
+  /a:
+    get:
+      description: d
+      parameters:
+        - {name: q, in: query, type: string, allowEmptyValue: true}
+      responses:
+        "200": {description: OK}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	result, err := New().ConvertParsed(*parseResult, "3.0.3")
+	require.NoError(t, err)
+
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "allowEmptyValue")
+	}
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	require.Len(t, doc.Paths["/a"].Get.Parameters, 1)
+	assert.True(t, doc.Paths["/a"].Get.Parameters[0].AllowEmptyValue)
+}
+
+// OAS 3.x has allowEmptyValue only on query parameters, and a formData parameter
+// becomes a property of the request body schema, so the setting cannot come across
+// and the conversion says so.
+func TestConvertReportsFormDataAllowEmptyValue(t *testing.T) {
+	const spec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/x-www-form-urlencoded]
+paths:
+  /a:
+    post:
+      description: d
+      parameters:
+        - {name: q, in: formData, type: string, allowEmptyValue: true}
+      responses:
+        "200": {description: OK}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	result, err := New().ConvertParsed(*parseResult, "3.0.3")
+	require.NoError(t, err)
+
+	var found bool
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "allowEmptyValue") {
+			found = true
+			assert.Contains(t, issue.Path, "requestBody.properties.q")
+		}
+	}
+	assert.True(t, found, "issues: %+v", result.Issues)
+}
+
+const pathLevelFormSpec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/x-www-form-urlencoded]
+paths:
+  /a:
+    parameters:
+      - {name: value, in: formData, type: string, allowEmptyValue: true}
+      - {name: id, in: query, type: string}
+    post:
+      description: d
+      responses:
+        "200": {description: OK}
+    put:
+      description: d
+      parameters:
+        - {name: value, in: formData, type: integer}
+      responses:
+        "200": {description: OK}
+`
+
+func convertFormSpec(t *testing.T, spec string) (*ConversionResult, *parser.OAS3Document) {
+	t.Helper()
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := New().ConvertParsed(*parseResult, "3.0.3")
+	require.NoError(t, err)
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	return result, doc
+}
+
+// A path item's formData and body parameters belong to every operation under it,
+// and OAS 3.x has neither as a parameter location, so each operation takes them
+// into its request body. The operation's own parameter of the same name wins.
+func TestConvertMovesPathLevelFormDataIntoEachOperation(t *testing.T) {
+	result, doc := convertFormSpec(t, pathLevelFormSpec)
+	item := doc.Paths["/a"]
+
+	for _, param := range item.Parameters {
+		assert.NotEqual(t, "formData", param.In, "path level parameters: %+v", item.Parameters)
+	}
+	require.Len(t, item.Parameters, 1)
+	assert.Equal(t, "id", item.Parameters[0].Name)
+
+	require.NotNil(t, item.Post.RequestBody)
+	postSchema := item.Post.RequestBody.Content["application/x-www-form-urlencoded"].Schema
+	require.NotNil(t, postSchema)
+	assert.Equal(t, "string", postSchema.Properties["value"].Type)
+
+	require.NotNil(t, item.Put.RequestBody)
+	putSchema := item.Put.RequestBody.Content["application/x-www-form-urlencoded"].Schema
+	assert.Equal(t, "integer", putSchema.Properties["value"].Type, "the operation's own parameter overrides the path item's")
+
+	// The setting cannot come across, and each report names its operation.
+	var paths []string
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "allowEmptyValue") {
+			paths = append(paths, issue.Path)
+		}
+	}
+	assert.Equal(t, []string{"paths./a.post.requestBody.properties.value"}, paths)
+}
+
+func TestConvertMovesPathLevelBodyIntoEachOperation(t *testing.T) {
+	_, doc := convertFormSpec(t, `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/json]
+paths:
+  /a:
+    parameters:
+      - {name: payload, in: body, required: true, schema: {type: object}}
+    post:
+      description: d
+      responses:
+        "200": {description: OK}
+`)
+	item := doc.Paths["/a"]
+	assert.Empty(t, item.Parameters)
+	require.NotNil(t, item.Post.RequestBody)
+	assert.True(t, item.Post.RequestBody.Required)
+	assert.NotNil(t, item.Post.RequestBody.Content["application/json"].Schema)
+}
+
+func TestConvertOperationBodyParameterOverridesThePathItemsWhateverItsName(t *testing.T) {
+	_, doc := convertFormSpec(t, `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/json]
+paths:
+  /a:
+    parameters:
+      - {name: payload, in: body, schema: {type: object}}
+    post:
+      description: d
+      parameters:
+        - {name: other, in: body, schema: {type: string}}
+      responses:
+        "200": {description: OK}
+`)
+	schema := doc.Paths["/a"].Post.RequestBody.Content["application/json"].Schema
+	require.NotNil(t, schema)
+	assert.Equal(t, "string", schema.Type)
+}
+
+func TestWithInheritedBodyParamsLeavesOneBodyParameter(t *testing.T) {
+	op := &parser.Operation{Parameters: []*parser.Parameter{
+		{Name: "other", In: "body"},
+		{Name: "id", In: "query"},
+	}}
+	merged := withInheritedBodyParams(op, []*parser.Parameter{
+		{Name: "payload", In: "body"},
+		{Name: "f", In: "formData"},
+		{Name: "f", In: "formData"},
+	})
+
+	var bodies, forms int
+	for _, param := range merged.Parameters {
+		switch param.In {
+		case "body":
+			bodies++
+		case "formData":
+			forms++
+		}
+	}
+	assert.Equal(t, 1, bodies, "parameters: %+v", merged.Parameters)
+	assert.Equal(t, 2, forms)
+	assert.Len(t, op.Parameters, 2, "the operation it was given is not changed")
+	assert.Same(t, op, withInheritedBodyParams(op, nil))
+}
+
+// A conversion report names the parameter by its place in the source document,
+// so a body or formData parameter ahead of it, which is moved into the request
+// body and not converted as a parameter, does not shift the index.
+func TestConvertParameterReportsKeepTheSourceIndex(t *testing.T) {
+	const spec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/json]
+paths:
+  /a:
+    parameters:
+      - {name: payload, in: body, schema: {type: object}}
+      - {name: score, in: query, type: number, exclusiveMaximum: true}
+    post:
+      description: d
+      parameters:
+        - {name: other, in: formData, type: string}
+        - {name: level, in: query, type: number, exclusiveMaximum: true}
+      responses:
+        "200": {description: OK}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := New().ConvertParsed(*parseResult, "3.1.0")
+	require.NoError(t, err)
+
+	var paths []string
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "exclusiveMaximum") {
+			paths = append(paths, issue.Path)
+		}
+	}
+	assert.ElementsMatch(t, []string{"paths./a.parameters[1]", "paths./a.post.parameters[1]"}, paths)
+}

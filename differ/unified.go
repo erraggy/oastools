@@ -3,6 +3,8 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -108,11 +110,21 @@ func (d *Differ) diffCrossVersionUnified(source, target parser.ParseResult, resu
 
 // diffUnified performs the unified diff that handles both ModeSimple and ModeBreaking
 func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResult) {
+	// The resolvers belong to this run, so it works on its own copy of the Differ
+	// and one Differ can serve several runs at once.
+	run := *d
+	d = &run
+
 	// Compare based on OAS version
 	sourceOAS2, sourceIsOAS2 := source.OAS2Document()
 	targetOAS2, targetIsOAS2 := target.OAS2Document()
 	sourceOAS3, sourceIsOAS3 := source.OAS3Document()
 	targetOAS3, targetIsOAS3 := target.OAS3Document()
+
+	d.sourceParams = parameterResolver(source)
+	d.targetParams = parameterResolver(target)
+	d.sourceBodies = requestBodies(source)
+	d.targetBodies = requestBodies(target)
 
 	switch {
 	case sourceIsOAS2 && targetIsOAS2:
@@ -123,4 +135,29 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 		// Cross-version comparison
 		d.diffCrossVersionUnified(source, target, result)
 	}
+}
+
+// parameterResolver reads the parameter $refs of a document.
+func parameterResolver(pr parser.ParseResult) paramutil.Resolver {
+	if doc, ok := pr.OAS2Document(); ok {
+		return paramutil.NewOAS2Resolver(doc)
+	}
+	if doc, ok := pr.OAS3Document(); ok {
+		return paramutil.NewOAS3Resolver(doc)
+	}
+	return nil
+}
+
+// requestBodies returns the reusable request bodies of an OAS 3.x document, keyed
+// by the $ref that names each.
+func requestBodies(pr parser.ParseResult) map[string]*parser.RequestBody {
+	doc, ok := pr.OAS3Document()
+	if !ok || doc.Components == nil {
+		return nil
+	}
+	bodies := make(map[string]*parser.RequestBody, len(doc.Components.RequestBodies))
+	for name, body := range doc.Components.RequestBodies {
+		bodies[pathutil.RequestBodyRef(name)] = body
+	}
+	return bodies
 }

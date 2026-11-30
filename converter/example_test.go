@@ -185,7 +185,7 @@ func Example_upgradeOAS3() {
 // with OAuth2 flows, custom security schemes, and polymorphic schemas to OAS 3.0.
 func Example_complexConversion() {
 	// Convert a complex OAS 2.0 document with strict mode disabled
-	// to allow for lossy conversions (e.g., allowEmptyValue is dropped)
+	// to allow for lossy conversions (e.g., collectionFormat may not map exactly)
 	result, err := converter.ConvertWithOptions(
 		converter.WithFilePath("../testdata/petstore-2.0.yaml"),
 		converter.WithTargetVersion("3.0.3"),

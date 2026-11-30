@@ -189,3 +189,26 @@ func TestToParseResultCarriesParseErrors(t *testing.T) {
 	require.Error(t, convErr, "the fixed document still has the errors no fix covered")
 	assert.Contains(t, convErr.Error(), "parse error")
 }
+
+// A Responses Object that is present and empty is a structure error, so fix lists
+// it among the problems no fix covers instead of reading as a clean document.
+func TestFixReportsEmptyResponses(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info:
+  title: T
+  version: "1.0.0"
+paths:
+  /a:
+    get:
+      description: d
+      responses: {}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	result, err := New().FixParsed(*parseResult)
+	require.NoError(t, err)
+
+	require.True(t, result.HasParseErrors())
+	assert.Contains(t, result.ParseErrors[0].Error(), "at least one response")
+}

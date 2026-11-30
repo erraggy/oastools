@@ -37,9 +37,9 @@ A complete, self-contained OpenAPI toolkit for Go with minimal dependencies.
 
 ```bash
 oastools validate openapi.yaml                          # Validate a spec
-oastools convert -t 3.0.3 swagger.yaml -o openapi.yaml  # Convert versions
+oastools convert -t 3.0.3 -o openapi.yaml swagger.yaml  # Convert versions
 oastools diff --breaking v1.yaml v2.yaml                 # Detect breaking changes
-oastools fix api.yaml -o fixed.yaml                      # Auto-fix errors
+oastools fix -o fixed.yaml api.yaml                      # Auto-fix errors
 oastools join -o merged.yaml base.yaml ext.yaml          # Merge specs
 oastools generate --client --server -o ./gen -p api openapi.yaml  # Generate Go code
 ```

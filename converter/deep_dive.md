@@ -77,7 +77,6 @@ The converter follows these principles:
 **OAS 2.0 -> OAS 3.x:**
 
 - `collectionFormat` (may not map perfectly to `style`/`explode`)
-- `allowEmptyValue` (deprecated in 3.x)
 - File upload patterns differ significantly
 
 [Back to top](#top)
@@ -462,7 +461,7 @@ servers:
 
 **Request Body Extraction:**
 
-Body parameters are extracted and converted to requestBody:
+Body parameters are extracted and converted to requestBody. A body or `formData` parameter declared on a path item belongs to every operation under it, so each operation takes it into its own request body, and the operation's own parameter of the same name overrides it (an operation's body parameter overrides the path item's whatever its name):
 
 ```yaml
 # OAS 2.0
@@ -847,7 +846,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Feature | Impact | Mitigation |
 |---------|--------|------------|
 | `collectionFormat` | Mapped to style/explode | Verify serialization behavior |
-| `allowEmptyValue` | Deprecated in 3.x | Behavior preserved if set |
+| `allowEmptyValue` | Defined for query parameters in 3.x too | Kept on a query parameter. A `formData` parameter becomes a request body property, which has no equivalent, so it is dropped with a warning |
 | File type | Becomes binary string | Functionally equivalent |
 
 ### OAS 3.0 <-> OAS 3.1 (Semantic Only)

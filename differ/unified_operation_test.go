@@ -38,7 +38,7 @@ func TestDiffParameterUnified(t *testing.T) {
 			checkPath:     "test.param.required",
 		},
 		{
-			name: "required changed required to optional - warning",
+			name: "required changed required to optional - info",
 			source: &parser.Parameter{
 				Name:     "id",
 				In:       "query",
@@ -51,7 +51,7 @@ func TestDiffParameterUnified(t *testing.T) {
 			},
 			mode:          ModeBreaking,
 			expectedCount: 1,
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityInfo,
 			checkPath:     "test.param.required",
 		},
 		{
@@ -190,9 +190,7 @@ func TestDiffParameterUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
-						}
+						assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
 						break
 					}
 				}
@@ -245,7 +243,7 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 			},
 			mode:          ModeBreaking,
 			expectedCount: 1,
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityError,
 			checkPath:     "test.requestBody",
 		},
 		{
@@ -323,9 +321,7 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
-						}
+						assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
 						break
 					}
 				}
@@ -521,7 +517,7 @@ func TestDiffOperationUnified_OperationId(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffOperationUnified(tt.source, tt.target, "test.op", result)
+			d.diffOperationUnified(tt.source, tt.target, inheritedParams{}, "test.op", result)
 
 			require.GreaterOrEqual(t, len(result.Changes), tt.expectedCount, "Expected at least %d changes, got %d", tt.expectedCount, len(result.Changes))
 

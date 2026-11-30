@@ -1,9 +1,13 @@
 package differ
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/options"
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 )
@@ -157,7 +161,7 @@ type DiffResult struct {
 	TargetSourcePath string
 	// TargetSourceFormat is the target document's format (JSON or YAML)
 	TargetSourceFormat parser.SourceFormat
-	// Changes contains all detected changes
+	// Changes contains all detected changes, ordered by path, then type, category and message
 	Changes []Change
 	// BreakingCount is the number of breaking changes (Critical + Error severity)
 	BreakingCount int
@@ -222,6 +226,13 @@ type Differ struct {
 	// and their severity levels. When nil, default rules are used.
 	// See BreakingRulesConfig for configuration options.
 	BreakingRules *BreakingRulesConfig
+
+	// sourceParams and targetParams read a parameter $ref in each document, for the
+	// run in progress.
+	sourceParams, targetParams paramutil.Resolver
+	// sourceBodies and targetBodies hold each document's reusable request bodies,
+	// keyed by the $ref that names them.
+	sourceBodies, targetBodies map[string]*parser.RequestBody
 }
 
 // New creates a new Differ instance with default settings
@@ -510,6 +521,7 @@ func (d *Differ) DiffParsed(source, target parser.ParseResult) (*DiffResult, err
 
 	// Perform unified diff (handles both ModeSimple and ModeBreaking)
 	d.diffUnified(source, target, result)
+	sortChanges(result.Changes)
 
 	// Filter out info-level changes if not requested
 	if !d.IncludeInfo {
@@ -537,6 +549,21 @@ func (d *Differ) DiffParsed(source, target parser.ParseResult) (*DiffResult, err
 	result.HasBreakingChanges = result.BreakingCount > 0
 
 	return result, nil
+}
+
+// sortChanges orders changes by path, then type, category and message. The
+// differ finds them by ranging maps, so the order they are found in is not the
+// order they are reported in; sorting once here fixes that for every caller and
+// leaves a path's own changes in a stable order.
+func sortChanges(changes []Change) {
+	slices.SortStableFunc(changes, func(a, b Change) int {
+		return cmp.Or(
+			strings.Compare(a.Path, b.Path),
+			strings.Compare(string(a.Type), string(b.Type)),
+			strings.Compare(string(a.Category), string(b.Category)),
+			strings.Compare(a.Message, b.Message),
+		)
+	})
 }
 
 // populateChangeLocation fills in Line/Column/File from the SourceMap if available.

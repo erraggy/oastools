@@ -30,7 +30,8 @@
 //
 // The validator checks document structure, required fields, format validation
 // (URLs, emails, media types), semantic constraints (operation ID uniqueness,
-// parameter consistency), and JSON schemas. Path validation includes checking
+// parameter consistency, runtime expressions in Links and Callback keys, local
+// $ref values read as JSON Pointers), and JSON schemas. Path validation includes checking
 // for malformed templates (unclosed braces, reserved characters, consecutive slashes)
 // and REST best practices (trailing slashes generate warnings when IncludeWarnings
 // is enabled). See the examples in example_test.go for more usage patterns.
@@ -57,7 +58,9 @@
 //
 // Some rules also stop applying as versions advance, and those are gated the
 // same way. An Operation without a responses field is an error at OAS 2.0 and
-// 3.0.x, and permitted from 3.1, because 3.1 removed the requirement.
+// 3.0.x, and permitted from 3.1, because 3.1 removed the requirement. A
+// responses field that is present must hold at least one response (a status
+// code, a range or default) in every version.
 //
 // The OAS 3.1 Info fields are gated too: info.summary and
 // info.license.identifier are errors in a 2.0 or 3.0.x document, and
@@ -69,7 +72,7 @@
 //   - Valid: Boolean indicating if document is valid
 //   - Version: Detected OpenAPI version (e.g., "3.0.3")
 //   - Errors: Validation errors with JSON path locations and optional OperationContext
-//   - Warnings: Best practice warnings, enum members no instance can match, and contradictory bounds (if IncludeWarnings is true)
+//   - Warnings: Best practice warnings, enum members no instance can match, contradictory bounds, and header names the specification ignores or that differ only in case (if IncludeWarnings is true)
 //   - Errors and Warnings are each sorted by path, then message
 //   - ErrorCount, WarningCount: Issue counts
 //   - Document: The validated document for chaining with other packages

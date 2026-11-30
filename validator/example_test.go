@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/validator"
@@ -70,8 +71,8 @@ func Example_customValidation() {
 	errors := 0
 	warnings := 0
 
-	for _, issue := range result.Errors {
-		// Severity levels: SeverityCritical=3, SeverityError=2, SeverityWarning=1, SeverityInfo=0
+	for _, issue := range slices.Concat(result.Errors, result.Warnings) {
+		// Severity levels: SeverityError=0, SeverityWarning=1, SeverityInfo=2, SeverityCritical=3
 		switch issue.Severity {
 		case validator.SeverityCritical:
 			errors++ // Critical issues are also errors
@@ -93,13 +94,11 @@ func Example_customValidation() {
 	fmt.Printf("- Errors: %d\n", errors)
 	fmt.Printf("- Warnings: %d\n", warnings)
 
-	// StrictMode treats warnings as errors for result.Valid
-	// IncludeWarnings populates result.Errors with warning-level issues
+	// StrictMode adds checks beyond the specification; it does not change which
+	// issues are errors. IncludeWarnings populates result.Warnings.
 
 	// The fixture is clean, so the severity switch above prints nothing. Its
-	// shape is what the example is for; asserting output for a document with
-	// several issues is not possible while their order varies between runs
-	// (#425).
+	// shape is what the example is for.
 
 	// Output:
 	// Validation complete:

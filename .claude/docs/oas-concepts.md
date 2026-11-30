@@ -32,7 +32,7 @@ All OAS versions utilize **JSON Schema Specification Draft 2020-12**: https://ww
 
 **OAS 2.0 Only:**
 
-- `allowEmptyValue`, `collectionFormat`, single `host`/`basePath`/`schemes`, bare-string `discriminator`
+- `collectionFormat`, single `host`/`basePath`/`schemes`, bare-string `discriminator`
 
 **OAS 3.0+ Only:**
 

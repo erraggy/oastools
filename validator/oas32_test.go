@@ -611,7 +611,7 @@ components:
 		{"Invalid HTTP status code", "webhooks.hook.additionalOperations.PURGE.responses.99"},
 		{"Invalid HTTP status code", "components.pathItems.Shared.additionalOperations.PURGE.responses.99"},
 		{"Path parameters must have required: true", "paths./pets/{id}.additionalOperations.PURGE.parameters[0]"},
-		{"does not resolve to a valid component", "paths./pets/{id}.additionalOperations.PURGE.parameters[1]"},
+		{"does not resolve to a location", "paths./pets/{id}.additionalOperations.PURGE.parameters[1]"},
 		{"must not have both example and examples", "paths./pets/{id}.additionalOperations.PURGE.parameters[2]"},
 		{"must not have both example and examples", "webhooks.hook.additionalOperations.PURGE.parameters[0]"},
 		{"references undefined security scheme", "paths./pets/{id}.additionalOperations.PURGE.security[0].undefinedScheme"},

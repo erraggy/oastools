@@ -457,7 +457,7 @@ paths:
 			// told it needs a schema or content: that check now skips $ref
 			// entries, so a broken chain is named once rather than twice.
 			wantErrors: []string{
-				"components.parameters.aliasParam: $ref '#/components/parameters/goneParam' does not resolve to a valid component",
+				"components.parameters.aliasParam: $ref '#/components/parameters/goneParam' does not resolve to a location",
 			},
 		},
 	}
@@ -522,7 +522,7 @@ paths:
 			var refErrors, undeclaredErrors int
 			for _, e := range result.Errors {
 				switch {
-				case strings.Contains(e.Message, "does not resolve to a valid component"):
+				case strings.Contains(e.Message, "does not resolve to a location"):
 					refErrors++
 				case strings.Contains(e.Message, "not declared in parameters"):
 					undeclaredErrors++

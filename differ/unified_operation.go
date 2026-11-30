@@ -2,9 +2,12 @@ package differ
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -12,9 +15,9 @@ import (
 func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path string, result *DiffResult) {
 	// Required changed
 	if source.Required != target.Required {
-		// Making optional parameter required is error, making required optional is warning
+		// Making an optional parameter required is an error, making a required one optional is info
 		d.addChangeConditional(result, path+".required", ChangeTypeModified, CategoryParameter,
-			!source.Required && target.Required, SeverityError, SeverityWarning,
+			!source.Required && target.Required, SeverityError, SeverityInfo,
 			source.Required, target.Required, fmt.Sprintf("required changed from %v to %v", source.Required, target.Required))
 	}
 
@@ -52,17 +55,60 @@ func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path str
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
-// diffParametersUnified compares Parameter slices
+// inheritedParams are the parameters a path item declares for each document. An
+// operation takes them along with its own, and its own override one with the
+// same name and location.
+type inheritedParams struct {
+	source, target []*parser.Parameter
+}
+
+// parameterKey is what makes two parameters the same one: the name and location.
+// A $ref that cannot be followed has neither, so the reference stands in.
+func parameterKey(param *parser.Parameter) string {
+	if param.Ref != "" && param.Name == "" && param.In == "" {
+		return "$ref:" + param.Ref
+	}
+	return paramutil.Identity(param.Name, param.In)
+}
+
+// parameterLabel is how a parameter is named in a change's path.
+func parameterLabel(param *parser.Parameter) string {
+	if param.Ref != "" && param.Name == "" && param.In == "" {
+		return "$ref:" + param.Ref
+	}
+	return param.Name + ":" + param.In
+}
+
+// effectiveParameters returns the parameters an operation takes: the path item's,
+// with the operation's own overriding the one of the same name and location. Each
+// $ref is read through resolver, since it carries no name or location until it is.
+func effectiveParameters(resolver paramutil.Resolver, pathLevel, own []*parser.Parameter) []*parser.Parameter {
+	effective := make(map[string]*parser.Parameter, len(pathLevel)+len(own))
+	for _, list := range [][]*parser.Parameter{pathLevel, own} {
+		for _, param := range list {
+			if param == nil {
+				continue
+			}
+			if resolved, ok := resolver.Resolve(param); ok {
+				param = resolved
+			}
+			effective[parameterKey(param)] = param
+		}
+	}
+	return slices.Collect(maps.Values(effective))
+}
+
+// diffParametersUnified compares the parameter lists two operations effectively take.
 func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path string, result *DiffResult) {
 	// Build maps by name+in for easier comparison
 	sourceMap := make(map[string]*parser.Parameter)
 	for _, param := range source {
-		sourceMap[paramutil.Identity(param.Name, param.In)] = param
+		sourceMap[parameterKey(param)] = param
 	}
 
 	targetMap := make(map[string]*parser.Parameter)
 	for _, param := range target {
-		targetMap[paramutil.Identity(param.Name, param.In)] = param
+		targetMap[parameterKey(param)] = param
 	}
 
 	// Find removed parameters
@@ -72,7 +118,7 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 			if d.Mode == ModeBreaking && sourceParam.Required {
 				severity = SeverityError
 			}
-			d.addChange(result, fmt.Sprintf("%s[%s:%s]", path, sourceParam.Name, sourceParam.In), ChangeTypeRemoved, CategoryParameter,
+			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), ChangeTypeRemoved, CategoryParameter,
 				severity, sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
 		}
 	}
@@ -83,16 +129,51 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 		if !exists {
 			severity := SeverityInfo
 			if d.Mode == ModeBreaking && targetParam.Required {
-				severity = SeverityWarning
+				severity = SeverityError
 			}
-			d.addChange(result, fmt.Sprintf("%s[%s:%s]", path, targetParam.Name, targetParam.In), ChangeTypeAdded, CategoryParameter,
+			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(targetParam)), ChangeTypeAdded, CategoryParameter,
 				severity, nil, targetParam, fmt.Sprintf("parameter %q in %s added", targetParam.Name, targetParam.In))
 			continue
 		}
 
 		// Compare parameter details
-		d.diffParameterUnified(sourceParam, targetParam, fmt.Sprintf("%s[%s:%s]", path, sourceParam.Name, sourceParam.In), result)
+		d.diffParameterUnified(sourceParam, targetParam, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), result)
 	}
+}
+
+// requestBodyRequired reports whether a request body is required, reading a $ref
+// through the document's reusable request bodies however long the chain is. One
+// that cannot be followed, or that loops, is not known to be required.
+func requestBodyRequired(bodies map[string]*parser.RequestBody, body *parser.RequestBody) bool {
+	var seen map[string]bool
+	for body != nil {
+		if body.Ref == "" {
+			return body.Required
+		}
+		if seen[body.Ref] {
+			return false
+		}
+		if seen == nil {
+			seen = make(map[string]bool)
+		}
+		seen[body.Ref] = true
+		body = lookupRequestBody(bodies, body.Ref)
+	}
+	return false
+}
+
+// lookupRequestBody finds the reusable request body a $ref names: as spelled
+// first, then with the name's percent-encoding and RFC 6901 escapes undone, the
+// order the parser and validator read a local reference in.
+func lookupRequestBody(bodies map[string]*parser.RequestBody, ref string) *parser.RequestBody {
+	token, ok := pathutil.CutRefPrefix(ref, pathutil.RefPrefixRequestBodies)
+	if !ok {
+		return nil
+	}
+	if body, ok := bodies[pathutil.RefPrefixRequestBodies+token]; ok {
+		return body
+	}
+	return bodies[pathutil.RefPrefixRequestBodies+pathutil.EscapeRefToken(pathutil.DecodeRefToken(token))]
 }
 
 // diffRequestBodyUnified compares RequestBody objects (OAS 3.x)
@@ -103,8 +184,8 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	if source == nil {
 		severity := SeverityInfo
-		if d.Mode == ModeBreaking && target.Required {
-			severity = SeverityWarning
+		if d.Mode == ModeBreaking && requestBodyRequired(d.targetBodies, target) {
+			severity = SeverityError
 		}
 		d.addChange(result, path, ChangeTypeAdded, CategoryRequestBody,
 			severity, nil, target, "request body added")
@@ -113,7 +194,7 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	if target == nil {
 		severity := SeverityWarning
-		if d.Mode == ModeBreaking && source.Required {
+		if d.Mode == ModeBreaking && requestBodyRequired(d.sourceBodies, source) {
 			severity = SeverityError
 		}
 		d.addChange(result, path, ChangeTypeRemoved, CategoryRequestBody,
@@ -185,7 +266,7 @@ func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaTyp
 }
 
 // diffOperationUnified compares Operation objects
-func (d *Differ) diffOperationUnified(source, target *parser.Operation, path string, result *DiffResult) {
+func (d *Differ) diffOperationUnified(source, target *parser.Operation, inherited inheritedParams, path string, result *DiffResult) {
 	// Compare operationId - important for code generation, considered a breaking change when modified
 	if source.OperationID != target.OperationID {
 		d.addChangeWithKey(result, path+".operationId", ChangeTypeModified, CategoryOperation,
@@ -205,7 +286,10 @@ func (d *Differ) diffOperationUnified(source, target *parser.Operation, path str
 	}
 
 	// Compare parameters
-	d.diffParametersUnified(source.Parameters, target.Parameters, path+".parameters", result)
+	d.diffParametersUnified(
+		effectiveParameters(d.sourceParams, inherited.source, source.Parameters),
+		effectiveParameters(d.targetParams, inherited.target, target.Parameters),
+		path+".parameters", result)
 
 	// Compare responses
 	d.diffResponsesUnified(source.Responses, target.Responses, path+".responses", result)
@@ -255,7 +339,7 @@ func (d *Differ) diffPathItemUnified(source, target *parser.PathItem, path strin
 		}
 
 		// Compare operations
-		d.diffOperationUnified(ops.source, ops.target, opPath, result)
+		d.diffOperationUnified(ops.source, ops.target, inheritedParams{source.Parameters, target.Parameters}, opPath, result)
 	}
 
 	// Compare PathItem extensions

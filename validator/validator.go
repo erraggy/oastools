@@ -2,6 +2,7 @@ package validator
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -301,6 +302,11 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 
 	// Add parser errors to validation result
 	for _, parseErr := range parseResult.Errors {
+		// An empty Responses Object is reported by the validator's own rule, at the
+		// object and with its specification link, so the parser's copy is left out.
+		if se, ok := errors.AsType[*parser.StructureError](parseErr); ok && se.Kind == parser.StructureEmptyResponses {
+			continue
+		}
 		result.Errors = append(result.Errors, ValidationError{
 			Path:     "document",
 			Message:  parseErr.Error(),
