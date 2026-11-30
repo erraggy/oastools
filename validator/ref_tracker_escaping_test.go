@@ -435,3 +435,54 @@ func TestRefTrackerEncodedSeparatorIsNotAName(t *testing.T) {
 	doc.Paths["/test"].Get.Responses.Codes["200"].Schema.Ref = "#/definitions/A~1properties~1b"
 	assert.Len(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Other"), 1)
 }
+
+// A reference into the middle of a schema counts as a reference to the component
+// that holds it, the way the joiner reads one, so what that component refers to
+// is in use by the operation too. Plain and encoded spellings agree.
+func TestRefTrackerFollowsPointersIntoASchema(t *testing.T) {
+	for _, ref := range []string{
+		"#/definitions/A/properties/b",
+		"#/definitions/A%2Fproperties%2Fb",
+		"#%2Fdefinitions%2FA%2Fproperties%2Fb",
+	} {
+		t.Run(ref, func(t *testing.T) {
+			doc := &parser.OAS2Document{
+				Swagger: "2.0",
+				Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+					OperationID: "testOp",
+					Responses: &parser.Responses{Codes: map[string]*parser.Response{
+						"200": {Schema: &parser.Schema{Ref: ref}},
+					}},
+				}}},
+				Definitions: map[string]*parser.Schema{
+					"A":              {Properties: map[string]*parser.Schema{"b": {Ref: "#/definitions/Used"}}},
+					"A/properties/b": {Properties: map[string]*parser.Schema{"x": {Ref: "#/definitions/Other"}}},
+					"Used":           {Type: "object"},
+					"Other":          {Type: "object"},
+				},
+			}
+			rt := buildRefTrackerOAS2(doc)
+			assert.Len(t, rt.getOperationsForComponent("definitions.Used"), 1)
+			assert.Empty(t, rt.getOperationsForComponent("definitions.Other"), "the definition named like the path is not what the reference selects")
+		})
+	}
+
+	t.Run("OAS 3.x", func(t *testing.T) {
+		doc := &parser.OAS3Document{
+			OpenAPI: "3.0.3",
+			Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+				OperationID: "testOp",
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{
+					"200": {Content: map[string]*parser.MediaType{"application/json": {
+						Schema: &parser.Schema{Ref: "#/components/schemas/A%2Fproperties%2Fb"},
+					}}},
+				}},
+			}}},
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"A":    {Properties: map[string]*parser.Schema{"b": {Ref: "#/components/schemas/Used"}}},
+				"Used": {Type: "object"},
+			}},
+		}
+		assert.Len(t, buildRefTrackerOAS3(doc).getOperationsForComponent("components.schemas.Used"), 1)
+	})
+}

@@ -351,23 +351,27 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 // written names the entry as written first, and the percent-decoded one second. A
 // reference that encodes its prefix is decoded as a whole, so a name that holds a
 // literal percent sequence is not preferred over the one it decodes to.
+//
+// A pointer that goes deeper than the entry (a separator, written or produced by
+// decoding, ends the entry's name) is a reference into a schema, which counts as a
+// reference to the entry that holds it, as it does in the joiner.
 func lookupSchema(schemas map[string]*parser.Schema, ref, prefix string) (*parser.Schema, bool) {
 	token, ok := pathutil.CutRefPrefix(ref, prefix)
 	if !ok {
 		return nil, false
 	}
 	if strings.HasPrefix(ref, prefix) {
-		if schema, found := schemas[pathutil.UnescapeRefToken(token)]; found {
+		first, _, _ := strings.Cut(token, "/")
+		if schema, found := schemas[pathutil.UnescapeRefToken(first)]; found {
 			return schema, true
 		}
 	}
-	// A separator the percent-decoding produces separates tokens, and the schema
-	// it denotes is inside another entry, which the tracker does not follow. A
-	// slash that came from "~1" is part of the name, and DecodeRefToken keeps it.
-	if decoded, err := url.PathUnescape(token); err == nil && strings.Contains(decoded, "/") {
-		return nil, false
+	decoded, err := url.PathUnescape(token)
+	if err != nil {
+		decoded = token
 	}
-	schema, found := schemas[pathutil.DecodeRefToken(token)]
+	first, _, _ := strings.Cut(decoded, "/")
+	schema, found := schemas[pathutil.UnescapeRefToken(first)]
 	return schema, found
 }
 
