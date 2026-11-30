@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -583,6 +584,15 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 			if !ok {
 				delete(r.resolving, ref)
 				return r.recordRefError(fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved))
+			}
+
+			// An object that is its own target has nothing to copy over itself, and
+			// clearing its siblings first would lose them. It is a loop, left as
+			// written.
+			if reflect.ValueOf(resolvedMap).UnsafePointer() == reflect.ValueOf(v).UnsafePointer() {
+				r.hasCircularRefs = true
+				delete(r.resolving, ref)
+				return nil
 			}
 
 			// Replace the current object with the resolved content. The source $ref

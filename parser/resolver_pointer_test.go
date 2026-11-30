@@ -76,3 +76,24 @@ func TestResolveAllRefsReferenceLoop(t *testing.T) {
 	_ = r.ResolveAllRefs(doc)
 	assert.True(t, r.HasCircularRefs())
 }
+
+// An object that refers to itself keeps its own content: it is its own target, so
+// there is nothing to copy over it, and the reference is reported as circular.
+func TestResolveAllRefsSelfReferenceKeepsSiblings(t *testing.T) {
+	t.Run("a named member", func(t *testing.T) {
+		doc := map[string]any{"a": map[string]any{"$ref": "#/a", "type": "string", "description": "keep me"}}
+		r := NewRefResolver("", 0, 0, 0)
+		require.NoError(t, r.ResolveAllRefs(doc))
+
+		assert.Equal(t, map[string]any{"$ref": "#/a", "type": "string", "description": "keep me"}, doc["a"])
+		assert.True(t, r.HasCircularRefs())
+	})
+	t.Run("the member named empty", func(t *testing.T) {
+		doc := map[string]any{"": map[string]any{"$ref": "#/", "type": "string"}}
+		r := NewRefResolver("", 0, 0, 0)
+		require.NoError(t, r.ResolveAllRefs(doc))
+
+		assert.Equal(t, map[string]any{"$ref": "#/", "type": "string"}, doc[""])
+		assert.True(t, r.HasCircularRefs())
+	})
+}

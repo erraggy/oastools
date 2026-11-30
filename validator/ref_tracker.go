@@ -361,6 +361,12 @@ func lookupSchema(schemas map[string]*parser.Schema, ref, prefix string) (*parse
 			return schema, true
 		}
 	}
+	// A separator the percent-decoding produces separates tokens, and the schema
+	// it denotes is inside another entry, which the tracker does not follow. A
+	// slash that came from "~1" is part of the name, and DecodeRefToken keeps it.
+	if decoded, err := url.PathUnescape(token); err == nil && strings.Contains(decoded, "/") {
+		return nil, false
+	}
 	schema, found := schemas[pathutil.DecodeRefToken(token)]
 	return schema, found
 }

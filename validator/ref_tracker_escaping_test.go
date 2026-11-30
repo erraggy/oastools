@@ -410,3 +410,28 @@ func TestRefTrackerFollowsEachSpellingOfAReference(t *testing.T) {
 	ops = buildRefTrackerOAS2(doc2).getOperationsForComponent("definitions.Decoded")
 	require.Len(t, ops, 1)
 }
+
+// A percent-encoded separator is a separator once the fragment is decoded, so a
+// reference to "A%2Fproperties%2Fb" denotes the schema inside "A", and a
+// definition that happens to be named "A/properties/b" is not what it selects.
+func TestRefTrackerEncodedSeparatorIsNotAName(t *testing.T) {
+	doc := &parser.OAS2Document{
+		Swagger: "2.0",
+		Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+			OperationID: "testOp",
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{
+				"200": {Schema: &parser.Schema{Ref: "#/definitions/A%2Fproperties%2Fb"}},
+			}},
+		}}},
+		Definitions: map[string]*parser.Schema{
+			"A":              {Properties: map[string]*parser.Schema{"b": {Type: "string"}}},
+			"A/properties/b": {Properties: map[string]*parser.Schema{"x": {Ref: "#/definitions/Other"}}},
+			"Other":          {Type: "object"},
+		},
+	}
+	assert.Empty(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Other"))
+
+	// "~1" is the escape for a slash inside a name, so that spelling still names it.
+	doc.Paths["/test"].Get.Responses.Codes["200"].Schema.Ref = "#/definitions/A~1properties~1b"
+	assert.Len(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Other"), 1)
+}
