@@ -75,6 +75,14 @@ type Responses struct {
 	Extra map[string]any `yaml:"-" json:"-"`
 }
 
+// IsEmpty reports whether a Responses Object that is present holds no response.
+// Only Default and the entries of Codes are responses: the specification
+// extensions in Extra are not. A nil receiver is an absent object, which is a
+// different question, so it reports false.
+func (r *Responses) IsEmpty() bool {
+	return r != nil && r.Default == nil && len(r.Codes) == 0
+}
+
 // UnmarshalYAML implements custom unmarshaling for Responses. It sorts the
 // mapping's keys into Default, Extra and Codes: `default` to its own field, a
 // specification extension (e.g. "x-custom") to Extra, and everything else to

@@ -123,14 +123,16 @@ components:
 }
 
 // emptyResponsesPaths returns the paths of every empty-Responses error the
-// document produces, in the order the validator reports them.
+// validator's own rule produces. The parser's structure check reports the same
+// fault for the operations it walks, under the path "document", and that copy
+// is the parser's to test.
 func emptyResponsesPaths(t *testing.T, spec string) []string {
 	t.Helper()
 
 	result := validateSpec(t, spec)
 	var paths []string
 	for _, e := range result.Errors {
-		if strings.Contains(e.Message, emptyResponsesMarker) {
+		if e.Path != "document" && strings.Contains(e.Message, emptyResponsesMarker) {
 			paths = append(paths, e.Path)
 		}
 	}

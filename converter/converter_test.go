@@ -1489,3 +1489,23 @@ func TestConvertWithOptionsReturnsNilResultOnFailure(t *testing.T) {
 		})
 	}
 }
+
+// A Responses Object that is present and empty is a structure error, and the
+// converter refuses a document with one rather than carrying it to the target.
+func TestConvertRefusesEmptyResponses(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info:
+  title: T
+  version: "1"
+paths:
+  /a:
+    get:
+      responses: {}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	_, err = New().ConvertParsed(*parseResult, "3.1.0")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parse error")
+}

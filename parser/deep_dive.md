@@ -432,7 +432,8 @@ document was produced: the input could not be read (a missing file, a failed
 fetch, a size limit) or could not be decoded (malformed YAML or JSON, an
 unsupported version, a value of the wrong type for its field). A document that
 decodes but breaks a rule of the specification comes back with the problem in
-`result.Errors`, and an invalid response status code is one of those. Treating a
+`result.Errors`: an invalid response status code is one of those, and so is a
+`responses` object that is present and holds no response. Treating a
 nil `err` as "this document is valid" misses every structural fault.
 
 `result.Errors` is filled by structure validation, which
