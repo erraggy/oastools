@@ -483,6 +483,56 @@ func TestRefTrackerFollowsPointersIntoASchema(t *testing.T) {
 				"Used": {Type: "object"},
 			}},
 		}
-		assert.Len(t, buildRefTrackerOAS3(doc).getOperationsForComponent("components.schemas.Used"), 1)
+		rt := buildRefTrackerOAS3(doc)
+		assert.Len(t, rt.getOperationsForComponent("components.schemas.Used"), 1)
+		assert.Len(t, rt.getOperationsForComponent("components.schemas.A"), 1, "the holding component")
 	})
+}
+
+// A reference into a schema also records the component that holds it, so an
+// issue on the component itself finds the operation.
+func TestRefTrackerRecordsTheHoldingComponent(t *testing.T) {
+	for _, ref := range []string{"#/definitions/A/properties/b", "#/definitions/A%2Fproperties%2Fb"} {
+		t.Run(ref, func(t *testing.T) {
+			doc := &parser.OAS2Document{
+				Swagger: "2.0",
+				Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+					OperationID: "testOp",
+					Responses: &parser.Responses{Codes: map[string]*parser.Response{
+						"200": {Schema: &parser.Schema{Ref: ref}},
+					}},
+				}}},
+				Definitions: map[string]*parser.Schema{"A": {Properties: map[string]*parser.Schema{"b": {Type: "string"}}}},
+			}
+			rt := buildRefTrackerOAS2(doc)
+			assert.Len(t, rt.getOperationsForComponent("definitions.A"), 1, "an issue on the component itself")
+			assert.Len(t, rt.getOperationsForComponent("definitions.A.properties.b"), 1)
+		})
+	}
+}
+
+// When a definition is literally named with an encoded separator, a pointer under
+// it may resolve through the name as written or through the decoded one, and the
+// tracker cannot tell which without walking the schema, so it follows both.
+func TestRefTrackerFollowsBothReadingsOfAnAmbiguousPointer(t *testing.T) {
+	doc := &parser.OAS2Document{
+		Swagger: "2.0",
+		Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+			OperationID: "testOp",
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{
+				"200": {Schema: &parser.Schema{Ref: "#/definitions/A%2Fproperties%2Fb/properties/c"}},
+			}},
+		}}},
+		Definitions: map[string]*parser.Schema{
+			"A":                  {Properties: map[string]*parser.Schema{"b": {Properties: map[string]*parser.Schema{"c": {Ref: "#/definitions/ViaDecoded"}}}}},
+			"A%2Fproperties%2Fb": {Properties: map[string]*parser.Schema{"c": {Ref: "#/definitions/ViaLiteral"}}},
+			"ViaDecoded":         {Type: "object"},
+			"ViaLiteral":         {Type: "object"},
+			"Unrelated":          {Type: "object"},
+		},
+	}
+	rt := buildRefTrackerOAS2(doc)
+	assert.Len(t, rt.getOperationsForComponent("definitions.ViaDecoded"), 1)
+	assert.Len(t, rt.getOperationsForComponent("definitions.ViaLiteral"), 1)
+	assert.Empty(t, rt.getOperationsForComponent("definitions.Unrelated"))
 }

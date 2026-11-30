@@ -315,8 +315,9 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 
 		// Follow the ref to track transitive dependencies
 		if components != nil {
-			if resolved, ok := lookupSchema(components.Schemas, schema.Ref, pathutil.RefPrefixSchemas); ok {
-				rt.trackSchemaRefs(resolved, opRef, components, visited)
+			for _, held := range lookupSchemas(components.Schemas, schema.Ref, pathutil.RefPrefixSchemas) {
+				rt.addComponentRef(normalizeRef(pathutil.SchemaRef(held.name)), opRef)
+				rt.trackSchemaRefs(held.schema, opRef, components, visited)
 			}
 		}
 		return
@@ -346,33 +347,53 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 	}
 }
 
-// lookupSchema finds the entry of schemas a reference under prefix names, the way
-// [pathutil.ResolvePointer] reads it. A reference that spells its prefix as
-// written names the entry as written first, and the percent-decoded one second. A
-// reference that encodes its prefix is decoded as a whole, so a name that holds a
-// literal percent sequence is not preferred over the one it decodes to.
+// heldSchema is an entry of a schemas map a reference leads into.
+type heldSchema struct {
+	name   string
+	schema *parser.Schema
+}
+
+// lookupSchemas finds the entries of schemas a reference under prefix leads into,
+// the way [pathutil.ResolvePointer] reads it. A reference that spells its prefix
+// as written names the entry as written first, and the percent-decoded one
+// second. A reference that encodes its prefix is decoded as a whole, so a name
+// that holds a literal percent sequence is not preferred over the one it decodes
+// to.
 //
 // A pointer that goes deeper than the entry (a separator, written or produced by
 // decoding, ends the entry's name) is a reference into a schema, which counts as a
-// reference to the entry that holds it, as it does in the joiner.
-func lookupSchema(schemas map[string]*parser.Schema, ref, prefix string) (*parser.Schema, bool) {
+// reference to the entry that holds it, as it does in the joiner. Whether such a
+// pointer resolves through the name as written or the decoded one depends on what
+// is below the entry, which the tracker does not walk, so both are returned when
+// both exist.
+func lookupSchemas(schemas map[string]*parser.Schema, ref, prefix string) []heldSchema {
 	token, ok := pathutil.CutRefPrefix(ref, prefix)
 	if !ok {
-		return nil, false
+		return nil
 	}
+
+	var held []heldSchema
 	if strings.HasPrefix(ref, prefix) {
-		first, _, _ := strings.Cut(token, "/")
-		if schema, found := schemas[pathutil.UnescapeRefToken(first)]; found {
-			return schema, true
+		first, _, deeper := strings.Cut(token, "/")
+		name := pathutil.UnescapeRefToken(first)
+		if schema, found := schemas[name]; found {
+			held = append(held, heldSchema{name, schema})
+			if !deeper {
+				return held
+			}
 		}
 	}
+
 	decoded, err := url.PathUnescape(token)
 	if err != nil {
 		decoded = token
 	}
 	first, _, _ := strings.Cut(decoded, "/")
-	schema, found := schemas[pathutil.UnescapeRefToken(first)]
-	return schema, found
+	name := pathutil.UnescapeRefToken(first)
+	if schema, found := schemas[name]; found && (len(held) == 0 || held[0].name != name) {
+		held = append(held, heldSchema{name, schema})
+	}
+	return held
 }
 
 // trackSchemaRefsOAS2 tracks refs in an OAS2 schema.
@@ -390,8 +411,9 @@ func (rt *refTracker) trackSchemaRefsOAS2(schema *parser.Schema, opRef operation
 		rt.addRef(schema.Ref, opRef)
 
 		// Follow the ref
-		if resolved, ok := lookupSchema(definitions, schema.Ref, pathutil.RefPrefixDefinitions); ok {
-			rt.trackSchemaRefsOAS2(resolved, opRef, definitions, visited)
+		for _, held := range lookupSchemas(definitions, schema.Ref, pathutil.RefPrefixDefinitions) {
+			rt.addComponentRef(normalizeRef(pathutil.DefinitionRef(held.name)), opRef)
+			rt.trackSchemaRefsOAS2(held.schema, opRef, definitions, visited)
 		}
 		return
 	}
