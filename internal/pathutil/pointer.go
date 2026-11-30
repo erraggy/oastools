@@ -55,11 +55,8 @@ func ResolvePointer(root any, ref string) (any, bool) {
 	if err != nil {
 		return nil, false
 	}
-	rest, ok := strings.CutPrefix(decoded, "/")
-	if !ok || decoded == fragment {
-		return nil, false
-	}
-	return walkPointer(root, rest)
+	// IsLocalPointerRef guarantees the decoded fragment opens with "/".
+	return walkPointer(root, strings.TrimPrefix(decoded, "/"))
 }
 
 // walkPointer follows the "/"-separated tokens in path, with no leading slash.

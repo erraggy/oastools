@@ -284,3 +284,14 @@ func TestRefTrackerFollowsEncodedRefsOAS2(t *testing.T) {
 		})
 	}
 }
+
+// A reference with nothing to decode, or an invalid percent sequence, has no
+// decoded spelling.
+func TestNormalizeDecodedRef(t *testing.T) {
+	assert.Equal(t, "components.schemas.Pet", normalizeDecodedRef("#/components/schemas/P%65t"))
+	assert.Equal(t, "components.schemas.Pet", normalizeDecodedRef("#%2Fcomponents%2Fschemas%2FPet"))
+	assert.Empty(t, normalizeDecodedRef("#/components/schemas/Pet"), "nothing to decode")
+	assert.Empty(t, normalizeDecodedRef("#/components/schemas/Pet%zz"), "invalid percent sequence")
+	assert.Empty(t, normalizeDecodedRef("%23/components/schemas/Pet"), "an escaped hash is not a fragment")
+	assert.Empty(t, normalizeDecodedRef("#anchor%41"), "not a pointer")
+}

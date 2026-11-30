@@ -1,6 +1,7 @@
 package validator
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -572,4 +573,26 @@ paths:
 	errs := validationErrors(t, spec)
 	require.NotEmpty(t, errs)
 	assert.Contains(t, strings.Join(errs, "\n"), "cycle")
+}
+
+// A chain of inline references longer than the walk follows ends there, and the
+// resolver reports it as too long rather than the walk running on.
+func TestInlineParameterRefChainTooLong(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths:\n")
+	const links = 14
+	for i := 0; i < links; i++ {
+		next := i + 1
+		b.WriteString("  /p" + strconv.Itoa(i) + ":\n    parameters:\n")
+		if i == links-1 {
+			b.WriteString("      - {name: a, in: query, schema: {type: string}}\n")
+			continue
+		}
+		b.WriteString("      - $ref: '#/paths/~1p" + strconv.Itoa(next) + "/parameters/0'\n")
+	}
+	b.WriteString("  /use:\n    get:\n      parameters:\n        - $ref: '#/paths/~1p0/parameters/0'\n      responses:\n        \"200\": {description: ok}\n")
+
+	errs := validationErrors(t, b.String())
+	require.NotEmpty(t, errs)
+	assert.Contains(t, strings.Join(errs, "\n"), "too long")
 }

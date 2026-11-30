@@ -20,6 +20,10 @@ func TestResolveLocalRootPointers(t *testing.T) {
 	_, err = r.ResolveLocal(doc, "#/")
 	assert.Error(t, err)
 
+	got, err = r.ResolveLocal(doc, "")
+	require.NoError(t, err)
+	assert.Equal(t, doc, got, "an empty reference is the document")
+
 	got, err = r.ResolveLocal(map[string]any{"": "empty"}, "#/")
 	require.NoError(t, err)
 	assert.Equal(t, "empty", got)

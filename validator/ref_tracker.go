@@ -449,11 +449,8 @@ func normalizeDecodedRef(ref string) string {
 	if err != nil {
 		return ""
 	}
-	body, ok := strings.CutPrefix(decoded, "/")
-	if !ok {
-		return ""
-	}
-	return unescapeRefBody(body)
+	// IsLocalPointerRef guarantees the decoded fragment opens with "/".
+	return unescapeRefBody(strings.TrimPrefix(decoded, "/"))
 }
 
 // unescapeRefBody converts the body of a local $ref — everything after "#/" — to
