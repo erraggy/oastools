@@ -111,6 +111,53 @@ func TestOperationContext_ReadingThatLandsOnAnOperationWins(t *testing.T) {
 	}
 }
 
+// A path held with no item (a nil entry) is still a key the document holds, so its
+// name is read whole.
+func TestOperationContext_NilPathItemIsStillHeld(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.1.0",
+		Paths: parser.Paths{
+			"/v1.0/{id}":   &parser.PathItem{Get: &parser.Operation{OperationID: "byID"}},
+			"/v1.0/{name}": nil,
+		},
+		Webhooks: map[string]*parser.PathItem{"order.created": nil},
+	}
+	tracker := buildRefTrackerOAS3(doc)
+
+	ctx := tracker.getOperationContext("paths./v1.0/{name}", doc)
+	require.NotNil(t, ctx)
+	assert.Equal(t, "/v1.0/{name}", ctx.Path)
+
+	ctx = tracker.getOperationContext("webhooks.order.created", doc)
+	require.NotNil(t, ctx)
+	assert.Equal(t, "order.created", ctx.Path)
+	assert.True(t, ctx.IsWebhook)
+}
+
+// The reading that lands on an operation has to find that operation: a shorter
+// path that holds no GET does not take an issue away from the longer path.
+func TestOperationContext_PreferredReadingNeedsTheOperation(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0",
+		Paths: parser.Paths{
+			"/v2/users":                      &parser.PathItem{Post: &parser.Operation{OperationID: "postV2"}},
+			"/v2/users.get":                  &parser.PathItem{Put: &parser.Operation{OperationID: "putOdd"}},
+			"/v3":                            &parser.PathItem{AdditionalOperations: map[string]*parser.Operation{"PURGE": nil}},
+			"/v3.additionalOperations.PURGE": &parser.PathItem{},
+		},
+	}
+	tracker := buildRefTrackerOAS3(doc)
+
+	ctx := tracker.getOperationContext("paths./v2/users.get.parameters[0]", doc)
+	require.NotNil(t, ctx)
+	assert.Equal(t, "/v2/users.get", ctx.Path)
+	assert.Empty(t, ctx.Method)
+
+	ctx = tracker.getOperationContext("paths./v3.additionalOperations.PURGE.requestBody", doc)
+	require.NotNil(t, ctx)
+	assert.Equal(t, "/v3.additionalOperations.PURGE", ctx.Path, "a nil custom operation is no operation")
+}
+
 // A text that is no key of the document is never taken as one because a method
 // follows it.
 func TestOperationContext_ANameTheDocumentDoesNotHoldIsNotTaken(t *testing.T) {
@@ -202,8 +249,15 @@ func TestValidate_DottedKeysCarryLocationAndOperation(t *testing.T) {
 // OAS 2.0 has no webhooks, and a document of another type holds no path items.
 func TestPathItemFor_NoItem(t *testing.T) {
 	oas2 := &parser.OAS2Document{Paths: parser.Paths{"/a": &parser.PathItem{}}}
-	assert.NotNil(t, pathItemFor(oas2, "/a", false))
-	assert.Nil(t, pathItemFor(oas2, "/a", true))
-	assert.Nil(t, pathItemFor(nil, "/a", false))
-	assert.Nil(t, pathItemFor("not a document", "/a", true))
+	item, held := pathItemFor(oas2, "/a", false)
+	assert.True(t, held)
+	assert.NotNil(t, item)
+	for _, doc := range []any{oas2, nil, "not a document"} {
+		item, held = pathItemFor(doc, "/a", true)
+		assert.False(t, held)
+		assert.Nil(t, item)
+	}
+	item, held = pathItemFor(&parser.OAS3Document{Paths: parser.Paths{"/n": nil}}, "/n", false)
+	assert.True(t, held, "a nil entry is held")
+	assert.Nil(t, item)
 }

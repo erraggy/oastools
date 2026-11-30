@@ -493,7 +493,10 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 	// The path or webhook name is read against the document's own keys, since a
 	// name may hold dots ("/v1.0/users", "order.created").
 	name := strings.TrimPrefix(issuePath, prefix)
-	holds := func(key string) bool { return pathItemFor(doc, key, isWebhook) != nil }
+	holds := func(key string) bool {
+		_, held := pathItemFor(doc, key, isWebhook)
+		return held
+	}
 	// A reading that lands on an operation wins over one that does not, then the
 	// longer key wins: a path "/v2/users.get" must not take the operation GET of
 	// "/v2/users" away from an issue under it.
@@ -501,8 +504,7 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 		if !holds(key) {
 			return false
 		}
-		method, _ := methodAt(doc, key, isWebhook, rest)
-		return method != ""
+		return operationAt(doc, key, isWebhook, rest) != nil
 	})
 	if !found {
 		pathOrName, remainder, hasRemainder, found = cutKey(name, func(key, _ string) bool { return holds(key) })
@@ -657,20 +659,36 @@ func getWebhookOperationID(doc any, webhookName, method string) string {
 }
 
 // pathItemFor returns the path item the document holds under key: a webhook
-// when isWebhook, a path otherwise. Webhooks exist only in OAS 3.1+.
-func pathItemFor(doc any, key string, isWebhook bool) *parser.PathItem {
+// when isWebhook, a path otherwise. held reports whether the document has the
+// key at all, since an entry may be nil. Webhooks exist only in OAS 3.1+.
+func pathItemFor(doc any, key string, isWebhook bool) (item *parser.PathItem, held bool) {
 	switch d := doc.(type) {
 	case *parser.OAS3Document:
 		if isWebhook {
-			return d.Webhooks[key]
+			item, held = d.Webhooks[key]
+		} else {
+			item, held = d.Paths[key]
 		}
-		return d.Paths[key]
 	case *parser.OAS2Document:
 		if !isWebhook {
-			return d.Paths[key]
+			item, held = d.Paths[key]
 		}
 	}
-	return nil
+	return item, held
+}
+
+// operationAt returns the operation rest begins with under the path item held at
+// pathOrName, or nil when rest begins with no method the item has an operation for.
+func operationAt(doc any, pathOrName string, isWebhook bool, rest string) *parser.Operation {
+	item, _ := pathItemFor(doc, pathOrName, isWebhook)
+	method, custom := methodAt(doc, pathOrName, isWebhook, rest)
+	if custom != nil {
+		return custom
+	}
+	if item == nil || method == "" {
+		return nil
+	}
+	return operationFor(item, method)
 }
 
 // methodAt returns the method rest begins with: a standard one, or a custom
@@ -707,7 +725,7 @@ func cutKey(s string, accept func(key, rest string) bool) (key, rest string, mor
 // item holds. It returns "" and nil when it is not. The method is read against
 // the item's own keys, not up to the next dot, since a method name may hold one.
 func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
-	item := pathItemFor(doc, pathOrName, isWebhook)
+	item, _ := pathItemFor(doc, pathOrName, isWebhook)
 	after, ok := strings.CutPrefix(rest, "additionalOperations.")
 	if item == nil || !ok {
 		return "", nil
@@ -724,29 +742,34 @@ func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (st
 
 // getOperationIDFromPathItem extracts operationId for a method from a PathItem.
 func getOperationIDFromPathItem(item *parser.PathItem, method string) string {
-	var op *parser.Operation
-	switch method {
-	case "GET":
-		op = item.Get
-	case "PUT":
-		op = item.Put
-	case "POST":
-		op = item.Post
-	case "DELETE":
-		op = item.Delete
-	case "OPTIONS":
-		op = item.Options
-	case "HEAD":
-		op = item.Head
-	case "PATCH":
-		op = item.Patch
-	case "TRACE":
-		op = item.Trace
-	case "QUERY":
-		op = item.Query
-	}
-	if op != nil {
+	if op := operationFor(item, method); op != nil {
 		return op.OperationID
 	}
 	return ""
+}
+
+// operationFor returns the item's operation for an upper case standard method,
+// or nil.
+func operationFor(item *parser.PathItem, method string) *parser.Operation {
+	switch method {
+	case "GET":
+		return item.Get
+	case "PUT":
+		return item.Put
+	case "POST":
+		return item.Post
+	case "DELETE":
+		return item.Delete
+	case "OPTIONS":
+		return item.Options
+	case "HEAD":
+		return item.Head
+	case "PATCH":
+		return item.Patch
+	case "TRACE":
+		return item.Trace
+	case "QUERY":
+		return item.Query
+	}
+	return nil
 }
