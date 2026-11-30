@@ -666,11 +666,8 @@ func convertRefToJSONPath(ref string) string {
 		return "" // Only handle local refs
 	}
 
+	// "#/" is the member named "" (RFC 6901), so it has one empty token.
 	trimmed := strings.TrimPrefix(ref, "#/")
-	// Handle root ref "#/" -> "$"
-	if trimmed == "" {
-		return "$"
-	}
 
 	parts := strings.Split(trimmed, "/")
 	jsonPath := "$"

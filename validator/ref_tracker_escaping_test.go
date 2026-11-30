@@ -364,3 +364,49 @@ func TestValidateParsedGivesTrackerTheComponents(t *testing.T) {
 		})
 	}
 }
+
+// Two spellings of one normalized name can select different definitions, so each
+// is followed. Here the literal "P%65t" and the "Pet" it decodes to are both
+// referenced from one response, and only "Pet" refers to "Decoded".
+func TestRefTrackerFollowsEachSpellingOfAReference(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+			OperationID: "testOp",
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{
+				"200": {Content: map[string]*parser.MediaType{"application/json": {Schema: &parser.Schema{AllOf: []*parser.Schema{
+					{Ref: "#/components/schemas/P%65t"},
+					{Ref: "#%2Fcomponents/schemas/P%65t"},
+				}}}}},
+			}},
+		}}},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"P%65t":   {Type: "object"},
+			"Pet":     {Properties: map[string]*parser.Schema{"d": {Ref: "#/components/schemas/Decoded"}}},
+			"Decoded": {Type: "object"},
+		}},
+	}
+	ops := buildRefTrackerOAS3(doc).getOperationsForComponent("components.schemas.Decoded")
+	require.Len(t, ops, 1)
+	assert.Equal(t, "testOp", ops[0].OperationID)
+
+	doc2 := &parser.OAS2Document{
+		Swagger: "2.0",
+		Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+			OperationID: "testOp",
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{
+				"200": {Schema: &parser.Schema{AllOf: []*parser.Schema{
+					{Ref: "#/definitions/P%65t"},
+					{Ref: "#%2Fdefinitions/P%65t"},
+				}}},
+			}},
+		}}},
+		Definitions: map[string]*parser.Schema{
+			"P%65t":   {Type: "object"},
+			"Pet":     {Properties: map[string]*parser.Schema{"d": {Ref: "#/definitions/Decoded"}}},
+			"Decoded": {Type: "object"},
+		},
+	}
+	ops = buildRefTrackerOAS2(doc2).getOperationsForComponent("definitions.Decoded")
+	require.Len(t, ops, 1)
+}

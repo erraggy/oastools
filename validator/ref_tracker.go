@@ -304,11 +304,12 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 
 	// Handle $ref
 	if schema.Ref != "" {
-		normalized := normalizeRef(schema.Ref)
-		if visited[normalized] {
+		// Keyed by the reference as written: two spellings can normalize alike
+		// and still select different schemas.
+		if visited[schema.Ref] {
 			return // Avoid infinite loops
 		}
-		visited[normalized] = true
+		visited[schema.Ref] = true
 
 		rt.addRef(schema.Ref, opRef)
 
@@ -371,11 +372,10 @@ func (rt *refTracker) trackSchemaRefsOAS2(schema *parser.Schema, opRef operation
 	}
 
 	if schema.Ref != "" {
-		normalized := normalizeRef(schema.Ref)
-		if visited[normalized] {
+		if visited[schema.Ref] {
 			return
 		}
-		visited[normalized] = true
+		visited[schema.Ref] = true
 
 		rt.addRef(schema.Ref, opRef)
 

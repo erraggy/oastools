@@ -619,9 +619,10 @@ func TestConvertRefToJSONPath(t *testing.T) {
 			want: "",
 		},
 		{
-			name: "root ref returns just $",
+			// "#/" is the member named "" (RFC 6901), not the document.
+			name: "slash ref is the empty-named member",
 			ref:  "#/",
-			want: "$",
+			want: "$['']",
 		},
 	}
 
