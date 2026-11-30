@@ -68,9 +68,6 @@ func (v *Validator) checkLinkDeclarations(link *parser.Link, path string, scope 
 // validateCallbackRefExpressions checks the keys of each callback an operation
 // reaches by `$ref`, for the request parameters they name.
 func (v *Validator) validateCallbackRefExpressions(refs map[string]*parser.Reference, path string, scope exprScope, result *ValidationResult) {
-	if scope.op == nil || v.components == nil {
-		return
-	}
 	for name, ref := range refs {
 		callback := v.callbackTarget(ref)
 		if callback == nil {

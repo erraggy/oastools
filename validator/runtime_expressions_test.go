@@ -630,3 +630,50 @@ components:
 	assert.NotContains(t, nine, "paths./a.get.responses.200.links.l.$ref")
 	assert.Contains(t, nine, "paths./a.get.callbacks.viaAlias.$ref")
 }
+
+// TestAbsentPiecesAreSkipped covers a document with no `components` at all, a
+// null link and a null parameter in a list: each is a state a decoder can
+// produce, and none holds an expression to check.
+func TestAbsentPiecesAreSkipped(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - null
+        - {name: q, in: query, schema: {type: string}}
+      callbacks:
+        byRef: {$ref: '#/components/callbacks/X'}
+        nothing: null
+      responses:
+        "200":
+          description: OK
+          links:
+            nothing: null
+            byRef: {$ref: '#/components/links/X'}
+            declared: {operationId: x, parameters: {a: $request.query.q}}
+        "201": {$ref: '#/components/responses/X'}
+`
+	assert.Empty(t, undeclaredPaths(t, spec))
+}
+
+// TestAResponseReferenceCycleEnds covers a response that refers back to itself
+// through another: the walk is bounded, so it ends and reports nothing.
+func TestAResponseReferenceCycleEnds(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200": {$ref: '#/components/responses/A'}
+components:
+  responses:
+    A: {$ref: '#/components/responses/B'}
+    B: {$ref: '#/components/responses/A'}
+`
+	assert.Empty(t, undeclaredPaths(t, spec))
+}
