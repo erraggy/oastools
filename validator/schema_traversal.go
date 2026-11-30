@@ -93,6 +93,7 @@ func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Call
 			continue
 		}
 		for expr, item := range *cb {
+			v.checkRuntimeExpression(expr, path+".callbacks."+name+"."+expr, result)
 			v.validatePathItemSchemas(item, path+".callbacks."+name+"."+expr, result, visited, depth)
 		}
 	}
@@ -132,6 +133,7 @@ func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, 
 	if resp == nil {
 		return
 	}
+	v.validateLinkExpressions(resp.Links, path, result)
 	v.validateContentSchemas(resp.Content, path, result)
 	v.validateHeaderMapNames(resp.Headers, path, refResponse, result)
 	v.validateHeaderMapSchemas(resp.Headers, path, result)
@@ -263,6 +265,9 @@ func (v *Validator) validateOAS3ComponentSchemas(c *parser.Components, result *V
 	}
 	for name, resp := range c.Responses {
 		v.validateResponseSchemas(resp, "components.responses."+name, result)
+	}
+	for name, link := range c.Links {
+		v.validateLinkObjectExpressions(link, "components.links."+name, result)
 	}
 	for name, param := range c.Parameters {
 		v.validateParameterSchemas(param, "components.parameters."+name, result)
