@@ -28,6 +28,21 @@ type refTracker struct {
 	// componentToOps maps normalized component paths to the operations that reference them.
 	// e.g., "components.schemas.User" → [{Method: "GET", Path: "/users", OperationID: "getUser"}, ...]
 	componentToOps map[string][]operationRef
+
+	// exact holds the canonical reference of every component, once the document
+	// it was built from is known. Nil means none is known.
+	exact map[string]bool
+	// aliases holds the percent-decoded spelling of each reference that has one,
+	// until the lookup settles which of the two the reference names.
+	aliases []aliasRef
+}
+
+// aliasRef is a reference whose percent-decoded spelling may name another
+// component than the spelling as written.
+type aliasRef struct {
+	ref     string
+	decoded string
+	op      operationRef
 }
 
 // newRefTracker creates an empty reference tracker.
@@ -330,15 +345,20 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 	}
 }
 
-// lookupSchema finds the entry of schemas a reference under prefix names,
-// reading the spelling as written first and the percent-decoded one second.
+// lookupSchema finds the entry of schemas a reference under prefix names, the way
+// [pathutil.ResolvePointer] reads it. A reference that spells its prefix as
+// written names the entry as written first, and the percent-decoded one second. A
+// reference that encodes its prefix is decoded as a whole, so a name that holds a
+// literal percent sequence is not preferred over the one it decodes to.
 func lookupSchema(schemas map[string]*parser.Schema, ref, prefix string) (*parser.Schema, bool) {
 	token, ok := pathutil.CutRefPrefix(ref, prefix)
 	if !ok {
 		return nil, false
 	}
-	if schema, found := schemas[pathutil.UnescapeRefToken(token)]; found {
-		return schema, true
+	if strings.HasPrefix(ref, prefix) {
+		if schema, found := schemas[pathutil.UnescapeRefToken(token)]; found {
+			return schema, true
+		}
 	}
 	schema, found := schemas[pathutil.DecodeRefToken(token)]
 	return schema, found
@@ -383,9 +403,10 @@ func (rt *refTracker) trackSchemaRefsOAS2(schema *parser.Schema, opRef operation
 
 // addRef adds a reference mapping from a $ref to an operation.
 //
-// A reference spelled with percent-encoding is recorded under the spelling it has
-// and under the one it decodes to, since a component may be named with a literal
-// percent sequence and decoding alone would stop it matching itself.
+// A reference spelled with percent-encoding names the component as written when
+// there is one, and the component it decodes to otherwise, which is the order
+// [pathutil.ResolvePointer] reads it in. The decoded spelling is held back until
+// a lookup, when the document's components are known.
 func (rt *refTracker) addRef(ref string, opRef operationRef) {
 	normalized := normalizeRef(ref)
 	if normalized == "" {
@@ -393,8 +414,19 @@ func (rt *refTracker) addRef(ref string, opRef operationRef) {
 	}
 	rt.addComponentRef(normalized, opRef)
 	if decoded := normalizeDecodedRef(ref); decoded != "" && decoded != normalized {
-		rt.addComponentRef(decoded, opRef)
+		rt.aliases = append(rt.aliases, aliasRef{ref: ref, decoded: decoded, op: opRef})
 	}
+}
+
+// settleAliases records each held decoded spelling whose reference, as written,
+// names no component.
+func (rt *refTracker) settleAliases() {
+	for _, alias := range rt.aliases {
+		if !rt.exact[alias.ref] {
+			rt.addComponentRef(alias.decoded, alias.op)
+		}
+	}
+	rt.aliases = nil
 }
 
 func (rt *refTracker) addComponentRef(normalized string, opRef operationRef) {
@@ -489,6 +521,9 @@ func unescapeRefBody(body string) string {
 // componentToOps records, so returning nil here is the right answer rather than
 // a failure to resolve.
 func (rt *refTracker) getOperationsForComponent(issuePath string) []operationRef {
+	if len(rt.aliases) > 0 {
+		rt.settleAliases()
+	}
 	for path := issuePath; path != ""; {
 		if ops, ok := rt.componentToOps[path]; ok {
 			return ops

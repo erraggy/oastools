@@ -43,3 +43,36 @@ func TestResolveLocalReadsEncodedPointers(t *testing.T) {
 	_, err := r.ResolveLocal(doc, "#%2Fcomponents%2Fschemas%2FMissing")
 	assert.Error(t, err)
 }
+
+// A reference to an entry that is itself a reference is followed to the end, in
+// every traversal order. The target's own $ref used to be copied and then
+// deleted, which left an empty object whenever the target had not been expanded
+// yet, and the order is the map's.
+func TestResolveAllRefsFollowsReferenceChains(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		doc := map[string]any{"components": map[string]any{"schemas": map[string]any{
+			"Pet":   map[string]any{"type": "string"},
+			"Alias": map[string]any{"$ref": "#/components/schemas/Pet"},
+			"Use":   map[string]any{"$ref": "#/components/schemas/Alias"},
+			"Enc":   map[string]any{"$ref": "#/components/schemas/A%6Cias"},
+		}}}
+		r := NewRefResolver("", 0, 0, 0)
+		require.NoError(t, r.ResolveAllRefs(doc))
+
+		schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+		for _, name := range []string{"Alias", "Use", "Enc"} {
+			require.Equal(t, map[string]any{"type": "string"}, schemas[name], name)
+		}
+	}
+}
+
+// A loop through references is left as written and reported as circular.
+func TestResolveAllRefsReferenceLoop(t *testing.T) {
+	doc := map[string]any{"components": map[string]any{"schemas": map[string]any{
+		"A": map[string]any{"$ref": "#/components/schemas/B"},
+		"B": map[string]any{"$ref": "#/components/schemas/A"},
+	}}}
+	r := NewRefResolver("", 0, 0, 0)
+	_ = r.ResolveAllRefs(doc)
+	assert.True(t, r.HasCircularRefs())
+}

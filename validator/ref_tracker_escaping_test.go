@@ -295,3 +295,72 @@ func TestNormalizeDecodedRef(t *testing.T) {
 	assert.Empty(t, normalizeDecodedRef("%23/components/schemas/Pet"), "an escaped hash is not a fragment")
 	assert.Empty(t, normalizeDecodedRef("#anchor%41"), "not a pointer")
 }
+
+// A reference selects the same target as the shared reader. The spelling as
+// written wins when it names a definition, and the whole-fragment decoding is
+// the fallback, so an encoded prefix reads "P%65t" as "Pet".
+func TestRefTrackerSelectsWhatTheReaderSelects(t *testing.T) {
+	build := func(ref string) *refTracker {
+		return buildRefTrackerOAS2(&parser.OAS2Document{
+			Swagger: "2.0",
+			Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+				OperationID: "testOp",
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{
+					"200": {Schema: &parser.Schema{Ref: ref}},
+				}},
+			}}},
+			Definitions: map[string]*parser.Schema{
+				"Pet":     {Properties: map[string]*parser.Schema{"b": {Ref: "#/definitions/Decoded"}}},
+				"P%65t":   {Properties: map[string]*parser.Schema{"b": {Ref: "#/definitions/Literal"}}},
+				"Decoded": {Type: "object"},
+				"Literal": {Type: "object"},
+			},
+		})
+	}
+
+	rt := build("#/definitions/P%65t")
+	assert.Len(t, rt.getOperationsForComponent("definitions.Literal"), 1, "the name as written")
+	assert.Empty(t, rt.getOperationsForComponent("definitions.Decoded"))
+
+	rt = build("#%2Fdefinitions%2FP%65t")
+	assert.Len(t, rt.getOperationsForComponent("definitions.Decoded"), 1, "the whole fragment decoded")
+	assert.Empty(t, rt.getOperationsForComponent("definitions.Literal"))
+}
+
+// A reference is attributed to the decoded name only when the name as written is
+// not itself a component.
+func TestRefTrackerDecodedAttributionYieldsToLiteralName(t *testing.T) {
+	op := operationRef{Method: "GET", Path: "/pets", OperationID: "listPets"}
+
+	rt := newRefTracker()
+	rt.exact = map[string]bool{"#/definitions/P%65t": true}
+	rt.addRef("#/definitions/P%65t", op)
+	assert.Equal(t, []operationRef{op}, rt.getOperationsForComponent("definitions.P%65t"))
+	assert.Empty(t, rt.getOperationsForComponent("definitions.Pet"))
+
+	rt = newRefTracker()
+	rt.exact = map[string]bool{"#/definitions/Pet": true}
+	rt.addRef("#/definitions/P%65t", op)
+	assert.Equal(t, []operationRef{op}, rt.getOperationsForComponent("definitions.Pet"))
+}
+
+// A run hands the tracker the document's components, so a reference naming one
+// as written is not also attributed to the component it decodes to.
+func TestValidateParsedGivesTrackerTheComponents(t *testing.T) {
+	for name, spec := range map[string]string{
+		"3.x": "openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n    A: {type: string}\n",
+		"2.0": "swagger: \"2.0\"\ninfo: {title: t, version: \"1\"}\npaths: {}\ndefinitions:\n  A: {type: string}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := parser.New()
+			p.ValidateStructure = false
+			res, err := p.ParseBytes([]byte(spec))
+			require.NoError(t, err)
+
+			v := New()
+			_, err = v.ValidateParsed(*res)
+			require.NoError(t, err)
+			assert.NotEmpty(t, v.refTracker.exact)
+		})
+	}
+}

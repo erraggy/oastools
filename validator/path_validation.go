@@ -217,13 +217,10 @@ func (v *Validator) validateParameterRefs(
 			// The chain may break at a later hop than this one. Only this ref's
 			// own kind is in question here: if it does name a parameter, the
 			// break is downstream and is reported against the definition that
-			// carries it, not against every reference that reaches it.
-			if resolver.Defines(param.Ref) {
-				continue
-			}
-			// Absent entirely means dangling, which validateRef reports. A pointer
-			// to an inline Parameter Object is a parameter, wherever it is held.
-			if target, found := validRefs.lookup(param.Ref); !found || isParameter(target) {
+			// carries it, not against every reference that reaches it. Absent
+			// entirely means dangling, which validateRef reports. A pointer to
+			// an inline Parameter Object is a parameter, wherever it is held.
+			if !validRefs.namesNonParameter(resolver, param.Ref) {
 				continue
 			}
 			message = fmt.Sprintf("$ref '%s' resolves to a component that is not a parameter definition", param.Ref)
@@ -269,10 +266,7 @@ func (v *Validator) validateParameterDefinitionRefs(
 		// Only this definition's own target is in question. A ref naming
 		// another parameter is that parameter's business; one naming nothing at
 		// all is dangling, which validateRef reports.
-		if param == nil || param.Ref == "" || resolver.Defines(param.Ref) {
-			continue
-		}
-		if target, found := validRefs.lookup(param.Ref); !found || isParameter(target) {
+		if param == nil || param.Ref == "" || !validRefs.namesNonParameter(resolver, param.Ref) {
 			continue
 		}
 		v.addError(result, prefix+"."+name,

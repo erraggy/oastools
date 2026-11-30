@@ -25,6 +25,10 @@ type refIndex struct {
 	// components holds the canonical reference of every component.
 	components map[string]bool
 
+	// inlineRefs holds the references to inline entries that are themselves
+	// Reference Objects, which a parameter chain passes through.
+	inlineRefs map[string]bool
+
 	doc      any
 	written  any
 	hasWrite bool
@@ -146,6 +150,10 @@ func (x *refIndex) addInlineParameter(r paramutil.Resolver, ref string) paramuti
 		}
 		if next, isRef := obj["$ref"].(string); isRef && next != "" {
 			r[ref] = &parser.Parameter{Ref: next}
+			if x.inlineRefs == nil {
+				x.inlineRefs = make(map[string]bool)
+			}
+			x.inlineRefs[ref] = true
 			ref = next
 			continue
 		}
@@ -163,3 +171,21 @@ func (x *refIndex) addInlineParameter(r paramutil.Resolver, ref string) paramuti
 
 // maxInlineHops bounds how many references addInlineParameter follows from one.
 const maxInlineHops = 10
+
+// namesNonParameter reports whether ref leads to a value that is not a
+// parameter, and that no parameter definition answers for. A reference to a
+// reusable definition is that definition's business, and so is a break further
+// down its own chain. An inline entry that is only a Reference Object has no
+// definition to carry it, so the chain is followed through such entries to its
+// end. A cycle or a chain too long to follow is reported where the resolver finds
+// it, and is not a non-parameter here.
+func (x *refIndex) namesNonParameter(r paramutil.Resolver, ref string) bool {
+	for hops := 0; hops < maxInlineHops && x.inlineRefs[ref]; hops++ {
+		ref = r[ref].Ref
+	}
+	if r.Defines(ref) {
+		return false
+	}
+	target, found := x.lookup(ref)
+	return found && !isParameter(target)
+}

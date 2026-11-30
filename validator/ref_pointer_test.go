@@ -596,3 +596,36 @@ func TestInlineParameterRefChainTooLong(t *testing.T) {
 	require.NotEmpty(t, errs)
 	assert.Contains(t, strings.Join(errs, "\n"), "too long")
 }
+
+// A reusable parameter that aliases an inline Reference Object is reported when
+// the chain ends at something that is not a parameter, once, at the definition.
+func TestInlineReferenceEntryEndingAtNonParameter(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+x-alias: {$ref: '#/components/schemas/Pet'}
+paths:
+  /pets:
+    get:
+      parameters:
+        - $ref: %USE%
+      responses:
+        "200": {description: ok}
+components:
+  schemas:
+    Pet: {type: string}
+  parameters:
+    Alias: {$ref: '#/x-alias'}
+`
+	t.Run("through a definition", func(t *testing.T) {
+		errs := validationErrors(t, strings.Replace(spec, "%USE%", "'#/components/parameters/Alias'", 1))
+		require.Len(t, errs, 1, "%v", errs)
+		assert.Contains(t, errs[0], "components.parameters.Alias")
+		assert.Contains(t, errs[0], "not a parameter definition")
+	})
+	t.Run("directly", func(t *testing.T) {
+		errs := validationErrors(t, strings.Replace(spec, "%USE%", "'#/x-alias'", 1))
+		require.NotEmpty(t, errs)
+		assert.Contains(t, strings.Join(errs, "\n"), "paths./pets.get.parameters[0]")
+	})
+}

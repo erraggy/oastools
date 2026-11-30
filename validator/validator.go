@@ -285,11 +285,13 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		v.securitySchemes = declaredSecuritySchemes(doc)
 		v.paramResolver = paramutil.NewOAS3Resolver(doc)
 		v.refs = buildOAS3ValidRefs(doc)
+		v.refTracker.exact = v.refs.components
 	case *parser.OAS2Document:
 		v.refTracker = buildRefTrackerOAS2(doc)
 		v.securitySchemes = nil
 		v.paramResolver = paramutil.NewOAS2Resolver(doc)
 		v.refs = buildOAS2ValidRefs(doc)
+		v.refTracker.exact = v.refs.components
 	}
 
 	// Add parser errors to validation result
