@@ -502,22 +502,10 @@ func (f *Fixer) populateFixLocation(fix *Fix) {
 		return
 	}
 
-	// Convert path format if needed (fixer uses dotted paths like "paths./users.get",
-	// while SourceMap uses JSON path notation like "$.paths./users.get")
-	jsonPath := fix.Path
-	if !hasJSONPathPrefix(jsonPath) {
-		jsonPath = "$." + fix.Path
-	}
-
-	loc := f.SourceMap.Get(jsonPath)
+	loc := f.SourceMap.GetPath(fix.Path)
 	if loc.IsKnown() {
 		fix.Line = loc.Line
 		fix.Column = loc.Column
 		fix.File = loc.File
 	}
-}
-
-// hasJSONPathPrefix returns true if the path already has a JSON path prefix.
-func hasJSONPathPrefix(path string) bool {
-	return len(path) > 0 && path[0] == '$'
 }

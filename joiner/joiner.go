@@ -883,7 +883,7 @@ func (j *Joiner) shouldInvokeHandler(collisionType CollisionType) bool {
 
 // getLocation looks up the source location for a JSON path in a specific file.
 // Returns line and column (both 0 if no SourceMap is available or path not found).
-// The jsonPath should use $ prefix (e.g., "$.components.schemas.Pet").
+// The jsonPath is dot-joined with an optional "$." prefix (e.g., "$.components.schemas.Pet").
 func (j *Joiner) getLocation(filePath, jsonPath string) (line, col int) {
 	if j.SourceMaps == nil {
 		return 0, 0
@@ -892,7 +892,7 @@ func (j *Joiner) getLocation(filePath, jsonPath string) (line, col int) {
 	if sm == nil {
 		return 0, 0
 	}
-	loc := sm.Get(jsonPath)
+	loc := sm.GetPath(jsonPath)
 	return loc.Line, loc.Column
 }
 

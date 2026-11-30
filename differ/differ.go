@@ -555,22 +555,10 @@ func (d *Differ) populateChangeLocation(change *Change, changeType ChangeType) {
 		return
 	}
 
-	// Convert path format if needed (differ uses dotted paths like "paths./users.get",
-	// while SourceMap uses JSON path notation like "$.paths./users.get")
-	jsonPath := change.Path
-	if !hasJSONPathPrefix(jsonPath) {
-		jsonPath = "$." + change.Path
-	}
-
-	loc := sm.Get(jsonPath)
+	loc := sm.GetPath(change.Path)
 	if loc.IsKnown() {
 		change.Line = loc.Line
 		change.Column = loc.Column
 		change.File = loc.File
 	}
-}
-
-// hasJSONPathPrefix returns true if the path already has a JSON path prefix.
-func hasJSONPathPrefix(path string) bool {
-	return len(path) > 0 && path[0] == '$'
 }

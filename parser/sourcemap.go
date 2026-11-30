@@ -86,6 +86,98 @@ func (sm *SourceMap) Get(path string) SourceLocation {
 	return sm.locations[path]
 }
 
+// GetPath returns the source location of the node a dot-joined path names, the
+// spelling the validator, fixer, converter, differ, joiner and generator report:
+// "paths./pets.get.responses.200" and "components.schemas.Pet.properties.id".
+// A leading "$." is accepted. A path already in the map's own notation
+// ("$.paths['/v1.0/pets']") is found as written.
+//
+// A dot-joined path cannot say where one key ends: "/v1.0/pets" and "Dotted.Name"
+// are each one key, and a response code such as "200" is spelled in brackets by
+// the map. GetPath reads each segment against the keys the map holds, shorter
+// keys first, and goes back to a longer one when a shorter key leads nowhere. A
+// key "a.b" beside a key "b" under "a" is therefore read as the nested "b", the
+// spelling the map holds verbatim. Returns a zero SourceLocation when no node
+// answers to the path.
+func (sm *SourceMap) GetPath(path string) SourceLocation {
+	if sm == nil {
+		return SourceLocation{}
+	}
+	if strings.HasPrefix(path, "$") {
+		if loc, ok := sm.locations[path]; ok {
+			return loc
+		}
+	}
+	rest, prefixed := strings.CutPrefix(path, "$.")
+	if !prefixed {
+		rest = path
+	}
+	if rest == "" {
+		return SourceLocation{}
+	}
+	if loc, ok := sm.locations["$."+rest]; ok {
+		return loc
+	}
+	loc, _ := sm.resolve("$", rest, true)
+	return loc
+}
+
+// resolve finds the node that rest names below the node at parent, trying each
+// way of cutting the first key off rest, shortest first. A key may be followed by
+// index groups ("security[0]"), which the map spells without a dot. more is false
+// once the path has been read to its end, which is what tells an empty last key
+// ("properties.") from a finished path.
+func (sm *SourceMap) resolve(parent, rest string, more bool) (SourceLocation, bool) {
+	if !more {
+		loc, ok := sm.locations[parent]
+		return loc, ok
+	}
+	for i := 0; i <= len(rest); i++ {
+		if i < len(rest) && rest[i] != '.' && rest[i] != '[' {
+			continue
+		}
+		next, remainder, hasMore := i, "", false
+		if i < len(rest) && rest[i] == '[' {
+			next = indexGroupsEnd(rest, i)
+			if next < len(rest) {
+				// Text after the groups that is no new key means the bracket
+				// belongs to this key, which a longer cut reads whole.
+				if rest[next] != '.' {
+					continue
+				}
+				remainder, hasMore = rest[next+1:], true
+			}
+		} else if i < len(rest) {
+			remainder, hasMore = rest[i+1:], true
+		}
+		child := buildChildPath(parent, rest[:i]) + rest[i:next]
+		if _, ok := sm.locations[child]; !ok {
+			continue
+		}
+		if loc, ok := sm.resolve(child, remainder, hasMore); ok {
+			return loc, true
+		}
+	}
+	return SourceLocation{}, false
+}
+
+// indexGroupsEnd returns the offset just past the run of "[digits]" groups that
+// starts at s[start], or start when s[start:] does not begin with one.
+func indexGroupsEnd(s string, start int) int {
+	end := start
+	for end < len(s) && s[end] == '[' {
+		j := end + 1
+		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			j++
+		}
+		if j == end+1 || j >= len(s) || s[j] != ']' {
+			break
+		}
+		end = j + 1
+	}
+	return end
+}
+
 // GetKey returns the source location of a map key at the given path.
 // This is useful for errors about the key itself (e.g., "unknown field").
 // Returns a zero SourceLocation if the path is not found.

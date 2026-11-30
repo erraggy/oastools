@@ -102,14 +102,7 @@ func (b *baseCodeGenerator) populateIssueLocation(issue *GenerateIssue, path str
 		return
 	}
 
-	// Convert path format if needed (generator uses dotted paths like "definitions.Pet",
-	// while SourceMap uses JSON path notation like "$.definitions.Pet")
-	jsonPath := path
-	if len(jsonPath) == 0 || jsonPath[0] != '$' {
-		jsonPath = "$." + path
-	}
-
-	loc := b.g.SourceMap.Get(jsonPath)
+	loc := b.g.SourceMap.GetPath(path)
 	if loc.IsKnown() {
 		issue.Line = loc.Line
 		issue.Column = loc.Column

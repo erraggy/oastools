@@ -490,42 +490,43 @@ func (rt *refTracker) getOperationContext(issuePath string, doc any) *issues.Ope
 func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string, isWebhook bool, doc any) *issues.OperationContext {
 	// Parse: paths./users/{id}.get.parameters[0] -> path=/users/{id}, method=get
 	// Parse: webhooks.orderCreated.post.requestBody -> path=orderCreated, method=post
-	parts := strings.SplitN(strings.TrimPrefix(issuePath, prefix), ".", 2)
-	if len(parts) == 0 {
-		return nil
+	// The path or webhook name is read against the document's own keys, since a
+	// name may hold dots ("/v1.0/users", "order.created").
+	name := strings.TrimPrefix(issuePath, prefix)
+	holds := func(key string) bool {
+		_, held := pathItemFor(doc, key, isWebhook)
+		return held
 	}
-
-	pathOrName := parts[0]
-	if len(parts) == 1 {
+	// A reading that lands on an operation wins over one that does not, then the
+	// longer key wins: a path "/v2/users.get" must not take the operation GET of
+	// "/v2/users" away from an issue under it.
+	pathOrName, remainder, hasRemainder, found := cutKey(name, func(key, rest string) bool {
+		if !holds(key) {
+			return false
+		}
+		return operationAt(doc, key, isWebhook, rest) != nil
+	})
+	if !found {
+		pathOrName, remainder, hasRemainder, found = cutKey(name, func(key, _ string) bool { return holds(key) })
+	}
+	if !found {
+		// The document holds no such name: read up to the first dot.
+		pathOrName, remainder, hasRemainder = strings.Cut(name, ".")
+	}
+	if !hasRemainder {
 		// Just the path/webhook name itself, no method
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
 	}
 
-	remainder := parts[1]
-	// Check if next part is a method
-	methodPart := strings.SplitN(remainder, ".", 2)[0]
-	method := parseMethod(methodPart)
-	var custom *parser.Operation
-	if method == "" {
-		method, custom = customMethodAt(doc, pathOrName, isWebhook, remainder)
-	}
-
+	method, op := methodAt(doc, pathOrName, isWebhook, remainder)
 	if method == "" {
 		// Path-level (e.g., paths./users.parameters, webhooks.orderCreated.parameters)
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
 	}
 
-	// Get operationId from document (only for paths, not webhooks - webhooks use different lookup)
 	var operationID string
-	switch {
-	case custom != nil:
-		// Read from the operation itself: the method name may be spelled like a
-		// standard one's, which a lookup by name would take for the standard one.
-		operationID = custom.OperationID
-	case !isWebhook:
-		operationID = getOperationID(doc, pathOrName, method)
-	default:
-		operationID = getWebhookOperationID(doc, pathOrName, method)
+	if op != nil {
+		operationID = op.OperationID
 	}
 
 	return &issues.OperationContext{
@@ -621,31 +622,65 @@ func parseMethod(s string) string {
 	return methods[s]
 }
 
-// getOperationID looks up the operationId for a given path and method from the document.
-func getOperationID(doc any, apiPath, method string) string {
+// pathItemFor returns the path item the document holds under key: a webhook
+// when isWebhook, a path otherwise. held reports whether the document has the
+// key at all, since an entry may be nil. Webhooks exist only in OAS 3.1+.
+func pathItemFor(doc any, key string, isWebhook bool) (item *parser.PathItem, held bool) {
 	switch d := doc.(type) {
 	case *parser.OAS3Document:
-		if pathItem, ok := d.Paths[apiPath]; ok && pathItem != nil {
-			return getOperationIDFromPathItem(pathItem, method)
+		if isWebhook {
+			item, held = d.Webhooks[key]
+		} else {
+			item, held = d.Paths[key]
 		}
 	case *parser.OAS2Document:
-		if pathItem, ok := d.Paths[apiPath]; ok && pathItem != nil {
-			return getOperationIDFromPathItem(pathItem, method)
+		if !isWebhook {
+			item, held = d.Paths[key]
 		}
 	}
-	return ""
+	return item, held
 }
 
-// getWebhookOperationID looks up operationId for a webhook operation.
-// Webhooks are only available in OAS 3.1+.
-func getWebhookOperationID(doc any, webhookName, method string) string {
-	if d, ok := doc.(*parser.OAS3Document); ok {
-		if pathItem, ok := d.Webhooks[webhookName]; ok && pathItem != nil {
-			return getOperationIDFromPathItem(pathItem, method)
+// operationAt returns the operation rest begins with under the path item held at
+// pathOrName, or nil when rest begins with no method that has an operation.
+func operationAt(doc any, pathOrName string, isWebhook bool, rest string) *parser.Operation {
+	_, op := methodAt(doc, pathOrName, isWebhook, rest)
+	return op
+}
+
+// methodAt returns the method rest begins with and its operation: a standard one
+// from the path item, or a custom OAS 3.2 one from additionalOperations. A custom
+// method may be spelled like a standard one and may hold no operation, so its
+// operation is never looked up as the standard one's. The method is "" when rest
+// begins with neither.
+func methodAt(doc any, pathOrName string, isWebhook bool, rest string) (method string, op *parser.Operation) {
+	if method = parseMethod(strings.SplitN(rest, ".", 2)[0]); method != "" {
+		if item, _ := pathItemFor(doc, pathOrName, isWebhook); item != nil {
+			op = operationFor(item, method)
 		}
+		return method, op
 	}
-	// OAS2 doesn't have webhooks
-	return ""
+	return customMethodAt(doc, pathOrName, isWebhook, rest)
+}
+
+// cutKey reads the key a dot-joined path begins with, since a key may hold dots
+// and the path alone cannot say where it ends. It tries each leading run of s
+// that ends at a dot or at the end of s, longest first, and returns the first one
+// accept takes, with what follows its dot (more is false when nothing does). A
+// longest-first order keeps a path "/v1" from claiming an issue under "/v1.0".
+// ok is false when accept takes none.
+func cutKey(s string, accept func(key, rest string) bool) (key, rest string, more, ok bool) {
+	for end := len(s); end > 0; {
+		if end == len(s) {
+			if accept(s, "") {
+				return s, "", false, true
+			}
+		} else if accept(s[:end], s[end+1:]) {
+			return s[:end], s[end+1:], true, true
+		}
+		end = strings.LastIndex(s[:end], ".")
+	}
+	return "", "", false, false
 }
 
 // customMethodAt returns the custom OAS 3.2 method that rest begins with, and its
@@ -653,57 +688,43 @@ func getWebhookOperationID(doc any, webhookName, method string) string {
 // item holds. It returns "" and nil when it is not. The method is read against
 // the item's own keys, not up to the next dot, since a method name may hold one.
 func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
-	d, ok := doc.(*parser.OAS3Document)
-	if !ok {
-		return "", nil
-	}
-	items := d.Paths
-	if isWebhook {
-		items = d.Webhooks
-	}
-	item := items[pathOrName]
+	item, _ := pathItemFor(doc, pathOrName, isWebhook)
 	after, ok := strings.CutPrefix(rest, "additionalOperations.")
 	if item == nil || !ok {
 		return "", nil
 	}
-
-	longest := ""
-	for method := range item.AdditionalOperations {
-		if len(method) > len(longest) && (after == method || strings.HasPrefix(after, method+".")) {
-			longest = method
-		}
-	}
-	if longest == "" {
+	method, _, _, found := cutKey(after, func(key, _ string) bool {
+		_, held := item.AdditionalOperations[key]
+		return held
+	})
+	if !found {
 		return "", nil
 	}
-	return longest, item.AdditionalOperations[longest]
+	return method, item.AdditionalOperations[method]
 }
 
-// getOperationIDFromPathItem extracts operationId for a method from a PathItem.
-func getOperationIDFromPathItem(item *parser.PathItem, method string) string {
-	var op *parser.Operation
+// operationFor returns the item's operation for an upper case standard method,
+// or nil.
+func operationFor(item *parser.PathItem, method string) *parser.Operation {
 	switch method {
 	case "GET":
-		op = item.Get
+		return item.Get
 	case "PUT":
-		op = item.Put
+		return item.Put
 	case "POST":
-		op = item.Post
+		return item.Post
 	case "DELETE":
-		op = item.Delete
+		return item.Delete
 	case "OPTIONS":
-		op = item.Options
+		return item.Options
 	case "HEAD":
-		op = item.Head
+		return item.Head
 	case "PATCH":
-		op = item.Patch
+		return item.Patch
 	case "TRACE":
-		op = item.Trace
+		return item.Trace
 	case "QUERY":
-		op = item.Query
+		return item.Query
 	}
-	if op != nil {
-		return op.OperationID
-	}
-	return ""
+	return nil
 }
