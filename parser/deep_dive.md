@@ -156,6 +156,8 @@ External `$ref` values are resolved when `ResolveRefs` is enabled:
 | File | `./common.yaml#/schemas/Error` | Confined to the base directory, symlinks included. Only for file input, or bytes and readers with `WithBaseDir`; never for URL input |
 | HTTP/HTTPS | `https://example.com/schemas.yaml` | Opt-in via `WithResolveHTTPRefs` |
 
+A local reference is read as the JSON Pointer its fragment denotes (RFC 6901): as written first, then percent-decoded, so `#/components/schemas/P%65t` and `#%2Fcomponents%2Fschemas%2FPet` both resolve, and so does a pointer into a schema (`#/components/schemas/Pet/properties/name`). Only `#` is the document root; `#/` names the member `""`.
+
 ### Circular Reference Handling
 
 When circular references are detected:
@@ -219,7 +221,7 @@ for method, op := range pathItem.AdditionalOperations {
 allOps := parser.GetOperations(pathItem, parser.OASVersion320)
 ```
 
-`GetOperations` returns a custom method under its bare name, but the document holds it under `additionalOperations`. Build a path segment with `parser.OperationPathSegment(pathItem, method, op)`, which returns `additionalOperations.PURGE` for a custom method and `get` for a standard one. It compares the operation, not just the key, because `GetOperations` ignores `additionalOperations` below 3.2 and, at 3.2, an entry named like a standard method replaces that operation.
+`GetOperations` returns a custom method under its bare name, but the document holds it under `additionalOperations`. Build a path segment with `parser.OperationPathSegment(pathItem, method, op)`, which returns `additionalOperations.PURGE` for a custom method and `get` for a standard one. It compares the operation, not just the key, because `GetOperations` ignores `additionalOperations` below 3.2. At 3.2 it never lets an entry keyed by a fixed-field method's name (`get`) take that field's place; the specification forbids such an entry, and the validator reports it.
 
 ### Reusable Media Types (components/mediaTypes)
 
@@ -531,6 +533,11 @@ Both copy nil to nil, so an object with no extensions does not gain an empty map
 | `SourcePath` | `string` | Original file path |
 | `Errors` | `[]error` | Structural faults in a document that was produced; a document that could not be read or decoded comes back as the returned error instead |
 | `Warnings` | `[]string` | Non-fatal warnings |
+| `SourceMap` | `*SourceMap` | Line and column of each node, when `WithSourceMap(true)` is set |
+
+### Source Map Lookups
+
+With `WithSourceMap(true)`, `ParseResult.SourceMap` answers line and column for a node. Use `GetPath` with the dot-joined path the validator, fixer, converter, differ, joiner and generator report (`paths./v1.0/pets.get.responses.200`); it reads each segment against the keys the document holds, so a key holding a dot is still one key. `Get` takes the map's own notation. A path that names nothing returns a zero `SourceLocation`, which `IsKnown()` reports. See `ExampleSourceMap_GetPath`.
 
 [Back to top](#top)
 

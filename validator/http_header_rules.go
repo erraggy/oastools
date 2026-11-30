@@ -31,7 +31,7 @@ func (v *Validator) reportIgnoredHeaderParam(name, path string, result *Validati
 	}
 	v.addWarning(result, path,
 		fmt.Sprintf("Header parameter %q SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case)", name),
-		withSpecRef(oas32SpecRef+"#parameter-object"),
+		withSpecRef(v.specRef("#parameter-object")),
 		withField("name"),
 		withValue(name),
 	)

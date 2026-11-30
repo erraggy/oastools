@@ -574,6 +574,46 @@ paths: {}
 	// built: has default: true
 }
 
+// ExampleSourceMap_GetPath shows how to find the line and column of a node from
+// the dot-joined path that the validator and other packages report. A key holding
+// a dot, such as "/v1.0/pets", is still read as one key.
+func ExampleSourceMap_GetPath() {
+	spec := []byte(`openapi: 3.0.3
+info:
+  title: Pet API
+  version: "1.0"
+paths:
+  /v1.0/pets:
+    get:
+      responses:
+        "200":
+          description: A list of pets
+`)
+
+	result, err := parser.ParseWithOptions(
+		parser.WithBytes(spec),
+		parser.WithSourceMap(true),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, path := range []string{
+		"info.title",
+		"paths./v1.0/pets.get.responses.200",
+		"$.paths./v1.0/pets.get",
+		"paths./v1.0/pets.post",
+	} {
+		loc := result.SourceMap.GetPath(path)
+		fmt.Printf("%s: line %d, column %d, known: %v\n", path, loc.Line, loc.Column, loc.IsKnown())
+	}
+	// Output:
+	// info.title: line 3, column 10, known: true
+	// paths./v1.0/pets.get.responses.200: line 10, column 11, known: true
+	// $.paths./v1.0/pets.get: line 8, column 7, known: true
+	// paths./v1.0/pets.post: line 0, column 0, known: false
+}
+
 // ExampleOAS3Document_Equals demonstrates comparing two OAS 3.x documents for equality.
 func ExampleOAS3Document_Equals() {
 	result, err := parser.ParseWithOptions(

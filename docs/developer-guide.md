@@ -64,16 +64,16 @@ oastools validate openapi.yaml
 oastools validate --strict --format json openapi.yaml
 
 # Fix common errors
-oastools fix openapi.yaml -o fixed.yaml
-oastools fix --infer openapi.yaml -o fixed.yaml  # Type inference
+oastools fix -o fixed.yaml openapi.yaml
+oastools fix --infer -o fixed.yaml openapi.yaml  # Type inference
 
 # Parse and inspect
 oastools parse openapi.yaml
 oastools parse --resolve-refs openapi.yaml
 
 # Convert between versions
-oastools convert -t 3.0.3 swagger.yaml -o openapi.yaml
-oastools convert -t 2.0 openapi.yaml -o swagger.yaml
+oastools convert -t 3.0.3 -o openapi.yaml swagger.yaml
+oastools convert -t 2.0 -o swagger.yaml openapi.yaml
 
 # Join multiple specs
 oastools join -o merged.yaml base.yaml ext.yaml
@@ -321,14 +321,12 @@ if !result.Valid {
 **Strict Mode:**
 
 ```go
-// Strict mode treats warnings as errors
+// Strict mode adds checks beyond the specification (non-standard status codes, no successful response)
 result, err := validator.ValidateWithOptions(
     validator.WithFilePath("openapi.yaml"),
     validator.WithIncludeWarnings(true),
     validator.WithStrictMode(true),
 )
-
-// In strict mode, result.Valid will be false if there are warnings
 ```
 
 **Validating Pre-Parsed Documents:**

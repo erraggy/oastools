@@ -54,6 +54,8 @@ Key features include:
 - Response headers match declared headers
 - The response body conforms to the declared schema for that status code
 
+A status code matches its exact key first, then its class range, then `default`. Only the uppercase ranges `1XX` to `5XX` exist, so `2xx` or `20x` documents nothing. A media type is matched as HTTP compares it (case-insensitive type and subtype, parameters ignored), and the most specific key wins: the exact type, then `type/*`, then `*/*`. A header parameter named `Accept`, `Content-Type` or `Authorization`, and a response header named `Content-Type`, are ignored, as the specification requires.
+
 ### Validation vs Deserialization
 
 The validator performs two distinct operations:

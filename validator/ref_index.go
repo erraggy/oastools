@@ -137,7 +137,7 @@ func (x *refIndex) withInlineParameters(r paramutil.Resolver, params []*parser.P
 // reference it is and followed, so a chain that passes through it reaches its
 // parameter; the resolver reports a cycle or a chain too long to follow.
 func (x *refIndex) addInlineParameter(r paramutil.Resolver, ref string) paramutil.Resolver {
-	for hops := 0; hops < maxInlineHops; hops++ {
+	for range maxInlineHops {
 		if _, known := r[ref]; x == nil || known {
 			return r
 		}

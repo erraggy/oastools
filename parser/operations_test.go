@@ -12,7 +12,8 @@ import (
 // item: a custom method is spelled under additionalOperations and a standard one
 // is not. The operation GetOperations returned decides it, not the key alone,
 // because below 3.2 GetOperations ignores additionalOperations, and at 3.2 an
-// entry named like a standard method replaces the standard operation.
+// entry keyed by a fixed-field method's name never takes that field's place, so
+// such an entry is reached only by ranging AdditionalOperations itself.
 func TestOperationPathSegment(t *testing.T) {
 	get := &Operation{}
 	purge := &Operation{}
@@ -28,7 +29,7 @@ func TestOperationPathSegment(t *testing.T) {
 	assert.Equal(t, "get", OperationPathSegment(item, "get", get),
 		"the standard operation under a key an additionalOperations entry also uses, as GetOperations returns it below 3.2")
 	assert.Equal(t, "additionalOperations.get", OperationPathSegment(item, "get", shadow),
-		"the additional entry that replaced the standard one, as GetOperations returns it at 3.2")
+		"the additional entry under a fixed-field key, as a caller ranging AdditionalOperations reaches it")
 	assert.Equal(t, "post", OperationPathSegment(item, "post", &Operation{}), "a key the item holds no custom method for")
 	assert.Equal(t, "PURGE", OperationPathSegment(item, "PURGE", nil), "no operation to compare")
 	assert.Equal(t, "get", OperationPathSegment(&PathItem{}, "get", get), "no additionalOperations at all")

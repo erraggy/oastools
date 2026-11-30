@@ -80,7 +80,7 @@ oastools validate openapi.json
 # Validate from a URL
 oastools validate https://example.com/api/openapi.yaml
 
-# Enable strict mode (treats warnings as errors)
+# Enable strict mode (adds checks beyond the specification)
 oastools validate --strict openapi.yaml
 
 # Show only errors, suppress warnings
@@ -127,10 +127,10 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: v1.69.0
+oastools version: v1.70.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
-Source Size: 2.5 KB
+Source Size: 2.5 KiB
 Paths: 5
 Operations: 12
 Schemas: 8
@@ -274,13 +274,13 @@ Append to placeholders with colon syntax: `{operationId:pascal}`, `{path:camel}`
 oastools fix openapi.yaml
 
 # Fix and write to a specific file
-oastools fix openapi.yaml -o fixed.yaml
+oastools fix -o fixed.yaml openapi.yaml
 
 # Fix with type inference
-oastools fix --infer openapi.yaml -o fixed.yaml
+oastools fix --infer -o fixed.yaml openapi.yaml
 
 # Fix from a URL
-oastools fix https://example.com/api/openapi.yaml -o fixed.yaml
+oastools fix -o fixed.yaml https://example.com/api/openapi.yaml
 
 # Fix invalid schema names with "Of" strategy
 oastools fix --fix-schema-names --generic-naming of api.yaml
@@ -335,22 +335,20 @@ curl -s https://example.com/openapi.yaml | oastools fix -q - > fixed.yaml
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: v1.69.0
+oastools version: v1.70.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
-Source Size: 2.5 KB
-Paths: 5
-Operations: 12
-Schemas: 8
-Load Time: 125ms
+Paths: 3
+Operations: 3
+Schemas: 0
 Total Time: 140ms
 
 Fixes Applied (3):
-  ✓ paths./users/{userId}.get.parameters: Added missing path parameter 'userId' (type: string)
-  ✓ paths./projects/{projectId}.get.parameters: Added missing path parameter 'projectId' (type: integer)
-  ✓ paths./docs/{documentUuid}.get.parameters: Added missing path parameter 'documentUuid' (type: string, format: uuid)
+  - [missing-path-parameter] paths./docs/{documentUuid}.get.parameters: Added missing path parameter 'documentUuid' (type: string, format: uuid)
+  - [missing-path-parameter] paths./projects/{projectId}.get.parameters: Added missing path parameter 'projectId' (type: integer)
+  - [missing-path-parameter] paths./users/{userId}.get.parameters: Added missing path parameter 'userId' (type: integer)
 
-✓ Fixed: 3 issue(s) corrected
+✓ Applied 3 fix(es)
 ```
 
 When the document has problems no fix covers, they are listed on their own and
@@ -361,7 +359,7 @@ Fixes Applied (1):
   - [missing-path-parameter] paths./a/{id}.get.parameters: Added missing path parameter 'id' (type: string)
 
 Errors Not Fixed (1):
-  ✗ oas 3.0.3: missing required field 'paths./b.get.responses': Operation must have a responses object
+  ✗ oas 3.0.3: missing required field 'paths./b.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
 
 ✓ Applied 1 fix(es)
 
@@ -453,10 +451,10 @@ curl -s https://example.com/openapi.yaml | oastools parse -q -
 OpenAPI Specification Parser
 ============================
 
-oastools version: v1.69.0
+oastools version: v1.70.0
 Specification: petstore.yaml
 OAS Version: 3.0.3
-Source Size: 15.2 KB
+Source Size: 15.2 KiB
 Paths: 8
 Operations: 15
 Schemas: 12
@@ -527,25 +525,25 @@ oastools convert [flags] <file|url|->
 
 ```bash
 # Convert Swagger 2.0 to OpenAPI 3.0.3
-oastools convert -t 3.0.3 swagger.yaml -o openapi.yaml
+oastools convert -t 3.0.3 -o openapi.yaml swagger.yaml
 
 # Convert from URL
-oastools convert -t 3.0.3 https://example.com/swagger.yaml -o openapi.yaml
+oastools convert -t 3.0.3 -o openapi.yaml https://example.com/swagger.yaml
 
 # Convert to stdout (for piping)
 oastools convert -t 3.0.3 swagger.yaml > openapi.yaml
 
 # Convert OpenAPI 3.x back to Swagger 2.0
-oastools convert -t 2.0 openapi.yaml -o swagger.yaml
+oastools convert -t 2.0 -o swagger.yaml openapi.yaml
 
 # Strict mode: fail on any conversion issues
-oastools convert --strict -t 3.0.3 swagger.yaml -o openapi.yaml
+oastools convert --strict -t 3.0.3 -o openapi.yaml swagger.yaml
 
 # Suppress informational messages
-oastools convert --no-warnings -t 3.0.3 swagger.yaml -o openapi.yaml
+oastools convert --no-warnings -t 3.0.3 -o openapi.yaml swagger.yaml
 
 # Update OpenAPI 3.0.x to 3.1.0
-oastools convert -t 3.1.0 openapi-3.0.yaml -o openapi-3.1.yaml
+oastools convert -t 3.1.0 -o openapi-3.1.yaml openapi-3.0.yaml
 
 # Read from stdin (for pipelines)
 cat swagger.yaml | oastools convert -t 3.0.3 - -o openapi.yaml
@@ -576,23 +574,22 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: v1.69.0
+oastools version: v1.70.0
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
-Source Size: 8.5 KB
+Source Size: 8.5 KiB
 Paths: 5
 Operations: 12
 Schemas: 8
 Load Time: 85ms
 Total Time: 95ms
 
-Conversion Issues (3):
-  [INFO] servers: Converted host 'api.example.com' to server URL 'https://api.example.com/v1'
-  [WARNING] parameters.filter.allowEmptyValue: OAS 3.x does not support allowEmptyValue; dropped
-  [INFO] securityDefinitions: Converted to components.securitySchemes
+Conversion Issues (1):
+  ⚠ paths./a.get.parameters[0]: Parameter uses 'allowEmptyValue'
+    Context: This field was removed in OAS 3.0
 
-✓ Conversion successful (2 info, 1 warnings)
+✓ Conversion successful (0 info, 1 warnings)
 
 Output written to: openapi.yaml
 ```
@@ -838,7 +835,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: v1.69.0
+oastools version: v1.70.0
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3
@@ -955,24 +952,23 @@ The diff output includes document statistics showing paths, operations, and sche
 OpenAPI Specification Diff
 ==========================
 
-oastools version: v1.22.0
+oastools version: v1.70.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
-  Source Size: 12.5 KB                     Target Size: 14.2 KB
+  Source Size: 12.5 KiB                    Target Size: 14.2 KiB
   Paths: 5                                 Paths: 6
   Operations: 12                           Operations: 15
   Schemas: 8                               Schemas: 10
 
 Total Time: 125ms
 
-Changes (8):
-  Path '/users/{id}' removed
-  Path '/posts' added
-  Operation GET '/users' modified
-  Parameter 'limit' added to GET '/users'
-  Schema 'User' modified
-  ...
+Changes (5):
+  ✗ document.paths./posts [added] endpoint: endpoint "/posts" added
+  ✗ document.paths./users.get.deprecated [modified] operation: deprecated changed from false to true
+  ✗ document.paths./users.get.parameters[filter:query] [added] parameter: parameter "filter" in query added
+  ✗ document.paths./users.get.parameters[limit:query] [added] parameter: parameter "limit" in query added
+  ✗ document.paths./users/{id} [removed] endpoint: endpoint "/users/{id}" removed
 ```
 
 ### Output Format (Breaking Mode)
@@ -981,27 +977,27 @@ Changes (8):
 OpenAPI Specification Diff
 ==========================
 
-oastools version: v1.22.0
+oastools version: v1.70.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
-  Source Size: 12.5 KB                     Target Size: 14.2 KB
+  Source Size: 12.5 KiB                    Target Size: 14.2 KiB
   Paths: 5                                 Paths: 6
   Operations: 12                           Operations: 15
   Schemas: 8                               Schemas: 10
 
 Total Time: 125ms
 
-Endpoint Changes (2):
-  [CRITICAL] /users/{id}: Endpoint removed
-  [INFO] /posts: Endpoint added
+endpoint Changes (2):
+  ℹ document.paths./posts [added] endpoint: endpoint "/posts" added
+  ✗ document.paths./users/{id} [removed] endpoint: endpoint "/users/{id}" removed
 
-Operation Changes (1):
-  [WARNING] GET /users: Operation deprecated
+operation Changes (1):
+  ⚠ document.paths./users.get.deprecated [modified] operation: deprecated changed from false to true
 
-Parameter Changes (2):
-  [ERROR] GET /users: Required parameter 'limit' added
-  [INFO] GET /users: Optional parameter 'filter' added
+parameter Changes (2):
+  ℹ document.paths./users.get.parameters[filter:query] [added] parameter: parameter "filter" in query added
+  ✗ document.paths./users.get.parameters[limit:query] [added] parameter: parameter "limit" in query added
 
 Summary:
   Total changes: 5
@@ -1797,8 +1793,8 @@ Commands:
 Examples:
   oastools validate openapi.yaml
   oastools validate https://example.com/api/openapi.yaml
-  oastools fix --infer api.yaml -o fixed.yaml
-  oastools convert -t 3.0.3 swagger.yaml -o openapi.yaml
+  oastools fix --infer -o fixed.yaml api.yaml
+  oastools convert -t 3.0.3 -o openapi.yaml swagger.yaml
   oastools diff --breaking api-v1.yaml api-v2.yaml
   oastools generate --client -o ./client openapi.yaml
   oastools join -o merged.yaml base.yaml extensions.yaml

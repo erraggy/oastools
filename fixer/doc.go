@@ -172,7 +172,7 @@
 //	oastools fix api.yaml | oastools validate -q -
 //
 //	# Fix and save
-//	oastools fix api.yaml -o fixed.yaml
+//	oastools fix -o fixed.yaml api.yaml
 //
 // # Mutable Input
 //

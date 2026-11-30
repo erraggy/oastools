@@ -7,7 +7,7 @@ import "github.com/erraggy/oastools/internal/httputil"
 // The returned map includes methods supported by the specified OAS version:
 //   - OAS 2.0: get, put, post, delete, options, head, patch
 //   - OAS 3.0-3.1: get, put, post, delete, options, head, patch, trace
-//   - OAS 3.2+: get, put, post, delete, options, head, patch, trace, query, plus any additionalOperations
+//   - OAS 3.2+: get, put, post, delete, options, head, patch, trace, query, plus any additionalOperations entry not keyed by a fixed-field method's name
 func GetOperations(pathItem *PathItem, version OASVersion) map[string]*Operation {
 	ops := map[string]*Operation{
 		httputil.MethodGet:     pathItem.Get,

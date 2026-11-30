@@ -53,7 +53,7 @@ Validation issues are categorized by severity, helping you prioritize fixes and 
 
 ### Strict Mode
 
-By default, the validator reports errors separately from warnings, and a document is considered valid if it has no errors (warnings are allowed). Strict mode changes this behavior, treating warnings as errors and requiring the document to be warning-free to be considered valid.
+By default, the validator reports errors separately from warnings, and a document is considered valid if it has no errors (warnings are allowed). Strict mode adds checks beyond what the specification requires: a warning for a numeric status code the HTTP RFCs do not define, and a warning for an operation with no 2XX or default response. It does not change which issues are errors.
 
 Use strict mode in CI/CD pipelines where you want to enforce best practices, not just specification compliance.
 
@@ -182,11 +182,11 @@ Warnings:
   [warning] paths./users/{userId}.get: Operation should have a description or summary for better documentation
 ```
 
-Errors and warnings are each sorted by path, then message, then field, spec reference and value. That fixes where an issue appears and not what a message says: one that names another site, such as the duplicate `operationId` message, can still vary from run to run (#639).
+Errors and warnings are each sorted by path, then message, then field, spec reference and value. A message that names another site picks it in the same order: a duplicate `operationId` names the lowest operation by path, then method name, as the first, so the output is the same on every run.
 
 ### Strict Mode for CI/CD
 
-Enforce both specification compliance and best practices:
+Fail CI on errors, with strict mode's extra checks enabled:
 
 ```go
 package main
@@ -203,7 +203,7 @@ func main() {
     result, err := validator.ValidateWithOptions(
         validator.WithFilePath("openapi.yaml"),
         validator.WithIncludeWarnings(true),
-        validator.WithStrictMode(true),  // Treat warnings as errors
+        validator.WithStrictMode(true),  // Add checks beyond the specification
     )
     if err != nil {
         log.Fatalf("Validation failed: %v", err)
@@ -212,7 +212,7 @@ func main() {
     if !result.Valid {
         fmt.Fprintf(os.Stderr, "❌ Validation failed\n")
         fmt.Fprintf(os.Stderr, "   Errors: %d\n", result.ErrorCount)
-        fmt.Fprintf(os.Stderr, "   Warnings (treated as errors): %d\n", result.WarningCount)
+        fmt.Fprintf(os.Stderr, "   Warnings: %d\n", result.WarningCount)
         
         // Print all issues
         allIssues := append(result.Errors, result.Warnings...)
@@ -651,9 +651,9 @@ Each operation (GET, POST, PUT, etc.) is validated for completeness and correctn
   removed the requirement, so an operation without one is valid from 3.1 onward
   and is not reported. See [Version-Specific Field Gating](#version-specific-field-gating)
 - A `responses` object that is present must hold at least one response: a status code, a range such as `2XX`, or `default`. Specification extensions (`x-`) do not count. This holds in every version and for every operation wherever it appears (paths, webhooks, callbacks, `components.pathItems`, `additionalOperations`), and is reported at the Responses Object, for example `paths./a.get.responses`
-- A runtime expression that a value claims to be must follow the specification's grammar: a Link Object's `parameters` values and `requestBody`, and the keys of a Callback Object, in every position they appear (operations, callbacks, webhooks, `components.links`, `components.callbacks`, `components.pathItems`). A string is held to the grammar only when it begins with `$request.` or `$response.` or embeds `{$...}`; anything else is a constant and passes. An embedded expression must close its brace, a `header.` source needs a token, and a `body#` pointer must be a JSON Pointer. A `$request.header.`, `$request.query.` or `$request.path.` expression must also name a parameter that the enclosing operation or its path item declares (the specification says request parameters MUST be declared in the parameters of the parent operation); a header token is compared case-insensitively, a query or path name exactly, `Accept`, `Content-Type` and `Authorization` are never reported because a parameter of those names is ignored, an OAS 3.2 `in: querystring` parameter supplies any query name, and a parameter whose `$ref` cannot be followed leaves the answer unknown so nothing is reported. A link under `components` has no parent operation, so it is not checked against one. A Link holding `$ref` is read no further, since its siblings are ignored
+- A runtime expression that a value claims to be must follow the specification's grammar: a Link Object's `parameters` values and `requestBody`, and the keys of a Callback Object, in every position they appear (operations, callbacks, webhooks, `components.links`, `components.callbacks`, `components.pathItems`). A string is held to the grammar only when it begins with `$request.` or `$response.` or embeds `{$...}`; anything else is a constant and passes. An embedded expression must close its brace, a `header.` source needs a token, and a `body#` pointer must be a JSON Pointer. A `$request.header.`, `$request.query.` or `$request.path.` expression must also name a parameter that the enclosing operation or its path item declares (the specification says request parameters MUST be declared in the parameters of the parent operation); a header token is compared case-insensitively, a query or path name exactly, `Accept`, `Content-Type` and `Authorization` are never reported because a parameter of those names is ignored, an OAS 3.2 `in: querystring` parameter supplies any query name, and a parameter whose `$ref` cannot be followed leaves the answer unknown so nothing is reported. A Link, Callback or Response under `components` has no parent operation where it is declared, so there it is checked for grammar only; each operation that reaches it by `$ref` checks the names against its own parameters, and the error is reported at that `$ref` (for example `paths./a.get.responses.200.links.L.$ref`). A Link holding `$ref` is read no further, since its siblings are ignored
 - Each response under `components.responses` (or root `responses` at OAS 2.0) must have a `description`; a `$ref` alias is accepted
-- An operation under `additionalOperations` (OAS 3.2) is reported at `paths./p.additionalOperations.PURGE`, where the document spells it
+- An operation under `additionalOperations` (OAS 3.2) is reported at `paths./p.additionalOperations.PURGE`, where the document spells it. A key that names a method the Path Item defines with a fixed field (`get`, `GET`, `Query`), compared ignoring case, is an error at that key, on paths, webhooks, `components.pathItems` and callbacks
 
 **Errors:**
 
@@ -673,8 +673,10 @@ Parameters are checked for correct structure and usage.
 - `in` is required and must be one of: path, query, header, cookie
 - Path parameters must have `required: true`
 - Schema or content must be defined (OAS 3.x)
-- No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone
+- No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone. A header parameter's name is compared ignoring case, in every version, so `X-Id` and `x-id` are duplicates
 - Templated paths that differ only in the names of their variables (`/pets/{id}` and `/pets/{name}`) are an error, reported against each later path in sorted order
+- A header parameter named `Accept`, `Content-Type` or `Authorization` (any case) is a warning in OAS 3.x, since the specification says it SHALL be ignored: `Header parameter "Accept" SHALL be ignored...`
+- In a Response or Encoding Object's `headers`, a `Content-Type` key is a warning (SHALL be ignored), and two keys that differ only in case are a warning, since one definition replaces the other (OAS 3.x)
 
 **Format Checks:**
 
@@ -705,7 +707,7 @@ appears, so the same checks apply in each place.
 **Reference Validation:**
 
 - `$ref` uses correct path format for the OAS version
-- Referenced schemas exist in components/definitions
+- A local `$ref` resolves, read as a JSON Pointer that may land anywhere in the document (see [Path Validation](#path-validation))
 - No circular references that would cause infinite loops
 
 ### Security Scheme Validation
@@ -855,7 +857,7 @@ type Validator struct {
     // IncludeWarnings determines whether to include best practice warnings
     IncludeWarnings bool  // Default: true
 
-    // StrictMode treats warnings as errors
+    // StrictMode adds checks beyond the specification
     StrictMode bool  // Default: false
 
     // ValidateStructure controls whether the parser performs basic structure validation
@@ -877,7 +879,7 @@ type Validator struct {
 | `WithFilePath(string)` | Input file path or URL |
 | `WithParsed(ParseResult)` | Pre-parsed document (30x faster) |
 | `WithIncludeWarnings(bool)` | Include best practice warnings |
-| `WithStrictMode(bool)` | Treat warnings as errors |
+| `WithStrictMode(bool)` | Add checks beyond the specification |
 | `WithValidateStructure(bool)` | Enable/disable parser structure validation (default: true) |
 | `WithUserAgent(string)` | Custom User-Agent for HTTP requests |
 | `WithSourceMap(sm *parser.SourceMap)` | Source map for line/column info in errors |
