@@ -52,8 +52,33 @@ func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path str
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
-// diffParametersUnified compares Parameter slices
-func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path string, result *DiffResult) {
+// inheritedParams are the parameters a path item declares for each document. An
+// operation's own list overrides one of them with the same name and location, so
+// whether a required parameter asks a client for something new depends on both
+// lists together.
+type inheritedParams struct {
+	source, target []*parser.Parameter
+}
+
+// requiredIdentities returns the identities of the required parameters in params.
+func requiredIdentities(params []*parser.Parameter) map[string]bool {
+	required := make(map[string]bool, len(params))
+	for _, param := range params {
+		if param != nil && param.Required {
+			required[paramutil.Identity(param.Name, param.In)] = true
+		}
+	}
+	return required
+}
+
+// diffParametersUnified compares Parameter slices. A parameter that moves between
+// the operation and its path item, or that the operation repeats from it, is
+// still required on both sides, so it is not reported as a new or lost
+// requirement.
+func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, inherited inheritedParams, path string, result *DiffResult) {
+	sourceRequired := requiredIdentities(inherited.source)
+	targetRequired := requiredIdentities(inherited.target)
+
 	// Build maps by name+in for easier comparison
 	sourceMap := make(map[string]*parser.Parameter)
 	for _, param := range source {
@@ -71,6 +96,9 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 			severity := SeverityWarning
 			if d.Mode == ModeBreaking && sourceParam.Required {
 				severity = SeverityError
+				if targetRequired[key] {
+					severity = SeverityInfo
+				}
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s:%s]", path, sourceParam.Name, sourceParam.In), ChangeTypeRemoved, CategoryParameter,
 				severity, sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
@@ -82,7 +110,7 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 		sourceParam, exists := sourceMap[key]
 		if !exists {
 			severity := SeverityInfo
-			if d.Mode == ModeBreaking && targetParam.Required {
+			if d.Mode == ModeBreaking && targetParam.Required && !sourceRequired[key] {
 				severity = SeverityError
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s:%s]", path, targetParam.Name, targetParam.In), ChangeTypeAdded, CategoryParameter,
@@ -185,7 +213,7 @@ func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaTyp
 }
 
 // diffOperationUnified compares Operation objects
-func (d *Differ) diffOperationUnified(source, target *parser.Operation, path string, result *DiffResult) {
+func (d *Differ) diffOperationUnified(source, target *parser.Operation, inherited inheritedParams, path string, result *DiffResult) {
 	// Compare operationId - important for code generation, considered a breaking change when modified
 	if source.OperationID != target.OperationID {
 		d.addChangeWithKey(result, path+".operationId", ChangeTypeModified, CategoryOperation,
@@ -205,7 +233,7 @@ func (d *Differ) diffOperationUnified(source, target *parser.Operation, path str
 	}
 
 	// Compare parameters
-	d.diffParametersUnified(source.Parameters, target.Parameters, path+".parameters", result)
+	d.diffParametersUnified(source.Parameters, target.Parameters, inherited, path+".parameters", result)
 
 	// Compare responses
 	d.diffResponsesUnified(source.Responses, target.Responses, path+".responses", result)
@@ -255,7 +283,7 @@ func (d *Differ) diffPathItemUnified(source, target *parser.PathItem, path strin
 		}
 
 		// Compare operations
-		d.diffOperationUnified(ops.source, ops.target, opPath, result)
+		d.diffOperationUnified(ops.source, ops.target, inheritedParams{source.Parameters, target.Parameters}, opPath, result)
 	}
 
 	// Compare PathItem extensions

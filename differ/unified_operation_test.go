@@ -521,7 +521,7 @@ func TestDiffOperationUnified_OperationId(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffOperationUnified(tt.source, tt.target, "test.op", result)
+			d.diffOperationUnified(tt.source, tt.target, inheritedParams{}, "test.op", result)
 
 			require.GreaterOrEqual(t, len(result.Changes), tt.expectedCount, "Expected at least %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -610,7 +610,7 @@ func TestDiffParametersUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffParametersUnified(tt.source, tt.target, "test.params", result)
+			d.diffParametersUnified(tt.source, tt.target, inheritedParams{}, "test.params", result)
 
 			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 		})
