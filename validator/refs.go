@@ -11,13 +11,14 @@ import (
 )
 
 // validateRef validates that a $ref string points to a valid location in the document
-func (v *Validator) validateRef(ref, path string, validRefs map[string]bool, result *ValidationResult, baseURL string) {
+func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if ref == "" {
 		return
 	}
 
-	// Check for refs that reference empty schema names (end with /)
-	if strings.HasSuffix(ref, "/") {
+	// Check for refs that reference empty schema names (end with /). A local
+	// pointer to a member whose name is empty ends in a slash too, and resolves.
+	if strings.HasSuffix(ref, "/") && (!pathutil.IsLocalPointerRef(ref) || !validRefs.resolves(ref)) {
 		v.addError(result, path,
 			fmt.Sprintf("$ref %q references an empty schema name", ref),
 			withSpecRef(baseURL),
@@ -27,15 +28,14 @@ func (v *Validator) validateRef(ref, path string, validRefs map[string]bool, res
 		return
 	}
 
-	// Only validate local references (starting with #/)
-	// External references (file paths, URLs) are handled by the parser's resolver
-	if !strings.HasPrefix(ref, "#/") {
-		// External reference - we don't validate these here
+	// Only a local JSON Pointer is checked here. External references (file paths,
+	// URLs) are handled by the parser's resolver, and a fragment that is not a
+	// pointer ("#anchor") is not this check's syntax.
+	if !pathutil.IsLocalPointerRef(ref) {
 		return
 	}
 
-	// Check if the reference exists in the valid refs map
-	if !validRefs[ref] {
+	if !validRefs.resolves(ref) {
 		v.addError(result, path,
 			fmt.Sprintf("$ref '%s' does not resolve to a valid component in the document", ref),
 			withSpecRef(baseURL),
@@ -45,38 +45,54 @@ func (v *Validator) validateRef(ref, path string, validRefs map[string]bool, res
 	}
 }
 
-// buildOAS2ValidRefs builds a map of all valid $ref paths in an OAS 2.0 document
-func buildOAS2ValidRefs(doc *parser.OAS2Document) map[string]bool {
+// oas2Refs returns the index built for doc at the start of the run, or builds one.
+func (v *Validator) oas2Refs(doc *parser.OAS2Document) *refIndex {
+	if v.refs != nil && v.refs.doc == any(doc) {
+		return v.refs
+	}
+	return buildOAS2ValidRefs(doc)
+}
+
+// oas3Refs is [Validator.oas2Refs] for an OAS 3.x document.
+func (v *Validator) oas3Refs(doc *parser.OAS3Document) *refIndex {
+	if v.refs != nil && v.refs.doc == any(doc) {
+		return v.refs
+	}
+	return buildOAS3ValidRefs(doc)
+}
+
+// buildOAS2ValidRefs indexes the references an OAS 2.0 document resolves
+func buildOAS2ValidRefs(doc *parser.OAS2Document) *refIndex {
 	capacity := len(doc.Definitions) + len(doc.Parameters) + len(doc.Responses) + len(doc.SecurityDefinitions)
-	validRefs := make(map[string]bool, capacity)
+	validRefs := newRefIndex(doc, capacity)
 
 	// Add definitions
 	for name := range doc.Definitions {
-		validRefs[pathutil.DefinitionRef(name)] = true
+		validRefs.components[pathutil.DefinitionRef(name)] = true
 	}
 
 	// Add parameters
 	for name := range doc.Parameters {
-		validRefs[pathutil.ParameterRef(name, true)] = true
+		validRefs.components[pathutil.ParameterRef(name, true)] = true
 	}
 
 	// Add responses
 	for name := range doc.Responses {
-		validRefs[pathutil.ResponseRef(name, true)] = true
+		validRefs.components[pathutil.ResponseRef(name, true)] = true
 	}
 
 	// Add security definitions
 	for name := range doc.SecurityDefinitions {
-		validRefs[pathutil.SecuritySchemeRef(name, true)] = true
+		validRefs.components[pathutil.SecuritySchemeRef(name, true)] = true
 	}
 
 	return validRefs
 }
 
-// buildOAS3ValidRefs builds a map of all valid $ref paths in an OAS 3.x document
-func buildOAS3ValidRefs(doc *parser.OAS3Document) map[string]bool {
+// buildOAS3ValidRefs indexes the references an OAS 3.x document resolves
+func buildOAS3ValidRefs(doc *parser.OAS3Document) *refIndex {
 	if doc.Components == nil {
-		return make(map[string]bool)
+		return newRefIndex(doc, 0)
 	}
 
 	capacity := len(doc.Components.Schemas) +
@@ -90,68 +106,68 @@ func buildOAS3ValidRefs(doc *parser.OAS3Document) map[string]bool {
 		len(doc.Components.Callbacks) +
 		len(doc.Components.CallbackRefs) +
 		len(doc.Components.PathItems)
-	validRefs := make(map[string]bool, capacity)
+	validRefs := newRefIndex(doc, capacity)
 
 	// Add schemas
 	for name := range doc.Components.Schemas {
-		validRefs[pathutil.SchemaRef(name)] = true
+		validRefs.components[pathutil.SchemaRef(name)] = true
 	}
 
 	// Add responses
 	for name := range doc.Components.Responses {
-		validRefs[pathutil.ResponseRef(name, false)] = true
+		validRefs.components[pathutil.ResponseRef(name, false)] = true
 	}
 
 	// Add parameters
 	for name := range doc.Components.Parameters {
-		validRefs[pathutil.ParameterRef(name, false)] = true
+		validRefs.components[pathutil.ParameterRef(name, false)] = true
 	}
 
 	// Add examples
 	for name := range doc.Components.Examples {
-		validRefs[pathutil.ExampleRef(name)] = true
+		validRefs.components[pathutil.ExampleRef(name)] = true
 	}
 
 	// Add request bodies
 	for name := range doc.Components.RequestBodies {
-		validRefs[pathutil.RequestBodyRef(name)] = true
+		validRefs.components[pathutil.RequestBodyRef(name)] = true
 	}
 
 	// Add headers
 	for name := range doc.Components.Headers {
-		validRefs[pathutil.HeaderRef(name)] = true
+		validRefs.components[pathutil.HeaderRef(name)] = true
 	}
 
 	// Add security schemes
 	for name := range doc.Components.SecuritySchemes {
-		validRefs[pathutil.SecuritySchemeRef(name, false)] = true
+		validRefs.components[pathutil.SecuritySchemeRef(name, false)] = true
 	}
 
 	// Add links
 	for name := range doc.Components.Links {
-		validRefs[pathutil.LinkRef(name)] = true
+		validRefs.components[pathutil.LinkRef(name)] = true
 	}
 
 	// Add callbacks, in both the forms a callbacks entry may take: a component
 	// written as a Reference Object is still a component something else may
 	// reference. See parser.Callback.
 	for name := range doc.Components.Callbacks {
-		validRefs[pathutil.CallbackRef(name)] = true
+		validRefs.components[pathutil.CallbackRef(name)] = true
 	}
 	for name := range doc.Components.CallbackRefs {
-		validRefs[pathutil.CallbackRef(name)] = true
+		validRefs.components[pathutil.CallbackRef(name)] = true
 	}
 
 	// Add path items (OAS 3.1+)
 	for name := range doc.Components.PathItems {
-		validRefs[pathutil.PathItemRef(name)] = true
+		validRefs.components[pathutil.PathItemRef(name)] = true
 	}
 
 	return validRefs
 }
 
 // validateSchemaRefs recursively validates all $ref values in a schema
-func (v *Validator) validateSchemaRefs(schema *parser.Schema, path string, validRefs map[string]bool, result *ValidationResult, baseURL string) {
+func (v *Validator) validateSchemaRefs(schema *parser.Schema, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if schema == nil {
 		return
 	}
@@ -269,7 +285,7 @@ func (v *Validator) validateSchemaRefs(schema *parser.Schema, path string, valid
 }
 
 // validateParameterRef validates a parameter's $ref if present
-func (v *Validator) validateParameterRef(param *parser.Parameter, path string, validRefs map[string]bool, result *ValidationResult, baseURL string) {
+func (v *Validator) validateParameterRef(param *parser.Parameter, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if param == nil {
 		return
 	}
@@ -286,7 +302,7 @@ func (v *Validator) validateParameterRef(param *parser.Parameter, path string, v
 
 // validateOperationResponses validates all responses for an operation.
 // This handles both default and status code responses.
-func (v *Validator) validateOperationResponses(op *parser.Operation, opPath string, validRefs map[string]bool, result *ValidationResult, baseURL string) {
+func (v *Validator) validateOperationResponses(op *parser.Operation, opPath string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if op.Responses == nil {
 		return
 	}
@@ -301,7 +317,7 @@ func (v *Validator) validateOperationResponses(op *parser.Operation, opPath stri
 }
 
 // validateResponseRef validates a response's $ref if present
-func (v *Validator) validateResponseRef(response *parser.Response, path string, validRefs map[string]bool, result *ValidationResult, baseURL string) {
+func (v *Validator) validateResponseRef(response *parser.Response, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if response == nil {
 		return
 	}
@@ -344,7 +360,7 @@ func (v *Validator) validateResponseRef(response *parser.Response, path string, 
 }
 
 // validateRequestBodyRef validates a request body's $ref if present
-func (v *Validator) validateRequestBodyRef(requestBody *parser.RequestBody, path string, validRefs map[string]bool, result *ValidationResult, baseURL string) {
+func (v *Validator) validateRequestBodyRef(requestBody *parser.RequestBody, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if requestBody == nil {
 		return
 	}
@@ -364,7 +380,7 @@ func (v *Validator) validateRequestBodyRef(requestBody *parser.RequestBody, path
 // validateOAS2Refs validates all $ref values in an OAS 2.0 document
 func (v *Validator) validateOAS2Refs(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	// Build the map of valid reference paths
-	validRefs := buildOAS2ValidRefs(doc)
+	validRefs := v.oas2Refs(doc)
 
 	// Validate refs in definitions
 	for name, schema := range doc.Definitions {
@@ -427,7 +443,7 @@ func (v *Validator) validateOAS2Refs(doc *parser.OAS2Document, result *Validatio
 // validateOAS3Refs validates all $ref values in an OAS 3.x document
 func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
 	// Build the map of valid reference paths
-	validRefs := buildOAS3ValidRefs(doc)
+	validRefs := v.oas3Refs(doc)
 
 	// Validate refs in components
 	if doc.Components != nil {
@@ -528,7 +544,7 @@ func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *Validatio
 
 // validatePathItemOperationRefs validates $ref values within all operations of a PathItem.
 // This is used by both paths and webhooks validation to avoid code duplication.
-func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs map[string]bool, result *ValidationResult, baseURL string) {
+func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	operations := parser.GetOperations(pathItem, version)
 	for method, op := range operations {
 		if op == nil {

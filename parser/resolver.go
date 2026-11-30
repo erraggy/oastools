@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/oaserrors"
 	"go.yaml.in/yaml/v4"
 )
@@ -182,9 +184,18 @@ func (r *RefResolver) ResolveLocal(doc map[string]any, ref string) (any, error) 
 	// Pass ref as a parameter to capture by value - ref is modified below and closures capture by reference
 	defer func(rf string) { r.visited[rf] = false }(ref)
 
+	// A local pointer is resolved by the one reader the validator shares, so the
+	// two cannot disagree about a document. It also reads a percent-encoded
+	// pointer. The walk below runs only to say why a pointer failed.
+	if pathutil.IsLocalPointerRef(ref) {
+		if target, ok := pathutil.ResolvePointer(doc, ref); ok {
+			return target, nil
+		}
+	}
+
 	// Remove the leading # if present
 	ref = strings.TrimPrefix(ref, "#")
-	if ref == "" || ref == "/" {
+	if ref == "" {
 		return doc, nil
 	}
 
@@ -221,7 +232,9 @@ func (r *RefResolver) ResolveLocal(doc map[string]any, ref string) (any, error) 
 		}
 	}
 
-	return current, nil
+	// The shared reader refused a pointer this walk would follow, so the walk is
+	// more lenient than RFC 6901 (a signed or zero-padded array index).
+	return nil, fmt.Errorf("reference not found: #%s (not a valid JSON Pointer)", ref)
 }
 
 // ResolveExternal resolves external file references
@@ -539,8 +552,9 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 	case map[string]any:
 		// Check if this object has a $ref field
 		if ref, ok := v[jsonKeyRef].(string); ok {
-			// Check for $ref pointing to document root (always circular)
-			if ref == "#" || ref == "#/" {
+			// Check for $ref pointing to document root (always circular). "#/" is
+			// the member named "" rather than the root, and resolves as any pointer.
+			if ref == "#" {
 				// Leave the $ref in place - resolving it would create infinite recursion
 				r.hasCircularRefs = true
 				return nil
@@ -572,8 +586,26 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 				return r.recordRefError(fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved))
 			}
 
-			// Replace the current object with the resolved content
+			// An object that is its own target has nothing to copy over itself, and
+			// clearing its siblings first would lose them. It is a loop, left as
+			// written.
+			if reflect.ValueOf(resolvedMap).UnsafePointer() == reflect.ValueOf(v).UnsafePointer() {
+				r.hasCircularRefs = true
+				delete(r.resolving, ref)
+				return nil
+			}
+
+			// Replace the current object with the resolved content. The source $ref
+			// stays through the copy, since the target may contain this very
+			// object (a schema that refers to itself) and has to see it as written.
+			// Whether the target is itself a reference is read first, because the
+			// copy overwrites the key: a target that is a reference keeps its own
+			// $ref, which the recursion below follows to the end of the chain, and
+			// deleting it would leave an empty object whenever the target had not
+			// been expanded yet (the order is the map's), with a loop through
+			// references going unnoticed.
 			// Note: This modifies the map in place
+			_, targetIsReference := resolvedMap[jsonKeyRef]
 			for k := range v {
 				if k != jsonKeyRef {
 					delete(v, k)
@@ -591,7 +623,9 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 					v[k] = deepCopyJSONValue(val)
 				}
 			}
-			delete(v, jsonKeyRef)
+			if !targetIsReference {
+				delete(v, jsonKeyRef)
+			}
 
 			// Continue resolving in the newly resolved content
 			// Keep ref in resolving map during this recursive call to detect self-references
@@ -642,11 +676,8 @@ func convertRefToJSONPath(ref string) string {
 		return "" // Only handle local refs
 	}
 
+	// "#/" is the member named "" (RFC 6901), so it has one empty token.
 	trimmed := strings.TrimPrefix(ref, "#/")
-	// Handle root ref "#/" -> "$"
-	if trimmed == "" {
-		return "$"
-	}
 
 	parts := strings.Split(trimmed, "/")
 	jsonPath := "$"

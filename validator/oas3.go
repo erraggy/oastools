@@ -662,11 +662,16 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 	// Parameters may be hoisted into components.parameters and referenced by
 	// $ref, in which case Name and In only exist on the definition.
 	resolver := paramutil.NewOAS3Resolver(doc)
-	validRefs := buildOAS3ValidRefs(doc)
+	validRefs := v.oas3Refs(doc)
 
 	// Checked before the paths below, whose use-site checks defer downstream
 	// breaks to the definition that carries them.
 	if doc.Components != nil {
+		for _, param := range doc.Components.Parameters {
+			if param != nil && param.Ref != "" {
+				resolver = validRefs.addInlineParameter(resolver, param.Ref)
+			}
+		}
 		v.validateParameterDefinitionRefs(doc.Components.Parameters, "components.parameters",
 			resolver, validRefs, result, baseURL)
 	}
@@ -686,6 +691,7 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 		// Path-level parameters apply to every operation in the item, so they
 		// are checked once here rather than once per operation.
 		v.validatePathParamsRequired(pathItem.Parameters, pathPrefix, result, baseURL)
+		resolver = validRefs.withInlineParameters(resolver, pathItem.Parameters)
 		v.validateParameterRefs(pathItem.Parameters, pathPrefix, resolver, validRefs, result, baseURL)
 
 		// A path-item parameter is declared once, so an unused one is warned
@@ -702,6 +708,7 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
 			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
+			resolver = validRefs.withInlineParameters(resolver, op.Parameters)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 
 			decls := declaresPathParams(resolver, itemDeclared, itemComplete, op.Parameters)

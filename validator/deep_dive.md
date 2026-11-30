@@ -597,12 +597,21 @@ by some other check:
 | Chain longer than 10 hops without repeating | `$ref '...' leads to a parameter reference chain too long to follow` |
 | External file or URL | Not reported — genuinely unknowable without resolving the reference |
 
+A local reference is read as the JSON Pointer its fragment denotes (RFC 6901
+section 6), so it may land anywhere in the document: a component, a `$defs`
+entry, a schema's own `properties`, an inline parameter under `paths`, or another
+Path Item. The fragment may be percent-encoded, in a name (`P%65t`) or in the
+separators (`#%2Fcomponents%2Fschemas%2FPet`), and a pointer that leads nowhere
+is an error in every spelling. A fragment that is not a pointer (`#anchor`) is
+left alone. The parser reads the same references through the same function, so
+the two cannot disagree about a document.
+
 External references are the only case that stays silent, and only because
 nothing in the document can settle them.
 
 The middle three need their own check, because reference validation cannot catch
-them: it collects valid references into a single set spanning every component
-kind, so it cannot tell which kind belongs in a parameter slot, and a cycle or an
+them: it asks only whether a reference leads to a value, so it cannot tell which
+kind belongs in a parameter slot, and a cycle or an
 over-long chain is built entirely from references that individually exist. Every
 one of them would otherwise make a broken document validate clean.
 
