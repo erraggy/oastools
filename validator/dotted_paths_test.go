@@ -198,3 +198,12 @@ func TestValidate_DottedKeysCarryLocationAndOperation(t *testing.T) {
 		})
 	}
 }
+
+// OAS 2.0 has no webhooks, and a document of another type holds no path items.
+func TestPathItemFor_NoItem(t *testing.T) {
+	oas2 := &parser.OAS2Document{Paths: parser.Paths{"/a": &parser.PathItem{}}}
+	assert.NotNil(t, pathItemFor(oas2, "/a", false))
+	assert.Nil(t, pathItemFor(oas2, "/a", true))
+	assert.Nil(t, pathItemFor(nil, "/a", false))
+	assert.Nil(t, pathItemFor("not a document", "/a", true))
+}
