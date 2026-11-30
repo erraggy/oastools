@@ -1540,3 +1540,37 @@ paths:
 	require.Len(t, doc.Paths["/a"].Get.Parameters, 1)
 	assert.True(t, doc.Paths["/a"].Get.Parameters[0].AllowEmptyValue)
 }
+
+// OAS 3.x has allowEmptyValue only on query parameters, and a formData parameter
+// becomes a property of the request body schema, so the setting cannot come across
+// and the conversion says so.
+func TestConvertReportsFormDataAllowEmptyValue(t *testing.T) {
+	const spec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/x-www-form-urlencoded]
+paths:
+  /a:
+    post:
+      description: d
+      parameters:
+        - {name: q, in: formData, type: string, allowEmptyValue: true}
+      responses:
+        "200": {description: OK}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	result, err := New().ConvertParsed(*parseResult, "3.0.3")
+	require.NoError(t, err)
+
+	var found bool
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "allowEmptyValue") {
+			found = true
+			assert.Contains(t, issue.Path, "requestBody.properties.q")
+		}
+	}
+	assert.True(t, found, "issues: %+v", result.Issues)
+}

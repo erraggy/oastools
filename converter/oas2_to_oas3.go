@@ -278,6 +278,11 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 	}
 	var required []string
 	for _, param := range formDataParams {
+		if param.AllowEmptyValue {
+			c.addIssueWithContext(result, fmt.Sprintf("requestBody.properties.%s", param.Name),
+				"FormData parameter has 'allowEmptyValue'; it is dropped",
+				"OAS 3.x defines allowEmptyValue only for query parameters, and a request body property has no equivalent")
+		}
 		propSchema := &parser.Schema{}
 		switch param.Type {
 		case "file":

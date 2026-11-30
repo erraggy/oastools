@@ -433,7 +433,9 @@ fetch, a size limit) or could not be decoded (malformed YAML or JSON, an
 unsupported version, a value of the wrong type for its field). A document that
 decodes but breaks a rule of the specification comes back with the problem in
 `result.Errors`: an invalid response status code is one of those, and so is a
-`responses` object that is present and holds no response. Treating a
+`responses` object that is present and holds no response (checked for the
+operations under `paths` and `webhooks`; the `validator` package also covers
+callbacks and component path items). Treating a
 nil `err` as "this document is valid" misses every structural fault.
 
 A structure error that names the object it concerns is a `*parser.StructureError`,

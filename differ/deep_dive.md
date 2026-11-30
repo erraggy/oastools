@@ -62,7 +62,7 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | `SeverityCritical` | Breaking - immediate client failure | Removed endpoint, removed operation |
-| `SeverityError` | Breaking - client code changes required | Removed or newly required parameter or request body, type changes |
+| `SeverityError` | Breaking - client code changes required | Removed required parameter or request body, newly required parameter or request body, type changes |
 | `SeverityWarning` | Potentially problematic | Deprecated operations |
 | `SeverityInfo` | Non-breaking | Additions, relaxed constraints |
 

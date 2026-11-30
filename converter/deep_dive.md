@@ -846,7 +846,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Feature | Impact | Mitigation |
 |---------|--------|------------|
 | `collectionFormat` | Mapped to style/explode | Verify serialization behavior |
-| `allowEmptyValue` | Defined for query parameters in 3.x too | Kept as is |
+| `allowEmptyValue` | Defined for query parameters in 3.x too | Kept on a query parameter. A `formData` parameter becomes a request body property, which has no equivalent, so it is dropped with a warning |
 | File type | Becomes binary string | Functionally equivalent |
 
 ### OAS 3.0 <-> OAS 3.1 (Semantic Only)

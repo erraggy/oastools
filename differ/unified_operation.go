@@ -7,6 +7,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -140,24 +141,39 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 	}
 }
 
-// maxRequestBodyHops bounds how many $ref hops requestBodyRequired follows, so a
-// cycle of reusable request bodies ends.
-const maxRequestBodyHops = 10
-
 // requestBodyRequired reports whether a request body is required, reading a $ref
-// through the document's reusable request bodies. One that cannot be followed is
-// not known to be required.
+// through the document's reusable request bodies however long the chain is. One
+// that cannot be followed, or that loops, is not known to be required.
 func requestBodyRequired(bodies map[string]*parser.RequestBody, body *parser.RequestBody) bool {
-	for range maxRequestBodyHops {
-		if body == nil {
-			return false
-		}
+	var seen map[string]bool
+	for body != nil {
 		if body.Ref == "" {
 			return body.Required
 		}
-		body = bodies[body.Ref]
+		if seen[body.Ref] {
+			return false
+		}
+		if seen == nil {
+			seen = make(map[string]bool)
+		}
+		seen[body.Ref] = true
+		body = lookupRequestBody(bodies, body.Ref)
 	}
 	return false
+}
+
+// lookupRequestBody finds the reusable request body a $ref names: as spelled
+// first, then with the name's percent-encoding and RFC 6901 escapes undone, the
+// order the parser and validator read a local reference in.
+func lookupRequestBody(bodies map[string]*parser.RequestBody, ref string) *parser.RequestBody {
+	token, ok := pathutil.CutRefPrefix(ref, pathutil.RefPrefixRequestBodies)
+	if !ok {
+		return nil
+	}
+	if body, ok := bodies[pathutil.RefPrefixRequestBodies+token]; ok {
+		return body
+	}
+	return bodies[pathutil.RefPrefixRequestBodies+pathutil.EscapeRefToken(pathutil.DecodeRefToken(token))]
 }
 
 // diffRequestBodyUnified compares RequestBody objects (OAS 3.x)

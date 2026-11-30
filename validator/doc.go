@@ -59,8 +59,8 @@
 // Some rules also stop applying as versions advance, and those are gated the
 // same way. An Operation without a responses field is an error at OAS 2.0 and
 // 3.0.x, and permitted from 3.1, because 3.1 removed the requirement. A
-// responses field that is present must hold at least one response code in
-// every version.
+// responses field that is present must hold at least one response (a status
+// code, a range or default) in every version.
 //
 // The OAS 3.1 Info fields are gated too: info.summary and
 // info.license.identifier are errors in a 2.0 or 3.0.x document, and

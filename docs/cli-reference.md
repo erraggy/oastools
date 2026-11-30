@@ -546,7 +546,7 @@ oastools convert --no-warnings -t 3.0.3 -o openapi.yaml swagger.yaml
 oastools convert -t 3.1.0 -o openapi-3.1.yaml openapi-3.0.yaml
 
 # Read from stdin (for pipelines)
-cat swagger.yaml | oastools convert -t 3.0.3 - -o openapi.yaml
+cat swagger.yaml | oastools convert -t 3.0.3 -o openapi.yaml -
 
 # Pipeline with quiet mode (output to stdout)
 cat swagger.yaml | oastools convert -q -t 3.0.3 - > openapi.yaml

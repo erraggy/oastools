@@ -190,9 +190,7 @@ func TestDiffParameterUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
-						}
+						assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
 						break
 					}
 				}
@@ -323,9 +321,7 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
-						}
+						assert.Equal(t, tt.checkSeverity, c.Severity, "Expected severity %v, got %v for path %s", tt.checkSeverity, c.Severity, c.Path)
 						break
 					}
 				}

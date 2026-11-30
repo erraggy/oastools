@@ -1,6 +1,7 @@
 package differ
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -367,4 +368,53 @@ func TestSortChangesBreaksTiesInOrder(t *testing.T) {
 		"p/modified/schema/a",
 		"p/modified/schema/b",
 	}, got)
+}
+
+// A chain of reusable request bodies is followed to its end however long it is, a
+// reference may spell the component's name percent-encoded, and a cycle ends.
+func TestDiffFollowsRequestBodyReferencesToTheEnd(t *testing.T) {
+	const head = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+`
+	const op = `
+      responses: {"200": {description: OK}}
+`
+	chain := func(length int) string {
+		var b strings.Builder
+		b.WriteString("components:\n  requestBodies:\n")
+		for i := 1; i < length; i++ {
+			fmt.Fprintf(&b, "    A%d: {$ref: \"#/components/requestBodies/A%d\"}\n", i, i+1)
+		}
+		fmt.Fprintf(&b, "    A%d: {required: true, content: {application/json: {schema: {type: object}}}}\n", length)
+		return b.String()
+	}
+	refTo := func(ref string) string { return head + `      requestBody: {$ref: "` + ref + `"}` + op }
+	bare := head + op
+
+	added := func(source, target string) bool {
+		for _, c := range diffCaseSpecs(t, source, target).Changes {
+			if c.Path == "document.paths./a.post.requestBody" {
+				return c.Severity == SeverityError
+			}
+		}
+		t.Fatal("no change at the request body")
+		return false
+	}
+
+	assert.True(t, added(bare, refTo("#/components/requestBodies/A1")+chain(30)), "a long chain")
+	assert.True(t, added(bare, refTo("#/components/requestBodies/%41%31")+chain(2)), "a percent-encoded name")
+	// A component may genuinely be named "A%41", which decodes to a different name.
+	assert.True(t, added(bare, refTo("#/components/requestBodies/A%41")+`components:
+  requestBodies:
+    "A%41": {required: true, content: {application/json: {schema: {type: object}}}}
+    AA: {content: {application/json: {schema: {type: object}}}}
+`), "a name that is itself percent-encoded")
+	assert.False(t, added(bare, refTo("#/components/requestBodies/Loop")+`components:
+  requestBodies:
+    Loop: {$ref: "#/components/requestBodies/Loop"}
+`), "a cycle is not known to be required")
 }

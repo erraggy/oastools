@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/validator"
@@ -70,7 +71,7 @@ func Example_customValidation() {
 	errors := 0
 	warnings := 0
 
-	for _, issue := range result.Errors {
+	for _, issue := range slices.Concat(result.Errors, result.Warnings) {
 		// Severity levels: SeverityError=0, SeverityWarning=1, SeverityInfo=2, SeverityCritical=3
 		switch issue.Severity {
 		case validator.SeverityCritical:
