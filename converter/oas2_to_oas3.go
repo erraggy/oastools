@@ -134,19 +134,17 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 
 	// OAS 3.x has no body or formData parameter location, so a path item's own
 	// belong to each operation under it, which turns them into a request body.
-	var shared, remapped []*parser.Parameter
+	var remapped []*parser.Parameter
 	for _, param := range src.Parameters {
-		if param != nil && (param.In == "body" || param.In == paramInFormData) {
+		if isRequestBodyParam(param) {
 			remapped = append(remapped, param)
-		} else {
-			shared = append(shared, param)
 		}
 	}
 
 	dst := &parser.PathItem{
 		Summary:     src.Summary,
 		Description: src.Description,
-		Parameters:  c.convertParameters(shared, result, fmt.Sprintf("%s.parameters", pathPrefix)),
+		Parameters:  c.convertNonBodyParameters(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
 		Extra:       parser.DeepCopyExtensions(src.Extra),
 	}
 
@@ -160,22 +158,13 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 
 // convertOAS2OperationToOAS3 converts an OAS 2.0 operation to OAS 3.x
 func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath string) *parser.Operation {
-	// Exclude body and formData parameters before conversion — they are remapped
-	// to requestBody separately and must not be converted twice (which would
-	// emit duplicate warnings and produce unused converted parameters).
-	var nonBodyParams []*parser.Parameter
-	for _, p := range src.Parameters {
-		if p != nil && p.In != "body" && p.In != paramInFormData {
-			nonBodyParams = append(nonBodyParams, p)
-		}
-	}
 	dst := &parser.Operation{
 		Tags:         deepCopyStrings(src.Tags),
 		Summary:      src.Summary,
 		Description:  src.Description,
 		ExternalDocs: src.ExternalDocs.DeepCopy(),
 		OperationID:  src.OperationID,
-		Parameters:   c.convertParameters(nonBodyParams, result, fmt.Sprintf("%s.parameters", opPath)),
+		Parameters:   c.convertNonBodyParameters(src.Parameters, result, fmt.Sprintf("%s.parameters", opPath)),
 		Deprecated:   src.Deprecated,
 		Security:     parser.DeepCopySecurityRequirements(src.Security),
 		Extra:        parser.DeepCopyExtensions(src.Extra),
@@ -442,6 +431,25 @@ func convertOAS2ItemsToSchema(c *Converter, items *parser.Items, result *Convers
 }
 
 // convertParameters converts a list of parameters from OAS 2.0 to OAS 3.x
+// isRequestBodyParam reports whether a parameter is one OAS 3.x has no location for,
+// which becomes part of a request body.
+func isRequestBodyParam(param *parser.Parameter) bool {
+	return param != nil && (param.In == "body" || param.In == paramInFormData)
+}
+
+// convertNonBodyParameters converts the parameters OAS 3.x keeps as parameters.
+// Body and formData parameters are remapped to a request body separately, so
+// converting them here too would repeat their warnings. They are skipped in
+// place, which keeps each report's index the parameter's place in the source.
+func (c *Converter) convertNonBodyParameters(params []*parser.Parameter, result *ConversionResult, path string) []*parser.Parameter {
+	return c.convertParameterSlice(params, result, path, func(param *parser.Parameter, result *ConversionResult, path string) *parser.Parameter {
+		if isRequestBodyParam(param) {
+			return nil
+		}
+		return c.convertOAS2ParameterToOAS3(param, result, path)
+	})
+}
+
 func (c *Converter) convertParameters(params []*parser.Parameter, result *ConversionResult, path string) []*parser.Parameter {
 	return c.convertParameterSlice(params, result, path, c.convertOAS2ParameterToOAS3)
 }

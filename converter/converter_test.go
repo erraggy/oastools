@@ -1709,3 +1709,39 @@ func TestWithInheritedBodyParamsLeavesOneBodyParameter(t *testing.T) {
 	assert.Len(t, op.Parameters, 2, "the operation it was given is not changed")
 	assert.Same(t, op, withInheritedBodyParams(op, nil))
 }
+
+// A conversion report names the parameter by its place in the source document,
+// so a body or formData parameter ahead of it, which is moved into the request
+// body and not converted as a parameter, does not shift the index.
+func TestConvertParameterReportsKeepTheSourceIndex(t *testing.T) {
+	const spec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/json]
+paths:
+  /a:
+    parameters:
+      - {name: payload, in: body, schema: {type: object}}
+      - {name: score, in: query, type: number, exclusiveMaximum: true}
+    post:
+      description: d
+      parameters:
+        - {name: other, in: formData, type: string}
+        - {name: level, in: query, type: number, exclusiveMaximum: true}
+      responses:
+        "200": {description: OK}
+`
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := New().ConvertParsed(*parseResult, "3.1.0")
+	require.NoError(t, err)
+
+	var paths []string
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "exclusiveMaximum") {
+			paths = append(paths, issue.Path)
+		}
+	}
+	assert.ElementsMatch(t, []string{"paths./a.parameters[1]", "paths./a.post.parameters[1]"}, paths)
+}
