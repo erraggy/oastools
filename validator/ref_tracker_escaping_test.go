@@ -536,3 +536,25 @@ func TestRefTrackerFollowsBothReadingsOfAnAmbiguousPointer(t *testing.T) {
 	assert.Len(t, rt.getOperationsForComponent("definitions.ViaLiteral"), 1)
 	assert.Empty(t, rt.getOperationsForComponent("definitions.Unrelated"))
 }
+
+// A pointer under a definition whose name holds a literal percent sequence is
+// followed through that definition and through the one the sequence decodes to,
+// because which of the two the pointer resolves through depends on what is
+// below them.
+func TestRefTrackerFollowsTheDecodedNameWhenTheLiteralLacksThePath(t *testing.T) {
+	doc := &parser.OAS2Document{
+		Swagger: "2.0",
+		Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+			OperationID: "testOp",
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{
+				"200": {Schema: &parser.Schema{Ref: "#/definitions/A%20B/properties/x"}},
+			}},
+		}}},
+		Definitions: map[string]*parser.Schema{
+			"A%20B": {Type: "object"},
+			"A B":   {Properties: map[string]*parser.Schema{"x": {Ref: "#/definitions/Used"}}},
+			"Used":  {Type: "object"},
+		},
+	}
+	assert.Len(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Used"), 1)
+}
