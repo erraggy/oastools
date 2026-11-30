@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/oaserrors"
 	"go.yaml.in/yaml/v4"
 )
@@ -182,6 +183,15 @@ func (r *RefResolver) ResolveLocal(doc map[string]any, ref string) (any, error) 
 	// Pass ref as a parameter to capture by value - ref is modified below and closures capture by reference
 	defer func(rf string) { r.visited[rf] = false }(ref)
 
+	// A local pointer is resolved by the one reader the validator shares, so the
+	// two cannot disagree about a document. It also reads a percent-encoded
+	// pointer. The walk below runs only to say why a pointer failed.
+	if pathutil.IsLocalPointerRef(ref) {
+		if target, ok := pathutil.ResolvePointer(doc, ref); ok {
+			return target, nil
+		}
+	}
+
 	// Remove the leading # if present
 	ref = strings.TrimPrefix(ref, "#")
 	if ref == "" || ref == "/" {
@@ -221,7 +231,9 @@ func (r *RefResolver) ResolveLocal(doc map[string]any, ref string) (any, error) 
 		}
 	}
 
-	return current, nil
+	// The shared reader refused a pointer this walk would follow, so the walk is
+	// more lenient than RFC 6901 (a signed or zero-padded array index).
+	return nil, fmt.Errorf("reference not found: #%s (not a valid JSON Pointer)", ref)
 }
 
 // ResolveExternal resolves external file references

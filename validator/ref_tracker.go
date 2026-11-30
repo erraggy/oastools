@@ -2,6 +2,7 @@ package validator
 
 import (
 	"cmp"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -297,9 +298,8 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 		rt.addRef(schema.Ref, opRef)
 
 		// Follow the ref to track transitive dependencies
-		if components != nil && strings.HasPrefix(schema.Ref, pathutil.RefPrefixSchemas) {
-			name := pathutil.UnescapeRefToken(strings.TrimPrefix(schema.Ref, pathutil.RefPrefixSchemas))
-			if resolved, ok := components.Schemas[name]; ok {
+		if components != nil {
+			if resolved, ok := lookupComponentSchema(components, schema.Ref); ok {
 				rt.trackSchemaRefs(resolved, opRef, components, visited)
 			}
 		}
@@ -328,6 +328,20 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 	if schema.Not != nil {
 		rt.trackSchemaRefs(schema.Not, opRef, components, visited)
 	}
+}
+
+// lookupComponentSchema finds the components.schemas entry a reference names,
+// reading the spelling as written first and the percent-decoded one second.
+func lookupComponentSchema(components *parser.Components, ref string) (*parser.Schema, bool) {
+	token, ok := pathutil.CutRefPrefix(ref, pathutil.RefPrefixSchemas)
+	if !ok {
+		return nil, false
+	}
+	if schema, found := components.Schemas[pathutil.UnescapeRefToken(token)]; found {
+		return schema, true
+	}
+	schema, found := components.Schemas[pathutil.DecodeRefToken(token)]
+	return schema, found
 }
 
 // trackSchemaRefsOAS2 tracks refs in an OAS2 schema.
@@ -370,12 +384,22 @@ func (rt *refTracker) trackSchemaRefsOAS2(schema *parser.Schema, opRef operation
 }
 
 // addRef adds a reference mapping from a $ref to an operation.
+//
+// A reference spelled with percent-encoding is recorded under the spelling it has
+// and under the one it decodes to, since a component may be named with a literal
+// percent sequence and decoding alone would stop it matching itself.
 func (rt *refTracker) addRef(ref string, opRef operationRef) {
 	normalized := normalizeRef(ref)
 	if normalized == "" {
 		return
 	}
+	rt.addComponentRef(normalized, opRef)
+	if decoded := normalizeDecodedRef(ref); decoded != "" && decoded != normalized {
+		rt.addComponentRef(decoded, opRef)
+	}
+}
 
+func (rt *refTracker) addComponentRef(normalized string, opRef operationRef) {
 	// Check if this operation is already recorded for this component
 	existing := rt.componentToOps[normalized]
 	for _, op := range existing {
@@ -399,10 +423,10 @@ func (rt *refTracker) addRef(ref string, opRef operationRef) {
 // [unescapeRefBody] does that work. This function only decides whether it can be
 // skipped.
 func normalizeRef(ref string) string {
-	if !strings.HasPrefix(ref, "#/") {
+	body, ok := pathutil.CutRefPrefix(ref, "#/")
+	if !ok {
 		return "" // External ref, not tracked
 	}
-	body := strings.TrimPrefix(ref, "#/")
 	// A ref with no "~" anywhere has no token that can carry an escape sequence,
 	// so unescapeRefBody would return every token unchanged and its whole round
 	// trip reduces to this single replacement. That is the overwhelming majority
@@ -410,6 +434,26 @@ func normalizeRef(ref string) string {
 	// for each one.
 	if !strings.Contains(body, "~") {
 		return strings.ReplaceAll(body, "/", ".")
+	}
+	return unescapeRefBody(body)
+}
+
+// normalizeDecodedRef is [normalizeRef] for the reading RFC 6901 section 6 gives a
+// fragment: percent-decoded as a whole before it is split into tokens, so an
+// encoded name ("P%65t") and encoded separators ("#%2Fcomponents%2F...") reach
+// the component they denote. It returns "" when the reference has nothing to
+// decode, or is not a local pointer.
+func normalizeDecodedRef(ref string) string {
+	if !strings.Contains(ref, "%") || !pathutil.IsLocalPointerRef(ref) {
+		return ""
+	}
+	decoded, err := url.PathUnescape(ref[1:])
+	if err != nil {
+		return ""
+	}
+	body, ok := strings.CutPrefix(decoded, "/")
+	if !ok {
+		return ""
 	}
 	return unescapeRefBody(body)
 }

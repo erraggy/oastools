@@ -1,0 +1,111 @@
+package validator
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/erraggy/oastools/internal/pathutil"
+)
+
+// refIndex answers whether a local $ref resolves in the document being
+// validated.
+//
+// A reference is a JSON Pointer in a URI fragment (RFC 6901 section 6), so it may
+// land on any member, not only a component. Almost every reference names a
+// component spelled the way the document spells it, and those are answered from
+// a set. Any other spelling (a percent-encoded name, an encoded separator, a
+// pointer into a schema, a path or an inline parameter) is followed through the
+// document as it is written, which is built the first time one is asked for, so
+// a document whose references are all component names never pays for it.
+type refIndex struct {
+	// components holds the canonical reference of every component.
+	components map[string]bool
+
+	doc      any
+	written  any
+	hasWrite bool
+	tried    bool
+}
+
+func newRefIndex(doc any, capacity int) *refIndex {
+	return &refIndex{components: make(map[string]bool, capacity), doc: doc}
+}
+
+// resolves reports whether ref leads to a value in the document.
+func (x *refIndex) resolves(ref string) bool {
+	_, ok := x.lookup(ref)
+	return ok
+}
+
+// lookup returns the value ref leads to. The value is nil for a component found
+// through the set, which needs no walk and so has not been read.
+func (x *refIndex) lookup(ref string) (target any, ok bool) {
+	if x.components[ref] {
+		return nil, true
+	}
+	if !pathutil.IsLocalPointerRef(ref) {
+		return nil, false
+	}
+	root, built := x.root()
+	if !built {
+		// A document that cannot be written out cannot be walked, so a pointer
+		// is neither confirmed nor refuted. Accepting it is the only answer that
+		// invents no error.
+		return nil, true
+	}
+	return pathutil.ResolvePointer(root, ref)
+}
+
+// root returns the document as a generic tree, the form a reader of the written
+// file sees and the form the parser resolves against.
+func (x *refIndex) root() (any, bool) {
+	if x.tried {
+		return x.written, x.hasWrite
+	}
+	x.tried = true
+	tree, err := writtenTree(x.doc)
+	if err != nil {
+		return nil, false
+	}
+	x.written, x.hasWrite = tree, true
+	return tree, true
+}
+
+// isParameter reports whether a value found by lookup is a Parameter Object:
+// one that names itself and says where it goes, which neither a Schema nor a
+// Response does.
+func isParameter(target any) bool {
+	obj, ok := target.(map[string]any)
+	if !ok {
+		return false
+	}
+	_, hasName := obj["name"].(string)
+	_, hasIn := obj["in"].(string)
+	return hasName && hasIn
+}
+
+// writtenTree encodes doc and decodes it again into maps and slices. JSON is the
+// form a document is read back in; a value JSON cannot carry (a NaN in a number
+// enum, which the validator warns about rather than refuses) is written by the
+// YAML encoder instead, so such a document is still walked.
+func writtenTree(doc any) (tree any, err error) {
+	// The YAML encoder panics on a value it cannot represent (a channel or a
+	// function held in an interface field), which JSON reports as an error.
+	defer func() {
+		if r := recover(); r != nil {
+			tree, err = nil, fmt.Errorf("cannot encode document: %v", r)
+		}
+	}()
+	if data, jsonErr := json.Marshal(doc); jsonErr == nil {
+		err = json.Unmarshal(data, &tree)
+		return tree, err
+	}
+	data, err := yaml.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	err = yaml.Unmarshal(data, &tree)
+	return tree, err
+}

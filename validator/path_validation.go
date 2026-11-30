@@ -200,7 +200,7 @@ func (v *Validator) validateParameterRefs(
 	params []*parser.Parameter,
 	prefix string,
 	resolver paramutil.Resolver,
-	validRefs map[string]bool,
+	validRefs *refIndex,
 	result *ValidationResult,
 	baseURL string,
 ) {
@@ -219,8 +219,9 @@ func (v *Validator) validateParameterRefs(
 			if resolver.Defines(param.Ref) {
 				continue
 			}
-			// Absent entirely means dangling, which validateRef reports.
-			if !validRefs[param.Ref] {
+			// Absent entirely means dangling, which validateRef reports. A pointer
+			// to an inline Parameter Object is a parameter, wherever it is held.
+			if target, found := validRefs.lookup(param.Ref); !found || isParameter(target) {
 				continue
 			}
 			message = fmt.Sprintf("$ref '%s' resolves to a component that is not a parameter definition", param.Ref)
@@ -258,7 +259,7 @@ func (v *Validator) validateParameterDefinitionRefs(
 	defs map[string]*parser.Parameter,
 	prefix string,
 	resolver paramutil.Resolver,
-	validRefs map[string]bool,
+	validRefs *refIndex,
 	result *ValidationResult,
 	baseURL string,
 ) {
@@ -266,7 +267,10 @@ func (v *Validator) validateParameterDefinitionRefs(
 		// Only this definition's own target is in question. A ref naming
 		// another parameter is that parameter's business; one naming nothing at
 		// all is dangling, which validateRef reports.
-		if param == nil || param.Ref == "" || resolver.Defines(param.Ref) || !validRefs[param.Ref] {
+		if param == nil || param.Ref == "" || resolver.Defines(param.Ref) {
+			continue
+		}
+		if target, found := validRefs.lookup(param.Ref); !found || isParameter(target) {
 			continue
 		}
 		v.addError(result, prefix+"."+name,

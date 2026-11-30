@@ -29,6 +29,11 @@ type slashCase struct {
 	// carried so a change to the matching rule cannot quietly break the
 	// spellings that already resolved.
 	control bool
+	// oas2Valid marks a case whose OAS 2.0 input is valid before the fix. OAS 2.0
+	// sets no charset on definitions, and a percent-encoded $ref names the
+	// definition it decodes to (RFC 6901 section 6), so only the rename is left to
+	// do. A name with a slash fails here, since a decoded "/" separates tokens.
+	oas2Valid bool
 }
 
 // slashCases enumerates the encodings from issue #404, plus the two controls the
@@ -38,6 +43,7 @@ type slashCase struct {
 var slashCases = []slashCase{
 	{
 		name:       "no slash, percent-encoded brackets",
+		oas2Valid:  true,
 		schemaName: "PagedResponse[store.Pet]",
 		control:    true,
 		oas2Spec: `
@@ -82,6 +88,7 @@ paths:
 	},
 	{
 		name:       "nested generic, no slash",
+		oas2Valid:  true,
 		schemaName: "PagedResponse[store.Record[store.Pet]]",
 		control:    true,
 		oas2Spec: `
@@ -212,6 +219,7 @@ paths:
 	},
 	{
 		name:       "percent-encoded brackets, JSON Pointer slashes",
+		oas2Valid:  true,
 		schemaName: "PagedResponse[example.com/petstore/pkg/store.Pet]",
 		oas2Spec: `
 swagger: "2.0"
@@ -417,13 +425,19 @@ func TestFixSchemaNamesRoundTripsToValid(t *testing.T) {
 				t.Run(version, func(t *testing.T) {
 					for _, strategy := range allNamingStrategies {
 						t.Run(strategy.String(), func(t *testing.T) {
-							// The input is invalid: the encoded $ref resolves to nothing.
+							// The input is invalid: OAS 3.x names break the Components charset, and
+							// an OAS 2.0 $ref that decodes to no definition resolves to nothing.
 							parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
 							require.NoError(t, err)
 							before, err := validator.New().ValidateParsed(*parseResult)
 							require.NoError(t, err)
-							require.False(t, before.Valid,
-								"the unfixed document should fail validation, or this case proves nothing")
+							_, isOAS2 := parseResult.Document.(*parser.OAS2Document)
+							if isOAS2 && tc.oas2Valid {
+								require.True(t, before.Valid, "errors: %v", before.Errors)
+							} else {
+								require.False(t, before.Valid,
+									"the unfixed document should fail validation, or this case proves nothing")
+							}
 
 							result := fixSchemaNamesParsed(t, parseResult, strategy)
 							require.True(t, result.HasFixes(), "the invalid schema name should be renamed")

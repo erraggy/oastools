@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestRefLookupMatchesIssuePath pins the invariant the reference tracker depends
@@ -73,6 +75,27 @@ func TestRefLookupMatchesIssuePath(t *testing.T) {
 			name:      "OAS 3.x schema with dots and an escaped slash",
 			ref:       "#/components/schemas/microsoft.graph~1user",
 			issuePath: "components.schemas.microsoft.graph/user",
+		},
+		{
+			name:      "OAS 3.x schema with a percent-encoded name",
+			ref:       "#/components/schemas/P%65t",
+			issuePath: "components.schemas.Pet",
+		},
+		{
+			name:      "OAS 3.x schema with encoded separators",
+			ref:       "#%2Fcomponents%2Fschemas%2FPet",
+			issuePath: "components.schemas.Pet",
+		},
+		{
+			name:      "OAS 2.0 definition with encoded separators and an escaped slash",
+			ref:       "#%2Fdefinitions%2Fpet~1summary",
+			issuePath: "definitions.pet/summary",
+		},
+		{
+			// A name that really holds a percent sequence keeps matching itself.
+			name:      "OAS 3.x schema named with a literal percent sequence",
+			ref:       "#/components/schemas/Foo%20Bar",
+			issuePath: "components.schemas.Foo%20Bar",
 		},
 		{
 			// The issue is nested inside the component rather than on the
@@ -151,6 +174,8 @@ func TestNormalizeRefIgnoresUntrackableRefs(t *testing.T) {
 	assert.Empty(t, normalizeRef("other.yaml#/definitions/User"))
 	assert.Empty(t, normalizeRef("https://example.com/spec.yaml#/definitions/User"))
 	assert.Empty(t, normalizeRef("#"))
+	assert.Empty(t, normalizeRef("#anchor"))
+	assert.Empty(t, normalizeRef("%23/definitions/User"), "an escaped hash is not a fragment")
 }
 
 // TestNormalizeRefFastPathMatchesGeneralPath pins the equivalence the fast path
@@ -195,5 +220,40 @@ func TestNormalizeRefFastPathMatchesGeneralPath(t *testing.T) {
 			assert.Equal(t, unescapeRefBody(strings.TrimPrefix(tt.ref, "#/")), got,
 				"the fast path must agree with the general path")
 		})
+	}
+}
+
+// A chain written with percent-encoded references is followed as far as the same
+// chain written plainly, so every schema along it is known to be in use.
+func TestRefTrackerFollowsEncodedRefs(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Paths: parser.Paths{
+			"/test": &parser.PathItem{
+				Get: &parser.Operation{
+					OperationID: "testOp",
+					Responses: &parser.Responses{
+						Codes: map[string]*parser.Response{
+							"200": {Content: map[string]*parser.MediaType{
+								"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/%41"}},
+							}},
+						},
+					},
+				},
+			},
+		},
+		Components: &parser.Components{
+			Schemas: map[string]*parser.Schema{
+				"A": {Properties: map[string]*parser.Schema{"b": {Ref: "#%2Fcomponents%2Fschemas%2FB"}}},
+				"B": {Type: "object"},
+			},
+		},
+	}
+
+	tracker := buildRefTrackerOAS3(doc)
+	for _, name := range []string{"A", "B"} {
+		ops := tracker.getOperationsForComponent("components.schemas." + name)
+		require.Len(t, ops, 1, name)
+		assert.Equal(t, "testOp", ops[0].OperationID)
 	}
 }
