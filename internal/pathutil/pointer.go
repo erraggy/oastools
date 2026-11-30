@@ -31,7 +31,7 @@ func IsLocalPointerRef(ref string) bool {
 // "Foo%20Bar" and decoding would stop it matching itself (see [DecodeRefToken]).
 // The percent-decoded fragment comes second, which covers an encoded name
 // ("P%65t") and encoded separators ("#%2Fcomponents%2F..."). Each token then
-// has its "~1" and "~0" escapes reversed.
+// has its "~1" and "~0" escapes reversed, and a "~" that begins neither is not a pointer.
 //
 // A pointer that leads nowhere reports false, whatever its spelling. An array
 // index is the RFC's own form (digits, no sign, no leading zero).
@@ -66,6 +66,9 @@ func ResolvePointer(root any, ref string) (any, bool) {
 func walkPointer(current any, path string) (any, bool) {
 	for {
 		token, rest, more := strings.Cut(path, "/")
+		if !validTildes(token) {
+			return nil, false
+		}
 		token = UnescapeRefToken(token)
 		switch node := current.(type) {
 		case map[string]any:
@@ -102,4 +105,19 @@ func arrayIndex(token string) (int, bool) {
 	}
 	index, err := strconv.Atoi(token)
 	return index, err == nil
+}
+
+// validTildes reports whether every "~" in token begins "~0" or "~1", the only
+// escapes RFC 6901 defines.
+func validTildes(token string) bool {
+	for i := 0; i < len(token); i++ {
+		if token[i] != '~' {
+			continue
+		}
+		if i+1 >= len(token) || (token[i+1] != '0' && token[i+1] != '1') {
+			return false
+		}
+		i++
+	}
+	return true
 }

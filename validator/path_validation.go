@@ -144,6 +144,8 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 		return
 	}
 
+	v.paramResolver = v.refs.withInlineParameters(v.paramResolver, params)
+
 	var seen map[string]int
 	for i, param := range params {
 		if param == nil {

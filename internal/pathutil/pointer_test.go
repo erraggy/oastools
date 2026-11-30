@@ -17,6 +17,7 @@ func pointerDoc() map[string]any {
 					"$defs":      map[string]any{"Tag": map[string]any{"type": "string"}},
 				},
 				"Foo%20Bar": map[string]any{"type": "string"},
+				"u~2x":      map[string]any{"type": "string"},
 				"a/b":       map[string]any{"type": "string"},
 				"t~x":       map[string]any{"type": "string"},
 				"Pet List":  map[string]any{"type": "array"},
@@ -39,7 +40,8 @@ func pointerDoc() map[string]any {
 				},
 			},
 		},
-		"nothing": nil,
+		"nothing":  nil,
+		"emptykey": map[string]any{"": 1},
 	}
 }
 
@@ -78,6 +80,12 @@ func TestResolvePointer(t *testing.T) {
 		{"brackets raw", "#/components/schemas/Paged[Pet]", true},
 		{"invalid percent sequence", "#/components/schemas/Pet%zz", false},
 		{"null member", "#/nothing", true},
+		{"tilde escape that is not defined", "#/components/schemas/t~2x", false},
+		{"member named with an undefined escape", "#/components/schemas/u~2x", false},
+		{"bare tilde", "#/components/schemas/t~x", false},
+		{"trailing tilde", "#/components/schemas/t~", false},
+		{"escaped tilde followed by a digit", "#/components/schemas/t~0x", true},
+		{"empty member name", "#/emptykey/", true},
 		{"into a null member", "#/nothing/x", false},
 		{"not a fragment", "components/schemas/Pet", false},
 		{"escaped hash is not a fragment", "%23/components/schemas/Pet", false},

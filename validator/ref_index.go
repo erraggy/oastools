@@ -6,7 +6,9 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/parser"
 )
 
 // refIndex answers whether a local $ref resolves in the document being
@@ -108,4 +110,40 @@ func writtenTree(doc any) (tree any, err error) {
 	}
 	err = yaml.Unmarshal(data, &tree)
 	return tree, err
+}
+
+// withInlineParameters teaches r the inline Parameter Objects that references in
+// params reach, wherever the document holds them. A resolver built from the
+// reusable definitions alone cannot follow a pointer such as
+// "#/paths/~1pets/parameters/0", and a check that reads the name and location of
+// a parameter it cannot follow must stand down. Safe on a nil index.
+func (x *refIndex) withInlineParameters(r paramutil.Resolver, params []*parser.Parameter) paramutil.Resolver {
+	for _, param := range params {
+		if param != nil && param.Ref != "" {
+			r = x.addInlineParameter(r, param.Ref)
+		}
+	}
+	return r
+}
+
+// addInlineParameter teaches r the Parameter Object ref lands on. A reusable
+// definition is a component, answered from the set without a walk, so it adds
+// nothing.
+func (x *refIndex) addInlineParameter(r paramutil.Resolver, ref string) paramutil.Resolver {
+	if _, known := r[ref]; x == nil || known {
+		return r
+	}
+	target, found := x.lookup(ref)
+	obj, isObject := target.(map[string]any)
+	if !found || !isObject || !isParameter(obj) {
+		return r
+	}
+	if r == nil {
+		r = make(paramutil.Resolver)
+	}
+	name, _ := obj["name"].(string)
+	in, _ := obj["in"].(string)
+	required, _ := obj["required"].(bool)
+	r[ref] = &parser.Parameter{Name: name, In: in, Required: required}
+	return r
 }

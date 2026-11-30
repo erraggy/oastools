@@ -145,6 +145,9 @@ type Validator struct {
 	// paramResolver follows a parameter $ref to its definition in the document
 	// under validation. Built once per run, since every parameter list consults it.
 	paramResolver paramutil.Resolver
+	// refs answers whether a local $ref resolves. Built once per run, so the
+	// document is written out at most once however many checks ask.
+	refs *refIndex
 }
 
 // New creates a new Validator instance with default settings
@@ -281,10 +284,12 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		v.refTracker = buildRefTrackerOAS3(doc)
 		v.securitySchemes = declaredSecuritySchemes(doc)
 		v.paramResolver = paramutil.NewOAS3Resolver(doc)
+		v.refs = buildOAS3ValidRefs(doc)
 	case *parser.OAS2Document:
 		v.refTracker = buildRefTrackerOAS2(doc)
 		v.securitySchemes = nil
 		v.paramResolver = paramutil.NewOAS2Resolver(doc)
+		v.refs = buildOAS2ValidRefs(doc)
 	}
 
 	// Add parser errors to validation result

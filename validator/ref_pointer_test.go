@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -302,4 +303,181 @@ components:
 	errs := validationErrors(t, strings.Replace(spec, "%REF%", "'#/components/schemas/Pet'", 1))
 	require.Len(t, errs, 1, "%v", errs)
 	assert.Contains(t, errs[0], "not a parameter definition")
+}
+
+// A reference to an inline parameter is followed to what it declares, so the
+// checks that read a parameter's name and location see it.
+func TestInlineParameterRefIsFollowed(t *testing.T) {
+	const template = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /source:
+    parameters:
+      - {name: %NAME%, in: %IN%, schema: {type: string}}
+  /pets/{id}:
+    parameters:
+      - $ref: '#/paths/~1source/parameters/0'
+    get:
+      %OP%
+      responses:
+        "200": {description: ok}
+`
+	build := func(name, in, op string) string {
+		return strings.NewReplacer("%NAME%", name, "%IN%", in, "%OP%", op).Replace(template)
+	}
+
+	t.Run("declares the template parameter", func(t *testing.T) {
+		spec := build("id", "path", "")
+		assert.Empty(t, validationErrors(t, strings.Replace(spec, "{name: id, in: path,", "{name: id, in: path, required: true,", 1)))
+	})
+	t.Run("declares another parameter, so the template one is missing", func(t *testing.T) {
+		errs := validationErrors(t, build("other", "query", ""))
+		require.Len(t, errs, 1, "%v", errs)
+		assert.Contains(t, errs[0], "'{id}'")
+	})
+}
+
+func TestInlineParameterRefDuplicate(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /source:
+    parameters:
+      - {name: limit, in: query, schema: {type: string}}
+  /pets:
+    get:
+      parameters:
+        - $ref: '#/paths/~1source/parameters/0'
+        - {name: limit, in: query, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`
+	errs := validationErrors(t, spec)
+	require.Len(t, errs, 1, "%v", errs)
+	assert.Contains(t, errs[0], "Duplicate parameter 'limit'")
+}
+
+// A pointer token may use only the escapes RFC 6901 defines.
+func TestLocalRefInvalidTildeEscape(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pet:
+      properties:
+        "t~x": {type: string}
+    Holder:
+      properties:
+        x: {$ref: %REF%}
+`
+	assert.Len(t, resolutionErrors(t, strings.Replace(spec, "%REF%", "'#/components/schemas/Pet/properties/t~2x'", 1)), 1)
+	assert.Len(t, resolutionErrors(t, strings.Replace(spec, "%REF%", "'#/components/schemas/Pet/properties/t~x'", 1)), 1)
+	assert.Empty(t, resolutionErrors(t, strings.Replace(spec, "%REF%", "'#/components/schemas/Pet/properties/t~0x'", 1)))
+}
+
+// An empty member name is a member, and a pointer to it ends in a slash.
+func TestLocalRefTrailingSlash(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pet:
+      properties:
+        "": {type: string}
+    Holder:
+      properties:
+        x: {$ref: %REF%}
+`
+	assert.Empty(t, validationErrors(t, strings.Replace(spec, "%REF%", "'#/components/schemas/Pet/properties/'", 1)))
+
+	errs := validationErrors(t, strings.Replace(spec, "%REF%", "'#/components/schemas/'", 1))
+	require.Len(t, errs, 1, "%v", errs)
+	assert.Contains(t, errs[0], "empty schema name")
+}
+
+// A use site that reaches an inline parameter through a reusable definition
+// declares what the inline parameter declares: a path parameter it names is
+// declared, and one it does not is missing.
+func TestInlineParameterRefThroughDefinition(t *testing.T) {
+	const template = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /source:
+    parameters:
+      - {name: %NAME%, in: path, required: true, schema: {type: string}}
+  /pets/{id}:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/Alias'
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Alias: {$ref: '#/paths/~1source/parameters/0'}
+`
+	assert.Empty(t, validationErrors(t, strings.Replace(template, "%NAME%", "id", 1)))
+
+	errs := validationErrors(t, strings.Replace(template, "%NAME%", "other", 1))
+	require.NotEmpty(t, errs)
+	assert.Contains(t, strings.Join(errs, "\n"), "'{id}'")
+}
+
+// A pointer into the middle of the document that lands on something other than a
+// parameter is not one, however it is spelled.
+func TestParameterRefIntoInlineSchema(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      parameters:
+        - $ref: '#/paths/~1pets/get/responses/200/content/application~1json/schema'
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {type: string}
+`
+	errs := validationErrors(t, spec)
+	require.Len(t, errs, 1, "%v", errs)
+	assert.Contains(t, errs[0], "not a parameter definition")
+}
+
+// A reference to a reusable definition is answered by the resolver already, so
+// teaching the resolver about inline parameters writes the document out only for
+// a reference that needs it.
+func TestAddInlineParameterSkipsDefinitions(t *testing.T) {
+	doc := &parser.OAS3Document{Components: &parser.Components{
+		Parameters: map[string]*parser.Parameter{"Limit": {Name: "limit", In: "query"}},
+	}}
+	x := buildOAS3ValidRefs(doc)
+	r := paramutil.NewOAS3Resolver(doc)
+
+	r = x.addInlineParameter(r, "#/components/parameters/Limit")
+	assert.False(t, x.tried)
+	assert.True(t, r.Defines("#/components/parameters/Limit"))
+}
+
+// The index built for one document is not reused for another.
+func TestRefsIndexIsPerDocument(t *testing.T) {
+	a, b := &parser.OAS3Document{}, &parser.OAS3Document{}
+	v := New()
+	v.refs = buildOAS3ValidRefs(a)
+
+	assert.Same(t, v.refs, v.oas3Refs(a))
+	assert.NotSame(t, v.refs, v.oas3Refs(b))
+
+	a2, b2 := &parser.OAS2Document{}, &parser.OAS2Document{}
+	v.refs = buildOAS2ValidRefs(a2)
+	assert.Same(t, v.refs, v.oas2Refs(a2))
+	assert.NotSame(t, v.refs, v.oas2Refs(b2))
 }

@@ -299,7 +299,7 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 
 		// Follow the ref to track transitive dependencies
 		if components != nil {
-			if resolved, ok := lookupComponentSchema(components, schema.Ref); ok {
+			if resolved, ok := lookupSchema(components.Schemas, schema.Ref, pathutil.RefPrefixSchemas); ok {
 				rt.trackSchemaRefs(resolved, opRef, components, visited)
 			}
 		}
@@ -330,17 +330,17 @@ func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef,
 	}
 }
 
-// lookupComponentSchema finds the components.schemas entry a reference names,
+// lookupSchema finds the entry of schemas a reference under prefix names,
 // reading the spelling as written first and the percent-decoded one second.
-func lookupComponentSchema(components *parser.Components, ref string) (*parser.Schema, bool) {
-	token, ok := pathutil.CutRefPrefix(ref, pathutil.RefPrefixSchemas)
+func lookupSchema(schemas map[string]*parser.Schema, ref, prefix string) (*parser.Schema, bool) {
+	token, ok := pathutil.CutRefPrefix(ref, prefix)
 	if !ok {
 		return nil, false
 	}
-	if schema, found := components.Schemas[pathutil.UnescapeRefToken(token)]; found {
+	if schema, found := schemas[pathutil.UnescapeRefToken(token)]; found {
 		return schema, true
 	}
-	schema, found := components.Schemas[pathutil.DecodeRefToken(token)]
+	schema, found := schemas[pathutil.DecodeRefToken(token)]
 	return schema, found
 }
 
@@ -360,10 +360,8 @@ func (rt *refTracker) trackSchemaRefsOAS2(schema *parser.Schema, opRef operation
 		rt.addRef(schema.Ref, opRef)
 
 		// Follow the ref
-		if name, ok := strings.CutPrefix(schema.Ref, "#/definitions/"); ok {
-			if resolved, ok := definitions[name]; ok {
-				rt.trackSchemaRefsOAS2(resolved, opRef, definitions, visited)
-			}
+		if resolved, ok := lookupSchema(definitions, schema.Ref, pathutil.RefPrefixDefinitions); ok {
+			rt.trackSchemaRefsOAS2(resolved, opRef, definitions, visited)
 		}
 		return
 	}

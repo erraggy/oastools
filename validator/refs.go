@@ -16,8 +16,9 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 		return
 	}
 
-	// Check for refs that reference empty schema names (end with /)
-	if strings.HasSuffix(ref, "/") {
+	// Check for refs that reference empty schema names (end with /). A local
+	// pointer to a member whose name is empty ends in a slash too, and resolves.
+	if strings.HasSuffix(ref, "/") && (!pathutil.IsLocalPointerRef(ref) || !validRefs.resolves(ref)) {
 		v.addError(result, path,
 			fmt.Sprintf("$ref %q references an empty schema name", ref),
 			withSpecRef(baseURL),
@@ -42,6 +43,22 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 			withValue(ref),
 		)
 	}
+}
+
+// oas2Refs returns the index built for doc at the start of the run, or builds one.
+func (v *Validator) oas2Refs(doc *parser.OAS2Document) *refIndex {
+	if v.refs != nil && v.refs.doc == any(doc) {
+		return v.refs
+	}
+	return buildOAS2ValidRefs(doc)
+}
+
+// oas3Refs is [Validator.oas2Refs] for an OAS 3.x document.
+func (v *Validator) oas3Refs(doc *parser.OAS3Document) *refIndex {
+	if v.refs != nil && v.refs.doc == any(doc) {
+		return v.refs
+	}
+	return buildOAS3ValidRefs(doc)
 }
 
 // buildOAS2ValidRefs indexes the references an OAS 2.0 document resolves
@@ -363,7 +380,7 @@ func (v *Validator) validateRequestBodyRef(requestBody *parser.RequestBody, path
 // validateOAS2Refs validates all $ref values in an OAS 2.0 document
 func (v *Validator) validateOAS2Refs(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	// Build the map of valid reference paths
-	validRefs := buildOAS2ValidRefs(doc)
+	validRefs := v.oas2Refs(doc)
 
 	// Validate refs in definitions
 	for name, schema := range doc.Definitions {
@@ -426,7 +443,7 @@ func (v *Validator) validateOAS2Refs(doc *parser.OAS2Document, result *Validatio
 // validateOAS3Refs validates all $ref values in an OAS 3.x document
 func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
 	// Build the map of valid reference paths
-	validRefs := buildOAS3ValidRefs(doc)
+	validRefs := v.oas3Refs(doc)
 
 	// Validate refs in components
 	if doc.Components != nil {

@@ -257,3 +257,30 @@ func TestRefTrackerFollowsEncodedRefs(t *testing.T) {
 		assert.Equal(t, "testOp", ops[0].OperationID)
 	}
 }
+
+// The OAS 2.0 walk reads a definition's name the way the 3.x walk reads a
+// schema's: escapes reversed, and percent-encoding decoded when the name as
+// written names nothing.
+func TestRefTrackerFollowsEncodedRefsOAS2(t *testing.T) {
+	for _, ref := range []string{"#/definitions/%41", "#/definitions/pet~1a", "#%2Fdefinitions%2Fpet~1a"} {
+		t.Run(ref, func(t *testing.T) {
+			doc := &parser.OAS2Document{
+				Swagger: "2.0",
+				Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+					OperationID: "testOp",
+					Responses: &parser.Responses{Codes: map[string]*parser.Response{
+						"200": {Schema: &parser.Schema{Ref: ref}},
+					}},
+				}}},
+				Definitions: map[string]*parser.Schema{
+					"A":     {Properties: map[string]*parser.Schema{"b": {Ref: "#/definitions/B"}}},
+					"pet/a": {Properties: map[string]*parser.Schema{"b": {Ref: "#/definitions/B"}}},
+					"B":     {Type: "object"},
+				},
+			}
+			ops := buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.B")
+			require.Len(t, ops, 1)
+			assert.Equal(t, "testOp", ops[0].OperationID)
+		})
+	}
+}
