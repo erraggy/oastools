@@ -128,22 +128,38 @@ func (x *refIndex) withInlineParameters(r paramutil.Resolver, params []*parser.P
 
 // addInlineParameter teaches r the Parameter Object ref lands on. A reusable
 // definition is a component, answered from the set without a walk, so it adds
-// nothing.
+// nothing. An entry that is itself a Reference Object is recorded as the
+// reference it is and followed, so a chain that passes through it reaches its
+// parameter; the resolver reports a cycle or a chain too long to follow.
 func (x *refIndex) addInlineParameter(r paramutil.Resolver, ref string) paramutil.Resolver {
-	if _, known := r[ref]; x == nil || known {
+	for hops := 0; hops < maxInlineHops; hops++ {
+		if _, known := r[ref]; x == nil || known {
+			return r
+		}
+		target, found := x.lookup(ref)
+		obj, isObject := target.(map[string]any)
+		if !found || !isObject {
+			return r
+		}
+		if r == nil {
+			r = make(paramutil.Resolver)
+		}
+		if next, isRef := obj["$ref"].(string); isRef && next != "" {
+			r[ref] = &parser.Parameter{Ref: next}
+			ref = next
+			continue
+		}
+		if !isParameter(obj) {
+			return r
+		}
+		name, _ := obj["name"].(string)
+		in, _ := obj["in"].(string)
+		required, _ := obj["required"].(bool)
+		r[ref] = &parser.Parameter{Name: name, In: in, Required: required}
 		return r
 	}
-	target, found := x.lookup(ref)
-	obj, isObject := target.(map[string]any)
-	if !found || !isObject || !isParameter(obj) {
-		return r
-	}
-	if r == nil {
-		r = make(paramutil.Resolver)
-	}
-	name, _ := obj["name"].(string)
-	in, _ := obj["in"].(string)
-	required, _ := obj["required"].(bool)
-	r[ref] = &parser.Parameter{Name: name, In: in, Required: required}
 	return r
 }
+
+// maxInlineHops bounds how many references addInlineParameter follows from one.
+const maxInlineHops = 10

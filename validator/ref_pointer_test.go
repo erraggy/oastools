@@ -481,3 +481,46 @@ func TestRefsIndexIsPerDocument(t *testing.T) {
 	assert.Same(t, v.refs, v.oas2Refs(a2))
 	assert.NotSame(t, v.refs, v.oas2Refs(b2))
 }
+
+// A reusable parameter may alias an inline entry that is itself a reference to
+// a reusable parameter, and the chain is followed to the parameter.
+func TestInlineParameterRefChainsThroughReference(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /source:
+    parameters:
+      - $ref: '#/components/parameters/Limit'
+  /pets:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/Alias'
+      responses:
+        "200": {description: ok}
+components:
+  parameters:
+    Limit: {name: limit, in: query, schema: {type: integer}}
+    Alias: {$ref: '#/paths/~1source/parameters/0'}
+`
+	assert.Empty(t, validationErrors(t, spec))
+}
+
+// Inline entries that refer to each other end the walk and are reported as the
+// cycle they are.
+func TestInlineParameterRefCycle(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    parameters:
+      - $ref: '#/paths/~1b/parameters/0'
+  /b:
+    parameters:
+      - $ref: '#/paths/~1a/parameters/0'
+`
+	errs := validationErrors(t, spec)
+	require.NotEmpty(t, errs)
+	assert.Contains(t, strings.Join(errs, "\n"), "cycle")
+}

@@ -112,7 +112,9 @@ func TestRefResolver_HasCircularRefs(t *testing.T) {
 			wantCircular: true,
 		},
 		{
-			name: "root path ref is circular",
+			// "#/" is the member named "" (RFC 6901), not the document, so a
+			// document with no such member has nothing to loop through.
+			name: "root path ref names an empty member",
 			doc: map[string]any{
 				"components": map[string]any{
 					"schemas": map[string]any{
@@ -122,7 +124,7 @@ func TestRefResolver_HasCircularRefs(t *testing.T) {
 					},
 				},
 			},
-			wantCircular: true,
+			wantCircular: false,
 		},
 	}
 

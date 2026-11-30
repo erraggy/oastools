@@ -194,7 +194,7 @@ func (r *RefResolver) ResolveLocal(doc map[string]any, ref string) (any, error) 
 
 	// Remove the leading # if present
 	ref = strings.TrimPrefix(ref, "#")
-	if ref == "" || ref == "/" {
+	if ref == "" {
 		return doc, nil
 	}
 
@@ -551,8 +551,9 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 	case map[string]any:
 		// Check if this object has a $ref field
 		if ref, ok := v[jsonKeyRef].(string); ok {
-			// Check for $ref pointing to document root (always circular)
-			if ref == "#" || ref == "#/" {
+			// Check for $ref pointing to document root (always circular). "#/" is
+			// the member named "" rather than the root, and resolves as any pointer.
+			if ref == "#" {
 				// Leave the $ref in place - resolving it would create infinite recursion
 				r.hasCircularRefs = true
 				return nil
