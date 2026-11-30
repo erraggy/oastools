@@ -610,7 +610,7 @@ func TestDiffParametersUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffParametersUnified(tt.source, tt.target, inheritedParams{}, "test.params", result)
+			d.diffParametersUnified(tt.source, tt.target, "test.params", result)
 
 			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 		})

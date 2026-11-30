@@ -384,7 +384,9 @@ Extensions ARE diffed for these types:
   - Server objects
   - PathItem objects
   - Operation objects
-  - Parameter objects
+  - Parameter objects, as each operation takes them: the path item's parameters with the
+    operation's own overriding the one of the same name and location, each $ref read through
+    the document's reusable parameters
   - RequestBody objects
   - Response objects
   - Header objects (response headers)

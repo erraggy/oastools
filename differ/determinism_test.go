@@ -86,7 +86,7 @@ func TestDiffAddedRequiredIsBreaking(t *testing.T) {
 
 	severityOf := func(source, target []*parser.Parameter) Severity {
 		result := &DiffResult{}
-		d.diffParametersUnified(source, target, inheritedParams{}, "p", result)
+		d.diffParametersUnified(source, target, "p", result)
 		require.Len(t, result.Changes, 1)
 		return result.Changes[0].Severity
 	}
@@ -156,4 +156,89 @@ paths:
 			assert.Equal(t, tt.breaking, result.HasBreakingChanges, "changes: %+v", result.Changes)
 		})
 	}
+}
+
+// A parameter reaches an operation from its own list or from the path item's, and
+// either may be a $ref, so the differ compares what each operation effectively
+// takes. Comparing only the operation's own list missed a path item parameter
+// entirely, and a $ref parameter has no name or location until it is read.
+func TestDiffComparesEffectiveParameters(t *testing.T) {
+	const head = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+`
+	const comps = `
+components:
+  parameters:
+    Q: {name: q, in: query, required: true, schema: {type: string}}
+    R: {name: r, in: query, required: true, schema: {type: string}}
+`
+	op := func(params string) string {
+		return `
+    get:` + params + `
+      responses: {"200": {description: OK}}
+`
+	}
+	tests := []struct {
+		name, source, target string
+		breaking             bool
+	}{
+		{"required added at the path item",
+			head + op(""),
+			head + "    parameters: [{name: q, in: query, required: true, schema: {type: string}}]" + op(""), true},
+		{"moved to the path item with a new type",
+			head + op("\n      parameters: [{name: q, in: query, required: true, schema: {type: string}}]"),
+			head + "    parameters: [{name: q, in: query, required: true, schema: {type: integer}}]" + op(""), true},
+		{"moved to the path item unchanged",
+			head + op("\n      parameters: [{name: q, in: query, required: true, schema: {type: string}}]"),
+			head + "    parameters: [{name: q, in: query, required: true, schema: {type: string}}]" + op(""), false},
+		{"path item $ref repeated inline",
+			head + `    parameters: [{$ref: "#/components/parameters/Q"}]` + op("") + comps,
+			head + `    parameters: [{$ref: "#/components/parameters/Q"}]` + op("\n      parameters: [{name: q, in: query, required: true, schema: {type: string}}]") + comps, false},
+		{"operation $ref swapped for another required one",
+			head + op(`
+      parameters: [{$ref: "#/components/parameters/Q"}]`) + comps,
+			head + op(`
+      parameters: [{$ref: "#/components/parameters/R"}]`) + comps, true},
+		{"operation overrides the path item's definition",
+			head + "    parameters: [{name: q, in: query, required: true, schema: {type: string}}]" + op(""),
+			head + "    parameters: [{name: q, in: query, required: true, schema: {type: string}}]" +
+				op("\n      parameters: [{name: q, in: query, required: true, schema: {type: integer}}]"), true},
+		{"operation $ref unchanged",
+			head + op(`
+      parameters: [{$ref: "#/components/parameters/Q"}]`) + comps,
+			head + op(`
+      parameters: [{$ref: "#/components/parameters/Q"}]`) + comps, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := diffCaseSpecs(t, tt.source, tt.target)
+			assert.Equal(t, tt.breaking, result.HasBreakingChanges, "changes: %+v", result.Changes)
+		})
+	}
+}
+
+// A parameter $ref the document cannot answer for has no name or location, so the
+// reference itself tells two of them apart.
+func TestDiffTellsUnresolvableParameterRefsApart(t *testing.T) {
+	spec := func(ref string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: "` + ref + `"}]
+      responses: {"200": {description: OK}}
+`
+	}
+	same := diffCaseSpecs(t, spec("other.yaml#/Q"), spec("other.yaml#/Q"))
+	assert.Empty(t, same.Changes)
+
+	result := diffCaseSpecs(t, spec("other.yaml#/Q"), spec("other.yaml#/R"))
+	require.Len(t, result.Changes, 2, "changes: %+v", result.Changes)
+	assert.Contains(t, result.Changes[0].Path, "$ref:other.yaml#/Q")
+	assert.Contains(t, result.Changes[1].Path, "$ref:other.yaml#/R")
 }

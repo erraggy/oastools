@@ -3,6 +3,7 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -114,6 +115,9 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 	sourceOAS3, sourceIsOAS3 := source.OAS3Document()
 	targetOAS3, targetIsOAS3 := target.OAS3Document()
 
+	d.sourceParams = parameterResolver(source)
+	d.targetParams = parameterResolver(target)
+
 	switch {
 	case sourceIsOAS2 && targetIsOAS2:
 		d.diffOAS2Unified(sourceOAS2, targetOAS2, result)
@@ -123,4 +127,15 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 		// Cross-version comparison
 		d.diffCrossVersionUnified(source, target, result)
 	}
+}
+
+// parameterResolver reads the parameter $refs of a document.
+func parameterResolver(pr parser.ParseResult) paramutil.Resolver {
+	if doc, ok := pr.OAS2Document(); ok {
+		return paramutil.NewOAS2Resolver(doc)
+	}
+	if doc, ok := pr.OAS3Document(); ok {
+		return paramutil.NewOAS3Resolver(doc)
+	}
+	return nil
 }

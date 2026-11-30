@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/options"
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 )
@@ -225,6 +226,10 @@ type Differ struct {
 	// and their severity levels. When nil, default rules are used.
 	// See BreakingRulesConfig for configuration options.
 	BreakingRules *BreakingRulesConfig
+
+	// sourceParams and targetParams read a parameter $ref in each document, for the
+	// run in progress.
+	sourceParams, targetParams paramutil.Resolver
 }
 
 // New creates a new Differ instance with default settings
