@@ -48,6 +48,42 @@ components:
         x: {$ref: %REF%}
 `
 
+const pointerHolder32 = `
+openapi: 3.2.0
+$self: https://example.com/api/openapi.yaml
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    parameters:
+      - {name: a, in: query, schema: {type: string}}
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {type: string}
+    additionalOperations:
+      PURGE:
+        responses:
+          "204": {description: gone}
+components:
+  mediaTypes:
+    Stream:
+      schema: {type: string}
+  schemas:
+    Pet:
+      type: object
+      properties:
+        tag: {type: string}
+      $defs:
+        Tag: {type: string}
+    Holder:
+      type: object
+      properties:
+        x: {$ref: %REF%}
+`
+
 const pointerHolder30 = `
 openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -120,11 +156,22 @@ func pointerRows(version string) []pointerRow {
 		{"a pointer into a scalar", "'#/components/schemas/Pet/type/x'", false},
 	}
 	switch version {
-	case "3.1":
+	case "3.1", "3.2":
 		rows = append(rows,
 			pointerRow{"a $defs entry", "'#/components/schemas/Pet/$defs/Tag'", true},
 			pointerRow{"a missing $defs entry", "'#/components/schemas/Pet/$defs/Nope'", false},
 		)
+	}
+	if version == "3.2" {
+		rows = append(rows,
+			pointerRow{"an additionalOperations entry", "'#/paths/~1pets/additionalOperations/PURGE/responses/204'", true},
+			pointerRow{"a missing additionalOperations entry", "'#/paths/~1pets/additionalOperations/NOPE'", false},
+			pointerRow{"a media type component", "'#/components/mediaTypes/Stream/schema'", true},
+			pointerRow{"a media type component, encoded separators", "'#%2Fcomponents%2FmediaTypes%2FStream'", true},
+			pointerRow{"a missing media type component", "'#/components/mediaTypes/Nope/schema'", false},
+		)
+	}
+	switch version {
 	case "2.0":
 		rows = []pointerRow{
 			{"definition", "'#/definitions/Origin'", true},
@@ -159,6 +206,7 @@ func TestLocalRefIsAJSONPointer(t *testing.T) {
 		name     string
 		template string
 	}{
+		{"3.2", pointerHolder32},
 		{"3.1", pointerHolder31},
 		{"3.0", pointerHolder30},
 		{"2.0", pointerHolder20},
@@ -203,6 +251,7 @@ func TestLocalRefValidatorAgreesWithParser(t *testing.T) {
 		name     string
 		template string
 	}{
+		{"3.2", pointerHolder32},
 		{"3.1", pointerHolder31},
 		{"3.0", pointerHolder30},
 		{"2.0", pointerHolder20},
