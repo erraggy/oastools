@@ -230,6 +230,9 @@ type Differ struct {
 	// sourceParams and targetParams read a parameter $ref in each document, for the
 	// run in progress.
 	sourceParams, targetParams paramutil.Resolver
+	// sourceBodies and targetBodies hold each document's reusable request bodies,
+	// keyed by the $ref that names them.
+	sourceBodies, targetBodies map[string]*parser.RequestBody
 }
 
 // New creates a new Differ instance with default settings

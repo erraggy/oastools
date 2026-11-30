@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -122,6 +123,8 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 
 	d.sourceParams = parameterResolver(source)
 	d.targetParams = parameterResolver(target)
+	d.sourceBodies = requestBodies(source)
+	d.targetBodies = requestBodies(target)
 
 	switch {
 	case sourceIsOAS2 && targetIsOAS2:
@@ -143,4 +146,18 @@ func parameterResolver(pr parser.ParseResult) paramutil.Resolver {
 		return paramutil.NewOAS3Resolver(doc)
 	}
 	return nil
+}
+
+// requestBodies returns the reusable request bodies of an OAS 3.x document, keyed
+// by the $ref that names each.
+func requestBodies(pr parser.ParseResult) map[string]*parser.RequestBody {
+	doc, ok := pr.OAS3Document()
+	if !ok || doc.Components == nil {
+		return nil
+	}
+	bodies := make(map[string]*parser.RequestBody, len(doc.Components.RequestBodies))
+	for name, body := range doc.Components.RequestBodies {
+		bodies[pathutil.RequestBodyRef(name)] = body
+	}
+	return bodies
 }

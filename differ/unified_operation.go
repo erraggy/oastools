@@ -140,6 +140,26 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 	}
 }
 
+// maxRequestBodyHops bounds how many $ref hops requestBodyRequired follows, so a
+// cycle of reusable request bodies ends.
+const maxRequestBodyHops = 10
+
+// requestBodyRequired reports whether a request body is required, reading a $ref
+// through the document's reusable request bodies. One that cannot be followed is
+// not known to be required.
+func requestBodyRequired(bodies map[string]*parser.RequestBody, body *parser.RequestBody) bool {
+	for range maxRequestBodyHops {
+		if body == nil {
+			return false
+		}
+		if body.Ref == "" {
+			return body.Required
+		}
+		body = bodies[body.Ref]
+	}
+	return false
+}
+
 // diffRequestBodyUnified compares RequestBody objects (OAS 3.x)
 func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path string, result *DiffResult) {
 	if source == nil && target == nil {
@@ -148,7 +168,7 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	if source == nil {
 		severity := SeverityInfo
-		if d.Mode == ModeBreaking && target.Required {
+		if d.Mode == ModeBreaking && requestBodyRequired(d.targetBodies, target) {
 			severity = SeverityError
 		}
 		d.addChange(result, path, ChangeTypeAdded, CategoryRequestBody,
@@ -158,7 +178,7 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	if target == nil {
 		severity := SeverityWarning
-		if d.Mode == ModeBreaking && source.Required {
+		if d.Mode == ModeBreaking && requestBodyRequired(d.sourceBodies, source) {
 			severity = SeverityError
 		}
 		d.addChange(result, path, ChangeTypeRemoved, CategoryRequestBody,

@@ -291,3 +291,80 @@ components:
 	}
 	wg.Wait()
 }
+
+// A request body that is a $ref has no required flag of its own until it is read,
+// so a required body added or removed by reference is judged by what it points at.
+func TestDiffReadsReferencedRequestBodies(t *testing.T) {
+	const head = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+`
+	const tail = `
+      responses: {"200": {description: OK}}
+components:
+  requestBodies:
+    Req: {required: true, content: {application/json: {schema: {type: object}}}}
+    Opt: {content: {application/json: {schema: {type: object}}}}
+    Alias: {$ref: "#/components/requestBodies/Req"}
+`
+	with := func(ref string) string {
+		return head + `      requestBody: {$ref: "#/components/requestBodies/` + ref + `"}` + tail
+	}
+	without := head + tail
+	bare := head + `
+      responses: {"200": {description: OK}}
+`
+	tests := []struct {
+		name, source, target string
+		breaking             bool
+	}{
+		{"required added by reference", without, with("Req"), true},
+		{"required added through an alias", without, with("Alias"), true},
+		{"optional added by reference", without, with("Opt"), false},
+		{"required removed by reference", with("Req"), without, true},
+		{"optional removed by reference", with("Opt"), without, false},
+		{"required removed, only the source defines it", with("Req"), bare, true},
+		{"required added, only the target defines it", bare, with("Req"), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := diffCaseSpecs(t, tt.source, tt.target)
+			// The reusable bodies may come or go too, so judge the operation's own change.
+			var found bool
+			for _, c := range result.Changes {
+				if c.Path == "document.paths./a.post.requestBody" {
+					found = true
+					assert.Equal(t, tt.breaking, c.Severity == SeverityError, "change: %+v", c)
+				}
+			}
+			assert.True(t, found, "changes: %+v", result.Changes)
+		})
+	}
+}
+
+// Changes at one path are ordered by type, then category, then message.
+func TestSortChangesBreaksTiesInOrder(t *testing.T) {
+	changes := []Change{
+		{Path: "p", Type: ChangeTypeModified, Category: CategorySchema, Message: "b"},
+		{Path: "p", Type: ChangeTypeAdded, Category: CategorySchema, Message: "z"},
+		{Path: "p", Type: ChangeTypeModified, Category: CategoryParameter, Message: "z"},
+		{Path: "p", Type: ChangeTypeModified, Category: CategorySchema, Message: "a"},
+		{Path: "a", Type: ChangeTypeRemoved, Category: CategorySchema, Message: "z"},
+	}
+	sortChanges(changes)
+
+	got := make([]string, len(changes))
+	for i, c := range changes {
+		got[i] = c.Path + "/" + string(c.Type) + "/" + string(c.Category) + "/" + c.Message
+	}
+	assert.Equal(t, []string{
+		"a/removed/schema/z",
+		"p/added/schema/z",
+		"p/modified/parameter/z",
+		"p/modified/schema/a",
+		"p/modified/schema/b",
+	}, got)
+}
