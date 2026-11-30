@@ -109,6 +109,11 @@ func (d *Differ) diffCrossVersionUnified(source, target parser.ParseResult, resu
 
 // diffUnified performs the unified diff that handles both ModeSimple and ModeBreaking
 func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResult) {
+	// The resolvers belong to this run, so it works on its own copy of the Differ
+	// and one Differ can serve several runs at once.
+	run := *d
+	d = &run
+
 	// Compare based on OAS version
 	sourceOAS2, sourceIsOAS2 := source.OAS2Document()
 	targetOAS2, targetIsOAS2 := target.OAS2Document()

@@ -221,7 +221,7 @@ for method, op := range pathItem.AdditionalOperations {
 allOps := parser.GetOperations(pathItem, parser.OASVersion320)
 ```
 
-`GetOperations` returns a custom method under its bare name, but the document holds it under `additionalOperations`. Build a path segment with `parser.OperationPathSegment(pathItem, method, op)`, which returns `additionalOperations.PURGE` for a custom method and `get` for a standard one. It compares the operation, not just the key, because `GetOperations` ignores `additionalOperations` below 3.2. At 3.2 it never lets an entry keyed by a fixed-field method's name (`get`) take that field's place; the specification forbids such an entry, and the validator reports it.
+`GetOperations` returns a custom method under its bare name, but the document holds it under `additionalOperations`. Build a path segment with `parser.OperationPathSegment(pathItem, method, op)`, which returns `additionalOperations.PURGE` for a custom method and `get` for a standard one. It compares the operation, not just the key, because `GetOperations` ignores `additionalOperations` below 3.2. At 3.2 it leaves out an entry keyed by a fixed-field method's own lowercase name (`get`), so it never takes that field's place. The specification forbids an `additionalOperations` entry for a method a fixed field defines (for example `POST`), and the validator reports a key naming one ignoring case, so `get` is reported too.
 
 ### Reusable Media Types (components/mediaTypes)
 

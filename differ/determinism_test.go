@@ -1,6 +1,8 @@
 package differ
 
 import (
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -241,4 +243,51 @@ paths:
 	require.Len(t, result.Changes, 2, "changes: %+v", result.Changes)
 	assert.Contains(t, result.Changes[0].Path, "$ref:other.yaml#/Q")
 	assert.Contains(t, result.Changes[1].Path, "$ref:other.yaml#/R")
+}
+
+// One Differ may be asked to compare several pairs of documents at once. What a
+// run needs to read its own documents' parameter $refs belongs to that run.
+func TestDifferIsSafeForConcurrentRuns(t *testing.T) {
+	const doc = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: "#/components/parameters/Q"}]
+      responses: {"200": {description: OK}}
+components:
+  parameters:
+    Q: {name: q, in: query, required: BODY, schema: {type: string}}
+`
+	parse := func(required string) parser.ParseResult {
+		result, err := parser.New().ParseBytes([]byte(strings.ReplaceAll(doc, "BODY", required)))
+		require.NoError(t, err)
+		return *result
+	}
+	optional, required := parse("false"), parse("true")
+
+	d := New()
+	d.Mode = ModeBreaking
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				result, err := d.DiffParsed(optional, required)
+				assert.NoError(t, err)
+				assert.True(t, result.HasBreakingChanges)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				result, err := d.DiffParsed(required, required)
+				assert.NoError(t, err)
+				assert.Empty(t, result.Changes)
+			}
+		}()
+	}
+	wg.Wait()
 }

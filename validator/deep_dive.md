@@ -182,7 +182,7 @@ Warnings:
   [warning] paths./users/{userId}.get: Operation should have a description or summary for better documentation
 ```
 
-Errors and warnings are each sorted by path, then message, then field, spec reference and value. A message that names another site picks it in the same order: a duplicate `operationId` names the lowest operation by path, then method name, as the first, so the output is the same on every run.
+Errors and warnings are each sorted by path, then message, then field, spec reference and value. A message that names another site picks it in the same order: a duplicate `operationId` names as the first the operation the walk meets first: `paths`, then `webhooks`, then `components.pathItems`, each by path and then method name, so the output is the same on every run.
 
 ### Strict Mode for CI/CD
 
