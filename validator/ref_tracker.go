@@ -493,9 +493,20 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 	// The path or webhook name is read against the document's own keys, since a
 	// name may hold dots ("/v1.0/users", "order.created").
 	name := strings.TrimPrefix(issuePath, prefix)
-	pathOrName, remainder, hasRemainder, found := cutKey(name, func(key string) bool {
-		return pathItemFor(doc, key, isWebhook) != nil
+	holds := func(key string) bool { return pathItemFor(doc, key, isWebhook) != nil }
+	// A reading that lands on an operation wins over one that does not, then the
+	// longer key wins: a path "/v2/users.get" must not take the operation GET of
+	// "/v2/users" away from an issue under it.
+	pathOrName, remainder, hasRemainder, found := cutKey(name, func(key, rest string) bool {
+		if !holds(key) {
+			return false
+		}
+		method, _ := methodAt(doc, key, isWebhook, rest)
+		return method != ""
 	})
+	if !found {
+		pathOrName, remainder, hasRemainder, found = cutKey(name, func(key, _ string) bool { return holds(key) })
+	}
 	if !found {
 		// The document holds no such name: read up to the first dot.
 		pathOrName, remainder, hasRemainder = strings.Cut(name, ".")
@@ -505,13 +516,7 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
 	}
 
-	// Check if next part is a method
-	methodPart := strings.SplitN(remainder, ".", 2)[0]
-	method := parseMethod(methodPart)
-	var custom *parser.Operation
-	if method == "" {
-		method, custom = customMethodAt(doc, pathOrName, isWebhook, remainder)
-	}
+	method, custom := methodAt(doc, pathOrName, isWebhook, remainder)
 
 	if method == "" {
 		// Path-level (e.g., paths./users.parameters, webhooks.orderCreated.parameters)
@@ -668,18 +673,28 @@ func pathItemFor(doc any, key string, isWebhook bool) *parser.PathItem {
 	return nil
 }
 
+// methodAt returns the method rest begins with: a standard one, or a custom
+// OAS 3.2 one with its operation. It returns "" when rest begins with neither.
+func methodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
+	if method := parseMethod(strings.SplitN(rest, ".", 2)[0]); method != "" {
+		return method, nil
+	}
+	return customMethodAt(doc, pathOrName, isWebhook, rest)
+}
+
 // cutKey reads the key a dot-joined path begins with, since a key may hold dots
-// and the path alone cannot say where it ends. It returns the longest leading run
-// of s that holds reports as a key and that ends at a dot or at the end of s,
-// and what follows the dot (more is false when nothing does). Longest first keeps
-// a path "/v1" from claiming an issue under "/v1.0". ok is false when no leading
-// run is a key.
-func cutKey(s string, holds func(string) bool) (key, rest string, more, ok bool) {
+// and the path alone cannot say where it ends. It tries each leading run of s
+// that ends at a dot or at the end of s, longest first, and returns the first one
+// accept takes, with what follows its dot (more is false when nothing does). A
+// longest-first order keeps a path "/v1" from claiming an issue under "/v1.0".
+// ok is false when accept takes none.
+func cutKey(s string, accept func(key, rest string) bool) (key, rest string, more, ok bool) {
 	for end := len(s); end > 0; {
-		if holds(s[:end]) {
-			if end == len(s) {
+		if end == len(s) {
+			if accept(s, "") {
 				return s, "", false, true
 			}
+		} else if accept(s[:end], s[end+1:]) {
 			return s[:end], s[end+1:], true, true
 		}
 		end = strings.LastIndex(s[:end], ".")
@@ -697,7 +712,7 @@ func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (st
 	if item == nil || !ok {
 		return "", nil
 	}
-	method, _, _, found := cutKey(after, func(key string) bool {
+	method, _, _, found := cutKey(after, func(key, _ string) bool {
 		_, held := item.AdditionalOperations[key]
 		return held
 	})

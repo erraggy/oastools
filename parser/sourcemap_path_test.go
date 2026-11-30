@@ -188,3 +188,33 @@ func TestIndexGroupsEnd(t *testing.T) {
 		assert.Equal(t, tt.end, indexGroupsEnd(tt.s, tt.start), tt.s)
 	}
 }
+
+// A trailing dot names a key that is the empty string, not the container before it.
+func TestSourceMap_GetPath_EmptyKey(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pet:
+      properties:
+        "":
+          type: string
+`)), WithSourceMap(true))
+	require.NoError(t, err)
+
+	assert.Equal(t, 9, result.SourceMap.GetPath("components.schemas.Pet.properties.").Line)
+	assert.Equal(t, 8, result.SourceMap.GetPath("components.schemas.Pet.properties").Line)
+	assert.False(t, result.SourceMap.GetPath("components.schemas.Pet.").IsKnown())
+
+	inSequence, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+x-list:
+  - "":
+      deep: 1
+`)), WithSourceMap(true))
+	require.NoError(t, err)
+	assert.Equal(t, 6, inSequence.SourceMap.GetPath("x-list[0].").Line)
+	assert.Equal(t, 5, inSequence.SourceMap.GetPath("x-list[0]").Line)
+}

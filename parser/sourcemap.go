@@ -118,15 +118,17 @@ func (sm *SourceMap) GetPath(path string) SourceLocation {
 	if loc, ok := sm.locations["$."+rest]; ok {
 		return loc
 	}
-	loc, _ := sm.resolve("$", rest)
+	loc, _ := sm.resolve("$", rest, true)
 	return loc
 }
 
 // resolve finds the node that rest names below the node at parent, trying each
 // way of cutting the first key off rest, shortest first. A key may be followed by
-// index groups ("security[0]"), which the map spells without a dot.
-func (sm *SourceMap) resolve(parent, rest string) (SourceLocation, bool) {
-	if rest == "" {
+// index groups ("security[0]"), which the map spells without a dot. more is false
+// once the path has been read to its end, which is what tells an empty last key
+// ("properties.") from a finished path.
+func (sm *SourceMap) resolve(parent, rest string, more bool) (SourceLocation, bool) {
+	if !more {
 		loc, ok := sm.locations[parent]
 		return loc, ok
 	}
@@ -134,7 +136,7 @@ func (sm *SourceMap) resolve(parent, rest string) (SourceLocation, bool) {
 		if i < len(rest) && rest[i] != '.' && rest[i] != '[' {
 			continue
 		}
-		next, remainder := i, ""
+		next, remainder, hasMore := i, "", false
 		if i < len(rest) && rest[i] == '[' {
 			next = indexGroupsEnd(rest, i)
 			if next < len(rest) {
@@ -143,16 +145,16 @@ func (sm *SourceMap) resolve(parent, rest string) (SourceLocation, bool) {
 				if rest[next] != '.' {
 					continue
 				}
-				remainder = rest[next+1:]
+				remainder, hasMore = rest[next+1:], true
 			}
 		} else if i < len(rest) {
-			remainder = rest[i+1:]
+			remainder, hasMore = rest[i+1:], true
 		}
 		child := buildChildPath(parent, rest[:i]) + rest[i:next]
 		if _, ok := sm.locations[child]; !ok {
 			continue
 		}
-		if loc, ok := sm.resolve(child, remainder); ok {
+		if loc, ok := sm.resolve(child, remainder, hasMore); ok {
 			return loc, true
 		}
 	}

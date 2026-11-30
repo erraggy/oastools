@@ -72,27 +72,57 @@ func TestOperationContext_PathsAndWebhooksThatHoldDots(t *testing.T) {
 	})
 }
 
-// When a path is named like another path plus a method, the issue path has two
-// readings, and the longer key is the one taken.
-func TestOperationContext_LongestKeyWinsWhenTwoReadingsFit(t *testing.T) {
+// A path may be named like another path plus a method. The issue path then has
+// two readings, and the one that lands on an operation is taken, since an
+// operation is what most issue paths under a path name (so a path-level
+// parameter of a path named "/v2/users.get" reads as GET on "/v2/users", which
+// the string cannot tell apart). Between two readings that
+// both land on an operation, the longer key wins.
+func TestOperationContext_ReadingThatLandsOnAnOperationWins(t *testing.T) {
+	op := func(id string) *parser.Operation { return &parser.Operation{OperationID: id} }
 	doc := &parser.OAS3Document{
 		OpenAPI: "3.1.0",
 		Paths: parser.Paths{
-			"/v1.0":     &parser.PathItem{Get: &parser.Operation{OperationID: "listV10"}},
-			"/v1.0.get": &parser.PathItem{Put: &parser.Operation{OperationID: "putOdd"}},
+			"/v2/users":     &parser.PathItem{Get: op("listV2")},
+			"/v2/users.get": &parser.PathItem{Put: op("putOdd")},
 		},
 	}
 	tracker := buildRefTrackerOAS3(doc)
 
-	ctx := tracker.getOperationContext("paths./v1.0.get.put.x", doc)
-	require.NotNil(t, ctx)
-	assert.Equal(t, "/v1.0.get", ctx.Path)
-	assert.Equal(t, "putOdd", ctx.OperationID)
+	tests := []struct {
+		issuePath string
+		path      string
+		method    string
+		id        string
+	}{
+		{"paths./v2/users.get.security[0].x", "/v2/users", ctxGet, "listV2"},
+		{"paths./v2/users.get", "/v2/users", ctxGet, "listV2"},
+		{"paths./v2/users.get.put.x", "/v2/users.get", "PUT", "putOdd"},
+		{"paths./v2/users.get.parameters[0]", "/v2/users", ctxGet, "listV2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.issuePath, func(t *testing.T) {
+			ctx := tracker.getOperationContext(tt.issuePath, doc)
+			require.NotNil(t, ctx)
+			assert.Equal(t, tt.path, ctx.Path)
+			assert.Equal(t, tt.method, ctx.Method)
+			assert.Equal(t, tt.id, ctx.OperationID)
+		})
+	}
+}
 
-	ctx = tracker.getOperationContext("paths./v1.0.get.x", doc)
+// A text that is no key of the document is never taken as one because a method
+// follows it.
+func TestOperationContext_ANameTheDocumentDoesNotHoldIsNotTaken(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.1.0",
+		Paths:   parser.Paths{"/a": &parser.PathItem{Get: &parser.Operation{OperationID: "getA"}}},
+	}
+	ctx := buildRefTrackerOAS3(doc).getOperationContext("paths./a.get.get.x", doc)
 	require.NotNil(t, ctx)
-	assert.Equal(t, "/v1.0.get", ctx.Path)
-	assert.Empty(t, ctx.Method, "the longer key is a path item, and x is no method of it")
+	assert.Equal(t, "/a", ctx.Path)
+	assert.Equal(t, ctxGet, ctx.Method)
+	assert.Equal(t, "getA", ctx.OperationID)
 }
 
 func TestOperationContext_OAS2PathThatHoldsADot(t *testing.T) {
