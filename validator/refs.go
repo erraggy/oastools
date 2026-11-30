@@ -37,7 +37,7 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 
 	if !validRefs.resolves(ref) {
 		v.addError(result, path,
-			fmt.Sprintf("$ref '%s' does not resolve to a valid component in the document", ref),
+			fmt.Sprintf("$ref '%s' does not resolve to a location in the document", ref),
 			withSpecRef(baseURL),
 			withField("$ref"),
 			withValue(ref),

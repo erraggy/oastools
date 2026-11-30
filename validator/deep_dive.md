@@ -591,7 +591,7 @@ by some other check:
 
 | Reference | Reported as |
 |-----------|-------------|
-| Local, target missing | `$ref '...' does not resolve to a valid component in the document` |
+| Local, target missing | `$ref '...' does not resolve to a location in the document` |
 | Local, target exists but is not a parameter | `$ref '...' resolves to a component that is not a parameter definition` |
 | Chain that revisits a reference | `$ref '...' leads to a reference cycle between parameter definitions` |
 | Chain longer than 10 hops without repeating | `$ref '...' leads to a parameter reference chain too long to follow` |

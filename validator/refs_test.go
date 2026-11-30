@@ -62,7 +62,7 @@ definitions:
   Pet:
     type: object`,
 			expectError:   true,
-			errorContains: "does not resolve to a valid component",
+			errorContains: "does not resolve to a location",
 		},
 		{
 			name:       "OAS 2.0 - Ref to non-existent definition",
@@ -83,7 +83,7 @@ definitions:
   Pet:
     type: object`,
 			expectError:   true,
-			errorContains: "does not resolve to a valid component",
+			errorContains: "does not resolve to a location",
 		},
 		{
 			name:       "OAS 3.0 - Valid ref to components/schemas",
@@ -133,7 +133,7 @@ components:
     Pet:
       type: object`,
 			expectError:   true,
-			errorContains: "does not resolve to a valid component",
+			errorContains: "does not resolve to a location",
 		},
 		{
 			name:       "OAS 3.0 - Ref to non-existent schema",
@@ -157,7 +157,7 @@ components:
     Pet:
       type: object`,
 			expectError:   true,
-			errorContains: "does not resolve to a valid component",
+			errorContains: "does not resolve to a location",
 		},
 		{
 			name:       "OAS 3.0 - Valid ref in nested schema",
@@ -210,7 +210,7 @@ components:
     Pet:
       type: object`,
 			expectError:   true,
-			errorContains: "does not resolve to a valid component",
+			errorContains: "does not resolve to a location",
 		},
 		{
 			name:       "OAS 3.0 - Valid ref to parameter",
@@ -261,7 +261,7 @@ components:
       schema:
         type: string`,
 			expectError:   true,
-			errorContains: "does not resolve to a valid component",
+			errorContains: "does not resolve to a location",
 		},
 	}
 
