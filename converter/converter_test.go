@@ -1574,3 +1574,138 @@ paths:
 	}
 	assert.True(t, found, "issues: %+v", result.Issues)
 }
+
+const pathLevelFormSpec = `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/x-www-form-urlencoded]
+paths:
+  /a:
+    parameters:
+      - {name: value, in: formData, type: string, allowEmptyValue: true}
+      - {name: id, in: query, type: string}
+    post:
+      description: d
+      responses:
+        "200": {description: OK}
+    put:
+      description: d
+      parameters:
+        - {name: value, in: formData, type: integer}
+      responses:
+        "200": {description: OK}
+`
+
+func convertFormSpec(t *testing.T, spec string) (*ConversionResult, *parser.OAS3Document) {
+	t.Helper()
+	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := New().ConvertParsed(*parseResult, "3.0.3")
+	require.NoError(t, err)
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	return result, doc
+}
+
+// A path item's formData and body parameters belong to every operation under it,
+// and OAS 3.x has neither as a parameter location, so each operation takes them
+// into its request body. The operation's own parameter of the same name wins.
+func TestConvertMovesPathLevelFormDataIntoEachOperation(t *testing.T) {
+	result, doc := convertFormSpec(t, pathLevelFormSpec)
+	item := doc.Paths["/a"]
+
+	for _, param := range item.Parameters {
+		assert.NotEqual(t, "formData", param.In, "path level parameters: %+v", item.Parameters)
+	}
+	require.Len(t, item.Parameters, 1)
+	assert.Equal(t, "id", item.Parameters[0].Name)
+
+	require.NotNil(t, item.Post.RequestBody)
+	postSchema := item.Post.RequestBody.Content["application/x-www-form-urlencoded"].Schema
+	require.NotNil(t, postSchema)
+	assert.Equal(t, "string", postSchema.Properties["value"].Type)
+
+	require.NotNil(t, item.Put.RequestBody)
+	putSchema := item.Put.RequestBody.Content["application/x-www-form-urlencoded"].Schema
+	assert.Equal(t, "integer", putSchema.Properties["value"].Type, "the operation's own parameter overrides the path item's")
+
+	// The setting cannot come across, and each report names its operation.
+	var paths []string
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "allowEmptyValue") {
+			paths = append(paths, issue.Path)
+		}
+	}
+	assert.Equal(t, []string{"paths./a.post.requestBody.properties.value"}, paths)
+}
+
+func TestConvertMovesPathLevelBodyIntoEachOperation(t *testing.T) {
+	_, doc := convertFormSpec(t, `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/json]
+paths:
+  /a:
+    parameters:
+      - {name: payload, in: body, required: true, schema: {type: object}}
+    post:
+      description: d
+      responses:
+        "200": {description: OK}
+`)
+	item := doc.Paths["/a"]
+	assert.Empty(t, item.Parameters)
+	require.NotNil(t, item.Post.RequestBody)
+	assert.True(t, item.Post.RequestBody.Required)
+	assert.NotNil(t, item.Post.RequestBody.Content["application/json"].Schema)
+}
+
+func TestConvertOperationBodyParameterOverridesThePathItemsWhateverItsName(t *testing.T) {
+	_, doc := convertFormSpec(t, `swagger: "2.0"
+info:
+  title: T
+  version: "1"
+consumes: [application/json]
+paths:
+  /a:
+    parameters:
+      - {name: payload, in: body, schema: {type: object}}
+    post:
+      description: d
+      parameters:
+        - {name: other, in: body, schema: {type: string}}
+      responses:
+        "200": {description: OK}
+`)
+	schema := doc.Paths["/a"].Post.RequestBody.Content["application/json"].Schema
+	require.NotNil(t, schema)
+	assert.Equal(t, "string", schema.Type)
+}
+
+func TestWithInheritedBodyParamsLeavesOneBodyParameter(t *testing.T) {
+	op := &parser.Operation{Parameters: []*parser.Parameter{
+		{Name: "other", In: "body"},
+		{Name: "id", In: "query"},
+	}}
+	merged := withInheritedBodyParams(op, []*parser.Parameter{
+		{Name: "payload", In: "body"},
+		{Name: "f", In: "formData"},
+		{Name: "f", In: "formData"},
+	})
+
+	var bodies, forms int
+	for _, param := range merged.Parameters {
+		switch param.In {
+		case "body":
+			bodies++
+		case "formData":
+			forms++
+		}
+	}
+	assert.Equal(t, 1, bodies, "parameters: %+v", merged.Parameters)
+	assert.Equal(t, 2, forms)
+	assert.Len(t, op.Parameters, 2, "the operation it was given is not changed")
+	assert.Same(t, op, withInheritedBodyParams(op, nil))
+}

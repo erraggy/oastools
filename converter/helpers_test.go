@@ -1106,7 +1106,7 @@ func TestConvertOAS2FormDataToRequestBody_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result)
+		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, "op")
 		require.NotNil(t, rb)
 		require.NotEmpty(t, rb.Content, "Content should have at least one media type")
 		// Find the schema in the content
@@ -1141,7 +1141,7 @@ func TestConvertOAS2FormDataToRequestBody_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result)
+		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, "op")
 		require.NotNil(t, rb)
 		require.NotEmpty(t, rb.Content, "Content should have at least one media type")
 		for _, mt := range rb.Content {
@@ -1171,7 +1171,7 @@ func TestConvertOAS2FormDataToRequestBody_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result)
+		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, "op")
 		require.NotNil(t, rb)
 		assert.Greater(t, countIssuesContaining(result.Issues, "exclusiveMaximum: true"), 0,
 			"should emit warning about dropped exclusiveMaximum constraint in formData")

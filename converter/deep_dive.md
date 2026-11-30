@@ -461,7 +461,7 @@ servers:
 
 **Request Body Extraction:**
 
-Body parameters are extracted and converted to requestBody:
+Body parameters are extracted and converted to requestBody. A body or `formData` parameter declared on a path item belongs to every operation under it, so each operation takes it into its own request body, and the operation's own parameter of the same name overrides it (an operation's body parameter overrides the path item's whatever its name):
 
 ```yaml
 # OAS 2.0

@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/parser"
@@ -131,16 +132,27 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 		return nil
 	}
 
+	// OAS 3.x has no body or formData parameter location, so a path item's own
+	// belong to each operation under it, which turns them into a request body.
+	var shared, remapped []*parser.Parameter
+	for _, param := range src.Parameters {
+		if param != nil && (param.In == "body" || param.In == paramInFormData) {
+			remapped = append(remapped, param)
+		} else {
+			shared = append(shared, param)
+		}
+	}
+
 	dst := &parser.PathItem{
 		Summary:     src.Summary,
 		Description: src.Description,
-		Parameters:  c.convertParameters(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
+		Parameters:  c.convertParameters(shared, result, fmt.Sprintf("%s.parameters", pathPrefix)),
 		Extra:       parser.DeepCopyExtensions(src.Extra),
 	}
 
 	// Convert each standard operation using the shared helper
 	convertStandardOperations(src, dst, pathPrefix, func(op *parser.Operation, path string) *parser.Operation {
-		return c.convertOAS2OperationToOAS3(op, doc, result, path)
+		return c.convertOAS2OperationToOAS3(withInheritedBodyParams(op, remapped), doc, result, path)
 	})
 
 	return dst
@@ -210,7 +222,7 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 				"Operation has both body and formData parameters",
 				"OAS 2.0 spec forbids this; formData parameters ignored")
 		} else {
-			dst.RequestBody = c.convertOAS2FormDataToRequestBody(src, doc, result)
+			dst.RequestBody = c.convertOAS2FormDataToRequestBody(src, doc, result, opPath)
 		}
 	}
 
@@ -257,7 +269,7 @@ func (c *Converter) convertOAS2RequestBody(src *parser.Operation, doc *parser.OA
 }
 
 // convertOAS2FormDataToRequestBody converts OAS 2.0 formData parameters to OAS 3.x requestBody.
-func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult) *parser.RequestBody {
+func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath string) *parser.RequestBody {
 	var formDataParams []*parser.Parameter
 	hasFile := false
 	for _, param := range src.Parameters {
@@ -279,7 +291,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 	var required []string
 	for _, param := range formDataParams {
 		if param.AllowEmptyValue {
-			c.addIssueWithContext(result, fmt.Sprintf("requestBody.properties.%s", param.Name),
+			c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
 				"FormData parameter has 'allowEmptyValue'; it is dropped",
 				"OAS 3.x defines allowEmptyValue only for query parameters, and a request body property has no equivalent")
 		}
@@ -292,7 +304,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 			propSchema.Type = "array"
 			propSchema.Format = param.Format
 			if param.Items != nil {
-				propSchema.Items = convertOAS2ItemsToSchema(c, param.Items, result, fmt.Sprintf("requestBody.properties.%s.items", param.Name))
+				propSchema.Items = convertOAS2ItemsToSchema(c, param.Items, result, fmt.Sprintf("%s.requestBody.properties.%s.items", opPath, param.Name))
 			}
 		default:
 			propSchema.Type = param.Type
@@ -316,7 +328,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 					propSchema.ExclusiveMaximum = *param.Maximum
 					propSchema.Maximum = nil
 				} else {
-					c.addIssueWithContext(result, fmt.Sprintf("requestBody.properties.%s", param.Name),
+					c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
 						"FormData parameter has 'exclusiveMaximum: true' but no 'maximum' value; constraint dropped in OAS 3.1 conversion",
 						"Add a 'maximum' value to preserve this exclusive boundary in OAS 3.1")
 				}
@@ -330,7 +342,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 					propSchema.ExclusiveMinimum = *param.Minimum
 					propSchema.Minimum = nil
 				} else {
-					c.addIssueWithContext(result, fmt.Sprintf("requestBody.properties.%s", param.Name),
+					c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
 						"FormData parameter has 'exclusiveMinimum: true' but no 'minimum' value; constraint dropped in OAS 3.1 conversion",
 						"Add a 'minimum' value to preserve this exclusive boundary in OAS 3.1")
 				}
@@ -504,4 +516,37 @@ func (c *Converter) getProduces(op *parser.Operation, doc *parser.OAS2Document) 
 		return op.Produces
 	}
 	return doc.Produces
+}
+
+// withInheritedBodyParams returns op with the path item's body and formData
+// parameters added to its own, those of the same name and location overridden by
+// the operation's, and a body parameter by any body parameter it declares. op is
+// returned as it is when there is nothing to add.
+func withInheritedBodyParams(op *parser.Operation, inherited []*parser.Parameter) *parser.Operation {
+	if len(inherited) == 0 {
+		return op
+	}
+	own := make(map[string]bool, len(op.Parameters))
+	for _, param := range op.Parameters {
+		if param != nil {
+			own[bodyParamKey(param)] = true
+		}
+	}
+	merged := *op
+	merged.Parameters = slices.Clone(op.Parameters)
+	for _, param := range inherited {
+		if !own[bodyParamKey(param)] {
+			merged.Parameters = append(merged.Parameters, param)
+		}
+	}
+	return &merged
+}
+
+// bodyParamKey identifies a body or formData parameter for overriding: an
+// operation takes one body parameter whatever its name.
+func bodyParamKey(param *parser.Parameter) string {
+	if param.In == "body" {
+		return "body"
+	}
+	return param.In + ":" + param.Name
 }
