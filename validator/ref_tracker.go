@@ -444,8 +444,17 @@ func (rt *refTracker) addRef(ref string, opRef operationRef) {
 	if normalized == "" {
 		return
 	}
+	decoded := normalizeDecodedRef(ref)
+	if !strings.HasPrefix(ref, "#/") {
+		// The fragment as written does not open with "/", so it names nothing as
+		// written, and only the decoded spelling is read.
+		if decoded != "" {
+			rt.addComponentRef(decoded, opRef)
+		}
+		return
+	}
 	rt.addComponentRef(normalized, opRef)
-	if decoded := normalizeDecodedRef(ref); decoded != "" && decoded != normalized {
+	if decoded != "" && decoded != normalized {
 		rt.aliases = append(rt.aliases, aliasRef{ref: ref, decoded: decoded, op: opRef})
 	}
 }

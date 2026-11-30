@@ -558,3 +558,28 @@ func TestRefTrackerFollowsTheDecodedNameWhenTheLiteralLacksThePath(t *testing.T)
 	}
 	assert.Len(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Used"), 1)
 }
+
+// A reference whose fragment opens with an encoded separator is read decoded
+// only: the fragment as written does not start with "/", so it names nothing as
+// written and must not be recorded under the spelling "P%65t".
+func TestRefTrackerEncodedLeadingSeparatorRecordsOnlyTheDecodedName(t *testing.T) {
+	op := operationRef{Method: "GET", Path: "/pets", OperationID: "listPets"}
+
+	rt := newRefTracker()
+	rt.exact = map[string]bool{}
+	rt.addRef("#%2Fdefinitions/P%65t", op)
+	assert.Equal(t, []operationRef{op}, rt.getOperationsForComponent("definitions.Pet"))
+	assert.Empty(t, rt.getOperationsForComponent("definitions.P%65t"))
+
+	rt = newRefTracker()
+	rt.addRef("#%2Fcomponents%2Fschemas/P%65t", op)
+	assert.Equal(t, []operationRef{op}, rt.getOperationsForComponent("components.schemas.Pet"))
+	assert.Empty(t, rt.getOperationsForComponent("components.schemas.P%65t"))
+
+	// A fragment that opens with a literal slash is read as written first.
+	rt = newRefTracker()
+	rt.exact = map[string]bool{"#/definitions/P%65t": true}
+	rt.addRef("#/definitions/P%65t", op)
+	assert.Equal(t, []operationRef{op}, rt.getOperationsForComponent("definitions.P%65t"))
+	assert.Empty(t, rt.getOperationsForComponent("definitions.Pet"))
+}

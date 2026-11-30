@@ -57,9 +57,10 @@ func (x *refIndex) lookup(ref string) (target any, ok bool) {
 	root, built := x.root()
 	if !built {
 		// A document that cannot be written out cannot be walked, so a pointer
-		// is neither confirmed nor refuted. Accepting it is the only answer that
-		// invents no error.
-		return nil, true
+		// into it cannot be confirmed, and an unconfirmed pointer is not accepted.
+		// A parsed document is always writable; this is a document built in Go
+		// around a value neither encoder can carry.
+		return nil, false
 	}
 	return pathutil.ResolvePointer(root, ref)
 }

@@ -30,14 +30,16 @@ components:
 	assert.Contains(t, errs[0], "Missing")
 }
 
-// A value neither encoder can write leaves the pointer unjudged, and an unjudged
-// pointer is accepted rather than reported.
-func TestRefIndexUnwritableDocumentAccepts(t *testing.T) {
+// A value neither encoder can write leaves a pointer into the document
+// unconfirmed, and an unconfirmed pointer is not accepted: a dangling reference
+// is an error in every spelling. A component named as written needs no walk.
+func TestRefIndexUnwritableDocumentRefusesWhatItCannotConfirm(t *testing.T) {
 	x := newRefIndex(make(chan int), 0)
 	x.components["#/components/schemas/A"] = true
 
 	assert.True(t, x.resolves("#/components/schemas/A"))
-	assert.True(t, x.resolves("#/anything/at/all"))
+	assert.False(t, x.resolves("#/anything/at/all"))
+	assert.False(t, x.resolves("#%2Fcomponents%2Fschemas%2FA"))
 	assert.False(t, x.resolves("#anchor"), "a fragment that is not a pointer never resolves here")
 	assert.False(t, x.resolves("other.yaml#/a"))
 }
