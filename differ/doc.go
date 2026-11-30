@@ -274,7 +274,8 @@ Key points about ToParseResult:
 Common breaking changes detected in ModeBreaking:
 
   - Removed endpoints or operations (SeverityCritical)
-  - Removed required parameters (SeverityCritical)
+  - Removed required parameters (SeverityError)
+  - Added required parameters or request bodies (SeverityError)
   - Changed parameter types (SeverityError)
   - Made optional parameters required (SeverityError)
   - Removed enum values (SeverityError)
@@ -325,6 +326,8 @@ Header comparison includes:
   - Type and style modifications
   - Schema changes (delegates to schema comparison)
   - Extensions on Header objects
+  - Header names compared ignoring case, and media type keys compared as HTTP
+    compares them, so a respelled name is not a removal and an addition
 
 MediaType comparison includes:
   - Schema changes (delegates to comprehensive schema comparison)

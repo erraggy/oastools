@@ -12,9 +12,9 @@ import (
 func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path string, result *DiffResult) {
 	// Required changed
 	if source.Required != target.Required {
-		// Making optional parameter required is error, making required optional is warning
+		// Making an optional parameter required is an error, making a required one optional is info
 		d.addChangeConditional(result, path+".required", ChangeTypeModified, CategoryParameter,
-			!source.Required && target.Required, SeverityError, SeverityWarning,
+			!source.Required && target.Required, SeverityError, SeverityInfo,
 			source.Required, target.Required, fmt.Sprintf("required changed from %v to %v", source.Required, target.Required))
 	}
 
@@ -83,7 +83,7 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 		if !exists {
 			severity := SeverityInfo
 			if d.Mode == ModeBreaking && targetParam.Required {
-				severity = SeverityWarning
+				severity = SeverityError
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s:%s]", path, targetParam.Name, targetParam.In), ChangeTypeAdded, CategoryParameter,
 				severity, nil, targetParam, fmt.Sprintf("parameter %q in %s added", targetParam.Name, targetParam.In))
@@ -104,7 +104,7 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 	if source == nil {
 		severity := SeverityInfo
 		if d.Mode == ModeBreaking && target.Required {
-			severity = SeverityWarning
+			severity = SeverityError
 		}
 		d.addChange(result, path, ChangeTypeAdded, CategoryRequestBody,
 			severity, nil, target, "request body added")

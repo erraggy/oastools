@@ -38,7 +38,7 @@ func TestDiffParameterUnified(t *testing.T) {
 			checkPath:     "test.param.required",
 		},
 		{
-			name: "required changed required to optional - warning",
+			name: "required changed required to optional - info",
 			source: &parser.Parameter{
 				Name:     "id",
 				In:       "query",
@@ -51,7 +51,7 @@ func TestDiffParameterUnified(t *testing.T) {
 			},
 			mode:          ModeBreaking,
 			expectedCount: 1,
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityInfo,
 			checkPath:     "test.param.required",
 		},
 		{
@@ -245,7 +245,7 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 			},
 			mode:          ModeBreaking,
 			expectedCount: 1,
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityError,
 			checkPath:     "test.requestBody",
 		},
 		{
