@@ -583,3 +583,30 @@ func TestRefTrackerEncodedLeadingSeparatorRecordsOnlyTheDecodedName(t *testing.T
 	assert.Equal(t, []operationRef{op}, rt.getOperationsForComponent("definitions.P%65t"))
 	assert.Empty(t, rt.getOperationsForComponent("definitions.Pet"))
 }
+
+// A reference whose fragment cannot be percent-decoded selects nothing through
+// the decoded reading, the way the shared reader treats it, so a definition
+// named like the broken sequence is not followed for an encoded spelling. The
+// spelling as written is still read first for a literal "#/".
+func TestRefTrackerInvalidPercentSequenceSelectsNothingDecoded(t *testing.T) {
+	build := func(ref string) *refTracker {
+		return buildRefTrackerOAS2(&parser.OAS2Document{
+			Swagger: "2.0",
+			Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
+				OperationID: "testOp",
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{
+					"200": {Schema: &parser.Schema{Ref: ref}},
+				}},
+			}}},
+			Definitions: map[string]*parser.Schema{
+				"A%ZZ": {Properties: map[string]*parser.Schema{"x": {Ref: "#/definitions/Used"}}},
+				"Used": {Type: "object"},
+			},
+		})
+	}
+
+	assert.Empty(t, build("#%2Fdefinitions/A%ZZ").getOperationsForComponent("definitions.Used"),
+		"the shared reader rejects this reference")
+	assert.Len(t, build("#/definitions/A%ZZ").getOperationsForComponent("definitions.Used"), 1,
+		"a literal prefix names the definition as written")
+}

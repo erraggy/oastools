@@ -386,7 +386,9 @@ func lookupSchemas(schemas map[string]*parser.Schema, ref, prefix string) []held
 
 	decoded, err := url.PathUnescape(token)
 	if err != nil {
-		decoded = token
+		// The decoded reading does not exist, as in the shared reader, so only
+		// what the name as written selected stands.
+		return held
 	}
 	first, _, _ := strings.Cut(decoded, "/")
 	name := pathutil.UnescapeRefToken(first)
