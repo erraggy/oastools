@@ -151,20 +151,25 @@ func (v *Validator) reportUndeclared(found []runtimeexpr.Expression, value, path
 	}
 }
 
-// maxComponentRefHops bounds how far a reference to a reference is followed.
+// maxComponentRefHops bounds how many references are followed to reach a
+// component, so a chain of that many resolves and a longer one, or a cycle, does
+// not.
 const maxComponentRefHops = 8
 
 // linkTarget follows a Link's `$ref` chain to the link it names under
 // components. It is nil for a reference that leads anywhere else or nowhere.
 func (v *Validator) linkTarget(link *parser.Link) *parser.Link {
+	if v.components == nil {
+		return nil
+	}
 	for range maxComponentRefHops {
 		if link == nil || link.Ref == "" {
 			return link
 		}
-		if v.components == nil {
-			return nil
-		}
 		link = lookupComponent(v.components.Links, link.Ref, pathutil.RefPrefixLinks)
+	}
+	if link != nil && link.Ref == "" {
+		return link
 	}
 	return nil
 }
@@ -183,12 +188,22 @@ func (v *Validator) responseTarget(resp *parser.Response) *parser.Response {
 	return nil
 }
 
-// callbackTarget finds the callback a Reference Object names under components.
+// callbackTarget finds the callback a Reference Object names under components,
+// following a components entry that is itself a reference to another.
 func (v *Validator) callbackTarget(ref *parser.Reference) *parser.Callback {
 	if ref == nil || v.components == nil {
 		return nil
 	}
-	return lookupComponent(v.components.Callbacks, ref.Ref, pathutil.RefPrefixCallbacks)
+	for range maxComponentRefHops {
+		if callback := lookupComponent(v.components.Callbacks, ref.Ref, pathutil.RefPrefixCallbacks); callback != nil {
+			return callback
+		}
+		ref = lookupComponent(v.components.CallbackRefs, ref.Ref, pathutil.RefPrefixCallbacks)
+		if ref == nil {
+			return nil
+		}
+	}
+	return nil
 }
 
 // lookupComponent finds the component a local reference names: the name as

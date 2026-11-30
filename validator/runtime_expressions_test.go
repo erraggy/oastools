@@ -1,6 +1,7 @@
 package validator
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -511,12 +512,17 @@ paths:
     get:
       callbacks:
         byRef: {$ref: '#/components/callbacks/Nope'}
+        looping: {$ref: '#/components/callbacks/LoopA'}
       responses:
         "200":
           description: OK
           links:
             byRef: {$ref: '#/components/links/Nope'}
         "201": {$ref: 'other.yaml#/R'}
+components:
+  callbacks:
+    LoopA: {$ref: '#/components/callbacks/LoopB'}
+    LoopB: {$ref: '#/components/callbacks/LoopA'}
 `
 	assert.Empty(t, undeclaredPaths(t, spec))
 }
@@ -580,4 +586,47 @@ components:
 		"paths./a.get.responses.200.links.encoded.$ref",
 		"paths./a.get.responses.201.$ref",
 	}, undeclaredPaths(t, spec))
+}
+
+// TestAReferenceChainIsFollowedToItsEnd covers the bound on a reference to a
+// reference: a link reached by eight lookups is read, one reached by nine is
+// left alone, and a callback written under components as an alias of another is
+// followed to the callback itself.
+func TestAReferenceChainIsFollowedToItsEnd(t *testing.T) {
+	spec := func(hops int) string {
+		var links strings.Builder
+		for i := 1; i < hops; i++ {
+			links.WriteString("    L" + strconv.Itoa(i) + ": {$ref: '#/components/links/L" + strconv.Itoa(i+1) + "'}\n")
+		}
+		links.WriteString("    L" + strconv.Itoa(hops) + ": {operationId: x, parameters: {a: $request.query.nope}}\n")
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      callbacks:
+        viaAlias: {$ref: '#/components/callbacks/Alias'}
+      responses:
+        "200":
+          description: OK
+          links:
+            l: {$ref: '#/components/links/L1'}
+components:
+  callbacks:
+    Alias: {$ref: '#/components/callbacks/Real'}
+    Real:
+      '{$request.query.nope}':
+        post: {responses: {"200": {description: OK}}}
+  links:
+` + links.String()
+	}
+
+	eight := undeclaredPaths(t, spec(8))
+	assert.Contains(t, eight, "paths./a.get.responses.200.links.l.$ref")
+	assert.Contains(t, eight, "paths./a.get.callbacks.viaAlias.$ref")
+
+	nine := undeclaredPaths(t, spec(9))
+	assert.NotContains(t, nine, "paths./a.get.responses.200.links.l.$ref")
+	assert.Contains(t, nine, "paths./a.get.callbacks.viaAlias.$ref")
 }
