@@ -153,6 +153,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, result *ValidationResult, baseURL string) {
 	// Validate response status codes
 	v.validateResponseStatusCodes(op.Responses, path, result, baseURL)
+	v.validateResponsesNotEmpty(op.Responses, path, result)
 
 	// Validate the primitives constraints on this operation's own parameters
 	// and on the headers of its responses.

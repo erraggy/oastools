@@ -650,6 +650,7 @@ Each operation (GET, POST, PUT, etc.) is validated for completeness and correctn
 - `responses` object must be present, **at OAS 2.0 and OAS 3.0.x only**. OAS 3.1
   removed the requirement, so an operation without one is valid from 3.1 onward
   and is not reported. See [Version-Specific Field Gating](#version-specific-field-gating)
+- A `responses` object that is present must hold at least one response: a status code, a range such as `2XX`, or `default`. Specification extensions (`x-`) do not count. This holds in every version and for every operation wherever it appears (paths, webhooks, callbacks, `components.pathItems`, `additionalOperations`), and is reported at the Responses Object, for example `paths./a.get.responses`
 - Each response under `components.responses` (or root `responses` at OAS 2.0) must have a `description`; a `$ref` alias is accepted
 - An operation under `additionalOperations` (OAS 3.2) is reported at `paths./p.additionalOperations.PURGE`, where the document spells it
 

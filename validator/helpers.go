@@ -56,6 +56,33 @@ func statusCodeKeyProblem(code string, allowWildcards bool) string {
 	}
 }
 
+// responsesEmpty reports whether a Responses Object that is present holds no
+// response. Only `default` and the entries of Codes are responses: the
+// specification extensions in Extra are not, and a nil object is absent, which is
+// a different question.
+func responsesEmpty(responses *parser.Responses) bool {
+	return responses != nil && responses.Default == nil && len(responses.Codes) == 0
+}
+
+// validateResponsesNotEmpty reports a Responses Object that holds no response.
+// Every version says it MUST contain at least one response code. An absent
+// object is not this rule's concern: 2.0 and 3.0.x report it as a missing field,
+// and 3.1 and later make the field optional.
+//
+// It is called from the walks that reach every operation, so the position of the
+// operation (paths, webhooks, callbacks, component path items, additional
+// operations) does not decide whether it is checked.
+func (v *Validator) validateResponsesNotEmpty(responses *parser.Responses, path string, result *ValidationResult) {
+	if !responsesEmpty(responses) {
+		return
+	}
+	v.addError(result, path+".responses",
+		"Responses Object must contain at least one response code (a status code, a range such as 2XX, or default)",
+		withSpecRef(v.specRef("#responses-object")),
+		withField("responses"),
+	)
+}
+
 // validateResponseStatusCodes validates HTTP status codes in an operation's responses.
 // This helper is shared by both OAS 2.0 and OAS 3.x operation validators, so it
 // reads the version off the Validator rather than taking it as an argument.
@@ -101,7 +128,8 @@ func (v *Validator) validateResponseStatusCodes(responses *parser.Responses, pat
 			hasSuccess = true
 		}
 	}
-	if !hasSuccess && v.StrictMode {
+	// An empty object is already an error, which says more than this would.
+	if !hasSuccess && v.StrictMode && !responsesEmpty(responses) {
 		v.addWarning(result, path+".responses",
 			"Operation should define at least one successful response (2XX or default)",
 			withSpecRef(fmt.Sprintf("%s#responses-object", baseURL)),
