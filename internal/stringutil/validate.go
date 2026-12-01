@@ -2,9 +2,10 @@ package stringutil
 
 import (
 	"net/netip"
-	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/erraggy/oastools/internal/uriref"
 )
 
 // spdxParenSpacer makes strings.Fields yield each parenthesis as its own token.
@@ -170,52 +171,31 @@ func isAddressLiteral(s string) bool {
 // An http or https URL must also have a host, which RFC 9110 requires. The
 // empty string is not accepted.
 func IsValidURL(s string) bool {
-	if s == "" || !isURIReferenceText(s) {
+	if s == "" {
 		return false
 	}
-
-	u, err := url.Parse(s)
+	ref, err := uriref.Parse(s)
 	if err != nil {
 		return false
 	}
 
-	if u.Scheme == "http" || u.Scheme == "https" {
-		return u.Hostname() != ""
+	if strings.EqualFold(ref.Scheme, "http") || strings.EqualFold(ref.Scheme, "https") {
+		return ref.Host != ""
 	}
 	return true
 }
 
-// isURIReferenceText reports whether every character of s may appear in an
-// RFC 3986 URI reference: unreserved and reserved characters, and "%" followed
-// by two hex digits, with at most one "#". Anything else, including spaces and
-// non-ASCII characters, must be percent-encoded.
-func isURIReferenceText(s string) bool {
-	fragment := false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case c == '#':
-			// The first "#" opens the fragment, which may not hold another.
-			if fragment {
-				return false
-			}
-			fragment = true
-		case strings.IndexByte("-._~:/?[]@!$&'()*+,;=", c) >= 0:
-		case c == '%':
-			if i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]) {
-				return false
-			}
-			i += 2
-		default:
-			return false
-		}
+// IsValidURIReference reports whether s is a URI reference as RFC 3986 defines
+// it, with nothing added: unlike [IsValidURL] it does not require an http or
+// https reference to have a host, so "http:relative" is accepted, as it is by the
+// schemas' `format: uri-reference`. For a field whose rule is only that format.
+// The empty string is not accepted.
+func IsValidURIReference(s string) bool {
+	if s == "" {
+		return false
 	}
-	return true
-}
-
-func isHexDigit(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+	_, err := uriref.Parse(s)
+	return err == nil
 }
 
 // IsValidSPDXExpression reports whether s is a well-formed SPDX license
