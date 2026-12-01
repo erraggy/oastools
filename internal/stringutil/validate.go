@@ -170,12 +170,8 @@ func isAddressLiteral(s string) bool {
 // An http or https URL must also have a host, which RFC 9110 requires. The
 // empty string is not accepted.
 func IsValidURL(s string) bool {
-	if s == "" || !isURIReferenceText(s) {
-		return false
-	}
-
-	u, err := url.Parse(s)
-	if err != nil {
+	u, ok := parseURIReference(s)
+	if !ok {
 		return false
 	}
 
@@ -183,6 +179,29 @@ func IsValidURL(s string) bool {
 		return u.Hostname() != ""
 	}
 	return true
+}
+
+// IsValidURIReference reports whether s is a URI reference as RFC 3986 defines
+// it, with nothing added: unlike [IsValidURL] it does not require an http or
+// https reference to have a host, so "http:relative" is accepted, as it is by the
+// schemas' `format: uri-reference`. For a field whose rule is only that format.
+// The empty string is not accepted.
+func IsValidURIReference(s string) bool {
+	_, ok := parseURIReference(s)
+	return ok
+}
+
+// parseURIReference parses s when it is a URI reference by RFC 3986's character
+// set and by [url.Parse].
+func parseURIReference(s string) (*url.URL, bool) {
+	if s == "" || !isURIReferenceText(s) {
+		return nil, false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return nil, false
+	}
+	return u, true
 }
 
 // isURIReferenceText reports whether every character of s may appear in an

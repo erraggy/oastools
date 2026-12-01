@@ -38,12 +38,14 @@ paths: {}
 		{"3.2.1 rejects a dialect with a bad escape", "3.2.1", "jsonSchemaDialect", "https://example.com/a%zz", dialectMsg},
 		{"3.2.1 accepts the default dialect", "3.2.1", "jsonSchemaDialect", "https://spec.openapis.org/oas/3.2/dialect/2026-02-26", ""},
 		{"3.1 accepts a dialect with a fragment", "3.1.2", "jsonSchemaDialect", "https://example.com/dialect#meta", ""},
+		{"3.1 accepts a rootless path under http", "3.1.2", "jsonSchemaDialect", "http:relative", ""},
 		{"3.0 leaves the field to the version gate", "3.0.4", "jsonSchemaDialect", "not a uri", ""},
 
 		{"3.2 rejects $self with a space", "3.2.1", "$self", "not a uri", selfMsg},
 		{"3.2 rejects $self with a fragment", "3.2.0", "$self", "https://example.com/api#frag", fragmentMsg},
 		{"3.2 accepts an absolute $self", "3.2.1", "$self", "https://example.com/api/openapi", ""},
 		{"3.2 accepts a relative $self", "3.2.1", "$self", "/api/openapi", ""},
+		{"3.2 accepts a rootless path under http", "3.2.1", "$self", "http:relative", ""},
 		{"3.1 leaves $self to the version gate", "3.1.2", "$self", "not a uri", ""},
 	}
 

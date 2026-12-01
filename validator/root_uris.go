@@ -13,6 +13,8 @@ import (
 //
 //   - jsonSchemaDialect, from 3.1. The prose says "URI", and the schema accepts a
 //     reference, so a value is refused only when no URI reference could spell it.
+//     That is [stringutil.IsValidURIReference], not [stringutil.IsValidURL], whose
+//     host rule for http and https would refuse "http:relative".
 //   - $self, from 3.2. It is the document's base URI, so it also may not carry a
 //     fragment (RFC 3986 section 5.1.1; the schema asserts `^[^#]*$`).
 //
@@ -24,7 +26,7 @@ func (v *Validator) validateOAS3RootURIs(doc *parser.OAS3Document, result *Valid
 	ref := baseURL + "#openapi-object"
 
 	if doc.JSONSchemaDialect != "" && (!v.oasVersion.IsValid() || v.oasVersion >= parser.OASVersion310) &&
-		!stringutil.IsValidURL(doc.JSONSchemaDialect) {
+		!stringutil.IsValidURIReference(doc.JSONSchemaDialect) {
 		v.addError(result, "jsonSchemaDialect",
 			fmt.Sprintf("jsonSchemaDialect must be a URI reference (RFC 3986), but %q is not one", doc.JSONSchemaDialect),
 			withSpecRef(ref),
@@ -37,7 +39,7 @@ func (v *Validator) validateOAS3RootURIs(doc *parser.OAS3Document, result *Valid
 		return
 	}
 	switch {
-	case !stringutil.IsValidURL(doc.Self):
+	case !stringutil.IsValidURIReference(doc.Self):
 		v.addError(result, "$self",
 			fmt.Sprintf("$self must be a URI reference (RFC 3986), but %q is not one", doc.Self),
 			withSpecRef(ref),

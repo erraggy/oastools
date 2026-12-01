@@ -247,6 +247,36 @@ func TestIsValidURL(t *testing.T) {
 	}
 }
 
+// IsValidURIReference is IsValidURL without the host rule for http and https, so
+// the two agree everywhere except a reference that names one of those schemes and
+// no host.
+func TestIsValidURIReference(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  bool
+	}{
+		{name: "https", input: "https://example.com/support", want: true},
+		{name: "relative", input: "./terms.html", want: true},
+		{name: "rootless path under http", input: "http:relative", want: true},
+		{name: "https without host", input: "https://", want: true},
+		{name: "http without host", input: "http:///path", want: true},
+		{name: "urn", input: "urn:isbn:0451450523", want: true},
+		{name: "empty string", input: "", want: false},
+		{name: "space", input: "a b", want: false},
+		{name: "bad percent escape", input: "/a%zz", want: false},
+		{name: "second fragment delimiter", input: "/a#b#c", want: false},
+		{name: "malformed host", input: "http://[::1", want: false},
+		{name: "first segment with a colon", input: "1:2", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, IsValidURIReference(tt.input))
+		})
+	}
+}
+
 func TestIsValidSPDXExpression(t *testing.T) {
 	tests := []struct {
 		input string
