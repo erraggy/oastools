@@ -408,3 +408,23 @@ func extractPathParameters(pathPattern string) map[string]bool {
 	}
 	return params
 }
+
+// validatePathParamName rejects a path parameter whose name carries a brace.
+// The name is the template expression without its braces (`id` for `{id}`), so
+// `name: "{id}"` can never match the template it was written for, and the 3.2
+// schema asserts `^[^{}]+$` for it. Reporting it here names the mistake; without
+// this the document is refused only for the template expression it appears to
+// leave undeclared.
+// https://spec.openapis.org/oas/v3.2.1.html#parameter-name
+func (v *Validator) validatePathParamName(name, path string, result *ValidationResult) {
+	if !strings.ContainsAny(name, "{}") {
+		return
+	}
+	v.addError(result, path,
+		fmt.Sprintf("Path parameter name %q must not contain braces; name the template expression without them (for example %q)",
+			name, strings.NewReplacer("{", "", "}", "").Replace(name)),
+		withSpecRef(v.specRef("#parameter-name")),
+		withField("name"),
+		withValue(name),
+	)
+}

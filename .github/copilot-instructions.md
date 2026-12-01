@@ -36,7 +36,7 @@ This tool supports the following OpenAPI Specification versions:
 - **OAS 2.0** (Swagger): https://spec.openapis.org/oas/v2.0.html
 - **OAS 3.0.x**: https://spec.openapis.org/oas/v3.0.0.html through v3.0.4
 - **OAS 3.1.x**: https://spec.openapis.org/oas/v3.1.0.html through v3.1.2
-- **OAS 3.2.0**: https://spec.openapis.org/oas/v3.2.0.html
+- **OAS 3.2.x**: https://spec.openapis.org/oas/v3.2.0.html through v3.2.1
 
 All OAS versions utilize the **JSON Schema Specification Draft 2020-12**: https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html
 

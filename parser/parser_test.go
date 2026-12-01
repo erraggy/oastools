@@ -295,6 +295,7 @@ func TestAllOfficialOASVersions(t *testing.T) {
 
 		// OAS 3.2.x series
 		{"3.2.0", "OAS3Document", true},
+		{"3.2.1", "OAS3Document", true},
 	}
 
 	for _, tt := range officialVersions {
@@ -683,6 +684,7 @@ func TestIsOAS3AllVersions(t *testing.T) {
 		{OASVersion311, "3.1.1"},
 		{OASVersion312, "3.1.2"},
 		{OASVersion320, "3.2.0"},
+		{OASVersion321, "3.2.1"},
 	}
 
 	for _, tt := range oas3Versions {

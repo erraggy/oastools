@@ -21,7 +21,7 @@ func decodeDocumentFromMap(data map[string]any, version string) (any, OASVersion
 		return &doc, v, nil
 
 	case OASVersion300, OASVersion301, OASVersion302, OASVersion303, OASVersion304,
-		OASVersion310, OASVersion311, OASVersion312, OASVersion320:
+		OASVersion310, OASVersion311, OASVersion312, OASVersion320, OASVersion321:
 		var doc OAS3Document
 		doc.decodeFromMap(data)
 		doc.OASVersion = v

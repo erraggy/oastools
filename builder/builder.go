@@ -745,7 +745,7 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 func FromDocument(doc *parser.OAS3Document) *Builder {
 	version, ok := parser.ParseVersion(doc.OpenAPI)
 	if !ok {
-		version = parser.OASVersion320 // Default to latest
+		version = parser.OASVersion321 // Default to latest
 	}
 
 	b := New(version)

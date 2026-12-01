@@ -209,7 +209,7 @@ func (pr *ParseResult) IsOAS2() bool {
 func (pr *ParseResult) IsOAS3() bool {
 	switch pr.OASVersion {
 	case OASVersion300, OASVersion301, OASVersion302, OASVersion303, OASVersion304,
-		OASVersion310, OASVersion311, OASVersion312, OASVersion320:
+		OASVersion310, OASVersion311, OASVersion312, OASVersion320, OASVersion321:
 		return true
 	default:
 		return false
@@ -715,7 +715,7 @@ func (p *Parser) parseVersionSpecificJSON(data []byte, version string) (any, OAS
 		return &doc, v, nil
 
 	case OASVersion300, OASVersion301, OASVersion302, OASVersion303, OASVersion304,
-		OASVersion310, OASVersion311, OASVersion312, OASVersion320:
+		OASVersion310, OASVersion311, OASVersion312, OASVersion320, OASVersion321:
 		var doc OAS3Document
 		if err := json.Unmarshal(data, &doc); err != nil {
 			return nil, 0, fmt.Errorf("parser: failed to parse OAS %s JSON document: %w", version, err)
@@ -794,7 +794,7 @@ func (p *Parser) parseVersionSpecific(data []byte, version string) (any, OASVers
 		doc.OASVersion = v
 		return &doc, v, nil
 
-	case OASVersion300, OASVersion301, OASVersion302, OASVersion303, OASVersion304, OASVersion310, OASVersion311, OASVersion312, OASVersion320:
+	case OASVersion300, OASVersion301, OASVersion302, OASVersion303, OASVersion304, OASVersion310, OASVersion311, OASVersion312, OASVersion320, OASVersion321:
 		var doc OAS3Document
 		if err := yaml.Unmarshal(data, &doc); err != nil {
 			return nil, 0, fmt.Errorf("parser: failed to parse OAS %s document structure: %w", version, err)

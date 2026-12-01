@@ -314,6 +314,15 @@ func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string
 			withField("discriminator"),
 			withValue(schema.Discriminator.PropertyName),
 		)
+
+	case v.oasVersion != parser.OASVersion20 && schema.Discriminator.PropertyName == "":
+		// `propertyName` is REQUIRED by the Discriminator Object in every 3.x
+		// version, and the 3.2 meta schema asserts it (`required`).
+		v.addError(result, path+".discriminator",
+			"discriminator must include 'propertyName', the name of the property that holds the discriminating value",
+			withSpecRef(v.specRef("#discriminator-object")),
+			withField("propertyName"),
+		)
 	}
 }
 

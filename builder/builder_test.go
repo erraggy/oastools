@@ -957,7 +957,7 @@ func TestFromDocument(t *testing.T) {
 		assert.Equal(t, "users", doc.Tags[0].Name)
 	})
 
-	t.Run("with invalid version defaults to 3.2.0", func(t *testing.T) {
+	t.Run("with invalid version defaults to latest (3.2.1)", func(t *testing.T) {
 		original := &parser.OAS3Document{
 			OpenAPI: "invalid",
 			Info: &parser.Info{
@@ -969,7 +969,7 @@ func TestFromDocument(t *testing.T) {
 		b := FromDocument(original)
 		doc := buildOAS3(t, b)
 
-		assert.Equal(t, "3.2.0", doc.OpenAPI)
+		assert.Equal(t, "3.2.1", doc.OpenAPI)
 	})
 
 	t.Run("with nil components", func(t *testing.T) {

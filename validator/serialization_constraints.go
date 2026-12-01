@@ -47,7 +47,7 @@ func (v *Validator) validateHeaderName(name, path, field string, result *Validat
 	}
 	v.addError(result, path,
 		fmt.Sprintf("Header name %q is not a valid HTTP field name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", name),
-		withSpecRef(oas32SpecRef+"#header-object"),
+		withSpecRef(v.oas32Ref("#header-object")),
 		withField(field),
 		withValue(name),
 	)
@@ -140,4 +140,42 @@ func styleSuffix(style string) string {
 		return ""
 	}
 	return fmt.Sprintf(" and style: %q", style)
+}
+
+// cookieExplodeRulesApply reports whether the 3.2.1 prohibition on `explode:
+// false` for a cookie parameter is in force. 3.2.0 listed `color=R,100,G,200`
+// as the output of that combination; 3.2.1 withdrew it and made the combination
+// invalid, so a document declaring 3.2.0 or below is left alone. A document with
+// no declared version is too, since flagging it would apply a rule from a
+// release it never claimed.
+func cookieExplodeRulesApply(version parser.OASVersion) bool {
+	return version.IsValid() && version >= parser.OASVersion321
+}
+
+// validateCookieExplode rejects `explode: false` on a cookie parameter. The
+// Cookie header forbids unencoded commas (RFC 6265), which is what a non-exploded
+// array or object would produce, so 3.2.1 says the combination is invalid for
+// both `style: form` and `style: cookie`. An unset style is `form` for a cookie
+// parameter, and an unset `explode` is `true`, so only an explicit false trips it.
+// A parameter described with `content` has no style to explode, so is skipped.
+//
+// The rule is stated for every value, not only arrays and objects, so a primitive
+// with `explode: false` is reported as well.
+// https://spec.openapis.org/oas/v3.2.1.html#fixed-fields-for-use-with-schema
+func (v *Validator) validateCookieExplode(param *parser.Parameter, path string, result *ValidationResult) {
+	if !cookieExplodeRulesApply(v.oasVersion) || param.Ref != "" || param.In != parser.ParamInCookie {
+		return
+	}
+	if param.Explode == nil || *param.Explode || len(param.Content) > 0 {
+		return
+	}
+	if param.Style != "" && param.Style != "form" && param.Style != "cookie" {
+		return
+	}
+	v.addError(result, path,
+		"explode: false is invalid on a cookie parameter: the Cookie header prohibits the unencoded commas it would produce",
+		withSpecRef(v.specRef("#fixed-fields-for-use-with-schema")),
+		withField("explode"),
+		withValue(false),
+	)
 }

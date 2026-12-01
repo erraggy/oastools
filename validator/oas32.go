@@ -20,9 +20,23 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// oas32SpecRef is the OAS 3.2.0 specification. Every rule in this file exists
-// only at 3.2, so there is no version to select between.
+// oas32SpecRef is the OAS 3.2.0 specification, the release that introduced
+// everything this file checks. It is cited directly where the rule is about
+// that introduction (the [oas32Gate] reports a field a pre-3.2 document used
+// too early). A rule enforced on a 3.2 document cites that document's own
+// release through [Validator.oas32Ref], so a 3.2.1 document is held to, and
+// pointed at, the 3.2.1 text.
 const oas32SpecRef = "https://spec.openapis.org/oas/v3.2.0.html"
+
+// oas32Ref returns a citation for a rule enforced on a 3.2.x document: the
+// document's own release when it declares one, and 3.2.0 for a document that
+// declares none (built in Go), which is where the rules first appear.
+func (v *Validator) oas32Ref(anchor string) string {
+	if v.oasVersion >= parser.OASVersion320 {
+		return v.specRef(anchor)
+	}
+	return oas32SpecRef + anchor
+}
 
 // xmlNodeTypes is the closed set `nodeType` accepts.
 // https://spec.openapis.org/oas/v3.2.0.html#xml-node-type
@@ -63,7 +77,7 @@ func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix st
 	if queryString > 1 {
 		v.addError(result, prefix,
 			fmt.Sprintf("A querystring parameter must not appear more than once, but %d were found", queryString),
-			withSpecRef(oas32SpecRef+"#parameter-in"),
+			withSpecRef(v.oas32Ref("#parameter-in")),
 			withField("parameters"),
 		)
 	}
@@ -71,7 +85,7 @@ func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix st
 		v.addError(result, prefix,
 			"A querystring parameter must not appear alongside any 'in: query' parameter "+
 				"in the same operation or its path item",
-			withSpecRef(oas32SpecRef+"#parameter-in"),
+			withSpecRef(v.oas32Ref("#parameter-in")),
 			withField("parameters"),
 		)
 	}
@@ -94,6 +108,21 @@ func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, 
 				withSpecRef(refPathItem), withValue(key))
 			break
 		}
+	}
+}
+
+// reportAdditionalOperationsKeyTokens refuses an additionalOperations key that
+// is not an HTTP method name. A method is a token (RFC 9110 section 9.1, `1*tchar`),
+// which is what the schema's `propertyNames` asserts, so a key holding a space
+// or an empty key can never be sent on the wire.
+func (v *Validator) reportAdditionalOperationsKeyTokens(item *parser.PathItem, prefix string, result *ValidationResult) {
+	for key := range item.AdditionalOperations {
+		if rfc9110Token.MatchString(key) {
+			continue
+		}
+		v.addError(result, prefix+".additionalOperations."+key,
+			fmt.Sprintf("additionalOperations key %q is not a valid HTTP method name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", key),
+			withSpecRef(v.oas32Ref("#path-item-object")), withField("additionalOperations"), withValue(key))
 	}
 }
 
@@ -123,14 +152,14 @@ func (v *Validator) validateQueryStringParam(param *parser.Parameter, path strin
 	if len(param.Content) == 0 {
 		v.addError(result, path,
 			"A querystring parameter must be specified using the content field",
-			withSpecRef(oas32SpecRef+"#fixed-fields-for-use-with-schema"),
+			withSpecRef(v.oas32Ref("#fixed-fields-for-use-with-schema")),
 			withField("content"),
 		)
 	}
 	if param.Schema != nil {
 		v.addError(result, path,
 			"A querystring parameter must not use schema; the entire query string is described with content",
-			withSpecRef(oas32SpecRef+"#fixed-fields-for-use-with-schema"),
+			withSpecRef(v.oas32Ref("#fixed-fields-for-use-with-schema")),
 			withField("schema"),
 		)
 	}
@@ -149,7 +178,7 @@ func (v *Validator) validateQueryStringParam(param *parser.Parameter, path strin
 		}
 		v.addError(result, path,
 			fmt.Sprintf("A querystring parameter must not use %s; that field is for use with schema", f.name),
-			withSpecRef(oas32SpecRef+"#fixed-fields-for-use-with-schema"),
+			withSpecRef(v.oas32Ref("#fixed-fields-for-use-with-schema")),
 			withField(f.name),
 		)
 	}
@@ -181,7 +210,7 @@ func (v *Validator) validateXMLNodeType(schema *parser.Schema, path string, resu
 	if v.oasVersion.IsValid() && v.oasVersion < parser.OASVersion320 {
 		v.addError(result, xmlPath,
 			fmt.Sprintf("XML nodeType is only supported in OAS 3.2+, but document is version %s", v.oasVersion),
-			withSpecRef(oas32SpecRef+"#xml-node-type"),
+			withSpecRef(v.oas32Ref("#xml-node-type")),
 			withField("nodeType"),
 			withValue(schema.XML.NodeType),
 		)
@@ -191,7 +220,7 @@ func (v *Validator) validateXMLNodeType(schema *parser.Schema, path string, resu
 	if !slices.Contains(xmlNodeTypes, schema.XML.NodeType) {
 		v.addError(result, xmlPath,
 			fmt.Sprintf("Invalid XML nodeType %q; must be one of element, attribute, text, cdata, none", schema.XML.NodeType),
-			withSpecRef(oas32SpecRef+"#xml-node-type"),
+			withSpecRef(v.oas32Ref("#xml-node-type")),
 			withField("nodeType"),
 			withValue(schema.XML.NodeType),
 		)
@@ -200,14 +229,14 @@ func (v *Validator) validateXMLNodeType(schema *parser.Schema, path string, resu
 	if schema.XML.Attribute {
 		v.addError(result, xmlPath,
 			"XML attribute must not be present when nodeType is present; use nodeType: attribute instead",
-			withSpecRef(oas32SpecRef+"#xml-attribute"),
+			withSpecRef(v.oas32Ref("#xml-attribute")),
 			withField("attribute"),
 		)
 	}
 	if schema.XML.Wrapped {
 		v.addError(result, xmlPath,
 			"XML wrapped must not be present when nodeType is present; use nodeType: element instead",
-			withSpecRef(oas32SpecRef+"#xml-wrapped"),
+			withSpecRef(v.oas32Ref("#xml-wrapped")),
 			withField("wrapped"),
 		)
 	}
@@ -233,7 +262,7 @@ func (v *Validator) validateDiscriminatorDefaultMapping(schema *parser.Schema, p
 		if v.oasVersion.IsValid() && v.oasVersion < parser.OASVersion320 {
 			v.addError(result, path+".discriminator",
 				fmt.Sprintf("discriminator defaultMapping is only supported in OAS 3.2+, but document is version %s", v.oasVersion),
-				withSpecRef(oas32SpecRef+"#discriminator-default-mapping"),
+				withSpecRef(v.oas32Ref("#discriminator-default-mapping")),
 				withField("defaultMapping"),
 				withValue(d.DefaultMapping),
 			)
@@ -258,7 +287,7 @@ func (v *Validator) validateDiscriminatorDefaultMapping(schema *parser.Schema, p
 
 	v.addError(result, path+".discriminator",
 		fmt.Sprintf("Discriminator must include defaultMapping because the discriminating property '%s' is optional", d.PropertyName),
-		withSpecRef(oas32SpecRef+"#discriminator-default-mapping"),
+		withSpecRef(v.oas32Ref("#discriminator-default-mapping")),
 		withField("defaultMapping"),
 		withValue(d.PropertyName),
 	)

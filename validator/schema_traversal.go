@@ -227,9 +227,15 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 	// structural reachability this traversal exists to provide: a parameter is
 	// a parameter wherever it occurs.
 	v.validateParameterAllowReserved(param, path, result)
+	v.validateCookieExplode(param, path, result)
 	if param.In == parser.ParamInHeader {
 		v.validateHeaderName(param.Name, path, "name", result)
 		v.reportIgnoredHeaderParam(param.Name, path, result)
+	}
+	// A Reference Object's sibling fields are ignored, and the referenced
+	// parameter is checked where it is declared.
+	if param.In == parser.ParamInPath && param.Ref == "" {
+		v.validatePathParamName(param.Name, path, result)
 	}
 	if param.Schema != nil {
 		v.validateSchema(param.Schema, path+".schema", result)

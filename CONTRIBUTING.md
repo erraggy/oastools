@@ -509,7 +509,7 @@ oastools supports all major OpenAPI Specification versions:
 - **OAS 2.0** (Swagger) - [Specification](https://spec.openapis.org/oas/v2.0.html)
 - **OAS 3.0.x** (3.0.0 - 3.0.4) - [Specification](https://spec.openapis.org/oas/v3.0.3.html)
 - **OAS 3.1.x** (3.1.0 - 3.1.2) - [Specification](https://spec.openapis.org/oas/v3.1.0.html)
-- **OAS 3.2.0** - [Specification](https://spec.openapis.org/oas/v3.2.0.html)
+- **OAS 3.2.x** (3.2.0 - 3.2.1) - [Specification](https://spec.openapis.org/oas/v3.2.1.html)
 
 All versions use **JSON Schema Draft 2020-12** for schema definitions.
 
