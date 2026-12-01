@@ -314,8 +314,8 @@ func TestOAS32VersionDetection(t *testing.T) {
 		expected OASVersion
 	}{
 		{"3.2.0", OASVersion320},
-		{"3.2.1", OASVersion320}, // Future 3.2.x maps to 3.2.0
-		{"3.2.5", OASVersion320}, // Future 3.2.x maps to 3.2.0
+		{"3.2.1", OASVersion321},
+		{"3.2.5", OASVersion321}, // Future 3.2.x maps to the latest known (3.2.1)
 	}
 
 	for _, tt := range tests {
@@ -335,5 +335,31 @@ paths: {}
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, result.OASVersion)
 		})
+	}
+}
+
+// TestOAS321Document verifies a 3.2.1 document keeps its own version and takes
+// the OAS 3.x decode path, including the 3.2-only QUERY operation.
+func TestOAS321Document(t *testing.T) {
+	data := []byte(`openapi: "3.2.1"
+info: {title: t, version: "1"}
+paths:
+  /q:
+    query:
+      responses: {"200": {description: ok}}
+`)
+	result, err := ParseWithOptions(WithBytes(data))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if result.OASVersion != OASVersion321 || result.Version != "3.2.1" {
+		t.Fatalf("got %v / %q, want 3.2.1", result.OASVersion, result.Version)
+	}
+	doc, ok := result.Document.(*OAS3Document)
+	if !ok {
+		t.Fatalf("document is %T, want *OAS3Document", result.Document)
+	}
+	if ops := GetOperations(doc.Paths["/q"], result.OASVersion); ops["query"] == nil {
+		t.Error("QUERY operation not returned for 3.2.1")
 	}
 }

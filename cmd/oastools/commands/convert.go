@@ -47,7 +47,7 @@ func SetupConvertFlags() (*flag.FlagSet, *ConvertFlags) {
 		Writef(fs.Output(), "Flags:\n")
 		fs.PrintDefaults()
 		Writef(fs.Output(), "\nSupported Conversions:\n")
-		Writef(fs.Output(), "  - OAS 2.0 → OAS 3.x (3.0.0 through 3.2.0)\n")
+		Writef(fs.Output(), "  - OAS 2.0 → OAS 3.x (3.0.0 through 3.2.1)\n")
 		Writef(fs.Output(), "  - OAS 3.x → OAS 2.0\n")
 		Writef(fs.Output(), "  - OAS 3.x → OAS 3.y (version updates)\n")
 		Writef(fs.Output(), "\nExamples:\n")

@@ -573,14 +573,14 @@ func (j *Joiner) hasMinorVersionMismatch(v1, v2 parser.OASVersion) bool {
 	// Detect minor version by grouping versions
 	// 3.0.x: OASVersion300-304
 	// 3.1.x: OASVersion310-312
-	// 3.2.x: OASVersion320
+	// 3.2.x: OASVersion320-321
 	getMinorVersion := func(v parser.OASVersion) int {
 		switch v {
 		case parser.OASVersion300, parser.OASVersion301, parser.OASVersion302, parser.OASVersion303, parser.OASVersion304:
 			return 0
 		case parser.OASVersion310, parser.OASVersion311, parser.OASVersion312:
 			return 1
-		case parser.OASVersion320:
+		case parser.OASVersion320, parser.OASVersion321:
 			return 2
 		default:
 			return -1

@@ -48,6 +48,8 @@ func specBaseURL(version parser.OASVersion, raw string) string {
 		return "https://spec.openapis.org/oas/v3.1.2.html"
 	case parser.OASVersion320:
 		return "https://spec.openapis.org/oas/v3.2.0.html"
+	case parser.OASVersion321:
+		return "https://spec.openapis.org/oas/v3.2.1.html"
 	default:
 		if raw == "" {
 			raw = version.String()

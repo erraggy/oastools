@@ -27,6 +27,8 @@ const (
 	OASVersion312
 	// OASVersion320  OpenAPI Specification Version 3.2.0
 	OASVersion320
+	// OASVersion321 OpenAPI Specification Version 3.2.1
+	OASVersion321
 )
 
 // seriesInfo pre-computed info for a major.minor version series
@@ -50,10 +52,11 @@ var (
 		OASVersion311: "3.1.1",
 		OASVersion312: "3.1.2",
 		OASVersion320: oas320,
+		OASVersion321: "3.2.1",
 	}
 
 	stringToVersion = func() map[string]OASVersion {
-		m := make(map[string]OASVersion, 10)
+		m := make(map[string]OASVersion, len(versionToString))
 		for k, v := range versionToString {
 			m[v] = k
 		}

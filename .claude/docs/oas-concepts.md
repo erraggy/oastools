@@ -5,7 +5,7 @@
 - **OAS 2.0** (Swagger): https://spec.openapis.org/oas/v2.0.html
 - **OAS 3.0.x**: https://spec.openapis.org/oas/v3.0.0.html through v3.0.4
 - **OAS 3.1.x**: https://spec.openapis.org/oas/v3.1.0.html through v3.1.2
-- **OAS 3.2.0**: https://spec.openapis.org/oas/v3.2.0.html
+- **OAS 3.2.x**: https://spec.openapis.org/oas/v3.2.0.html through v3.2.1
 
 All OAS versions utilize **JSON Schema Specification Draft 2020-12**: https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html
 
@@ -102,7 +102,7 @@ See `parser/versions.go`:
 - `OASVersion20` - OpenAPI 2.0 (Swagger)
 - `OASVersion300`, `OASVersion301`, `OASVersion302`, `OASVersion303`, `OASVersion304` - OpenAPI 3.0.x
 - `OASVersion310`, `OASVersion311`, `OASVersion312` - OpenAPI 3.1.x
-- `OASVersion320` - OpenAPI 3.2.0
+- `OASVersion320`, `OASVersion321` - OpenAPI 3.2.x
 
 ### ParseResult in Tests
 

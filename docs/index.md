@@ -145,7 +145,7 @@ See [all examples](examples/index.md) for the full list.
 | 2.0 (Swagger)  | [spec](https://spec.openapis.org/oas/v2.0.html)   |
 | 3.0.0 – 3.0.4 | [spec](https://spec.openapis.org/oas/v3.0.4.html) |
 | 3.1.0 – 3.1.2 | [spec](https://spec.openapis.org/oas/v3.1.2.html) |
-| 3.2.0          | [spec](https://spec.openapis.org/oas/v3.2.0.html) |
+| 3.2.0 – 3.2.1  | [spec](https://spec.openapis.org/oas/v3.2.1.html) |
 
 Automatic format detection and preservation (JSON/YAML), external reference resolution, JSON Pointer array index support, and full JSON Schema Draft 2020-12 compliance for OAS 3.1+.
 
