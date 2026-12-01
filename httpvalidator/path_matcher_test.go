@@ -91,6 +91,15 @@ func TestPathMatcher_Match(t *testing.T) {
 		assert.Empty(t, params)
 	})
 
+	// OAS 3.2.1 spells this out: a template variable's value cannot contain a
+	// forward slash, so /foo/{bar} cannot match /foo/alpha/beta.
+	t.Run("a template variable never matches a value containing a slash", func(t *testing.T) {
+		pm, _ := NewPathMatcher("/foo/{bar}")
+		matched, _ := pm.Match("/foo/alpha/beta")
+
+		assert.False(t, matched)
+	})
+
 	t.Run("extracts single parameter", func(t *testing.T) {
 		pm, _ := NewPathMatcher("/pets/{petId}")
 		matched, params := pm.Match("/pets/123")

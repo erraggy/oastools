@@ -800,3 +800,87 @@ func TestVersionGatesTreatUnrecognizedVersionsAsInScope(t *testing.T) {
 		assert.True(t, resultHasMessage(result, "allowReserved is not permitted"))
 	})
 }
+
+// TestCookieExplodeFalse covers the 3.2.1 prohibition on `explode: false` for a
+// cookie parameter. 3.2.0 documented the combination's output, so it must stay
+// valid there; only a document declaring 3.2.1 is held to the new rule.
+func TestCookieExplodeFalse(t *testing.T) {
+	const wantMsg = "explode: false is invalid on a cookie parameter"
+
+	doc := func(version, in, style, explode string) string {
+		extra := ""
+		if style != "" {
+			extra += "\n      style: " + style
+		}
+		if explode != "" {
+			extra += "\n      explode: " + explode
+		}
+		return `
+openapi: ` + version + `
+info:
+  title: API
+  version: 1.0.0
+components:
+  parameters:
+    p:
+      name: p
+      in: ` + in + extra + `
+      schema:
+        type: array
+        items: {type: string}
+`
+	}
+
+	tests := []struct {
+		name    string
+		spec    string
+		wantErr bool
+	}{
+		{"3.2.1 rejects form explode false", doc("3.2.1", "cookie", "form", "false"), true},
+		{"3.2.1 rejects cookie style explode false", doc("3.2.1", "cookie", "cookie", "false"), true},
+		{"3.2.1 rejects default style explode false", doc("3.2.1", "cookie", "", "false"), true},
+		{"3.2.1 accepts explode true", doc("3.2.1", "cookie", "form", "true"), false},
+		{"3.2.1 accepts explode unset", doc("3.2.1", "cookie", "form", ""), false},
+		{"3.2.1 accepts explode false on a query parameter", doc("3.2.1", "query", "form", "false"), false},
+		{"3.2.0 still accepts explode false", doc("3.2.0", "cookie", "form", "false"), false},
+		{"3.1.0 still accepts explode false", doc("3.1.0", "cookie", "form", "false"), false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+			assert.Equal(t, tt.wantErr, resultHasMessage(result, wantMsg),
+				"cookie explode error presence; errors: %v", result.Errors)
+		})
+	}
+}
+
+// TestOAS32RulesCiteTheDocumentsRelease checks that a rule enforced on a 3.2.x
+// document links the text of the release the document declares, so a 3.2.1
+// document is not pointed at 3.2.0.
+func TestOAS32RulesCiteTheDocumentsRelease(t *testing.T) {
+	for _, version := range []string{"3.2.0", "3.2.1"} {
+		t.Run(version, func(t *testing.T) {
+			result := validateSpec(t, `
+openapi: `+version+`
+info:
+  title: API
+  version: 1.0.0
+components:
+  parameters:
+    p:
+      name: p
+      in: querystring
+      schema: {type: string}
+`)
+			var refs []string
+			for _, e := range result.Errors {
+				if strings.Contains(e.Message, "querystring parameter must not use schema") {
+					refs = append(refs, e.SpecRef)
+				}
+			}
+			require.Len(t, refs, 1, "errors: %v", result.Errors)
+			assert.Equal(t, "https://spec.openapis.org/oas/v"+version+".html#fixed-fields-for-use-with-schema", refs[0])
+		})
+	}
+}
