@@ -842,6 +842,7 @@ components:
 		{"3.2.1 accepts explode true", doc("3.2.1", "cookie", "form", "true"), false},
 		{"3.2.1 accepts explode unset", doc("3.2.1", "cookie", "form", ""), false},
 		{"3.2.1 accepts explode false on a query parameter", doc("3.2.1", "query", "form", "false"), false},
+		{"3.2.1 skips a style that is not a cookie style", doc("3.2.1", "cookie", "simple", "false"), false},
 		{"3.2.0 still accepts explode false", doc("3.2.0", "cookie", "form", "false"), false},
 		{"3.1.0 still accepts explode false", doc("3.1.0", "cookie", "form", "false"), false},
 	}
@@ -989,4 +990,26 @@ paths:
 		result := validateSpec(t, doc("id"))
 		assert.False(t, resultHasMessage(result, wantMsg), "errors: %v", result.Errors)
 	})
+}
+
+// A parameter described with `content` has no style to explode, so the cookie rule
+// leaves it alone.
+func TestCookieExplodeFalseIgnoresContent(t *testing.T) {
+	result := validateSpec(t, `
+openapi: 3.2.1
+info:
+  title: API
+  version: 1.0.0
+components:
+  parameters:
+    p:
+      name: p
+      in: cookie
+      explode: false
+      content:
+        application/json:
+          schema: {type: string}
+`)
+	assert.False(t, resultHasMessage(result, "explode: false is invalid on a cookie parameter"),
+		"errors: %v", result.Errors)
 }

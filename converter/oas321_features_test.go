@@ -132,3 +132,71 @@ paths:
 `
 	assert.Empty(t, cookieExplodeIssues(t, spec, "3.2.1"))
 }
+
+// The rule has to reach every place a Parameter Object can live, including the
+// 3.2 positions (components.pathItems, additionalOperations) and the ones a
+// document reuses by reference (components.callbacks).
+func TestUpgradeCookieExplodeReachesEveryPosition(t *testing.T) {
+	const spec = `
+openapi: 3.2.0
+info:
+  title: API
+  version: 1.0.0
+paths:
+  /nil: null
+  /a:
+    additionalOperations:
+      PURGE:
+        parameters:
+          - {name: p, in: cookie, explode: false, schema: {type: string}}
+        responses:
+          "200": {description: ok}
+components:
+  pathItems:
+    shared:
+      parameters:
+        - {name: s, in: cookie, explode: false, schema: {type: string}}
+  callbacks:
+    done:
+      "{$request.body#/url}":
+        post:
+          parameters:
+            - {name: c, in: cookie, explode: false, schema: {type: string}}
+          responses:
+            "200": {description: ok}
+    empty: null
+`
+	assert.ElementsMatch(t,
+		[]string{
+			"paths./a.additionalOperations.PURGE.parameters[0]",
+			"components.pathItems.shared.parameters[0]",
+			"components.callbacks.done.{$request.body#/url}.post.parameters[0]",
+		},
+		cookieExplodeIssues(t, spec, "3.2.1"))
+}
+
+// Only the combinations the rule names are reported: a parameter described with
+// `content` has no style to explode, and any other style is not a cookie style.
+func TestUpgradeCookieExplodeSkipsWhatTheRuleDoesNotName(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info:
+  title: API
+  version: 1.0.0
+paths:
+  /a:
+    get:
+      parameters:
+        - name: viaContent
+          in: cookie
+          explode: false
+          content:
+            application/json:
+              schema: {type: string}
+        - {name: otherStyle, in: cookie, style: simple, explode: false, schema: {type: string}}
+        - {name: defaultExplode, in: cookie, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`
+	assert.Empty(t, cookieExplodeIssues(t, spec, "3.2.1"))
+}
