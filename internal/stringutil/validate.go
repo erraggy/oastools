@@ -192,16 +192,103 @@ func IsValidURIReference(s string) bool {
 }
 
 // parseURIReference parses s when it is a URI reference by RFC 3986's character
-// set and by [url.Parse].
+// set, by where its brackets sit, and by [url.Parse].
 func parseURIReference(s string) (*url.URL, bool) {
 	if s == "" || !isURIReferenceText(s) {
 		return nil, false
 	}
-	u, err := url.Parse(s)
+	forParse, ok := checkBrackets(s)
+	if !ok {
+		return nil, false
+	}
+	u, err := url.Parse(forParse)
 	if err != nil {
 		return nil, false
 	}
 	return u, true
+}
+
+// checkBrackets enforces that "[" and "]" appear only as the delimiters of an
+// IP-literal host, which is the one place RFC 3986 allows them (a path, query or
+// fragment may hold them only percent-encoded, and userinfo not at all). It
+// returns the text to hand to [url.Parse].
+//
+// [url.Parse] reads a bracketed host as an IPv6 address, so it refuses an
+// IPvFuture literal (`[v1.a]`), which the RFC also allows. A well-formed one is
+// swapped for an IPv6 placeholder in the returned text, so everything around it
+// is still read by [url.Parse].
+func checkBrackets(s string) (string, bool) {
+	if !strings.ContainsAny(s, "[]") {
+		return s, true
+	}
+
+	// The scheme, when there is one, ends at the first ":" that precedes any "/",
+	// "?" or "#". It cannot hold a bracket.
+	start := 0
+	if i := strings.IndexAny(s, ":/?#"); i > 0 && s[i] == ':' {
+		start = i + 1
+	}
+	if strings.ContainsAny(s[:start], "[]") || !strings.HasPrefix(s[start:], "//") {
+		return "", false
+	}
+
+	// Brackets belong to the authority, which ends at the next "/", "?" or "#".
+	authStart := start + len("//")
+	authEnd := len(s)
+	if i := strings.IndexAny(s[authStart:], "/?#"); i >= 0 {
+		authEnd = authStart + i
+	}
+	if strings.ContainsAny(s[authEnd:], "[]") {
+		return "", false
+	}
+
+	// Userinfo is everything before the last "@"; the host starts after it.
+	hostStart := authStart
+	if i := strings.LastIndexByte(s[authStart:authEnd], '@'); i >= 0 {
+		if strings.ContainsAny(s[authStart:authStart+i], "[]") {
+			return "", false
+		}
+		hostStart = authStart + i + 1
+	}
+
+	hostPort := s[hostStart:authEnd]
+	closing := strings.IndexByte(hostPort, ']')
+	if !strings.HasPrefix(hostPort, "[") || closing < 0 || strings.ContainsAny(hostPort[closing+1:], "[]") {
+		return "", false
+	}
+
+	// An IPv6 literal is left to [url.Parse]; an IPvFuture one it cannot read.
+	literal := hostPort[1:closing]
+	if isIPvFuture(literal) {
+		return s[:hostStart+1] + "::1" + s[hostStart+1+len(literal):], true
+	}
+	return s, true
+}
+
+// isIPvFuture reports whether s is the inside of an RFC 3986 IPvFuture literal:
+// "v", one or more hex digits, ".", and one or more unreserved, sub-delimiter or
+// ":" characters. The "v" is case-insensitive, as ABNF literals are.
+func isIPvFuture(s string) bool {
+	if len(s) < len("v1.a") || (s[0] != 'v' && s[0] != 'V') {
+		return false
+	}
+	dot := strings.IndexByte(s, '.')
+	if dot < 2 || dot == len(s)-1 {
+		return false
+	}
+	for i := 1; i < dot; i++ {
+		if !isHexDigit(s[i]) {
+			return false
+		}
+	}
+	for i := dot + 1; i < len(s); i++ {
+		c := s[i]
+		isUnreserved := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~", c) >= 0
+		if !isUnreserved && strings.IndexByte("!$&'()*+,;=:", c) < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // isURIReferenceText reports whether every character of s may appear in an

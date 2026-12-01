@@ -238,6 +238,8 @@ func TestIsValidURL(t *testing.T) {
 		{name: "https without host", input: "https://", want: false},
 		{name: "http without host", input: "http:///path", want: false},
 		{name: "port without host", input: "https://:443/path", want: false},
+		{name: "bracket in a path", input: "https://example.com/a[b]", want: false},
+		{name: "IPvFuture host", input: "https://[v1.a]/x", want: true},
 	}
 
 	for _, tt := range tests {
@@ -268,6 +270,27 @@ func TestIsValidURIReference(t *testing.T) {
 		{name: "second fragment delimiter", input: "/a#b#c", want: false},
 		{name: "malformed host", input: "http://[::1", want: false},
 		{name: "first segment with a colon", input: "1:2", want: false},
+
+		// RFC 3986 allows a bracket only around an IP-literal host.
+		{name: "bracket in a path", input: "/a[b]", want: false},
+		{name: "bracket in a query", input: "/a?x[]=1", want: false},
+		{name: "bracket in a fragment", input: "/a#f[", want: false},
+		{name: "encoded brackets", input: "/a%5Bb%5D?x%5B%5D=1", want: true},
+		{name: "bracket in the scheme position", input: "a[b:c", want: false},
+		{name: "bracket in userinfo", input: "https://u[@host/", want: false},
+		{name: "IPv6 host", input: "https://[::1]/x", want: true},
+		{name: "IPv6 host with a port", input: "https://[::1]:8443/x", want: true},
+		{name: "IPv6 host in a network path", input: "//[::1]/x", want: true},
+		{name: "text after the closing bracket", input: "https://[::1]x/", want: false},
+		{name: "a second bracketed host", input: "https://[::1][::2]/x", want: false},
+		{name: "unclosed IP literal", input: "https://[v1.a/x", want: false},
+		{name: "IPvFuture host", input: "https://[v1.a]/openapi", want: true},
+		{name: "IPvFuture host with a port and userinfo", input: "https://u:p@[v1.a:b]:8443/x", want: true},
+		{name: "IPvFuture with an uppercase tag", input: "https://[V1F.a]/x", want: true},
+		{name: "IPvFuture with no characters after the dot", input: "https://[v1.]/x", want: false},
+		{name: "IPvFuture with no hex digits", input: "https://[v.a]/x", want: false},
+		{name: "IPvFuture with a non hex tag", input: "https://[vz.a]/x", want: false},
+		{name: "IPvFuture with no dot", input: "https://[v1a]/x", want: false},
 	}
 
 	for _, tt := range tests {
