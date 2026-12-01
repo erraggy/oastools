@@ -163,7 +163,7 @@ func cookieExplodeRulesApply(version parser.OASVersion) bool {
 // with `explode: false` is reported as well.
 // https://spec.openapis.org/oas/v3.2.1.html#fixed-fields-for-use-with-schema
 func (v *Validator) validateCookieExplode(param *parser.Parameter, path string, result *ValidationResult) {
-	if !cookieExplodeRulesApply(v.oasVersion) || param.In != parser.ParamInCookie {
+	if !cookieExplodeRulesApply(v.oasVersion) || param.Ref != "" || param.In != parser.ParamInCookie {
 		return
 	}
 	if param.Explode == nil || *param.Explode || len(param.Content) > 0 {

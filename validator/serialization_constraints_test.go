@@ -1013,3 +1013,38 @@ components:
 	assert.False(t, resultHasMessage(result, "explode: false is invalid on a cookie parameter"),
 		"errors: %v", result.Errors)
 }
+
+// A Reference Object's sibling fields are ignored, so a `$ref` parameter carrying
+// `in: cookie` and `explode: false` (or a braced path name) beside it is not held
+// to the rules for those fields. The referenced parameter is checked where it is
+// declared.
+func TestParameterRuleIgnoresReferenceObjectSiblings(t *testing.T) {
+	doc := func(siblings string) string {
+		return `
+openapi: 3.2.1
+info:
+  title: API
+  version: 1.0.0
+paths: {}
+components:
+  parameters:
+    real:
+      name: r
+      in: query
+      schema: {type: string}
+    alias:
+      $ref: '#/components/parameters/real'
+` + siblings
+	}
+
+	t.Run("cookie explode false beside a $ref", func(t *testing.T) {
+		result := validateSpec(t, doc("      in: cookie\n      explode: false\n"))
+		assert.False(t, resultHasMessage(result, "explode: false is invalid on a cookie parameter"),
+			"errors: %v", result.Errors)
+	})
+	t.Run("braced path name beside a $ref", func(t *testing.T) {
+		result := validateSpec(t, doc("      in: path\n      name: \"{id}\"\n"))
+		assert.False(t, resultHasMessage(result, "must not contain braces"),
+			"errors: %v", result.Errors)
+	})
+}

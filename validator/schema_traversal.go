@@ -232,7 +232,9 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 		v.validateHeaderName(param.Name, path, "name", result)
 		v.reportIgnoredHeaderParam(param.Name, path, result)
 	}
-	if param.In == parser.ParamInPath {
+	// A Reference Object's sibling fields are ignored, and the referenced
+	// parameter is checked where it is declared.
+	if param.In == parser.ParamInPath && param.Ref == "" {
 		v.validatePathParamName(param.Name, path, result)
 	}
 	if param.Schema != nil {
