@@ -239,6 +239,8 @@ func TestIsValidURL(t *testing.T) {
 		{name: "http without host", input: "http:///path", want: false},
 		{name: "port without host", input: "https://:443/path", want: false},
 		{name: "bracket in a path", input: "https://example.com/a[b]", want: false},
+		{name: "http host with an encoded character", input: "https://%65xample.com/x", want: true},
+		{name: "two at signs in the authority", input: "https://u@@example.com/x", want: false},
 		{name: "IPvFuture host", input: "https://[v1.a]/x", want: true},
 	}
 
@@ -291,6 +293,9 @@ func TestIsValidURIReference(t *testing.T) {
 		{name: "IPvFuture with no hex digits", input: "https://[v.a]/x", want: false},
 		{name: "IPvFuture with a non hex tag", input: "https://[vz.a]/x", want: false},
 		{name: "IPvFuture with no dot", input: "https://[v1a]/x", want: false},
+		{name: "percent encoded character in a host", input: "https://%65xample.com/schema", want: true},
+		{name: "encoded at sign in userinfo", input: "https://u%40name@[v1.a]/schema", want: true},
+		{name: "two at signs in the authority", input: "https://u@@[v1.a]/schema", want: false},
 	}
 
 	for _, tt := range tests {
