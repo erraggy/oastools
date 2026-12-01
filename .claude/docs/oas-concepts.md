@@ -28,6 +28,42 @@ All OAS versions utilize **JSON Schema Specification Draft 2020-12**: https://ww
 - **Webhooks**: New top-level `webhooks` object for event-driven APIs
 - **License**: Added `identifier` field to license object
 
+### OAS 3.2.0 → OAS 3.2.1
+
+3.2.1 is a patch release: no fields were added. To see what changed, diff the Markdown source
+(`versions/3.2.0.md` against `versions/3.2.1.md` in OAI/OpenAPI-Specification), which gives a
+line diff the rendered page cannot. The published HTML is the authoritative text, so settle any
+disagreement between the two there. The release notes overstate the changes. The JSON Schemas
+are not in that repository's tag; they are published at `spec.openapis.org/oas/3.2/schema/`
+(latest `2026-11-12`, dialect `2026-02-26`) and carry rules the prose does not.
+
+Enforced:
+
+- **Cookie `explode: false` is invalid** (both `style: form` and `style: cookie`), because the
+  Cookie header forbids the commas it would produce. `validateCookieExplode` gates it on 3.2.1,
+  and `converter.detectOAS321Constraints` warns when an upgrade produces it
+- **A template variable never matches a value containing `/`**: `httpvalidator` path matching
+- **Schema-only rules, new in the published 3.2 schema**: a path parameter `name` has no braces,
+  `additionalOperations` keys are RFC 9110 tokens, and a discriminator requires `propertyName`
+  (stated by every 3.x version's prose, and previously accepted by `validator` in all of them)
+
+Deliberately not enforced:
+
+- **`form` with `explode: true` for arrays and objects in an Encoding Object.** The 3.2.1 release
+  notes list it as prohibited, but the specification text does not say so, and its own Style
+  Examples table shows `form`, `explode: true` as valid output. Enforcing it would reject
+  documents the normative text accepts
+- **The `encoding.contentType` ABNF** (`media-range *( "," OWS media-range )`). It carries no
+  MUST, and the published schema dropped its `format: media-range` assertion in the same
+  release, so a check would be stricter than the schema
+- **The default dialect URI**, now `https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD` rather
+  than `.../3.1/dialect/base`. Nothing reads `jsonSchemaDialect` or `$schema` as a dialect
+- **`prefixEncoding` / `itemEncoding` entries with no matching item** are ignored by the
+  specification, and need the data instance to check
+
+Citations stay on the patch-numbered `v3.2.x.html` URLs: the plain `v3.2.html` serves whichever
+patch is newest, so a citation there would change under the rule it names.
+
 ## Version-Specific Features
 
 **OAS 2.0 Only:**

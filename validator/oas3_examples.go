@@ -113,6 +113,7 @@ func (v *Validator) traversePathItem(
 
 	if version >= parser.OASVersion320 {
 		v.reportFixedFieldAdditionalOperations(item, prefix, result)
+		v.reportAdditionalOperationsKeyTokens(item, prefix, result)
 	}
 
 	// Reported against the path item so a conflict wholly inside its own

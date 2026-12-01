@@ -884,3 +884,109 @@ components:
 		})
 	}
 }
+
+// TestDiscriminatorRequiresPropertyName covers the Discriminator Object's
+// REQUIRED `propertyName`, which the 3.2 meta schema asserts and every 3.x
+// version's prose states. OAS 2.0 spells the discriminator as the name itself.
+func TestDiscriminatorRequiresPropertyName(t *testing.T) {
+	const wantMsg = "discriminator must include 'propertyName'"
+
+	doc := func(version, discriminator string) string {
+		return `
+openapi: ` + version + `
+info:
+  title: API
+  version: 1.0.0
+components:
+  schemas:
+    Pet:
+      type: object
+      discriminator: ` + discriminator + `
+`
+	}
+
+	for _, version := range []string{"3.0.4", "3.1.2", "3.2.0", "3.2.1"} {
+		t.Run(version+" rejects a missing propertyName", func(t *testing.T) {
+			result := validateSpec(t, doc(version, `{mapping: {dog: "#/components/schemas/Pet"}}`))
+			assert.True(t, resultHasMessage(result, wantMsg), "errors: %v", result.Errors)
+		})
+		t.Run(version+" accepts propertyName", func(t *testing.T) {
+			result := validateSpec(t, doc(version, `{propertyName: kind}`))
+			assert.False(t, resultHasMessage(result, wantMsg), "errors: %v", result.Errors)
+		})
+	}
+}
+
+// TestAdditionalOperationsKeyMustBeToken covers the schema's `propertyNames` on
+// `additionalOperations`: a method is an RFC 9110 token, so a key with a space
+// can never be sent.
+func TestAdditionalOperationsKeyMustBeToken(t *testing.T) {
+	const wantMsg = "is not a valid HTTP method name"
+
+	doc := func(version, key string) string {
+		return `
+openapi: ` + version + `
+info:
+  title: API
+  version: 1.0.0
+paths:
+  /a:
+    additionalOperations:
+      "` + key + `":
+        summary: s
+        responses:
+          "200": {description: ok}
+`
+	}
+
+	tests := []struct {
+		name    string
+		version string
+		key     string
+		wantErr bool
+	}{
+		{"3.2.1 rejects a space", "3.2.1", "BAD METHOD", true},
+		{"3.2.1 rejects an empty key", "3.2.1", "", true},
+		{"3.2.1 rejects a slash", "3.2.1", "PU/RGE", true},
+		{"3.2.1 accepts a token", "3.2.1", "PURGE", false},
+		{"3.2.1 accepts token punctuation", "3.2.1", "X-PURGE.v2", false},
+		{"3.2.0 rejects a space", "3.2.0", "BAD METHOD", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, doc(tt.version, tt.key))
+			assert.Equal(t, tt.wantErr, resultHasMessage(result, wantMsg), "errors: %v", result.Errors)
+		})
+	}
+}
+
+// TestPathParameterNameHasNoBraces covers `name: "{id}"`, which the 3.2 schema
+// refuses with `^[^{}]+$` and which cannot match the template it was written for.
+func TestPathParameterNameHasNoBraces(t *testing.T) {
+	const wantMsg = "must not contain braces"
+
+	doc := func(name string) string {
+		return `
+openapi: 3.2.1
+info:
+  title: API
+  version: 1.0.0
+paths:
+  /a/{id}:
+    get:
+      parameters:
+        - {name: "` + name + `", in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`
+	}
+
+	t.Run("rejects braces", func(t *testing.T) {
+		result := validateSpec(t, doc("{id}"))
+		assert.True(t, resultHasMessage(result, wantMsg), "errors: %v", result.Errors)
+	})
+	t.Run("accepts the bare name", func(t *testing.T) {
+		result := validateSpec(t, doc("id"))
+		assert.False(t, resultHasMessage(result, wantMsg), "errors: %v", result.Errors)
+	})
+}

@@ -111,6 +111,21 @@ func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, 
 	}
 }
 
+// reportAdditionalOperationsKeyTokens refuses an additionalOperations key that
+// is not an HTTP method name. A method is a token (RFC 9110 section 9.1, `1*tchar`),
+// which is what the schema's `propertyNames` asserts, so a key holding a space
+// or an empty key can never be sent on the wire.
+func (v *Validator) reportAdditionalOperationsKeyTokens(item *parser.PathItem, prefix string, result *ValidationResult) {
+	for key := range item.AdditionalOperations {
+		if rfc9110Token.MatchString(key) {
+			continue
+		}
+		v.addError(result, prefix+".additionalOperations."+key,
+			fmt.Sprintf("additionalOperations key %q is not a valid HTTP method name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", key),
+			withSpecRef(v.oas32Ref("#path-item-object")), withField("additionalOperations"), withValue(key))
+	}
+}
+
 // queryStringRulesApply reports whether the `in: "querystring"` rules are in
 // force. 3.2 introduced the location, so a document below it describes something
 // else by that name and is left alone.

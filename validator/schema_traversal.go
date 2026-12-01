@@ -232,6 +232,9 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 		v.validateHeaderName(param.Name, path, "name", result)
 		v.reportIgnoredHeaderParam(param.Name, path, result)
 	}
+	if param.In == parser.ParamInPath {
+		v.validatePathParamName(param.Name, path, result)
+	}
 	if param.Schema != nil {
 		v.validateSchema(param.Schema, path+".schema", result)
 	}

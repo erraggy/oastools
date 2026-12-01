@@ -543,6 +543,12 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 		c.detectOAS32Features(converted, result)
 	}
 
+	// 3.2.1 narrowed a rule that every earlier version accepts, so only a source
+	// below it can arrive holding a document the target refuses.
+	if targetVersion >= parser.OASVersion321 && parseResult.OASVersion < parser.OASVersion321 {
+		c.detectOAS321Constraints(converted, result)
+	}
+
 	// Last: the detections above read the document as the caller wrote it, and a
 	// pass that clears a field would take the value out from under them.
 	forEachOAS3Schema(converted, func(schema *parser.Schema, path string) {
