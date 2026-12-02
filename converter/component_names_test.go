@@ -262,3 +262,90 @@ func TestRewriteRefsWithNilAndHeaderShapes(t *testing.T) {
 	assert.Equal(t, "X#/p", doc.Webhooks["w"].Ref)
 	New().rewriteAllRefsOAS2ToOAS3(nil, rw)
 }
+
+func TestConvertRenamedComponentKeepsPointerSuffix(t *testing.T) {
+	spec := `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  "*Pet":
+    type: object
+    properties:
+      id: {type: integer}
+  Holder:
+    type: object
+    properties:
+      petId:
+        $ref: "#/definitions/*Pet/properties/id"
+`
+	pr, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err)
+	result, err := ConvertWithOptions(WithParsed(*pr), WithTargetVersion("3.1.2"))
+	require.NoError(t, err)
+
+	doc := result.Document.(*parser.OAS3Document)
+	assert.Equal(t, "#/components/schemas/Pet/properties/id", doc.Components.Schemas["Holder"].Properties["petId"].Ref)
+}
+
+func TestComponentRenamesLookupTokenPrefersLongestName(t *testing.T) {
+	r := &componentRenames{schemas: map[string]string{"a/b": "a_b", "a": "A"}}
+	assert.Equal(t, "#/components/schemas/a_b/x", r.rewriteRef("#/components/schemas/a/b/x"))
+	assert.Equal(t, "#/components/schemas/A/x", r.rewriteRef("#/components/schemas/a/x"))
+}
+
+func TestConvertRenamedChildKeepsDiscriminatorValue(t *testing.T) {
+	spec := `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Pet:
+    type: object
+    discriminator: kind
+    required: [kind]
+    properties:
+      kind: {type: string}
+  "*Cat":
+    allOf:
+      - $ref: "#/definitions/Pet"
+  Dog:
+    allOf:
+      - $ref: "#/definitions/Pet"
+  "Odd Fish":
+    allOf:
+      - $ref: "#/definitions/Pet"
+      - null
+  "No Parent":
+    allOf:
+      - $ref: "#/definitions/Plain"
+      - $ref: "https://example.com/x.json"
+  Plain: {type: object}
+`
+	pr, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err)
+	result, err := ConvertWithOptions(WithParsed(*pr), WithTargetVersion("3.1.2"))
+	require.NoError(t, err)
+
+	doc := result.Document.(*parser.OAS3Document)
+	mapping := doc.Components.Schemas["Pet"].Discriminator.Mapping
+	assert.Equal(t, "#/components/schemas/Cat", mapping["*Cat"])
+	assert.Equal(t, "#/components/schemas/Odd_Fish", mapping["Odd Fish"])
+	assert.NotContains(t, mapping, "Dog", "an unrenamed child is still selected by its name")
+	assert.NotContains(t, mapping, "No Parent")
+
+	// The source document is untouched.
+	assert.Empty(t, pr.Document.(*parser.OAS2Document).Definitions["Pet"].Discriminator.Mapping)
+}
+
+func TestConvertRenamedChildKeepsExistingDiscriminatorMapping(t *testing.T) {
+	d := &parser.Discriminator{PropertyName: "kind", Mapping: map[string]string{"*Cat": "#/components/schemas/Other"}}
+	src := &parser.OAS2Document{Definitions: map[string]*parser.Schema{
+		"Pet":  {},
+		"*Cat": {AllOf: []*parser.Schema{{Ref: "#/definitions/Pet"}}},
+	}}
+	dst := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"Pet": {Discriminator: d}}}}
+	r := &componentRenames{schemas: map[string]string{"*Cat": "Cat"}}
+	r.addDiscriminatorMappings(src, dst)
+	assert.Equal(t, "#/components/schemas/Other", d.Mapping["*Cat"])
+}

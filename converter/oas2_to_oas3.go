@@ -46,6 +46,8 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 			dst.Components.Schemas[renames.schemaName(name)] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", name))
 		}
 
+		renames.addDiscriminatorMappings(src, dst)
+
 		// Convert parameters
 		for name, param := range src.Parameters {
 			path := fmt.Sprintf("parameters.%s", name)

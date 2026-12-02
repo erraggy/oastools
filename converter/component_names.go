@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
@@ -118,15 +119,12 @@ func (r *componentRenames) rewriteRef(ref string) string {
 		if len(k.renames) == 0 {
 			continue
 		}
-		token, ok := pathutil.CutRefPrefix(ref, k.kind.refPrefix)
+		rest, ok := pathutil.CutRefPrefix(ref, k.kind.refPrefix)
 		if !ok {
 			continue
 		}
-		if n, found := k.renames[token]; found {
-			return k.kind.refPrefix + n
-		}
-		if n, found := k.renames[pathutil.DecodeRefToken(token)]; found {
-			return k.kind.refPrefix + n
+		if n, suffix, found := r.lookupToken(k.renames, rest); found {
+			return k.kind.refPrefix + n + suffix
 		}
 		return ref
 	}
@@ -186,4 +184,73 @@ func (c *Converter) oas2RefRewriter() refRewriter {
 		return rewriteRefOAS2ToOAS3
 	}
 	return func(ref string) string { return c.renames.rewriteRef(rewriteRefOAS2ToOAS3(ref)) }
+}
+
+// lookupToken finds the renamed component a reference's remainder starts with
+// and returns its new name with the rest of the pointer, so
+// "*Pet/properties/id" keeps its "/properties/id".
+//
+// A component name is one pointer token, so a name that contains "/" arrives
+// escaped. Generators do not always escape it, though, so the longest prefix
+// that names a renamed component wins, trying each spelling as written before
+// its decoded form.
+func (r *componentRenames) lookupToken(renames map[string]string, rest string) (newName, suffix string, found bool) {
+	end := len(rest)
+	for {
+		token := rest[:end]
+		if n, ok := renames[token]; ok {
+			return n, rest[end:], true
+		}
+		if n, ok := renames[pathutil.DecodeRefToken(token)]; ok {
+			return n, rest[end:], true
+		}
+		end = strings.LastIndexByte(rest[:end], '/')
+		if end < 0 {
+			return "", "", false
+		}
+	}
+}
+
+// addDiscriminatorMappings keeps a renamed schema selectable by the value its
+// payloads already carry.
+//
+// OAS 2.0 identifies a child of a discriminated schema by its definition name,
+// and OAS 3.x does the same unless a mapping says otherwise. Renaming the child
+// changes the value the 3.x document expects, so each renamed schema that
+// inherits a discriminated parent through allOf gets an explicit mapping from
+// its original name. A mapping the document already holds for that value wins.
+func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, dst *parser.OAS3Document) {
+	if len(r.schemas) == 0 || dst.Components == nil {
+		return
+	}
+	for _, oldName := range maputil.SortedKeys(r.schemas) {
+		child := src.Definitions[oldName]
+		if child == nil {
+			continue
+		}
+		for _, part := range child.AllOf {
+			if part == nil {
+				continue
+			}
+			rest, ok := pathutil.CutRefPrefix(part.Ref, pathutil.RefPrefixDefinitions)
+			if !ok {
+				continue
+			}
+			parentName := rest
+			if _, exact := src.Definitions[rest]; !exact {
+				parentName = pathutil.DecodeRefToken(rest)
+			}
+			parent := dst.Components.Schemas[r.schemaName(parentName)]
+			if parent == nil || parent.Discriminator == nil {
+				continue
+			}
+			if _, mapped := parent.Discriminator.Mapping[oldName]; mapped {
+				continue
+			}
+			if parent.Discriminator.Mapping == nil {
+				parent.Discriminator.Mapping = make(map[string]string)
+			}
+			parent.Discriminator.Mapping[oldName] = kindSchemas.refPrefix + r.schemaName(oldName)
+		}
+	}
 }
