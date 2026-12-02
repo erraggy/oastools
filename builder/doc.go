@@ -6,7 +6,7 @@
 //
 // # Supported Versions
 //
-// The builder supports both OAS 2.0 (Swagger) and OAS 3.x (3.0.0 through 3.2.0).
+// The builder supports both OAS 2.0 (Swagger) and OAS 3.x (3.0.0 through 3.2.1).
 // Use New() with the desired OAS version and the corresponding Build method:
 //
 //   - New(parser.OASVersion20) + BuildOAS2() → *parser.OAS2Document with schemas in "definitions"

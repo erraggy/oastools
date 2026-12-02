@@ -20,7 +20,7 @@ The [`builder`](https://pkg.go.dev/github.com/erraggy/oastools/builder) package 
 
 The builder transforms Go types into OpenAPI schemas automatically. When you pass a Go struct to define a response body or parameter, the builder inspects the type via reflection and generates the appropriate JSON Schema representation. This approach keeps your API specification synchronized with your actual data types, reducing drift between documentation and implementation.
 
-The builder supports both OAS 2.0 (Swagger) and OAS 3.x (3.0.0 through 3.2.0), with automatic adjustment of `$ref` paths and component locations based on the target version.
+The builder supports both OAS 2.0 (Swagger) and OAS 3.x (3.0.0 through 3.2.1), with automatic adjustment of `$ref` paths and component locations based on the target version.
 
 ## Key Concepts
 

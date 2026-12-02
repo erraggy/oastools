@@ -434,6 +434,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | `parameters` | `components.parameters` | Reference paths updated |
 | `responses` | `components.responses` | Reference paths updated |
 | `securityDefinitions` | `components.securitySchemes` | OAuth flows restructured |
+| A name outside `^[a-zA-Z0-9._-]+$` in any of those four maps | Renamed | One warning per rename; every `$ref`, security requirement and discriminator value follows |
 | `consumes` + body param | `requestBody.content` | Media types explicit |
 | `produces` + schema | `response.content` | Media types explicit |
 | `type: file` | Binary string + format | `type: string, format: binary` |
@@ -480,6 +481,18 @@ requestBody:
       schema:
         $ref: '#/components/schemas/Pet'
 ```
+
+### Component Names OAS 3.x Forbids
+
+OAS 2.0 sets no charset on the keys of `definitions`, `parameters`, `responses` and `securityDefinitions`, but OAS 3.x requires every Components key to match `^[a-zA-Z0-9._-]+$`. A name such as `*Pet`, `Pét` or `map[string]interface {}` is valid in the source and invalid in the result, so the converter renames it: accents are folded (`Pét` becomes `Pet`), other disallowed characters become `_`, runs of `_` collapse and the ends are trimmed (`map[string]interface {}` becomes `map_string_interface`). A name with nothing left becomes `Schema`, `Parameter`, `Response` or `SecurityScheme`, and a result that collides with an existing name or another rename gets `_2`, `_3` and so on. Names are visited in sorted order, so the output is deterministic.
+
+Every reference follows the rename:
+
+- A `$ref`, including one into the component (`#/definitions/*Pet/properties/id` becomes `#/components/schemas/Pet/properties/id`). `~1` and `~0` escapes are read first, then the token as written, then percent-decoded.
+- Security requirement keys, global and per operation.
+- Discriminator values: OAS 2.0 picks a child by its definition name, so a renamed child of a discriminated `allOf` parent gets an explicit `mapping` entry from its original name, and a renamed discriminated schema keeps its own original name as a value. A mapping the document already has for that value wins.
+
+Each rename is a warning, for example `schema name "*Pet" is not a valid OAS 3.x component name; renamed to "Pet"` at `definitions.*Pet`, so `--strict` fails such a conversion.
 
 ### OAS 3.0 -> OAS 2.0
 
@@ -571,6 +584,10 @@ table).
 [Back to top](#top)
 
 ---
+
+### OAS 3.x below 3.2.1 -> OAS 3.2.1
+
+3.2.1 made `explode: false` invalid on a cookie parameter, because the Cookie header forbids the commas it produces. Converting a document below 3.2.1 to 3.2.1 or later warns for each such parameter (`cookie parameter has 'explode: false', which is invalid from OAS 3.2.1`). The parameter is left as written, so the output is not valid for the target until you remove `explode: false` or keep the target below 3.2.1.
 
 ### OAS 3.1 -> OAS 3.0
 

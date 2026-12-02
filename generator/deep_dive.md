@@ -23,7 +23,7 @@ The [`generator`](https://pkg.go.dev/github.com/erraggy/oastools/generator) pack
 
 Code generation transforms your OpenAPI specification into production-ready Go code. Rather than hand-writing HTTP clients or server handlers, the generator produces type-safe code that matches your API contract exactly. The generated code emphasizes Go idioms, proper error handling, and clean interfaces that integrate naturally with existing Go projects.
 
-The generator supports OAS 2.0 through OAS 3.2.0, automatically adapting its output to handle version-specific features like requestBody (OAS 3.x) versus body parameters (OAS 2.0).
+The generator supports OAS 2.0 through OAS 3.2.1, automatically adapting its output to handle version-specific features like requestBody (OAS 3.x) versus body parameters (OAS 2.0).
 
 [↑ Back to top](#top)
 

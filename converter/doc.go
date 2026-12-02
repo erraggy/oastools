@@ -55,6 +55,14 @@
 // Schema validation values carried across unchanged (Default, Enum and the
 // numeric bounds) are still the source's own, so treat them as read-only.
 //
+// # Component Names OAS 3.x Forbids
+//
+// OAS 2.0 sets no charset on definitions, parameters, responses and
+// securityDefinitions keys, while OAS 3.x requires every Components key to match
+// ^[a-zA-Z0-9._-]+$. Converting 2.0 to 3.x renames each name that fails
+// (sanitized, suffixed on collision), rewrites every $ref, security requirement
+// and discriminator value that reaches it, and reports each rename as a warning.
+//
 // # Parse Errors Are Refused
 //
 // [Converter.ConvertParsed] returns an error for a [parser.ParseResult] that
