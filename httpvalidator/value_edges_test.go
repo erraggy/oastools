@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
@@ -454,4 +455,16 @@ func TestEarlyDuplicateAllocatesLittle(t *testing.T) {
 	require.True(t, hasDuplicates(arr))
 	runtime.ReadMemStats(&after)
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(1<<20))
+}
+
+func TestNilPointerMapKeysAreNamedEmpty(t *testing.T) {
+	schema := &parser.Schema{Type: "object", Required: []string{""}}
+	for name, data := range map[string]any{
+		"typed key": map[*time.Time]int{nil: 1},
+		"any key":   map[any]int{(*time.Time)(nil): 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Empty(t, NewSchemaValidator().Validate(data, schema, "v"))
+		})
+	}
 }

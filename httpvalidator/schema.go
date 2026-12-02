@@ -504,6 +504,10 @@ func jsonName(key reflect.Value) (string, bool) {
 		return key.String(), true
 	}
 	if m, ok := key.Interface().(encoding.TextMarshaler); ok {
+		// A nil pointer key is written as "", and its method may not accept it.
+		if p := reflect.ValueOf(m); p.Kind() == reflect.Pointer && p.IsNil() {
+			return "", true
+		}
 		text, err := m.MarshalText()
 		return string(text), err == nil
 	}
