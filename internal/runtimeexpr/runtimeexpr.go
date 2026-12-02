@@ -4,7 +4,7 @@
 //
 // The grammar is the same ABNF in every 3.x version (3.0.0 through 3.2.0 differ
 // only in the RFCs they cite for the pieces), and OAS 2.0 has no Link or
-// Callback Object. https://spec.openapis.org/oas/v3.2.0.html#runtime-expressions
+// Callback Object. https://spec.openapis.org/oas/v3.2.1.html#runtime-expressions
 //
 //	expression       = "$url" / "$method" / "$statusCode" / "$request." source / "$response." source
 //	source           = header-reference / query-reference / path-reference / body-reference

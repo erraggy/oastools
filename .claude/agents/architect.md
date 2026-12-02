@@ -40,7 +40,7 @@ Invoke this agent when:
 - Follow functional options pattern for configuration
 - Provide both convenience functions and struct-based APIs
 - Design error handling using "package: action: %w" format
-- Consider OAS version-specific concerns (2.0, 3.0.x, 3.1.x, 3.2.0)
+- Consider OAS version-specific concerns (2.0, 3.0.x, 3.1.x, 3.2.x)
 
 ### 4. Risk Assessment
 
