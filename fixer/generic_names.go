@@ -399,10 +399,6 @@ func transformTypeParam(param string, config GenericNamingConfig, charset nameCh
 	return transformed
 }
 
-// foldToASCII rewrites accented letters as their base letter; see
-// [naming.FoldToASCII].
-func foldToASCII(name string) string { return naming.FoldToASCII(name) }
-
 // toNameFragment reduces one fragment of a generated schema name — a base name
 // or a package-qualified type parameter — to the characters a schema name may
 // contain.
@@ -442,10 +438,9 @@ func flattenPathQualifier(name string) string {
 // This is a fallback for names that aren't cleanly generic-style but still
 // contain problematic characters.
 func sanitizeSchemaName(name string, charset nameCharset) string {
-	// Fold before the loop so an accented letter reaches it as its base letter
-	// rather than as a rune the ASCII charset has no choice but to replace.
+	// The OAS 3.x charset has one sanitizer, shared with the converter.
 	if charset == charsetComponentName {
-		name = foldToASCII(name)
+		return naming.SanitizeComponentName(name)
 	}
 
 	var result strings.Builder

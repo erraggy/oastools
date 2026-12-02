@@ -200,3 +200,38 @@ paths:
 `
 	assert.Empty(t, cookieExplodeIssues(t, spec, "3.2.1"))
 }
+
+// The detector ranges over maps, so without a sort the same document reported
+// its issues in a different order on each run.
+func TestCookieExplodeIssuesAreOrdered(t *testing.T) {
+	spec := `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: c, in: cookie, explode: false, schema: {type: string}}
+      responses: {"200": {description: ok}}
+  /b:
+    get:
+      parameters:
+        - {name: c, in: cookie, explode: false, schema: {type: string}}
+      responses: {"200": {description: ok}}
+  /c:
+    get:
+      parameters:
+        - {name: c, in: cookie, explode: false, schema: {type: string}}
+      responses: {"200": {description: ok}}
+components:
+  parameters:
+    p1: {name: p, in: cookie, explode: false, schema: {type: string}}
+    p2: {name: q, in: cookie, explode: false, schema: {type: string}}
+`
+	want := cookieExplodeIssues(t, spec, "3.2.1")
+	require.Len(t, want, 5)
+	assert.IsIncreasing(t, want[:3])
+	for range 20 {
+		assert.Equal(t, want, cookieExplodeIssues(t, spec, "3.2.1"))
+	}
+}

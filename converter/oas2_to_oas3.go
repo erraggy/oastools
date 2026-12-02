@@ -43,7 +43,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 
 		// Convert definitions to schemas
 		for name, schema := range src.Definitions {
-			dst.Components.Schemas[renames.schemaName(name)] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", name))
+			dst.Components.Schemas[renames.schemaName(name)] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", renames.schemaName(name)))
 		}
 
 		renames.addDiscriminatorMappings(src, dst)
@@ -56,7 +56,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 
 		// Convert responses
 		for name, response := range src.Responses {
-			dst.Components.Responses[renames.responseName(name)] = c.convertOAS2ResponseToOAS3Old(response, src.Produces, targetVersion, result, fmt.Sprintf("components.responses.%s", name))
+			dst.Components.Responses[renames.responseName(name)] = c.convertOAS2ResponseToOAS3Old(response, src.Produces, targetVersion, result, fmt.Sprintf("components.responses.%s", renames.responseName(name)))
 		}
 
 		// Convert security definitions

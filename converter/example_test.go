@@ -269,3 +269,50 @@ paths: {}
 	// Converted summary: ""
 	// Source summary: "Manage pets"
 }
+
+// Example_renameIllegalComponentNames demonstrates the rename of an OAS 2.0
+// definition whose name OAS 3.x forbids. OAS 2.0 puts no charset constraint on
+// definitions keys, while OAS 3.x component names must match
+// ^[a-zA-Z0-9._-]+$, so the conversion renames the schema, rewrites every
+// $ref to it, and reports a warning for each rename.
+func Example_renameIllegalComponentNames() {
+	spec := `
+swagger: "2.0"
+info:
+  title: Pet API
+  version: 1.0.0
+paths: {}
+definitions:
+  "*Pet":
+    type: object
+  Owner:
+    type: object
+    properties:
+      pet:
+        $ref: "#/definitions/*Pet"
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	result, err := converter.ConvertWithOptions(
+		converter.WithParsed(*parsed),
+		converter.WithTargetVersion("3.0.3"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, issue := range result.Issues {
+		if issue.Severity == converter.SeverityWarning {
+			fmt.Printf("WARNING [%s]: %s\n", issue.Path, issue.Message)
+		}
+	}
+
+	doc := result.Document.(*parser.OAS3Document)
+	fmt.Println("Owner.pet $ref:", doc.Components.Schemas["Owner"].Properties["pet"].Ref)
+	// Output:
+	// WARNING [definitions.*Pet]: schema name "*Pet" is not a valid OAS 3.x component name; renamed to "Pet"
+	// Owner.pet $ref: #/components/schemas/Pet
+}
