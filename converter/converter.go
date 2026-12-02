@@ -127,7 +127,10 @@ func (r *ConversionResult) ToParseResult() *parser.ParseResult {
 	}
 }
 
-// Converter handles OpenAPI specification version conversion
+// Converter handles OpenAPI specification version conversion.
+//
+// A Converter keeps state for the conversion in progress, so one value must not
+// run conversions from several goroutines at once.
 type Converter struct {
 	// StrictMode causes conversion to fail on any issues (even warnings)
 	StrictMode bool

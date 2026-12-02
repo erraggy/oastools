@@ -2,7 +2,7 @@
 
 # Parser Package Deep Dive
 
-The [`parser`](https://pkg.go.dev/github.com/erraggy/oastools/parser) package provides parsing for OpenAPI Specification documents, supporting OAS 2.0 through OAS 3.2.0 in YAML and JSON formats.
+The [`parser`](https://pkg.go.dev/github.com/erraggy/oastools/parser) package provides parsing for OpenAPI Specification documents, supporting OAS 2.0 through OAS 3.2.1 in YAML and JSON formats.
 
 ## Table of Contents
 
@@ -62,7 +62,7 @@ JSON one. YAML preserving it is incidental rather than designed: the inline map 
 simply indiscriminate.
 
 This matters when a document uses a specification field newer than the parser. All
-OAS 2.0 through 3.2.0 fixed fields are modeled, so a conformant document is not
+OAS 2.0 through 3.2.1 fixed fields are modeled, so a conformant document is not
 affected today — but a field added by a future OAS revision will round trip in
 YAML and disappear from JSON until it is modeled here. If you are relying on
 oastools to round trip a document containing fields it does not model, use YAML.

@@ -11,7 +11,7 @@
 
 ## Executive Summary
 
-oastools is a comprehensive, high-performance toolkit for working with [OpenAPI Specification](https://spec.openapis.org/) (OAS) documents in Go. It provides a complete solution for parsing, validating, fixing, converting, joining, diffing, walking, and generating code from API specifications spanning [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) (Swagger) through [OAS 3.2.0](https://spec.openapis.org/oas/v3.2.0.html). The toolkit also ships an [MCP server](#mcp-server) exposing all capabilities to AI-assisted development environments. oastools distinguishes itself through minimal dependencies, battle-tested quality against production APIs, significant performance optimizations, comprehensive security hardening, and native support for the [OpenAPI Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html).
+oastools is a comprehensive, high-performance toolkit for working with [OpenAPI Specification](https://spec.openapis.org/) (OAS) documents in Go. It provides a complete solution for parsing, validating, fixing, converting, joining, diffing, walking, and generating code from API specifications spanning [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) (Swagger) through [OAS 3.2.1](https://spec.openapis.org/oas/v3.2.1.html). The toolkit also ships an [MCP server](#mcp-server) exposing all capabilities to AI-assisted development environments. oastools distinguishes itself through minimal dependencies, battle-tested quality against production APIs, significant performance optimizations, comprehensive security hardening, and native support for the [OpenAPI Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html).
 
 This white paper provides an in-depth exploration of oastools, covering its architecture, package ecosystem, integration with external specifications, real-world validation, and practical usage patterns. It serves as both a technical reference and an evaluation guide for teams considering adoption.
 
@@ -55,7 +55,7 @@ oastools addresses these challenges through a modular twelve-package architectur
 
 ### Design Philosophy
 
-The development of oastools follows several guiding principles. The toolkit maintains minimal dependencies, relying only on `go.yaml.in/yaml/v4` for YAML parsing, `golang.org/x/text` for Unicode handling, `golang.org/x/tools` for import analysis during code generation, `github.com/modelcontextprotocol/go-sdk` for MCP server support, and `github.com/stretchr/testify` for testing. The parse-once pattern ensures documents flow through multiple operations without redundant parsing. All [parser](#4-parser-package) types include generated `DeepCopy()` methods for safe document mutation without serialization overhead. The toolkit supports [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) through [OAS 3.2.0](https://spec.openapis.org/oas/v3.2.0.html) comprehensively, adapting behavior for version-specific features. Both functional options for one-off operations and reusable struct instances for batch processing are supported.
+The development of oastools follows several guiding principles. The toolkit maintains minimal dependencies, relying only on `go.yaml.in/yaml/v4` for YAML parsing, `golang.org/x/text` for Unicode handling, `golang.org/x/tools` for import analysis during code generation, `github.com/modelcontextprotocol/go-sdk` for MCP server support, and `github.com/stretchr/testify` for testing. The parse-once pattern ensures documents flow through multiple operations without redundant parsing. All [parser](#4-parser-package) types include generated `DeepCopy()` methods for safe document mutation without serialization overhead. The toolkit supports [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) through [OAS 3.2.1](https://spec.openapis.org/oas/v3.2.1.html) comprehensively, adapting behavior for version-specific features. Both functional options for one-off operations and reusable struct instances for batch processing are supported.
 
 ### Practical Examples
 
@@ -84,7 +84,7 @@ The [OpenAPI Specification](https://www.openapis.org/) (OAS) defines a standard,
 | OAS 3.1.0 | [spec.openapis.org/oas/v3.1.0.html](https://spec.openapis.org/oas/v3.1.0.html) | JSON Schema 2020-12 alignment, webhooks |
 | OAS 3.1.1 | [spec.openapis.org/oas/v3.1.1.html](https://spec.openapis.org/oas/v3.1.1.html) | Clarifications to 3.1.0 |
 | OAS 3.1.2 | [spec.openapis.org/oas/v3.1.2.html](https://spec.openapis.org/oas/v3.1.2.html) | Latest 3.1.x patch release |
-| OAS 3.2.0 | [spec.openapis.org/oas/v3.2.0.html](https://spec.openapis.org/oas/v3.2.0.html) | QUERY method, streaming media types, tag hierarchies |
+| OAS 3.2.x (3.2.0, 3.2.1) | [spec.openapis.org/oas/v3.2.1.html](https://spec.openapis.org/oas/v3.2.1.html) | QUERY method, streaming media types, tag hierarchies |
 
 **OAS 3.1.x JSON Schema Alignment:**
 
@@ -2346,7 +2346,7 @@ Version 1.52.0 introduced a comprehensive security audit addressing 7 High and 1
 
 oastools represents a comprehensive solution for OpenAPI tooling in the Go ecosystem. Its strengths lie in several key areas.
 
-**Complete OAS Coverage:** Supporting versions [2.0](https://spec.openapis.org/oas/v2.0.html) through [3.2.0](https://spec.openapis.org/oas/v3.2.0.html) ensures compatibility with both legacy and cutting-edge specifications, including the latest [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core.html) alignment and streaming capabilities.
+**Complete OAS Coverage:** Supporting versions [2.0](https://spec.openapis.org/oas/v2.0.html) through [3.2.1](https://spec.openapis.org/oas/v3.2.1.html) ensures compatibility with both legacy and cutting-edge specifications, including the latest [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core.html) alignment and streaming capabilities.
 
 **Native Overlay Support:** First-class implementation of the [OpenAPI Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html) enables declarative transformations that integrate throughout the toolkit.
 

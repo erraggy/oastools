@@ -6,7 +6,7 @@ This file provides quick, actionable guidance for AI coding agents working on th
 
 ## Project Overview
 
-`oastools` is a Go-based CLI tool for working with OpenAPI Specification (OAS) files. It supports parsing, validating, fixing, joining, converting, and comparing OAS documents across versions 2.0, 3.0.x, 3.1.x, and 3.2.0.
+`oastools` is a Go-based CLI tool for working with OpenAPI Specification (OAS) files. It supports parsing, validating, fixing, joining, converting, and comparing OAS documents across versions 2.0, 3.0.x, 3.1.x, and 3.2.x.
 
 **Module:** `github.com/erraggy/oastools`  
 **Go Version:** 1.26+
@@ -260,5 +260,5 @@ Located in `.claude/agents/`:
 - OAS 2.0 Spec: https://spec.openapis.org/oas/v2.0.html
 - OAS 3.0 Spec: https://spec.openapis.org/oas/v3.0.0.html
 - OAS 3.1 Spec: https://spec.openapis.org/oas/v3.1.0.html
-- OAS 3.2 Spec: https://spec.openapis.org/oas/v3.2.0.html
+- OAS 3.2 Spec: https://spec.openapis.org/oas/v3.2.1.html
 - JSON Schema 2020-12: https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html

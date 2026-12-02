@@ -27,7 +27,7 @@ The [`validator`](https://pkg.go.dev/github.com/erraggy/oastools/validator) pack
 
 Validation ensures your OpenAPI documents are correct before using them for code generation, documentation, or API gateway configuration. The validator catches issues ranging from missing required fields to invalid reference targets, malformed URLs, and inconsistent parameter declarations.
 
-The validator supports OAS 2.0 through OAS 3.2.0, automatically adapting its rules to match the declared specification version. Each validation error includes a reference to the relevant section of the OpenAPI Specification, making it easy to understand why something is flagged and how to fix it.
+The validator supports OAS 2.0 through OAS 3.2.1, automatically adapting its rules to match the declared specification version. Each validation error includes a reference to the relevant section of the OpenAPI Specification, making it easy to understand why something is flagged and how to fix it.
 
 [↑ Back to top](#top)
 
@@ -542,6 +542,12 @@ The 3.1 Info fields are gated the same way: `info.summary` and
 
 ---
 
+### OpenAPI Object Validation
+
+- `jsonSchemaDialect` (from 3.1) must be an RFC 3986 URI reference.
+- `$self` (from 3.2) must be a URI reference with no fragment, since it is the document's base URI.
+- Below the version that introduces them, the fields are the version gate's concern and their values are not checked.
+
 ### Info Object Validation
 
 The validator checks that required fields are present, formats are correct, and
@@ -673,6 +679,7 @@ Parameters are checked for correct structure and usage.
 - `in` is required and must be one of: path, query, header, cookie
 - Path parameters must have `required: true`
 - Schema or content must be defined (OAS 3.x)
+- A cookie parameter with `explode: false` (style `form` or `cookie`, or unset) is an error in a document declaring 3.2.1 or later; 3.2.0 and earlier allow it
 - No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone. A header parameter's name is compared ignoring case, in every version, so `X-Id` and `x-id` are duplicates
 - Templated paths that differ only in the names of their variables (`/pets/{id}` and `/pets/{name}`) are an error, reported against each later path in sorted order
 - A header parameter named `Accept`, `Content-Type` or `Authorization` (any case) is a warning in OAS 3.x, since the specification says it SHALL be ignored: `Header parameter "Accept" SHALL be ignored...`

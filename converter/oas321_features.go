@@ -2,6 +2,8 @@ package converter
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -23,6 +25,19 @@ func (c *Converter) detectOAS321Constraints(doc *parser.OAS3Document, result *Co
 			fmt.Sprintf("The parameter is preserved in the output, which is no longer a valid OAS %s document; "+
 				"remove 'explode: false' (the default for a cookie parameter is true) or keep the target below 3.2.1", result.TargetVersion))
 	}
+
+	// The walks below range over maps, so the same document would report these
+	// issues in a different order on each run. Sort what this pass appended, as
+	// the OAS 3.2 detector does.
+	first := len(result.Issues)
+	defer func() {
+		slices.SortStableFunc(result.Issues[first:], func(a, b ConversionIssue) int {
+			if n := strings.Compare(a.Path, b.Path); n != 0 {
+				return n
+			}
+			return strings.Compare(a.Message, b.Message)
+		})
+	}()
 
 	for pattern, item := range doc.Paths {
 		detectOAS321PathItem(item, "paths."+pattern, report)

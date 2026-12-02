@@ -1,6 +1,6 @@
 // Package validator provides validation for OpenAPI Specification documents.
 //
-// The validator supports OAS 2.0 through OAS 3.2.0, performing structural validation,
+// The validator supports OAS 2.0 through OAS 3.2.1, performing structural validation,
 // format checking, and semantic analysis against the specification requirements.
 // It includes best practice warnings and strict mode for enhanced validation.
 //

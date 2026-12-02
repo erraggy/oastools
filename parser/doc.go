@@ -1,6 +1,6 @@
 // Package parser provides parsing for OpenAPI Specification documents.
 //
-// The parser supports OAS 2.0 through OAS 3.2.0 in YAML and JSON formats. It can
+// The parser supports OAS 2.0 through OAS 3.2.1 in YAML and JSON formats. It can
 // resolve external references ($ref), validate structure, and preserve unknown
 // fields for forward compatibility and extension properties. The parser can load
 // specifications from local files or remote URLs (http:// or https://).

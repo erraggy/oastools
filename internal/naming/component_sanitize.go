@@ -56,16 +56,14 @@ func SanitizeComponentName(name string) string {
 	var b strings.Builder
 	b.Grow(len(name))
 	for _, r := range name {
-		if IsComponentNameChar(r) {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
+		if !IsComponentNameChar(r) {
+			r = '_'
 		}
+		// Collapse a run of underscores as it is written.
+		if r == '_' && b.Len() > 0 && strings.HasSuffix(b.String(), "_") {
+			continue
+		}
+		b.WriteRune(r)
 	}
-
-	s := b.String()
-	for strings.Contains(s, "__") {
-		s = strings.ReplaceAll(s, "__", "_")
-	}
-	return strings.Trim(s, "_")
+	return strings.Trim(b.String(), "_")
 }
