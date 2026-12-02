@@ -79,18 +79,28 @@ func (b *Builder) AddResponse(name string, description string, responseType any,
 		opt(rCfg)
 	}
 
-	schema := b.generateSchema(responseType)
-
 	resp := &parser.Response{
 		Description: rCfg.description,
 		Headers:     rCfg.headers,
-		Content: map[string]*parser.MediaType{
+		Extra:       rCfg.extensions,
+	}
+
+	if b.version == parser.OASVersion20 {
+		// OAS 2.0 has no content map: the schema sits on the response and
+		// examples are keyed by media type.
+		if responseType != nil {
+			resp.Schema = b.generateSchema(responseType)
+		}
+		if rCfg.example != nil {
+			resp.Examples = map[string]any{rCfg.contentType: rCfg.example}
+		}
+	} else {
+		resp.Content = map[string]*parser.MediaType{
 			rCfg.contentType: {
-				Schema:  schema,
+				Schema:  b.generateSchema(responseType),
 				Example: rCfg.example,
 			},
-		},
-		Extra: rCfg.extensions,
+		}
 	}
 
 	b.responses[name] = resp

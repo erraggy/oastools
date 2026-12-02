@@ -843,16 +843,15 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 					param.Type = "file"
 					// File parameters don't need schema or constraints
 				} else {
-					// Generate schema from type
+					var schema *parser.Schema
 					if formParam.pType != nil {
-						param.Schema = b.generateSchema(formParam.pType)
+						schema = b.generateSchema(formParam.pType)
 					}
-
-					// Apply type/format to parameter level (OAS 2.0 requires these at parameter level)
-					applyTypeFormatOverridesToOAS2Param(param, param.Schema, formParam.config)
-
-					// Apply constraints directly to parameter for OAS 2.0
-					applyParamConstraintsToParam(param, formParam.config)
+					schema = applyTypeFormatOverrides(schema, formParam.config)
+					if err := finishOAS2Param(param, schema, formParam.config); err != nil {
+						b.errors = append(b.errors, err)
+						continue
+					}
 				}
 
 				parameters = append(parameters, param)

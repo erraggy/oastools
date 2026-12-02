@@ -109,6 +109,12 @@ func (v *Validator) validateResponseParts(statusCode int, headers http.Header, b
 // getResponseDefinition finds the response definition for a status code.
 // It first tries exact match, then the class range (2XX, 4XX, 5XX), then default.
 func (v *Validator) getResponseDefinition(operation *parser.Operation, statusCode int) *parser.Response {
+	return v.resolveResponse(v.declaredResponse(operation, statusCode))
+}
+
+// declaredResponse returns the response as the operation writes it, which may
+// be a $ref.
+func (v *Validator) declaredResponse(operation *parser.Operation, statusCode int) *parser.Response {
 	if operation.Responses == nil {
 		return nil
 	}
@@ -149,6 +155,7 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 		if httputil.IsIgnoredHeaderField(headerName) {
 			continue // the specification says a response header named Content-Type SHALL be ignored
 		}
+		headerDef = v.resolveHeader(headerDef)
 		canonicalName := http.CanonicalHeaderKey(headerName)
 		value := headers.Get(canonicalName)
 

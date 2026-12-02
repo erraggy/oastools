@@ -2,6 +2,8 @@ package httpvalidator
 
 import (
 	"fmt"
+	"math"
+	"math/big"
 	"reflect"
 	"regexp"
 	"strings"
@@ -11,6 +13,9 @@ import (
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
+	"maps"
+	"slices"
+	"unicode/utf8"
 )
 
 // SchemaValidator validates data values against OpenAPI schemas.
@@ -52,37 +57,25 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 
 	var errors []ValidationError
 
-	// Handle nullable
-	if data == nil {
-		if v.isNullable(schema) {
-			return nil
+	// null is a value like any other: type decides whether it is admitted (3.0
+	// widens that with nullable), then enum and composition apply to it.
+	if data != nil || !schema.Nullable {
+		errors = v.validateType(data, schema, path)
+		// If type validation failed, skip constraint validation
+		if len(errors) > 0 {
+			if data == nil {
+				errors[0].Message = "value cannot be null"
+			}
+			return errors
 		}
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  "value cannot be null",
-			Severity: SeverityError,
-		})
-		return errors
-	}
-
-	// Validate type
-	typeErrors := v.validateType(data, schema, path)
-	errors = append(errors, typeErrors...)
-
-	// If type validation failed, skip constraint validation
-	if len(typeErrors) > 0 {
-		return errors
 	}
 
 	// Validate constraints based on data type
 	switch d := data.(type) {
 	case string:
 		errors = append(errors, v.validateString(d, schema, path)...)
-	case float64:
+	case float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		errors = append(errors, v.validateNumber(d, schema, path)...)
-	case int, int64:
-		num := toFloat64(d)
-		errors = append(errors, v.validateNumber(num, schema, path)...)
 	case bool:
 		// No additional constraints for boolean
 	case []any:
@@ -100,24 +93,6 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 	errors = append(errors, v.validateComposition(data, schema, path)...)
 
 	return errors
-}
-
-// isNullable checks if a schema allows null values.
-func (v *SchemaValidator) isNullable(schema *parser.Schema) bool {
-	// OAS 3.0 style: nullable: true
-	if schema.Nullable {
-		return true
-	}
-
-	// OAS 3.1+ style: type includes "null"
-	types := getSchemaTypes(schema)
-	for _, t := range types {
-		if t == "null" {
-			return true
-		}
-	}
-
-	return false
 }
 
 // validateType validates that the data matches the schema type(s).
@@ -164,20 +139,26 @@ func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path str
 func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path string) []ValidationError {
 	var errors []ValidationError
 
+	// JSON Schema counts characters, not bytes.
+	var length int
+	if schema.MinLength != nil || schema.MaxLength != nil {
+		length = utf8.RuneCountInString(s)
+	}
+
 	// minLength
-	if schema.MinLength != nil && len(s) < *schema.MinLength {
+	if schema.MinLength != nil && length < *schema.MinLength {
 		errors = append(errors, ValidationError{
 			Path:     path,
-			Message:  fmt.Sprintf("string length %d is less than minimum %d", len(s), *schema.MinLength),
+			Message:  fmt.Sprintf("string length %d is less than minimum %d", length, *schema.MinLength),
 			Severity: SeverityError,
 		})
 	}
 
 	// maxLength
-	if schema.MaxLength != nil && len(s) > *schema.MaxLength {
+	if schema.MaxLength != nil && length > *schema.MaxLength {
 		errors = append(errors, ValidationError{
 			Path:     path,
-			Message:  fmt.Sprintf("string length %d exceeds maximum %d", len(s), *schema.MaxLength),
+			Message:  fmt.Sprintf("string length %d exceeds maximum %d", length, *schema.MaxLength),
 			Severity: SeverityError,
 		})
 	}
@@ -209,22 +190,57 @@ func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path s
 }
 
 // validateNumber validates numeric constraints.
-func (v *SchemaValidator) validateNumber(n float64, schema *parser.Schema, path string) []ValidationError {
+func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path string) []ValidationError {
+	// A type-only schema costs nothing more, however many numbers it types.
+	// OAS 3.1 gives an exclusive bound as a number of its own; nil here for the
+	// 3.0 boolean form, which qualifies minimum or maximum instead.
+	var above, below *big.Float
+	if schema.ExclusiveMinimum != nil {
+		above = exactNumber(schema.ExclusiveMinimum)
+	}
+	if schema.ExclusiveMaximum != nil {
+		below = exactNumber(schema.ExclusiveMaximum)
+	}
+	if schema.Minimum == nil && schema.Maximum == nil && schema.MultipleOf == nil &&
+		above == nil && below == nil {
+		return nil
+	}
+
 	var errors []ValidationError
+
+	// Named in messages after "value", and left out when redacting.
+	shown := ""
+	if !v.redactValues {
+		shown = fmt.Sprintf(" %v", n)
+	}
+
+	// Compared without rounding: a large integer has no float64 of its own.
+	// order is nil for NaN, which no bound rejects.
+	var exact *big.Float
+	if schema.Minimum != nil || schema.Maximum != nil || above != nil || below != nil {
+		exact = exactNumber(n)
+	}
+	order := func(bound float64) (int, bool) {
+		if exact == nil || math.IsNaN(bound) {
+			return 0, false
+		}
+		return exact.Cmp(big.NewFloat(bound)), true
+	}
 
 	// minimum
 	if schema.Minimum != nil {
 		excl := isExclusiveMinimum(schema)
-		if excl && n <= *schema.Minimum {
+		cmp, ok := order(*schema.Minimum)
+		if ok && excl && cmp <= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v must be greater than %v", n, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s must be greater than %v", shown, *schema.Minimum),
 				Severity: SeverityError,
 			})
-		} else if !excl && n < *schema.Minimum {
+		} else if ok && !excl && cmp < 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v is less than minimum %v", n, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s is less than minimum %v", shown, *schema.Minimum),
 				Severity: SeverityError,
 			})
 		}
@@ -233,29 +249,43 @@ func (v *SchemaValidator) validateNumber(n float64, schema *parser.Schema, path 
 	// maximum
 	if schema.Maximum != nil {
 		excl := isExclusiveMaximum(schema)
-		if excl && n >= *schema.Maximum {
+		cmp, ok := order(*schema.Maximum)
+		if ok && excl && cmp >= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v must be less than %v", n, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s must be less than %v", shown, *schema.Maximum),
 				Severity: SeverityError,
 			})
-		} else if !excl && n > *schema.Maximum {
+		} else if ok && !excl && cmp > 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v exceeds maximum %v", n, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s exceeds maximum %v", shown, *schema.Maximum),
 				Severity: SeverityError,
 			})
 		}
 	}
 
+	if exact != nil && above != nil && exact.Cmp(above) <= 0 {
+		errors = append(errors, ValidationError{
+			Path:     path,
+			Message:  fmt.Sprintf("value%s must be greater than %v", shown, schema.ExclusiveMinimum),
+			Severity: SeverityError,
+		})
+	}
+	if exact != nil && below != nil && exact.Cmp(below) >= 0 {
+		errors = append(errors, ValidationError{
+			Path:     path,
+			Message:  fmt.Sprintf("value%s must be less than %v", shown, schema.ExclusiveMaximum),
+			Severity: SeverityError,
+		})
+	}
+
 	// multipleOf
 	if schema.MultipleOf != nil && *schema.MultipleOf != 0 {
-		// Use modulo with tolerance for floating point precision
-		remainder := n / *schema.MultipleOf
-		if remainder != float64(int64(remainder)) {
+		if !isMultipleOf(n, *schema.MultipleOf) {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v is not a multiple of %v", n, *schema.MultipleOf),
+				Message:  fmt.Sprintf("value%s is not a multiple of %v", shown, *schema.MultipleOf),
 				Severity: SeverityError,
 			})
 		}
@@ -381,10 +411,60 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	return errors
 }
 
+// jsonEqual reports whether a and b are the same JSON value. Numbers compare by
+// value at any depth, since a decoded enum member and a request value need not
+// share a Go type.
+func jsonEqual(a, b any) bool {
+	if x, y := exactNumber(a), exactNumber(b); x != nil && y != nil {
+		return x.Cmp(y) == 0
+	}
+	switch x := a.(type) {
+	case []any:
+		y, ok := b.([]any)
+		return ok && slices.EqualFunc(x, y, jsonEqual)
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		return ok && maps.EqualFunc(x, y, jsonEqual)
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+// exactNumber returns v without rounding, or nil when v is not a number.
+func exactNumber(v any) *big.Float {
+	rv := reflect.ValueOf(v)
+	switch {
+	case rv.CanInt():
+		return new(big.Float).SetInt64(rv.Int())
+	case rv.CanUint():
+		return new(big.Float).SetUint64(rv.Uint())
+	case rv.CanFloat() && !math.IsNaN(rv.Float()):
+		return big.NewFloat(rv.Float())
+	}
+	return nil
+}
+
+// isMultipleOf reports whether n divides exactly by divisor. Both are read as
+// the shortest decimals that spell them, the numbers a JSON document wrote, so
+// 0.3 is a multiple of 0.1 and 1e20 is not a multiple of 3.
+func isMultipleOf(n any, divisor float64) bool {
+	x, y := decimalRat(n), decimalRat(divisor)
+	return x != nil && y != nil && y.Sign() != 0 && x.Quo(x, y).IsInt()
+}
+
+// decimalRat returns the number v spells, or nil when v is not a finite number.
+func decimalRat(v any) *big.Rat {
+	// fmt prints a number in its shortest form, which Rat reads exactly.
+	r, ok := new(big.Rat).SetString(fmt.Sprint(v))
+	if !ok {
+		return nil
+	}
+	return r
+}
+
 // validateEnum validates that the value is one of the allowed enum values.
 func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path string) []ValidationError {
 	for _, allowed := range schema.Enum {
-		if reflect.DeepEqual(data, allowed) {
+		if jsonEqual(data, allowed) {
 			return nil
 		}
 	}
@@ -644,23 +724,6 @@ func typeMatches(dataType, schemaType string) bool {
 		return true // Will be validated for fractional part separately
 	}
 	return false
-}
-
-// toFloat64 converts numeric types to float64.
-func toFloat64(v any) float64 {
-	switch n := v.(type) {
-	case int:
-		return float64(n)
-	case int64:
-		return float64(n)
-	case int32:
-		return float64(n)
-	case float64:
-		return n
-	case float32:
-		return float64(n)
-	}
-	return 0
 }
 
 // isExclusiveMinimum checks if minimum is exclusive.

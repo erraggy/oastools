@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -39,6 +40,10 @@ func NewParamDeserializer() *ParamDeserializer {
 //   - label: dot-prefixed values, e.g., ".a.b.c"
 //   - matrix: semicolon-prefixed key=value, e.g., ";id=5"
 func (d *ParamDeserializer) DeserializePathParam(value string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline([]string{value}, param)
+	}
+
 	style := param.Style
 	if style == "" {
 		style = "simple"
@@ -74,6 +79,10 @@ func (d *ParamDeserializer) DeserializePathParam(value string, param *parser.Par
 //   - pipeDelimited: pipe-separated values
 //   - deepObject: nested object notation, e.g., "filter[status]=active"
 func (d *ParamDeserializer) DeserializeQueryParam(values []string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline(values, param)
+	}
+
 	style := param.Style
 	if style == "" {
 		style = "form"
@@ -142,6 +151,10 @@ func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Val
 // DeserializeHeaderParam deserializes a header parameter value.
 // Header parameters default to style "simple" with explode=false.
 func (d *ParamDeserializer) DeserializeHeaderParam(value string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline([]string{value}, param)
+	}
+
 	// Header params use simple style by default
 	// Currently only simple style is implemented for headers
 
@@ -157,6 +170,10 @@ func (d *ParamDeserializer) DeserializeHeaderParam(value string, param *parser.P
 // DeserializeCookieParam deserializes a cookie parameter value.
 // Cookie parameters default to style "form" with explode=false.
 func (d *ParamDeserializer) DeserializeCookieParam(value string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline([]string{value}, param)
+	}
+
 	// Cookie params use form style by default
 	// Currently only form style is implemented for cookies
 
@@ -439,8 +456,12 @@ func (d *ParamDeserializer) coerceValue(value string, schema *parser.Schema) any
 		return value
 	}
 
-	schemaType := getSchemaType(schema)
+	return coerceType(value, getSchemaType(schema))
+}
 
+// coerceType converts a string value to the Go type that holds schemaType,
+// returning the string itself when it does not parse as one.
+func coerceType(value, schemaType string) any {
 	switch schemaType {
 	case "integer":
 		if i, err := strconv.ParseInt(value, 10, 64); err == nil {
@@ -448,7 +469,8 @@ func (d *ParamDeserializer) coerceValue(value string, schema *parser.Schema) any
 		}
 		return value
 	case "number":
-		if f, err := strconv.ParseFloat(value, 64); err == nil {
+		// ParseFloat reads "NaN" and "Inf", which are not JSON numbers.
+		if f, err := strconv.ParseFloat(value, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return f
 		}
 		return value

@@ -765,27 +765,14 @@ paths:
 		assert.Contains(t, result.Errors[0].Message, "invalid Content-Type")
 	})
 
-	t.Run("text content type with empty body warns", func(t *testing.T) {
-		body := bytes.NewBufferString("")
-		req := httptest.NewRequest("POST", "/test", body)
+	t.Run("empty body is a missing required body", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/test", bytes.NewBufferString(""))
 		req.Header.Set("Content-Type", "text/plain")
-		req.ContentLength = 0 // Explicitly set to 0
 
 		result, err := v.ValidateRequest(req)
 		require.NoError(t, err)
-		// An empty body with a Content-Type header is present-but-empty.
-		// For text/plain, the validator issues a warning (not error).
-		// The body nil check no longer uses ContentLength==0 because
-		// that caused false negatives for chunked transfers (ContentLength=-1).
-		assert.True(t, result.Valid, "expected valid result with warning only, errors: %v", result.Errors)
-		hasEmptyWarning := false
-		for _, w := range result.Warnings {
-			if containsSubstring(w.Message, "empty") {
-				hasEmptyWarning = true
-				break
-			}
-		}
-		assert.True(t, hasEmptyWarning, "expected empty body warning, warnings: %v", result.Warnings)
+		require.Len(t, result.Errors, 1)
+		assert.Equal(t, "request body is required but missing", result.Errors[0].Message)
 	})
 
 	t.Run("unsupported content type in strict mode", func(t *testing.T) {
