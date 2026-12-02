@@ -36,7 +36,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	converted := schema.DeepCopy()
 
 	// Rewrite all $ref paths from OAS 2.0 to OAS 3.x format
-	rewriteSchemaRefsOAS2ToOAS3(converted)
+	rewriteSchemaRefsOAS2ToOAS3With(converted, c.oas2RefRewriter())
 
 	// Promote the OAS 2.0 bare-string discriminator to the OAS 3.x object form
 	discriminatorToObjectForm(converted)

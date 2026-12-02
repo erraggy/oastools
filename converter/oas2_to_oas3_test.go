@@ -140,7 +140,7 @@ func TestConvertSecurityDefinitions(t *testing.T) {
 			}
 			result := &ConversionResult{}
 
-			c.convertSecurityDefinitions(tt.src, dst, result)
+			c.convertSecurityDefinitions(tt.src, dst, &componentRenames{}, result)
 
 			require.NotNil(t, dst.Components.SecuritySchemes, "Expected security schemes to be created")
 			require.Len(t, dst.Components.SecuritySchemes, tt.wantSchemes, "Expected %d security schemes", tt.wantSchemes)

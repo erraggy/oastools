@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -18,9 +17,6 @@ import (
 	"github.com/erraggy/oastools/parser"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
 )
 
 // GenericNamingStrategy defines how generic type parameters are formatted
@@ -403,40 +399,9 @@ func transformTypeParam(param string, config GenericNamingConfig, charset nameCh
 	return transformed
 }
 
-// foldToASCII rewrites accented letters as their base letter, so "Pét" becomes
-// "Pet" rather than "P_t".
-//
-// It decomposes each rune into a base plus its combining marks, drops the marks,
-// and recomposes. That covers the Latin-alphabet names code generators actually
-// produce; a script with no ASCII base form, such as "宠物", is returned
-// unchanged and the caller's sanitizer replaces it. Transliterating those would
-// need a per-script romanization table, which is a different job.
-//
-// The transformer is built per call rather than shared, because it carries state
-// and the fixer may run concurrently. The ASCII fast path keeps that off the
-// common route: almost every name is already ASCII.
-func foldToASCII(name string) string {
-	if isASCII(name) {
-		return name
-	}
-
-	folded, _, err := transform.String(
-		transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), name)
-	if err != nil {
-		return name
-	}
-	return folded
-}
-
-// isASCII reports whether name is entirely ASCII.
-func isASCII(name string) bool {
-	for i := range len(name) {
-		if name[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
+// foldToASCII rewrites accented letters as their base letter; see
+// [naming.FoldToASCII].
+func foldToASCII(name string) string { return naming.FoldToASCII(name) }
 
 // toNameFragment reduces one fragment of a generated schema name — a base name
 // or a package-qualified type parameter — to the characters a schema name may

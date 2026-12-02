@@ -28,7 +28,7 @@ func deepCopySchemaType(v any) any {
 	}
 }
 
-// deepCopySchemaOrBool handles fields that can be *Schema or bool:
+// deepCopySchemaOrBool handles fields that can be *Schema, []*Schema (tuple form) or bool:
 // - Schema.Items (OAS 3.1+: bool for additionalItems semantics)
 // - Schema.AdditionalProperties
 // - Schema.AdditionalItems
@@ -44,6 +44,19 @@ func deepCopySchemaOrBool(v any) any {
 			return nil
 		}
 		return t.DeepCopy()
+	case []*Schema:
+		// OAS 2.0 tuple form. A nil element is kept in place, since YAML decodes
+		// "- null" to one and dropping it would shift every later position.
+		if t == nil {
+			return t
+		}
+		cp := make([]*Schema, len(t))
+		for i, s := range t {
+			if s != nil {
+				cp[i] = s.DeepCopy()
+			}
+		}
+		return cp
 	default:
 		return v // Unknown type, return as-is
 	}
