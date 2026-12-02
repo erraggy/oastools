@@ -348,6 +348,7 @@
 //   - minLength, maxLength, minItems, maxItems must be non-negative
 //   - multipleOf must be greater than 0
 //   - pattern must be a valid regex
+//   - an OAS 2.0 non-body parameter must have an inline form (see below)
 //
 // # Form Parameters
 //
@@ -418,6 +419,10 @@
 //	    type: integer
 //	    minimum: 1          # Constraint on parameter
 //	    maximum: 100        # Constraint on parameter
+//
+// A body parameter keeps its schema. A construct that OAS 2.0 cannot hold inline
+// (allOf, anyOf, oneOf, not, if, const, self-referencing items, a NaN or inexact
+// integer exclusive bound) is a build error.
 //
 // The builder abstracts this difference, allowing you to use the same WithParam*
 // options regardless of target OAS version.

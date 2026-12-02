@@ -831,7 +831,7 @@ func main() {
 
 ### Integration with Validator
 
-Build methods already refuse a document whose info object breaks a spec rule (missing title or version, a license without a name, a malformed URL or email, or a 3.1 field such as `summary` on an earlier version). Validate built documents for everything else before using them:
+Build methods already refuse a document whose info object breaks a spec rule (missing title or version, a license without a name, a malformed URL or email, or a 3.1 field such as `summary` on an earlier version), and an OAS 2.0 non-body parameter whose schema has no inline form. Validate built documents for everything else before using them:
 
 ```go
 package main
@@ -1037,7 +1037,7 @@ srv := builder.NewServerBuilder(parser.OASVersion320,
 )
 ```
 
-Invalid requests are rejected before reaching your handlers, ensuring your handlers receive only valid data.
+Invalid requests are rejected before reaching your handlers. Request body schemas given by `$ref` are not yet checked (#591).
 
 Routing runs first: a path that matches no operation gets 404, and a known path with an unsupported method gets 405 with an `Allow` header, whether or not validation is enabled. Validation runs only for a request that matched an operation. The server validates requests only; `ValidationConfig.IncludeResponseValidation` is deprecated and has no effect.
 
@@ -1161,7 +1161,7 @@ result := srv.MustBuildServer()
 | `WithParamCollectionFormat(string)` | Array serialization: csv, ssv, tsv, pipes, multi (OAS 2.0) |
 | `WithParamType(string)` | Override inferred OpenAPI type |
 | `WithParamFormat(string)` | Override inferred OpenAPI format |
-| `WithParamSchema(*parser.Schema)` | Full schema override (highest precedence) |
+| `WithParamSchema(*parser.Schema)` | Full schema override (highest precedence), written inline for an OAS 2.0 non-body parameter |
 
 ### Body and Response Options
 

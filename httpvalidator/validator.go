@@ -267,8 +267,9 @@ func (v *Validator) getParametersByLocation(pathTemplate string, operation *pars
 // It checks path parameters, query parameters, headers, cookies, and request body.
 //
 // Returns a RequestValidationResult containing validation errors and extracted parameters.
-// The error return is reserved for internal errors (e.g., body reading failures),
-// not validation errors which are captured in the result.
+// The error return is reserved for internal errors. Validation errors, and a body
+// that cannot be read, are reported in the result. The body is left readable:
+// whatever validation read is put back in front of it.
 func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult, error) {
 	// Snapshot mutable fields so concurrent mutations cannot cause
 	// inconsistent behavior within a single validation call.
@@ -324,8 +325,9 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 // The original request is needed to determine which operation's response to validate against.
 //
 // Returns a ResponseValidationResult containing validation errors.
-// The error return is reserved for internal errors (e.g., body reading failures),
-// not validation errors which are captured in the result.
+// The error return is reserved for internal errors. Validation errors, and a body
+// that cannot be read, are reported in the result. The body is left readable:
+// whatever validation read is put back in front of it.
 func (v *Validator) ValidateResponse(req *http.Request, resp *http.Response) (*ResponseValidationResult, error) {
 	// Snapshot mutable fields so concurrent mutations cannot cause
 	// inconsistent behavior within a single validation call.
