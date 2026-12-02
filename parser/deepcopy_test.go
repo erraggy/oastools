@@ -688,3 +688,34 @@ func TestDeepCopyKeepsNilValuedKeys(t *testing.T) {
 		assert.Nil(t, clone.Callbacks["onEvent"])
 	})
 }
+
+func TestDeepCopyTupleFormSchemaOrBoolFields(t *testing.T) {
+	newSchema := func() *Schema {
+		return &Schema{Items: []*Schema{{Type: "string"}, nil, {Ref: "#/definitions/Tag"}}}
+	}
+	fields := map[string]func(s *Schema) *any{
+		"Items":           func(s *Schema) *any { return &s.Items },
+		"AdditionalItems": func(s *Schema) *any { return &s.AdditionalItems },
+		"UnevaluatedItems": func(s *Schema) *any {
+			return &s.UnevaluatedItems
+		},
+	}
+	for name, field := range fields {
+		t.Run(name, func(t *testing.T) {
+			src := newSchema()
+			*field(src) = src.Items
+			cp := src.DeepCopy()
+
+			orig := (*field(src)).([]*Schema)
+			got := (*field(cp)).([]*Schema)
+			require.Len(t, got, len(orig))
+			assert.Nil(t, got[1], "a nil element keeps its position")
+			assert.NotSame(t, orig[0], got[0])
+			assert.NotSame(t, orig[2], got[2])
+			assert.Equal(t, orig[2].Ref, got[2].Ref)
+
+			got[2].Ref = "#/components/schemas/Tag"
+			assert.Equal(t, "#/definitions/Tag", orig[2].Ref, "a change to the copy must not reach the source")
+		})
+	}
+}
