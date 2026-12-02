@@ -132,6 +132,12 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 			}
 		}
 
+		// A permitted empty value stands for itself and is not typed.
+		if isAllowedEmpty(values, param) {
+			result.QueryParams[name] = ""
+			continue
+		}
+
 		// Deserialize according to style
 		value := deserializer.DeserializeQueryParam(values, param)
 		result.QueryParams[name] = value
@@ -180,12 +186,11 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 	for lowerName, param := range defined {
 		// HTTP headers are case-insensitive, so check with canonical form
 		canonicalName := http.CanonicalHeaderKey(param.Name)
-		value := req.Header.Get(canonicalName)
+		lines := req.Header[canonicalName]
 
-		if value == "" {
-			// Check if header is present but empty vs not present at all
-			_, present := req.Header[canonicalName]
-			if !present && param.Required {
+		// A header present but empty has a value to check like any other.
+		if len(lines) == 0 {
+			if param.Required {
 				result.addError(
 					fmt.Sprintf("header.%s", param.Name),
 					fmt.Sprintf("required header parameter %q is missing", param.Name),
@@ -198,7 +203,7 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 		processed[lowerName] = true
 
 		// Deserialize according to style
-		deserializedValue := deserializer.DeserializeHeaderParam(value, param)
+		deserializedValue := deserializer.deserializeHeaderLines(lines, param)
 		result.HeaderParams[param.Name] = deserializedValue
 
 		// Validate against schema using redacting validator to prevent
@@ -353,7 +358,20 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 			return
 		}
 	}
-	if req.Body == nil {
+	// Required form fields cannot arrive in a payload that is not a form.
+	if len(formParams) > 0 && sent != mediaTypeForm && !strings.HasPrefix(sent, "multipart/") {
+		for _, name := range formParams {
+			result.addError(
+				fmt.Sprintf("requestBody.%s", name),
+				fmt.Sprintf("required form field %q is missing: Content-Type %q carries no form fields",
+					name, truncateForError(req.Header.Get("Content-Type"), maxErrorValueLen)),
+				SeverityError,
+			)
+		}
+		return
+	}
+	// A parsed form needs no body to be checked.
+	if req.Body == nil && !parsedForm {
 		return
 	}
 
@@ -409,12 +427,18 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 	}
 
 	if parsedForm {
-		// Encoding the parsed values gives the form validators their usual input,
-		// and a size to hold to the same limit as an unread body.
+		// Encoding the parsed values gives the form validators their usual input.
+		// The limit applies to what was sent, which the declared length says;
+		// encoding again need not give the same size, so it is only the
+		// fallback for a request that declared none.
 		encoded := []byte(req.PostForm.Encode())
-		if maxSize := v.maxBodySizeOrDefault(); int64(len(encoded)) > maxSize {
+		size := req.ContentLength
+		if size <= 0 {
+			size = int64(len(encoded))
+		}
+		if maxSize := v.maxBodySizeOrDefault(); size > maxSize {
 			result.addError(string(LocationRequestBody),
-				fmt.Sprintf("request body size %d bytes exceeds maximum %d bytes", len(encoded), maxSize),
+				fmt.Sprintf("request body size %d bytes exceeds maximum %d bytes", size, maxSize),
 				SeverityError)
 			return
 		}
@@ -501,9 +525,6 @@ func isEmptyBody(req *http.Request) (bool, error) {
 		err = nil
 	}
 	unread(req, first[:n], err)
-	if n > 0 {
-		return false, nil // a later read meets the error
-	}
 	return false, err
 }
 
@@ -511,14 +532,24 @@ func isEmptyBody(req *http.Request) (bool, error) {
 // handler after validation sees the whole of it. A read that failed is replayed
 // after them, so a partial body never passes for a complete one.
 func unread(req *http.Request, read []byte, readErr error) {
-	var rest io.Reader = req.Body
+	req.Body = replayBody(req.Body, read, readErr)
+}
+
+// replayBody returns body with the bytes already read from it back in front.
+func replayBody(body io.ReadCloser, read []byte, readErr error) io.ReadCloser {
+	var rest io.Reader = body
 	if readErr != nil {
 		rest = errorReader{readErr}
 	}
-	req.Body = struct {
+	return struct {
 		io.Reader
 		io.Closer
-	}{io.MultiReader(bytes.NewReader(read), rest), req.Body}
+	}{io.MultiReader(bytes.NewReader(read), rest), body}
+}
+
+// isAllowedEmpty reports whether values is the empty value param permits.
+func isAllowedEmpty(values []string, param *parser.Parameter) bool {
+	return param.AllowEmptyValue && len(values) == 1 && values[0] == ""
 }
 
 // errorReader fails every read with err.
@@ -649,6 +680,10 @@ func (v *Validator) validateFormDataParams(body []byte, pathTemplate string, ope
 					SeverityError,
 				)
 			}
+			continue
+		}
+
+		if isAllowedEmpty(values, param) {
 			continue
 		}
 

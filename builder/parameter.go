@@ -668,6 +668,9 @@ func checkOAS2Schema(schema *parser.Schema, cfg *paramConfig) error {
 			{"exclusiveMinimum", schema.ExclusiveMinimum, cmp.Or(minimum, schema.Minimum), false},
 			{"exclusiveMaximum", schema.ExclusiveMaximum, cmp.Or(maximum, schema.Maximum), true},
 		} {
+			if v := reflect.ValueOf(bound.exclusive); v.CanFloat() && math.IsNaN(v.Float()) {
+				return &ConstraintError{Field: bound.field, Message: "NaN is not a bound"}
+			}
 			exact := exactInteger(bound.exclusive)
 			if exact == nil {
 				continue
@@ -712,6 +715,23 @@ func stricterBound(bound float64, limit *big.Float, upper bool) bool {
 	return (upper && order < 0) || (!upper && order > 0)
 }
 
+// oas2Type returns the one type a schema names beside null, or "" when it names
+// none or several: OAS 2.0 holds a single type, and picking one of several would
+// reject values the schema admits.
+func oas2Type(schema *parser.Schema) string {
+	var found string
+	for _, t := range schemautil.GetSchemaTypes(schema) {
+		if t == "null" || t == found {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = t
+	}
+	return found
+}
+
 // oas2Items builds the Items Object for the elements of an array schema. It
 // returns nil when OAS 2.0 cannot name the element (an object, a $ref, an
 // untyped schema or a tuple), which leaves validation to report the array.
@@ -726,7 +746,7 @@ func oas2Items(schema *parser.Schema) *parser.Items {
 	}
 
 	items := &parser.Items{
-		Type:             schemautil.GetPrimaryType(elem),
+		Type:             oas2Type(elem),
 		Format:           elem.Format,
 		CollectionFormat: elem.CollectionFormat,
 		Default:          elem.Default,
@@ -794,7 +814,7 @@ func oas2Bound(bound *float64, exclusive any, upper bool) (*float64, bool) {
 func applyTypeFormatOverridesToOAS2Param(param *parser.Parameter, schema *parser.Schema, cfg *paramConfig) {
 	// Start with inferred type/format from schema
 	if schema != nil {
-		if typeStr := schemautil.GetPrimaryType(schema); typeStr != "" {
+		if typeStr := oas2Type(schema); typeStr != "" {
 			param.Type = typeStr
 		}
 		param.Format = schema.Format
@@ -816,7 +836,7 @@ func applyTypeFormatOverridesToOAS2Param(param *parser.Parameter, schema *parser
 	if cfg.schemaOverride != nil {
 		// Schema.Type is any to support OAS 3.1 array types
 		// For OAS 2.0, extract the primary (non-null) type
-		if typeStr := schemautil.GetPrimaryType(cfg.schemaOverride); typeStr != "" {
+		if typeStr := oas2Type(cfg.schemaOverride); typeStr != "" {
 			param.Type = typeStr
 		}
 		param.Format = cfg.schemaOverride.Format

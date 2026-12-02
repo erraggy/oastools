@@ -58,6 +58,8 @@ func (v *Validator) validateResponse(resp *http.Response, matchedPath string, op
 		maxSize := v.maxBodySizeOrDefault()
 		var err error
 		body, err = io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+		// Put back what was read, so the caller still receives the response.
+		resp.Body = replayBody(resp.Body, body, err)
 		if err != nil {
 			result.addError(
 				string(LocationResponse),
@@ -156,10 +158,12 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 			continue // the specification says a response header named Content-Type SHALL be ignored
 		}
 		headerDef = v.resolveHeader(headerDef)
-		canonicalName := http.CanonicalHeaderKey(headerName)
-		value := headers.Get(canonicalName)
+		if headerDef == nil {
+			continue // written as null, it declares nothing to check
+		}
+		lines := headers.Values(headerName)
 
-		if value == "" {
+		if len(lines) == 0 {
 			if headerDef.Required {
 				result.addError(
 					fmt.Sprintf("response.header.%s", headerName),
@@ -170,21 +174,40 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 			continue
 		}
 
-		// Validate against schema
-		if headerDef.Schema != nil {
-			deserializer := NewParamDeserializer()
-			// Headers use simple style by default
-			param := &parser.Parameter{
-				Name:   headerName,
-				In:     parser.ParamInHeader,
-				Schema: headerDef.Schema,
-			}
-			deserializedValue := deserializer.DeserializeHeaderParam(value, param)
+		// A header is read as a header parameter is: OAS 3.x gives it a schema,
+		// OAS 2.0 declares the value inline.
+		param := &parser.Parameter{
+			Name:             headerName,
+			In:               parser.ParamInHeader,
+			Schema:           headerDef.Schema,
+			Explode:          headerDef.Explode,
+			Type:             headerDef.Type,
+			Format:           headerDef.Format,
+			Items:            headerDef.Items,
+			CollectionFormat: headerDef.CollectionFormat,
+			Enum:             headerDef.Enum,
+			Maximum:          headerDef.Maximum,
+			ExclusiveMaximum: headerDef.ExclusiveMaximum,
+			Minimum:          headerDef.Minimum,
+			ExclusiveMinimum: headerDef.ExclusiveMinimum,
+			MaxLength:        headerDef.MaxLength,
+			MinLength:        headerDef.MinLength,
+			Pattern:          headerDef.Pattern,
+			MaxItems:         headerDef.MaxItems,
+			MinItems:         headerDef.MinItems,
+			UniqueItems:      headerDef.UniqueItems,
+			MultipleOf:       headerDef.MultipleOf,
+		}
+		schema := v.paramSchema(param)
+		if schema == nil {
+			continue
+		}
+		value := NewParamDeserializer().deserializeHeaderLines(lines, param)
 
-			errors := v.schemaValidator.Validate(deserializedValue, headerDef.Schema, fmt.Sprintf("response.header.%s", headerName))
-			for _, err := range errors {
-				result.addError(err.Path, err.Message, err.Severity)
-			}
+		// Redacted, as request headers are: either may carry a credential.
+		errors := v.sensitiveSchemaValidator.Validate(value, schema, fmt.Sprintf("response.header.%s", headerName))
+		for _, err := range errors {
+			result.addError(err.Path, err.Message, err.Severity)
 		}
 	}
 }

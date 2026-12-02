@@ -92,6 +92,9 @@ func itemsObjectSchema(items *parser.Items) *parser.Schema {
 // deserializeInline deserializes the values of an OAS 2.0 non-body parameter.
 func (d *ParamDeserializer) deserializeInline(values []string, param *parser.Parameter) any {
 	if param.Type == "array" {
+		if len(values) == 0 {
+			return values // absent, not one empty element
+		}
 		return coerceItems(splitCollection(values, param.CollectionFormat), finiteItems(param.Items))
 	}
 	if len(values) == 1 {

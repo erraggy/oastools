@@ -110,18 +110,18 @@ func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path str
 			// Additional check: if schema expects integer but data is a float64,
 			// verify it has no fractional part
 			if schemaType == "integer" && dataType == "number" {
-				if f, ok := data.(float64); ok {
-					if f != float64(int64(f)) {
-						msg := "value must be an integer"
-						if !v.redactValues {
-							msg = fmt.Sprintf("value must be an integer, got %v", f)
-						}
-						return []ValidationError{{
-							Path:     path,
-							Message:  msg,
-							Severity: SeverityError,
-						}}
+				// Trunc rather than an int64 round trip, which a large value overflows.
+				if n := reflect.ValueOf(data); n.CanFloat() &&
+					(math.IsInf(n.Float(), 0) || n.Float() != math.Trunc(n.Float())) {
+					msg := "value must be an integer"
+					if !v.redactValues {
+						msg = fmt.Sprintf("value must be an integer, got %v", data)
 					}
+					return []ValidationError{{
+						Path:     path,
+						Message:  msg,
+						Severity: SeverityError,
+					}}
 				}
 			}
 			return nil
@@ -399,9 +399,14 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	if allowed, ok := schema.AdditionalProperties.(bool); ok && !allowed {
 		for name := range obj {
 			if _, defined := schema.Properties[name]; !defined {
+				// The name comes from the value, so redaction covers it too.
+				at, msg := path, "additional property is not allowed"
+				if !v.redactValues {
+					at, msg = path+"."+name, fmt.Sprintf("additional property %q is not allowed", name)
+				}
 				errors = append(errors, ValidationError{
-					Path:     path + "." + name,
-					Message:  fmt.Sprintf("additional property %q is not allowed", name),
+					Path:     at,
+					Message:  msg,
 					Severity: SeverityError,
 				})
 			}
@@ -443,12 +448,28 @@ func exactNumber(v any) *big.Float {
 	return nil
 }
 
-// isMultipleOf reports whether n divides exactly by divisor. Both are read as
-// the shortest decimals that spell them, the numbers a JSON document wrote, so
-// 0.3 is a multiple of 0.1 and 1e20 is not a multiple of 3.
+// isMultipleOf reports whether n divides exactly by divisor. A float is read as
+// the shortest decimal that spells it, the number a JSON document most likely
+// wrote, so 0.3 is a multiple of 0.1 and 1e20 is not a multiple of 3. Beyond
+// 2^53 a whole number can be written to more digits than that spelling keeps, so
+// its exact binary value is accepted too.
 func isMultipleOf(n any, divisor float64) bool {
-	x, y := decimalRat(n), decimalRat(divisor)
-	return x != nil && y != nil && y.Sign() != 0 && x.Quo(x, y).IsInt()
+	return divides(decimalRat(divisor), decimalRat(n)) || divides(wholeRat(divisor), wholeRat(n))
+}
+
+// divides reports whether x is a whole multiple of divisor.
+func divides(divisor, x *big.Rat) bool {
+	return x != nil && divisor != nil && divisor.Sign() != 0 && new(big.Rat).Quo(x, divisor).IsInt()
+}
+
+// wholeRat returns the exact value of v, or nil when it is not a whole number.
+func wholeRat(v any) *big.Rat {
+	x := exactNumber(v)
+	if x == nil || !x.IsInt() {
+		return nil
+	}
+	r, _ := x.Rat(nil)
+	return r
 }
 
 // decimalRat returns the number v spells, or nil when v is not a finite number.

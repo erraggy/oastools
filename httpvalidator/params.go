@@ -167,6 +167,19 @@ func (d *ParamDeserializer) DeserializeHeaderParam(value string, param *parser.P
 	return d.deserializeSimple(value, param.Schema, explode)
 }
 
+// deserializeHeaderLines deserializes every field line of a header. Repeated
+// lines of a list-valued header continue one list (RFC 9110 section 5.3); any
+// other value is taken from the first.
+func (d *ParamDeserializer) deserializeHeaderLines(lines []string, param *parser.Parameter) any {
+	if param.Type != "array" && !isArraySchema(param.Schema) {
+		lines = lines[:1]
+	}
+	if isInlineParam(param) {
+		return d.deserializeInline(lines, param)
+	}
+	return d.DeserializeHeaderParam(strings.Join(lines, ","), param)
+}
+
 // DeserializeCookieParam deserializes a cookie parameter value.
 // Cookie parameters default to style "form" with explode=false.
 func (d *ParamDeserializer) DeserializeCookieParam(value string, param *parser.Parameter) any {
@@ -436,6 +449,10 @@ func (d *ParamDeserializer) deserializeForm(values []string, schema *parser.Sche
 
 // deserializeDelimited handles space and pipe delimited styles.
 func (d *ParamDeserializer) deserializeDelimited(values []string, delimiter string, schema *parser.Schema) any {
+	if len(values) == 0 {
+		return values
+	}
+
 	// Join all values and split by delimiter
 	joined := strings.Join(values, delimiter)
 	parts := strings.Split(joined, delimiter)
@@ -466,6 +483,9 @@ func coerceType(value, schemaType string) any {
 	case "integer":
 		if i, err := strconv.ParseInt(value, 10, 64); err == nil {
 			return i
+		}
+		if u, err := strconv.ParseUint(value, 10, 64); err == nil {
+			return u
 		}
 		return value
 	case "number":

@@ -2,6 +2,7 @@ package builder
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -395,4 +396,39 @@ func TestOAS2TupleItemsAndBooleanExclusiveBounds(t *testing.T) {
 func TestOAS2BodyParameterKeepsExtensions(t *testing.T) {
 	b := newOAS2().AddParameter("b", parser.ParamInBody, "body", []string{}, WithParamExtension("x-a", 1))
 	assert.Equal(t, map[string]any{"x-a": 1}, requireValidOAS2(t, b).Parameters["b"].Extra)
+}
+
+func TestOAS2ParameterWithSeveralTypesIsNotNarrowed(t *testing.T) {
+	both := []any{"string", "integer"}
+	for name, tt := range map[string]struct {
+		schema *parser.Schema
+		check  func(*testing.T, *parser.Parameter)
+	}{
+		"element": {&parser.Schema{Type: "array", Items: &parser.Schema{Type: both}}, func(t *testing.T, p *parser.Parameter) {
+			assert.Nil(t, p.Items)
+		}},
+		"parameter": {&parser.Schema{Type: both}, func(t *testing.T, p *parser.Parameter) {
+			assert.Empty(t, p.Type)
+		}},
+		"nullable element": {&parser.Schema{Type: "array", Items: &parser.Schema{Type: []any{"null", "string"}}}, func(t *testing.T, p *parser.Parameter) {
+			assert.Equal(t, &parser.Items{Type: "string"}, p.Items)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc, err := newOAS2().AddParameter("p", parser.ParamInQuery, "q", nil, WithParamSchema(tt.schema)).BuildOAS2()
+			require.NoError(t, err)
+			tt.check(t, doc.Parameters["p"])
+		})
+	}
+}
+
+func TestOAS2RefusesNaNExclusiveBound(t *testing.T) {
+	limit := 1.0
+	for field, schema := range map[string]*parser.Schema{
+		"exclusiveMaximum": {Type: "number", Maximum: &limit, ExclusiveMaximum: math.NaN()},
+		"exclusiveMinimum": {Type: "array", Items: &parser.Schema{Type: "number", Minimum: &limit, ExclusiveMinimum: float32(math.NaN())}},
+	} {
+		_, err := newOAS2().AddParameter("p", parser.ParamInQuery, "q", nil, WithParamSchema(schema)).BuildOAS2()
+		require.ErrorContains(t, err, field)
+	}
 }
