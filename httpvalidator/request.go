@@ -123,7 +123,7 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 		processed[name] = true
 
 		// Check for empty value if not allowed
-		if len(values) == 1 && values[0] == "" && !param.AllowEmptyValue {
+		if len(values) == 1 && values[0] == "" && !allowsEmpty(param) {
 			if flags.includeWarnings {
 				result.addWarning(
 					fmt.Sprintf("query.%s", name),
@@ -549,7 +549,17 @@ func replayBody(body io.ReadCloser, read []byte, readErr error) io.ReadCloser {
 
 // isAllowedEmpty reports whether values is the empty value param permits.
 func isAllowedEmpty(values []string, param *parser.Parameter) bool {
-	return param.AllowEmptyValue && len(values) == 1 && values[0] == ""
+	return len(values) == 1 && values[0] == "" && allowsEmpty(param)
+}
+
+// allowsEmpty reports whether allowEmptyValue applies to param. OAS 3.x ignores
+// it for the styles that cannot serialize an undefined value.
+func allowsEmpty(param *parser.Parameter) bool {
+	switch param.Style {
+	case "spaceDelimited", "pipeDelimited", "deepObject":
+		return false
+	}
+	return param.AllowEmptyValue
 }
 
 // errorReader fails every read with err.

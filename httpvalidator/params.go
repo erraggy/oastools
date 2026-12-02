@@ -138,9 +138,14 @@ func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Val
 		}
 		propName := key[len(prefix) : len(prefix)+propEnd]
 
-		if len(values) == 1 {
-			result[propName] = d.coerceValue(values[0], d.getPropertySchema(schema, propName))
-		} else {
+		propSchema := d.getPropertySchema(schema, propName)
+		switch {
+		// Repeated values with nothing to type them by stay as they came.
+		case isArraySchema(propSchema) && (len(values) == 1 || propSchema.Items != nil):
+			result[propName] = d.coerceArray(values, propSchema)
+		case len(values) == 1:
+			result[propName] = d.coerceValue(values[0], propSchema)
+		default:
 			result[propName] = values
 		}
 	}
@@ -171,7 +176,8 @@ func (d *ParamDeserializer) DeserializeHeaderParam(value string, param *parser.P
 // lines of a list-valued header continue one list (RFC 9110 section 5.3); any
 // other value is taken from the first.
 func (d *ParamDeserializer) deserializeHeaderLines(lines []string, param *parser.Parameter) any {
-	if param.Type != "array" && !isArraySchema(param.Schema) {
+	// A simple style object is a comma separated list too.
+	if param.Type != "array" && !isArraySchema(param.Schema) && !isObjectSchema(param.Schema) {
 		lines = lines[:1]
 	}
 	if isInlineParam(param) {
@@ -473,7 +479,21 @@ func (d *ParamDeserializer) coerceValue(value string, schema *parser.Schema) any
 		return value
 	}
 
-	return coerceType(value, getSchemaType(schema))
+	// The first listed type that reads the value wins, since a type list admits
+	// a value matching any member.
+	for _, schemaType := range getSchemaTypes(schema) {
+		switch schemaType {
+		case "string":
+			return value
+		case "null":
+			continue
+		}
+		coerced := coerceType(value, schemaType)
+		if _, unread := coerced.(string); !unread {
+			return coerced
+		}
+	}
+	return value
 }
 
 // coerceType converts a string value to the Go type that holds schemaType,

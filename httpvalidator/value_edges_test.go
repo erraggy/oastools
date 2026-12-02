@@ -2,6 +2,7 @@ package httpvalidator
 
 import (
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -319,4 +320,90 @@ paths:
 		param := &parser.Parameter{Name: "q", Style: "pipeDelimited", Schema: &parser.Schema{Type: "array"}}
 		assert.Empty(t, NewParamDeserializer().DeserializeQueryParam(nil, param))
 	})
+}
+
+type namedCount int
+
+// String must not be what numeric checks read.
+func (namedCount) String() string { return "many" }
+
+type namedText string
+
+func TestGoValuesAreHeldToTheirJSONConstraints(t *testing.T) {
+	one, ten := 1, 10.0
+	for name, tt := range map[string]struct {
+		data   any
+		schema *parser.Schema
+		valid  bool
+	}{
+		"named int below minimum":  {namedCount(5), &parser.Schema{Type: "integer", Minimum: &ten, Enum: []any{5}}, false},
+		"named int multiple":       {namedCount(20), &parser.Schema{Type: "integer", MultipleOf: &ten}, true},
+		"named int not a multiple": {namedCount(25), &parser.Schema{Type: "integer", MultipleOf: &ten}, false},
+		"named string too long":    {namedText("abc"), &parser.Schema{Type: "string", MaxLength: &one}, false},
+		"named string in enum":     {namedText("a"), &parser.Schema{Type: "string", Enum: []any{"a"}}, true},
+		"string in named enum":     {"a", &parser.Schema{Enum: []any{namedText("a")}}, true},
+		"typed slice too long":     {[]string{"a", "b"}, &parser.Schema{Type: "array", MaxItems: &one}, false},
+		"typed map too large":      {map[string]string{"a": "", "b": ""}, &parser.Schema{Type: "object", MaxProperties: &one}, false},
+		"fraction as number":       {float32(1.5), &parser.Schema{Type: []string{"integer", "number"}}, true},
+		"fraction as integer":      {float32(1.5), &parser.Schema{Type: []string{"integer", "string"}}, false},
+		"equal numbers repeat":     {[]any{1, 1.0}, &parser.Schema{UniqueItems: true}, false},
+		"zeros repeat":             {[]any{0.0, math.Copysign(0, -1)}, &parser.Schema{UniqueItems: true}, false},
+		"arrays that print alike":  {[]any{[]any{"a b"}, []any{"a", "b"}}, &parser.Schema{UniqueItems: true}, true},
+		"objects that repeat":      {[]any{map[string]any{"a": 1, "b": 2}, map[string]any{"b": 2.0, "a": 1.0}}, &parser.Schema{UniqueItems: true}, false},
+		"number beside its text":   {[]any{1, "1"}, &parser.Schema{UniqueItems: true}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errs := NewSchemaValidator().Validate(tt.data, tt.schema, "v")
+			assert.Equal(t, tt.valid, len(errs) == 0, "%v", errs)
+		})
+	}
+}
+
+func TestStylesTypeListsAndRepeatedValues(t *testing.T) {
+	v := newTestValidator(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /p:
+    get:
+      parameters:
+        - {name: sp, in: query, style: spaceDelimited, allowEmptyValue: true, schema: {type: array, items: {type: integer}}}
+        - {name: pi, in: query, style: pipeDelimited, allowEmptyValue: true, schema: {type: array, items: {type: integer}}}
+        - {name: fo, in: query, allowEmptyValue: true, schema: {type: array, items: {type: integer}}}
+        - {name: n, in: query, schema: {type: [integer, number]}}
+        - {name: b, in: query, schema: {type: ["null", boolean, integer]}}
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            properties:
+              tags: {type: array, maxItems: 1}
+              ids: {type: array, items: {type: integer}}
+        - {name: X-O, in: header, schema: {type: object, required: [b], properties: {a: {type: integer}, b: {type: integer}}}}
+      responses: {"200": {description: ok}}
+`)
+	for target, valid := range map[string]bool{
+		"/p?sp=":                  false,
+		"/p?pi=":                  false,
+		"/p?fo=":                  true,
+		"/p?n=1.5":                true,
+		"/p?n=x":                  false,
+		"/p?b=5":                  true,
+		"/p?f[tags]=a":            true,
+		"/p?f[tags]=a&f[tags]=b":  false,
+		"/p?f[ids]=1&f[ids]=2":    true,
+		"/p?f[ids]=1&f[ids]=nope": false,
+	} {
+		result, err := v.ValidateRequest(httptest.NewRequest(http.MethodGet, target, nil))
+		require.NoError(t, err)
+		assert.Equal(t, valid, result.Valid, "%s: %v", target, result.Errors)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/p", nil)
+	req.Header.Add("X-O", "a,1")
+	req.Header.Add("X-O", "b,2")
+	result, err := v.ValidateRequest(req)
+	require.NoError(t, err)
+	assert.True(t, result.Valid, "%v", result.Errors)
 }

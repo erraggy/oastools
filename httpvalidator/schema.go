@@ -15,6 +15,7 @@ import (
 	"github.com/erraggy/oastools/parser"
 	"maps"
 	"slices"
+	"strconv"
 	"unicode/utf8"
 )
 
@@ -55,6 +56,7 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 		return nil
 	}
 
+	data = jsonShape(data)
 	var errors []ValidationError
 
 	// null is a value like any other: type decides whether it is admitted (3.0
@@ -105,6 +107,7 @@ func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path str
 
 	dataType := getDataType(data)
 
+	fractional := false
 	for _, schemaType := range types {
 		if typeMatches(dataType, schemaType) {
 			// Additional check: if schema expects integer but data is a float64,
@@ -113,19 +116,20 @@ func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path str
 				// Trunc rather than an int64 round trip, which a large value overflows.
 				if n := reflect.ValueOf(data); n.CanFloat() &&
 					(math.IsInf(n.Float(), 0) || n.Float() != math.Trunc(n.Float())) {
-					msg := "value must be an integer"
-					if !v.redactValues {
-						msg = fmt.Sprintf("value must be an integer, got %v", data)
-					}
-					return []ValidationError{{
-						Path:     path,
-						Message:  msg,
-						Severity: SeverityError,
-					}}
+					fractional = true
+					continue // another type in the list may still admit it
 				}
 			}
 			return nil
 		}
+	}
+
+	if fractional {
+		msg := "value must be an integer"
+		if !v.redactValues {
+			msg = fmt.Sprintf("value must be an integer, got %v", data)
+		}
+		return []ValidationError{{Path: path, Message: msg, Severity: SeverityError}}
 	}
 
 	return []ValidationError{{
@@ -416,6 +420,53 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	return errors
 }
 
+// jsonShape returns v as the type a JSON decoder would use for it, so that a
+// named type, a typed slice or a typed map is held to the same constraints as
+// the plain value. A byte slice is left alone, since JSON writes it as a string.
+// Only the outer value is converted; its members are converted when reached.
+func jsonShape(v any) any {
+	switch v.(type) {
+	case nil, string, bool, float32, float64, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64, []any, map[string]any:
+		return v
+	}
+
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.String:
+		return rv.String()
+	case reflect.Bool:
+		return rv.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return rv.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return rv.Uint()
+	case reflect.Float32:
+		return float32(rv.Float())
+	case reflect.Float64:
+		return rv.Float()
+	case reflect.Slice, reflect.Array:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			return v
+		}
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = rv.Index(i).Interface()
+		}
+		return out
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String {
+			return v
+		}
+		out := make(map[string]any, rv.Len())
+		for iter := rv.MapRange(); iter.Next(); {
+			out[iter.Key().String()] = iter.Value().Interface()
+		}
+		return out
+	}
+	return v
+}
+
 // jsonEqual reports whether a and b are the same JSON value. Numbers compare by
 // value at any depth, since a decoded enum member and a request value need not
 // share a Go type.
@@ -423,6 +474,7 @@ func jsonEqual(a, b any) bool {
 	if x, y := exactNumber(a), exactNumber(b); x != nil && y != nil {
 		return x.Cmp(y) == 0
 	}
+	a, b = jsonShape(a), jsonShape(b)
 	switch x := a.(type) {
 	case []any:
 		y, ok := b.([]any)
@@ -771,17 +823,48 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 	return false
 }
 
-// hasDuplicates checks if an array has duplicate values.
+// hasDuplicates reports whether two elements are the same JSON value.
 func hasDuplicates(arr []any) bool {
-	seen := make(map[string]bool)
+	seen := make(map[string]bool, len(arr))
+	var key []byte
 	for _, item := range arr {
-		key := fmt.Sprintf("%T:%v", item, item)
-		if seen[key] {
+		key = appendJSONKey(key[:0], item)
+		if seen[string(key)] {
 			return true
 		}
-		seen[key] = true
+		seen[string(key)] = true
 	}
 	return false
+}
+
+// appendJSONKey appends a spelling of v that two values share exactly when
+// jsonEqual holds, so duplicates are found without comparing every pair.
+func appendJSONKey(key []byte, v any) []byte {
+	if n := exactNumber(v); n != nil {
+		if n.Sign() == 0 {
+			return append(key, '0')
+		}
+		return n.Append(key, 'p', 0)
+	}
+	switch x := jsonShape(v).(type) {
+	case string:
+		return strconv.AppendQuote(key, x)
+	case []any:
+		key = append(key, '[')
+		for _, item := range x {
+			key = append(appendJSONKey(key, item), ',')
+		}
+		return append(key, ']')
+	case map[string]any:
+		key = append(key, '{')
+		for _, name := range slices.Sorted(maps.Keys(x)) {
+			key = append(strconv.AppendQuote(key, name), ':')
+			key = append(appendJSONKey(key, x[name]), ',')
+		}
+		return append(key, '}')
+	default:
+		return fmt.Appendf(key, "%T:%v", x, x)
+	}
 }
 
 // Format validation helpers
