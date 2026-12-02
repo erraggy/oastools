@@ -4,7 +4,7 @@ This document provides a comprehensive overview of the `oastools` project, desig
 
 ## Project Overview
 
-`oastools` is a Go-based command-line interface (CLI) and library for working with OpenAPI specifications (OAS). It provides a rich set of features for parsing, validating, converting, diffing, joining, and building OAS documents, as well as generating Go code from them. The project supports all OpenAPI versions from 2.0 to 3.2.0.
+`oastools` is a Go-based command-line interface (CLI) and library for working with OpenAPI specifications (OAS). It provides a rich set of features for parsing, validating, converting, diffing, joining, and building OAS documents, as well as generating Go code from them. The project supports all OpenAPI versions from 2.0 to 3.2.1.
 
 The project is structured as a Go module with several public packages, each corresponding to a major feature:
 

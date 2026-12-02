@@ -751,6 +751,8 @@ if result.SourceFormat == parser.SourceFormatJSON {
 os.WriteFile("openapi.yaml", output, 0600)
 ```
 
+Converting OAS 2.0 to 3.x renames any component name OAS 3.x forbids (for example `*Pet` becomes `Pet`) and rewrites its references; each rename is a warning naming the old and new name.
+
 ### Joiner Package
 
 The joiner package provides joining for multiple OpenAPI Specification documents.
@@ -1465,8 +1467,8 @@ fmt.Println(string(data))
 **OAS Version Selection:**
 
 ```go
-// Build for OAS 3.2.0 (latest)
-spec := builder.New(parser.OASVersion320)
+// Build for OAS 3.2.1 (latest)
+spec := builder.New(parser.OASVersion321)
 
 // Build for OAS 3.1.x
 spec := builder.New(parser.OASVersion310)

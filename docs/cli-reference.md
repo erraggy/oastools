@@ -127,7 +127,7 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: v1.70.0
+oastools version: v1.70.1
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 2.5 KiB
@@ -335,7 +335,7 @@ curl -s https://example.com/openapi.yaml | oastools fix -q - > fixed.yaml
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: v1.70.0
+oastools version: v1.70.1
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Paths: 3
@@ -451,7 +451,7 @@ curl -s https://example.com/openapi.yaml | oastools parse -q -
 OpenAPI Specification Parser
 ============================
 
-oastools version: v1.70.0
+oastools version: v1.70.1
 Specification: petstore.yaml
 OAS Version: 3.0.3
 Source Size: 15.2 KiB
@@ -516,9 +516,9 @@ oastools convert [flags] <file|url|->
 |--------|--------|-------|
 | OAS 2.0 | OAS 3.0.x | Full support |
 | OAS 2.0 | OAS 3.1.x | Full support |
-| OAS 2.0 | OAS 3.2.x | Full support |
+| OAS 2.0 | OAS 3.2.x | Full support. A `definitions`, `parameters`, `responses` or `securityDefinitions` key outside `^[a-zA-Z0-9._-]+$` is renamed and every reference to it rewritten; each rename is a warning, so `--strict` fails on it |
 | OAS 3.x | OAS 2.0 | Some features cannot be converted |
-| OAS 3.x | OAS 3.y (higher) | Version updates supported |
+| OAS 3.x | OAS 3.y (higher) | Version updates supported. To 3.2.1 or later, a cookie parameter with `explode: false` is reported and preserved |
 | OAS 3.2.x | OAS 3.0.x / 3.1.x | Lossy: each 3.2 field in use is reported and preserved, so the result is not valid for the target until you act on it |
 
 ### Examples
@@ -574,7 +574,7 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: v1.70.0
+oastools version: v1.70.1
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
@@ -834,7 +834,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: v1.70.0
+oastools version: v1.70.1
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3
@@ -951,7 +951,7 @@ The diff output includes document statistics showing paths, operations, and sche
 OpenAPI Specification Diff
 ==========================
 
-oastools version: v1.70.0
+oastools version: v1.70.1
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -976,7 +976,7 @@ Changes (5):
 OpenAPI Specification Diff
 ==========================
 
-oastools version: v1.70.0
+oastools version: v1.70.1
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1284,7 +1284,7 @@ Optional fields (not in required array) use pointer types when `--no-pointers` i
 - **Format Preservation**: Input files determine output format (JSON → JSON, YAML → YAML)
 - **At least one generation mode required**: If none of `--client`, `--server`, or `--types` are specified, types generation is enabled by default
 - **Package naming**: Go package names must be valid identifiers (lowercase, no hyphens)
-- **Schema support**: Generates code for all OAS versions (2.0, 3.0.x, 3.1.x, 3.2.0)
+- **Schema support**: Generates code for all OAS versions (2.0, 3.0.x, 3.1.x, 3.2.x)
 - **Validation tags**: Generated structs include `validate` struct tags for integration with validation libraries
 
 ### Exit Codes
