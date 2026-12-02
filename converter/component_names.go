@@ -224,6 +224,12 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 		return
 	}
 	for _, oldName := range maputil.SortedKeys(r.schemas) {
+		// A discriminated schema is also selected by its own name, so a renamed
+		// one keeps its original name as a value too.
+		if self := dst.Components.Schemas[r.schemaName(oldName)]; self != nil {
+			addDiscriminatorMapping(self, oldName, r.schemaName(oldName))
+		}
+
 		child := src.Definitions[oldName]
 		if child == nil {
 			continue
@@ -241,16 +247,22 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 				parentName = pathutil.DecodeRefToken(rest)
 			}
 			parent := dst.Components.Schemas[r.schemaName(parentName)]
-			if parent == nil || parent.Discriminator == nil {
-				continue
-			}
-			if _, mapped := parent.Discriminator.Mapping[oldName]; mapped {
-				continue
-			}
-			if parent.Discriminator.Mapping == nil {
-				parent.Discriminator.Mapping = make(map[string]string)
-			}
-			parent.Discriminator.Mapping[oldName] = kindSchemas.refPrefix + r.schemaName(oldName)
+			addDiscriminatorMapping(parent, oldName, r.schemaName(oldName))
 		}
 	}
+}
+
+// addDiscriminatorMapping maps value to the schema newName on schema's
+// discriminator, unless schema has none or already maps value.
+func addDiscriminatorMapping(schema *parser.Schema, value, newName string) {
+	if schema == nil || schema.Discriminator == nil {
+		return
+	}
+	if _, mapped := schema.Discriminator.Mapping[value]; mapped {
+		return
+	}
+	if schema.Discriminator.Mapping == nil {
+		schema.Discriminator.Mapping = make(map[string]string)
+	}
+	schema.Discriminator.Mapping[value] = kindSchemas.refPrefix + newName
 }

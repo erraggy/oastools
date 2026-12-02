@@ -349,3 +349,26 @@ func TestConvertRenamedChildKeepsExistingDiscriminatorMapping(t *testing.T) {
 	r.addDiscriminatorMappings(src, dst)
 	assert.Equal(t, "#/components/schemas/Other", d.Mapping["*Cat"])
 }
+
+func TestConvertRenamedDiscriminatedBaseKeepsItsOwnName(t *testing.T) {
+	spec := `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  "*Pet":
+    type: object
+    discriminator: kind
+    properties:
+      kind: {type: string}
+  "*Plain": {type: object}
+`
+	pr, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err)
+	result, err := ConvertWithOptions(WithParsed(*pr), WithTargetVersion("3.1.2"))
+	require.NoError(t, err)
+
+	doc := result.Document.(*parser.OAS3Document)
+	assert.Equal(t, "#/components/schemas/Pet", doc.Components.Schemas["Pet"].Discriminator.Mapping["*Pet"])
+	assert.Nil(t, doc.Components.Schemas["Plain"].Discriminator)
+}
