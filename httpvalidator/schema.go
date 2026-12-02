@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"encoding"
 	"fmt"
 	"math"
 	"math/big"
@@ -420,14 +421,25 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	return errors
 }
 
-// jsonShape returns v as the type a JSON decoder would use for it, so that a
-// named type, a typed slice or a typed map is held to the same constraints as
-// the plain value. A byte slice is left alone, since JSON writes it as a string.
-// Only the outer value is converted; its members are converted when reached.
+// jsonShape returns v as the type a JSON decoder would give back for it, so that
+// a named type, a typed slice or a typed map is held to the same constraints as
+// the plain value, and a nil slice, map or pointer is null. A byte slice is left
+// alone, since JSON writes it as a string. Only the outer value is converted;
+// its members are converted when reached.
 func jsonShape(v any) any {
-	switch v.(type) {
+	switch x := v.(type) {
 	case nil, string, bool, float32, float64, int, int8, int16, int32, int64,
-		uint, uint8, uint16, uint32, uint64, []any, map[string]any:
+		uint, uint8, uint16, uint32, uint64:
+		return v
+	case []any:
+		if x == nil {
+			return nil
+		}
+		return v
+	case map[string]any:
+		if x == nil {
+			return nil
+		}
 		return v
 	}
 
@@ -445,26 +457,63 @@ func jsonShape(v any) any {
 		return float32(rv.Float())
 	case reflect.Float64:
 		return rv.Float()
-	case reflect.Slice, reflect.Array:
+	case reflect.Pointer:
+		if rv.IsNil() {
+			return nil
+		}
+	case reflect.Slice:
+		if rv.IsNil() {
+			return nil
+		}
+		// An array of bytes, unlike a slice of them, is written as an array.
 		if rv.Type().Elem().Kind() == reflect.Uint8 {
 			return v
 		}
-		out := make([]any, rv.Len())
-		for i := range out {
-			out[i] = rv.Index(i).Interface()
-		}
-		return out
+		return jsonArray(rv)
+	case reflect.Array:
+		return jsonArray(rv)
 	case reflect.Map:
-		if rv.Type().Key().Kind() != reflect.String {
-			return v
+		if rv.IsNil() {
+			return nil
 		}
 		out := make(map[string]any, rv.Len())
 		for iter := rv.MapRange(); iter.Next(); {
-			out[iter.Key().String()] = iter.Value().Interface()
+			name, ok := jsonName(iter.Key())
+			if !ok {
+				return v
+			}
+			out[name] = iter.Value().Interface()
 		}
 		return out
 	}
 	return v
+}
+
+// jsonArray returns the elements of a slice or array value.
+func jsonArray(rv reflect.Value) []any {
+	out := make([]any, rv.Len())
+	for i := range out {
+		out[i] = rv.Index(i).Interface()
+	}
+	return out
+}
+
+// jsonName returns the member name JSON writes for a map key, if it can write it.
+func jsonName(key reflect.Value) (string, bool) {
+	if key.Kind() == reflect.String {
+		return key.String(), true
+	}
+	if m, ok := key.Interface().(encoding.TextMarshaler); ok {
+		text, err := m.MarshalText()
+		return string(text), err == nil
+	}
+	switch key.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(key.Int(), 10), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return strconv.FormatUint(key.Uint(), 10), true
+	}
+	return "", false
 }
 
 // jsonEqual reports whether a and b are the same JSON value. Numbers compare by
@@ -825,7 +874,7 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 
 // hasDuplicates reports whether two elements are the same JSON value.
 func hasDuplicates(arr []any) bool {
-	seen := make(map[string]bool, len(arr))
+	seen := make(map[string]bool) // unsized, as a duplicate may end the scan early
 	var key []byte
 	for _, item := range arr {
 		key = appendJSONKey(key[:0], item)

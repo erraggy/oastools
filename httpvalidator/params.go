@@ -366,7 +366,7 @@ func (d *ParamDeserializer) deserializeMatrixArray(value, paramName string, sche
 		parts := strings.Split(value[len(prefix):], ",")
 		return d.coerceArray(parts, schema)
 	}
-	return nil
+	return []any{} // no elements, which a nil slice would report as null
 }
 
 // deserializeMatrixObject handles object deserialization in matrix style.

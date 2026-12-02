@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -406,4 +407,51 @@ paths:
 	result, err := v.ValidateRequest(req)
 	require.NoError(t, err)
 	assert.True(t, result.Valid, "%v", result.Errors)
+}
+
+func TestNilAndContainerGoValues(t *testing.T) {
+	one := 1
+	array, object := &parser.Schema{Type: "array"}, &parser.Schema{Type: "object"}
+	for name, tt := range map[string]struct {
+		data   any
+		schema *parser.Schema
+		valid  bool
+	}{
+		"byte array is an array":      {[2]byte{1, 2}, &parser.Schema{Type: "array", MaxItems: &one}, false},
+		"byte slice is left alone":    {[]byte{1, 2}, &parser.Schema{MaxItems: &one}, true},
+		"nil slice is not an array":   {[]string(nil), array, false},
+		"nil any slice is null":       {[]any(nil), &parser.Schema{Type: "null"}, true},
+		"nil map is not an object":    {map[string]any(nil), object, false},
+		"nil typed map is null":       {map[string]int(nil), &parser.Schema{Type: "null"}, true},
+		"nil pointer is null":         {(*string)(nil), &parser.Schema{Type: "null"}, true},
+		"empty slice stays an array":  {[]string{}, array, true},
+		"empty array is not null":     {[]any{}, &parser.Schema{Enum: []any{[]string(nil)}}, false},
+		"empty object is not null":    {map[string]any{}, &parser.Schema{Enum: []any{map[string]int(nil)}}, false},
+		"null matches a nil member":   {nil, &parser.Schema{Enum: []any{[]string(nil)}}, true},
+		"integer keyed map too large": {map[int]string{1: "", 2: ""}, &parser.Schema{Type: "object", MaxProperties: &one}, false},
+		"integer keys are names":      {map[uint]int{7: 1}, &parser.Schema{Type: "object", Required: []string{"7"}}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errs := NewSchemaValidator().Validate(tt.data, tt.schema, "v")
+			assert.Equal(t, tt.valid, len(errs) == 0, "%v", errs)
+		})
+	}
+}
+
+func TestMatrixArrayWithoutItsNameIsEmpty(t *testing.T) {
+	param := &parser.Parameter{Name: "id", In: parser.ParamInPath, Style: styleMatrix, Schema: &parser.Schema{Type: "array"}}
+	value := NewParamDeserializer().DeserializePathParam(";other=1", param)
+	assert.Equal(t, []any{}, value)
+}
+
+func TestEarlyDuplicateAllocatesLittle(t *testing.T) {
+	arr := make([]any, 1<<20)
+	for i := range arr {
+		arr[i] = 0.0
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	require.True(t, hasDuplicates(arr))
+	runtime.ReadMemStats(&after)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(1<<20))
 }
