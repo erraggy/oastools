@@ -766,25 +766,6 @@ func TestGetDataType(t *testing.T) {
 	}
 }
 
-func TestToFloat64(t *testing.T) {
-	tests := []struct {
-		input    any
-		expected float64
-	}{
-		{int(42), 42.0},
-		{int32(42), 42.0},
-		{int64(42), 42.0},
-		{float32(3.14), float64(float32(3.14))},
-		{float64(3.14), 3.14},
-		{"invalid", 0}, // Non-numeric returns 0
-	}
-
-	for _, tt := range tests {
-		result := toFloat64(tt.input)
-		assert.Equal(t, tt.expected, result, "toFloat64(%T(%v))", tt.input, tt.input)
-	}
-}
-
 func TestHasDuplicates(t *testing.T) {
 	tests := []struct {
 		arr      []any

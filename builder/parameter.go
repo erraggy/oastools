@@ -1,8 +1,12 @@
 package builder
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
+	"reflect"
 	"regexp"
 
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -360,27 +364,22 @@ func (b *Builder) AddParameter(name string, in string, paramName string, paramTy
 	// Apply type/format overrides (schemaOverride takes precedence)
 	schema = applyTypeFormatOverrides(schema, pCfg)
 
-	// Apply constraints to schema for OAS 3.x
-	if b.version != parser.OASVersion20 {
-		schema = applyParamConstraintsToSchema(schema, pCfg)
-	}
-
 	param := &parser.Parameter{
 		Name:        paramName,
 		In:          in,
 		Description: pCfg.description,
 		Required:    required,
 		Deprecated:  pCfg.deprecated,
-		Schema:      schema,
 		Example:     pCfg.example,
 	}
 
-	// Apply constraints directly to parameter for OAS 2.0
 	if b.version == parser.OASVersion20 {
-		// Apply type/format to parameter-level fields for OAS 2.0
-		applyTypeFormatOverridesToOAS2Param(param, schema, pCfg)
-		applyParamConstraintsToParam(param, pCfg)
+		if err := finishOAS2Param(param, schema, pCfg); err != nil {
+			b.errors = append(b.errors, err)
+			return b
+		}
 	} else {
+		param.Schema = applyParamConstraintsToSchema(schema, pCfg)
 		// OAS 3.x: Extensions are still applied to the parameter (not schema)
 		if len(pCfg.extensions) > 0 {
 			param.Extra = pCfg.extensions
@@ -595,9 +594,215 @@ func applyTypeFormatOverrides(schema *parser.Schema, cfg *paramConfig) *parser.S
 	return result
 }
 
-// applyTypeFormatOverridesToOAS2Param applies type/format to an OAS 2.0 parameter.
-// In OAS 2.0, type and format are top-level parameter fields (not nested in schema).
-// This function copies type/format from the schema and applies any overrides.
+// finishOAS2Param describes a parameter the way OAS 2.0 does. A body parameter
+// carries a schema. Every other location declares the value on the parameter
+// itself and has no schema field.
+//
+// schema must already carry the type, format and schema overrides. An error
+// means OAS 2.0 cannot hold what the schema says, and param is not to be used.
+func finishOAS2Param(param *parser.Parameter, schema *parser.Schema, cfg *paramConfig) error {
+	if param.In == parser.ParamInBody {
+		param.Schema = applyParamConstraintsToSchema(schema, cfg)
+		if len(cfg.extensions) > 0 {
+			param.Extra = cfg.extensions
+		}
+		return nil
+	}
+
+	if err := checkOAS2Schema(schema, cfg); err != nil {
+		return err
+	}
+
+	param.Schema = nil
+	// Copied so the parameter shares nothing with the caller's schema.
+	schema = schema.DeepCopy()
+	applyTypeFormatOverridesToOAS2Param(param, schema, cfg)
+	applyParamConstraintsToParam(param, cfg)
+
+	// A numeric exclusive bound on the schema and a bound option both apply, so
+	// the two are merged rather than one overwriting half of the other.
+	if schema != nil {
+		param.Maximum, param.ExclusiveMaximum = oas2Bound(cmp.Or(cfg.maximum, schema.Maximum), schema.ExclusiveMaximum, true)
+		param.Minimum, param.ExclusiveMinimum = oas2Bound(cmp.Or(cfg.minimum, schema.Minimum), schema.ExclusiveMinimum, false)
+		param.ExclusiveMaximum = param.ExclusiveMaximum || cfg.exclusiveMaximum
+		param.ExclusiveMinimum = param.ExclusiveMinimum || cfg.exclusiveMinimum
+	}
+	return nil
+}
+
+// checkOAS2Schema refuses a schema, or an items schema under it, that says
+// something an OAS 2.0 parameter would silently lose: a keyword with no inline
+// spelling, or an integer exclusive bound that the float64 holding it would
+// move. A $ref is left to validation, which reports the type it leaves unnamed.
+func checkOAS2Schema(schema *parser.Schema, cfg *paramConfig) error {
+	minimum, maximum := cfg.minimum, cfg.maximum
+	seen := make(map[*parser.Schema]bool)
+	for schema != nil {
+		if seen[schema] {
+			return &ConstraintError{Field: "items", Message: "schema items refer to themselves"}
+		}
+		seen[schema] = true
+
+		for _, keyword := range []struct {
+			name string
+			set  bool
+		}{
+			{"allOf", len(schema.AllOf) > 0},
+			{"anyOf", len(schema.AnyOf) > 0},
+			{"oneOf", len(schema.OneOf) > 0},
+			{"not", schema.Not != nil},
+			{"if", schema.If != nil},
+			{"const", schema.Const != nil},
+		} {
+			if keyword.set {
+				return &ConstraintError{Field: keyword.name, Message: "an OAS 2.0 non-body parameter cannot express this keyword"}
+			}
+		}
+
+		for _, bound := range []struct {
+			field     string
+			exclusive any
+			inclusive *float64
+			upper     bool
+		}{
+			{"exclusiveMinimum", schema.ExclusiveMinimum, cmp.Or(minimum, schema.Minimum), false},
+			{"exclusiveMaximum", schema.ExclusiveMaximum, cmp.Or(maximum, schema.Maximum), true},
+		} {
+			if v := reflect.ValueOf(bound.exclusive); v.CanFloat() && math.IsNaN(v.Float()) {
+				return &ConstraintError{Field: bound.field, Message: "NaN is not a bound"}
+			}
+			exact := exactInteger(bound.exclusive)
+			if exact == nil {
+				continue
+			}
+			// A stricter inclusive bound replaces this one, so it is never written.
+			if bound.inclusive != nil && stricterBound(*bound.inclusive, exact, bound.upper) {
+				continue
+			}
+			if _, accuracy := exact.Float64(); accuracy != big.Exact {
+				return &ConstraintError{
+					Field:   bound.field,
+					Message: fmt.Sprintf("%v has no exact OAS 2.0 representation", bound.exclusive),
+				}
+			}
+		}
+
+		// The options apply to the parameter, not to its elements.
+		minimum, maximum = nil, nil
+		schema, _ = schema.Items.(*parser.Schema) // a tuple has no OAS 2.0 form
+	}
+	return nil
+}
+
+// exactInteger returns v without rounding when it is of an integer type, and
+// nil otherwise.
+func exactInteger(v any) *big.Float {
+	switch n := reflect.ValueOf(v); {
+	case n.CanInt():
+		return new(big.Float).SetInt64(n.Int())
+	case n.CanUint():
+		return new(big.Float).SetUint64(n.Uint())
+	}
+	return nil
+}
+
+// stricterBound reports whether bound admits less than limit does.
+func stricterBound(bound float64, limit *big.Float, upper bool) bool {
+	if math.IsNaN(bound) {
+		return false
+	}
+	order := big.NewFloat(bound).Cmp(limit)
+	return (upper && order < 0) || (!upper && order > 0)
+}
+
+// oas2Type returns the one type a schema names beside null, or "" when it names
+// none or several: OAS 2.0 holds a single type, and picking one of several would
+// reject values the schema admits.
+func oas2Type(schema *parser.Schema) string {
+	var found string
+	for _, t := range schemautil.GetSchemaTypes(schema) {
+		if t == "null" || t == found {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = t
+	}
+	return found
+}
+
+// oas2Items builds the Items Object for the elements of an array schema. It
+// returns nil when OAS 2.0 cannot name the element (an object, a $ref, an
+// untyped schema or a tuple), which leaves validation to report the array.
+func oas2Items(schema *parser.Schema) *parser.Items {
+	if _, isTuple := schemautil.SchemaTuple(schema.Items); isTuple {
+		return nil
+	}
+	elem, ok := schema.Items.(*parser.Schema)
+	// A $ref names its own constraints, which an Items Object cannot carry.
+	if !ok || elem == nil || elem.Ref != "" {
+		return nil
+	}
+
+	items := &parser.Items{
+		Type:             oas2Type(elem),
+		Format:           elem.Format,
+		CollectionFormat: elem.CollectionFormat,
+		Default:          elem.Default,
+		Enum:             elem.Enum,
+		MaxLength:        elem.MaxLength,
+		MinLength:        elem.MinLength,
+		Pattern:          elem.Pattern,
+		MaxItems:         elem.MaxItems,
+		MinItems:         elem.MinItems,
+		UniqueItems:      elem.UniqueItems,
+		MultipleOf:       elem.MultipleOf,
+	}
+	items.Maximum, items.ExclusiveMaximum = oas2Bound(elem.Maximum, elem.ExclusiveMaximum, true)
+	items.Minimum, items.ExclusiveMinimum = oas2Bound(elem.Minimum, elem.ExclusiveMinimum, false)
+
+	switch items.Type {
+	case "string", "number", "integer", "boolean":
+		return items
+	case "array":
+		if items.Items = oas2Items(elem); items.Items != nil {
+			return items
+		}
+	}
+	return nil
+}
+
+// oas2Bound spells a bound as OAS 2.0 does: a number beside a boolean flag. A
+// numeric exclusive bound (OAS 3.1) gives way only to a stricter inclusive one.
+func oas2Bound(bound *float64, exclusive any, upper bool) (*float64, bool) {
+	if flag, ok := exclusive.(bool); ok {
+		return bound, flag
+	}
+	var limit float64
+	switch v := reflect.ValueOf(exclusive); {
+	case v.CanInt():
+		limit = float64(v.Int())
+	case v.CanUint():
+		limit = float64(v.Uint())
+	case v.CanFloat():
+		limit = v.Float()
+	default:
+		return bound, false
+	}
+	if exact := exactInteger(exclusive); bound != nil {
+		if exact == nil {
+			exact = big.NewFloat(limit)
+		}
+		if stricterBound(*bound, exact, upper) {
+			return bound, false
+		}
+	}
+	return &limit, true
+}
+
+// applyTypeFormatOverridesToOAS2Param copies the value a schema describes onto
+// an OAS 2.0 parameter's own fields and applies any type or format overrides.
 //
 // Precedence:
 //  1. schemaOverride.Type/Format takes highest precedence
@@ -609,17 +814,29 @@ func applyTypeFormatOverrides(schema *parser.Schema, cfg *paramConfig) *parser.S
 func applyTypeFormatOverridesToOAS2Param(param *parser.Parameter, schema *parser.Schema, cfg *paramConfig) {
 	// Start with inferred type/format from schema
 	if schema != nil {
-		if typeStr := schemautil.GetPrimaryType(schema); typeStr != "" {
+		if typeStr := oas2Type(schema); typeStr != "" {
 			param.Type = typeStr
 		}
 		param.Format = schema.Format
+		param.CollectionFormat = schema.CollectionFormat
+		param.Default = schema.Default
+		param.Enum = schema.Enum
+		param.Maximum, param.ExclusiveMaximum = oas2Bound(schema.Maximum, schema.ExclusiveMaximum, true)
+		param.Minimum, param.ExclusiveMinimum = oas2Bound(schema.Minimum, schema.ExclusiveMinimum, false)
+		param.MaxLength = schema.MaxLength
+		param.MinLength = schema.MinLength
+		param.Pattern = schema.Pattern
+		param.MaxItems = schema.MaxItems
+		param.MinItems = schema.MinItems
+		param.UniqueItems = schema.UniqueItems
+		param.MultipleOf = schema.MultipleOf
 	}
 
 	// Apply overrides (schemaOverride takes precedence over individual overrides)
 	if cfg.schemaOverride != nil {
 		// Schema.Type is any to support OAS 3.1 array types
 		// For OAS 2.0, extract the primary (non-null) type
-		if typeStr := schemautil.GetPrimaryType(cfg.schemaOverride); typeStr != "" {
+		if typeStr := oas2Type(cfg.schemaOverride); typeStr != "" {
 			param.Type = typeStr
 		}
 		param.Format = cfg.schemaOverride.Format
@@ -630,6 +847,10 @@ func applyTypeFormatOverridesToOAS2Param(param *parser.Parameter, schema *parser
 		if cfg.formatOverride != "" {
 			param.Format = cfg.formatOverride
 		}
+	}
+
+	if schema != nil && param.Type == "array" {
+		param.Items = oas2Items(schema)
 	}
 }
 

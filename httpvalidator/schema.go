@@ -1,7 +1,10 @@
 package httpvalidator
 
 import (
+	"encoding"
 	"fmt"
+	"math"
+	"math/big"
 	"reflect"
 	"regexp"
 	"strings"
@@ -11,6 +14,10 @@ import (
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
+	"maps"
+	"slices"
+	"strconv"
+	"unicode/utf8"
 )
 
 // SchemaValidator validates data values against OpenAPI schemas.
@@ -50,39 +57,28 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 		return nil
 	}
 
+	data = jsonShape(data)
 	var errors []ValidationError
 
-	// Handle nullable
-	if data == nil {
-		if v.isNullable(schema) {
-			return nil
+	// null is a value like any other: type decides whether it is admitted (3.0
+	// widens that with nullable), then enum and composition apply to it.
+	if data != nil || !schema.Nullable {
+		errors = v.validateType(data, schema, path)
+		// If type validation failed, skip constraint validation
+		if len(errors) > 0 {
+			if data == nil {
+				errors[0].Message = "value cannot be null"
+			}
+			return errors
 		}
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  "value cannot be null",
-			Severity: SeverityError,
-		})
-		return errors
-	}
-
-	// Validate type
-	typeErrors := v.validateType(data, schema, path)
-	errors = append(errors, typeErrors...)
-
-	// If type validation failed, skip constraint validation
-	if len(typeErrors) > 0 {
-		return errors
 	}
 
 	// Validate constraints based on data type
 	switch d := data.(type) {
 	case string:
 		errors = append(errors, v.validateString(d, schema, path)...)
-	case float64:
+	case float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		errors = append(errors, v.validateNumber(d, schema, path)...)
-	case int, int64:
-		num := toFloat64(d)
-		errors = append(errors, v.validateNumber(num, schema, path)...)
 	case bool:
 		// No additional constraints for boolean
 	case []any:
@@ -102,24 +98,6 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 	return errors
 }
 
-// isNullable checks if a schema allows null values.
-func (v *SchemaValidator) isNullable(schema *parser.Schema) bool {
-	// OAS 3.0 style: nullable: true
-	if schema.Nullable {
-		return true
-	}
-
-	// OAS 3.1+ style: type includes "null"
-	types := getSchemaTypes(schema)
-	for _, t := range types {
-		if t == "null" {
-			return true
-		}
-	}
-
-	return false
-}
-
 // validateType validates that the data matches the schema type(s).
 func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path string) []ValidationError {
 	types := getSchemaTypes(schema)
@@ -130,27 +108,29 @@ func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path str
 
 	dataType := getDataType(data)
 
+	fractional := false
 	for _, schemaType := range types {
 		if typeMatches(dataType, schemaType) {
 			// Additional check: if schema expects integer but data is a float64,
 			// verify it has no fractional part
 			if schemaType == "integer" && dataType == "number" {
-				if f, ok := data.(float64); ok {
-					if f != float64(int64(f)) {
-						msg := "value must be an integer"
-						if !v.redactValues {
-							msg = fmt.Sprintf("value must be an integer, got %v", f)
-						}
-						return []ValidationError{{
-							Path:     path,
-							Message:  msg,
-							Severity: SeverityError,
-						}}
-					}
+				// Trunc rather than an int64 round trip, which a large value overflows.
+				if n := reflect.ValueOf(data); n.CanFloat() &&
+					(math.IsInf(n.Float(), 0) || n.Float() != math.Trunc(n.Float())) {
+					fractional = true
+					continue // another type in the list may still admit it
 				}
 			}
 			return nil
 		}
+	}
+
+	if fractional {
+		msg := "value must be an integer"
+		if !v.redactValues {
+			msg = fmt.Sprintf("value must be an integer, got %v", data)
+		}
+		return []ValidationError{{Path: path, Message: msg, Severity: SeverityError}}
 	}
 
 	return []ValidationError{{
@@ -164,20 +144,26 @@ func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path str
 func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path string) []ValidationError {
 	var errors []ValidationError
 
+	// JSON Schema counts characters, not bytes.
+	var length int
+	if schema.MinLength != nil || schema.MaxLength != nil {
+		length = utf8.RuneCountInString(s)
+	}
+
 	// minLength
-	if schema.MinLength != nil && len(s) < *schema.MinLength {
+	if schema.MinLength != nil && length < *schema.MinLength {
 		errors = append(errors, ValidationError{
 			Path:     path,
-			Message:  fmt.Sprintf("string length %d is less than minimum %d", len(s), *schema.MinLength),
+			Message:  fmt.Sprintf("string length %d is less than minimum %d", length, *schema.MinLength),
 			Severity: SeverityError,
 		})
 	}
 
 	// maxLength
-	if schema.MaxLength != nil && len(s) > *schema.MaxLength {
+	if schema.MaxLength != nil && length > *schema.MaxLength {
 		errors = append(errors, ValidationError{
 			Path:     path,
-			Message:  fmt.Sprintf("string length %d exceeds maximum %d", len(s), *schema.MaxLength),
+			Message:  fmt.Sprintf("string length %d exceeds maximum %d", length, *schema.MaxLength),
 			Severity: SeverityError,
 		})
 	}
@@ -209,22 +195,57 @@ func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path s
 }
 
 // validateNumber validates numeric constraints.
-func (v *SchemaValidator) validateNumber(n float64, schema *parser.Schema, path string) []ValidationError {
+func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path string) []ValidationError {
+	// A type-only schema costs nothing more, however many numbers it types.
+	// OAS 3.1 gives an exclusive bound as a number of its own; nil here for the
+	// 3.0 boolean form, which qualifies minimum or maximum instead.
+	var above, below *big.Float
+	if schema.ExclusiveMinimum != nil {
+		above = exactNumber(schema.ExclusiveMinimum)
+	}
+	if schema.ExclusiveMaximum != nil {
+		below = exactNumber(schema.ExclusiveMaximum)
+	}
+	if schema.Minimum == nil && schema.Maximum == nil && schema.MultipleOf == nil &&
+		above == nil && below == nil {
+		return nil
+	}
+
 	var errors []ValidationError
+
+	// Named in messages after "value", and left out when redacting.
+	shown := ""
+	if !v.redactValues {
+		shown = fmt.Sprintf(" %v", n)
+	}
+
+	// Compared without rounding: a large integer has no float64 of its own.
+	// order is nil for NaN, which no bound rejects.
+	var exact *big.Float
+	if schema.Minimum != nil || schema.Maximum != nil || above != nil || below != nil {
+		exact = exactNumber(n)
+	}
+	order := func(bound float64) (int, bool) {
+		if exact == nil || math.IsNaN(bound) {
+			return 0, false
+		}
+		return exact.Cmp(big.NewFloat(bound)), true
+	}
 
 	// minimum
 	if schema.Minimum != nil {
 		excl := isExclusiveMinimum(schema)
-		if excl && n <= *schema.Minimum {
+		cmp, ok := order(*schema.Minimum)
+		if ok && excl && cmp <= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v must be greater than %v", n, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s must be greater than %v", shown, *schema.Minimum),
 				Severity: SeverityError,
 			})
-		} else if !excl && n < *schema.Minimum {
+		} else if ok && !excl && cmp < 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v is less than minimum %v", n, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s is less than minimum %v", shown, *schema.Minimum),
 				Severity: SeverityError,
 			})
 		}
@@ -233,29 +254,43 @@ func (v *SchemaValidator) validateNumber(n float64, schema *parser.Schema, path 
 	// maximum
 	if schema.Maximum != nil {
 		excl := isExclusiveMaximum(schema)
-		if excl && n >= *schema.Maximum {
+		cmp, ok := order(*schema.Maximum)
+		if ok && excl && cmp >= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v must be less than %v", n, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s must be less than %v", shown, *schema.Maximum),
 				Severity: SeverityError,
 			})
-		} else if !excl && n > *schema.Maximum {
+		} else if ok && !excl && cmp > 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v exceeds maximum %v", n, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s exceeds maximum %v", shown, *schema.Maximum),
 				Severity: SeverityError,
 			})
 		}
 	}
 
+	if exact != nil && above != nil && exact.Cmp(above) <= 0 {
+		errors = append(errors, ValidationError{
+			Path:     path,
+			Message:  fmt.Sprintf("value%s must be greater than %v", shown, schema.ExclusiveMinimum),
+			Severity: SeverityError,
+		})
+	}
+	if exact != nil && below != nil && exact.Cmp(below) >= 0 {
+		errors = append(errors, ValidationError{
+			Path:     path,
+			Message:  fmt.Sprintf("value%s must be less than %v", shown, schema.ExclusiveMaximum),
+			Severity: SeverityError,
+		})
+	}
+
 	// multipleOf
 	if schema.MultipleOf != nil && *schema.MultipleOf != 0 {
-		// Use modulo with tolerance for floating point precision
-		remainder := n / *schema.MultipleOf
-		if remainder != float64(int64(remainder)) {
+		if !isMultipleOf(n, *schema.MultipleOf) {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value %v is not a multiple of %v", n, *schema.MultipleOf),
+				Message:  fmt.Sprintf("value%s is not a multiple of %v", shown, *schema.MultipleOf),
 				Severity: SeverityError,
 			})
 		}
@@ -369,9 +404,14 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	if allowed, ok := schema.AdditionalProperties.(bool); ok && !allowed {
 		for name := range obj {
 			if _, defined := schema.Properties[name]; !defined {
+				// The name comes from the value, so redaction covers it too.
+				at, msg := path, "additional property is not allowed"
+				if !v.redactValues {
+					at, msg = path+"."+name, fmt.Sprintf("additional property %q is not allowed", name)
+				}
 				errors = append(errors, ValidationError{
-					Path:     path + "." + name,
-					Message:  fmt.Sprintf("additional property %q is not allowed", name),
+					Path:     at,
+					Message:  msg,
 					Severity: SeverityError,
 				})
 			}
@@ -381,10 +421,176 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	return errors
 }
 
+// jsonShape returns v as the type a JSON decoder would give back for it, so that
+// a named type, a typed slice or a typed map is held to the same constraints as
+// the plain value, and a nil slice, map or pointer is null. A byte slice is left
+// alone, since JSON writes it as a string. Only the outer value is converted;
+// its members are converted when reached.
+func jsonShape(v any) any {
+	switch x := v.(type) {
+	case nil, string, bool, float32, float64, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64:
+		return v
+	case []any:
+		if x == nil {
+			return nil
+		}
+		return v
+	case map[string]any:
+		if x == nil {
+			return nil
+		}
+		return v
+	}
+
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.String:
+		return rv.String()
+	case reflect.Bool:
+		return rv.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return rv.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return rv.Uint()
+	case reflect.Float32:
+		return float32(rv.Float())
+	case reflect.Float64:
+		return rv.Float()
+	case reflect.Pointer:
+		if rv.IsNil() {
+			return nil
+		}
+	case reflect.Slice:
+		if rv.IsNil() {
+			return nil
+		}
+		// An array of bytes, unlike a slice of them, is written as an array.
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			return v
+		}
+		return jsonArray(rv)
+	case reflect.Array:
+		return jsonArray(rv)
+	case reflect.Map:
+		if rv.IsNil() {
+			return nil
+		}
+		out := make(map[string]any, rv.Len())
+		for iter := rv.MapRange(); iter.Next(); {
+			name, ok := jsonName(iter.Key())
+			if !ok {
+				return v
+			}
+			out[name] = iter.Value().Interface()
+		}
+		return out
+	}
+	return v
+}
+
+// jsonArray returns the elements of a slice or array value.
+func jsonArray(rv reflect.Value) []any {
+	out := make([]any, rv.Len())
+	for i := range out {
+		out[i] = rv.Index(i).Interface()
+	}
+	return out
+}
+
+// jsonName returns the member name JSON writes for a map key, if it can write it.
+func jsonName(key reflect.Value) (string, bool) {
+	if key.Kind() == reflect.String {
+		return key.String(), true
+	}
+	if m, ok := key.Interface().(encoding.TextMarshaler); ok {
+		// A nil pointer key is written as "", and its method may not accept it.
+		if p := reflect.ValueOf(m); p.Kind() == reflect.Pointer && p.IsNil() {
+			return "", true
+		}
+		text, err := m.MarshalText()
+		return string(text), err == nil
+	}
+	switch key.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(key.Int(), 10), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return strconv.FormatUint(key.Uint(), 10), true
+	}
+	return "", false
+}
+
+// jsonEqual reports whether a and b are the same JSON value. Numbers compare by
+// value at any depth, since a decoded enum member and a request value need not
+// share a Go type.
+func jsonEqual(a, b any) bool {
+	if x, y := exactNumber(a), exactNumber(b); x != nil && y != nil {
+		return x.Cmp(y) == 0
+	}
+	a, b = jsonShape(a), jsonShape(b)
+	switch x := a.(type) {
+	case []any:
+		y, ok := b.([]any)
+		return ok && slices.EqualFunc(x, y, jsonEqual)
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		return ok && maps.EqualFunc(x, y, jsonEqual)
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+// exactNumber returns v without rounding, or nil when v is not a number.
+func exactNumber(v any) *big.Float {
+	rv := reflect.ValueOf(v)
+	switch {
+	case rv.CanInt():
+		return new(big.Float).SetInt64(rv.Int())
+	case rv.CanUint():
+		return new(big.Float).SetUint64(rv.Uint())
+	case rv.CanFloat() && !math.IsNaN(rv.Float()):
+		return big.NewFloat(rv.Float())
+	}
+	return nil
+}
+
+// isMultipleOf reports whether n divides exactly by divisor. A float is read as
+// the shortest decimal that spells it, the number a JSON document most likely
+// wrote, so 0.3 is a multiple of 0.1 and 1e20 is not a multiple of 3. Beyond
+// 2^53 a whole number can be written to more digits than that spelling keeps, so
+// its exact binary value is accepted too.
+func isMultipleOf(n any, divisor float64) bool {
+	return divides(decimalRat(divisor), decimalRat(n)) || divides(wholeRat(divisor), wholeRat(n))
+}
+
+// divides reports whether x is a whole multiple of divisor.
+func divides(divisor, x *big.Rat) bool {
+	return x != nil && divisor != nil && divisor.Sign() != 0 && new(big.Rat).Quo(x, divisor).IsInt()
+}
+
+// wholeRat returns the exact value of v, or nil when it is not a whole number.
+func wholeRat(v any) *big.Rat {
+	x := exactNumber(v)
+	if x == nil || !x.IsInt() {
+		return nil
+	}
+	r, _ := x.Rat(nil)
+	return r
+}
+
+// decimalRat returns the number v spells, or nil when v is not a finite number.
+func decimalRat(v any) *big.Rat {
+	// fmt prints a number in its shortest form, which Rat reads exactly.
+	r, ok := new(big.Rat).SetString(fmt.Sprint(v))
+	if !ok {
+		return nil
+	}
+	return r
+}
+
 // validateEnum validates that the value is one of the allowed enum values.
 func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path string) []ValidationError {
 	for _, allowed := range schema.Enum {
-		if reflect.DeepEqual(data, allowed) {
+		if jsonEqual(data, allowed) {
 			return nil
 		}
 	}
@@ -646,23 +852,6 @@ func typeMatches(dataType, schemaType string) bool {
 	return false
 }
 
-// toFloat64 converts numeric types to float64.
-func toFloat64(v any) float64 {
-	switch n := v.(type) {
-	case int:
-		return float64(n)
-	case int64:
-		return float64(n)
-	case int32:
-		return float64(n)
-	case float64:
-		return n
-	case float32:
-		return float64(n)
-	}
-	return 0
-}
-
 // isExclusiveMinimum checks if minimum is exclusive.
 func isExclusiveMinimum(schema *parser.Schema) bool {
 	if schema.ExclusiveMinimum == nil {
@@ -687,17 +876,48 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 	return false
 }
 
-// hasDuplicates checks if an array has duplicate values.
+// hasDuplicates reports whether two elements are the same JSON value.
 func hasDuplicates(arr []any) bool {
-	seen := make(map[string]bool)
+	seen := make(map[string]bool) // unsized, as a duplicate may end the scan early
+	var key []byte
 	for _, item := range arr {
-		key := fmt.Sprintf("%T:%v", item, item)
-		if seen[key] {
+		key = appendJSONKey(key[:0], item)
+		if seen[string(key)] {
 			return true
 		}
-		seen[key] = true
+		seen[string(key)] = true
 	}
 	return false
+}
+
+// appendJSONKey appends a spelling of v that two values share exactly when
+// jsonEqual holds, so duplicates are found without comparing every pair.
+func appendJSONKey(key []byte, v any) []byte {
+	if n := exactNumber(v); n != nil {
+		if n.Sign() == 0 {
+			return append(key, '0')
+		}
+		return n.Append(key, 'p', 0)
+	}
+	switch x := jsonShape(v).(type) {
+	case string:
+		return strconv.AppendQuote(key, x)
+	case []any:
+		key = append(key, '[')
+		for _, item := range x {
+			key = append(appendJSONKey(key, item), ',')
+		}
+		return append(key, ']')
+	case map[string]any:
+		key = append(key, '{')
+		for _, name := range slices.Sorted(maps.Keys(x)) {
+			key = append(strconv.AppendQuote(key, name), ':')
+			key = append(appendJSONKey(key, x[name]), ',')
+		}
+		return append(key, '}')
+	default:
+		return fmt.Appendf(key, "%T:%v", x, x)
+	}
 }
 
 // Format validation helpers

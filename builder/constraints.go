@@ -24,20 +24,20 @@ func (b *Builder) processParameters(paramBuilders []*parameterBuilder) []*parser
 			}
 
 			// Apply type/format overrides (schemaOverride takes precedence)
-			param.Schema = applyTypeFormatOverrides(param.Schema, pCfg)
+			schema := applyTypeFormatOverrides(param.Schema, pCfg)
 
-			if b.version != parser.OASVersion20 {
+			if b.version == parser.OASVersion20 {
+				if err := finishOAS2Param(param, schema, pCfg); err != nil {
+					b.errors = append(b.errors, err)
+					continue
+				}
+			} else {
 				// OAS 3.x: Apply constraints to schema
-				param.Schema = applyParamConstraintsToSchema(param.Schema, pCfg)
+				param.Schema = applyParamConstraintsToSchema(schema, pCfg)
 				// Extensions are still applied to the parameter (not schema)
 				if len(pCfg.extensions) > 0 {
 					param.Extra = pCfg.extensions
 				}
-			} else {
-				// OAS 2.0: Apply type/format to parameter-level fields
-				applyTypeFormatOverridesToOAS2Param(param, param.Schema, pCfg)
-				// Apply constraints directly to parameter
-				applyParamConstraintsToParam(param, pCfg)
 			}
 		}
 

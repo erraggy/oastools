@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
@@ -44,8 +46,8 @@ func (v *Validator) validatePathParams(pathParams map[string]string, pathTemplat
 		result.PathParams[name] = value
 
 		// Validate against schema
-		if param.Schema != nil {
-			errors := v.schemaValidator.Validate(value, param.Schema, fmt.Sprintf("path.%s", name))
+		if schema := v.paramSchema(param); schema != nil {
+			errors := v.schemaValidator.Validate(value, schema, fmt.Sprintf("path.%s", name))
 			for _, err := range errors {
 				result.addError(err.Path, err.Message, err.Severity)
 			}
@@ -121,7 +123,7 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 		processed[name] = true
 
 		// Check for empty value if not allowed
-		if len(values) == 1 && values[0] == "" && !param.AllowEmptyValue {
+		if len(values) == 1 && values[0] == "" && !allowsEmpty(param) {
 			if flags.includeWarnings {
 				result.addWarning(
 					fmt.Sprintf("query.%s", name),
@@ -130,13 +132,19 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 			}
 		}
 
+		// A permitted empty value stands for itself and is not typed.
+		if isAllowedEmpty(values, param) {
+			result.QueryParams[name] = ""
+			continue
+		}
+
 		// Deserialize according to style
 		value := deserializer.DeserializeQueryParam(values, param)
 		result.QueryParams[name] = value
 
 		// Validate against schema
-		if param.Schema != nil {
-			errors := v.schemaValidator.Validate(value, param.Schema, fmt.Sprintf("query.%s", name))
+		if schema := v.paramSchema(param); schema != nil {
+			errors := v.schemaValidator.Validate(value, schema, fmt.Sprintf("query.%s", name))
 			for _, err := range errors {
 				result.addError(err.Path, err.Message, err.Severity)
 			}
@@ -178,12 +186,11 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 	for lowerName, param := range defined {
 		// HTTP headers are case-insensitive, so check with canonical form
 		canonicalName := http.CanonicalHeaderKey(param.Name)
-		value := req.Header.Get(canonicalName)
+		lines := req.Header[canonicalName]
 
-		if value == "" {
-			// Check if header is present but empty vs not present at all
-			_, present := req.Header[canonicalName]
-			if !present && param.Required {
+		// A header present but empty has a value to check like any other.
+		if len(lines) == 0 {
+			if param.Required {
 				result.addError(
 					fmt.Sprintf("header.%s", param.Name),
 					fmt.Sprintf("required header parameter %q is missing", param.Name),
@@ -196,13 +203,13 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 		processed[lowerName] = true
 
 		// Deserialize according to style
-		deserializedValue := deserializer.DeserializeHeaderParam(value, param)
+		deserializedValue := deserializer.deserializeHeaderLines(lines, param)
 		result.HeaderParams[param.Name] = deserializedValue
 
 		// Validate against schema using redacting validator to prevent
 		// credential leakage in error messages (headers may contain Authorization, etc.)
-		if param.Schema != nil {
-			errors := v.sensitiveSchemaValidator.Validate(deserializedValue, param.Schema, fmt.Sprintf("header.%s", param.Name))
+		if schema := v.paramSchema(param); schema != nil {
+			errors := v.sensitiveSchemaValidator.Validate(deserializedValue, schema, fmt.Sprintf("header.%s", param.Name))
 			for _, err := range errors {
 				result.addError(err.Path, err.Message, err.Severity)
 			}
@@ -270,8 +277,8 @@ func (v *Validator) validateCookieParams(req *http.Request, pathTemplate string,
 
 		// Validate against schema using redacting validator to prevent
 		// credential leakage in error messages (cookies may contain session tokens, etc.)
-		if param.Schema != nil {
-			errs := v.sensitiveSchemaValidator.Validate(value, param.Schema, fmt.Sprintf("cookie.%s", name))
+		if schema := v.paramSchema(param); schema != nil {
+			errs := v.sensitiveSchemaValidator.Validate(value, schema, fmt.Sprintf("cookie.%s", name))
 			for _, err := range errs {
 				result.addError(err.Path, err.Message, err.Severity)
 			}
@@ -300,7 +307,7 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 	var bodyRequired bool
 
 	if v.parsed.IsOAS3() {
-		requestBody = operation.RequestBody
+		requestBody = v.resolveRequestBody(operation.RequestBody)
 		if requestBody != nil {
 			bodyRequired = requestBody.Required
 		}
@@ -315,15 +322,56 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		}
 	}
 
-	// Check if body is present
-	if req.Body == nil {
-		if bodyRequired {
+	// Check if body is present. A server request always has a non-nil Body, so
+	// presence is decided by whether it holds anything.
+	// As net/http does, a form already in PostForm or MultipartForm is the body:
+	// whoever parsed it has drained Body.
+	sent, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
+	parsedForm := sent == mediaTypeForm && len(req.PostForm) > 0
+	parsedMultipart := strings.HasPrefix(sent, "multipart/") && req.MultipartForm != nil
+	formParams := v.requiredFormParams(pathTemplate, operation)
+	if !parsedForm && !parsedMultipart && (bodyRequired || len(formParams) > 0) {
+		empty, err := isEmptyBody(req)
+		if err != nil {
 			result.addError(
 				string(LocationRequestBody),
-				"request body is required but missing",
+				fmt.Sprintf("failed to read request body: %s", truncateForError(err.Error(), maxErrorValueLen)),
+				SeverityError,
+			)
+			return
+		}
+		if empty {
+			if bodyRequired {
+				result.addError(
+					string(LocationRequestBody),
+					"request body is required but missing",
+					SeverityError,
+				)
+			}
+			for _, name := range formParams {
+				result.addError(
+					fmt.Sprintf("requestBody.%s", name),
+					fmt.Sprintf("required form field %q is missing", name),
+					SeverityError,
+				)
+			}
+			return
+		}
+	}
+	// Required form fields cannot arrive in a payload that is not a form.
+	if len(formParams) > 0 && sent != mediaTypeForm && !strings.HasPrefix(sent, "multipart/") {
+		for _, name := range formParams {
+			result.addError(
+				fmt.Sprintf("requestBody.%s", name),
+				fmt.Sprintf("required form field %q is missing: Content-Type %q carries no form fields",
+					name, truncateForError(req.Header.Get("Content-Type"), maxErrorValueLen)),
 				SeverityError,
 			)
 		}
+		return
+	}
+	// A parsed form needs no body to be checked.
+	if req.Body == nil && !parsedForm {
 		return
 	}
 
@@ -360,8 +408,11 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		}
 	}
 
-	// If no schema, we can't validate the body
-	if bodySchema == nil {
+	// If no schema, we can't validate the body. OAS 2.0 form fields are
+	// formData parameters, which need no body schema.
+	isInlineForm := v.parsed.IsOAS2() && mediaType == mediaTypeForm &&
+		len(v.getParametersByLocation(pathTemplate, operation, parser.ParamInFormData)) > 0
+	if bodySchema == nil && !isInlineForm {
 		return
 	}
 
@@ -375,9 +426,30 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		return
 	}
 
+	if parsedForm {
+		// Encoding the parsed values gives the form validators their usual input.
+		// The limit applies to what was sent, which the declared length says;
+		// encoding again need not give the same size, so it is only the
+		// fallback for a request that declared none.
+		encoded := []byte(req.PostForm.Encode())
+		size := req.ContentLength
+		if size <= 0 {
+			size = int64(len(encoded))
+		}
+		if maxSize := v.maxBodySizeOrDefault(); size > maxSize {
+			result.addError(string(LocationRequestBody),
+				fmt.Sprintf("request body size %d bytes exceeds maximum %d bytes", size, maxSize),
+				SeverityError)
+			return
+		}
+		v.validateFormBody(encoded, bodySchema, pathTemplate, operation, result)
+		return
+	}
+
 	// Read and parse body based on content type
 	maxSize := v.maxBodySizeOrDefault()
 	body, readErr := io.ReadAll(io.LimitReader(req.Body, maxSize+1))
+	unread(req, body, readErr)
 	if readErr != nil {
 		result.addError(
 			string(LocationRequestBody),
@@ -399,7 +471,7 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 	case strings.HasPrefix(mediaType, "application/json") || strings.HasSuffix(mediaType, "+json"):
 		v.validateJSONBody(body, bodySchema, result)
 
-	case mediaType == "application/x-www-form-urlencoded":
+	case mediaType == mediaTypeForm:
 		v.validateFormBody(body, bodySchema, pathTemplate, operation, result)
 
 	case strings.HasPrefix(mediaType, "text/"):
@@ -414,6 +486,86 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		}
 	}
 }
+
+// mediaTypeForm is the media type net/http parses into PostForm.
+const mediaTypeForm = "application/x-www-form-urlencoded"
+
+// requiredFormParams returns the names of an operation's required OAS 2.0
+// formData parameters, sorted.
+func (v *Validator) requiredFormParams(pathTemplate string, operation *parser.Operation) []string {
+	if !v.parsed.IsOAS2() {
+		return nil
+	}
+	var names []string
+	for _, param := range v.getParametersByLocation(pathTemplate, operation, parser.ParamInFormData) {
+		if param.Required {
+			names = append(names, param.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// isEmptyBody reports whether req has no body bytes, leaving the body as it was.
+// ContentLength cannot say: on a client request 0 also means unknown.
+func isEmptyBody(req *http.Request) (bool, error) {
+	if req.Body == nil {
+		return true, nil
+	}
+	var first [1]byte
+	var n int
+	var err error
+	for n == 0 && err == nil {
+		n, err = req.Body.Read(first[:])
+	}
+	if errors.Is(err, io.EOF) {
+		if n == 0 {
+			return true, nil
+		}
+		err = nil
+	}
+	unread(req, first[:n], err)
+	return false, err
+}
+
+// unread puts bytes already read back at the front of the request body, so the
+// handler after validation sees the whole of it. A read that failed is replayed
+// after them, so a partial body never passes for a complete one.
+func unread(req *http.Request, read []byte, readErr error) {
+	req.Body = replayBody(req.Body, read, readErr)
+}
+
+// replayBody returns body with the bytes already read from it back in front.
+func replayBody(body io.ReadCloser, read []byte, readErr error) io.ReadCloser {
+	var rest io.Reader = body
+	if readErr != nil {
+		rest = errorReader{readErr}
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(read), rest), body}
+}
+
+// isAllowedEmpty reports whether values is the empty value param permits.
+func isAllowedEmpty(values []string, param *parser.Parameter) bool {
+	return len(values) == 1 && values[0] == "" && allowsEmpty(param)
+}
+
+// allowsEmpty reports whether allowEmptyValue applies to param. OAS 3.x ignores
+// it for the styles that cannot serialize an undefined value.
+func allowsEmpty(param *parser.Parameter) bool {
+	switch param.Style {
+	case "spaceDelimited", "pipeDelimited", "deepObject":
+		return false
+	}
+	return param.AllowEmptyValue
+}
+
+// errorReader fails every read with err.
+type errorReader struct{ err error }
+
+func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 // getRequestBodySchema returns the schema for the given media type from a request body.
 func (v *Validator) getRequestBodySchema(requestBody *parser.RequestBody, mediaType string) *parser.Schema {
@@ -489,10 +641,19 @@ func (v *Validator) validateFormBody(body []byte, schema *parser.Schema, pathTem
 		result.addError(string(LocationRequestBody), fmt.Sprintf("invalid form body: %s", truncateForError(parseErr.Error(), maxErrorValueLen)), SeverityError)
 		return
 	}
+	deserializer := NewParamDeserializer()
 	formData := make(map[string]any, len(parsed))
-	for key, values := range parsed {
-		if len(values) > 0 {
-			formData[key] = values[0]
+	for key, sent := range parsed {
+		if len(sent) == 0 {
+			continue
+		}
+		// Form fields serialize like exploded form-style query parameters: a
+		// repeated key is an array, and each value is typed by its property.
+		property := deserializer.getPropertySchema(schema, key)
+		if isArraySchema(property) {
+			formData[key] = deserializer.coerceArray(sent, property)
+		} else {
+			formData[key] = deserializer.coerceValue(sent[0], property)
 		}
 	}
 
@@ -532,10 +693,17 @@ func (v *Validator) validateFormDataParams(body []byte, pathTemplate string, ope
 			continue
 		}
 
+		if isAllowedEmpty(values, param) {
+			continue
+		}
+
 		// For formData, we typically have single values
-		value := values[0]
-		if param.Schema != nil {
-			errors := v.schemaValidator.Validate(value, param.Schema, fmt.Sprintf("requestBody.%s", name))
+		var value any = values[0]
+		if isInlineParam(param) {
+			value = NewParamDeserializer().deserializeInline(values, param)
+		}
+		if schema := v.paramSchema(param); schema != nil {
+			errors := v.schemaValidator.Validate(value, schema, fmt.Sprintf("requestBody.%s", name))
 			for _, err := range errors {
 				result.addError(err.Path, err.Message, err.Severity)
 			}

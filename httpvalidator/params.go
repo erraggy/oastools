@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -39,6 +40,10 @@ func NewParamDeserializer() *ParamDeserializer {
 //   - label: dot-prefixed values, e.g., ".a.b.c"
 //   - matrix: semicolon-prefixed key=value, e.g., ";id=5"
 func (d *ParamDeserializer) DeserializePathParam(value string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline([]string{value}, param)
+	}
+
 	style := param.Style
 	if style == "" {
 		style = "simple"
@@ -74,6 +79,10 @@ func (d *ParamDeserializer) DeserializePathParam(value string, param *parser.Par
 //   - pipeDelimited: pipe-separated values
 //   - deepObject: nested object notation, e.g., "filter[status]=active"
 func (d *ParamDeserializer) DeserializeQueryParam(values []string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline(values, param)
+	}
+
 	style := param.Style
 	if style == "" {
 		style = "form"
@@ -129,9 +138,14 @@ func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Val
 		}
 		propName := key[len(prefix) : len(prefix)+propEnd]
 
-		if len(values) == 1 {
-			result[propName] = d.coerceValue(values[0], d.getPropertySchema(schema, propName))
-		} else {
+		propSchema := d.getPropertySchema(schema, propName)
+		switch {
+		// Repeated values with nothing to type them by stay as they came.
+		case isArraySchema(propSchema) && (len(values) == 1 || propSchema.Items != nil):
+			result[propName] = d.coerceArray(values, propSchema)
+		case len(values) == 1:
+			result[propName] = d.coerceValue(values[0], propSchema)
+		default:
 			result[propName] = values
 		}
 	}
@@ -142,6 +156,10 @@ func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Val
 // DeserializeHeaderParam deserializes a header parameter value.
 // Header parameters default to style "simple" with explode=false.
 func (d *ParamDeserializer) DeserializeHeaderParam(value string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline([]string{value}, param)
+	}
+
 	// Header params use simple style by default
 	// Currently only simple style is implemented for headers
 
@@ -154,9 +172,27 @@ func (d *ParamDeserializer) DeserializeHeaderParam(value string, param *parser.P
 	return d.deserializeSimple(value, param.Schema, explode)
 }
 
+// deserializeHeaderLines deserializes every field line of a header. Repeated
+// lines of a list-valued header continue one list (RFC 9110 section 5.3); any
+// other value is taken from the first.
+func (d *ParamDeserializer) deserializeHeaderLines(lines []string, param *parser.Parameter) any {
+	// A simple style object is a comma separated list too.
+	if param.Type != "array" && !isArraySchema(param.Schema) && !isObjectSchema(param.Schema) {
+		lines = lines[:1]
+	}
+	if isInlineParam(param) {
+		return d.deserializeInline(lines, param)
+	}
+	return d.DeserializeHeaderParam(strings.Join(lines, ","), param)
+}
+
 // DeserializeCookieParam deserializes a cookie parameter value.
 // Cookie parameters default to style "form" with explode=false.
 func (d *ParamDeserializer) DeserializeCookieParam(value string, param *parser.Parameter) any {
+	if isInlineParam(param) {
+		return d.deserializeInline([]string{value}, param)
+	}
+
 	// Cookie params use form style by default
 	// Currently only form style is implemented for cookies
 
@@ -330,7 +366,7 @@ func (d *ParamDeserializer) deserializeMatrixArray(value, paramName string, sche
 		parts := strings.Split(value[len(prefix):], ",")
 		return d.coerceArray(parts, schema)
 	}
-	return nil
+	return []any{} // no elements, which a nil slice would report as null
 }
 
 // deserializeMatrixObject handles object deserialization in matrix style.
@@ -419,6 +455,10 @@ func (d *ParamDeserializer) deserializeForm(values []string, schema *parser.Sche
 
 // deserializeDelimited handles space and pipe delimited styles.
 func (d *ParamDeserializer) deserializeDelimited(values []string, delimiter string, schema *parser.Schema) any {
+	if len(values) == 0 {
+		return values
+	}
+
 	// Join all values and split by delimiter
 	joined := strings.Join(values, delimiter)
 	parts := strings.Split(joined, delimiter)
@@ -439,16 +479,38 @@ func (d *ParamDeserializer) coerceValue(value string, schema *parser.Schema) any
 		return value
 	}
 
-	schemaType := getSchemaType(schema)
+	// The first listed type that reads the value wins, since a type list admits
+	// a value matching any member.
+	for _, schemaType := range getSchemaTypes(schema) {
+		switch schemaType {
+		case "string":
+			return value
+		case "null":
+			continue
+		}
+		coerced := coerceType(value, schemaType)
+		if _, unread := coerced.(string); !unread {
+			return coerced
+		}
+	}
+	return value
+}
 
+// coerceType converts a string value to the Go type that holds schemaType,
+// returning the string itself when it does not parse as one.
+func coerceType(value, schemaType string) any {
 	switch schemaType {
 	case "integer":
 		if i, err := strconv.ParseInt(value, 10, 64); err == nil {
 			return i
 		}
+		if u, err := strconv.ParseUint(value, 10, 64); err == nil {
+			return u
+		}
 		return value
 	case "number":
-		if f, err := strconv.ParseFloat(value, 64); err == nil {
+		// ParseFloat reads "NaN" and "Inf", which are not JSON numbers.
+		if f, err := strconv.ParseFloat(value, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return f
 		}
 		return value

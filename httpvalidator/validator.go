@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -26,6 +27,9 @@ import (
 type Validator struct {
 	// parsed holds the parsed OpenAPI specification
 	parsed *parser.ParseResult
+
+	// params follows parameter references
+	params paramutil.Resolver
 
 	// pathMatcherSet handles path template matching
 	pathMatcherSet *PathMatcherSet
@@ -74,6 +78,7 @@ func New(parsed *parser.ParseResult) (*Validator, error) {
 
 	v := &Validator{
 		parsed:                   parsed,
+		params:                   parameterResolver(parsed),
 		schemaValidator:          NewSchemaValidator(),
 		sensitiveSchemaValidator: NewRedactingSchemaValidator(),
 		IncludeWarnings:          true,
@@ -213,31 +218,26 @@ func (v *Validator) findMatchedOperation(req *http.Request, result *ResponseVali
 // getParameters returns all parameters for an operation, including path-level parameters.
 // Operation-level parameters override path-level parameters with the same name and location.
 func (v *Validator) getParameters(pathTemplate string, operation *parser.Operation) []*parser.Parameter {
-	pathItem := v.getPathItem(pathTemplate)
-	if pathItem == nil {
-		return operation.Parameters
-	}
-
 	// Merge path-level and operation-level parameters
 	// Operation parameters override path parameters with same name+in
 	paramMap := make(map[string]*parser.Parameter)
+	add := func(params []*parser.Parameter) {
+		for _, p := range params {
+			// A $ref parameter has no name or location until it is resolved.
+			if resolved, ok := v.params.Resolve(p); ok {
+				paramMap[resolved.In+":"+resolved.Name] = resolved
+			}
+		}
+	}
 
 	// Add path-level parameters first
-	for _, p := range pathItem.Parameters {
-		if p != nil {
-			key := p.In + ":" + p.Name
-			paramMap[key] = p
-		}
+	if pathItem := v.getPathItem(pathTemplate); pathItem != nil {
+		add(pathItem.Parameters)
 	}
 
 	// Override with operation-level parameters
 	if operation != nil {
-		for _, p := range operation.Parameters {
-			if p != nil {
-				key := p.In + ":" + p.Name
-				paramMap[key] = p
-			}
-		}
+		add(operation.Parameters)
 	}
 
 	// Convert back to slice
