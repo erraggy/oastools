@@ -232,3 +232,55 @@ func TestSelfReferentialItemsDoNotRecurse(t *testing.T) {
 		assert.Equal(t, []any{"a", "b"}, result.QueryParams["q"])
 	}
 }
+
+func TestReferenceNamesAndUnfollowableReferences(t *testing.T) {
+	v := newTestValidator(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /encoded:
+    post:
+      requestBody: {$ref: '#/components/requestBodies/P%65t'}
+      responses: {"200": {description: ok}}
+  /external:
+    post:
+      requestBody: {$ref: 'other.yaml#/components/requestBodies/Pet'}
+      responses: {"200": {description: ok}}
+components:
+  requestBodies:
+    Pet: {required: true, content: {application/json: {schema: {type: object}}}}
+`)
+
+	for target, valid := range map[string]bool{"/encoded": false, "/external": true} {
+		result, err := v.ValidateRequest(httptest.NewRequest(http.MethodPost, target, nil))
+		require.NoError(t, err)
+		assert.Equal(t, valid, result.Valid, "%s: %v", target, result.Errors)
+	}
+}
+
+// A document with no components has nothing for a reference to name.
+func TestReferencesWithoutComponents(t *testing.T) {
+	v := newTestValidator(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /p:
+    post:
+      parameters: [{$ref: '#/components/parameters/A'}]
+      requestBody: {$ref: '#/components/requestBodies/R'}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {$ref: '#/components/headers/H'}
+`)
+
+	req := httptest.NewRequest(http.MethodPost, "/p", nil)
+	result, err := v.ValidateRequest(req)
+	require.NoError(t, err)
+	assert.True(t, result.Valid, "%v", result.Errors)
+
+	response, err := v.ValidateResponseData(req, http.StatusOK, http.Header{}, nil)
+	require.NoError(t, err)
+	assert.True(t, response.Valid, "%v", response.Errors)
+}

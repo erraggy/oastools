@@ -168,3 +168,44 @@ func TestBoundsCompareLargeIntegersExactly(t *testing.T) {
 	atLeast := &parser.Schema{Minimum: &limit}
 	assert.NotEmpty(t, NewSchemaValidator().Validate(uint64(math.MaxUint64), atLeast, "v"))
 }
+
+func TestOAS2CollectionFormatsAndNestedItems(t *testing.T) {
+	v := newTestValidator(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /p:
+    get:
+      parameters:
+        - {name: spaces, in: query, type: array, collectionFormat: ssv, items: {type: integer}}
+        - {name: tabs, in: query, type: array, collectionFormat: tsv, items: {type: integer}}
+        - name: grid
+          in: query
+          type: array
+          collectionFormat: pipes
+          items:
+            type: array
+            items: {type: integer, minimum: 0, exclusiveMinimum: true, maximum: 10, exclusiveMaximum: true}
+        - {name: positive, in: query, type: integer, minimum: 0, exclusiveMinimum: true}
+        - {name: flag, in: query, type: boolean}
+      responses: {"200": {description: ok}}
+`)
+
+	for query, valid := range map[string]bool{
+		"spaces=1%202":         true,
+		"spaces=1%20x":         false,
+		"tabs=1%092":           true,
+		"tabs=1%09x":           false,
+		"grid=1,2%7C3":         true,
+		"grid=1,0":             false,
+		"grid=1,10":            false,
+		"grid=1,x":             false,
+		"positive=1":           true,
+		"positive=0":           false,
+		"flag=true&flag=false": false,
+	} {
+		result, err := v.ValidateRequest(httptest.NewRequest(http.MethodGet, "/p?"+query, nil))
+		require.NoError(t, err)
+		assert.Equal(t, valid, result.Valid, "%s: %v", query, result.Errors)
+	}
+}

@@ -378,3 +378,21 @@ func TestOAS2RefusesSelfReferentialItems(t *testing.T) {
 	_, err := newOAS2().AddParameter("p", parser.ParamInQuery, "q", nil, WithParamSchema(schema)).BuildOAS2()
 	require.ErrorContains(t, err, "refer to themselves")
 }
+
+func TestOAS2TupleItemsAndBooleanExclusiveBounds(t *testing.T) {
+	tuple := &parser.Schema{Type: "array", Items: []*parser.Schema{{Type: "string"}}}
+	doc, err := newOAS2().AddParameter("p", parser.ParamInQuery, "q", nil, WithParamSchema(tuple)).BuildOAS2()
+	require.NoError(t, err)
+	assert.Nil(t, doc.Parameters["p"].Items, "an Items Object cannot describe a tuple")
+
+	limit := 5.0
+	flagged := &parser.Schema{Type: "number", Maximum: &limit, ExclusiveMaximum: true}
+	p := requireValidOAS2(t, newOAS2().AddParameter("p", parser.ParamInQuery, "q", nil, WithParamSchema(flagged))).Parameters["p"]
+	assert.True(t, p.ExclusiveMaximum)
+	assert.InDelta(t, limit, *p.Maximum, 0)
+}
+
+func TestOAS2BodyParameterKeepsExtensions(t *testing.T) {
+	b := newOAS2().AddParameter("b", parser.ParamInBody, "body", []string{}, WithParamExtension("x-a", 1))
+	assert.Equal(t, map[string]any{"x-a": 1}, requireValidOAS2(t, b).Parameters["b"].Extra)
+}
