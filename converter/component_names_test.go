@@ -372,3 +372,12 @@ definitions:
 	assert.Equal(t, "#/components/schemas/Pet", doc.Components.Schemas["Pet"].Discriminator.Mapping["*Pet"])
 	assert.Nil(t, doc.Components.Schemas["Plain"].Discriminator)
 }
+
+// "~1" in a reference token is "/", so with both a/b and a~1b defined,
+// "#/definitions/a~1b" is a/b and a literal a~1b is written a~01b.
+func TestConvertRenamedTokenUnescapesTildeFirst(t *testing.T) {
+	r := &componentRenames{schemas: map[string]string{"a/b": "slash", "a~1b": "tilde"}}
+	assert.Equal(t, "#/components/schemas/slash", r.rewriteRef("#/components/schemas/a~1b"))
+	assert.Equal(t, "#/components/schemas/tilde", r.rewriteRef("#/components/schemas/a~01b"))
+	assert.Equal(t, "#/components/schemas/slash", r.rewriteRef("#/components/schemas/a/b"))
+}

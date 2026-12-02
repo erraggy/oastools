@@ -186,6 +186,15 @@ func (c *Converter) oas2RefRewriter() refRewriter {
 	return func(ref string) string { return c.renames.rewriteRef(rewriteRefOAS2ToOAS3(ref)) }
 }
 
+// tokenSpellings lists the names a reference token may denote, in the order to
+// try them: the token with its "~1" and "~0" escapes undone, which is what RFC
+// 6901 says it means and what [pathutil.ResolvePointer] reads, then as written,
+// then fully decoded. A name genuinely containing "~" is spelled "~0" in a
+// reference, so unescaping first never loses it.
+func tokenSpellings(token string) [3]string {
+	return [3]string{pathutil.UnescapeRefToken(token), token, pathutil.DecodeRefToken(token)}
+}
+
 // lookupToken finds the renamed component a reference's remainder starts with
 // and returns its new name with the rest of the pointer, so
 // "*Pet/properties/id" keeps its "/properties/id".
@@ -197,12 +206,10 @@ func (c *Converter) oas2RefRewriter() refRewriter {
 func (r *componentRenames) lookupToken(renames map[string]string, rest string) (newName, suffix string, found bool) {
 	end := len(rest)
 	for {
-		token := rest[:end]
-		if n, ok := renames[token]; ok {
-			return n, rest[end:], true
-		}
-		if n, ok := renames[pathutil.DecodeRefToken(token)]; ok {
-			return n, rest[end:], true
+		for _, name := range tokenSpellings(rest[:end]) {
+			if n, ok := renames[name]; ok {
+				return n, rest[end:], true
+			}
 		}
 		end = strings.LastIndexByte(rest[:end], '/')
 		if end < 0 {
@@ -243,8 +250,11 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 				continue
 			}
 			parentName := rest
-			if _, exact := src.Definitions[rest]; !exact {
-				parentName = pathutil.DecodeRefToken(rest)
+			for _, name := range tokenSpellings(rest) {
+				if _, ok := src.Definitions[name]; ok {
+					parentName = name
+					break
+				}
 			}
 			parent := dst.Components.Schemas[r.schemaName(parentName)]
 			addDiscriminatorMapping(parent, oldName, r.schemaName(oldName))
