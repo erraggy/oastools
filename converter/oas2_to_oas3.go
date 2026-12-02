@@ -28,6 +28,10 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	c.dropOAS31InfoFields(dst.Info, targetVersion, result)
 	c.dropFreeTextTermsOfService(dst.Info, result)
 
+	renames := c.planComponentRenames(src, result)
+	c.renames = renames
+	defer func() { c.renames = nil }()
+
 	// Convert components
 	if src.Definitions != nil || src.Parameters != nil || src.Responses != nil || src.SecurityDefinitions != nil {
 		dst.Components = &parser.Components{
@@ -39,22 +43,22 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 
 		// Convert definitions to schemas
 		for name, schema := range src.Definitions {
-			dst.Components.Schemas[name] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", name))
+			dst.Components.Schemas[renames.schemaName(name)] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", name))
 		}
 
 		// Convert parameters
 		for name, param := range src.Parameters {
 			path := fmt.Sprintf("parameters.%s", name)
-			dst.Components.Parameters[name] = c.convertOAS2ParameterToOAS3(param, result, path)
+			dst.Components.Parameters[renames.paramName(name)] = c.convertOAS2ParameterToOAS3(param, result, path)
 		}
 
 		// Convert responses
 		for name, response := range src.Responses {
-			dst.Components.Responses[name] = c.convertOAS2ResponseToOAS3Old(response, src.Produces, targetVersion, result, fmt.Sprintf("components.responses.%s", name))
+			dst.Components.Responses[renames.responseName(name)] = c.convertOAS2ResponseToOAS3Old(response, src.Produces, targetVersion, result, fmt.Sprintf("components.responses.%s", name))
 		}
 
 		// Convert security definitions
-		c.convertSecurityDefinitions(src, dst, result)
+		c.convertSecurityDefinitions(src, dst, renames, result)
 	}
 
 	// Convert paths
@@ -74,11 +78,13 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 
 	// Global security is compatible
 	if len(src.Security) > 0 {
-		dst.Security = parser.DeepCopySecurityRequirements(src.Security)
+		dst.Security = renames.securityRequirements(parser.DeepCopySecurityRequirements(src.Security))
 	}
 
-	// Rewrite all $ref paths from OAS 2.0 to OAS 3.x format
-	c.rewriteAllRefsOAS2ToOAS3(dst)
+	// Rewrite all $ref paths from OAS 2.0 to OAS 3.x format, following any
+	// component renamed to satisfy the OAS 3.x name charset
+	renames.renameOperationSecurity(dst)
+	c.rewriteAllRefsOAS2ToOAS3(dst, c.oas2RefRewriter())
 
 	result.Document = dst
 	return nil
@@ -455,7 +461,7 @@ func (c *Converter) convertParameters(params []*parser.Parameter, result *Conver
 }
 
 // convertSecurityDefinitions converts OAS 2.0 securityDefinitions to OAS 3.x components.securitySchemes
-func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *parser.OAS3Document, result *ConversionResult) {
+func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *parser.OAS3Document, renames *componentRenames, result *ConversionResult) {
 	for name, secDef := range src.SecurityDefinitions {
 		path := fmt.Sprintf("securityDefinitions.%s", name)
 
@@ -506,7 +512,7 @@ func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *pa
 			scheme.Scheme = "basic"
 		}
 
-		dst.Components.SecuritySchemes[name] = scheme
+		dst.Components.SecuritySchemes[renames.securityName(name)] = scheme
 	}
 }
 

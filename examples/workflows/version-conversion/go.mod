@@ -7,4 +7,6 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0-rc.4
 )
 
+require golang.org/x/text v0.44.0 // indirect
+
 replace github.com/erraggy/oastools => ../../../

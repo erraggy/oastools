@@ -196,6 +196,7 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 	}
 
 	converted := &parser.Response{
+		Ref:         response.Ref,
 		Description: response.Description,
 		Headers:     c.convertHeadersToOAS3(response.Headers, result, path),
 		Extra:       parser.DeepCopyExtensions(response.Extra),
@@ -230,6 +231,7 @@ func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result 
 	}
 
 	converted := &parser.Response{
+		Ref:         response.Ref,
 		Description: response.Description,
 		Extra:       parser.DeepCopyExtensions(response.Extra),
 	}

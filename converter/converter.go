@@ -141,6 +141,9 @@ type Converter struct {
 	SourceMap *parser.SourceMap
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
+	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
+	// progress, nil outside one.
+	renames *componentRenames
 }
 
 // New creates a new Converter instance with default settings

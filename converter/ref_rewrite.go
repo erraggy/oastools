@@ -178,9 +178,14 @@ func walkSchemaRefs(schema *parser.Schema, rewrite refRewriter) {
 	})
 }
 
-// rewriteSchemaRefsOAS2ToOAS3 recursively rewrites all $ref values in a schema from OAS 2.0 to OAS 3.x format.
+// rewriteSchemaRefsOAS2ToOAS3With recursively rewrites all $ref values in a schema from OAS 2.0 to OAS 3.x format.
+func rewriteSchemaRefsOAS2ToOAS3With(schema *parser.Schema, rw refRewriter) {
+	walkSchemaRefs(schema, rw)
+}
+
+// rewriteSchemaRefsOAS2ToOAS3 rewrites with the plain OAS 2.0 to OAS 3.x prefix mapping.
 func rewriteSchemaRefsOAS2ToOAS3(schema *parser.Schema) {
-	walkSchemaRefs(schema, rewriteRefOAS2ToOAS3)
+	rewriteSchemaRefsOAS2ToOAS3With(schema, rewriteRefOAS2ToOAS3)
 }
 
 // rewriteSchemaRefsOAS3ToOAS2 recursively rewrites all $ref values in a schema from OAS 3.x to OAS 2.0 format.
@@ -188,18 +193,18 @@ func rewriteSchemaRefsOAS3ToOAS2(schema *parser.Schema) {
 	walkSchemaRefs(schema, rewriteRefOAS3ToOAS2)
 }
 
-// rewriteParameterRefsOAS2ToOAS3 rewrites $ref values in a parameter from OAS 2.0 to OAS 3.x format
-func rewriteParameterRefsOAS2ToOAS3(param *parser.Parameter) {
+// rewriteParameterRefsOAS2ToOAS3With rewrites $ref values in a parameter from OAS 2.0 to OAS 3.x format
+func rewriteParameterRefsOAS2ToOAS3With(param *parser.Parameter, rw refRewriter) {
 	if param == nil {
 		return
 	}
 
 	if param.Ref != "" {
-		param.Ref = rewriteRefOAS2ToOAS3(param.Ref)
+		param.Ref = rw(param.Ref)
 	}
 
 	// Rewrite refs in the schema
-	rewriteSchemaRefsOAS2ToOAS3(param.Schema)
+	rewriteSchemaRefsOAS2ToOAS3With(param.Schema, rw)
 }
 
 // rewriteParameterRefsOAS3ToOAS2 rewrites $ref values in a parameter from OAS 3.x to OAS 2.0 format
@@ -223,26 +228,26 @@ func rewriteParameterRefsOAS3ToOAS2(param *parser.Parameter) {
 	}
 }
 
-// rewriteResponseRefsOAS2ToOAS3 rewrites $ref values in a response from OAS 2.0 to OAS 3.x format
-func rewriteResponseRefsOAS2ToOAS3(response *parser.Response) {
+// rewriteResponseRefsOAS2ToOAS3With rewrites $ref values in a response from OAS 2.0 to OAS 3.x format
+func rewriteResponseRefsOAS2ToOAS3With(response *parser.Response, rw refRewriter) {
 	if response == nil {
 		return
 	}
 
 	if response.Ref != "" {
-		response.Ref = rewriteRefOAS2ToOAS3(response.Ref)
+		response.Ref = rw(response.Ref)
 	}
 
 	// Rewrite refs in the schema
-	rewriteSchemaRefsOAS2ToOAS3(response.Schema)
+	rewriteSchemaRefsOAS2ToOAS3With(response.Schema, rw)
 
 	// Rewrite refs in headers
 	for _, header := range response.Headers {
 		if header != nil {
 			if header.Ref != "" {
-				header.Ref = rewriteRefOAS2ToOAS3(header.Ref)
+				header.Ref = rw(header.Ref)
 			}
-			rewriteSchemaRefsOAS2ToOAS3(header.Schema)
+			rewriteSchemaRefsOAS2ToOAS3With(header.Schema, rw)
 		}
 	}
 }
@@ -292,22 +297,27 @@ func rewriteResponseRefsOAS3ToOAS2(response *parser.Response) {
 	}
 }
 
-// rewriteRequestBodyRefsOAS2ToOAS3 rewrites $ref values in a request body from OAS 2.0 to OAS 3.x format
-func rewriteRequestBodyRefsOAS2ToOAS3(requestBody *parser.RequestBody) {
+// rewriteRequestBodyRefsOAS2ToOAS3With rewrites $ref values in a request body from OAS 2.0 to OAS 3.x format
+func rewriteRequestBodyRefsOAS2ToOAS3With(requestBody *parser.RequestBody, rw refRewriter) {
 	if requestBody == nil {
 		return
 	}
 
 	if requestBody.Ref != "" {
-		requestBody.Ref = rewriteRefOAS2ToOAS3(requestBody.Ref)
+		requestBody.Ref = rw(requestBody.Ref)
 	}
 
 	// Rewrite refs in content media types
 	for _, mediaType := range requestBody.Content {
 		if mediaType != nil {
-			rewriteSchemaRefsOAS2ToOAS3(mediaType.Schema)
+			rewriteSchemaRefsOAS2ToOAS3With(mediaType.Schema, rw)
 		}
 	}
+}
+
+// rewriteRequestBodyRefsOAS2ToOAS3 rewrites with the plain OAS 2.0 to OAS 3.x prefix mapping.
+func rewriteRequestBodyRefsOAS2ToOAS3(requestBody *parser.RequestBody) {
+	rewriteRequestBodyRefsOAS2ToOAS3With(requestBody, rewriteRefOAS2ToOAS3)
 }
 
 // rewriteRequestBodyRefsOAS3ToOAS2 rewrites $ref values in a request body from OAS 3.x to OAS 2.0 format
@@ -328,19 +338,19 @@ func rewriteRequestBodyRefsOAS3ToOAS2(requestBody *parser.RequestBody) {
 	}
 }
 
-// rewritePathItemRefsOAS2ToOAS3 rewrites $ref values in a path item from OAS 2.0 to OAS 3.x format
-func rewritePathItemRefsOAS2ToOAS3(pathItem *parser.PathItem) {
+// rewritePathItemRefsOAS2ToOAS3With rewrites $ref values in a path item from OAS 2.0 to OAS 3.x format
+func rewritePathItemRefsOAS2ToOAS3With(pathItem *parser.PathItem, rw refRewriter) {
 	if pathItem == nil {
 		return
 	}
 
 	if pathItem.Ref != "" {
-		pathItem.Ref = rewriteRefOAS2ToOAS3(pathItem.Ref)
+		pathItem.Ref = rw(pathItem.Ref)
 	}
 
 	// Rewrite refs in parameters
 	for _, param := range pathItem.Parameters {
-		rewriteParameterRefsOAS2ToOAS3(param)
+		rewriteParameterRefsOAS2ToOAS3With(param, rw)
 	}
 
 	// Rewrite refs in each operation
@@ -352,15 +362,15 @@ func rewritePathItemRefsOAS2ToOAS3(pathItem *parser.PathItem) {
 
 		// Rewrite operation parameters
 		for _, param := range op.Parameters {
-			rewriteParameterRefsOAS2ToOAS3(param)
+			rewriteParameterRefsOAS2ToOAS3With(param, rw)
 		}
 
 		// Rewrite operation responses
 		if op.Responses != nil {
-			rewriteResponseRefsOAS2ToOAS3(op.Responses.Default)
+			rewriteResponseRefsOAS2ToOAS3With(op.Responses.Default, rw)
 
 			for _, response := range op.Responses.Codes {
-				rewriteResponseRefsOAS2ToOAS3(response)
+				rewriteResponseRefsOAS2ToOAS3With(response, rw)
 			}
 		}
 	}
@@ -411,7 +421,7 @@ func rewritePathItemRefsOAS3ToOAS2(pathItem *parser.PathItem) {
 }
 
 // rewriteAllRefsOAS2ToOAS3 rewrites all $ref values in an OAS 3.x document from OAS 2.0 to OAS 3.x format
-func (c *Converter) rewriteAllRefsOAS2ToOAS3(doc *parser.OAS3Document) {
+func (c *Converter) rewriteAllRefsOAS2ToOAS3(doc *parser.OAS3Document, rw refRewriter) {
 	if doc == nil {
 		return
 	}
@@ -419,45 +429,45 @@ func (c *Converter) rewriteAllRefsOAS2ToOAS3(doc *parser.OAS3Document) {
 	// Rewrite refs in components
 	if doc.Components != nil {
 		for _, schema := range doc.Components.Schemas {
-			rewriteSchemaRefsOAS2ToOAS3(schema)
+			rewriteSchemaRefsOAS2ToOAS3With(schema, rw)
 		}
 
 		for _, param := range doc.Components.Parameters {
-			rewriteParameterRefsOAS2ToOAS3(param)
+			rewriteParameterRefsOAS2ToOAS3With(param, rw)
 		}
 
 		for _, response := range doc.Components.Responses {
-			rewriteResponseRefsOAS2ToOAS3(response)
+			rewriteResponseRefsOAS2ToOAS3With(response, rw)
 		}
 
 		for _, requestBody := range doc.Components.RequestBodies {
-			rewriteRequestBodyRefsOAS2ToOAS3(requestBody)
+			rewriteRequestBodyRefsOAS2ToOAS3With(requestBody, rw)
 		}
 
 		for _, header := range doc.Components.Headers {
 			if header != nil {
 				if header.Ref != "" {
-					header.Ref = rewriteRefOAS2ToOAS3(header.Ref)
+					header.Ref = rw(header.Ref)
 				}
-				rewriteSchemaRefsOAS2ToOAS3(header.Schema)
+				rewriteSchemaRefsOAS2ToOAS3With(header.Schema, rw)
 			}
 		}
 
 		for _, securityScheme := range doc.Components.SecuritySchemes {
 			if securityScheme != nil && securityScheme.Ref != "" {
-				securityScheme.Ref = rewriteRefOAS2ToOAS3(securityScheme.Ref)
+				securityScheme.Ref = rw(securityScheme.Ref)
 			}
 		}
 	}
 
 	// Rewrite refs in paths
 	for _, pathItem := range doc.Paths {
-		rewritePathItemRefsOAS2ToOAS3(pathItem)
+		rewritePathItemRefsOAS2ToOAS3With(pathItem, rw)
 	}
 
 	// Rewrite refs in webhooks (OAS 3.1+)
 	for _, pathItem := range doc.Webhooks {
-		rewritePathItemRefsOAS2ToOAS3(pathItem)
+		rewritePathItemRefsOAS2ToOAS3With(pathItem, rw)
 	}
 }
 
