@@ -432,3 +432,33 @@ func TestOAS2RefusesNaNExclusiveBound(t *testing.T) {
 		require.ErrorContains(t, err, field)
 	}
 }
+
+func TestOAS2ParameterSchemaThatReachesItself(t *testing.T) {
+	object := &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{}}
+	object.Properties["self"] = object
+	tuple := &parser.Schema{Type: "array"}
+	tuple.Items = []*parser.Schema{tuple}
+	elem := &parser.Schema{Type: "string"}
+	elem.AdditionalProperties = elem
+
+	for name, schema := range map[string]*parser.Schema{
+		"properties": object,
+		"tuple":      tuple,
+		"element":    {Type: "array", Items: elem},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Returning at all is the point: a stack overflow cannot be recovered.
+			_, err := newOAS2().AddParameter("p", parser.ParamInQuery, "q", nil, WithParamSchema(schema)).BuildOAS2()
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestOAS2ParameterSharesNothingWithItsSchema(t *testing.T) {
+	schema := &parser.Schema{Type: "array", Items: &parser.Schema{Type: "string", Enum: []any{"a"}}, Default: []any{"a"}}
+	doc := requireValidOAS2(t, newOAS2().AddParameter("p", parser.ParamInQuery, "q", nil, WithParamSchema(schema)))
+	schema.Items.(*parser.Schema).Enum[0] = "changed"
+	schema.Default.([]any)[0] = "changed"
+	assert.Equal(t, []any{"a"}, doc.Parameters["p"].Items.Enum)
+	assert.Equal(t, []any{"a"}, doc.Parameters["p"].Default)
+}
