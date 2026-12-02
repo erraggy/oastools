@@ -719,3 +719,10 @@ func TestDeepCopyTupleFormSchemaOrBoolFields(t *testing.T) {
 		})
 	}
 }
+
+func TestDeepCopySchemaOrBoolTupleEdgeCases(t *testing.T) {
+	var nilTuple []*Schema
+	assert.Nil(t, deepCopySchemaOrBool(nilTuple))
+	assert.Empty(t, deepCopySchemaOrBool([]*Schema{}))
+	assert.Equal(t, true, deepCopySchemaOrBool(true))
+}

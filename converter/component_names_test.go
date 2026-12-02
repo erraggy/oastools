@@ -182,3 +182,83 @@ responses:
 	got = down.Document.(*parser.OAS2Document).Paths["/a"].Get.Responses.Codes["404"]
 	assert.Equal(t, "#/responses/NotFound", got.Ref)
 }
+
+func TestComponentRenamesRewriteRef(t *testing.T) {
+	r := &componentRenames{
+		schemas:  map[string]string{"*Pet": "Pet_2", "Foo Bar": "Foo_Bar"},
+		security: map[string]string{"api key": "api_key"},
+	}
+	tests := map[string]string{
+		"#/components/schemas/*Pet":              "#/components/schemas/Pet_2",
+		"#/components/schemas/Foo%20Bar":         "#/components/schemas/Foo_Bar",
+		"#/components/schemas/Other":             "#/components/schemas/Other",
+		"#/components/securitySchemes/api%20key": "#/components/securitySchemes/api_key",
+		"#/components/parameters/*Pet":           "#/components/parameters/*Pet",
+		"https://example.com/x.json#/a":          "https://example.com/x.json#/a",
+	}
+	for in, want := range tests {
+		assert.Equal(t, want, r.rewriteRef(in), in)
+	}
+}
+
+func TestComponentRenamesSecurityRequirements(t *testing.T) {
+	none := &componentRenames{}
+	reqs := []parser.SecurityRequirement{{"k": {"s"}}}
+	assert.Equal(t, reqs, none.securityRequirements(reqs))
+
+	r := &componentRenames{security: map[string]string{"api key": "api_key"}}
+	assert.Nil(t, r.securityRequirements(nil))
+
+	src := []parser.SecurityRequirement{nil, {"api key": {"read"}}, {}}
+	got := r.securityRequirements(src)
+	require.Len(t, got, 3)
+	assert.Nil(t, got[0])
+	assert.Equal(t, []string{"read"}, got[1]["api_key"])
+	assert.Contains(t, src[1], "api key", "the source slice is not written through")
+
+	// A nil path item and a nil operation are skipped.
+	doc := &parser.OAS3Document{
+		OASVersion: parser.OASVersion310,
+		Paths:      map[string]*parser.PathItem{"/nil": nil, "/a": {Get: nil}},
+	}
+	r.renameOperationSecurity(doc)
+	none.renameOperationSecurity(doc)
+}
+
+func TestRewriteRefsWithNilAndHeaderShapes(t *testing.T) {
+	rw := func(ref string) string { return "X" + ref }
+
+	rewriteParameterRefsOAS2ToOAS3With(nil, rw)
+	rewriteResponseRefsOAS2ToOAS3With(nil, rw)
+	rewriteRequestBodyRefsOAS2ToOAS3With(nil, rw)
+	rewritePathItemRefsOAS2ToOAS3With(nil, rw)
+
+	resp := &parser.Response{
+		Ref:     "#/r",
+		Headers: map[string]*parser.Header{"H": {Ref: "#/h", Schema: &parser.Schema{Ref: "#/s"}}, "N": nil},
+	}
+	rewriteResponseRefsOAS2ToOAS3With(resp, rw)
+	assert.Equal(t, "X#/r", resp.Ref)
+	assert.Equal(t, "X#/h", resp.Headers["H"].Ref)
+	assert.Equal(t, "X#/s", resp.Headers["H"].Schema.Ref)
+
+	rb := &parser.RequestBody{Ref: "#/b", Content: map[string]*parser.MediaType{"a": nil, "b": {Schema: &parser.Schema{Ref: "#/s"}}}}
+	rewriteRequestBodyRefsOAS2ToOAS3With(rb, rw)
+	assert.Equal(t, "X#/b", rb.Ref)
+	assert.Equal(t, "X#/s", rb.Content["b"].Schema.Ref)
+
+	doc := &parser.OAS3Document{
+		Components: &parser.Components{
+			Headers:         map[string]*parser.Header{"H": {Ref: "#/h", Schema: &parser.Schema{Ref: "#/s"}}, "N": nil},
+			RequestBodies:   map[string]*parser.RequestBody{"B": {Ref: "#/b"}},
+			SecuritySchemes: map[string]*parser.SecurityScheme{"S": {Ref: "#/sec"}, "N": nil},
+		},
+		Webhooks: map[string]*parser.PathItem{"w": {Ref: "#/p"}},
+	}
+	New().rewriteAllRefsOAS2ToOAS3(doc, rw)
+	assert.Equal(t, "X#/h", doc.Components.Headers["H"].Ref)
+	assert.Equal(t, "X#/b", doc.Components.RequestBodies["B"].Ref)
+	assert.Equal(t, "X#/sec", doc.Components.SecuritySchemes["S"].Ref)
+	assert.Equal(t, "X#/p", doc.Webhooks["w"].Ref)
+	New().rewriteAllRefsOAS2ToOAS3(nil, rw)
+}
