@@ -32,6 +32,8 @@ func main() {
 	parsed, err := parser.ParseWithOptions(
 		parser.WithFilePath(specPath),
 		parser.WithValidateStructure(true),
+		// Request body schemas are only checked once their $refs are resolved (#591).
+		parser.WithResolveRefs(true),
 	)
 	if err != nil {
 		log.Fatalf("Parse error: %v", err)

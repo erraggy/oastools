@@ -45,8 +45,9 @@ HTTP Validation Workflow
       Matched Path: /todos
 
 [5/6] Validating POST /todos with invalid body...
-      Valid: true
+      Valid: false
       Matched Path: /todos
+      Errors: 1 validation issue(s) found
 
 [6/6] Path parameter extraction...
       Matched Path: /todos/{todoId}
@@ -73,7 +74,11 @@ HTTP Validation examples complete
 ### Creating a Validator
 
 ```go
-parsed, _ := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
+// Request body schemas given by $ref are only checked once resolved (#591).
+parsed, _ := parser.ParseWithOptions(
+    parser.WithFilePath("api.yaml"),
+    parser.WithResolveRefs(true),
+)
 v, _ := httpvalidator.New(parsed)
 v.StrictMode = false  // Allow unknown headers
 ```
@@ -132,7 +137,7 @@ for _, err := range result.Errors {
 **How it works:**
 
 - Query params, path params, body: Full values included (helpful for debugging)
-- Headers, cookies: Values redacted (e.g., "value is not one of the allowed values" instead of "value 'Bearer sk-xxx' is not...")
+- Request and response headers, cookies: Values redacted (e.g., "value is not one of the allowed values" instead of "value 'Bearer sk-xxx' is not...")
 
 Note: This example prints only paths to satisfy static analysis tools, but in production you can safely log the full `err.Message`.
 

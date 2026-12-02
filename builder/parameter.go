@@ -176,6 +176,9 @@ func WithParamFormat(format string) ParamOption {
 // Use this for complex schemas that cannot be easily represented
 // with Go types (e.g., oneOf, arrays with specific item constraints).
 //
+// An OAS 2.0 non-body parameter is written inline (type, items and constraints on
+// the parameter), so allOf, anyOf, oneOf, not, if and const are build errors there.
+//
 // Example:
 //
 //	builder.WithQueryParam("ids", nil,
@@ -615,7 +618,7 @@ func finishOAS2Param(param *parser.Parameter, schema *parser.Schema, cfg *paramC
 
 	param.Schema = nil
 	// Copied so the parameter shares nothing with the caller's schema.
-	schema = schema.DeepCopy()
+	schema = oas2Fields(schema).DeepCopy()
 	applyTypeFormatOverridesToOAS2Param(param, schema, cfg)
 	applyParamConstraintsToParam(param, cfg)
 
@@ -713,6 +716,40 @@ func stricterBound(bound float64, limit *big.Float, upper bool) bool {
 	}
 	order := big.NewFloat(bound).Cmp(limit)
 	return (upper && order < 0) || (!upper && order > 0)
+}
+
+// oas2Fields returns the part of a schema that an OAS 2.0 parameter can hold,
+// following items only. A deep copy of the whole schema would never return for
+// one that reaches itself through any other keyword. The caller refuses a cycle
+// through items first.
+func oas2Fields(schema *parser.Schema) *parser.Schema {
+	if schema == nil {
+		return nil
+	}
+	fields := &parser.Schema{
+		Ref:              schema.Ref,
+		Type:             schema.Type,
+		Format:           schema.Format,
+		CollectionFormat: schema.CollectionFormat,
+		Default:          schema.Default,
+		Enum:             schema.Enum,
+		Maximum:          schema.Maximum,
+		ExclusiveMaximum: schema.ExclusiveMaximum,
+		Minimum:          schema.Minimum,
+		ExclusiveMinimum: schema.ExclusiveMinimum,
+		MaxLength:        schema.MaxLength,
+		MinLength:        schema.MinLength,
+		Pattern:          schema.Pattern,
+		MaxItems:         schema.MaxItems,
+		MinItems:         schema.MinItems,
+		UniqueItems:      schema.UniqueItems,
+		MultipleOf:       schema.MultipleOf,
+	}
+	// A tuple has no Items Object, so it is left behind with everything else.
+	if elem, ok := schema.Items.(*parser.Schema); ok {
+		fields.Items = oas2Fields(elem)
+	}
+	return fields
 }
 
 // oas2Type returns the one type a schema names beside null, or "" when it names

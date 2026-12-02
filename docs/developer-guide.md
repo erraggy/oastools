@@ -629,7 +629,7 @@ result, err := v.ValidateRequest(req)
 if result.Valid {
     // Access deserialized parameters
     userID := result.PathParams["userId"]   // "123"
-    page := result.QueryParams["page"]      // 1 (int)
+    page := result.QueryParams["page"]      // 1 (int64)
 }
 ```
 

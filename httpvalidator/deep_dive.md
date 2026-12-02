@@ -46,7 +46,9 @@ Key features include:
 - The HTTP method is supported for that path
 - All required path, query, header, and cookie parameters are present
 - Parameter values match their declared types and constraints
+- A required request body (or an OAS 2.0 required `formData` field) is present, and an empty body counts as missing
 - The request body (if present) matches the declared schema
+- Parameters, request bodies, responses and headers given by `$ref` are followed
 
 **Response validation** checks outgoing HTTP responses against the operation's response definitions. It ensures that:
 
@@ -377,8 +379,8 @@ func main() {
         // Access typed, deserialized parameters
         userID := result.PathParams["userId"]       // "123" (string)
         published := result.QueryParams["published"] // true (bool)
-        limit := result.QueryParams["limit"]        // 10 (int)
-        tags := result.QueryParams["tags"]          // []string{"golang", "api"}
+        limit := result.QueryParams["limit"]        // 10 (int64)
+        tags := result.QueryParams["tags"]          // []any{"golang", "api"}
         apiVersion := result.HeaderParams["X-API-Version"] // "v1" (string)
 
         fmt.Printf("User ID: %v (%T)\n", userID, userID)
@@ -538,6 +540,8 @@ The validator automatically deserializes parameters according to their OpenAPI s
 | header | simple | simple |
 | cookie | form | form |
 
+An OAS 2.0 non-body parameter has no schema: its `type`, `items`, `collectionFormat` (`csv` by default, `ssv`, `tsv`, `pipes`, `multi`) and constraints are read from the parameter itself. A response header is read the same way.
+
 ### Simple Style
 
 **Simple style** (default for path and header parameters) serializes values without prefixes or delimiters.
@@ -677,11 +681,13 @@ tags=red|green|blue → []string{"red", "green", "blue"}
 After deserialization, the validator performs type coercion based on the parameter's schema:
 
 - **string**: No conversion (raw string value)
-- **integer**: Parsed with `strconv.Atoi`
-- **number**: Parsed with `strconv.ParseFloat`
+- **integer**: Parsed with `strconv.ParseInt` into an `int64`, or with `strconv.ParseUint` into a `uint64` above the `int64` range
+- **number**: Parsed with `strconv.ParseFloat` into a `float64` (`NaN` and `Inf` stay strings, since JSON has no such numbers)
 - **boolean**: Parsed with `strconv.ParseBool` (accepts "true", "false", "1", "0")
 - **array**: Elements are recursively type-coerced based on the array item schema
 - **object**: Properties are recursively type-coerced based on their schemas
+
+With a type list, the first listed type that reads the value wins.
 
 If type coercion fails (e.g., "abc" cannot be parsed as an integer), a validation error is added.
 
@@ -702,7 +708,7 @@ The validator includes a minimal JSON Schema implementation that validates reque
 
 **String Constraints:**
 
-- `minLength`, `maxLength`
+- `minLength`, `maxLength` (counted in characters, not bytes)
 - `pattern` (regex validation)
 - `format` (email, uri, uuid, date-time, date, etc.)
 - `enum` (allowed values)
@@ -710,13 +716,13 @@ The validator includes a minimal JSON Schema implementation that validates reque
 **Number Constraints:**
 
 - `minimum`, `maximum`
-- `exclusiveMinimum`, `exclusiveMaximum`
-- `multipleOf`
+- `exclusiveMinimum`, `exclusiveMaximum` (the OAS 3.0 boolean or the 3.1 number)
+- `multipleOf` (reads a float as the decimal it spells, so 0.3 is a multiple of 0.1)
 
 **Array Constraints:**
 
 - `minItems`, `maxItems`
-- `uniqueItems`
+- `uniqueItems` (compared by JSON value, so 1 and 1.0 are duplicates)
 - `items` (schema for array elements, or the OAS 2.0 tuple form: one schema per position)
 - `additionalItems` (constrains the positions past the end of a tuple)
 
@@ -755,7 +761,8 @@ or `true` leaves them unconstrained.
 
 **References:**
 
-- `$ref` (references to component schemas)
+- `$ref` on a parameter, request body, response or response header is followed within the document, and one that does not resolve is skipped
+- A schema `$ref` is checked only when the document is parsed with `parser.WithResolveRefs(true)` (#591)
 
 ### Validation Behavior
 
@@ -836,7 +843,7 @@ The httpvalidator package is designed for seamless integration with standard Go 
 
 ### Request Validation Middleware
 
-Validate all incoming requests before they reach handlers:
+Validate all incoming requests before they reach handlers. `ValidateRequest` puts back the body bytes it read, so the next handler reads the whole body, and a form already parsed into `r.PostForm` is validated from there.
 
 ```go
 func RequestValidationMiddleware(v *httpvalidator.Validator) func(http.Handler) http.Handler {

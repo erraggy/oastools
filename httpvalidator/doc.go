@@ -94,6 +94,9 @@
 //	result.HeaderParams["X-API"] // Deserialized header parameter
 //	result.CookieParams["token"] // Deserialized cookie parameter
 //
+// OAS 2.0 non-body parameters and response headers declare type, items and
+// collectionFormat on the object itself, and are read that way.
+//
 // # Path Matching
 //
 // [PathMatcher] matches incoming request paths against OAS path templates,
@@ -125,7 +128,8 @@
 //
 //   - Type checking (string, number, integer, boolean, array, object, null)
 //   - String constraints (minLength, maxLength, pattern, format, enum)
-//   - Number constraints (minimum, maximum, exclusiveMin/Max, multipleOf)
+//   - Number constraints (minimum, maximum, exclusiveMin/Max in both the boolean
+//     and numeric forms, multipleOf)
 //   - Array constraints (minItems, maxItems, uniqueItems)
 //   - Object constraints (required, properties, additionalProperties)
 //   - Composition (allOf, anyOf, oneOf)
