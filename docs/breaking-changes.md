@@ -107,7 +107,7 @@ These changes produce no output today:
 - Operation `security` requirements and OAuth scopes
 - Server variables
 - A `$ref` pointed at a different request body, response or schema, and changes to `const`, `patternProperties` or `$defs` ([#580](https://github.com/erraggy/oastools/issues/580))
-- Components other than schemas, security schemes and media types, and the OAS 2.0 root `parameters` and `responses` ([#581](https://github.com/erraggy/oastools/issues/581))
+- Reusable request bodies, responses, headers, links, examples and callbacks, and OAS 2.0 root `responses`, even where an operation uses them ([#581](https://github.com/erraggy/oastools/issues/581)). A change to a reusable parameter is reported at each operation that uses it, though not for a parameter no operation uses
 - OAS 2.0 parameter constraints, and `style`, `explode` or `content` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
 - Removing a `minimum`, `maximum`, length or count bound

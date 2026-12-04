@@ -113,17 +113,15 @@ Recommendations:
 | DELETE operation removed | operation | ERROR |
 | Parameter made required | parameter | ERROR |
 | Parameter type changed | schema | ERROR |
-| Required field added | schema | ERROR |
+| `sku` added to `required` | schema | ERROR |
 | Maximum reduced | schema | ERROR |
 
 ### Other Changes in v2
 
-### Non-Breaking Changes
-
 | Change | Category | Severity |
 |--------|----------|----------|
 | Optional property removed | schema | WARNING |
-| Property added and listed as required | schema | WARNING |
+| `sku` property added (its `required` entry is the ERROR above) | schema | WARNING |
 | Error response code removed | response | WARNING |
 | New endpoint added | endpoint | INFO |
 | New schema added | schema | INFO |
