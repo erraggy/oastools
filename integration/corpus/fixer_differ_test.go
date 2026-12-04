@@ -117,8 +117,8 @@ func TestCorpus_FixerDiffer_NoChanges(t *testing.T) {
 	assert.Equal(t, 0, breakingChanges, "No breaking changes expected")
 }
 
-// TestCorpus_FixerDiffer_GoogleMaps is a minimal case testing that a single
-// schema removal (ElevationResponse) is detected by the differ.
+// TestCorpus_FixerDiffer_GoogleMaps is a minimal case testing that both schema
+// removals are detected by the differ.
 func TestCorpus_FixerDiffer_GoogleMaps(t *testing.T) {
 	original := parseCorpusSpec(t, "GoogleMaps")
 
@@ -131,7 +131,7 @@ func TestCorpus_FixerDiffer_GoogleMaps(t *testing.T) {
 	require.NoError(t, err)
 
 	schemaCount := countFixesByType(fixResult, fixer.FixTypePrunedUnusedSchema)
-	require.Equal(t, 1, schemaCount, "Expected exactly 1 schema removal")
+	require.Equal(t, 2, schemaCount, "Expected exactly 2 schema removals")
 
 	fixed := fixResult.ToParseResult()
 
@@ -141,14 +141,14 @@ func TestCorpus_FixerDiffer_GoogleMaps(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// Find the schema removal change
-	found := false
+	var removed []string
 	for _, change := range diffResult.Changes {
-		if strings.Contains(change.Path, "ElevationResponse") {
-			found = true
-			t.Logf("Found change: %s (%s)", change.Path, change.Type)
-			break
+		if change.Type == differ.ChangeTypeRemoved {
+			removed = append(removed, change.Path)
 		}
 	}
-	assert.True(t, found, "Differ should detect ElevationResponse schema removal")
+	assert.ElementsMatch(t, []string{
+		"document.components.schemas.ElevationResponse",
+		"document.components.schemas.ElevationResult",
+	}, removed)
 }
