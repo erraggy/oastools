@@ -64,7 +64,7 @@ const (
 type Severity = severity.Severity
 
 const (
-	// SeverityInfo indicates informational changes (additions, relaxed constraints)
+	// SeverityInfo indicates informational changes (additions, documentation updates)
 	SeverityInfo = severity.SeverityInfo
 	// SeverityWarning indicates potentially problematic changes
 	SeverityWarning = severity.SeverityWarning

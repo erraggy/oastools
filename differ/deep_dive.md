@@ -61,10 +61,10 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 
 | Severity | Impact | Examples |
 |----------|--------|----------|
-| `SeverityCritical` | Breaking - immediate client failure | Removed endpoint, removed operation |
-| `SeverityError` | Breaking - client code changes required | Removed required parameter or request body, newly required parameter or request body, type changes |
-| `SeverityWarning` | Potentially problematic | Deprecated operations |
-| `SeverityInfo` | Non-breaking | Additions, relaxed constraints |
+| `SeverityCritical` | Breaking - immediate client failure | Removed endpoint |
+| `SeverityError` | Breaking - client code changes required | Removed operation or required parameter, newly required parameter or request body, type changes |
+| `SeverityWarning` | Potentially problematic | Deprecated operations, removed optional parameter or request body, relaxed constraints |
+| `SeverityInfo` | Non-breaking | Additions, removed required fields |
 
 [↑ Back to top](#top)
 
@@ -522,21 +522,20 @@ The differ uses intelligent severity assignment for constraint changes:
 
 ```
 ERROR severity (stricter = breaking):
+  - Type changes
   - Adding required fields
-  - Lowering maximum values
-  - Raising minimum values
-  - Reducing maxLength/maxItems/maxProperties
+  - Adding a bound or a pattern
+  - Lowering maximum values, including maxLength/maxItems/maxProperties
+  - Raising minimum values, including minLength/minItems/minProperties
 
 WARNING severity (potentially problematic):
-  - Type changes
   - Format changes
-  - Pattern modifications
+  - Changing an existing pattern
+  - Raising maximum values, including maxLength/maxItems/maxProperties
+  - Lowering minimum values, including minLength/minItems/minProperties
 
-INFO severity (relaxations = non-breaking):
+INFO severity (non-breaking):
   - Removing required fields
-  - Raising maximum values
-  - Lowering minimum values
-  - Increasing maxLength/maxItems/maxProperties
 ```
 
 [↑ Back to top](#top)

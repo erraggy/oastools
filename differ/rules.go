@@ -75,7 +75,7 @@ type BreakingRulesConfig struct {
 // OperationRules configures rules for HTTP operation changes.
 type OperationRules struct {
 	// Removed configures the rule for when an operation is removed.
-	// Default: SeverityCritical
+	// Default: SeverityError
 	Removed *BreakingChangeRule
 
 	// OperationIDModified configures the rule for operationId changes.
@@ -83,19 +83,19 @@ type OperationRules struct {
 	OperationIDModified *BreakingChangeRule
 
 	// SummaryModified configures the rule for summary changes.
-	// Default: SeverityInfo
+	// The differ does not report this change yet, so the rule has no effect.
 	SummaryModified *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.
-	// Default: SeverityInfo
+	// The differ does not report this change yet, so the rule has no effect.
 	DescriptionModified *BreakingChangeRule
 
 	// DeprecatedModified configures the rule for deprecated flag changes.
-	// Default: SeverityInfo
+	// Default: SeverityWarning (deprecated) / SeverityInfo (no longer deprecated)
 	DeprecatedModified *BreakingChangeRule
 
 	// TagsModified configures the rule for operation tags changes.
-	// Default: SeverityInfo
+	// The differ does not report this change yet, so the rule has no effect.
 	TagsModified *BreakingChangeRule
 
 	// Added configures the rule for when an operation is added.
@@ -126,7 +126,7 @@ type ParameterRules struct {
 	FormatChanged *BreakingChangeRule
 
 	// StyleChanged configures the rule for style changes.
-	// Default: SeverityWarning
+	// The differ does not report this change yet, so the rule has no effect.
 	StyleChanged *BreakingChangeRule
 
 	// SchemaChanged configures the rule for schema changes.
@@ -134,14 +134,14 @@ type ParameterRules struct {
 	SchemaChanged *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.
-	// Default: SeverityInfo
+	// The differ does not report this change yet, so the rule has no effect.
 	DescriptionModified *BreakingChangeRule
 }
 
 // RequestBodyRules configures rules for request body changes.
 type RequestBodyRules struct {
 	// Removed configures the rule for when a request body is removed.
-	// Default: SeverityError
+	// Default: SeverityWarning
 	Removed *BreakingChangeRule
 
 	// Added configures the rule for when a request body is added.
@@ -153,7 +153,7 @@ type RequestBodyRules struct {
 	RequiredChanged *BreakingChangeRule
 
 	// MediaTypeRemoved configures the rule for when a media type is removed.
-	// Default: SeverityWarning
+	// Default: SeverityError
 	MediaTypeRemoved *BreakingChangeRule
 
 	// MediaTypeAdded configures the rule for when a media type is added.
@@ -255,7 +255,7 @@ type SchemaRules struct {
 	MaxLengthDecreased *BreakingChangeRule
 
 	// MinLengthIncreased configures the rule for when minLength is increased.
-	// Default: SeverityWarning
+	// Default: SeverityError
 	MinLengthIncreased *BreakingChangeRule
 
 	// PatternChanged configures the rule for when pattern is changed.
@@ -267,11 +267,11 @@ type SchemaRules struct {
 	NullableRemoved *BreakingChangeRule
 
 	// NullableAdded configures the rule for when nullable is added.
-	// Default: SeverityInfo
+	// Default: SeverityWarning
 	NullableAdded *BreakingChangeRule
 
 	// AdditionalPropertiesChanged configures the rule for additionalProperties changes.
-	// Default: SeverityWarning
+	// Default: SeverityError (true to false) / SeverityInfo (false to true)
 	AdditionalPropertiesChanged *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.
@@ -294,11 +294,11 @@ type SecurityRules struct {
 	TypeChanged *BreakingChangeRule
 
 	// ScopeRemoved configures the rule for when a scope is removed.
-	// Default: SeverityWarning
+	// The differ does not report this change yet, so the rule has no effect.
 	ScopeRemoved *BreakingChangeRule
 
 	// ScopeAdded configures the rule for when a scope is added.
-	// Default: SeverityInfo
+	// The differ does not report this change yet, so the rule has no effect.
 	ScopeAdded *BreakingChangeRule
 }
 
@@ -317,7 +317,7 @@ type ServerRules struct {
 	DescriptionModified *BreakingChangeRule
 
 	// VariableChanged configures the rule for server variable changes.
-	// Default: SeverityWarning
+	// The differ does not report this change yet, so the rule has no effect.
 	VariableChanged *BreakingChangeRule
 }
 
@@ -332,7 +332,7 @@ type EndpointRules struct {
 	Added *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.
-	// Default: SeverityInfo
+	// The differ does not report this change yet, so the rule has no effect.
 	DescriptionModified *BreakingChangeRule
 }
 

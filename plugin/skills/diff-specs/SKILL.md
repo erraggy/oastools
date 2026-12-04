@@ -48,21 +48,23 @@ Present the diff results organized by severity:
 
 1. **Breaking (critical/error)** -- Changes that will break existing API consumers
    - Removed endpoints or operations
-   - Removed or renamed required parameters
-   - Changed response status codes
-   - Narrowed allowed values (enum removals, stricter validation)
-   - Changed authentication requirements
+   - Removed required parameters or success responses
+   - Added required parameters, request bodies or schema fields
+   - Narrowed allowed values (enum removals, type changes, stricter validation)
+   - Removed security schemes or changed scheme types
 
 2. **Warnings** -- Changes that may affect consumers
-   - Deprecated endpoints
-   - Changed optional parameter defaults
-   - Modified response schemas (new required fields)
+   - Deprecated operations
+   - Removed optional parameters or request bodies
+   - Relaxed constraints
 
 3. **Informational** -- Non-breaking changes
    - Added endpoints or operations
    - Added optional parameters
    - Extended enum values
    - Documentation updates
+
+Changes to operation `security` requirements and OAuth scopes are not reported, so compare those by hand.
 
 ## Step 3: Explain breaking changes
 
