@@ -62,9 +62,9 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | `SeverityCritical` | Breaking - immediate client failure | Removed endpoint |
-| `SeverityError` | Breaking - client code changes required | Removed operation or required parameter, newly required parameter or request body, type changes |
-| `SeverityWarning` | Potentially problematic | Deprecated operations, removed optional parameter or request body, relaxed constraints |
-| `SeverityInfo` | Non-breaking | Additions, removed required fields |
+| `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, type changes |
+| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, relaxed constraints |
+| `SeverityInfo` | Non-breaking | Optional additions, entries removed from a schema's `required` list |
 
 [↑ Back to top](#top)
 
@@ -535,7 +535,7 @@ WARNING severity (potentially problematic):
   - Lowering minimum values, including minLength/minItems/minProperties
 
 INFO severity (non-breaking):
-  - Removing required fields
+  - Removing entries from a schema's required list
 ```
 
 [↑ Back to top](#top)

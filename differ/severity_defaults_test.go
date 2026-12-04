@@ -18,6 +18,12 @@ paths:
   /a:
     get:
       responses: {"200": {description: ok}}
+    put:
+      requestBody:
+        required: true
+        content:
+          application/xml: {schema: {type: string}}
+      responses: {"200": {description: ok}}
     post:
       parameters:
         - {name: opt, in: query, schema: {type: string}}
@@ -32,9 +38,21 @@ components:
     S: {type: string, minLength: 2}
     U: {type: string}
     O: {type: object, additionalProperties: true}
+    R: {type: object, required: [p], properties: {p: {type: string}, q: {type: string}}}
+`
+	const swagger = `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: n, in: query, type: integer}
+      responses:
+        "200": {description: ok, headers: {H: {type: string}}}
 `
 	tests := []struct {
 		name     string
+		base     string // defaults to the OAS 3.0 document above
 		old, new string
 		message  string
 		want     Severity
@@ -121,6 +139,63 @@ components:
 			message: "additionalProperties changed",
 			want:    SeverityError,
 		},
+		{
+			name: "removed required request body",
+			old: `      requestBody:
+        required: true
+        content:
+          application/xml: {schema: {type: string}}
+`,
+			new:     ``,
+			message: "request body removed",
+			want:    SeverityError,
+		},
+		{
+			name: "added error response",
+			old: `    get:
+      responses: {"200": {description: ok}}`,
+			new: `    get:
+      responses: {"200": {description: ok}, "400": {description: bad}}`,
+			message: "response code 400 added",
+			want:    SeverityWarning,
+		},
+		{
+			name:    "removed required property",
+			old:     `properties: {p: {type: string}, q: {type: string}}`,
+			new:     `properties: {q: {type: string}}`,
+			message: `property "p" removed`,
+			want:    SeverityError,
+		},
+		{
+			name:    "removed optional property",
+			old:     `properties: {p: {type: string}, q: {type: string}}`,
+			new:     `properties: {p: {type: string}}`,
+			message: `property "q" removed`,
+			want:    SeverityWarning,
+		},
+		{
+			name:    "removed entry from required",
+			old:     `required: [p], `,
+			new:     ``,
+			message: `required field "p" removed`,
+			want:    SeverityInfo,
+		},
+		{
+			name:    "2.0 parameter integer to number",
+			base:    swagger,
+			old:     `type: integer`,
+			new:     `type: number`,
+			message: "type changed",
+			want:    SeverityWarning,
+		},
+		{
+			name:    "2.0 response header type",
+			base:    swagger,
+			old:     `H: {type: string}`,
+			new:     `H: {type: integer}`,
+			message: "type changed",
+			want:    SeverityWarning,
+		},
 	}
 
 	parse := func(t *testing.T, spec string) parser.ParseResult {
@@ -132,10 +207,14 @@ components:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Contains(t, base, tt.old)
+			source := base
+			if tt.base != "" {
+				source = tt.base
+			}
+			require.Contains(t, source, tt.old)
 			d := New()
 			d.Mode = ModeBreaking
-			result, err := d.DiffParsed(parse(t, base), parse(t, strings.Replace(base, tt.old, tt.new, 1)))
+			result, err := d.DiffParsed(parse(t, source), parse(t, strings.Replace(source, tt.old, tt.new, 1)))
 			require.NoError(t, err)
 
 			var got []Severity

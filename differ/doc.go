@@ -39,9 +39,9 @@ Changes are categorized by the part of the specification that changed:
 In ModeBreaking, changes are assigned severity levels:
 
   - SeverityCritical: Critical breaking changes (removed endpoints)
-  - SeverityError: Breaking changes (removed operations or required parameters, new required fields, type changes)
-  - SeverityWarning: Potentially problematic changes (deprecated operations, relaxed constraints)
-  - SeverityInfo: Non-breaking changes (additions, removed required fields)
+  - SeverityError: Breaking changes (removed operations or required parameters, new required fields, schema type changes)
+  - SeverityWarning: Potentially problematic changes (deprecated operations, added error responses, relaxed constraints)
+  - SeverityInfo: Non-breaking changes (optional additions, entries removed from a schema's required list)
 
 # Example (Simple Diff)
 
@@ -277,7 +277,8 @@ Common breaking changes detected in ModeBreaking:
   - Removed operations (SeverityError)
   - Removed required parameters (SeverityError)
   - Added required parameters or request bodies (SeverityError)
-  - Changed parameter types (SeverityError)
+  - Changed parameter types, except an OAS 2.0 parameter widening from integer to number (SeverityError)
+  - Removed required request bodies or required properties (SeverityError)
   - Made optional parameters required (SeverityError)
   - Removed enum values (SeverityError)
   - Removed success response codes (SeverityError)
@@ -292,7 +293,7 @@ Common non-breaking changes in ModeBreaking:
   - Added optional parameters (SeverityInfo)
   - Made required parameters optional (SeverityInfo)
   - Added enum values (SeverityInfo)
-  - Added response codes (SeverityInfo)
+  - Added success response codes (SeverityInfo)
   - Documentation updates (SeverityInfo)
 
 # Version Compatibility
@@ -368,7 +369,7 @@ OAS-specific fields:
 Schema comparison uses smart severity assignment in breaking mode:
   - ERROR: Type changes and stricter constraints (adding required fields or bounds, lowering max values, raising min values)
   - WARNING: Changes that might affect consumers (raising max values, lowering min values, format changes)
-  - INFO: Removing required fields
+  - INFO: Removing entries from a schema's required list
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are
 compared separately to avoid cyclic comparison issues.

@@ -29,10 +29,11 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Removed operations (removing `GET`, `POST`, `DELETE`, etc. from an existing path)
 - Removed required request parameters, including moving one to another location (`query` → `header`)
 - Removed success response codes (`200`, `201`, etc.) or the default response
+- Removed a required request body
 - Added required parameters or request bodies
 - Made an existing optional parameter or request body required
 - Added a field to a schema's `required` list
-- Changed parameter or property types (`string` → `integer`, single value → array)
+- Changed parameter or property types (`string` → `integer`, single value → array), except as listed under Warning
 - Removed a required property
 - Removed enum values (`["A", "B", "C"]` → `["A", "B"]`)
 - Tightened constraints (a `minimum`, `maximum`, length or count bound or a `pattern` added, a maximum lowered, a minimum raised)
@@ -55,8 +56,10 @@ Changes classified as **Warning** typically won't break consumers but may affect
 
 - Deprecated operations
 - Removed optional parameters or optional properties
-- Removed a request body
+- Removed an optional request body
 - Removed error response codes, response content types or response headers
+- Added error response codes
+- Changed an OAS 2.0 parameter from `integer` to `number`, or a response header's `type`
 - Relaxed constraints (`maxLength` increased, `minimum` decreased)
 - Changed formats or an existing pattern
 - Added `nullable`
@@ -76,12 +79,12 @@ Changes classified as **Info** are backward compatible and generally improve the
 
 **Examples:**
 
-- Added new optional parameters or properties
+- Added new optional parameters, request bodies or properties
 - Made a required parameter or request body optional
 - Removed a field from a schema's `required` list
 - Added new endpoints
 - Added new operations to existing paths
-- Added new response status codes (e.g., adding `201` when `200` already exists)
+- Added new success response codes (e.g., adding `201` when `200` already exists)
 - Added new content types or response headers
 - Added enum values
 - Changed titles, versions or descriptions

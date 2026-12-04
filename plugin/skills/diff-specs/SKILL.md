@@ -48,14 +48,15 @@ Present the diff results organized by severity:
 
 1. **Breaking (critical/error)** -- Changes that will break existing API consumers
    - Removed endpoints or operations
-   - Removed required parameters or success responses
+   - Removed required parameters, required request bodies or success responses
    - Added required parameters, request bodies or schema fields
    - Narrowed allowed values (enum removals, type changes, stricter validation)
    - Removed security schemes or changed scheme types
 
 2. **Warnings** -- Changes that may affect consumers
    - Deprecated operations
-   - Removed optional parameters or request bodies
+   - Removed optional parameters or optional request bodies
+   - Added error responses
    - Relaxed constraints
 
 3. **Informational** -- Non-breaking changes

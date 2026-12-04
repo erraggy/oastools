@@ -118,7 +118,7 @@ type ParameterRules struct {
 	RequiredChanged *BreakingChangeRule
 
 	// TypeChanged configures the rule for type changes.
-	// Default: SeverityError
+	// Default: SeverityError, or SeverityWarning for an OAS 2.0 integer to number change
 	TypeChanged *BreakingChangeRule
 
 	// FormatChanged configures the rule for format changes.
@@ -141,7 +141,7 @@ type ParameterRules struct {
 // RequestBodyRules configures rules for request body changes.
 type RequestBodyRules struct {
 	// Removed configures the rule for when a request body is removed.
-	// Default: SeverityWarning
+	// Default: SeverityError (required) / SeverityWarning (optional)
 	Removed *BreakingChangeRule
 
 	// Added configures the rule for when a request body is added.
@@ -172,7 +172,7 @@ type ResponseRules struct {
 	Removed *BreakingChangeRule
 
 	// Added configures the rule for when a response is added.
-	// Default: SeverityInfo
+	// Default: SeverityWarning (error codes) / SeverityInfo (others)
 	Added *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.
@@ -227,11 +227,11 @@ type SchemaRules struct {
 	RequiredRemoved *BreakingChangeRule
 
 	// PropertyRemoved configures the rule for when a property is removed.
-	// Default: SeverityWarning
+	// Default: SeverityError (required) / SeverityWarning (optional)
 	PropertyRemoved *BreakingChangeRule
 
 	// PropertyAdded configures the rule for when a property is added.
-	// Default: SeverityInfo
+	// Default: SeverityWarning (required) / SeverityInfo (optional)
 	PropertyAdded *BreakingChangeRule
 
 	// EnumValueRemoved configures the rule for when an enum value is removed.
@@ -271,7 +271,7 @@ type SchemaRules struct {
 	NullableAdded *BreakingChangeRule
 
 	// AdditionalPropertiesChanged configures the rule for additionalProperties changes.
-	// Default: SeverityError (true to false) / SeverityInfo (false to true)
+	// Default: SeverityError when it becomes false; otherwise depends on the change
 	AdditionalPropertiesChanged *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.
