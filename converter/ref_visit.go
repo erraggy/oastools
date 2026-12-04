@@ -41,8 +41,8 @@ type refNode struct {
 const (
 	// maxRefVisitDepth ends the visit of a document built with a cycle.
 	maxRefVisitDepth = 1000
-	// refVisitBudget is how many schemas and path items are visited before they
-	// are remembered. A decoded document is a tree, where remembering is pure
+	// refVisitBudget is how many schemas, path items and encodings, the types
+	// that can nest within themselves, are visited before they are remembered. A decoded document is a tree, where remembering is pure
 	// cost, so only one that shares schemas gets this far twice over.
 	refVisitBudget = 1 << 18
 )
@@ -53,11 +53,10 @@ type refVisitor struct {
 	track bool
 	path  []string
 	depth int
-	// visits counts schemas and path items, and seen and seenItems hold those
-	// visited past the budget.
-	visits    int
-	seen      map[*parser.Schema]bool
-	seenItems map[*parser.PathItem]bool
+	// visits counts the nodes that count against the budget, and seen holds
+	// those visited past it, by pointer.
+	visits int
+	seen   map[any]bool
 	// active is the path items being visited, since a document built in Go may
 	// hold a callback leading back to one.
 	active []*parser.PathItem
@@ -83,6 +82,23 @@ func (v *refVisitor) root(root any) {
 	case *parser.Schema:
 		v.schema(doc)
 	}
+}
+
+// spent reports whether node is not to be walked again. Within the budget every
+// node is walked; past it, only the first time, which bounds a document that
+// shares them.
+func (v *refVisitor) spent(node any) bool {
+	if v.visits++; v.visits <= refVisitBudget {
+		return false
+	}
+	if v.seen[node] {
+		return true
+	}
+	if v.seen == nil {
+		v.seen = make(map[any]bool)
+	}
+	v.seen[node] = true
+	return false
 }
 
 func (v *refVisitor) push(token string) {
@@ -168,17 +184,8 @@ func (v *refVisitor) oas3(doc *parser.OAS3Document) {
 }
 
 func (v *refVisitor) pathItem(item *parser.PathItem) {
-	if item == nil || slices.Contains(v.active, item) {
+	if item == nil || slices.Contains(v.active, item) || v.spent(item) {
 		return
-	}
-	if v.visits++; v.visits > refVisitBudget {
-		if v.seenItems[item] {
-			return
-		}
-		if v.seenItems == nil {
-			v.seenItems = make(map[*parser.PathItem]bool)
-		}
-		v.seenItems[item] = true
 	}
 	v.active = append(v.active, item)
 	defer func() { v.active = v.active[:len(v.active)-1] }()
@@ -309,7 +316,7 @@ func (v *refVisitor) mediaType(media *parser.MediaType) {
 }
 
 func (v *refVisitor) encoding(enc *parser.Encoding) {
-	if enc == nil || v.depth > maxRefVisitDepth {
+	if enc == nil || v.depth > maxRefVisitDepth || v.spent(enc) {
 		return
 	}
 	visitMap(v, "headers", enc.Headers, v.header)
@@ -360,31 +367,36 @@ func (v *refVisitor) childOrBool(token string, value any) {
 	}
 }
 
-func (v *refVisitor) schema(s *parser.Schema) {
-	if s == nil || v.depth > maxRefVisitDepth {
-		return
-	}
-	if v.visits++; v.visits > refVisitBudget {
-		if v.seen[s] {
-			return
-		}
-		if v.seen == nil {
-			v.seen = make(map[*parser.Schema]bool)
-		}
-		v.seen[s] = true
-	}
-	v.node(refKindSchema, &s.Ref, &s.Extra)
-	if d := s.Discriminator; d != nil {
+func (v *refVisitor) discriminator(d *parser.Discriminator) {
+	v.push("discriminator")
+	defer v.pop()
+	if len(d.Mapping) > 0 {
+		v.push("mapping")
 		for value, ref := range d.Mapping {
+			v.push(value)
 			v.scratch = ref
 			v.node(refKindSchema, &v.scratch, nil)
 			if v.scratch != ref {
 				d.Mapping[value] = v.scratch
 			}
+			v.pop()
 		}
-		if d.DefaultMapping != "" {
-			v.node(refKindSchema, &d.DefaultMapping, nil)
-		}
+		v.pop()
+	}
+	if d.DefaultMapping != "" {
+		v.push("defaultMapping")
+		v.node(refKindSchema, &d.DefaultMapping, nil)
+		v.pop()
+	}
+}
+
+func (v *refVisitor) schema(s *parser.Schema) {
+	if s == nil || v.depth > maxRefVisitDepth || v.spent(s) {
+		return
+	}
+	v.node(refKindSchema, &s.Ref, &s.Extra)
+	if d := s.Discriminator; d != nil {
+		v.discriminator(d)
 	}
 
 	visitMap(v, "properties", s.Properties, v.schema)

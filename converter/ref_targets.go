@@ -21,6 +21,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
+	"go.yaml.in/yaml/v4"
 )
 
 const (
@@ -157,14 +158,20 @@ func pointerKey(tokens []string) string {
 // returns nil when the document holds no deep $ref, which leaves the source to
 // be converted as it is.
 func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
-	if !hasDeepRef(parsed.Document) {
-		return nil
-	}
+	// A document of another type is left for the conversion to refuse.
 	switch doc := parsed.Document.(type) {
 	case *parser.OAS2Document:
+		if !hasDeepRef(doc) {
+			return nil
+		}
 		parsed.Document = doc.DeepCopy()
 	case *parser.OAS3Document:
+		if !hasDeepRef(doc) {
+			return nil
+		}
 		parsed.Document = doc.DeepCopy()
+	default:
+		return nil
 	}
 
 	// Neither prefix may be anywhere in the document: an issue can quote any of
@@ -242,15 +249,17 @@ func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
 	return moved
 }
 
-// decodedDocument returns doc as JSON, and as encoding/json decodes that, or
-// nils when it cannot be written.
-func decodedDocument(doc any) ([]byte, any) {
+// decodedDocument returns doc as written out, and as that decodes, or nils when
+// it cannot be written. JSON cannot hold every value YAML can, such as NaN, so
+// YAML is tried where JSON fails.
+func decodedDocument(doc any) (data []byte, root any) {
 	data, err := json.Marshal(doc)
-	if err != nil {
-		return nil, nil
+	if err == nil {
+		err = json.Unmarshal(data, &root)
+	} else if data, err = yaml.Marshal(doc); err == nil {
+		err = yaml.Unmarshal(data, &root)
 	}
-	var root any
-	if err := json.Unmarshal(data, &root); err != nil {
+	if err != nil {
 		return data, nil
 	}
 	return data, root

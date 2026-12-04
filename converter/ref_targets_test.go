@@ -156,8 +156,19 @@ func TestMovedRefTargets(t *testing.T) {
 			if tc.name != "dangling stays as written" {
 				assertRefsResolve(t, res)
 			}
-			reported := strings.Contains(issueText(res), "is not in the converted document")
-			assert.Equal(t, tc.want == "", reported, "%v", res.Issues)
+			var lost []ConversionIssue
+			for _, issue := range res.Issues {
+				if strings.Contains(issue.Message, "is not in the converted document") {
+					lost = append(lost, issue)
+				}
+			}
+			if tc.want != "" {
+				assert.Empty(t, lost)
+				return
+			}
+			require.Len(t, lost, 1, "%v", res.Issues)
+			assert.Equal(t, SeverityCritical, lost[0].Severity)
+			assert.False(t, res.Success)
 		})
 	}
 }
@@ -797,4 +808,85 @@ paths:
 	assert.Empty(t, item.Get.Responses.Codes["200"].Ref)
 	assert.Equal(t, "#/paths/~1a/get/responses/200", item.Put.Responses.Codes["200"].Ref)
 	assertNoMarks(t, res.Document)
+}
+
+func TestSharedEncodingsAreBounded(t *testing.T) {
+	enc := &parser.Encoding{}
+	for range 60 {
+		enc = &parser.Encoding{Encoding: map[string]*parser.Encoding{"a": enc, "b": enc}}
+	}
+	doc := &parser.OAS3Document{Components: &parser.Components{
+		MediaTypes: map[string]*parser.MediaType{"m": {Encoding: map[string]*parser.Encoding{"e": enc}}},
+	}}
+	assert.False(t, hasDeepRef(doc))
+}
+
+// A document of another type is refused as it was given.
+func TestNonDocumentRootIsLeftAlone(t *testing.T) {
+	schema := &parser.Schema{Properties: map[string]*parser.Schema{
+		"a": {Type: "string"},
+		"b": {Ref: "#/properties/a"},
+	}}
+	_, err := New().ConvertParsed(parser.ParseResult{Version: "3.0.3", OASVersion: parser.OASVersion303, Document: schema}, "2.0")
+	require.Error(t, err)
+	assert.Equal(t, "#/properties/a", schema.Properties["b"].Ref)
+	assert.Nil(t, schema.Properties["a"].Extra)
+}
+
+func TestLostDiscriminatorRefsNameTheirEntry(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: array, prefixItems: [{type: object}, {type: string}]}
+    Pet:
+      type: object
+      discriminator:
+        propertyName: k
+        mapping: {a: "#/components/schemas/Pair/prefixItems/0", b: "#/components/schemas/Pair/prefixItems/0"}
+        defaultMapping: "#/components/schemas/Pair/prefixItems/0"
+`, "3.0.3")
+	var paths []string
+	for _, issue := range res.Issues {
+		if strings.Contains(issue.Message, "is not in the converted document") {
+			assert.Equal(t, SeverityCritical, issue.Severity)
+			paths = append(paths, issue.Path)
+		}
+	}
+	assert.Equal(t, []string{
+		"components.schemas.Pet.discriminator.defaultMapping",
+		"components.schemas.Pet.discriminator.mapping.a",
+		"components.schemas.Pet.discriminator.mapping.b",
+	}, paths)
+	assert.False(t, res.Success)
+}
+
+// A value JSON cannot encode, which YAML can write, changes nothing about how
+// references are followed.
+func TestMovedRefsBesideAValueJSONCannotEncode(t *testing.T) {
+	res := convertSpecText(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Odd: {type: number, example: .nan}
+  Pair: {type: array, items: [{type: string, x-oastools-ref-target-0: kept}]}
+  Flags:
+    type: object
+    properties:
+      Al%70ha: {type: object, additionalProperties: false}
+      Alpha: {type: object, additionalProperties: {type: string}}
+  Use:
+    type: object
+    properties:
+      real: {$ref: "#/definitions/Pair/items/0"}
+      boolean: {$ref: "#/definitions/Flags/properties/Al%70ha/additionalProperties"}
+`, "3.1.0")
+	refs := refsOf(t, res)
+	assert.Equal(t, "#/components/schemas/Pair/prefixItems/0", refs["real"])
+	assert.Equal(t, "#/components/schemas/Flags/properties/Al%70ha/additionalProperties", refs["boolean"])
+	position := res.Document.(*parser.OAS3Document).Components.Schemas["Pair"].PrefixItems[0]
+	assert.Equal(t, map[string]any{"x-oastools-ref-target-0": "kept"}, position.Extra)
 }
