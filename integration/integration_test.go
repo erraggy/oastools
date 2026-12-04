@@ -113,9 +113,7 @@ func TestScenarios(t *testing.T) {
 	scenarios, err := harness.LoadAllScenarios(scenariosDir)
 	require.NoError(t, err, "failed to load scenarios")
 
-	if len(scenarios) == 0 {
-		t.Skip("no scenarios found")
-	}
+	require.NotEmptyf(t, scenarios, "no scenarios found in %s", scenariosDir)
 
 	t.Logf("Found %d scenarios", len(scenarios))
 
@@ -132,6 +130,8 @@ func TestScenarios(t *testing.T) {
 
 			if scenario.ExpectedFailure == "" {
 				assert.True(t, result.Success, "scenario failed: %v", result.Error)
+			} else {
+				assert.False(t, result.Success, "scenario passes: remove expected-failure (%s)", scenario.ExpectedFailure)
 			}
 		})
 	}

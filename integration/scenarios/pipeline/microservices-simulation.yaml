@@ -10,7 +10,6 @@ inputs:
       # Add a schema that collides to test rename strategy
       duplicate-schema-different:
         - name: Pet
-          copy-from: NewPet
 
 pipeline:
   - step: parse-all

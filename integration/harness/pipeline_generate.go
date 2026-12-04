@@ -12,6 +12,9 @@ import (
 	"github.com/erraggy/oastools/generator"
 )
 
+// generateOutputDirKey is where generate leaves the directory build compiles.
+const generateOutputDirKey = "generate-output-dir"
+
 // executeGenerate generates code from the parsed document.
 func executeGenerate(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
 	t.Helper()
@@ -83,7 +86,7 @@ func executeGenerate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 	}
 
 	// Store the output directory path for subsequent steps (e.g., build)
-	pc.StepData["generate-output-dir"] = outputDir
+	pc.StepData[generateOutputDirKey] = outputDir
 
 	if pc.Debug {
 		t.Logf("  Generated %d files to %s", len(genResult.Files), outputDir)
@@ -96,11 +99,11 @@ func executeGenerate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 }
 
 // executeBuild runs go build on generated code.
-func executeBuild(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
+func executeBuild(t *testing.T, pc *PipelineContext, _ *Step, _ *StepResult) error {
 	t.Helper()
 
 	// Get output directory from generate step
-	outputDir, ok := pc.StepData["generate-output-dir"].(string)
+	outputDir, ok := pc.StepData[generateOutputDirKey].(string)
 	if !ok || outputDir == "" {
 		return fmt.Errorf("build step requires a prior generate step")
 	}
@@ -125,14 +128,14 @@ func executeBuild(t *testing.T, pc *PipelineContext, step *Step, result *StepRes
 		modCmd := exec.Command("go", "mod", "init", "test/"+pkgName)
 		modCmd.Dir = outputDir
 		if output, err := modCmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("build: failed to init go module: %s\n%s", err, output)
+			return fmt.Errorf("build: failed to init go module: %w\n%s", err, output)
 		}
 
 		// Run go mod tidy to fetch dependencies
 		tidyCmd := exec.Command("go", "mod", "tidy")
 		tidyCmd.Dir = outputDir
 		if output, err := tidyCmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("build: failed to tidy go module: %s\n%s", err, output)
+			return fmt.Errorf("build: failed to tidy go module: %w\n%s", err, output)
 		}
 	}
 
@@ -142,7 +145,7 @@ func executeBuild(t *testing.T, pc *PipelineContext, step *Step, result *StepRes
 	output, err := buildCmd.CombinedOutput()
 
 	if err != nil {
-		return fmt.Errorf("build failed: %s\n%s", err, output)
+		return fmt.Errorf("build failed: %w\n%s", err, output)
 	}
 
 	if pc.Debug {

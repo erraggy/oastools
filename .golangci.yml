@@ -3,6 +3,9 @@ version: "2"
 run:
   timeout: 5m
   tests: true
+  # Lint the files under integration/ too; `go vet` and the linters skip them without it
+  build-tags:
+    - integration
 
 formatters:
   enable:

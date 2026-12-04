@@ -11,7 +11,7 @@ import (
 )
 
 // executeParse executes a parse step.
-func executeParse(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
+func executeParse(t *testing.T, pc *PipelineContext, _ *Step, result *StepResult) error {
 	t.Helper()
 
 	if pc.BasePath == "" {
@@ -49,26 +49,7 @@ func executeParse(t *testing.T, pc *PipelineContext, step *Step, result *StepRes
 
 // hasProblems returns true if any problems are configured.
 func hasProblems(p *Problems) bool {
-	if p == nil {
-		return false
-	}
-	return len(p.MissingPathParams) > 0 ||
-		len(p.GenericSchemas) > 0 ||
-		len(p.DuplicateOperationIDs) > 0 ||
-		len(p.CSVEnums) > 0 ||
-		len(p.UnusedSchemas) > 0 ||
-		len(p.EmptyPaths) > 0 ||
-		len(p.DuplicateSchemaIdentical) > 0 ||
-		len(p.DuplicateSchemaDifferent) > 0 ||
-		len(p.DuplicatePath) > 0 ||
-		len(p.SemanticDuplicate) > 0 ||
-		// Differ problems (Phase 6)
-		len(p.RemoveEndpoint) > 0 ||
-		len(p.RemoveOperation) > 0 ||
-		len(p.AddRequiredParam) > 0 ||
-		len(p.RemoveResponseCode) > 0 ||
-		len(p.AddEndpoint) > 0 ||
-		len(p.AddOptionalParam) > 0
+	return p != nil && countSet(p) > 0
 }
 
 // executeValidate executes a validate step.
@@ -80,12 +61,9 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 		return fmt.Errorf("validate step requires a prior parse step")
 	}
 
-	validationResult, err := validator.ValidateWithOptions(
-		validator.WithParsed(*pc.ParseResult),
-		validator.WithStrictMode(false),
-	)
+	validationResult, err := validateDocument(pc.ParseResult)
 	if err != nil {
-		return fmt.Errorf("validation failed: %w", err)
+		return err
 	}
 
 	// Store result in context
@@ -94,19 +72,53 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 
 	// Check expectations
 	switch step.Expect {
-	case "valid":
+	case expectValid:
 		if !validationResult.Valid {
-			var errMsgs []string
-			for _, e := range validationResult.Errors {
-				errMsgs = append(errMsgs, e.String())
-			}
-			return fmt.Errorf("expected valid but got %d errors: %v", validationResult.ErrorCount, errMsgs)
+			return fmt.Errorf("expected valid but got %w", invalidError(validationResult))
 		}
-	case "invalid":
+	case expectInvalid:
 		if validationResult.Valid {
 			return fmt.Errorf("expected invalid but document is valid")
 		}
 	}
 
 	return nil
+}
+
+// executeValidateAll checks that every document of a multi-document pipeline is valid.
+func executeValidateAll(t *testing.T, pc *PipelineContext, _ *Step, result *StepResult) error {
+	t.Helper()
+
+	for i, doc := range pc.ParseResults {
+		validationResult, err := validateDocument(doc)
+		if err != nil {
+			return fmt.Errorf("validate-all: document %d: %w", i, err)
+		}
+		if !validationResult.Valid {
+			return fmt.Errorf("validate-all: document %d has %w", i, invalidError(validationResult))
+		}
+		// Not stored on pc: no one document's result stands for the set
+		result.Output.ValidationResult = validationResult
+	}
+
+	return nil
+}
+
+func validateDocument(doc *parser.ParseResult) (*validator.ValidationResult, error) {
+	validationResult, err := validator.ValidateWithOptions(
+		validator.WithParsed(*doc),
+		validator.WithStrictMode(false),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("validation failed: %w", err)
+	}
+	return validationResult, nil
+}
+
+func invalidError(validationResult *validator.ValidationResult) error {
+	errMsgs := make([]string, 0, len(validationResult.Errors))
+	for _, e := range validationResult.Errors {
+		errMsgs = append(errMsgs, e.String())
+	}
+	return fmt.Errorf("%d errors: %v", validationResult.ErrorCount, errMsgs)
 }

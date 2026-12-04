@@ -1,6 +1,5 @@
 name: "Parse all OAS versions"
 description: "Verifies that all supported OAS versions can be parsed"
-skip: "Multi-input parsing not yet implemented - use TestParseAllVersions instead"
 
 inputs:
   - base: petstore-oas2
@@ -14,5 +13,5 @@ inputs:
 
 pipeline:
   - step: parse-all
-  - step: validate
+  - step: validate-all
     expect: valid

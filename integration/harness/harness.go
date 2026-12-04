@@ -208,11 +208,7 @@ type Step struct {
 
 // Assertion represents a validation check on a step result.
 type Assertion struct {
-	// Type is the assertion type (schema-count, error-count, etc.)
-	Type string `yaml:"type,omitempty"`
-	// Value is the expected value
-	Value any `yaml:"value,omitempty"`
-	// Detailed assertion fields (only one should be set)
+	// Each assertion sets exactly one of these fields
 	SchemaCount     *int           `yaml:"schema-count,omitempty"`
 	SchemasExist    []string       `yaml:"schemas-exist,omitempty"`
 	SchemasNotExist []string       `yaml:"schemas-not-exist,omitempty"`
@@ -394,6 +390,9 @@ type PipelineContext struct {
 	ParseResult *parser.ParseResult
 	// ParseResults holds all parsed documents for multi-document scenarios (e.g., join)
 	ParseResults []*parser.ParseResult
+	// setCurrent reports that ParseResults, not ParseResult alone, is what the
+	// pipeline is working on: no later step has replaced the current document
+	setCurrent bool
 	// ValidationResult is the most recent validation result
 	ValidationResult *validator.ValidationResult
 	// FixResult is the most recent fix result

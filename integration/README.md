@@ -8,6 +8,9 @@ This directory contains integration tests for oastools. These tests exercise the
 # Run all integration tests
 make integration-test
 
+# Run what CI runs: the scenarios and the harness tests
+make integration-test-scenarios
+
 # Run with verbose output
 go test -tags=integration ./integration/... -v -count=1 -timeout=10m
 
@@ -20,6 +23,10 @@ go test -tags=integration ./integration/... -run="parse-oas30"
 # Debug mode (dumps intermediate outputs)
 INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v
 ```
+
+CI runs the scenarios and harness tests on every pull request. The tests under
+`corpus/` run only locally: they skip unless `make corpus-download` has fetched
+their specs.
 
 ## Directory Structure
 
@@ -45,8 +52,11 @@ integration/
 │   ├── joiner/               # Joiner scenarios (Phase 3)
 │   ├── converter/            # Converter scenarios (Phase 4)
 │   ├── pipeline/             # Full pipeline scenarios (Phase 5)
+│   ├── differ/               # Differ scenarios
+│   ├── overlay/              # Overlay scenarios
 │   └── edge-cases/           # Edge case scenarios
-└── golden/                   # Expected outputs for snapshot testing
+├── overlays/                 # Overlay documents the scenarios apply
+└── corpus/                   # Tests against downloaded real-world specs
 ```
 
 ## Scenario File Format
@@ -108,7 +118,8 @@ debug:
 |------|-------------|-------|
 | `parse` | Parse the base document | 1 |
 | `parse-all` | Parse multiple input documents | 1 |
-| `validate` | Validate the parsed document | 1 |
+| `validate` | Validate the current document | 1 |
+| `validate-all` | Require every input document to be valid | 1 |
 | `fix` | Apply fixes to the document | 2 |
 | `fix-all` | Apply fixes to all documents | 2 |
 | `join` | Join multiple documents | 3 |
@@ -118,6 +129,15 @@ debug:
 | `build` | Compile generated code | 5 |
 | `diff` | Compare two documents | 6 |
 | `overlay` | Apply overlay transformations | 6 |
+
+After `parse-all` of several documents, `validate`, `fix`, `convert`, `overlay`
+and `generate` are refused until a `join`. The `join`, `validate-all`, `fix-all`
+and `convert-all` steps are refused once another step has replaced the documents.
+Replacing a document drops its validation result and generated code, and a
+`parse` or `parse-all` drops every earlier result. A problem that would inject
+nothing the fixer or joiner could act on, or replace what the base declares,
+fails the parse step (the two
+collision problems replace on purpose).
 
 ### Expect Values
 
@@ -129,6 +149,13 @@ debug:
 | `success` | Step should succeed (default) |
 
 ### Assertions
+
+A scenario fails to load if it says something the harness would ignore: an
+unknown key or fix type, a config value of the wrong type, `expect: valid` or
+`invalid` outside validation, or `base`, `inputs` or `problems` with no step that
+reads them. `expect: error` ends the pipeline, needs `error-contains` and takes
+no assertions. Each assertion sets exactly one check, and fails if no step
+produced what it checks.
 
 ```yaml
 assertions:
@@ -190,12 +217,3 @@ Each has:
 - 2-3 paths
 - 2-4 schemas
 - Valid structure (passes validation)
-
-## Implementation Phases
-
-- **Phase 1** (Current): Foundation - parse, validate
-- **Phase 2**: Fixer coverage - all fix types
-- **Phase 3**: Joiner coverage - all strategies
-- **Phase 4**: Converter + cross-version
-- **Phase 5**: Full pipeline + generator
-- **Phase 6**: Remaining packages (differ, overlay, etc.)

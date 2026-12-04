@@ -20,5 +20,5 @@ pipeline:
     assertions:
       - breaking-changes: false
   # The diff result should allow chaining to validation
-  - step: validate
+  - step: validate-all
     expect: valid
