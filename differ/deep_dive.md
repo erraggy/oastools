@@ -651,7 +651,9 @@ Organizations often have custom policies for what constitutes a breaking change.
 
 ### Rule Configuration
 
-Use `BreakingRulesConfig` to customize breaking change detection:
+Use `BreakingRulesConfig` to customize breaking change detection.
+
+> **Not every rule is applied yet.** The rules that take effect are each group's `Added` and `Removed`, `Operation.OperationIDModified` and `Extension.Modified`. The others match no change, so `StrictRules()` and `LenientRules()` apply only part of what they set. An `Added` or `Removed` rule covers every change of that type in its group: `Schema.Removed` also covers removed properties and `required` list entries.
 
 ```go
 rules := &differ.BreakingRulesConfig{

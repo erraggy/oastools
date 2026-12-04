@@ -40,6 +40,12 @@ type BreakingChangeRule struct {
 //	}
 //	d := differ.New()
 //	d.BreakingRules = rules
+//
+// Not every rule is applied yet. The rules that take effect are each group's
+// Added and Removed, Operation.OperationIDModified and Extension.Modified; the
+// others match no change. An Added or Removed rule applies to every change of
+// that type in its group, so Schema.Removed also covers removed properties and
+// required list entries.
 type BreakingRulesConfig struct {
 	// Operation configures rules for operation-level changes
 	Operation *OperationRules
@@ -696,6 +702,9 @@ func DefaultRules() *BreakingRulesConfig {
 
 // StrictRules returns a BreakingRulesConfig that treats more changes as breaking.
 // This elevates many warnings to errors.
+//
+// Of these overrides only Operation.OperationIDModified, Security.Added and
+// Server.Removed currently take effect (see BreakingRulesConfig).
 func StrictRules() *BreakingRulesConfig {
 	return &BreakingRulesConfig{
 		Operation: &OperationRules{
@@ -724,6 +733,9 @@ func StrictRules() *BreakingRulesConfig {
 
 // LenientRules returns a BreakingRulesConfig that treats fewer changes as breaking.
 // This downgrades many errors to warnings.
+//
+// Of these overrides only Security.Removed currently takes effect (see
+// BreakingRulesConfig).
 func LenientRules() *BreakingRulesConfig {
 	return &BreakingRulesConfig{
 		Schema: &SchemaRules{
