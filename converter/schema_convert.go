@@ -180,7 +180,7 @@ func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult
 			return
 		}
 
-		if uniform, ok := uniformTupleElement(s, tuple); ok {
+		if uniform, ok := uniformTupleElement(s, tuple, c.moved); ok {
 			// Nothing is reported here, including an array in additionalItems,
 			// which the branch below does report. The rule is the same in both:
 			// report a malformed value only where it was doing something. A
@@ -199,10 +199,13 @@ func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult
 				bound := len(tuple)
 				s.MaxItems = &bound
 			}
-			// The positions are this one schema from here on, so a $ref to any
-			// of them names it.
+			// The positions, and a trailing schema equal to them, are this one
+			// schema from here on, so a $ref into any of them names it.
 			for _, elem := range tuple[1:] {
-				moveRefMarks(elem, uniform)
+				c.moved.carry(elem, uniform)
+			}
+			if trailing, ok := s.AdditionalItems.(*parser.Schema); ok && c.moved.equal(uniform, trailing) {
+				c.moved.carry(trailing, uniform)
 			}
 			s.Items = uniform
 			s.AdditionalItems = nil
@@ -249,7 +252,7 @@ func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult
 // A bare-boolean element is refused even when uniform, because OAS 3.0 has no
 // boolean schema form and collapsing to one would trade an invalid tuple for an
 // invalid `items`.
-func uniformTupleElement(s *parser.Schema, tuple []*parser.Schema) (*parser.Schema, bool) {
+func uniformTupleElement(s *parser.Schema, tuple []*parser.Schema, moved *movedRefs) (*parser.Schema, bool) {
 	if len(tuple) == 0 {
 		return nil, false
 	}
@@ -262,7 +265,7 @@ func uniformTupleElement(s *parser.Schema, tuple []*parser.Schema) (*parser.Sche
 		return nil, false
 	}
 	for _, elem := range tuple[1:] {
-		if !equalSchemas(first, elem) {
+		if !moved.equal(first, elem) {
 			return nil, false
 		}
 	}
@@ -278,7 +281,7 @@ func uniformTupleElement(s *parser.Schema, tuple []*parser.Schema) (*parser.Sche
 		if b, ok := s.AdditionalItems.(bool); ok && !b {
 			return first, true
 		}
-		if rest, ok := s.AdditionalItems.(*parser.Schema); ok && equalSchemas(first, rest) {
+		if rest, ok := s.AdditionalItems.(*parser.Schema); ok && moved.equal(first, rest) {
 			return first, true
 		}
 		return nil, false

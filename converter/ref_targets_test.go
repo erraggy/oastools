@@ -433,19 +433,22 @@ func TestVisitRefNodesReachesEveryRef(t *testing.T) {
 }
 
 // fill populates every pointer, map and slice below v, giving each Ref field a
-// distinct value and recording where it is. Each struct type has its fields
-// filled once, which reaches every field of every type.
-func fill(v reflect.Value, expanded map[reflect.Type]bool, where string, refs map[string]string, count *int) {
+// distinct value and recording where it is. A type is not filled again inside
+// itself, which ends the recursion while every field of every type is reached.
+func fill(v reflect.Value, active map[reflect.Type]bool, where string, refs map[string]string, count *int) {
 	switch v.Kind() {
 	case reflect.Pointer:
 		if v.Type().Elem().Kind() != reflect.Struct {
 			return
 		}
 		v.Set(reflect.New(v.Type().Elem()))
-		fill(v.Elem(), expanded, where, refs, count)
+		fill(v.Elem(), active, where, refs, count)
 	case reflect.Struct:
-		first := !expanded[v.Type()]
-		expanded[v.Type()] = true
+		first := !active[v.Type()]
+		if first {
+			active[v.Type()] = true
+			defer delete(active, v.Type())
+		}
 		for i := range v.NumField() {
 			field := v.Type().Field(i)
 			if !field.IsExported() {
@@ -467,16 +470,16 @@ func fill(v reflect.Value, expanded map[reflect.Type]bool, where string, refs ma
 				switch field.Name {
 				case "Items", "AdditionalItems", "AdditionalProperties", "UnevaluatedItems", "UnevaluatedProperties":
 					schema := reflect.New(reflect.TypeFor[parser.Schema]())
-					fill(schema.Elem(), expanded, at, refs, count)
+					fill(schema.Elem(), active, at, refs, count)
 					v.Field(i).Set(schema)
 				}
 				continue
 			}
-			fill(v.Field(i), expanded, at, refs, count)
+			fill(v.Field(i), active, at, refs, count)
 		}
 	case reflect.Map:
 		elem := reflect.New(v.Type().Elem()).Elem()
-		fill(elem, expanded, where, refs, count)
+		fill(elem, active, where, refs, count)
 		if kind := elem.Kind(); (kind != reflect.Pointer && kind != reflect.Map) || elem.IsNil() {
 			return
 		}
@@ -484,7 +487,7 @@ func fill(v reflect.Value, expanded map[reflect.Type]bool, where string, refs ma
 		v.SetMapIndex(reflect.ValueOf("k").Convert(v.Type().Key()), elem)
 	case reflect.Slice:
 		elem := reflect.New(v.Type().Elem()).Elem()
-		fill(elem, expanded, where, refs, count)
+		fill(elem, active, where, refs, count)
 		if elem.Kind() != reflect.Pointer || elem.IsNil() {
 			return
 		}
@@ -561,4 +564,148 @@ paths:
 	for _, ref := range want {
 		assert.Contains(t, all.String(), "references "+ref+",")
 	}
+}
+
+// refsOf returns the $ref of each property of the schema Use.
+func refsOf(t *testing.T, res *ConversionResult) map[string]string {
+	t.Helper()
+	var use *parser.Schema
+	switch doc := res.Document.(type) {
+	case *parser.OAS2Document:
+		use = doc.Definitions["Use"]
+	case *parser.OAS3Document:
+		use = doc.Components.Schemas["Use"]
+	}
+	require.NotNil(t, use)
+	refs := make(map[string]string, len(use.Properties))
+	for name, property := range use.Properties {
+		refs[name] = property.Ref
+	}
+	return refs
+}
+
+// Text the document wrote is never taken for a placeholder or a mark.
+func TestAuthoredTextIsNotTakenForMarks(t *testing.T) {
+	res := convertSpecText(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Pair: {type: array, items: [{type: string, x-oastools-ref-target-note: kept, x-oastools-ref-target-0: also}]}
+  Use:
+    type: object
+    properties:
+      real: {$ref: "#/definitions/Pair/items/0"}
+      authored: {$ref: "#/x-oastools-ref/0"}
+`, "3.1.0")
+	refs := refsOf(t, res)
+	assert.Equal(t, "#/components/schemas/Pair/prefixItems/0", refs["real"])
+	assert.Equal(t, "#/x-oastools-ref/0", refs["authored"])
+	position := res.Document.(*parser.OAS3Document).Components.Schemas["Pair"].PrefixItems[0]
+	assert.Equal(t, map[string]any{"x-oastools-ref-target-note": "kept", "x-oastools-ref-target-0": "also"}, position.Extra)
+}
+
+// A collapsed tuple keeps what every position and the trailing schema held.
+func TestCollapsedTupleKeepsDescendantTargets(t *testing.T) {
+	res := convertSpecText(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Bounded:
+    type: array
+    maxItems: 2
+    items:
+      - {type: object, properties: {id: {type: string}}}
+      - {type: object, properties: {id: {type: string}}}
+    additionalItems: {type: boolean}
+  Open: {type: array, items: [{type: string}], additionalItems: {type: string}}
+  Use:
+    type: object
+    properties:
+      second: {$ref: "#/definitions/Bounded/items/1/properties/id"}
+      different: {$ref: "#/definitions/Bounded/additionalItems"}
+      trailing: {$ref: "#/definitions/Open/additionalItems"}
+`, "3.0.3")
+	refs := refsOf(t, res)
+	assert.Equal(t, "#/components/schemas/Bounded/items/properties/id", refs["second"])
+	assert.Equal(t, "#/components/schemas/Open/items", refs["trailing"])
+	assert.Empty(t, refs["different"])
+	assertNoMarks(t, res.Document)
+}
+
+// A position in a list is the one the entry ends up at.
+func TestMovedRefAfterARemovedEntry(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      parameters: [{name: c, in: cookie, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters:
+        - {$ref: "#/paths/~1a/post/parameters/0"}
+        - {name: h, in: header, schema: {type: string}}
+      responses: {"200": {description: ok}}
+    patch:
+      parameters: [{$ref: "#/paths/~1a/put/parameters/1"}]
+      responses: {"200": {description: ok}}
+    delete:
+      parameters: [{$ref: "#/paths/~1a/put/parameters/0"}]
+      responses: {"200": {description: ok}}
+`, "2.0")
+	item := res.Document.(*parser.OAS2Document).Paths["/a"]
+	require.Len(t, item.Put.Parameters, 1)
+	assert.Equal(t, "#/paths/~1a/put/parameters/0", item.Patch.Parameters[0].Ref)
+	// A reference to a reference that is removed goes with it.
+	assert.Empty(t, item.Delete.Parameters)
+	assertNoMarks(t, res.Document)
+	assertRefsResolve(t, res)
+}
+
+// A name is written so that the reference is a URI, and token boundaries are
+// never guessed.
+func TestMovedRefNames(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair:
+      type: array
+      prefixItems:
+        - type: object
+          properties:
+            first name: {type: string}
+            "a\0properties\0b": {type: string}
+            a: {type: object, properties: {b: {type: integer}}}
+    Flags:
+      type: object
+      properties:
+        Al%70ha: {type: object, additionalProperties: false}
+        Alpha: {type: object, additionalProperties: {type: string}}
+    Use:
+      type: object
+      properties:
+        spaced: {$ref: "#/components/schemas/Pair/prefixItems/0/properties/first%20name"}
+        nul: {$ref: "#/components/schemas/Pair/prefixItems/0/properties/a%00properties%00b"}
+        boolean: {$ref: "#/components/schemas/Flags/properties/Al%70ha/additionalProperties"}
+`, "2.0")
+	refs := refsOf(t, res)
+	assert.Equal(t, "#/definitions/Pair/items/0/properties/first%20name", refs["spaced"])
+	assert.Equal(t, "#/definitions/Pair/items/0/properties/a%00properties%00b", refs["nul"])
+	// The spelling as written names a boolean, so the decoded one is not tried.
+	assert.Equal(t, "#/definitions/Flags/properties/Al%70ha/additionalProperties", refs["boolean"])
+}
+
+func TestVisitRefNodesEndsOnACallbackCycle(t *testing.T) {
+	item := &parser.PathItem{}
+	callback := &parser.Callback{"a": item, "b": item}
+	item.Post = &parser.Operation{Callbacks: map[string]*parser.Callback{"x": callback, "y": callback}}
+	doc := &parser.OAS3Document{Paths: parser.Paths{"/a": item}}
+	assert.False(t, hasDeepRef(doc))
+	removeGoneRefs(doc, map[goneRef]bool{{"#/gone", refKindParameter}: true})
 }

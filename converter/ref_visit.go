@@ -4,6 +4,7 @@
 package converter
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/erraggy/oastools/parser"
@@ -55,6 +56,9 @@ type refVisitor struct {
 	// visits counts schemas, and seen holds those visited past the budget.
 	visits int
 	seen   map[*parser.Schema]bool
+	// active is the path items being visited, since a document built in Go may
+	// hold a callback leading back to one.
+	active []*parser.PathItem
 	// scratch carries a $ref held in a map value, which has no address.
 	scratch string
 	visit   func(path []string, n refNode)
@@ -162,9 +166,11 @@ func (v *refVisitor) oas3(doc *parser.OAS3Document) {
 }
 
 func (v *refVisitor) pathItem(item *parser.PathItem) {
-	if item == nil {
+	if item == nil || slices.Contains(v.active, item) {
 		return
 	}
+	v.active = append(v.active, item)
+	defer func() { v.active = v.active[:len(v.active)-1] }()
 	v.node(refKindPathItem, &item.Ref, &item.Extra)
 	visitList(v, "parameters", item.Parameters, v.parameter)
 	for _, op := range oas32PathItemOperations {

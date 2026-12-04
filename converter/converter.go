@@ -147,6 +147,9 @@ type Converter struct {
 	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
 	// progress, nil outside one.
 	renames *componentRenames
+	// moved is the deep $refs of the conversion in progress, nil when it has
+	// none.
+	moved *movedRefs
 }
 
 // New creates a new Converter instance with default settings
@@ -454,7 +457,8 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	sourceIsOAS2 := parseResult.OASVersion == parser.OASVersion20
 	targetIsOAS2 := targetVersion == parser.OASVersion20
 
-	moved := markDeepRefs(&parseResult)
+	c.moved = markDeepRefs(&parseResult)
+	defer func() { c.moved = nil }()
 
 	var err error
 	switch {
@@ -474,8 +478,8 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		return nil, err
 	}
 
-	if moved != nil {
-		c.restoreDeepRefs(moved, result)
+	if c.moved != nil {
+		c.restoreDeepRefs(c.moved, result)
 	}
 
 	// Update counts and success status
