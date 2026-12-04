@@ -34,7 +34,7 @@ The differ supports comparing OAS 2.0 and OAS 3.x documents, offering two operat
 
 The differ operates in two modes that determine how changes are analyzed and reported:
 
-**ModeSimple** reports all semantic differences between documents without categorization. Use this mode when you need a comprehensive list of what changed without severity assessment. See also: [Simple diff example](https://pkg.go.dev/github.com/erraggy/oastools/differ#example-package-Simple) on pkg.go.dev
+**ModeSimple** lists differences without judging severity. Use this mode when you need to know what changed. The `Severity` field is not assigned in this mode and holds its zero value, `SeverityError` ([#676](https://github.com/erraggy/oastools/issues/676)). See also: [Simple diff example](https://pkg.go.dev/github.com/erraggy/oastools/differ#example-package-Simple) on pkg.go.dev
 
 **ModeBreaking** categorizes every change by both category (what part of the spec changed) and severity (how impactful the change is). This mode is essential for CI/CD pipelines that need to gate releases based on API compatibility. See also: [Breaking change detection example](https://pkg.go.dev/github.com/erraggy/oastools/differ#example-package-Breaking) on pkg.go.dev
 
@@ -44,15 +44,15 @@ Changes are organized by the specification element that was modified:
 
 | Category | Description |
 |----------|-------------|
-| `CategoryEndpoint` | Path/endpoint additions, removals, or modifications |
-| `CategoryOperation` | HTTP method changes (GET, POST, etc.) |
-| `CategoryParameter` | Query, path, header, or cookie parameter changes |
-| `CategoryRequestBody` | Request body schema or content type changes |
-| `CategoryResponse` | Response schema, status code, or header changes |
-| `CategorySchema` | Component schema/definition changes |
-| `CategorySecurity` | Security scheme modifications |
-| `CategoryServer` | Server URL or variable changes |
-| `CategoryInfo` | Metadata changes (title, version, description) |
+| `CategoryEndpoint` | Path additions and removals |
+| `CategoryOperation` | Operation additions, removals, `operationId` and deprecation |
+| `CategoryParameter` | Parameter changes, and enum value changes in any schema |
+| `CategoryRequestBody` | Request body additions, removals, `required` and media types |
+| `CategoryResponse` | Status codes, response headers, links and media types |
+| `CategorySchema` | Schema changes, wherever the schema is used |
+| `CategorySecurity` | Security scheme additions, removals and type changes |
+| `CategoryServer` | Server (and OAS 2.0 host and base path) changes |
+| `CategoryInfo` | Metadata changes (title, version, description, tags) |
 | `CategoryExtension` | Specification extension (x-*) changes |
 
 ### Severity Levels
@@ -61,10 +61,10 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 
 | Severity | Impact | Examples |
 |----------|--------|----------|
-| `SeverityCritical` | Breaking - immediate client failure | Removed endpoint, removed operation |
-| `SeverityError` | Breaking - client code changes required | Removed required parameter or request body, newly required parameter or request body, type changes |
-| `SeverityWarning` | Potentially problematic | Deprecated operations |
-| `SeverityInfo` | Non-breaking | Additions, relaxed constraints |
+| `SeverityCritical` | Breaking - immediate client failure | Removed endpoint |
+| `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, schema type changes |
+| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, raised maximum |
+| `SeverityInfo` | Non-breaking | Optional additions, entries removed from a schema's `required` list |
 
 [↑ Back to top](#top)
 
@@ -188,11 +188,12 @@ paths:
 **Example Output:**
 
 ```
-Found 2 changes between versions
+Found 3 changes between versions
 Source version: 3.0.3
 Target version: 3.0.3
-paths./pets.get.parameters.limit: required changed from false to true
-paths./pets.get.parameters: added parameter 'offset'
+✗ document.info.version [modified] info: API version changed from "1.0.0" to "2.0.0"
+✗ document.paths./pets.get.parameters[limit:query].required [modified] parameter: required changed from false to true
+✗ document.paths./pets.get.parameters[offset:query] [added] parameter: parameter "offset" in query added
 ```
 
 ### Breaking Change Detection for CI/CD
@@ -240,14 +241,13 @@ func main() {
 }
 ```
 
-**Example Output (with breaking changes):**
+**Example Output** (the two documents above, saved as `current-api.yaml` and `proposed-api.yaml`):
 
 ```
-Summary: 2 breaking, 1 warnings, 3 info
+Summary: 1 breaking, 0 warnings, 2 info
 
 ⚠️  Breaking changes detected!
-  [critical] paths./users/{id}: endpoint removed
-  [error] paths./pets.get.parameters.limit: changed from optional to required
+  [error] document.paths./pets.get.parameters[limit:query].required: required changed from false to true
 ```
 
 ### High-Performance Diffing with Pre-Parsed Documents
@@ -363,15 +363,15 @@ func main() {
 }
 ```
 
-**Example Output:**
+**Example Output** (the two documents above):
 
 ```
 parameter Changes (2):
-  [error] paths./pets.get.parameters.limit: required changed from false to true
-  [info] paths./pets.get.parameters: added parameter 'offset'
+  [error] ✗ document.paths./pets.get.parameters[limit:query].required [modified] parameter: required changed from false to true
+  [info] ℹ document.paths./pets.get.parameters[offset:query] [added] parameter: parameter "offset" in query added
 
-schema Changes (1):
-  [warning] components.schemas.Pet.properties.status: deprecated
+info Changes (1):
+  [info] ℹ document.info.version [modified] info: API version changed from "1.0.0" to "2.0.0"
 ```
 
 ### Filtering Changes by Severity
@@ -476,19 +476,21 @@ func main() {
 
 ## Schema Comparison Details
 
-The differ performs comprehensive schema comparison including:
+Schema comparison covers:
 
 **Type Information:** type, format
 
-**Numeric Constraints:** multipleOf, maximum, exclusiveMaximum, minimum, exclusiveMinimum
+**Numeric Constraints:** multipleOf (a changed value), maximum, minimum
 
 **String Constraints:** maxLength, minLength, pattern
 
 **Array Constraints:** maxItems, minItems, uniqueItems
 
-**Object Constraints:** maxProperties, minProperties, required fields
+**Object Constraints:** maxProperties, minProperties, the `required` list
 
 **OAS-specific Fields:** nullable, readOnly, writeOnly, deprecated
+
+`const`, `patternProperties`, `$defs` ([#580](https://github.com/erraggy/oastools/issues/580)) and the exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)) are not compared.
 
 ### Tuple-Form items and additionalItems
 
@@ -522,21 +524,20 @@ The differ uses intelligent severity assignment for constraint changes:
 
 ```
 ERROR severity (stricter = breaking):
-  - Adding required fields
-  - Lowering maximum values
-  - Raising minimum values
-  - Reducing maxLength/maxItems/maxProperties
+  - Schema type changes
+  - Adding entries to a schema's required list
+  - Adding a minimum, maximum, length or count bound, or a pattern
+  - Lowering maximum values, including maxLength/maxItems/maxProperties
+  - Raising minimum values, including minLength/minItems/minProperties
 
 WARNING severity (potentially problematic):
-  - Type changes
-  - Format changes
-  - Pattern modifications
+  - Format and multipleOf changes
+  - Changing an existing pattern
+  - Raising maximum values, including maxLength/maxItems/maxProperties
+  - Lowering minimum values, including minLength/minItems/minProperties
 
-INFO severity (relaxations = non-breaking):
-  - Removing required fields
-  - Raising maximum values
-  - Lowering minimum values
-  - Increasing maxLength/maxItems/maxProperties
+INFO severity (non-breaking):
+  - Removing entries from a schema's required list
 ```
 
 [↑ Back to top](#top)
@@ -545,15 +546,17 @@ INFO severity (relaxations = non-breaking):
 
 The differ tracks changes to custom extension fields at commonly-used locations:
 
-**Diffed Locations:** Document level, Info, Server, PathItem, Operation, Parameter, RequestBody, Response, Header, Link, MediaType, Schema, SecurityScheme, Tag, Components
+**Diffed Locations:** Document level, Info, Server, PathItem, Operation, Parameter, RequestBody, Responses, Response, Header, Link, MediaType, Schema, SecurityScheme, Tag, Components
 
-**Not Diffed:** Contact, License, ExternalDocs, ServerVariable, Reference, Items, Example, Encoding, Discriminator, XML, OAuthFlows
+**Not Diffed:** Paths, Contact, License, ExternalDocs, ServerVariable, Reference, Items, Example, Encoding, Discriminator, XML, OAuthFlows
 
 All extension changes are reported with `SeverityInfo` since extensions are non-normative.
 
 [↑ Back to top](#top)
 
 ## Source Map Integration
+
+> **No change carries a position today** ([#650](https://github.com/erraggy/oastools/issues/650)): the differ's paths do not match the source map's, so `HasLocation()` returns `false` and `Location()` returns the path. The options below are accepted, and the rest of this section describes the intended behavior.
 
 Source maps enable **precise change locations** by tracking line and column numbers from your YAML/JSON source files. Without source maps, changes only show JSON paths. With source maps, changes include file:line:column positions that IDEs can click to jump directly to the modification.
 
@@ -638,7 +641,7 @@ result, _ := differ.DiffWithOptions(
 
 **Document all breaking changes in release notes** with migration guides for each Critical or Error severity change.
 
-**Consider deprecation first** before removing features. Deprecation appears as Warning severity, giving consumers time to adapt.
+**Consider deprecation first** before removing features. Deprecating an operation or a schema appears as Warning severity, giving consumers time to adapt. Deprecating a parameter is not reported.
 
 **Pin to specific major versions** based on severity levels—Critical and Error changes warrant major version bumps.
 
@@ -652,7 +655,9 @@ Organizations often have custom policies for what constitutes a breaking change.
 
 ### Rule Configuration
 
-Use `BreakingRulesConfig` to customize breaking change detection:
+Use `BreakingRulesConfig` to customize breaking change detection.
+
+> **Not every rule is applied yet.** The rules that take effect are each group's `Added` and `Removed`, `Operation.OperationIDModified` and `Extension.Modified`. The others match no change, so `StrictRules()` and `LenientRules()` apply only part of what they set. An `Added` or `Removed` rule covers every change of that type in its group: `Schema.Removed` also covers removed properties and `required` list entries.
 
 ```go
 rules := &differ.BreakingRulesConfig{
@@ -662,9 +667,9 @@ rules := &differ.BreakingRulesConfig{
             Severity: differ.SeverityPtr(differ.SeverityInfo),
         },
     },
-    Schema: &differ.SchemaRules{
-        // Completely ignore property removal (we handle this differently)
-        PropertyRemoved: &differ.BreakingChangeRule{Ignore: true},
+    Server: &differ.ServerRules{
+        // Completely ignore server removal (we handle this differently)
+        Removed: &differ.BreakingChangeRule{Ignore: true},
     },
 }
 
@@ -682,29 +687,29 @@ Three preset configurations are available for common use cases:
 
 ```go
 // DefaultRules - uses built-in severity defaults
-rules := differ.DefaultRules()
+defaults := differ.DefaultRules()
 
 // StrictRules - elevates warnings to errors (stricter)
-rules := differ.StrictRules()
+strict := differ.StrictRules()
 
 // LenientRules - downgrades some errors to warnings (more permissive)
-rules := differ.LenientRules()
+lenient := differ.LenientRules()
 ```
 
 ### Available Rule Categories
 
 | Category | Description | Key Rules |
 |----------|-------------|-----------|
-| `OperationRules` | Operation-level changes | `Removed`, `OperationIDModified`, `DeprecatedChanged`, `SummaryModified`, `DescriptionModified` |
-| `ParameterRules` | Parameter changes | `Added`, `Removed`, `RequiredChanged`, `TypeChanged`, `LocationChanged`, `DescriptionModified` |
-| `RequestBodyRules` | Request body changes | `Added`, `Removed`, `RequiredChanged`, `ContentTypeAdded`, `ContentTypeRemoved`, `DescriptionModified` |
-| `ResponseRules` | Response changes | `Added`, `Removed`, `StatusCodeAdded`, `StatusCodeRemoved`, `ContentTypeAdded`, `ContentTypeRemoved`, `DescriptionModified` |
-| `SchemaRules` | Schema changes | `TypeChanged`, `PropertyAdded`, `PropertyRemoved`, `RequiredAdded`, `RequiredRemoved`, `EnumValueAdded`, `EnumValueRemoved`, `DescriptionModified` |
-| `SecurityRules` | Security scheme changes | `Added`, `Removed`, `TypeChanged`, `DescriptionModified` |
-| `ServerRules` | Server changes | `Added`, `Removed`, `URLChanged`, `DescriptionModified` |
-| `EndpointRules` | Endpoint changes | `Added`, `Removed`, `DescriptionModified` |
-| `InfoRules` | Info object changes | `TitleChanged`, `VersionChanged`, `DescriptionModified` |
-| `ExtensionRules` | Extension field changes | `Added`, `Removed`, `Modified` |
+| `OperationRules` | Operation-level changes | `Removed`, `OperationIDModified`, `SummaryModified`, `DescriptionModified`, `DeprecatedModified`, `TagsModified`, `Added` |
+| `ParameterRules` | Parameter changes | `Removed`, `Added`, `RequiredChanged`, `TypeChanged`, `FormatChanged`, `StyleChanged`, `SchemaChanged`, `DescriptionModified` |
+| `RequestBodyRules` | Request body changes | `Removed`, `Added`, `RequiredChanged`, `MediaTypeRemoved`, `MediaTypeAdded`, `SchemaChanged` |
+| `ResponseRules` | Response changes | `Removed`, `Added`, `DescriptionModified`, `MediaTypeRemoved`, `MediaTypeAdded`, `HeaderRemoved`, `HeaderAdded`, `SchemaChanged` |
+| `SchemaRules` | Schema changes | `Removed`, `Added`, `TypeChanged`, `FormatChanged`, `RequiredAdded`, `RequiredRemoved`, `PropertyRemoved`, `PropertyAdded`, `EnumValueRemoved`, `EnumValueAdded`, `MaximumDecreased`, `MinimumIncreased`, `MaxLengthDecreased`, `MinLengthIncreased`, `PatternChanged`, `NullableRemoved`, `NullableAdded`, `AdditionalPropertiesChanged`, `DescriptionModified` |
+| `SecurityRules` | Security scheme changes | `Removed`, `Added`, `TypeChanged`, `ScopeRemoved`, `ScopeAdded` |
+| `ServerRules` | Server changes | `Removed`, `Added`, `DescriptionModified`, `VariableChanged` |
+| `EndpointRules` | Endpoint changes | `Removed`, `Added`, `DescriptionModified` |
+| `InfoRules` | Info object changes | `TitleModified`, `VersionModified`, `DescriptionModified` |
+| `ExtensionRules` | Extension field changes | `Removed`, `Added`, `Modified` |
 
 ### Struct-Based Configuration
 
@@ -777,6 +782,9 @@ type Change struct {
     Message     string         // Human-readable description
     OldValue    any            // Previous value (for modifications)
     NewValue    any            // New value (for modifications)
+    Line        int            // 1-based source line, 0 when unknown
+    Column      int            // 1-based source column, 0 when unknown
+    File        string         // Source file, empty when unknown
 }
 ```
 

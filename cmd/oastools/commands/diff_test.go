@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,4 +53,21 @@ func TestHandleDiff_Help(t *testing.T) {
 func TestHandleDiff_InvalidFormat(t *testing.T) {
 	err := HandleDiff([]string{"--format", "invalid", "v1.yaml", "v2.yaml"})
 	assert.Error(t, err)
+}
+
+// The severity summary in the help text must match what differ assigns (#583).
+func TestSetupDiffFlags_UsageSeverities(t *testing.T) {
+	fs, _ := SetupDiffFlags()
+	var out strings.Builder
+	fs.SetOutput(&out)
+	fs.Usage()
+
+	assert.Contains(t, out.String(), `    - Critical: Removed endpoints
+    - Error:    Removed operations, success responses or required parameters,
+                added required parameters, new entries in the required list of
+                a schema, schema type changes, a lowered maximum
+    - Warning:  Deprecated operations, added error responses, removed optional
+                parameters, a raised maximum
+    - Info:     Added endpoints, operations or optional parameters
+`)
 }

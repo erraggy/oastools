@@ -323,17 +323,22 @@ Compare two OAS documents and report differences.
 | `revision` | object | The revised OAS document |
 | `breaking_only` | boolean | Only show breaking changes |
 | `no_info` | boolean | Suppress informational changes |
+| `offset` | number | Skip this many changes (pagination) |
+| `limit` | number | Maximum changes to return (default 100) |
 
 **Output:**
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `total_changes` | number | Number of changes displayed |
+| `total_changes` | number | Number of changes after filtering, across all pages |
+| `returned` | number | Number of changes in this page |
 | `breaking_count` | number | Number of breaking changes |
 | `warning_count` | number | Number of warnings |
 | `info_count` | number | Number of informational changes |
 | `changes` | array | Change details (severity, type, path, message) |
 | `summary` | string | Human-readable summary |
+
+Severities are meaningful only with `breaking_only: true`, which returns the Critical and Error changes. Without it every change is labeled `error` ([#676](https://github.com/erraggy/oastools/issues/676)).
 
 ---
 

@@ -17,7 +17,7 @@ The package provides two API styles:
 
 The differ supports two operational modes:
 
-  - ModeSimple: Reports all semantic differences without categorization
+  - ModeSimple: Lists differences without judging severity (the Severity field is left at its zero value)
   - ModeBreaking: Categorizes changes by severity and identifies breaking changes
 
 # Change Categories
@@ -33,15 +33,16 @@ Changes are categorized by the part of the specification that changed:
   - CategorySecurity: Security scheme changes
   - CategoryServer: Server/host changes
   - CategoryInfo: Metadata changes
+  - CategoryExtension: Specification extension (x-*) changes
 
 # Severity Levels
 
 In ModeBreaking, changes are assigned severity levels:
 
-  - SeverityCritical: Critical breaking changes (removed endpoints, operations)
-  - SeverityError: Breaking changes (removed required parameters, type changes)
-  - SeverityWarning: Potentially problematic changes (deprecated operations, new required fields)
-  - SeverityInfo: Non-breaking changes (additions, relaxed constraints)
+  - SeverityCritical: Critical breaking changes, such as a removed endpoint
+  - SeverityError: Breaking changes, such as a removed operation, a new required parameter or a schema type change
+  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or a raised maximum
+  - SeverityInfo: Non-breaking changes, such as an added endpoint or optional parameter
 
 # Example (Simple Diff)
 
@@ -273,15 +274,17 @@ Key points about ToParseResult:
 
 Common breaking changes detected in ModeBreaking:
 
-  - Removed endpoints or operations (SeverityCritical)
+  - Removed endpoints (SeverityCritical)
+  - Removed operations (SeverityError)
   - Removed required parameters (SeverityError)
   - Added required parameters or request bodies (SeverityError)
-  - Changed parameter types (SeverityError)
+  - Changed parameter types, except an OAS 2.0 parameter widening from integer to number (SeverityError)
+  - Removed required request bodies or required properties (SeverityError)
   - Made optional parameters required (SeverityError)
   - Removed enum values (SeverityError)
   - Removed success response codes (SeverityError)
   - Removed schemas (SeverityError)
-  - Changed authentication requirements (SeverityError)
+  - Removed security schemes or changed scheme types (SeverityError)
 
 # Non-Breaking Change Examples
 
@@ -291,7 +294,7 @@ Common non-breaking changes in ModeBreaking:
   - Added optional parameters (SeverityInfo)
   - Made required parameters optional (SeverityInfo)
   - Added enum values (SeverityInfo)
-  - Added response codes (SeverityInfo)
+  - Added success response codes (SeverityInfo)
   - Documentation updates (SeverityInfo)
 
 # Version Compatibility
@@ -313,17 +316,17 @@ The differ provides comprehensive comparison of OpenAPI specification elements:
 
 # Response Comparison
 
-Response objects are fully compared including:
-  - Headers: All header properties (description, required, deprecated, type, style, schema)
+Response comparison includes:
+  - Headers: description, required, type and schema (deprecated and style in ModeSimple only)
   - Content/MediaTypes: Media type objects and their schemas
   - Links: Link objects (operationRef, operationId, description)
-  - Examples: Example map keys (not deep value comparison)
+  - Examples: OAS 2.0 response example keys (not values); 3.x media type examples are not compared
   - Extensions: All x-* fields on Response objects
 
 Header comparison includes:
-  - Description and deprecation status
+  - Description changes
   - Required flag changes
-  - Type and style modifications
+  - Type modifications (deprecation status and style in ModeSimple only)
   - Schema changes (delegates to schema comparison)
   - Extensions on Header objects
   - Header names compared ignoring case, and media type keys compared as HTTP
@@ -340,7 +343,8 @@ Link comparison includes:
 
 # Schema Comparison
 
-Schema objects are comprehensively compared including all fields:
+Schema comparison covers the fields below. It does not compare const,
+patternProperties, $defs or the exclusive bounds.
 
 Metadata:
   - title, description
@@ -349,7 +353,7 @@ Type information:
   - type, format
 
 Numeric constraints:
-  - multipleOf, maximum, exclusiveMaximum, minimum, exclusiveMinimum
+  - multipleOf (a changed value), maximum, minimum
 
 String constraints:
   - maxLength, minLength, pattern
@@ -359,15 +363,15 @@ Array constraints:
 
 Object constraints:
   - maxProperties, minProperties
-  - required fields (with smart severity: adding required=ERROR, removing=INFO)
+  - entries of the required list (with smart severity: adding one=ERROR, removing one=INFO)
 
 OAS-specific fields:
   - nullable, readOnly, writeOnly, deprecated
 
 Schema comparison uses smart severity assignment in breaking mode:
-  - ERROR: Stricter constraints (adding required fields, lowering max values, raising min values)
-  - WARNING: Changes that might affect consumers (type changes, constraint modifications)
-  - INFO: Relaxations and non-breaking changes (removing required, raising max, lowering min)
+  - ERROR: Schema type changes, new required entries, added minimum, maximum, length or count bounds, lowered max values, raised min values
+  - WARNING: Changes that might affect consumers (raised max values, lowered min values, format and multipleOf changes)
+  - INFO: Removing entries from a schema's required list
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are
 compared separately to avoid cyclic comparison issues.
@@ -388,7 +392,7 @@ Extensions ARE diffed for these types:
     operation's own overriding the one of the same name and location, each $ref read through
     the document's reusable parameters
   - RequestBody objects
-  - Response objects
+  - Responses and Response objects
   - Header objects (response headers)
   - Link objects (response links)
   - MediaType objects (content types)
@@ -398,6 +402,7 @@ Extensions ARE diffed for these types:
   - Components object
 
 Extensions are NOT currently diffed for these less commonly-used types:
+  - Paths object
   - Contact, License, ExternalDocs (nested within Info)
   - ServerVariable (nested within Server)
   - Reference objects

@@ -32,7 +32,7 @@ To focus only on breaking changes:
 
 ### Paginating large diffs
 
-Results are paginated (default limit: 100). When `returned < total_changes`, there are more changes:
+Results are paginated (default limit: 100). There are more changes while `offset + returned < total_changes` (`offset` is `0` on the first call). Page the full call and the `breaking_only: true` call separately, and keep `breaking_only: true` on every page of the filtered one:
 
 ```json
 {
@@ -44,25 +44,18 @@ Results are paginated (default limit: 100). When `returned < total_changes`, the
 
 ⚠️ **Strategy for large diffs:** Start with `breaking_only: true` to see all breaking changes first — these are usually the most important and fewest. Then page through the full diff only if the user needs the complete picture. The `total_changes`, `breaking_count`, `warning_count`, and `info_count` fields always reflect the full result, even when paginated.
 
-Present the diff results organized by severity:
+**Severity from the MCP tool is meaningful only with `breaking_only: true`.** That call returns the Critical and Error changes and nothing else. Without it, every change is labeled `error` and counted in `breaking_count`, so use that result as the list of what changed and ignore its severities and severity counts. `total_changes` and `returned` are still right for paging through it.
 
-1. **Breaking (critical/error)** -- Changes that will break existing API consumers
+1. **Breaking (critical/error)** -- the changes `breaking_only: true` returns, such as:
    - Removed endpoints or operations
-   - Removed or renamed required parameters
-   - Changed response status codes
-   - Narrowed allowed values (enum removals, stricter validation)
-   - Changed authentication requirements
+   - Removed required parameters, required request bodies or success responses
+   - Added required parameters, or new entries in a schema's `required` list
+   - Enum removals, schema type changes, a lowered maximum
+   - Removed security schemes or changed scheme types
 
-2. **Warnings** -- Changes that may affect consumers
-   - Deprecated endpoints
-   - Changed optional parameter defaults
-   - Modified response schemas (new required fields)
+2. **Everything else** -- the changes in the full result that are not in the breaking list. To split them into Warning and Info, run `oastools diff --breaking --format json <old> <new>` on the command line and read each change's `Severity` (`0` error, `1` warning, `2` info, `3` critical). Use JSON because the text output counts `x-` extension changes but does not list them.
 
-3. **Informational** -- Non-breaking changes
-   - Added endpoints or operations
-   - Added optional parameters
-   - Extended enum values
-   - Documentation updates
+Changes to operation `security` requirements and OAuth scopes are not reported, so compare those by hand.
 
 ## Step 3: Explain breaking changes
 
@@ -88,7 +81,7 @@ For each breaking change, provide a concrete migration step:
 
 Provide a migration checklist:
 
-- Total changes (breaking / warning / info)
+- Total changes, and how many are breaking (`total_changes` from the full call and from the `breaking_only: true` call)
 - List of required client-side updates
 - Recommended testing strategy for the migration
 - Whether the version bump follows semver conventions (breaking changes = major bump)

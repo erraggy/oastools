@@ -1033,36 +1033,40 @@ The differ package compares OpenAPI documents to detect changes, with special fo
 
 ### 10.1 Diff Modes
 
-**Simple Mode (ModeSimple):** Reports all differences between documents without severity classification.
+**Simple Mode (ModeSimple):** Reports differences without severity classification.
 
 **Breaking Mode (ModeBreaking):** Categorizes differences by their impact on API consumers.
 
 ### 10.2 Change Categories
 
-Changes are grouped by their location in the specification.
+Changes are grouped by what changed.
 
 | Category | Examples |
 |----------|----------|
-| Endpoint | Path added/removed |
-| Operation | Method added/removed/changed |
-| Parameter | Parameter added/removed/modified |
-| RequestBody | Request body changed |
-| Response | Response added/removed/modified |
-| Schema | Schema definition changed |
-| Security | Security requirements changed |
-| Server | Server configuration changed |
+| Endpoint | Path added or removed |
+| Operation | Operation added, removed or deprecated |
+| Parameter | Parameter added, removed or made required |
+| RequestBody | Request body added, removed or made required |
+| Response | Status code, header or media type added or removed |
+| Schema | Schema type, property or constraint changed |
+| Security | Security scheme added, removed or retyped |
+| Server | Server added or removed |
+| Info | Title, version or description changed |
+| Extension | `x-` field added, removed or changed |
 
 ### 10.3 Severity Levels
 
-In breaking mode, changes are classified by severity.
+In breaking mode, changes are classified by severity. Critical and Error changes count as breaking.
 
-**Critical** changes will break existing clients. Examples include removing endpoints, making optional parameters required, and changing parameter types.
+**Critical** changes remove an endpoint.
 
-**Error** changes are likely to cause problems. Examples include removing response schemas and changing required fields.
+**Error** changes include removing an operation or a required parameter, adding a required parameter, and changing a schema type.
 
-**Warning** changes may affect some clients. Examples include adding new required parameters with defaults and changing descriptions.
+**Warning** changes include deprecating an operation, removing an optional parameter and raising a maximum.
 
-**Info** changes are additive or cosmetic. Examples include adding new optional endpoints and updating documentation.
+**Info** changes include adding an endpoint or an optional parameter.
+
+The [breaking changes guide](breaking-changes.md) lists more examples and what is not reported.
 
 ### 10.4 API Usage
 
@@ -1077,7 +1081,7 @@ fmt.Printf("Changes: %d Breaking, %d Warning\n",
     result.BreakingCount, result.WarningCount)
 
 for _, change := range result.Changes {
-    if change.Severity == differ.SeverityCritical {
+    if change.Severity == differ.SeverityCritical || change.Severity == differ.SeverityError {
         fmt.Printf("BREAKING: %s - %s\n", change.Path, change.Message)
     }
 }

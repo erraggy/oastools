@@ -12,14 +12,7 @@ Changes classified as **Critical** will definitively break existing API consumer
 
 **Examples:**
 
-- Removed endpoints (`DELETE /paths/users/{id}`)
-- Removed operations (removing `GET`, `POST`, `DELETE`, etc. from an existing path)
-- Removed required request parameters
-- Changed parameter location (`query` → `header`, `path` → `query`)
-- Removed required request body fields
-- Changed response status codes (removing `200`, `201`, or other success codes)
-- Removed required response fields
-- Removed security schemes that operations depend on
+- Removed endpoints (a path such as `/users/{id}` and everything under it)
 
 **Impact:** Consumers making requests will receive errors or unexpected responses.
 
@@ -33,13 +26,21 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 
 **Examples:**
 
-- Changed parameter or property types (`string` → `integer`, `number` → `string`)
-- Added new required parameters or fields (existing clients won't send them)
-- Removed optional fields that were commonly used
-- Changed enum values to a more restricted set (`["A", "B", "C"]` → `["A", "B"]`)
-- Removed response content types (`application/json` → only `application/xml`)
-- Changed from single value to array or vice versa
-- Made existing optional parameter required
+- Removed operations (removing `GET`, `POST`, `DELETE`, etc. from an existing path)
+- Removed required request parameters, including moving one to another location (`query` → `header`)
+- Removed success response codes (`200`, `201`, etc.) or the default response
+- Removed a required request body
+- Added required parameters or request bodies
+- Made an existing optional parameter or request body required
+- Added a field to a schema's `required` list
+- Changed parameter or property types (`string` → `integer`, single value → array), except as listed under Warning
+- Removed a required property
+- Removed enum values (`["A", "B", "C"]` → `["A", "B"]`)
+- Tightened constraints (a `minimum`, `maximum`, length or count bound or a `pattern` added, a maximum lowered, a minimum raised)
+- Set `additionalProperties` to `false` where it was `true` or omitted
+- Removed `nullable`
+- Removed a request body content type
+- Removed schemas or security schemes, or changed a security scheme's type
 
 **Impact:** Consumers may receive validation errors, type errors, or unexpected behavior.
 
@@ -53,17 +54,24 @@ Changes classified as **Warning** typically won't break consumers but may affect
 
 **Examples:**
 
-- Added new optional parameters
-- Deprecated operations, parameters, or fields
-- Changed descriptions that affect semantics (e.g., documenting new behavior)
-- Added new enum values to an expandable set (`["A", "B"]` → `["A", "B", "C"]`)
-- Changed examples or default values
-- Modified error response structures
-- Changed authentication requirements (added optional security)
+- Deprecated operations
+- Removed optional parameters or optional properties
+- Removed an optional request body
+- Removed error response codes, response content types, response headers or links
+- Added error response codes
+- Changed an OAS 2.0 parameter from `integer` to `number`, or a response header's `type`
+- Relaxed constraints (a maximum raised, a minimum lowered)
+- Changed `multipleOf`
+- Replaced an `additionalProperties` schema with `false`
+- Changed formats or an existing pattern
+- Added `nullable`
+- Changed an `operationId`
+- Added security schemes
+- Removed servers
 
-**Impact:** Consumers may miss new functionality or receive deprecation warnings.
+**Impact:** Consumers may notice a difference in behavior or receive deprecation warnings.
 
-**Action Required:** Minor version bump, document in release notes
+**Action Required:** Check whether consumers rely on each change (a removed optional property or parameter can still break one), document in release notes
 
 ---
 
@@ -73,18 +81,38 @@ Changes classified as **Info** are backward compatible and generally improve the
 
 **Examples:**
 
-- Added new optional fields
-- Relaxed constraints (`maxLength` increased, `minimum` decreased)
+- Added new optional parameters, request bodies or properties
+- Made a required parameter or request body optional
+- Removed a field from a schema's `required` list
 - Added new endpoints
 - Added new operations to existing paths
-- Improved documentation, descriptions, or examples
-- Added new response status codes (e.g., adding `201` when `200` already exists)
-- Added new content types (while keeping existing ones)
-- Added nullable to optional fields
+- Added new success response codes (e.g., adding `201` when `200` already exists)
+- Added new content types or response headers
+- Added enum values
+- Changed info, schema, response or response header descriptions, titles or the API version
 
 **Impact:** No negative impact on consumers; may enable new use cases.
 
-**Action Required:** Patch version bump, document as enhancement
+**Action Required:** Minor version bump for new functionality, patch for documentation-only changes
+
+---
+
+### Not reported
+
+These changes produce no output today:
+
+- Operation `summary`, `description` and `tags`
+- Parameter `description`, `style` and `deprecated`
+- Schema `default` and examples
+- Operation `security` requirements and OAuth scopes
+- Server variables
+- A `$ref` pointed at a different request body, response or schema, and changes to `const`, `patternProperties` or `$defs` ([#580](https://github.com/erraggy/oastools/issues/580))
+- Reusable request bodies, responses, headers, links, examples and callbacks, and OAS 2.0 root `responses`, even where an operation uses them ([#581](https://github.com/erraggy/oastools/issues/581)). A change to a reusable parameter is reported at each operation that uses it, though not for a parameter no operation uses
+- OAS 2.0 parameter constraints, and `style`, `explode` or `content` ([#582](https://github.com/erraggy/oastools/issues/582))
+- Deprecating a response header, and OAS 3.x response examples
+- Removing a `minimum`, `maximum`, length or count bound
+- Any change to `exclusiveMaximum` or `exclusiveMinimum`
+- Adding or removing `multipleOf`
 
 ---
 
@@ -97,8 +125,8 @@ Based on the severity of changes detected by the differ:
 | Severity Level | Version Change | Example | Reason |
 |---------------|----------------|---------|--------|
 | **Critical** or **Error** | MAJOR | `1.0.0 → 2.0.0` | Breaking change |
-| **Warning** | MINOR | `1.0.0 → 1.1.0` | New features, deprecations |
-| **Info** | PATCH | `1.0.0 → 1.0.1` | Backward-compatible enhancements |
+| **Warning** | MAJOR if it breaks the public API, otherwise MINOR | `1.0.0 → 2.0.0` or `1.1.0` | Deprecations, removals of optional elements, relaxed constraints |
+| **Info** | MINOR for additions, PATCH for documentation only | `1.0.0 → 1.1.0` or `1.0.1` | Backward-compatible changes |
 
 **Mixed Changes:**
 If a release contains changes of multiple severities, use the highest severity level to determine the version bump.
@@ -155,7 +183,7 @@ if result.HasBreakingChanges {
 # Detect breaking changes
 oastools diff --breaking api-v1.yaml api-v2.yaml
 
-# Focus on breaking and error-level changes only
+# Hide informational changes
 oastools diff --breaking --no-info api-v1.yaml api-v2.yaml
 ```
 
@@ -180,7 +208,7 @@ paths:
 ```
 
 **Severity:** Info (non-breaking)
-**Version Change:** Patch (`1.0.0 → 1.0.1`)
+**Version Change:** Minor (`1.0.0 → 1.1.0`), since it adds functionality
 
 ---
 
@@ -203,7 +231,7 @@ paths:
       parameters: []
 ```
 
-**Severity:** Critical (breaking)
+**Severity:** Error (breaking)
 **Version Change:** Major (`1.0.0 → 2.0.0`)
 **Impact:** Existing clients sending `id` parameter may not receive expected data
 
@@ -247,8 +275,8 @@ parameters:
     required: false
 ```
 
-**Severity:** Warning (non-breaking, but noteworthy)
-**Version Change:** Minor (`1.0.0 → 1.1.0`)
+**Severity:** Info (non-breaking)
+**Version Change:** Minor (`1.0.0 → 1.1.0`), since it adds functionality
 **Impact:** Existing clients continue to work; new functionality available
 
 ---
@@ -269,7 +297,7 @@ responses:
       type: object
 ```
 
-**Severity:** Critical (breaking)
+**Severity:** Error (breaking)
 **Version Change:** Major (`1.0.0 → 2.0.0`)
 **Impact:** Clients expecting a string will fail to parse the response
 
@@ -282,7 +310,7 @@ responses:
 1. **Always run differ before releasing** to understand the impact of your changes
 2. **Use ModeBreaking** to get severity classifications
 3. **Document all breaking changes** in release notes with migration guides
-4. **Consider deprecation first** before removing features (use Warning-level changes)
+4. **Consider deprecation first** before removing features (a deprecated operation is a Warning)
 5. **Version your API properly** based on severity levels
 
 ### For API Consumers
@@ -297,22 +325,15 @@ responses:
 
 ```bash
 #!/bin/bash
-# Example: Fail CI if breaking changes are detected
+# Example: Fail CI if breaking changes are detected.
+# With --breaking, the command exits 1 on Critical or Error changes.
 
-oastools diff \
-  --breaking \
-  current-api.yaml \
-  proposed-api.yaml \
-  > diff-result.txt
-
-# Check for breaking changes
-if grep -q "CRITICAL\|ERROR" diff-result.txt; then
-  echo "❌ Breaking changes detected! Review required."
+if ! oastools diff --breaking current-api.yaml proposed-api.yaml; then
+  echo "❌ Breaking changes detected, or the diff failed. Review required."
   exit 1
 fi
 
 echo "✓ No breaking changes detected"
-exit 0
 ```
 
 ---

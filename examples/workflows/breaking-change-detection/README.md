@@ -42,41 +42,41 @@ Comparing:
 
 [3/3] Detailed Changes:
 
-      parameter:
-        [ERROR] required changed from false to true
-             at document.paths./products.get.parameters[category:query].required
-
-      schema:
-        [ERROR] maximum constraint changed
-             at document.paths./products.get.parameters[limit:query].schema.maximum
-        [ERROR] schema type changed
-             at document.paths./products/{productId}.get.parameters[productId:path].schema.type
-        [ERROR] required field "sku" added
-             at document.components.schemas.Product.required[sku]
-        [WARNING] property "inStock" removed
-             at document.components.schemas.Product.properties.inStock
-        [WARNING] property "sku" added
-             at document.components.schemas.Product.properties.sku
-        [INFO] schema "Review" added
-             at document.components.schemas.Review
-
-      response:
-        [WARNING] response code 404 removed
-             at document.paths./products/{productId}.get.responses[404]
-
-      operation:
-        [ERROR] operation delete removed
-             at document.paths./products/{productId}.delete
-
       endpoint:
         [INFO] endpoint "/products/{productId}/reviews" added
              at document.paths./products/{productId}/reviews
 
       info:
-        [INFO] API version changed from "1.0.0" to "2.0.0"
-             at document.info.version
         [INFO] description changed
              at document.info.description
+        [INFO] API version changed from "1.0.0" to "2.0.0"
+             at document.info.version
+
+      operation:
+        [ERROR] operation delete removed
+             at document.paths./products/{productId}.delete
+
+      parameter:
+        [ERROR] required changed from false to true
+             at document.paths./products.get.parameters[category:query].required
+
+      response:
+        [WARNING] response code 404 removed
+             at document.paths./products/{productId}.get.responses[404]
+
+      schema:
+        [WARNING] property "inStock" removed
+             at document.components.schemas.Product.properties.inStock
+        [WARNING] property "sku" added
+             at document.components.schemas.Product.properties.sku
+        [ERROR] required field "sku" added
+             at document.components.schemas.Product.required[sku]
+        [INFO] schema "Review" added
+             at document.components.schemas.Review
+        [ERROR] maximum constraint changed
+             at document.paths./products.get.parameters[limit:query].schema.maximum
+        [ERROR] schema type changed
+             at document.paths./products/{productId}.get.parameters[productId:path].schema.type
 
 ---
 BREAKING CHANGES DETECTED: 5
@@ -101,7 +101,7 @@ Recommendations:
 
 | Level | Meaning | CI Action |
 |-------|---------|-----------|
-| CRITICAL | API consumers **will** break | Block deployment |
+| CRITICAL | API consumers **will** break (a removed endpoint) | Block deployment |
 | ERROR | API consumers **likely** to break | Block deployment |
 | WARNING | API consumers **may** be affected | Review required |
 | INFO | Non-breaking additions | Safe to deploy |
@@ -110,19 +110,22 @@ Recommendations:
 
 | Change | Category | Severity |
 |--------|----------|----------|
-| DELETE endpoint removed | endpoint | CRITICAL |
+| DELETE operation removed | operation | ERROR |
 | Parameter made required | parameter | ERROR |
-| Parameter type changed | parameter | ERROR |
-| Required field added | schema | ERROR |
-| Field removed | schema | ERROR |
-| Maximum reduced | parameter | WARNING |
+| Parameter type changed | schema | ERROR |
+| `sku` added to `required` | schema | ERROR |
+| Maximum reduced | schema | ERROR |
 
-### Non-Breaking Changes
+### Other Changes in v2
 
 | Change | Category | Severity |
 |--------|----------|----------|
+| Optional property removed | schema | WARNING |
+| `sku` property added (its `required` entry is the ERROR above) | schema | WARNING |
+| Error response code removed | response | WARNING |
 | New endpoint added | endpoint | INFO |
 | New schema added | schema | INFO |
+| API version and description changed | info | INFO |
 
 ### CI/CD Integration
 
