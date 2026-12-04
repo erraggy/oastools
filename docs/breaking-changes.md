@@ -66,7 +66,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 
 **Impact:** Consumers may notice a difference in behavior or receive deprecation warnings.
 
-**Action Required:** Review each change, document in release notes
+**Action Required:** Check whether consumers rely on each change (a removed optional property or parameter can still break one), document in release notes
 
 ---
 
@@ -88,7 +88,7 @@ Changes classified as **Info** are backward compatible and generally improve the
 
 **Impact:** No negative impact on consumers; may enable new use cases.
 
-**Action Required:** Patch version bump, document as enhancement
+**Action Required:** Minor version bump for new functionality, patch for documentation-only changes
 
 ---
 
@@ -114,8 +114,8 @@ Based on the severity of changes detected by the differ:
 | Severity Level | Version Change | Example | Reason |
 |---------------|----------------|---------|--------|
 | **Critical** or **Error** | MAJOR | `1.0.0 → 2.0.0` | Breaking change |
-| **Warning** | MINOR after review | `1.0.0 → 1.1.0` | Deprecations, removals of optional elements |
-| **Info** | PATCH | `1.0.0 → 1.0.1` | Backward-compatible enhancements |
+| **Warning** | MAJOR if it breaks the public API, otherwise MINOR | `1.0.0 → 2.0.0` or `1.1.0` | Deprecations, removals of optional elements, relaxed constraints |
+| **Info** | MINOR for additions, PATCH for documentation only | `1.0.0 → 1.1.0` or `1.0.1` | Backward-compatible changes |
 
 **Mixed Changes:**
 If a release contains changes of multiple severities, use the highest severity level to determine the version bump.
@@ -197,7 +197,7 @@ paths:
 ```
 
 **Severity:** Info (non-breaking)
-**Version Change:** Patch (`1.0.0 → 1.0.1`)
+**Version Change:** Minor (`1.0.0 → 1.1.0`), since it adds functionality
 
 ---
 
