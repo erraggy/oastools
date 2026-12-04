@@ -124,6 +124,9 @@ func runStep(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) 
 		pc.documentReplaced()
 	}
 	// A parse starts over, so no earlier step's result describes what follows
+	if step.Name == stepParse {
+		pc.ParseResults = nil
+	}
 	if step.Name == stepParse || step.Name == stepParseAll {
 		pc.FixResult, pc.JoinResult, pc.ConvertResult, pc.DiffResult, pc.OverlayResult = nil, nil, nil, nil, nil
 	}

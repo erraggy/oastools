@@ -135,7 +135,8 @@ and `generate` are refused until a `join`. The `join`, `validate-all`, `fix-all`
 and `convert-all` steps are refused once another step has replaced the documents.
 Replacing a document drops its validation result and generated code, and a
 `parse` or `parse-all` drops every earlier result. A problem that would inject
-nothing fails the parse step.
+nothing, or replace what the base declares, fails the parse step (the two
+collision problems replace on purpose).
 
 ### Expect Values
 

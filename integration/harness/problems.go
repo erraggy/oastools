@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/parser"
 )
@@ -138,6 +139,9 @@ func InjectProblems(doc *parser.ParseResult, problems *Problems) error {
 
 // injectMissingPathParam adds a path with template variables but no parameter declarations.
 func injectMissingPathParam(doc *parser.ParseResult, mpp MissingPathParam) error {
+	if err := requireNewPath(doc, mpp.Path); err != nil {
+		return err
+	}
 	if !strings.Contains(mpp.Path, "{") {
 		return fmt.Errorf("path %q has no template parameter to leave undeclared", mpp.Path)
 	}
@@ -209,6 +213,9 @@ func injectMissingPathParamOAS2(doc *parser.ParseResult, mpp MissingPathParam) e
 
 // injectGenericSchema adds a schema with bracket syntax (e.g., Response[Pet]).
 func injectGenericSchema(doc *parser.ParseResult, schemaName string) error {
+	if err := requireNewSchema(doc, schemaName); err != nil {
+		return err
+	}
 	if naming.IsValidComponentName(schemaName) {
 		return fmt.Errorf("schema name %q is already legal, so there is nothing to rename", schemaName)
 	}
@@ -266,10 +273,15 @@ func injectDuplicateOperationIDOAS3(doc *parser.ParseResult, dup DuplicateOperat
 		oas3Doc.Paths = make(parser.Paths)
 	}
 
-	methods := []string{"get", "post", "put", "delete", "patch"}
+	methods := []string{
+		httputil.MethodGet, httputil.MethodPost, httputil.MethodPut, httputil.MethodDelete, httputil.MethodPatch,
+	}
 
 	for i := range dup.Count {
 		path := fmt.Sprintf("/duplicate-%s-%d", dup.ID, i)
+		if err := requireNewPath(doc, path); err != nil {
+			return err
+		}
 		method := methods[i%len(methods)]
 
 		pathItem := &parser.PathItem{}
@@ -301,10 +313,15 @@ func injectDuplicateOperationIDOAS2(doc *parser.ParseResult, dup DuplicateOperat
 		oas2Doc.Paths = make(map[string]*parser.PathItem)
 	}
 
-	methods := []string{"get", "post", "put", "delete", "patch"}
+	methods := []string{
+		httputil.MethodGet, httputil.MethodPost, httputil.MethodPut, httputil.MethodDelete, httputil.MethodPatch,
+	}
 
 	for i := range dup.Count {
 		path := fmt.Sprintf("/duplicate-%s-%d", dup.ID, i)
+		if err := requireNewPath(doc, path); err != nil {
+			return err
+		}
 		method := methods[i%len(methods)]
 
 		pathItem := &parser.PathItem{}
@@ -329,6 +346,9 @@ func injectDuplicateOperationIDOAS2(doc *parser.ParseResult, dup DuplicateOperat
 // injectCSVEnum adds a schema with enum values stored as a CSV string.
 // Note: The CSV enum fixer only works for integer/number types.
 func injectCSVEnum(doc *parser.ParseResult, csvEnum CSVEnum) error {
+	if err := requireNewSchema(doc, csvEnum.Schema); err != nil {
+		return err
+	}
 	if !strings.Contains(csvEnum.Values, ",") {
 		return fmt.Errorf("enum value %q has no comma to expand", csvEnum.Values)
 	}
@@ -367,6 +387,9 @@ func injectCSVEnum(doc *parser.ParseResult, csvEnum CSVEnum) error {
 
 // injectUnusedSchema adds a schema that isn't referenced anywhere.
 func injectUnusedSchema(doc *parser.ParseResult, schemaName string) error {
+	if err := requireNewSchema(doc, schemaName); err != nil {
+		return err
+	}
 	schema := &parser.Schema{
 		Type:        "object",
 		Description: "An orphaned schema that is not referenced anywhere",
@@ -403,6 +426,10 @@ func injectUnusedSchema(doc *parser.ParseResult, schemaName string) error {
 
 // injectEmptyPath adds a path with no HTTP operations.
 func injectEmptyPath(doc *parser.ParseResult, path string) error {
+	if err := requireNewPath(doc, path); err != nil {
+		return err
+	}
+
 	// Create an empty path item (no operations)
 	pathItem := &parser.PathItem{
 		Summary:     "Empty path with no operations",
@@ -568,6 +595,9 @@ func injectDuplicatePath(doc *parser.ParseResult, dup DuplicatePathConfig) error
 // injectSemanticDuplicate adds a schema with a different name but identical structure to another.
 // This is for testing semantic deduplication where schemas are structurally equivalent.
 func injectSemanticDuplicate(doc *parser.ParseResult, dup SemanticDuplicateConfig) error {
+	if err := requireNewSchema(doc, dup.DuplicateName); err != nil {
+		return err
+	}
 	// Get the original schema
 	original, err := getSchema(doc, dup.Original)
 	if err != nil {
@@ -752,6 +782,10 @@ func injectAddRequiredParam(doc *parser.ParseResult, cfg AddRequiredParamConfig)
 		return fmt.Errorf("operation %s %s not found", cfg.Method, cfg.Path)
 	}
 
+	if err := requireNewParameter(operation, cfg.ParamName, cfg.In); err != nil {
+		return err
+	}
+
 	// Create the new required parameter
 	param := &parser.Parameter{
 		Name:        cfg.ParamName,
@@ -775,21 +809,22 @@ func injectRemoveResponseCode(doc *parser.ParseResult, cfg RemoveResponseCodeCon
 		return fmt.Errorf("operation %s %s not found", cfg.Method, cfg.Path)
 	}
 
-	if operation.Responses == nil || operation.Responses.Codes[cfg.Code] == nil {
+	responses := operation.Responses
+	switch {
+	case responses != nil && cfg.Code == "default" && responses.Default != nil:
+		responses.Default = nil
+	case responses != nil && responses.Codes[cfg.Code] != nil:
+		delete(responses.Codes, cfg.Code)
+	default:
 		return fmt.Errorf("operation %s %s has no %q response to remove", cfg.Method, cfg.Path, cfg.Code)
 	}
-	delete(operation.Responses.Codes, cfg.Code)
 	return nil
 }
 
 // injectAddEndpoint adds a new endpoint to the document.
 func injectAddEndpoint(doc *parser.ParseResult, cfg AddEndpointConfig) error {
-	existing, err := getOperation(doc, cfg.Path, cfg.Method)
-	if err != nil {
+	if err := requireNewPath(doc, cfg.Path); err != nil {
 		return err
-	}
-	if existing != nil {
-		return fmt.Errorf("operation %s %s already exists", cfg.Method, cfg.Path)
 	}
 
 	pathItem := &parser.PathItem{}
@@ -839,6 +874,10 @@ func injectAddOptionalParam(doc *parser.ParseResult, cfg AddOptionalParamConfig)
 		return fmt.Errorf("operation %s %s not found", cfg.Method, cfg.Path)
 	}
 
+	if err := requireNewParameter(operation, cfg.ParamName, cfg.In); err != nil {
+		return err
+	}
+
 	// Create the new optional parameter
 	param := &parser.Parameter{
 		Name:        cfg.ParamName,
@@ -849,6 +888,38 @@ func injectAddOptionalParam(doc *parser.ParseResult, cfg AddOptionalParamConfig)
 	}
 
 	operation.Parameters = append(operation.Parameters, param)
+	return nil
+}
+
+// requireNewPath keeps an injector that adds a path from replacing one.
+func requireNewPath(doc *parser.ParseResult, path string) error {
+	var paths parser.Paths
+	if oas3Doc, ok := doc.OAS3Document(); ok {
+		paths = oas3Doc.Paths
+	} else if oas2Doc, ok := doc.OAS2Document(); ok {
+		paths = oas2Doc.Paths
+	}
+	if _, exists := paths[path]; exists {
+		return fmt.Errorf("path %q already exists", path)
+	}
+	return nil
+}
+
+// requireNewSchema keeps an injector that adds a schema from replacing one.
+func requireNewSchema(doc *parser.ParseResult, name string) error {
+	if _, err := getSchema(doc, name); err == nil {
+		return fmt.Errorf("schema %q already exists", name)
+	}
+	return nil
+}
+
+// requireNewParameter keeps an injector from declaring a parameter twice.
+func requireNewParameter(operation *parser.Operation, name, in string) error {
+	for _, param := range operation.Parameters {
+		if param != nil && param.Name == name && param.In == in {
+			return fmt.Errorf("%s parameter %q already exists", in, name)
+		}
+	}
 	return nil
 }
 

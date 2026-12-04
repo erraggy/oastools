@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
 )
 
 // A scenario that is misspelled must not load: it would pass while checking nothing.
@@ -644,6 +646,17 @@ func TestProblemThatInjectsNothingFails(t *testing.T) {
 		"legal schema name":    {GenericSchemas: []string{"PetResponse"}},
 		"enum without a comma": {CSVEnums: []CSVEnum{{Schema: "Status", Values: "1"}}},
 		"endpoint that exists": {AddEndpoint: []AddEndpointConfig{{Path: "/pets", Method: "get"}}},
+		// An injector that adds something new must not replace what the base declares
+		"endpoint on a path that exists": {AddEndpoint: []AddEndpointConfig{{Path: "/pets/{petId}", Method: "post"}}},
+		"missing params on that path":    {MissingPathParams: []MissingPathParam{{Path: "/pets/{petId}", Method: "post"}}},
+		"empty path that exists":         {EmptyPaths: []string{"/pets"}},
+		"duplicate ids twice":            {DuplicateOperationIDs: []DuplicateOperationID{{ID: "x", Count: 2}, {ID: "x", Count: 2}}},
+		"unused schema that exists":      {UnusedSchemas: []string{"Pet"}},
+		"semantic duplicate that exists": {SemanticDuplicate: []SemanticDuplicateConfig{{Original: "Pet", DuplicateName: "NewPet"}}},
+		"generic schema twice":           {GenericSchemas: []string{"Response[Pet]", "Response[Pet]"}},
+		"csv enum twice":                 {CSVEnums: []CSVEnum{{Schema: "Status", Values: "1,2"}, {Schema: "Status", Values: "3,4"}}},
+		"required param that exists":     {AddRequiredParam: []AddRequiredParamConfig{{Path: "/pets", Method: "get", ParamName: "limit", In: "query"}}},
+		"optional param that exists":     {AddOptionalParam: []AddOptionalParamConfig{{Path: "/pets", Method: "get", ParamName: "limit", In: "query"}}},
 	}
 	for name, problems := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -773,4 +786,36 @@ pipeline:
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "typo.yamll")
 	})
+}
+
+// A default response is declared apart from the status codes.
+func TestRemoveDefaultResponse(t *testing.T) {
+	doc := &parser.ParseResult{Version: "3.0.3", OASVersion: parser.OASVersion303, Document: &parser.OAS3Document{
+		Paths: parser.Paths{"/a": {Get: &parser.Operation{Responses: &parser.Responses{Default: &parser.Response{}}}}},
+	}}
+	remove := Problems{RemoveResponseCode: []RemoveResponseCodeConfig{{Path: "/a", Method: "get", Code: "default"}}}
+
+	require.NoError(t, InjectProblems(doc, &remove))
+	oas3, ok := doc.OAS3Document()
+	require.True(t, ok)
+	assert.Nil(t, oas3.Paths["/a"].Get.Responses.Default)
+	assert.Error(t, InjectProblems(doc, &remove), "there is no default left to remove")
+}
+
+func TestParseDropsTheEarlierDocumentSet(t *testing.T) {
+	pc := parsedSet(t, "petstore-oas30", "petstore-oas30")
+	pc.BasePath = filepath.Join("..", "bases", "petstore-oas30.yaml")
+	require.True(t, ExecuteStep(t, pc, &Step{Name: "parse"}).Success)
+	assertRefused(t, pc, Step{Name: "diff"}, "out of range")
+}
+
+// Each version's injector keeps its own paths.
+func TestDuplicateOperationIDsDoNotReplaceTheirOwnPathsInOAS2(t *testing.T) {
+	pc := &PipelineContext{
+		BasePath: filepath.Join("..", "bases", "petstore-oas2.yaml"),
+		Scenario: &Scenario{Problems: Problems{
+			DuplicateOperationIDs: []DuplicateOperationID{{ID: "x", Count: 2}, {ID: "x", Count: 2}},
+		}},
+	}
+	assertRefused(t, pc, Step{Name: "parse"}, "already exists")
 }
