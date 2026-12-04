@@ -651,6 +651,14 @@ func TestProblemThatInjectsNothingFails(t *testing.T) {
 		"missing params on that path":    {MissingPathParams: []MissingPathParam{{Path: "/pets/{petId}", Method: "post"}}},
 		"empty path that exists":         {EmptyPaths: []string{"/pets"}},
 		"duplicate ids twice":            {DuplicateOperationIDs: []DuplicateOperationID{{ID: "x", Count: 2}, {ID: "x", Count: 2}}},
+		// What the fixer would not repair is not a problem for it
+		"unclosed template":   {MissingPathParams: []MissingPathParam{{Path: "/things/{", Method: "get"}}},
+		"empty template":      {MissingPathParams: []MissingPathParam{{Path: "/things/{}", Method: "get"}}},
+		"enum with no number": {CSVEnums: []CSVEnum{{Schema: "Status", Values: "a,b"}}},
+		"header param twice, other case": {AddOptionalParam: []AddOptionalParamConfig{
+			{Path: "/pets", Method: "get", ParamName: "x-trace", In: "header"},
+			{Path: "/pets", Method: "get", ParamName: "X-Trace", In: "header"},
+		}},
 		"unused schema that exists":      {UnusedSchemas: []string{"Pet"}},
 		"semantic duplicate that exists": {SemanticDuplicate: []SemanticDuplicateConfig{{Original: "Pet", DuplicateName: "NewPet"}}},
 		"generic schema twice":           {GenericSchemas: []string{"Response[Pet]", "Response[Pet]"}},
@@ -818,4 +826,28 @@ func TestDuplicateOperationIDsDoNotReplaceTheirOwnPathsInOAS2(t *testing.T) {
 		}},
 	}
 	assertRefused(t, pc, Step{Name: "parse"}, "already exists")
+}
+
+// Which names the fixer renames depends on the version.
+func TestGenericSchemaProblemFollowsTheVersion(t *testing.T) {
+	inject := func(t *testing.T, base string) StepResult {
+		pc := &PipelineContext{
+			BasePath: filepath.Join("..", "bases", base+".yaml"),
+			Scenario: &Scenario{Problems: Problems{GenericSchemas: []string{"Pet@v1"}}},
+		}
+		return ExecuteStep(t, pc, &Step{Name: "parse"})
+	}
+
+	assert.True(t, inject(t, "petstore-oas30").Success)
+	assert.False(t, inject(t, "petstore-oas2").Success, "2.0 allows the name")
+}
+
+func TestUnclosedTemplateIsNoProblemInOAS2(t *testing.T) {
+	pc := &PipelineContext{
+		BasePath: filepath.Join("..", "bases", "petstore-oas2.yaml"),
+		Scenario: &Scenario{Problems: Problems{
+			MissingPathParams: []MissingPathParam{{Path: "/things/{", Method: "get"}},
+		}},
+	}
+	assertRefused(t, pc, Step{Name: "parse"}, "finds no missing-path-parameter")
 }

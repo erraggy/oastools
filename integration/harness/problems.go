@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/httputil"
-	"github.com/erraggy/oastools/internal/naming"
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -142,9 +143,6 @@ func injectMissingPathParam(doc *parser.ParseResult, mpp MissingPathParam) error
 	if err := requireNewPath(doc, mpp.Path); err != nil {
 		return err
 	}
-	if !strings.Contains(mpp.Path, "{") {
-		return fmt.Errorf("path %q has no template parameter to leave undeclared", mpp.Path)
-	}
 	if doc.IsOAS3() {
 		return injectMissingPathParamOAS3(doc, mpp)
 	}
@@ -179,6 +177,10 @@ func injectMissingPathParamOAS3(doc *parser.ParseResult, mpp MissingPathParam) e
 		return err
 	}
 
+	probe := parser.Paths{mpp.Path: pathItem}
+	if err := requireRepairable(doc, fixer.FixTypeMissingPathParameter, nil, probe); err != nil {
+		return fmt.Errorf("path %q: %w", mpp.Path, err)
+	}
 	oas3Doc.Paths[mpp.Path] = pathItem
 	return nil
 }
@@ -207,6 +209,10 @@ func injectMissingPathParamOAS2(doc *parser.ParseResult, mpp MissingPathParam) e
 	if err := setOperationOnPathItem(pathItem, mpp.Method, operation); err != nil {
 		return err
 	}
+	probe := parser.Paths{mpp.Path: pathItem}
+	if err := requireRepairable(doc, fixer.FixTypeMissingPathParameter, nil, probe); err != nil {
+		return fmt.Errorf("path %q: %w", mpp.Path, err)
+	}
 	oas2Doc.Paths[mpp.Path] = pathItem
 	return nil
 }
@@ -216,14 +222,16 @@ func injectGenericSchema(doc *parser.ParseResult, schemaName string) error {
 	if err := requireNewSchema(doc, schemaName); err != nil {
 		return err
 	}
-	if naming.IsValidComponentName(schemaName) {
-		return fmt.Errorf("schema name %q is already legal, so there is nothing to rename", schemaName)
-	}
 	schema := &parser.Schema{
 		Type: "object",
 		Properties: map[string]*parser.Schema{
 			"data": {Type: "string"},
 		},
+	}
+
+	probe := map[string]*parser.Schema{schemaName: schema}
+	if err := requireRepairable(doc, fixer.FixTypeRenamedGenericSchema, probe, nil); err != nil {
+		return fmt.Errorf("schema name %q: %w", schemaName, err)
 	}
 
 	if doc.IsOAS3() {
@@ -349,14 +357,16 @@ func injectCSVEnum(doc *parser.ParseResult, csvEnum CSVEnum) error {
 	if err := requireNewSchema(doc, csvEnum.Schema); err != nil {
 		return err
 	}
-	if !strings.Contains(csvEnum.Values, ",") {
-		return fmt.Errorf("enum value %q has no comma to expand", csvEnum.Values)
-	}
 	// Create schema with CSV-style enum (single string value that contains commas)
 	// The fixer expects integer/number type with CSV values like "1,2,3"
 	schema := &parser.Schema{
 		Type: "integer",
 		Enum: []any{csvEnum.Values}, // Store as single CSV string - this is the problem we're testing
+	}
+
+	probe := map[string]*parser.Schema{csvEnum.Schema: schema}
+	if err := requireRepairable(doc, fixer.FixTypeEnumCSVExpanded, probe, nil); err != nil {
+		return fmt.Errorf("enum value %q: %w", csvEnum.Values, err)
 	}
 
 	if doc.IsOAS3() {
@@ -891,6 +901,33 @@ func injectAddOptionalParam(doc *parser.ParseResult, cfg AddOptionalParamConfig)
 	return nil
 }
 
+// requireRepairable asks the fixer, on a document holding only what is about to
+// be injected, whether it has anything of fixType to repair there. A problem it
+// would not repair leaves the scenario testing something else.
+func requireRepairable(doc *parser.ParseResult, fixType fixer.FixType, schemas map[string]*parser.Schema, paths parser.Paths) error {
+	probe := parser.ParseResult{Version: doc.Version, OASVersion: doc.OASVersion}
+	if doc.IsOAS3() {
+		probe.Document = &parser.OAS3Document{
+			OpenAPI: doc.Version, OASVersion: doc.OASVersion, Info: &parser.Info{},
+			Paths: paths, Components: &parser.Components{Schemas: schemas},
+		}
+	} else {
+		probe.Document = &parser.OAS2Document{
+			Swagger: doc.Version, OASVersion: doc.OASVersion, Info: &parser.Info{},
+			Paths: paths, Definitions: schemas,
+		}
+	}
+
+	result, err := fixer.FixWithOptions(fixer.WithParsed(probe), fixer.WithEnabledFixes(fixType))
+	if err != nil {
+		return fmt.Errorf("probing for %s: %w", fixType, err)
+	}
+	if result.FixCount == 0 {
+		return fmt.Errorf("the fixer finds no %s to repair", fixType)
+	}
+	return nil
+}
+
 // requireNewPath keeps an injector that adds a path from replacing one.
 func requireNewPath(doc *parser.ParseResult, path string) error {
 	var paths parser.Paths
@@ -916,7 +953,7 @@ func requireNewSchema(doc *parser.ParseResult, name string) error {
 // requireNewParameter keeps an injector from declaring a parameter twice.
 func requireNewParameter(operation *parser.Operation, name, in string) error {
 	for _, param := range operation.Parameters {
-		if param != nil && param.Name == name && param.In == in {
+		if param != nil && paramutil.Identity(param.Name, param.In) == paramutil.Identity(name, in) {
 			return fmt.Errorf("%s parameter %q already exists", in, name)
 		}
 	}
