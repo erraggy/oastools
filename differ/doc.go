@@ -350,7 +350,7 @@ Type information:
   - type, format
 
 Numeric constraints:
-  - multipleOf, maximum, exclusiveMaximum, minimum, exclusiveMinimum
+  - multipleOf (a changed value), maximum, minimum
 
 String constraints:
   - maxLength, minLength, pattern

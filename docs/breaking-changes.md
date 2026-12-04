@@ -35,7 +35,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Changed parameter or property types (`string` → `integer`, single value → array)
 - Removed a required property
 - Removed enum values (`["A", "B", "C"]` → `["A", "B"]`)
-- Tightened constraints (a bound or pattern added, `maximum` lowered, `minimum` raised)
+- Tightened constraints (a `minimum`, `maximum`, length or count bound or a `pattern` added, a maximum lowered, a minimum raised)
 - Set `additionalProperties` to `false`
 - Removed `nullable`
 - Removed a request body content type
@@ -101,7 +101,9 @@ These changes produce no output today:
 - Schema `default` and examples
 - Operation `security` requirements and OAuth scopes
 - Server variables
-- Removing a `maximum`, `maxLength` or similar bound
+- Removing a `minimum`, `maximum`, length or count bound
+- Any change to `exclusiveMaximum` or `exclusiveMinimum`
+- Adding or removing `multipleOf`
 
 ---
 

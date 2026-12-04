@@ -480,7 +480,7 @@ The differ performs comprehensive schema comparison including:
 
 **Type Information:** type, format
 
-**Numeric Constraints:** multipleOf, maximum, exclusiveMaximum, minimum, exclusiveMinimum
+**Numeric Constraints:** multipleOf (a changed value), maximum, minimum
 
 **String Constraints:** maxLength, minLength, pattern
 
