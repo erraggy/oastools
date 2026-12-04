@@ -453,18 +453,22 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		return result, nil
 	}
 
-	// Determine conversion direction
 	sourceIsOAS2 := parseResult.OASVersion == parser.OASVersion20
 	targetIsOAS2 := targetVersion == parser.OASVersion20
 
-	moved, endless := markDeepRefs(&parseResult, targetVersion)
+	moved, deep, endless := markDeepRefs(&parseResult, targetVersion)
 	c.moved = moved
 	defer func() { c.moved = nil }()
-	if endless {
+	switch {
+	case endless && !sourceIsOAS2 && !targetIsOAS2:
+		// This direction copies the whole document, which would not end.
+		return nil, fmt.Errorf("converter: source document holds a cycle, or shares path items without bound, cannot convert")
+	case endless && deep:
 		c.addIssue(result, "document",
 			"The document holds a cycle, or shares path items without bound, so local $refs past a component are not followed", SeverityCritical)
 	}
 
+	// Determine conversion direction
 	var err error
 	switch {
 	case sourceIsOAS2 && !targetIsOAS2:

@@ -1361,3 +1361,45 @@ func TestHeavilySharedPathItemsAreNotCopied(t *testing.T) {
 	assert.True(t, deep)
 	assert.True(t, endless)
 }
+
+// A conversion between 3.x versions copies the whole document, which a cycle
+// would follow without end, so it is refused.
+func TestCyclicDocumentIsRefusedBetweenOAS3Versions(t *testing.T) {
+	item := &parser.PathItem{}
+	item.Post = &parser.Operation{Callbacks: map[string]*parser.Callback{"x": {"e": item}}}
+	for name, schemas := range map[string]map[string]*parser.Schema{
+		"with a deep ref":    {"Use": {Ref: "#/components/schemas/Use/not"}},
+		"without a deep ref": {"Use": {Type: "string"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := New().ConvertParsed(parser.ParseResult{
+				Version: "3.1.0", OASVersion: parser.OASVersion310,
+				Document: &parser.OAS3Document{
+					OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+					Info:       &parser.Info{Title: "t", Version: "1"},
+					Paths:      parser.Paths{"/a": item},
+					Components: &parser.Components{Schemas: schemas},
+				},
+			}, "3.2.0")
+			require.ErrorContains(t, err, "cycle")
+			assert.Nil(t, res)
+		})
+	}
+}
+
+// With no deep $ref there is nothing a cycle in a dropped section keeps from
+// being followed.
+func TestCyclicDocumentWithoutDeepRefsConverts(t *testing.T) {
+	item := &parser.PathItem{}
+	item.Post = &parser.Operation{Callbacks: map[string]*parser.Callback{"x": {"e": item}}}
+	res, err := New().ConvertParsed(parser.ParseResult{
+		Version: "3.1.0", OASVersion: parser.OASVersion310,
+		Document: &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+			Info:       &parser.Info{Title: "t", Version: "1"},
+			Components: &parser.Components{Callbacks: map[string]*parser.Callback{"c": {"e": item}}},
+		},
+	}, "2.0")
+	require.NoError(t, err)
+	assert.NotContains(t, issueText(res), "are not followed")
+}
