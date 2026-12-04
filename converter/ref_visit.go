@@ -41,8 +41,8 @@ type refNode struct {
 const (
 	// maxRefVisitDepth ends the visit of a document built with a cycle.
 	maxRefVisitDepth = 1000
-	// refVisitBudget is how many schemas are visited before they are
-	// remembered. A decoded document is a tree, where remembering is pure
+	// refVisitBudget is how many schemas and path items are visited before they
+	// are remembered. A decoded document is a tree, where remembering is pure
 	// cost, so only one that shares schemas gets this far twice over.
 	refVisitBudget = 1 << 18
 )
@@ -53,9 +53,11 @@ type refVisitor struct {
 	track bool
 	path  []string
 	depth int
-	// visits counts schemas, and seen holds those visited past the budget.
-	visits int
-	seen   map[*parser.Schema]bool
+	// visits counts schemas and path items, and seen and seenItems hold those
+	// visited past the budget.
+	visits    int
+	seen      map[*parser.Schema]bool
+	seenItems map[*parser.PathItem]bool
 	// active is the path items being visited, since a document built in Go may
 	// hold a callback leading back to one.
 	active []*parser.PathItem
@@ -168,6 +170,15 @@ func (v *refVisitor) oas3(doc *parser.OAS3Document) {
 func (v *refVisitor) pathItem(item *parser.PathItem) {
 	if item == nil || slices.Contains(v.active, item) {
 		return
+	}
+	if v.visits++; v.visits > refVisitBudget {
+		if v.seenItems[item] {
+			return
+		}
+		if v.seenItems == nil {
+			v.seenItems = make(map[*parser.PathItem]bool)
+		}
+		v.seenItems[item] = true
 	}
 	v.active = append(v.active, item)
 	defer func() { v.active = v.active[:len(v.active)-1] }()

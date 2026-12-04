@@ -465,13 +465,22 @@ func fill(v reflect.Value, active map[reflect.Type]bool, where string, refs map[
 			if !first {
 				continue
 			}
-			// The schema-or-bool fields are declared any and hold a *Schema.
+			// A field declared any either holds a *Schema or holds data. A new
+			// one has to be listed as one or the other.
 			if field.Type.Kind() == reflect.Interface {
-				switch field.Name {
-				case "Items", "AdditionalItems", "AdditionalProperties", "UnevaluatedItems", "UnevaluatedProperties":
+				switch v.Type().Name() + "." + field.Name {
+				case "Schema.Items", "Schema.AdditionalItems", "Schema.AdditionalProperties",
+					"Schema.UnevaluatedItems", "Schema.UnevaluatedProperties":
 					schema := reflect.New(reflect.TypeFor[parser.Schema]())
 					fill(schema.Elem(), active, at, refs, count)
 					v.Field(i).Set(schema)
+				case "Schema.Default", "Schema.Type", "Schema.Const", "Schema.ExclusiveMaximum",
+					"Schema.ExclusiveMinimum", "Schema.Example",
+					"Parameter.Default", "Parameter.Example", "Header.Default", "Header.Example",
+					"Items.Default", "MediaType.Example", "Example.Value", "Example.DataValue",
+					"Link.RequestBody":
+				default:
+					refs["unclassified "+at] = at + " is not listed as a schema or as data"
 				}
 				continue
 			}
@@ -708,4 +717,84 @@ func TestVisitRefNodesEndsOnACallbackCycle(t *testing.T) {
 	doc := &parser.OAS3Document{Paths: parser.Paths{"/a": item}}
 	assert.False(t, hasDeepRef(doc))
 	removeGoneRefs(doc, map[goneRef]bool{{"#/gone", refKindParameter}: true})
+}
+
+// Text that only looks like a placeholder is quoted as the document wrote it.
+func TestIssuesQuoteAuthoredTextUnchanged(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1", summary: "#/x-oastools-ref/0"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: array, prefixItems: [{type: string}]}
+    Use: {type: object, properties: {p: {$ref: "#/components/schemas/Pair/prefixItems/0"}}}
+`, "2.0")
+	var all strings.Builder
+	for _, issue := range res.Issues {
+		all.WriteString(issue.Message + " " + issue.Context + "\n")
+	}
+	assert.NotContains(t, all.String(), "prefixItems/0")
+	assert.Equal(t, "#/definitions/Pair/items/0", refsOf(t, res)["p"])
+}
+
+// A document built in Go may reach one path item by many routes, and neither the
+// visit nor the removal walks each route.
+func TestSharedPathItemsAreBounded(t *testing.T) {
+	item := &parser.PathItem{}
+	for range 60 {
+		callback := &parser.Callback{"x": item}
+		item = &parser.PathItem{Post: &parser.Operation{
+			Callbacks: map[string]*parser.Callback{"a": callback, "b": callback},
+		}}
+	}
+	doc := &parser.OAS3Document{Paths: parser.Paths{"/a": item}}
+	assert.False(t, hasDeepRef(doc))
+	removeGoneRefs(doc, map[goneRef]bool{{"#/gone", refKindParameter}: true})
+}
+
+// A chain of references into the list ends with a removed entry, and goes with
+// it.
+func TestGoneRefChain(t *testing.T) {
+	var spec strings.Builder
+	spec.WriteString(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: c, in: cookie, schema: {type: string}}
+      responses: {"200": {description: ok}}
+`)
+	previous := "#/paths/~1a/get/parameters/0"
+	for i := range 20 {
+		fmt.Fprintf(&spec, "  /p%02d:\n    parameters: [{$ref: %q}]\n", i, previous)
+		previous = fmt.Sprintf("#/paths/~1p%02d/parameters/0", i)
+	}
+	res := convertSpecText(t, spec.String(), "2.0")
+	for path, item := range res.Document.(*parser.OAS2Document).Paths {
+		assert.Empty(t, item.Parameters, path)
+	}
+	assert.Equal(t, 20, strings.Count(issueText(res), "is not in the converted document"))
+}
+
+// A response whose target is gone is kept, so a reference to it still has one.
+func TestRefToADescribedResponseStays(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses: {"200": {$ref: "#/paths/~1a/trace/responses/200"}}
+    put:
+      responses: {"200": {$ref: "#/paths/~1a/get/responses/200"}}
+    trace:
+      responses: {"200": {description: gone}}
+`, "2.0")
+	item := res.Document.(*parser.OAS2Document).Paths["/a"]
+	assert.Empty(t, item.Get.Responses.Codes["200"].Ref)
+	assert.Equal(t, "#/paths/~1a/get/responses/200", item.Put.Responses.Codes["200"].Ref)
+	assertNoMarks(t, res.Document)
 }
