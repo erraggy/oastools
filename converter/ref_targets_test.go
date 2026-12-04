@@ -731,7 +731,10 @@ components:
 	assert.Equal(t, "#/definitions/Pair/items/0/properties/first%20name", refs["spaced"])
 	assert.Equal(t, "#/definitions/Pair/items/0/properties/a%00properties%00b", refs["nul"])
 	// The spelling as written names a boolean, so the decoded one is not tried.
-	assert.Equal(t, "#/definitions/Flags/properties/Al%70ha/additionalProperties", refs["boolean"])
+	assert.Equal(t, "#/definitions/Flags/properties/Al%2570ha/additionalProperties", refs["boolean"])
+	target, found := pathutil.ResolvePointer(decodedOutput(t, res), refs["boolean"])
+	require.True(t, found)
+	assert.Equal(t, false, target, "the member named as written, not the one it decodes to")
 }
 
 func TestVisitRefNodesEndsOnACallbackCycle(t *testing.T) {
@@ -902,7 +905,10 @@ definitions:
 `, "3.1.0")
 	refs := refsOf(t, res)
 	assert.Equal(t, "#/components/schemas/Pair/prefixItems/0", refs["real"])
-	assert.Equal(t, "#/components/schemas/Flags/properties/Al%70ha/additionalProperties", refs["boolean"])
+	assert.Equal(t, "#/components/schemas/Flags/properties/Al%2570ha/additionalProperties", refs["boolean"])
+	target, found := pathutil.ResolvePointer(decodedOutput(t, res), refs["boolean"])
+	require.True(t, found)
+	assert.Equal(t, false, target, "the member named as written, not the one it decodes to")
 	position := res.Document.(*parser.OAS3Document).Components.Schemas["Pair"].PrefixItems[0]
 	assert.Equal(t, map[string]any{"x-oastools-ref-target-0": "kept"}, position.Extra)
 }
@@ -1004,8 +1010,8 @@ func issuesAtPath(res *ConversionResult, path string) []ConversionIssue {
 	return out
 }
 
-// A boolean schema holds no mark. Its $ref is kept only while it still names
-// that boolean.
+// A boolean schema holds no mark, so it is found through the schema holding it,
+// whether it stays under its keyword or moves with a tuple.
 func TestRefsToBooleanSchemas(t *testing.T) {
 	spec := `
 openapi: 3.1.0
@@ -1023,9 +1029,9 @@ components:
 `
 	res := convertSpecText(t, spec, "2.0")
 	refs := refsOf(t, res)
-	assert.Empty(t, refs["moved"])
+	assert.Equal(t, "#/definitions/Pair/additionalItems", refs["moved"])
 	assert.Equal(t, "#/definitions/Shut/additionalProperties", refs["stays"])
-	require.Len(t, issuesAtPath(res, "components.schemas.Use.properties.moved"), 1, "%v", res.Issues)
+	assert.Empty(t, issuesAtPath(res, "components.schemas.Use.properties.moved"), "%v", res.Issues)
 	assert.Empty(t, issuesAtPath(res, "components.schemas.Use.properties.stays"))
 
 	same := refsOf(t, convertSpecText(t, spec, "3.2.0"))
@@ -1107,4 +1113,251 @@ parameters:
 	doc := res.Document.(*parser.OAS3Document)
 	assert.Empty(t, doc.Components.Parameters)
 	assert.Empty(t, doc.Paths["/a"].Put.Parameters)
+}
+
+// An encoded leading slash leaves one reading, the whole fragment decoded.
+func TestEncodedLeadingSlash(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair:
+      type: object
+      properties:
+        p%20q: {type: string}
+        p q: {type: integer}
+    Use:
+      type: object
+      properties:
+        p: {$ref: "#%2Fcomponents/schemas/Pair/properties/p%20q"}
+`, "2.0")
+	assert.Equal(t, "#/%64efinitions/Pair/properties/p%20q", refsOf(t, res)["p"])
+	target, found := pathutil.ResolvePointer(decodedOutput(t, res), refsOf(t, res)["p"])
+	require.True(t, found)
+	assert.Equal(t, "integer", target.(map[string]any)["type"])
+}
+
+// "00" is not an array index, so such a $ref named nothing and is left alone.
+func TestNoncanonicalIndexNamesNothing(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: array, prefixItems: [{type: object, additionalProperties: false}]}
+    Use: {type: object, properties: {p: {$ref: "#/components/schemas/Pair/prefixItems/00/additionalProperties"}}}
+`, "2.0")
+	assert.Equal(t, "#/definitions/Pair/prefixItems/00/additionalProperties", refsOf(t, res)["p"])
+	assert.NotContains(t, issueText(res), "is not in the converted document")
+}
+
+// A boolean schema goes where its keyword's contents go.
+func TestBooleanSchemaThatMovesIsFollowed(t *testing.T) {
+	for _, tc := range []struct{ name, target, spec, want string }{
+		{"items beside a tuple", "2.0", `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: array, prefixItems: [{type: string}], items: false}
+    Use: {type: object, properties: {p: {$ref: "#/components/schemas/Pair/items"}}}
+`, "#/definitions/Pair/additionalItems"},
+		{"additionalItems beside a tuple", "3.1.0", `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Pair: {type: array, items: [{type: string}], additionalItems: false}
+  Use: {type: object, properties: {p: {$ref: "#/definitions/Pair/additionalItems"}}}
+`, "#/components/schemas/Pair/items"},
+		{"inside a schema that moved", "3.0.3", `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+responses: {R: {description: d, schema: {type: object, additionalProperties: false}}}
+definitions:
+  Use: {type: object, properties: {p: {$ref: "#/responses/R/schema/additionalProperties"}}}
+`, "#/components/responses/R/content/application~1json/schema/additionalProperties"},
+		{"inside a renamed component", "3.0.3", `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  A B: {type: object, additionalProperties: false}
+  Use: {type: object, properties: {p: {$ref: "#/definitions/A%20B/additionalProperties"}}}
+`, "#/components/schemas/A_B/additionalProperties"},
+		{"dropped with its tuple", "3.0.3", `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: array, prefixItems: [{type: string}], items: false}
+    Use: {type: object, properties: {p: {$ref: "#/components/schemas/Pair/items"}}}
+`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := convertSpecText(t, tc.spec, tc.target)
+			assert.Equal(t, tc.want, refsOf(t, res)["p"], "%v", res.Issues)
+			assert.Equal(t, tc.want == "", strings.Contains(issueText(res), "is not in the converted document"))
+			assertNoMarks(t, res.Document)
+		})
+	}
+}
+
+// A document built in Go may hold a cycle the conversion drops, which copying it
+// to mark it would follow without end.
+func TestCyclicDocumentIsNotCopied(t *testing.T) {
+	item := &parser.PathItem{}
+	item.Post = &parser.Operation{Callbacks: map[string]*parser.Callback{"x": {"e": item}}}
+	enc := &parser.Encoding{}
+	enc.ItemEncoding = enc
+	deep := func() map[string]*parser.Schema {
+		return map[string]*parser.Schema{"Use": {Ref: "#/components/schemas/Use/properties/p"}}
+	}
+	for name, components := range map[string]*parser.Components{
+		"callbacks": {Schemas: deep(), Callbacks: map[string]*parser.Callback{"c": {"e": item}}},
+		"encodings": {Schemas: deep(), MediaTypes: map[string]*parser.MediaType{"m": {ItemEncoding: enc}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := New().ConvertParsed(parser.ParseResult{
+				Version: "3.1.0", OASVersion: parser.OASVersion310,
+				Document: &parser.OAS3Document{
+					OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+					Info:       &parser.Info{Title: "t", Version: "1"},
+					Components: components,
+				},
+			}, "2.0")
+			require.NoError(t, err)
+			assert.Contains(t, issueText(res), "local $refs past a component are not followed")
+			assert.False(t, res.Success)
+		})
+	}
+}
+
+func decodedOutput(t *testing.T, res *ConversionResult) any {
+	t.Helper()
+	_, root := decodedDocument(res.Document)
+	require.NotNil(t, root)
+	return root
+}
+
+// Every list a parameter can sit in is pruned.
+func TestRemoveGoneRefsReachesEveryList(t *testing.T) {
+	gone := map[goneRef]bool{{"#/gone", refKindParameter}: true}
+	item := func() *parser.PathItem {
+		list := func() []*parser.Parameter { return []*parser.Parameter{{Ref: "#/gone"}, {Ref: "#/kept"}} }
+		return &parser.PathItem{
+			Parameters:           list(),
+			Get:                  &parser.Operation{Parameters: list()},
+			AdditionalOperations: map[string]*parser.Operation{"PURGE": {Parameters: list()}},
+		}
+	}
+	doc := &parser.OAS3Document{
+		Paths:      parser.Paths{"/a": item()},
+		Webhooks:   map[string]*parser.PathItem{"w": item()},
+		Components: &parser.Components{PathItems: map[string]*parser.PathItem{"p": item()}},
+	}
+	removeGoneRefs(doc, gone)
+	for _, got := range []*parser.PathItem{doc.Paths["/a"], doc.Webhooks["w"], doc.Components.PathItems["p"]} {
+		assert.Len(t, got.Parameters, 1)
+		assert.Len(t, got.Get.Parameters, 1)
+		assert.Len(t, got.AdditionalOperations["PURGE"].Parameters, 1)
+	}
+}
+
+// A document built in Go may hold nil entries.
+func TestVisitRefNodesSkipsNilEntries(t *testing.T) {
+	assert.False(t, hasDeepRef((*parser.OAS2Document)(nil)))
+	assert.False(t, hasDeepRef((*parser.OAS3Document)(nil)))
+	assert.False(t, hasDeepRef(&parser.OAS3Document{
+		Paths: parser.Paths{"/a": {Get: &parser.Operation{Parameters: []*parser.Parameter{nil}}}, "/b": nil},
+		Components: &parser.Components{
+			Schemas:         map[string]*parser.Schema{"s": nil},
+			Responses:       map[string]*parser.Response{"r": nil},
+			Parameters:      map[string]*parser.Parameter{"p": nil},
+			Examples:        map[string]*parser.Example{"e": nil},
+			RequestBodies:   map[string]*parser.RequestBody{"b": nil},
+			Headers:         map[string]*parser.Header{"h": nil},
+			SecuritySchemes: map[string]*parser.SecurityScheme{"x": nil},
+			Links:           map[string]*parser.Link{"l": nil},
+			Callbacks:       map[string]*parser.Callback{"c": nil},
+			CallbackRefs:    map[string]*parser.Reference{"d": nil},
+			PathItems:       map[string]*parser.PathItem{"i": nil},
+			MediaTypes:      map[string]*parser.MediaType{"m": nil},
+		},
+	}))
+	var op *parser.Operation
+	(&refVisitor{visit: func([]string, refNode) {}}).operation(op)
+}
+
+// A boolean that is no schema is held by no schema to mark, and its $ref is left
+// as written.
+func TestRefToABooleanOutsideASchema(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  parameters:
+    Q: {name: q, in: path, required: true, schema: {type: string}}
+  schemas:
+    Use: {type: object, properties: {p: {$ref: "#/components/parameters/Q/required"}}}
+`, "2.0")
+	assert.Equal(t, "#/parameters/Q/required", refsOf(t, res)["p"])
+}
+
+// Only a tuple moves a boolean schema to another keyword.
+func TestBooleanSchemaWithoutATupleKeepsItsKeyword(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    List: {type: array, items: false}
+    Use: {type: object, properties: {p: {$ref: "#/components/schemas/List/items"}}}
+`, "2.0")
+	assert.Equal(t, "#/definitions/List/items", refsOf(t, res)["p"])
+
+	// additionalItems beside items that is no list means nothing, and is
+	// dropped rather than taken for the items beside it.
+	res = convertSpecText(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  List: {type: array, items: false, additionalItems: false}
+  Use: {type: object, properties: {p: {$ref: "#/definitions/List/additionalItems"}}}
+`, "3.1.0")
+	assert.Empty(t, refsOf(t, res)["p"])
+}
+
+func TestValueAtReadsCanonicalIndexesOnly(t *testing.T) {
+	list := map[string]any{"a": []any{true}}
+	assert.Equal(t, true, valueAt(list, []string{"a", "0"}))
+	for _, token := range []string{"00", "+0", "-0", "1"} {
+		assert.Nil(t, valueAt(list, []string{"a", token}), token)
+	}
+}
+
+// Path items shared along many routes would be copied once for each.
+func TestHeavilySharedPathItemsAreNotCopied(t *testing.T) {
+	item := &parser.PathItem{}
+	for range 20 {
+		callback := &parser.Callback{"x": item}
+		item = &parser.PathItem{Post: &parser.Operation{
+			Callbacks: map[string]*parser.Callback{"a": callback, "b": callback},
+		}}
+	}
+	deep, endless := surveyRefs(&parser.OAS3Document{
+		Paths:      parser.Paths{"/a": item},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Use": {Ref: "#/components/schemas/Use/not"}}},
+	})
+	assert.True(t, deep)
+	assert.True(t, endless)
 }

@@ -457,8 +457,13 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	sourceIsOAS2 := parseResult.OASVersion == parser.OASVersion20
 	targetIsOAS2 := targetVersion == parser.OASVersion20
 
-	c.moved = markDeepRefs(&parseResult)
+	moved, endless := markDeepRefs(&parseResult, targetVersion)
+	c.moved = moved
 	defer func() { c.moved = nil }()
+	if endless {
+		c.addIssue(result, "document",
+			"The document holds a cycle, or shares path items without bound, so local $refs past a component are not followed", SeverityCritical)
+	}
 
 	var err error
 	switch {

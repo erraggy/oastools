@@ -44,13 +44,18 @@ type movedRefs struct {
 	originals    []string
 	targets      []int
 	writtenAt    [][]string
-	// booleans holds, for a placeholder whose target is a boolean schema, its
-	// value. Such a target takes no mark and is numbered noMark.
-	booleans map[int]bool
+	// booleans holds, for a placeholder whose target is a boolean schema, where
+	// it is to be found. A boolean holds no mark, so the placeholder's target is
+	// the mark of the schema holding it.
+	booleans map[int]booleanSlot
 }
 
-// noMark numbers the target of a $ref that nothing could be marked for.
-const noMark = -1
+// booleanSlot is the keyword of a schema that a boolean schema is under once
+// converted, and its value.
+type booleanSlot struct {
+	keyword string
+	value   bool
+}
 
 // deepLocalRef reports whether ref is a local pointer past a component, such as
 // "#/definitions/Pet/properties/id" or any pointer into paths. A pointer to a
@@ -90,6 +95,13 @@ func isComponentPointer(rest string) bool {
 // hasDeepRef reports whether any $ref of doc is a deep one. It allocates nothing
 // per node.
 func hasDeepRef(doc any) bool {
+	deep, _ := surveyRefs(doc)
+	return deep
+}
+
+// surveyRefs reports whether any $ref of doc is a deep one, and whether doc, as
+// only one built in Go can, holds a cycle or shares path items without bound.
+func surveyRefs(doc any) (deep, endless bool) {
 	found := false
 	v := &refVisitor{visit: func(_ []string, n refNode) {
 		if !found && n.ref != nil && deepLocalRef(*n.ref) {
@@ -97,7 +109,7 @@ func hasDeepRef(doc any) bool {
 		}
 	}}
 	v.root(doc)
-	return found
+	return found, v.endless
 }
 
 // pointerSpellingsOf returns the token lists a $ref may name: as written and,
@@ -113,6 +125,15 @@ func pointerSpellingsOf(ref string, source any) [][]string {
 			out[i] = pathutil.UnescapeRefToken(token)
 		}
 		return out
+	}
+	// As [pathutil.ResolvePointer] reads it: a fragment is taken as written only
+	// when its leading slash is, and otherwise only decoded whole.
+	if !strings.HasPrefix(ref, "#/") {
+		fragment, err := url.PathUnescape(ref[1:])
+		if err != nil {
+			return nil
+		}
+		return [][]string{tokens(strings.TrimPrefix(fragment, "/"))}
 	}
 	written := tokens(pointer)
 	decoded, err := url.PathUnescape(pointer)
@@ -139,8 +160,8 @@ func valueAt(current any, tokens []string) any {
 		case map[string]any:
 			current = node[token]
 		case []any:
-			i, err := strconv.Atoi(token)
-			if err != nil || i < 0 || i >= len(node) {
+			i, ok := pathutil.ArrayIndex(token)
+			if !ok || i >= len(node) {
 				return nil
 			}
 			current = node[i]
@@ -149,6 +170,15 @@ func valueAt(current any, tokens []string) any {
 		}
 	}
 	return current
+}
+
+// pointerTokens splits a pointer that begins with "/" into its tokens.
+func pointerTokens(pointer string) []string {
+	tokens := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+	for i, token := range tokens {
+		tokens[i] = pathutil.UnescapeRefToken(token)
+	}
+	return tokens
 }
 
 // pointerKey joins tokens so that no token can be mistaken for two.
@@ -165,21 +195,25 @@ func pointerKey(tokens []string) string {
 // copy with each deep $ref replaced by a placeholder and its target marked. It
 // returns nil when the document holds no deep $ref, which leaves the source to
 // be converted as it is.
-func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
+//
+// endless reports that the document has deep $refs but cannot be copied to
+// follow them.
+func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked *movedRefs, endless bool) {
 	// A document of another type is left for the conversion to refuse.
+	switch parsed.Document.(type) {
+	case *parser.OAS2Document, *parser.OAS3Document:
+	default:
+		return nil, false
+	}
+	deep, endless := surveyRefs(parsed.Document)
+	if !deep || endless {
+		return nil, deep && endless
+	}
 	switch doc := parsed.Document.(type) {
 	case *parser.OAS2Document:
-		if !hasDeepRef(doc) {
-			return nil
-		}
 		parsed.Document = doc.DeepCopy()
 	case *parser.OAS3Document:
-		if !hasDeepRef(doc) {
-			return nil
-		}
 		parsed.Document = doc.DeepCopy()
-	default:
-		return nil
 	}
 
 	// Neither prefix may be anywhere in the document: an issue can quote any of
@@ -189,7 +223,7 @@ func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
 		markPrefix:   unusedPrefix(data, refMarkPrefix, "x-"),
 		marks:        make(map[string]int),
 		placeholders: make(map[string]int),
-		booleans:     make(map[int]bool),
+		booleans:     make(map[int]booleanSlot),
 	}
 	placeholderPrefix := unusedPrefix(data, refPlaceholderPrefix, "x/")
 
@@ -202,6 +236,10 @@ func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
 		spellings[*n.ref] = pointerSpellingsOf(*n.ref, source)
 		for _, tokens := range spellings[*n.ref] {
 			wanted[pointerKey(tokens)] = true
+			// For a boolean, the schema holding it is what gets marked.
+			if _, boolean := valueAt(source, tokens).(bool); boolean && len(tokens) > 1 {
+				wanted[pointerKey(tokens[:len(tokens)-1])] = true
+			}
 		}
 	})
 
@@ -211,10 +249,9 @@ func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
 	// holding no target costs no key per level.
 	targets := make(map[string]int)
 	depths := make(map[int]bool)
-	for _, candidates := range spellings {
-		for _, tokens := range candidates {
-			depths[len(tokens)] = true
-		}
+	for key := range wanted {
+		// Every token of a key follows a "/".
+		depths[strings.Count(key, "/")] = true
 	}
 	visitRefNodes(parsed.Document, func(path []string, n refNode) {
 		if n.extra == nil || !depths[len(path)] {
@@ -242,19 +279,20 @@ func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
 		placeholder, ok := standIns[*n.ref]
 		if !ok {
 			for _, tokens := range spellings[*n.ref] {
-				id, marked := targets[pointerKey(tokens)]
-				value, boolean := valueAt(source, tokens).(bool)
-				if !marked && !boolean {
-					continue
+				id, found := targets[pointerKey(tokens)]
+				var slot booleanSlot
+				if !found {
+					if id, slot, found = booleanTarget(source, tokens, targets, target); !found {
+						continue
+					}
 				}
 				number := len(moved.originals)
 				placeholder = placeholderPrefix + strconv.Itoa(number)
 				moved.placeholders[placeholder] = number
 				moved.originals = append(moved.originals, *n.ref)
 				moved.writtenAt = append(moved.writtenAt, nil)
-				if !marked {
-					id = noMark
-					moved.booleans[number] = value
+				if slot.keyword != "" {
+					moved.booleans[number] = slot
 				}
 				moved.targets = append(moved.targets, id)
 				break
@@ -267,7 +305,41 @@ func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
 			*n.ref = placeholder
 		}
 	})
-	return moved
+	return moved, false
+}
+
+// booleanTarget returns the mark of the schema holding the boolean schema tokens
+// name, and where under it the boolean will be.
+//
+// The tuple rewrite is the one that moves a boolean to another keyword: what
+// follows the positions is `+"`items`"+` beside `+"`prefixItems`"+`, and
+// `+"`additionalItems`"+` beside a list in `+"`items`"+`.
+func booleanTarget(source any, tokens []string, targets map[string]int, target parser.OASVersion) (int, booleanSlot, bool) {
+	value, boolean := valueAt(source, tokens).(bool)
+	if !boolean || len(tokens) < 2 {
+		return 0, booleanSlot{}, false
+	}
+	parent, keyword := tokens[:len(tokens)-1], tokens[len(tokens)-1]
+	switch keyword {
+	case fieldItems, fieldAdditionalItems, fieldAdditionalProperties, fieldUnevaluatedItems, fieldUnevaluatedProperties:
+	default:
+		// No other keyword holds a boolean schema.
+		return 0, booleanSlot{}, false
+	}
+	id, marked := targets[pointerKey(parent)]
+	if !marked {
+		return 0, booleanSlot{}, false
+	}
+	schema, _ := valueAt(source, parent).(map[string]any)
+	switch {
+	case keyword == fieldItems && schema[fieldPrefixItems] != nil && target == parser.OASVersion20:
+		keyword = fieldAdditionalItems
+	case keyword == fieldAdditionalItems:
+		if _, tuple := schema[fieldItems].([]any); tuple {
+			keyword = fieldItems
+		}
+	}
+	return id, booleanSlot{keyword, value}, true
 }
 
 // unusedPrefix returns prefix, followed by enough of lengthen that data holds it
@@ -362,7 +434,8 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 	})
 
 	spell := refSpeller(result.Document)
-	booleanAt := booleanKeeper(result)
+	var output any
+	decoded := false
 	visitRefNodes(result.Document, func(path []string, n refNode) {
 		if n.ref == nil {
 			return
@@ -371,15 +444,19 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 		if !ok {
 			return
 		}
-		if target, ok := found[markedAt{moved.targets[number], n.kind}]; ok {
+		target, ok := found[markedAt{moved.targets[number], n.kind}]
+		if slot, boolean := moved.booleans[number]; boolean && ok {
+			if !decoded {
+				_, output = decodedDocument(result.Document)
+				decoded = true
+			}
+			target += "/" + slot.keyword
+			value, held := valueAt(output, pointerTokens(target)).(bool)
+			ok = held && value == slot.value
+		}
+		if ok {
 			*n.ref = spell(target)
 			return
-		}
-		if value, ok := moved.booleans[number]; ok {
-			if ref, kept := booleanAt(moved.originals[number], value); kept {
-				*n.ref = ref
-				return
-			}
 		}
 		report(path, moved.originals[number], moved.writtenAt[number])
 		*n.ref = ""
@@ -408,30 +485,6 @@ type lostRef struct {
 	located bool
 }
 
-// booleanKeeper returns the $ref that still names a boolean schema of the given
-// value: the one the conversion's component prefixes make of the original, when
-// the converted document holds that value there.
-func booleanKeeper(result *ConversionResult) func(original string, value bool) (string, bool) {
-	var root any
-	decoded := false
-	return func(original string, value bool) (string, bool) {
-		ref := original
-		switch {
-		case result.SourceOASVersion == parser.OASVersion20:
-			ref = rewriteRefOAS2ToOAS3(original)
-		case result.TargetOASVersion == parser.OASVersion20:
-			ref = rewriteRefOAS3ToOAS2(original)
-		}
-		if !decoded {
-			_, root = decodedDocument(result.Document)
-			decoded = true
-		}
-		target, found := pathutil.ResolvePointer(root, ref)
-		held, ok := target.(bool)
-		return ref, found && ok && held == value
-	}
-}
-
 // refSpeller writes a pointer key as a $ref into doc, percent-encoded where a
 // URI fragment requires it.
 //
@@ -451,11 +504,7 @@ func refSpeller(doc any) func(key string) string {
 			_, root = decodedDocument(doc)
 			decoded = true
 		}
-		written := strings.Split(escaped[1:], "/")
-		for i, token := range written {
-			written[i] = pathutil.UnescapeRefToken(token)
-		}
-		if !namesValue(root, written) {
+		if !namesValue(root, pointerTokens(escaped)) {
 			return "#" + escaped
 		}
 		return fmt.Sprintf("#/%%%02X%s", escaped[1], escaped[2:])

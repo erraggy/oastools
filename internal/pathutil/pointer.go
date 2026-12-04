@@ -75,7 +75,7 @@ func walkPointer(current any, path string) (any, bool) {
 			}
 			current = next
 		case []any:
-			index, ok := arrayIndex(token)
+			index, ok := ArrayIndex(token)
 			if !ok || index >= len(node) {
 				return nil, false
 			}
@@ -90,8 +90,9 @@ func walkPointer(current any, path string) (any, bool) {
 	}
 }
 
-// arrayIndex reads an RFC 6901 array index: "0", or digits with no leading zero.
-func arrayIndex(token string) (int, bool) {
+// ArrayIndex reads a pointer token as an array index in the form RFC 6901
+// gives it: digits, with no sign and no leading zero.
+func ArrayIndex(token string) (int, bool) {
 	if token == "" || (len(token) > 1 && token[0] == '0') {
 		return 0, false
 	}

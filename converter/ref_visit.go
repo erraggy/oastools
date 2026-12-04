@@ -46,6 +46,9 @@ const (
 	// that can nest within themselves, are visited before they are remembered. A decoded document is a tree, where remembering is pure
 	// cost, so only one that shares schemas gets this far twice over.
 	refVisitBudget = 1 << 18
+	// refVisitItemLimit is more path item visits than a real document makes.
+	// Copying one that goes past it would expand what it shares without bound.
+	refVisitItemLimit = 1 << 16
 )
 
 // refVisitor walks a document. It allocates nothing per node unless it is asked
@@ -60,6 +63,10 @@ type refVisitor struct {
 	seen   map[any]bool
 	// inside holds the nodes being visited past refVisitCycleDepth.
 	inside map[any]bool
+	// itemVisits counts path items, and endless is set by a cycle or by more of
+	// them than a document that can be copied holds.
+	itemVisits int
+	endless    bool
 	// active is the path items being visited, since a document built in Go may
 	// hold a callback leading back to one.
 	active []*parser.PathItem
@@ -112,6 +119,7 @@ func (v *refVisitor) enter(node any) bool {
 		return true
 	}
 	if v.inside[node] {
+		v.endless = true
 		return false
 	}
 	if v.inside == nil {
@@ -211,7 +219,17 @@ func (v *refVisitor) oas3(doc *parser.OAS3Document) {
 }
 
 func (v *refVisitor) pathItem(item *parser.PathItem) {
-	if item == nil || slices.Contains(v.active, item) || v.spent(item) {
+	if item == nil {
+		return
+	}
+	if slices.Contains(v.active, item) {
+		v.endless = true
+		return
+	}
+	if v.itemVisits++; v.itemVisits > refVisitItemLimit {
+		v.endless = true
+	}
+	if v.spent(item) {
 		return
 	}
 	v.active = append(v.active, item)
