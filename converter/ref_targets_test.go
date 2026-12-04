@@ -1439,3 +1439,13 @@ func TestNullMemberIsAValue(t *testing.T) {
 	assert.True(t, namesValue(map[string]any{"a": nil}, []string{"a"}))
 	assert.False(t, namesValue(map[string]any{"a": nil}, []string{"b"}))
 }
+
+// A spelling that is no pointer as written is read decoded, even where a member
+// happens to be named that way.
+func TestPointerSpellingsAgreeWithTheReader(t *testing.T) {
+	source := map[string]any{"a~%30": "literal", "a~": "decoded"}
+	assert.Equal(t, [][]string{{"a~"}}, pointerSpellingsOf("#/a~%30", source))
+	value, found := pathutil.ResolvePointer(source, "#/a~%30")
+	require.True(t, found)
+	assert.Equal(t, "decoded", value)
+}
