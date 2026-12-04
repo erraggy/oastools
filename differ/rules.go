@@ -218,11 +218,11 @@ type SchemaRules struct {
 	// Default: SeverityWarning
 	FormatChanged *BreakingChangeRule
 
-	// RequiredAdded configures the rule for when a required field is added.
+	// RequiredAdded configures the rule for when an entry is added to a schema's required list.
 	// Default: SeverityError
 	RequiredAdded *BreakingChangeRule
 
-	// RequiredRemoved configures the rule for when a required field is removed.
+	// RequiredRemoved configures the rule for when an entry is removed from a schema's required list.
 	// Default: SeverityInfo
 	RequiredRemoved *BreakingChangeRule
 

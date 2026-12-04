@@ -361,7 +361,7 @@ Array constraints:
 
 Object constraints:
   - maxProperties, minProperties
-  - required fields (with smart severity: adding required=ERROR, removing=INFO)
+  - entries of the required list (with smart severity: adding one=ERROR, removing one=INFO)
 
 OAS-specific fields:
   - nullable, readOnly, writeOnly, deprecated

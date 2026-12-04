@@ -486,7 +486,7 @@ The differ performs comprehensive schema comparison including:
 
 **Array Constraints:** maxItems, minItems, uniqueItems
 
-**Object Constraints:** maxProperties, minProperties, required fields
+**Object Constraints:** maxProperties, minProperties, the `required` list
 
 **OAS-specific Fields:** nullable, readOnly, writeOnly, deprecated
 
@@ -523,7 +523,7 @@ The differ uses intelligent severity assignment for constraint changes:
 ```
 ERROR severity (stricter = breaking):
   - Schema type changes
-  - Adding required fields
+  - Adding entries to a schema's required list
   - Adding a minimum, maximum, length or count bound, or a pattern
   - Lowering maximum values, including maxLength/maxItems/maxProperties
   - Raising minimum values, including minLength/minItems/minProperties
