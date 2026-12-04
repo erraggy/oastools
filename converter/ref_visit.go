@@ -161,7 +161,12 @@ func visitList[T any](v *refVisitor, field string, list []T, each func(T)) {
 	}
 	v.push(field)
 	for i, value := range list {
-		v.push(strconv.Itoa(i))
+		// An index is only formatted when paths are tracked.
+		token := ""
+		if v.track {
+			token = strconv.Itoa(i)
+		}
+		v.push(token)
 		each(value)
 		v.pop()
 	}

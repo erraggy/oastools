@@ -418,6 +418,12 @@ func TestHasDeepRefAllocations(t *testing.T) {
 			AllOf:      []*parser.Schema{{Type: "string"}},
 		}
 	}
+	// Past 100 an index costs an allocation to format.
+	long := make([]*parser.Schema, 500)
+	for i := range long {
+		long[i] = &parser.Schema{Type: "string"}
+	}
+	doc.Components.Schemas["long"] = &parser.Schema{AllOf: long}
 	assert.Less(t, testing.AllocsPerRun(10, func() { hasDeepRef(doc) }), 10.0)
 }
 
@@ -996,4 +1002,89 @@ func issuesAtPath(res *ConversionResult, path string) []ConversionIssue {
 		}
 	}
 	return out
+}
+
+// A boolean schema holds no mark. Its $ref is kept only while it still names
+// that boolean.
+func TestRefsToBooleanSchemas(t *testing.T) {
+	spec := `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: array, prefixItems: [{type: string}], items: false}
+    Shut: {type: object, additionalProperties: false}
+    Use:
+      type: object
+      properties:
+        moved: {$ref: "#/components/schemas/Pair/items"}
+        stays: {$ref: "#/components/schemas/Shut/additionalProperties"}
+`
+	res := convertSpecText(t, spec, "2.0")
+	refs := refsOf(t, res)
+	assert.Empty(t, refs["moved"])
+	assert.Equal(t, "#/definitions/Shut/additionalProperties", refs["stays"])
+	require.Len(t, issuesAtPath(res, "components.schemas.Use.properties.moved"), 1, "%v", res.Issues)
+	assert.Empty(t, issuesAtPath(res, "components.schemas.Use.properties.stays"))
+
+	same := refsOf(t, convertSpecText(t, spec, "3.2.0"))
+	assert.Equal(t, "#/components/schemas/Pair/items", same["moved"])
+}
+
+// A lost reference is reported where the document wrote it, when that is one
+// place.
+func TestLostRefIsReportedWhereItWasWritten(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    put:
+      parameters:
+        - {name: c, in: cookie, schema: {type: string}}
+        - {$ref: "#/paths/~1a/put/parameters/0"}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	var paths []string
+	for _, issue := range res.Issues {
+		if strings.Contains(issue.Message, "is not in the converted document") {
+			paths = append(paths, issue.Path)
+		}
+	}
+	assert.Equal(t, []string{"paths./a.put.parameters.1"}, paths)
+}
+
+// Removing a component parameter takes the references naming it too.
+func TestRemovedComponentParameterTakesItsReferences(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: c, in: cookie, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{$ref: "#/components/parameters/Alias"}]
+      responses: {"200": {description: ok}}
+components:
+  parameters:
+    Alias: {$ref: "#/paths/~1a/get/parameters/0"}
+    Second: {$ref: "#/components/parameters/Al%69as"}
+`, "2.0")
+	doc := res.Document.(*parser.OAS2Document)
+	assert.Empty(t, doc.Parameters)
+	assert.Empty(t, doc.Paths["/a"].Put.Parameters)
+	assert.Equal(t, 3, strings.Count(issueText(res), "is not in the converted document"), "%v", res.Issues)
+}
+
+func TestUnusedPrefix(t *testing.T) {
+	for data, want := range map[string]string{
+		`{}`:                       "p-",
+		`p-`:                       "p-x-",
+		`p-x- and p-x-x-x- and p-`: "p-x-x-x-x-",
+	} {
+		assert.Equal(t, want, unusedPrefix([]byte(data), "p-", "x-"), data)
+	}
 }
