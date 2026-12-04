@@ -63,7 +63,7 @@ func ResolvePointer(root any, ref string) (any, bool) {
 func walkPointer(current any, path string) (any, bool) {
 	for {
 		token, rest, more := strings.Cut(path, "/")
-		if !validTildes(token) {
+		if !ValidTildes(token) {
 			return nil, false
 		}
 		token = UnescapeRefToken(token)
@@ -105,9 +105,9 @@ func ArrayIndex(token string) (int, bool) {
 	return index, err == nil
 }
 
-// validTildes reports whether every "~" in token begins "~0" or "~1", the only
+// ValidTildes reports whether every "~" in token begins "~0" or "~1", the only
 // escapes RFC 6901 defines.
-func validTildes(token string) bool {
+func ValidTildes(token string) bool {
 	for i := 0; i < len(token); i++ {
 		if token[i] != '~' {
 			continue

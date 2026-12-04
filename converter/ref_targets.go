@@ -126,6 +126,14 @@ func pointerSpellingsOf(ref string, source any) [][]string {
 		}
 		return out
 	}
+	// readable returns the tokens of a pointer, or nothing for one holding a "~"
+	// that begins no escape, which is not a pointer.
+	readable := func(pointer string) [][]string {
+		if !pathutil.ValidTildes(pointer) {
+			return nil
+		}
+		return [][]string{tokens(pointer)}
+	}
 	// As [pathutil.ResolvePointer] reads it: a fragment is taken as written only
 	// when its leading slash is, and otherwise only decoded whole.
 	if !strings.HasPrefix(ref, "#/") {
@@ -133,43 +141,54 @@ func pointerSpellingsOf(ref string, source any) [][]string {
 		if err != nil {
 			return nil
 		}
-		return [][]string{tokens(strings.TrimPrefix(fragment, "/"))}
+		return readable(strings.TrimPrefix(fragment, "/"))
 	}
 	written := tokens(pointer)
 	decoded, err := url.PathUnescape(pointer)
 	if err != nil || decoded == pointer {
-		return [][]string{written}
+		return readable(pointer)
 	}
 	// What the spelling as written names may hold no extensions, and the $ref
 	// must not then be taken to mean its decoded neighbor.
-	if namesValue(source, written) {
+	if pathutil.ValidTildes(pointer) && namesValue(source, written) {
 		return [][]string{written}
 	}
-	return [][]string{written, tokens(decoded)}
+	return append(readable(pointer), readable(decoded)...)
 }
 
-// namesValue reports whether tokens lead to a value in a decoded document.
+// namesValue reports whether tokens lead to a value in a decoded document, null
+// included.
 func namesValue(current any, tokens []string) bool {
-	return valueAt(current, tokens) != nil
+	_, found := findValue(current, tokens)
+	return found
 }
 
 // valueAt returns what tokens lead to in a decoded document, or nil.
 func valueAt(current any, tokens []string) any {
+	value, _ := findValue(current, tokens)
+	return value
+}
+
+func findValue(current any, tokens []string) (any, bool) {
 	for _, token := range tokens {
 		switch node := current.(type) {
 		case map[string]any:
-			current = node[token]
+			next, ok := node[token]
+			if !ok {
+				return nil, false
+			}
+			current = next
 		case []any:
 			i, ok := pathutil.ArrayIndex(token)
 			if !ok || i >= len(node) {
-				return nil
+				return nil, false
 			}
 			current = node[i]
 		default:
-			return nil
+			return nil, false
 		}
 	}
-	return current
+	return current, true
 }
 
 // pointerTokens splits a pointer that begins with "/" into its tokens.

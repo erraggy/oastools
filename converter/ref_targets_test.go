@@ -1381,3 +1381,61 @@ func TestManyDistinctPathItemsAreNotACycle(t *testing.T) {
 	_, endless := surveyRefs(&parser.OAS3Document{Paths: paths})
 	assert.False(t, endless)
 }
+
+// A cycle is found however little of the visit budget is left when it is
+// reached, and wherever on it the budget runs out.
+func TestCyclesFoundPastTheVisitBudget(t *testing.T) {
+	original := refVisitBudget
+	t.Cleanup(func() { refVisitBudget = original })
+
+	self := &parser.Schema{}
+	self.AllOf = []*parser.Schema{self}
+	first, second := &parser.Schema{}, &parser.Schema{}
+	first.Not, second.Not = second, first
+	enc := &parser.Encoding{}
+	enc.ItemEncoding = enc
+
+	for budget := range 5 {
+		refVisitBudget = budget
+		for name, root := range map[string]any{
+			"self":     self,
+			"pair":     first,
+			"encoding": &parser.OAS3Document{Components: &parser.Components{MediaTypes: map[string]*parser.MediaType{"m": {ItemEncoding: enc}}}},
+		} {
+			_, endless := surveyRefs(root)
+			assert.True(t, endless, "%s with budget %d", name, budget)
+		}
+		// A schema shared without a cycle is not one, past the budget too.
+		shared := &parser.Schema{Type: "string"}
+		_, endless := surveyRefs(&parser.Schema{AllOf: []*parser.Schema{shared, shared, {Not: shared}}})
+		assert.False(t, endless, "shared with budget %d", budget)
+	}
+}
+
+// "~2" is no escape, so a $ref holding it names nothing and is left alone.
+func TestInvalidTildeEscapeNamesNothing(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: object, properties: {"a~2": {type: string}, "b~": {type: string}}}
+    Use:
+      type: object
+      properties:
+        two: {$ref: "#%2Fcomponents/schemas/Pair/properties/a~2"}
+        bare: {$ref: "#/components/schemas/Pair/properties/b~"}
+        good: {$ref: "#/components/schemas/Pair/properties/a~02"}
+`, "2.0")
+	refs := refsOf(t, res)
+	assert.Equal(t, "#%2Fcomponents/schemas/Pair/properties/a~2", refs["two"])
+	assert.Equal(t, "#/definitions/Pair/properties/b~", refs["bare"])
+	assert.Equal(t, "#/definitions/Pair/properties/a~02", refs["good"])
+}
+
+// A member holding null is there, so its spelling as written is the one read.
+func TestNullMemberIsAValue(t *testing.T) {
+	assert.True(t, namesValue(map[string]any{"a": nil}, []string{"a"}))
+	assert.False(t, namesValue(map[string]any{"a": nil}, []string{"b"}))
+}

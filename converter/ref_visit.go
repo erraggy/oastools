@@ -42,15 +42,17 @@ const (
 	// refVisitCycleDepth is how deep a visit goes before it records what it is
 	// inside, to end a cycle. Depth alone ends nothing.
 	refVisitCycleDepth = 1000
-	// refVisitBudget is how many schemas, path items and encodings, the types
-	// that can nest within themselves, are visited before they are remembered. A decoded document is a tree, where remembering is pure
-	// cost, so only one that shares schemas gets this far twice over.
-	refVisitBudget = 1 << 18
 	// refVisitItemLimit is how many path item visits go uncounted, and how many
 	// repeat ones after them mark a document as sharing its items without bound:
 	// copying it would expand each route.
 	refVisitItemLimit = 1 << 16
 )
+
+// refVisitBudget is how many schemas, path items and encodings, the types that
+// can nest within themselves, are visited before they are remembered. A decoded
+// document is a tree, where remembering is pure cost, so only one that shares
+// them gets this far twice over. It is a variable so a test can lower it.
+var refVisitBudget = 1 << 18
 
 // refVisitor walks a document. It allocates nothing per node unless it is asked
 // to track paths, since it runs on every conversion.
@@ -62,7 +64,8 @@ type refVisitor struct {
 	// those visited past it, by pointer.
 	visits int
 	seen   map[any]bool
-	// inside holds the nodes being visited past refVisitCycleDepth.
+	// inside holds the nodes being visited past refVisitCycleDepth or the
+	// budget.
 	inside map[any]bool
 	// itemVisits counts path items. Past the limit, itemsSeen holds those seen and
 	// repeats counts the visits to one of them again. endless is set by a cycle,
@@ -105,6 +108,12 @@ func (v *refVisitor) spent(node any) bool {
 	if v.visits++; v.visits <= refVisitBudget {
 		return false
 	}
+	// A node met again inside itself is a cycle, which skipping it as seen
+	// would otherwise hide.
+	if v.inside[node] {
+		v.endless = true
+		return true
+	}
 	if v.seen[node] {
 		return true
 	}
@@ -119,7 +128,9 @@ func (v *refVisitor) spent(node any) bool {
 // not: only a cycle leads back to it. Every enter that reports true is followed
 // by leave.
 func (v *refVisitor) enter(node any) bool {
-	if v.depth <= refVisitCycleDepth {
+	// Past the budget every node is recorded, since a cycle met there is
+	// skipped before it could get any deeper.
+	if v.depth <= refVisitCycleDepth && v.visits <= refVisitBudget {
 		return true
 	}
 	if v.inside[node] {
