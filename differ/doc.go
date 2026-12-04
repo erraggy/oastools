@@ -17,7 +17,7 @@ The package provides two API styles:
 
 The differ supports two operational modes:
 
-  - ModeSimple: Reports all semantic differences without categorization
+  - ModeSimple: Lists differences without judging severity (the Severity field is left at its zero value)
   - ModeBreaking: Categorizes changes by severity and identifies breaking changes
 
 # Change Categories
@@ -33,6 +33,7 @@ Changes are categorized by the part of the specification that changed:
   - CategorySecurity: Security scheme changes
   - CategoryServer: Server/host changes
   - CategoryInfo: Metadata changes
+  - CategoryExtension: Specification extension (x-*) changes
 
 # Severity Levels
 
@@ -315,17 +316,17 @@ The differ provides comprehensive comparison of OpenAPI specification elements:
 
 # Response Comparison
 
-Response objects are fully compared including:
-  - Headers: All header properties (description, required, deprecated, type, style, schema)
+Response comparison includes:
+  - Headers: description, required, type and schema (deprecated and style in ModeSimple only)
   - Content/MediaTypes: Media type objects and their schemas
   - Links: Link objects (operationRef, operationId, description)
-  - Examples: Example map keys (not deep value comparison)
+  - Examples: OAS 2.0 response example keys (not values); 3.x media type examples are not compared
   - Extensions: All x-* fields on Response objects
 
 Header comparison includes:
-  - Description and deprecation status
+  - Description changes
   - Required flag changes
-  - Type and style modifications
+  - Type modifications (deprecation status and style in ModeSimple only)
   - Schema changes (delegates to schema comparison)
   - Extensions on Header objects
   - Header names compared ignoring case, and media type keys compared as HTTP
@@ -342,7 +343,8 @@ Link comparison includes:
 
 # Schema Comparison
 
-Schema objects are comprehensively compared including all fields:
+Schema comparison covers the fields below. It does not compare const,
+patternProperties, $defs or the exclusive bounds.
 
 Metadata:
   - title, description
@@ -390,7 +392,7 @@ Extensions ARE diffed for these types:
     operation's own overriding the one of the same name and location, each $ref read through
     the document's reusable parameters
   - RequestBody objects
-  - Response objects
+  - Responses and Response objects
   - Header objects (response headers)
   - Link objects (response links)
   - MediaType objects (content types)
@@ -400,6 +402,7 @@ Extensions ARE diffed for these types:
   - Components object
 
 Extensions are NOT currently diffed for these less commonly-used types:
+  - Paths object
   - Contact, License, ExternalDocs (nested within Info)
   - ServerVariable (nested within Server)
   - Reference objects

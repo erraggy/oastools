@@ -9,9 +9,11 @@ package main
 import (
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/erraggy/oastools/differ"
 )
@@ -61,7 +63,8 @@ func main() {
 		categories[change.Category] = append(categories[change.Category], change)
 	}
 
-	for category, changes := range categories {
+	for _, category := range slices.Sorted(maps.Keys(categories)) {
+		changes := categories[category]
 		fmt.Println()
 		fmt.Printf("      %s:\n", category)
 		for _, c := range changes {

@@ -34,7 +34,7 @@ The differ supports comparing OAS 2.0 and OAS 3.x documents, offering two operat
 
 The differ operates in two modes that determine how changes are analyzed and reported:
 
-**ModeSimple** reports all semantic differences between documents without categorization. Use this mode when you need a comprehensive list of what changed without severity assessment. See also: [Simple diff example](https://pkg.go.dev/github.com/erraggy/oastools/differ#example-package-Simple) on pkg.go.dev
+**ModeSimple** lists differences without judging severity. Use this mode when you need to know what changed. The `Severity` field is not assigned in this mode and holds its zero value, `SeverityError` ([#676](https://github.com/erraggy/oastools/issues/676)). See also: [Simple diff example](https://pkg.go.dev/github.com/erraggy/oastools/differ#example-package-Simple) on pkg.go.dev
 
 **ModeBreaking** categorizes every change by both category (what part of the spec changed) and severity (how impactful the change is). This mode is essential for CI/CD pipelines that need to gate releases based on API compatibility. See also: [Breaking change detection example](https://pkg.go.dev/github.com/erraggy/oastools/differ#example-package-Breaking) on pkg.go.dev
 
@@ -44,15 +44,15 @@ Changes are organized by the specification element that was modified:
 
 | Category | Description |
 |----------|-------------|
-| `CategoryEndpoint` | Path/endpoint additions, removals, or modifications |
-| `CategoryOperation` | HTTP method changes (GET, POST, etc.) |
-| `CategoryParameter` | Query, path, header, or cookie parameter changes |
-| `CategoryRequestBody` | Request body schema or content type changes |
-| `CategoryResponse` | Response schema, status code, or header changes |
-| `CategorySchema` | Component schema/definition changes |
-| `CategorySecurity` | Security scheme modifications |
-| `CategoryServer` | Server URL or variable changes |
-| `CategoryInfo` | Metadata changes (title, version, description) |
+| `CategoryEndpoint` | Path additions and removals |
+| `CategoryOperation` | Operation additions, removals, `operationId` and deprecation |
+| `CategoryParameter` | Parameter changes, and enum value changes in any schema |
+| `CategoryRequestBody` | Request body additions, removals, `required` and media types |
+| `CategoryResponse` | Status codes, response headers, links and media types |
+| `CategorySchema` | Schema changes, wherever the schema is used |
+| `CategorySecurity` | Security scheme additions, removals and type changes |
+| `CategoryServer` | Server (and OAS 2.0 host and base path) changes |
+| `CategoryInfo` | Metadata changes (title, version, description, tags) |
 | `CategoryExtension` | Specification extension (x-*) changes |
 
 ### Severity Levels
@@ -188,11 +188,12 @@ paths:
 **Example Output:**
 
 ```
-Found 2 changes between versions
+Found 3 changes between versions
 Source version: 3.0.3
 Target version: 3.0.3
-paths./pets.get.parameters.limit: required changed from false to true
-paths./pets.get.parameters: added parameter 'offset'
+✗ document.info.version [modified] info: API version changed from "1.0.0" to "2.0.0"
+✗ document.paths./pets.get.parameters[limit:query].required [modified] parameter: required changed from false to true
+✗ document.paths./pets.get.parameters[offset:query] [added] parameter: parameter "offset" in query added
 ```
 
 ### Breaking Change Detection for CI/CD
@@ -240,14 +241,13 @@ func main() {
 }
 ```
 
-**Example Output (with breaking changes):**
+**Example Output** (the two documents above, saved as `current-api.yaml` and `proposed-api.yaml`):
 
 ```
-Summary: 2 breaking, 1 warnings, 3 info
+Summary: 1 breaking, 0 warnings, 2 info
 
 ⚠️  Breaking changes detected!
-  [critical] paths./users/{id}: endpoint removed
-  [error] paths./pets.get.parameters.limit: changed from optional to required
+  [error] document.paths./pets.get.parameters[limit:query].required: required changed from false to true
 ```
 
 ### High-Performance Diffing with Pre-Parsed Documents
@@ -363,15 +363,15 @@ func main() {
 }
 ```
 
-**Example Output:**
+**Example Output** (the two documents above):
 
 ```
 parameter Changes (2):
-  [error] paths./pets.get.parameters.limit: required changed from false to true
-  [info] paths./pets.get.parameters: added parameter 'offset'
+  [error] ✗ document.paths./pets.get.parameters[limit:query].required [modified] parameter: required changed from false to true
+  [info] ℹ document.paths./pets.get.parameters[offset:query] [added] parameter: parameter "offset" in query added
 
-schema Changes (1):
-  [warning] components.schemas.Pet.properties.status: deprecated
+info Changes (1):
+  [info] ℹ document.info.version [modified] info: API version changed from "1.0.0" to "2.0.0"
 ```
 
 ### Filtering Changes by Severity
@@ -476,7 +476,7 @@ func main() {
 
 ## Schema Comparison Details
 
-The differ performs comprehensive schema comparison including:
+Schema comparison covers:
 
 **Type Information:** type, format
 
@@ -489,6 +489,8 @@ The differ performs comprehensive schema comparison including:
 **Object Constraints:** maxProperties, minProperties, the `required` list
 
 **OAS-specific Fields:** nullable, readOnly, writeOnly, deprecated
+
+`const`, `patternProperties`, `$defs` ([#580](https://github.com/erraggy/oastools/issues/580)) and the exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)) are not compared.
 
 ### Tuple-Form items and additionalItems
 
@@ -544,15 +546,17 @@ INFO severity (non-breaking):
 
 The differ tracks changes to custom extension fields at commonly-used locations:
 
-**Diffed Locations:** Document level, Info, Server, PathItem, Operation, Parameter, RequestBody, Response, Header, Link, MediaType, Schema, SecurityScheme, Tag, Components
+**Diffed Locations:** Document level, Info, Server, PathItem, Operation, Parameter, RequestBody, Responses, Response, Header, Link, MediaType, Schema, SecurityScheme, Tag, Components
 
-**Not Diffed:** Contact, License, ExternalDocs, ServerVariable, Reference, Items, Example, Encoding, Discriminator, XML, OAuthFlows
+**Not Diffed:** Paths, Contact, License, ExternalDocs, ServerVariable, Reference, Items, Example, Encoding, Discriminator, XML, OAuthFlows
 
 All extension changes are reported with `SeverityInfo` since extensions are non-normative.
 
 [↑ Back to top](#top)
 
 ## Source Map Integration
+
+> **No change carries a position today** ([#650](https://github.com/erraggy/oastools/issues/650)): the differ's paths do not match the source map's, so `HasLocation()` returns `false` and `Location()` returns the path. The options below are accepted, and the rest of this section describes the intended behavior.
 
 Source maps enable **precise change locations** by tracking line and column numbers from your YAML/JSON source files. Without source maps, changes only show JSON paths. With source maps, changes include file:line:column positions that IDEs can click to jump directly to the modification.
 
@@ -637,7 +641,7 @@ result, _ := differ.DiffWithOptions(
 
 **Document all breaking changes in release notes** with migration guides for each Critical or Error severity change.
 
-**Consider deprecation first** before removing features. Deprecation appears as Warning severity, giving consumers time to adapt.
+**Consider deprecation first** before removing features. Deprecating an operation or a schema appears as Warning severity, giving consumers time to adapt. Deprecating a parameter is not reported.
 
 **Pin to specific major versions** based on severity levels—Critical and Error changes warrant major version bumps.
 
@@ -683,13 +687,13 @@ Three preset configurations are available for common use cases:
 
 ```go
 // DefaultRules - uses built-in severity defaults
-rules := differ.DefaultRules()
+defaults := differ.DefaultRules()
 
 // StrictRules - elevates warnings to errors (stricter)
-rules := differ.StrictRules()
+strict := differ.StrictRules()
 
 // LenientRules - downgrades some errors to warnings (more permissive)
-rules := differ.LenientRules()
+lenient := differ.LenientRules()
 ```
 
 ### Available Rule Categories
@@ -778,6 +782,9 @@ type Change struct {
     Message     string         // Human-readable description
     OldValue    any            // Previous value (for modifications)
     NewValue    any            // New value (for modifications)
+    Line        int            // 1-based source line, 0 when unknown
+    Column      int            // 1-based source column, 0 when unknown
+    File        string         // Source file, empty when unknown
 }
 ```
 

@@ -57,7 +57,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Deprecated operations
 - Removed optional parameters or optional properties
 - Removed an optional request body
-- Removed error response codes, response content types or response headers
+- Removed error response codes, response content types, response headers or links
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`, or a response header's `type`
 - Relaxed constraints (a maximum raised, a minimum lowered)
@@ -89,7 +89,7 @@ Changes classified as **Info** are backward compatible and generally improve the
 - Added new success response codes (e.g., adding `201` when `200` already exists)
 - Added new content types or response headers
 - Added enum values
-- Changed titles, versions or descriptions
+- Changed info, schema, response or response header descriptions, titles or the API version
 
 **Impact:** No negative impact on consumers; may enable new use cases.
 
@@ -106,6 +106,10 @@ These changes produce no output today:
 - Schema `default` and examples
 - Operation `security` requirements and OAuth scopes
 - Server variables
+- A `$ref` pointed at a different request body, response or schema, and changes to `const`, `patternProperties` or `$defs` ([#580](https://github.com/erraggy/oastools/issues/580))
+- Components other than schemas, security schemes and media types, and the OAS 2.0 root `parameters` and `responses` ([#581](https://github.com/erraggy/oastools/issues/581))
+- OAS 2.0 parameter constraints, and `style`, `explode` or `content` ([#582](https://github.com/erraggy/oastools/issues/582))
+- Deprecating a response header, and OAS 3.x response examples
 - Removing a `minimum`, `maximum`, length or count bound
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`
 - Adding or removing `multipleOf`

@@ -29,8 +29,8 @@ func SetupDiffFlags() (*flag.FlagSet, *DiffFlags) {
 	fs.BoolVar(&flags.Breaking, "breaking", false, "enable breaking change detection and categorization")
 	fs.BoolVar(&flags.NoInfo, "no-info", false, "exclude informational changes from output")
 	fs.StringVar(&flags.Format, "format", FormatText, "output format: text, json, or yaml")
-	fs.BoolVar(&flags.SourceMap, "source-map", false, "include line numbers in diff output (IDE-friendly format)")
-	fs.BoolVar(&flags.SourceMap, "s", false, "include line numbers in diff output (IDE-friendly format)")
+	fs.BoolVar(&flags.SourceMap, "source-map", false, "include line numbers in diff output (changes carry none yet)")
+	fs.BoolVar(&flags.SourceMap, "s", false, "include line numbers in diff output (changes carry none yet)")
 
 	fs.Usage = func() {
 		Writef(fs.Output(), "Usage: oastools diff [flags] <source> <target>\n\n")
@@ -60,10 +60,9 @@ func SetupDiffFlags() (*flag.FlagSet, *DiffFlags) {
 		Writef(fs.Output(), "  oastools diff --breaking --no-info old.yaml new.yaml\n")
 		Writef(fs.Output(), "  oastools diff --format json --breaking api-v1.yaml api-v2.yaml | jq '.HasBreakingChanges'\n")
 		Writef(fs.Output(), "  oastools diff https://example.com/api/v1.yaml https://example.com/api/v2.yaml\n")
-		Writef(fs.Output(), "  oastools diff -s api-v1.yaml api-v2.yaml  # Include line numbers in changes\n")
 		Writef(fs.Output(), "\nExit Status:\n")
-		Writef(fs.Output(), "  0    No differences found (or no breaking changes in --breaking mode)\n")
-		Writef(fs.Output(), "  1    Differences found (or breaking changes found in --breaking mode)\n")
+		Writef(fs.Output(), "  0    Comparison succeeded (in --breaking mode: with no breaking changes)\n")
+		Writef(fs.Output(), "  1    Breaking changes found in --breaking mode, or the comparison failed\n")
 		Writef(fs.Output(), "\nNotes:\n")
 		Writef(fs.Output(), "  - Both specifications must be valid OpenAPI documents\n")
 		Writef(fs.Output(), "  - Cross-version comparison (2.0 vs 3.x) is supported with limitations\n")

@@ -912,7 +912,7 @@ oastools diff [flags] <source> <target>
 |------|-------------|
 | `--breaking` | Enable breaking change detection and categorization |
 | `--no-info` | Exclude informational changes from output |
-| `-s, --source-map` | Include line numbers in output (IDE-friendly format) |
+| `-s, --source-map` | Load source maps for line numbers. No change carries a position yet ([#650](https://github.com/erraggy/oastools/issues/650)) |
 | `--format` | Output format: text, json, or yaml (default: "text") |
 | `-h, --help` | Display help for diff command |
 
@@ -970,6 +970,8 @@ Changes (5):
   ✗ document.paths./users/{id} [removed] endpoint: endpoint "/users/{id}" removed
 ```
 
+Simple mode assigns no severity, so every change shows the `✗` marker.
+
 ### Output Format (Breaking Mode)
 
 ```
@@ -1018,8 +1020,10 @@ Summary:
 
 | Code | Meaning |
 |------|---------|
-| 0 | No differences found (or no breaking changes in `--breaking` mode) |
-| 1 | Differences found (or breaking changes in `--breaking` mode) |
+| 0 | Comparison succeeded. In `--breaking` mode, no breaking changes were found |
+| 1 | Breaking changes found in `--breaking` mode, or the comparison failed |
+
+Without `--breaking`, differences do not change the exit code.
 
 ### Notes
 
@@ -1027,6 +1031,8 @@ Summary:
 - Cross-version comparison (2.0 vs 3.x) is supported with limitations
 - Breaking change detection helps identify backward compatibility issues
 - Use in CI/CD pipelines to prevent accidental breaking changes
+- The `--breaking` text output counts `x-` extension changes but does not list them; use `--format json` to see them
+- Not every change is detected; see [Not reported](breaking-changes.md#not-reported)
 
 ---
 

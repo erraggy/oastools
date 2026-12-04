@@ -265,7 +265,7 @@ type SchemaRules struct {
 	MinLengthIncreased *BreakingChangeRule
 
 	// PatternChanged configures the rule for when pattern is changed.
-	// Default: SeverityWarning
+	// Default: SeverityWarning (an added pattern is SeverityError)
 	PatternChanged *BreakingChangeRule
 
 	// NullableRemoved configures the rule for when nullable is removed.

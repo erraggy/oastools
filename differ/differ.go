@@ -82,7 +82,8 @@ type Change struct {
 	Type ChangeType
 	// Category indicates which part of the spec was changed
 	Category ChangeCategory
-	// Severity indicates the impact level (only used in ModeBreaking)
+	// Severity indicates the impact level. Only ModeBreaking assigns it; in
+	// ModeSimple it holds the zero value, SeverityError.
 	Severity Severity
 	// OldValue is the value in the source document (nil for additions)
 	OldValue any

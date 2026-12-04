@@ -1068,6 +1068,7 @@ categoryOrder := []differ.ChangeCategory{
     differ.CategorySecurity,
     differ.CategoryServer,
     differ.CategoryInfo,
+    differ.CategoryExtension,
 }
 
 for _, category := range categoryOrder {
