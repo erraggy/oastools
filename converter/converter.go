@@ -454,6 +454,8 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	sourceIsOAS2 := parseResult.OASVersion == parser.OASVersion20
 	targetIsOAS2 := targetVersion == parser.OASVersion20
 
+	moved := markDeepRefs(&parseResult)
+
 	var err error
 	switch {
 	case sourceIsOAS2 && !targetIsOAS2:
@@ -470,6 +472,10 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 
 	if err != nil {
 		return nil, err
+	}
+
+	if moved != nil {
+		c.restoreDeepRefs(moved, result)
 	}
 
 	// Update counts and success status

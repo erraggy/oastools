@@ -1,0 +1,17 @@
+name: "Convert deep local pointers (pointer-oas2 to 3.1.0)"
+description: "A $ref pointing past a component still resolves after conversion (#688)"
+
+base: pointer-oas2
+
+pipeline:
+  - step: parse
+  - step: validate
+    expect: valid
+  - step: convert
+    config:
+      target-version: "3.1.0"
+    assertions:
+      - target-version: "3.1.0"
+      - warning-count: 0
+  - step: validate
+    expect: valid

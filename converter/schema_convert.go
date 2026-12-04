@@ -199,6 +199,11 @@ func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult
 				bound := len(tuple)
 				s.MaxItems = &bound
 			}
+			// The positions are this one schema from here on, so a $ref to any
+			// of them names it.
+			for _, elem := range tuple[1:] {
+				moveRefMarks(elem, uniform)
+			}
 			s.Items = uniform
 			s.AdditionalItems = nil
 			return
@@ -257,7 +262,7 @@ func uniformTupleElement(s *parser.Schema, tuple []*parser.Schema) (*parser.Sche
 		return nil, false
 	}
 	for _, elem := range tuple[1:] {
-		if !first.Equals(elem) {
+		if !equalSchemas(first, elem) {
 			return nil, false
 		}
 	}
@@ -273,7 +278,7 @@ func uniformTupleElement(s *parser.Schema, tuple []*parser.Schema) (*parser.Sche
 		if b, ok := s.AdditionalItems.(bool); ok && !b {
 			return first, true
 		}
-		if rest, ok := s.AdditionalItems.(*parser.Schema); ok && first.Equals(rest) {
+		if rest, ok := s.AdditionalItems.(*parser.Schema); ok && equalSchemas(first, rest) {
 			return first, true
 		}
 		return nil, false
