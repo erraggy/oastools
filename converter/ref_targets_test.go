@@ -1088,3 +1088,23 @@ func TestUnusedPrefix(t *testing.T) {
 		assert.Equal(t, want, unusedPrefix([]byte(data), "p-", "x-"), data)
 	}
 }
+
+func TestRemovedOAS3ComponentParameterTakesItsReferences(t *testing.T) {
+	res := convertSpecText(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      parameters: [{name: b, in: body, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{$ref: "#/parameters/Alias"}]
+      responses: {"200": {description: ok}}
+parameters:
+  Alias: {$ref: "#/paths/~1a/post/parameters/0"}
+`, "3.0.3")
+	doc := res.Document.(*parser.OAS3Document)
+	assert.Empty(t, doc.Components.Parameters)
+	assert.Empty(t, doc.Paths["/a"].Put.Parameters)
+}
