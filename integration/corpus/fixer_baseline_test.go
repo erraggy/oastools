@@ -31,17 +31,20 @@ func TestCorpus_FixerBaseline_Plaid(t *testing.T) {
 
 	t.Logf("Plaid: %d unused schemas removed, %d empty paths removed", schemaCount, pathCount)
 
-	// Assert expected counts (from exploration: 128 schemas, 10 paths)
-	// Use tolerance of 10 to allow for upstream spec changes
-	assertFixCount(t, result, 138, 10) // 128 + 10 with tolerance
+	// 216 schemas and 10 empty paths. The schemas include chains referenced only
+	// by other unused schemas, which are pruned too (#474, #475).
+	// The tolerance allows for upstream spec changes.
+	assertFixCount(t, result, 226, 10)
 
 	// Verify specific schemas are removed (spot check)
 	assert.GreaterOrEqual(t, schemaCount, 100, "Expected at least 100 unused schemas")
 	assert.GreaterOrEqual(t, pathCount, 5, "Expected at least 5 empty paths")
+
+	assertStillValid(t, result)
 }
 
-// TestCorpus_FixerBaseline_GoogleMaps verifies the minimal case with a single
-// unused schema (ElevationResponse).
+// TestCorpus_FixerBaseline_GoogleMaps verifies the minimal case: an unused
+// schema (ElevationResponse) and the one only it references (ElevationResult).
 func TestCorpus_FixerBaseline_GoogleMaps(t *testing.T) {
 	parseResult := parseCorpusSpec(t, "GoogleMaps")
 
@@ -58,9 +61,13 @@ func TestCorpus_FixerBaseline_GoogleMaps(t *testing.T) {
 	pathCount := countFixesByType(result, fixer.FixTypePrunedEmptyPath)
 	t.Logf("GoogleMaps: %d unused schemas removed, %d empty paths removed", schemaCount, pathCount)
 
-	// Expect exactly 1 schema (ElevationResponse) and 0 empty paths
-	assert.Equal(t, 1, schemaCount, "GoogleMaps should have exactly 1 unused schema")
+	// ElevationResult is referenced only by the unused ElevationResponse (#474, #475)
+	assert.ElementsMatch(t,
+		[]string{"components.schemas.ElevationResponse", "components.schemas.ElevationResult"},
+		fixPathsByType(result, fixer.FixTypePrunedUnusedSchema))
 	assert.Equal(t, 0, pathCount, "GoogleMaps should have no empty paths")
+
+	assertStillValid(t, result)
 }
 
 // TestCorpus_FixerBaseline_CleanSpecs is a negative test for specs that should

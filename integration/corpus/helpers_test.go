@@ -8,6 +8,7 @@ import (
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/corpustest"
 	"github.com/erraggy/oastools/parser"
+	"github.com/erraggy/oastools/validator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,6 +47,29 @@ func countFixesByType(result *fixer.FixResult, fixType fixer.FixType) int {
 		}
 	}
 	return count
+}
+
+// fixPathsByType returns the paths of the fixes of a specific type.
+func fixPathsByType(result *fixer.FixResult, fixType fixer.FixType) []string {
+	var paths []string
+	for _, fix := range result.Fixes {
+		if fix.Type == fixType {
+			paths = append(paths, fix.Path)
+		}
+	}
+	return paths
+}
+
+// assertStillValid asserts that the fixed document validates without errors, so
+// that pruning something still referenced fails whatever the fix count says.
+// It applies to specs that are valid before fixing.
+func assertStillValid(t *testing.T, result *fixer.FixResult) {
+	t.Helper()
+	validation, err := validator.ValidateWithOptions(
+		validator.WithParsed(*result.ToParseResult()),
+	)
+	require.NoError(t, err)
+	assert.Empty(t, validation.Errors, "fixed document should have no validation errors")
 }
 
 func abs(x int) int {
