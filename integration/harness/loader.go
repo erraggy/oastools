@@ -270,8 +270,8 @@ func validateStep(step *Step, index int) error {
 	}
 
 	if step.Name == stepValidateAll {
-		if len(step.Assertions) > 0 || (step.Expect != "" && step.Expect != expectValid && step.Expect != expectSuccess) {
-			return fail("only checks that every document is valid")
+		if len(step.Assertions) > 0 || step.Expect == expectInvalid {
+			return fail("only checks that every document is valid: no assertions or 'expect: invalid'")
 		}
 	}
 

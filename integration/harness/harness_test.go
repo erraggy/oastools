@@ -851,3 +851,21 @@ func TestUnclosedTemplateIsNoProblemInOAS2(t *testing.T) {
 	}
 	assertRefused(t, pc, Step{Name: "parse"}, "finds no missing-path-parameter")
 }
+
+// A scenario may expect validate-all to fail, naming the document that does.
+func TestLoadScenarioAcceptsAnExpectedValidateAllFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scenario.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+name: expected
+inputs:
+  - base: petstore-oas30
+pipeline:
+  - step: parse-all
+  - step: validate-all
+    expect: error
+    error-contains: "document 0"
+`), 0o600))
+
+	_, err := LoadScenario(path)
+	assert.NoError(t, err)
+}
