@@ -3,7 +3,9 @@ package converter
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -440,6 +442,10 @@ func TestVisitRefNodesReachesEveryRef(t *testing.T) {
 		}
 		assert.Empty(t, missed, "%T", root)
 		assert.NotEmpty(t, want)
+		if _, isOAS3 := root.(*parser.OAS3Document); isOAS3 {
+			places := strings.Join(slices.Collect(maps.Values(want)), " ")
+			assert.Contains(t, places, ".Operation.Callbacks.PathItem.Ref", "the inventory reaches into callbacks")
+		}
 	}
 }
 
@@ -449,7 +455,8 @@ func TestVisitRefNodesReachesEveryRef(t *testing.T) {
 func fill(v reflect.Value, active map[reflect.Type]bool, where string, refs map[string]string, count *int) {
 	switch v.Kind() {
 	case reflect.Pointer:
-		if v.Type().Elem().Kind() != reflect.Struct {
+		// A Callback is a pointer to a map.
+		if kind := v.Type().Elem().Kind(); kind != reflect.Struct && kind != reflect.Map {
 			return
 		}
 		v.Set(reflect.New(v.Type().Elem()))
@@ -889,4 +896,55 @@ definitions:
 	assert.Equal(t, "#/components/schemas/Flags/properties/Al%70ha/additionalProperties", refs["boolean"])
 	position := res.Document.(*parser.OAS3Document).Components.Schemas["Pair"].PrefixItems[0]
 	assert.Equal(t, map[string]any{"x-oastools-ref-target-0": "kept"}, position.Extra)
+}
+
+// Depth alone never ends the visit: a reference far down a schema, or down a
+// chain of items or encodings, is reached.
+func TestVisitRefNodesReachesDeepNodes(t *testing.T) {
+	schema := &parser.Schema{Ref: "#/definitions/Pair/items/0"}
+	for range 2000 {
+		schema = &parser.Schema{Properties: map[string]*parser.Schema{"p": schema}}
+	}
+	assert.True(t, hasDeepRef(schema))
+
+	enc := &parser.Encoding{Headers: map[string]*parser.Header{"h": {Ref: "#/paths/x"}}}
+	for range 2000 {
+		enc = &parser.Encoding{Encoding: map[string]*parser.Encoding{"e": enc}}
+	}
+	assert.True(t, hasDeepRef(&parser.OAS3Document{Components: &parser.Components{
+		MediaTypes: map[string]*parser.MediaType{"m": {Encoding: map[string]*parser.Encoding{"e": enc}}},
+	}}))
+}
+
+func TestVisitRefNodesEndsOnCycles(t *testing.T) {
+	schema := &parser.Schema{}
+	schema.Not = schema
+	assert.False(t, hasDeepRef(schema))
+
+	enc := &parser.Encoding{}
+	enc.ItemEncoding = enc
+	items := &parser.Items{}
+	items.Items = items
+	assert.False(t, hasDeepRef(&parser.OAS3Document{Components: &parser.Components{
+		MediaTypes: map[string]*parser.MediaType{"m": {ItemEncoding: enc}},
+		Parameters: map[string]*parser.Parameter{"p": {Items: items}},
+	}}))
+}
+
+// What two places share is visited at each, however deep, since only a node
+// inside itself is a cycle.
+func TestVisitRefNodesVisitsSharedDeepNodesAtEachPlace(t *testing.T) {
+	const length = 1200
+	var items *parser.Items
+	for range length {
+		items = &parser.Items{Items: items}
+	}
+	seen := 0
+	visitRefNodes(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"a": {Items: items}, "b": {Items: items}}},
+		func(_ []string, n refNode) {
+			if n.kind == refKindItems {
+				seen++
+			}
+		})
+	assert.Equal(t, 2*length, seen)
 }

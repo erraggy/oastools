@@ -39,8 +39,9 @@ type refNode struct {
 }
 
 const (
-	// maxRefVisitDepth ends the visit of a document built with a cycle.
-	maxRefVisitDepth = 1000
+	// refVisitCycleDepth is how deep a visit goes before it records what it is
+	// inside, to end a cycle. Depth alone ends nothing.
+	refVisitCycleDepth = 1000
 	// refVisitBudget is how many schemas, path items and encodings, the types
 	// that can nest within themselves, are visited before they are remembered. A decoded document is a tree, where remembering is pure
 	// cost, so only one that shares schemas gets this far twice over.
@@ -57,6 +58,8 @@ type refVisitor struct {
 	// those visited past it, by pointer.
 	visits int
 	seen   map[any]bool
+	// inside holds the nodes being visited past refVisitCycleDepth.
+	inside map[any]bool
 	// active is the path items being visited, since a document built in Go may
 	// hold a callback leading back to one.
 	active []*parser.PathItem
@@ -100,6 +103,25 @@ func (v *refVisitor) spent(node any) bool {
 	v.seen[node] = true
 	return false
 }
+
+// enter reports whether node is to be walked, which one already being walked is
+// not: only a cycle leads back to it. Every enter that reports true is followed
+// by leave.
+func (v *refVisitor) enter(node any) bool {
+	if v.depth <= refVisitCycleDepth {
+		return true
+	}
+	if v.inside[node] {
+		return false
+	}
+	if v.inside == nil {
+		v.inside = make(map[any]bool)
+	}
+	v.inside[node] = true
+	return true
+}
+
+func (v *refVisitor) leave(node any) { delete(v.inside, node) }
 
 func (v *refVisitor) push(token string) {
 	v.depth++
@@ -270,9 +292,10 @@ func (v *refVisitor) header(header *parser.Header) {
 }
 
 func (v *refVisitor) items(items *parser.Items) {
-	if items == nil || v.depth > maxRefVisitDepth {
+	if items == nil || !v.enter(items) {
 		return
 	}
+	defer v.leave(items)
 	v.push("items")
 	v.node(refKindItems, nil, &items.Extra)
 	v.items(items.Items)
@@ -316,9 +339,10 @@ func (v *refVisitor) mediaType(media *parser.MediaType) {
 }
 
 func (v *refVisitor) encoding(enc *parser.Encoding) {
-	if enc == nil || v.depth > maxRefVisitDepth || v.spent(enc) {
+	if enc == nil || v.spent(enc) || !v.enter(enc) {
 		return
 	}
+	defer v.leave(enc)
 	visitMap(v, "headers", enc.Headers, v.header)
 	visitMap(v, "encoding", enc.Encoding, v.encoding)
 	if enc.ItemEncoding != nil {
@@ -391,9 +415,10 @@ func (v *refVisitor) discriminator(d *parser.Discriminator) {
 }
 
 func (v *refVisitor) schema(s *parser.Schema) {
-	if s == nil || v.depth > maxRefVisitDepth || v.spent(s) {
+	if s == nil || v.spent(s) || !v.enter(s) {
 		return
 	}
+	defer v.leave(s)
 	v.node(refKindSchema, &s.Ref, &s.Extra)
 	if d := s.Discriminator; d != nil {
 		v.discriminator(d)
