@@ -327,6 +327,20 @@ pipeline:
 `,
 			wantErr: "inputs",
 		},
+		{
+			name: "step after an expected error",
+			yaml: `
+name: continues
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: convert
+    expect: error
+    error-contains: boom
+  - step: validate
+`,
+			wantErr: "last step",
+		},
 	}
 
 	for _, tc := range cases {
@@ -417,4 +431,22 @@ func TestValidateAfterParseAll(t *testing.T) {
 		require.False(t, result.Success)
 		assert.Contains(t, result.Error.Error(), "document 1")
 	})
+}
+
+// success is the default outcome, so spelling it out must load wherever omitting it does.
+func TestLoadScenarioAcceptsExplicitSuccess(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scenario.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+name: success
+inputs:
+  - base: petstore-oas30
+pipeline:
+  - step: parse-all
+    expect: success
+  - step: validate-all
+    expect: success
+`), 0o600))
+
+	_, err := LoadScenario(path)
+	assert.NoError(t, err)
 }

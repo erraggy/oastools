@@ -28,7 +28,7 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 	switch step.Name {
 	case "parse":
 		err = executeParse(t, pc, step, &result)
-	case "parse-all":
+	case stepParseAll:
 		err = executeParseAll(t, pc, step, &result)
 	case "validate":
 		err = executeValidate(t, pc, step, &result)
@@ -60,7 +60,7 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 
 	// Handle expected errors
 	if err != nil {
-		if step.Expect == "error" {
+		if step.Expect == expectError {
 			// Error was expected - check if error message matches
 			if step.ErrorContains != "" {
 				if strings.Contains(err.Error(), step.ErrorContains) {
@@ -83,7 +83,7 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 	}
 
 	// No error occurred - validate expectations
-	if step.Expect == "error" {
+	if step.Expect == expectError {
 		result.Success = false
 		result.Error = fmt.Errorf("expected error but step succeeded")
 		return result

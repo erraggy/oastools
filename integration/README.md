@@ -144,8 +144,9 @@ debug:
 A scenario fails to load if it says something the harness would ignore: an
 unknown key or fix type, a config value of the wrong type, `expect: valid` or
 `invalid` outside validation, or `base`, `inputs` or `problems` with no step that
-reads them. `expect: error` needs `error-contains` and takes no assertions. Each
-assertion sets exactly one check, and fails if no step produced what it checks.
+reads them. `expect: error` ends the pipeline, needs `error-contains` and takes
+no assertions. Each assertion sets exactly one check, and fails if no step
+produced what it checks.
 
 ```yaml
 assertions:

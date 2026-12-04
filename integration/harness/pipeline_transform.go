@@ -402,8 +402,6 @@ func executeDiff(t *testing.T, pc *PipelineContext, step *Step, result *StepResu
 			switch v := src.(type) {
 			case int:
 				sourceIdx = v
-			case float64:
-				sourceIdx = int(v)
 			case string:
 				if v == "current" {
 					sourceIdx = -1 // Use pc.ParseResult
@@ -411,11 +409,8 @@ func executeDiff(t *testing.T, pc *PipelineContext, step *Step, result *StepResu
 			}
 		}
 		if tgt, ok := cfg["target"]; ok {
-			switch v := tgt.(type) {
-			case int:
+			if v, isInt := tgt.(int); isInt {
 				targetIdx = v
-			case float64:
-				targetIdx = int(v)
 			}
 		}
 	}

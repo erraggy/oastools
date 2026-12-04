@@ -81,7 +81,7 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 		if !validationResult.Valid {
 			return fmt.Errorf("expected valid but got %w", invalidError(validationResult))
 		}
-	case "invalid":
+	case expectInvalid:
 		if validationResult.Valid {
 			return fmt.Errorf("expected invalid but document is valid")
 		}

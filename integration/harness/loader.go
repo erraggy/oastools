@@ -90,7 +90,7 @@ func ValidateScenario(s *Scenario) error {
 	// Validate that either base or inputs is specified (unless all steps are special)
 	hasParseStep := false
 	for _, step := range s.Pipeline {
-		if step.Name == "parse" || step.Name == "parse-all" {
+		if step.Name == "parse" || step.Name == stepParseAll {
 			hasParseStep = true
 			break
 		}
@@ -112,12 +112,17 @@ func ValidateScenario(s *Scenario) error {
 	if hasProblems(&s.Problems) && !has("parse") {
 		return fmt.Errorf("scenario '%s': problems are only injected by a parse step", s.Name)
 	}
-	if len(s.Inputs) > 0 && !has("parse-all") {
+	if len(s.Inputs) > 0 && !has(stepParseAll) {
 		return fmt.Errorf("scenario '%s': inputs are only read by a parse-all step", s.Name)
 	}
 
 	// Validate each step
 	for i, step := range s.Pipeline {
+		// A failed step leaves the pipeline's state stale or partial, so nothing may read it
+		if step.Expect == expectError && i != len(s.Pipeline)-1 {
+			return fmt.Errorf("scenario '%s': step %d (%s): 'expect: error' is only for the last step", s.Name, i+1, step.Name)
+		}
+
 		if err := validateStep(&step, i); err != nil {
 			return fmt.Errorf("scenario '%s': %w", s.Name, err)
 		}
@@ -127,8 +132,13 @@ func ValidateScenario(s *Scenario) error {
 }
 
 const (
+	stepParseAll    = "parse-all"
 	stepValidateAll = "validate-all"
-	expectValid     = "valid"
+
+	expectValid   = "valid"
+	expectInvalid = "invalid"
+	expectError   = "error"
+	expectSuccess = "success"
 )
 
 // stepConfigKeys lists every step type, the config keys it reads, and which
@@ -203,16 +213,16 @@ func validateStep(step *Step, index int) error {
 	}
 
 	switch step.Expect {
-	case "", expectValid, "invalid", "error", "success":
+	case "", expectValid, expectInvalid, expectError, expectSuccess:
 	default:
 		return fail("invalid expect value '%s' (must be valid, invalid, error, or success)", step.Expect)
 	}
 
-	if step.ErrorContains != "" && step.Expect != "error" {
+	if step.ErrorContains != "" && step.Expect != expectError {
 		return fail("error-contains is only read with 'expect: error'")
 	}
 
-	if step.Expect == "error" {
+	if step.Expect == expectError {
 		// Without it, any failure passes, including a step that could not run
 		if step.ErrorContains == "" {
 			return fail("'expect: error' needs error-contains")
@@ -222,12 +232,12 @@ func validateStep(step *Step, index int) error {
 		}
 	}
 
-	if (step.Expect == expectValid || step.Expect == "invalid") && step.Name != "validate" && step.Name != stepValidateAll {
+	if (step.Expect == expectValid || step.Expect == expectInvalid) && step.Name != "validate" && step.Name != stepValidateAll {
 		return fail("'expect: %s' is only read by validate", step.Expect)
 	}
 
 	if step.Name == stepValidateAll {
-		if len(step.Assertions) > 0 || (step.Expect != "" && step.Expect != expectValid) {
+		if len(step.Assertions) > 0 || (step.Expect != "" && step.Expect != expectValid && step.Expect != expectSuccess) {
 			return fail("only checks that every document is valid")
 		}
 	}
