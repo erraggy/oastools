@@ -271,7 +271,7 @@ type SchemaRules struct {
 	NullableAdded *BreakingChangeRule
 
 	// AdditionalPropertiesChanged configures the rule for additionalProperties changes.
-	// Default: SeverityError when it becomes false; otherwise depends on the change
+	// Default: SeverityError when omitted or true becomes false; otherwise depends on the change
 	AdditionalPropertiesChanged *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.

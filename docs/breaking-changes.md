@@ -37,7 +37,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Removed a required property
 - Removed enum values (`["A", "B", "C"]` → `["A", "B"]`)
 - Tightened constraints (a `minimum`, `maximum`, length or count bound or a `pattern` added, a maximum lowered, a minimum raised)
-- Set `additionalProperties` to `false`
+- Set `additionalProperties` to `false` where it was `true` or omitted
 - Removed `nullable`
 - Removed a request body content type
 - Removed schemas or security schemes, or changed a security scheme's type
@@ -60,7 +60,9 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Removed error response codes, response content types or response headers
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`, or a response header's `type`
-- Relaxed constraints (`maxLength` increased, `minimum` decreased)
+- Relaxed constraints (a maximum raised, a minimum lowered)
+- Changed `multipleOf`
+- Replaced an `additionalProperties` schema with `false`
 - Changed formats or an existing pattern
 - Added `nullable`
 - Changed an `operationId`

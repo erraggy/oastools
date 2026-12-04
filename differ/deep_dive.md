@@ -62,8 +62,8 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | `SeverityCritical` | Breaking - immediate client failure | Removed endpoint |
-| `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, type changes |
-| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, relaxed constraints |
+| `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, schema type changes |
+| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, raised maximum |
 | `SeverityInfo` | Non-breaking | Optional additions, entries removed from a schema's `required` list |
 
 [↑ Back to top](#top)
@@ -522,14 +522,14 @@ The differ uses intelligent severity assignment for constraint changes:
 
 ```
 ERROR severity (stricter = breaking):
-  - Type changes
+  - Schema type changes
   - Adding required fields
-  - Adding a bound or a pattern
+  - Adding a minimum, maximum, length or count bound, or a pattern
   - Lowering maximum values, including maxLength/maxItems/maxProperties
   - Raising minimum values, including minLength/minItems/minProperties
 
 WARNING severity (potentially problematic):
-  - Format changes
+  - Format and multipleOf changes
   - Changing an existing pattern
   - Raising maximum values, including maxLength/maxItems/maxProperties
   - Lowering minimum values, including minLength/minItems/minProperties

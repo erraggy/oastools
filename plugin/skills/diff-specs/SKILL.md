@@ -44,26 +44,16 @@ Results are paginated (default limit: 100). When `returned < total_changes`, the
 
 ⚠️ **Strategy for large diffs:** Start with `breaking_only: true` to see all breaking changes first — these are usually the most important and fewest. Then page through the full diff only if the user needs the complete picture. The `total_changes`, `breaking_count`, `warning_count`, and `info_count` fields always reflect the full result, even when paginated.
 
-Present the diff results organized by severity:
+**Severity from the MCP tool is meaningful only with `breaking_only: true`.** That call returns the Critical and Error changes and nothing else. Without it, every change is labeled `error` and counted in `breaking_count`, so use that result as the list of what changed and ignore its severities and counts.
 
-1. **Breaking (critical/error)** -- Changes that will break existing API consumers
+1. **Breaking (critical/error)** -- the changes `breaking_only: true` returns, such as:
    - Removed endpoints or operations
    - Removed required parameters, required request bodies or success responses
-   - Added required parameters, request bodies or schema fields
-   - Narrowed allowed values (enum removals, type changes, stricter validation)
+   - Added required parameters, or new entries in a schema's `required` list
+   - Enum removals, schema type changes, a lowered maximum
    - Removed security schemes or changed scheme types
 
-2. **Warnings** -- Changes that may affect consumers
-   - Deprecated operations
-   - Removed optional parameters or optional request bodies
-   - Added error responses
-   - Relaxed constraints
-
-3. **Informational** -- Non-breaking changes
-   - Added endpoints or operations
-   - Added optional parameters
-   - Extended enum values
-   - Documentation updates
+2. **Everything else** -- the changes in the full result that are not in the breaking list. To split them into Warning and Info, run `oastools diff --breaking <old> <new>` on the command line.
 
 Changes to operation `security` requirements and OAuth scopes are not reported, so compare those by hand.
 

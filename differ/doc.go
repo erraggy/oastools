@@ -38,10 +38,10 @@ Changes are categorized by the part of the specification that changed:
 
 In ModeBreaking, changes are assigned severity levels:
 
-  - SeverityCritical: Critical breaking changes (removed endpoints)
-  - SeverityError: Breaking changes (removed operations or required parameters, new required fields, schema type changes)
-  - SeverityWarning: Potentially problematic changes (deprecated operations, added error responses, relaxed constraints)
-  - SeverityInfo: Non-breaking changes (optional additions, entries removed from a schema's required list)
+  - SeverityCritical: Critical breaking changes, such as a removed endpoint
+  - SeverityError: Breaking changes, such as a removed operation, a new required parameter or a schema type change
+  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or a raised maximum
+  - SeverityInfo: Non-breaking changes, such as an added endpoint or optional parameter
 
 # Example (Simple Diff)
 
@@ -367,8 +367,8 @@ OAS-specific fields:
   - nullable, readOnly, writeOnly, deprecated
 
 Schema comparison uses smart severity assignment in breaking mode:
-  - ERROR: Type changes and stricter constraints (adding required fields or bounds, lowering max values, raising min values)
-  - WARNING: Changes that might affect consumers (raising max values, lowering min values, format changes)
+  - ERROR: Schema type changes, new required entries, added minimum, maximum, length or count bounds, lowered max values, raised min values
+  - WARNING: Changes that might affect consumers (raised max values, lowered min values, format and multipleOf changes)
   - INFO: Removing entries from a schema's required list
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are

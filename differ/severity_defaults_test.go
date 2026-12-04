@@ -196,6 +196,35 @@ paths:
 			message: "type changed",
 			want:    SeverityWarning,
 		},
+		{
+			name:    "lowered maximum",
+			old:     `maximum: 10`,
+			new:     `maximum: 9`,
+			message: "maximum constraint changed",
+			want:    SeverityError,
+		},
+		{
+			name:    "schema type change",
+			old:     `U: {type: string}`,
+			new:     `U: {type: integer}`,
+			message: "schema type changed",
+			want:    SeverityError,
+		},
+		{
+			name:    "new required entry",
+			old:     `required: [p]`,
+			new:     `required: [p, q]`,
+			message: `required field "q" added`,
+			want:    SeverityError,
+		},
+		{
+			name:    "additionalProperties schema to false",
+			base:    strings.Replace(base, `additionalProperties: true`, `additionalProperties: {type: string}`, 1),
+			old:     `additionalProperties: {type: string}`,
+			new:     `additionalProperties: false`,
+			message: "additionalProperties",
+			want:    SeverityWarning,
+		},
 	}
 
 	parse := func(t *testing.T, spec string) parser.ParseResult {

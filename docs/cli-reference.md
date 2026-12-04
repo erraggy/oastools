@@ -1010,8 +1010,8 @@ Summary:
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | CRITICAL | API consumers WILL break | Removed endpoints |
-| ERROR | API consumers MAY break | Removed operations, type changes, new required parameters |
-| WARNING | Consumers SHOULD be aware | Deprecated operations, removed optional parameters, relaxed constraints |
+| ERROR | API consumers MAY break | Removed operations, schema type changes, new required parameters |
+| WARNING | Consumers SHOULD be aware | Deprecated operations, removed optional parameters, raised maximum |
 | INFO | Non-breaking changes | Added endpoints or optional parameters, description changes |
 
 ### Exit Codes
