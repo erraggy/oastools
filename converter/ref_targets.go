@@ -196,18 +196,18 @@ func pointerKey(tokens []string) string {
 // returns nil when the document holds no deep $ref, which leaves the source to
 // be converted as it is.
 //
-// endless reports a document that cannot be copied, to follow its references or
-// for any other reason, and deep that it has references to follow.
-func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked *movedRefs, deep, endless bool) {
+// endless reports a document that cannot be copied, which no conversion of it
+// would survive.
+func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked *movedRefs, endless bool) {
 	// A document of another type is left for the conversion to refuse.
 	switch parsed.Document.(type) {
 	case *parser.OAS2Document, *parser.OAS3Document:
 	default:
-		return nil, false, false
+		return nil, false
 	}
-	deep, endless = surveyRefs(parsed.Document)
+	deep, endless := surveyRefs(parsed.Document)
 	if !deep || endless {
-		return nil, deep, endless
+		return nil, endless
 	}
 	switch doc := parsed.Document.(type) {
 	case *parser.OAS2Document:
@@ -305,7 +305,7 @@ func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked 
 			*n.ref = placeholder
 		}
 	})
-	return moved, true, false
+	return moved, false
 }
 
 // booleanTarget returns the mark of the schema holding the boolean schema tokens

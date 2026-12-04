@@ -1209,36 +1209,6 @@ components:
 	}
 }
 
-// A document built in Go may hold a cycle the conversion drops, which copying it
-// to mark it would follow without end.
-func TestCyclicDocumentIsNotCopied(t *testing.T) {
-	item := &parser.PathItem{}
-	item.Post = &parser.Operation{Callbacks: map[string]*parser.Callback{"x": {"e": item}}}
-	enc := &parser.Encoding{}
-	enc.ItemEncoding = enc
-	deep := func() map[string]*parser.Schema {
-		return map[string]*parser.Schema{"Use": {Ref: "#/components/schemas/Use/properties/p"}}
-	}
-	for name, components := range map[string]*parser.Components{
-		"callbacks": {Schemas: deep(), Callbacks: map[string]*parser.Callback{"c": {"e": item}}},
-		"encodings": {Schemas: deep(), MediaTypes: map[string]*parser.MediaType{"m": {ItemEncoding: enc}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			res, err := New().ConvertParsed(parser.ParseResult{
-				Version: "3.1.0", OASVersion: parser.OASVersion310,
-				Document: &parser.OAS3Document{
-					OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
-					Info:       &parser.Info{Title: "t", Version: "1"},
-					Components: components,
-				},
-			}, "2.0")
-			require.NoError(t, err)
-			assert.Contains(t, issueText(res), "local $refs past a component are not followed")
-			assert.False(t, res.Success)
-		})
-	}
-}
-
 func decodedOutput(t *testing.T, res *ConversionResult) any {
 	t.Helper()
 	_, root := decodedDocument(res.Document)
@@ -1362,44 +1332,50 @@ func TestHeavilySharedPathItemsAreNotCopied(t *testing.T) {
 	assert.True(t, endless)
 }
 
-// A conversion between 3.x versions copies the whole document, which a cycle
-// would follow without end, so it is refused.
-func TestCyclicDocumentIsRefusedBetweenOAS3Versions(t *testing.T) {
+// A conversion copies what it keeps, which a cycle would follow without end, so
+// a document holding one, as only one built in Go can, is refused whatever the
+// direction and whether or not it has a deep $ref.
+func TestCyclicDocumentIsRefused(t *testing.T) {
 	item := &parser.PathItem{}
 	item.Post = &parser.Operation{Callbacks: map[string]*parser.Callback{"x": {"e": item}}}
-	for name, schemas := range map[string]map[string]*parser.Schema{
-		"with a deep ref":    {"Use": {Ref: "#/components/schemas/Use/not"}},
-		"without a deep ref": {"Use": {Type: "string"}},
+	self := &parser.Schema{}
+	self.AllOf = []*parser.Schema{self}
+	first, second := &parser.Schema{}, &parser.Schema{}
+	first.Not, second.Not = second, first
+	enc := &parser.Encoding{}
+	enc.ItemEncoding = enc
+	deep := &parser.Schema{Ref: "#/components/schemas/Use/not"}
+
+	for name, components := range map[string]*parser.Components{
+		"callbacks":       {Callbacks: map[string]*parser.Callback{"c": {"e": item}}},
+		"schema":          {Schemas: map[string]*parser.Schema{"S": self}},
+		"two schemas":     {Schemas: map[string]*parser.Schema{"S": first}},
+		"encoding":        {MediaTypes: map[string]*parser.MediaType{"m": {ItemEncoding: enc}}},
+		"with a deep ref": {Schemas: map[string]*parser.Schema{"S": self, "Use": deep}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			res, err := New().ConvertParsed(parser.ParseResult{
-				Version: "3.1.0", OASVersion: parser.OASVersion310,
-				Document: &parser.OAS3Document{
-					OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
-					Info:       &parser.Info{Title: "t", Version: "1"},
-					Paths:      parser.Paths{"/a": item},
-					Components: &parser.Components{Schemas: schemas},
-				},
-			}, "3.2.0")
-			require.ErrorContains(t, err, "cycle")
-			assert.Nil(t, res)
-		})
+		for _, target := range []string{"2.0", "3.2.0"} {
+			t.Run(name+" to "+target, func(t *testing.T) {
+				res, err := New().ConvertParsed(parser.ParseResult{
+					Version: "3.1.0", OASVersion: parser.OASVersion310,
+					Document: &parser.OAS3Document{
+						OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+						Info:       &parser.Info{Title: "t", Version: "1"},
+						Components: components,
+					},
+				}, target)
+				require.ErrorContains(t, err, "cycle")
+				assert.Nil(t, res)
+			})
+		}
 	}
 }
 
-// With no deep $ref there is nothing a cycle in a dropped section keeps from
-// being followed.
-func TestCyclicDocumentWithoutDeepRefsConverts(t *testing.T) {
-	item := &parser.PathItem{}
-	item.Post = &parser.Operation{Callbacks: map[string]*parser.Callback{"x": {"e": item}}}
-	res, err := New().ConvertParsed(parser.ParseResult{
-		Version: "3.1.0", OASVersion: parser.OASVersion310,
-		Document: &parser.OAS3Document{
-			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
-			Info:       &parser.Info{Title: "t", Version: "1"},
-			Components: &parser.Components{Callbacks: map[string]*parser.Callback{"c": {"e": item}}},
-		},
-	}, "2.0")
-	require.NoError(t, err)
-	assert.NotContains(t, issueText(res), "are not followed")
+// Many path items that are each reached once are no cycle, however many.
+func TestManyDistinctPathItemsAreNotACycle(t *testing.T) {
+	paths := make(parser.Paths, refVisitItemLimit+10)
+	for i := range refVisitItemLimit + 10 {
+		paths[fmt.Sprintf("/%d", i)] = &parser.PathItem{}
+	}
+	_, endless := surveyRefs(&parser.OAS3Document{Paths: paths})
+	assert.False(t, endless)
 }

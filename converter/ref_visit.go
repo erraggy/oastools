@@ -46,8 +46,9 @@ const (
 	// that can nest within themselves, are visited before they are remembered. A decoded document is a tree, where remembering is pure
 	// cost, so only one that shares schemas gets this far twice over.
 	refVisitBudget = 1 << 18
-	// refVisitItemLimit is more path item visits than a real document makes.
-	// Copying one that goes past it would expand what it shares without bound.
+	// refVisitItemLimit is how many path item visits go uncounted, and how many
+	// repeat ones after them mark a document as sharing its items without bound:
+	// copying it would expand each route.
 	refVisitItemLimit = 1 << 16
 )
 
@@ -63,9 +64,12 @@ type refVisitor struct {
 	seen   map[any]bool
 	// inside holds the nodes being visited past refVisitCycleDepth.
 	inside map[any]bool
-	// itemVisits counts path items, and endless is set by a cycle or by more of
-	// them than a document that can be copied holds.
+	// itemVisits counts path items. Past the limit, itemsSeen holds those seen and
+	// repeats counts the visits to one of them again. endless is set by a cycle,
+	// or by repeats past the limit.
 	itemVisits int
+	itemsSeen  map[*parser.PathItem]bool
+	repeats    int
 	endless    bool
 	// active is the path items being visited, since a document built in Go may
 	// hold a callback leading back to one.
@@ -226,8 +230,17 @@ func (v *refVisitor) pathItem(item *parser.PathItem) {
 		v.endless = true
 		return
 	}
+	// Only a repeat counts against the limit: a document of many distinct items
+	// is finite.
 	if v.itemVisits++; v.itemVisits > refVisitItemLimit {
-		v.endless = true
+		if v.itemsSeen == nil {
+			v.itemsSeen = make(map[*parser.PathItem]bool)
+		}
+		if v.itemsSeen[item] {
+			v.repeats++
+			v.endless = v.endless || v.repeats > refVisitItemLimit
+		}
+		v.itemsSeen[item] = true
 	}
 	if v.spent(item) {
 		return
