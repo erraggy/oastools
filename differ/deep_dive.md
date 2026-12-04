@@ -663,9 +663,9 @@ rules := &differ.BreakingRulesConfig{
             Severity: differ.SeverityPtr(differ.SeverityInfo),
         },
     },
-    Schema: &differ.SchemaRules{
-        // Completely ignore property removal (we handle this differently)
-        PropertyRemoved: &differ.BreakingChangeRule{Ignore: true},
+    Server: &differ.ServerRules{
+        // Completely ignore server removal (we handle this differently)
+        Removed: &differ.BreakingChangeRule{Ignore: true},
     },
 }
 
@@ -696,16 +696,16 @@ rules := differ.LenientRules()
 
 | Category | Description | Key Rules |
 |----------|-------------|-----------|
-| `OperationRules` | Operation-level changes | `Removed`, `OperationIDModified`, `DeprecatedChanged`, `SummaryModified`, `DescriptionModified` |
-| `ParameterRules` | Parameter changes | `Added`, `Removed`, `RequiredChanged`, `TypeChanged`, `LocationChanged`, `DescriptionModified` |
-| `RequestBodyRules` | Request body changes | `Added`, `Removed`, `RequiredChanged`, `ContentTypeAdded`, `ContentTypeRemoved`, `DescriptionModified` |
-| `ResponseRules` | Response changes | `Added`, `Removed`, `StatusCodeAdded`, `StatusCodeRemoved`, `ContentTypeAdded`, `ContentTypeRemoved`, `DescriptionModified` |
-| `SchemaRules` | Schema changes | `TypeChanged`, `PropertyAdded`, `PropertyRemoved`, `RequiredAdded`, `RequiredRemoved`, `EnumValueAdded`, `EnumValueRemoved`, `DescriptionModified` |
-| `SecurityRules` | Security scheme changes | `Added`, `Removed`, `TypeChanged`, `DescriptionModified` |
-| `ServerRules` | Server changes | `Added`, `Removed`, `URLChanged`, `DescriptionModified` |
-| `EndpointRules` | Endpoint changes | `Added`, `Removed`, `DescriptionModified` |
-| `InfoRules` | Info object changes | `TitleChanged`, `VersionChanged`, `DescriptionModified` |
-| `ExtensionRules` | Extension field changes | `Added`, `Removed`, `Modified` |
+| `OperationRules` | Operation-level changes | `Removed`, `OperationIDModified`, `SummaryModified`, `DescriptionModified`, `DeprecatedModified`, `TagsModified`, `Added` |
+| `ParameterRules` | Parameter changes | `Removed`, `Added`, `RequiredChanged`, `TypeChanged`, `FormatChanged`, `StyleChanged`, `SchemaChanged`, `DescriptionModified` |
+| `RequestBodyRules` | Request body changes | `Removed`, `Added`, `RequiredChanged`, `MediaTypeRemoved`, `MediaTypeAdded`, `SchemaChanged` |
+| `ResponseRules` | Response changes | `Removed`, `Added`, `DescriptionModified`, `MediaTypeRemoved`, `MediaTypeAdded`, `HeaderRemoved`, `HeaderAdded`, `SchemaChanged` |
+| `SchemaRules` | Schema changes | `Removed`, `Added`, `TypeChanged`, `FormatChanged`, `RequiredAdded`, `RequiredRemoved`, `PropertyRemoved`, `PropertyAdded`, `EnumValueRemoved`, `EnumValueAdded`, `MaximumDecreased`, `MinimumIncreased`, `MaxLengthDecreased`, `MinLengthIncreased`, `PatternChanged`, `NullableRemoved`, `NullableAdded`, `AdditionalPropertiesChanged`, `DescriptionModified` |
+| `SecurityRules` | Security scheme changes | `Removed`, `Added`, `TypeChanged`, `ScopeRemoved`, `ScopeAdded` |
+| `ServerRules` | Server changes | `Removed`, `Added`, `DescriptionModified`, `VariableChanged` |
+| `EndpointRules` | Endpoint changes | `Removed`, `Added`, `DescriptionModified` |
+| `InfoRules` | Info object changes | `TitleModified`, `VersionModified`, `DescriptionModified` |
+| `ExtensionRules` | Extension field changes | `Removed`, `Added`, `Modified` |
 
 ### Struct-Based Configuration
 

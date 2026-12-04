@@ -34,8 +34,8 @@ type BreakingChangeRule struct {
 //	            Severity: differ.SeverityPtr(differ.SeverityInfo), // Not breaking for us
 //	        },
 //	    },
-//	    Schema: &differ.SchemaRules{
-//	        PropertyRemoved: &differ.BreakingChangeRule{Ignore: true}, // We handle this differently
+//	    Server: &differ.ServerRules{
+//	        Removed: &differ.BreakingChangeRule{Ignore: true}, // We handle this differently
 //	    },
 //	}
 //	d := differ.New()
