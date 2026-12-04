@@ -1372,8 +1372,10 @@ func TestCyclicDocumentIsRefused(t *testing.T) {
 
 // Many path items that are each reached once are no cycle, however many.
 func TestManyDistinctPathItemsAreNotACycle(t *testing.T) {
-	paths := make(parser.Paths, refVisitItemLimit+10)
-	for i := range refVisitItemLimit + 10 {
+	// More than the limit past the limit, so that counting them as repeats
+	// would cross it.
+	paths := make(parser.Paths, 2*refVisitItemLimit+10)
+	for i := range 2*refVisitItemLimit + 10 {
 		paths[fmt.Sprintf("/%d", i)] = &parser.PathItem{}
 	}
 	_, endless := surveyRefs(&parser.OAS3Document{Paths: paths})
