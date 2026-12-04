@@ -3,6 +3,7 @@ package converter
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -130,4 +131,40 @@ func TestDeepCopyValueCopiesTypedContainers(t *testing.T) {
 type withHidden struct {
 	Tags   []string
 	hidden string
+}
+
+func TestOAS2FormDataEnumAndDefaultAreCopied(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+swagger: "2.0"
+info: {title: tags, version: "1"}
+paths:
+  /items:
+    post:
+      consumes: [multipart/form-data]
+      parameters:
+        - name: tags
+          in: formData
+          type: array
+          default: [red]
+          enum: [[red], [blue]]
+          items: {type: string, enum: [red, blue], default: [red]}
+      responses: {"200": {description: ok}}
+`)))
+	require.NoError(t, err)
+	res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"))
+	require.NoError(t, err)
+
+	body := res.Document.(*parser.OAS3Document).Paths["/items"].Post.RequestBody
+	tags := body.Content["multipart/form-data"].Schema.Properties["tags"]
+	tags.Default.([]any)[0] = "green"
+	tags.Enum[0].([]any)[0] = "green"
+	items := tags.Items.(*parser.Schema)
+	items.Enum[0] = "green"
+	items.Default.([]any)[0] = "green"
+
+	source := parsed.Document.(*parser.OAS2Document).Paths["/items"].Post.Parameters[0]
+	assert.Equal(t, []any{"red"}, source.Default)
+	assert.Equal(t, []any{"red"}, source.Enum[0])
+	assert.Equal(t, "red", source.Items.Enum[0])
+	assert.Equal(t, []any{"red"}, source.Items.Default)
 }

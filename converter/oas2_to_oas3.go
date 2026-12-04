@@ -308,8 +308,8 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 			propSchema.Format = param.Format
 		}
 		// Transfer validation properties from OAS 2.0 parameter to schema
-		propSchema.Default = param.Default
-		propSchema.Enum = param.Enum
+		propSchema.Default = deepCopyValue(param.Default)
+		propSchema.Enum = deepCopyEnumValues(param.Enum)
 		propSchema.Maximum = param.Maximum
 		propSchema.Minimum = param.Minimum
 		propSchema.MaxLength = param.MaxLength
@@ -391,8 +391,8 @@ func convertOAS2ItemsToSchema(c *Converter, items *parser.Items, result *Convers
 	s := &parser.Schema{
 		Type:        items.Type,
 		Format:      items.Format,
-		Default:     items.Default,
-		Enum:        items.Enum,
+		Default:     deepCopyValue(items.Default),
+		Enum:        deepCopyEnumValues(items.Enum),
 		Maximum:     items.Maximum,
 		Minimum:     items.Minimum,
 		MaxLength:   items.MaxLength,
