@@ -753,6 +753,9 @@ components:
 		all.WriteString(issue.Message + " " + issue.Context + "\n")
 	}
 	assert.NotContains(t, all.String(), "prefixItems/0")
+	summary := issuesAtPath(res, "info.summary")
+	require.Len(t, summary, 1, "%v", res.Issues)
+	assert.Contains(t, summary[0].Message+" "+summary[0].Context, "#/x-oastools-ref/0")
 	assert.Equal(t, "#/definitions/Pair/items/0", refsOf(t, res)["p"])
 }
 
@@ -947,4 +950,50 @@ func TestVisitRefNodesVisitsSharedDeepNodesAtEachPlace(t *testing.T) {
 			}
 		})
 	assert.Equal(t, 2*length, seen)
+}
+
+// A rewritten pointer is read back by the same reader, which takes the spelling
+// as written first, so it must not also name something else as written.
+func TestRestoredPointerNamesOnlyItsTarget(t *testing.T) {
+	res := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair:
+      type: object
+      properties:
+        p%20q: {type: string}
+        p%2520q: {type: integer}
+        a b: {type: boolean}
+        a%20b: {type: number}
+        c/d e: {type: array}
+        c/d%20e: {type: object}
+    Use:
+      type: object
+      properties:
+        percent: {$ref: "#/%63omponents/schemas/Pair/properties/p%2520q"}
+        space: {$ref: "#/%63omponents/schemas/Pair/properties/a%20b"}
+        plain: {$ref: "#/components/schemas/Pair/properties/p%20q"}
+        slashed: {$ref: "#/%63omponents/schemas/Pair/properties/c~1d%20e"}
+`, "3.2.0")
+	var root any
+	require.NoError(t, json.Unmarshal([]byte(documentText(t, res.Document)), &root))
+	refs := refsOf(t, res)
+	for name, want := range map[string]string{"percent": "string", "space": "boolean", "plain": "string", "slashed": "array"} {
+		target, found := pathutil.ResolvePointer(root, refs[name])
+		require.True(t, found, "%s: %s", name, refs[name])
+		assert.Equal(t, want, target.(map[string]any)["type"], "%s: %s", name, refs[name])
+	}
+}
+
+func issuesAtPath(res *ConversionResult, path string) []ConversionIssue {
+	var out []ConversionIssue
+	for _, issue := range res.Issues {
+		if issue.Path == path {
+			out = append(out, issue)
+		}
+	}
+	return out
 }

@@ -204,9 +204,17 @@ func markDeepRefs(parsed *parser.ParseResult) *movedRefs {
 
 	// A $ref naming nothing, or naming what holds no extensions, is left to the
 	// prefix rewriting.
+	// A key is built only at a depth some $ref names, so that a deep schema
+	// holding no target costs no key per level.
 	targets := make(map[string]int)
+	depths := make(map[int]bool)
+	for _, candidates := range spellings {
+		for _, tokens := range candidates {
+			depths[len(tokens)] = true
+		}
+	}
 	visitRefNodes(parsed.Document, func(path []string, n refNode) {
-		if n.extra == nil || len(path) == 0 {
+		if n.extra == nil || !depths[len(path)] {
 			return
 		}
 		key := pointerKey(path)
@@ -304,7 +312,7 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 			if !ok {
 				continue
 			}
-			pointer := "#" + (&url.URL{Fragment: pointerKey(path)}).EscapedFragment()
+			pointer := pointerKey(path)
 			at := markedAt{id, n.kind}
 			if first, ok := found[at]; !ok || pointer < first {
 				found[at] = pointer
@@ -316,6 +324,7 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 		}
 	})
 
+	spell := refSpeller(result.Document)
 	visitRefNodes(result.Document, func(path []string, n refNode) {
 		if n.ref == nil {
 			return
@@ -325,7 +334,7 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 			return
 		}
 		if target, ok := found[markedAt{moved.targets[number], n.kind}]; ok {
-			*n.ref = target
+			*n.ref = spell(target)
 			return
 		}
 		report(path, number)
@@ -342,6 +351,36 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 	})
 	for _, issue := range lost {
 		c.addIssue(result, issue.Path, issue.Message, issue.Severity)
+	}
+}
+
+// refSpeller writes a pointer key as a $ref into doc, percent-encoded where a
+// URI fragment requires it.
+//
+// A reader takes a fragment as written before it decodes it, so an encoded
+// spelling that also names something as written would be read as that. The first
+// letter of the root token is then encoded too, which leaves only the decoded
+// reading.
+func refSpeller(doc any) func(key string) string {
+	var root any
+	decoded := false
+	return func(key string) string {
+		escaped := (&url.URL{Fragment: key}).EscapedFragment()
+		if escaped == key {
+			return "#" + key
+		}
+		if !decoded {
+			_, root = decodedDocument(doc)
+			decoded = true
+		}
+		written := strings.Split(escaped[1:], "/")
+		for i, token := range written {
+			written[i] = pathutil.UnescapeRefToken(token)
+		}
+		if !namesValue(root, written) {
+			return "#" + escaped
+		}
+		return fmt.Sprintf("#/%%%02X%s", escaped[1], escaped[2:])
 	}
 }
 
