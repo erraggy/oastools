@@ -49,26 +49,7 @@ func executeParse(t *testing.T, pc *PipelineContext, _ *Step, result *StepResult
 
 // hasProblems returns true if any problems are configured.
 func hasProblems(p *Problems) bool {
-	if p == nil {
-		return false
-	}
-	return len(p.MissingPathParams) > 0 ||
-		len(p.GenericSchemas) > 0 ||
-		len(p.DuplicateOperationIDs) > 0 ||
-		len(p.CSVEnums) > 0 ||
-		len(p.UnusedSchemas) > 0 ||
-		len(p.EmptyPaths) > 0 ||
-		len(p.DuplicateSchemaIdentical) > 0 ||
-		len(p.DuplicateSchemaDifferent) > 0 ||
-		len(p.DuplicatePath) > 0 ||
-		len(p.SemanticDuplicate) > 0 ||
-		// Differ problems (Phase 6)
-		len(p.RemoveEndpoint) > 0 ||
-		len(p.RemoveOperation) > 0 ||
-		len(p.AddRequiredParam) > 0 ||
-		len(p.RemoveResponseCode) > 0 ||
-		len(p.AddEndpoint) > 0 ||
-		len(p.AddOptionalParam) > 0
+	return p != nil && countSet(p) > 0
 }
 
 // executeValidate executes a validate step.
@@ -96,7 +77,7 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 
 	// Check expectations
 	switch step.Expect {
-	case "valid":
+	case expectValid:
 		if !validationResult.Valid {
 			return fmt.Errorf("expected valid but got %w", invalidError(validationResult))
 		}

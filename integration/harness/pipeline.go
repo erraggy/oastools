@@ -32,7 +32,7 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 		err = executeParseAll(t, pc, step, &result)
 	case "validate":
 		err = executeValidate(t, pc, step, &result)
-	case "validate-all":
+	case stepValidateAll:
 		err = executeValidateAll(t, pc, step, &result)
 	case "fix":
 		err = executeFix(t, pc, step, &result)

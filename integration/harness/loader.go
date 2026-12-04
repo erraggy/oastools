@@ -102,6 +102,20 @@ func ValidateScenario(s *Scenario) error {
 		}
 	}
 
+	// Each of these is read by one step only, and ignored without it
+	has := func(name string) bool {
+		return slices.ContainsFunc(s.Pipeline, func(step Step) bool { return step.Name == name })
+	}
+	if s.Base != "" && !has("parse") {
+		return fmt.Errorf("scenario '%s': base is only read by a parse step", s.Name)
+	}
+	if hasProblems(&s.Problems) && !has("parse") {
+		return fmt.Errorf("scenario '%s': problems are only injected by a parse step", s.Name)
+	}
+	if len(s.Inputs) > 0 && !has("parse-all") {
+		return fmt.Errorf("scenario '%s': inputs are only read by a parse-all step", s.Name)
+	}
+
 	// Validate each step
 	for i, step := range s.Pipeline {
 		if err := validateStep(&step, i); err != nil {
@@ -112,24 +126,65 @@ func ValidateScenario(s *Scenario) error {
 	return nil
 }
 
-// stepConfigKeys lists every step type and the config keys it reads.
-var stepConfigKeys = map[string][]string{
-	"parse":        nil,
-	"parse-all":    nil,
-	"validate":     nil,
-	"validate-all": nil,
-	"fix":          {"enabled"},
-	"fix-all":      {"enabled"},
+const (
+	stepValidateAll = "validate-all"
+	expectValid     = "valid"
+)
+
+// stepConfigKeys lists every step type, the config keys it reads, and which
+// values each key accepts. A step ignores any other value, so it is refused.
+var stepConfigKeys = map[string]map[string]func(any) bool{
+	"parse":         nil,
+	"parse-all":     nil,
+	"validate":      nil,
+	stepValidateAll: nil,
+	"fix":           {"enabled": isEnabledFixes},
+	"fix-all":       {"enabled": isEnabledFixes},
 	"join": {
-		"strategy", "path-strategy", "schema-strategy", "component-strategy",
-		"semantic-deduplication", "collision-report", "equivalence-mode",
+		"strategy": isString, "path-strategy": isString, "schema-strategy": isString,
+		"component-strategy": isString, "equivalence-mode": isString,
+		"semantic-deduplication": isBool, "collision-report": isBool,
 	},
-	"convert":     {"target-version", "strict", "include-info"},
-	"convert-all": {"target-version", "strict", "include-info"},
-	"diff":        {"source", "target", "include-info"},
-	"generate":    {"package", "client", "server", "types", "output-dir"},
-	"build":       nil,
-	"overlay":     {"overlay-file", "strict-targets"},
+	"convert":     {"target-version": isString, "strict": isBool, "include-info": isBool},
+	"convert-all": {"target-version": isString, "strict": isBool, "include-info": isBool},
+	"diff":        {"source": isDocumentSource, "target": isDocumentIndex, "include-info": isBool},
+	"generate": {
+		"package": isString, "output-dir": isString,
+		"client": isBool, "server": isBool, "types": isBool,
+	},
+	"build":   nil,
+	"overlay": {"overlay-file": isString, "strict-targets": isBool},
+}
+
+func isString(v any) bool {
+	_, ok := v.(string)
+	return ok
+}
+
+func isBool(v any) bool {
+	_, ok := v.(bool)
+	return ok
+}
+
+func isDocumentIndex(v any) bool {
+	_, ok := v.(int)
+	return ok
+}
+
+func isDocumentSource(v any) bool {
+	return v == "current" || isDocumentIndex(v)
+}
+
+// isEnabledFixes accepts "all" or a list of fix type names.
+func isEnabledFixes(v any) bool {
+	if v == "all" {
+		return true
+	}
+	list, ok := v.([]any)
+	return ok && !slices.ContainsFunc(list, func(item any) bool {
+		name, isName := item.(string)
+		return !isName || !isFixTypeName(name)
+	})
 }
 
 // validateStep rejects a step that would run without checking what it says.
@@ -148,7 +203,7 @@ func validateStep(step *Step, index int) error {
 	}
 
 	switch step.Expect {
-	case "", "valid", "invalid", "error", "success":
+	case "", expectValid, "invalid", "error", "success":
 	default:
 		return fail("invalid expect value '%s' (must be valid, invalid, error, or success)", step.Expect)
 	}
@@ -157,33 +212,39 @@ func validateStep(step *Step, index int) error {
 		return fail("error-contains is only read with 'expect: error'")
 	}
 
-	if step.Name == "validate-all" {
-		if len(step.Assertions) > 0 || (step.Expect != "" && step.Expect != "valid") {
+	if step.Expect == "error" {
+		// Without it, any failure passes, including a step that could not run
+		if step.ErrorContains == "" {
+			return fail("'expect: error' needs error-contains")
+		}
+		if len(step.Assertions) > 0 {
+			return fail("assertions are never checked with 'expect: error'")
+		}
+	}
+
+	if (step.Expect == expectValid || step.Expect == "invalid") && step.Name != "validate" && step.Name != stepValidateAll {
+		return fail("'expect: %s' is only read by validate", step.Expect)
+	}
+
+	if step.Name == stepValidateAll {
+		if len(step.Assertions) > 0 || (step.Expect != "" && step.Expect != expectValid) {
 			return fail("only checks that every document is valid")
 		}
 	}
 
-	for key := range step.Config {
-		if !slices.Contains(keys, key) {
+	for key, value := range step.Config {
+		accepts, ok := keys[key]
+		if !ok {
 			return fail("unknown config key '%s'", key)
 		}
-	}
-
-	if enabled, ok := step.Config["enabled"]; ok && enabled != "all" {
-		list, isList := enabled.([]any)
-		if !isList {
-			return fail("enabled must be 'all' or a list of fix types")
-		}
-		for _, item := range list {
-			if name, ok := item.(string); !ok || !isFixTypeName(name) {
-				return fail("enabled: unknown fix type '%v'", item)
-			}
+		if !accepts(value) {
+			return fail("config '%s' does not accept %#v", key, value)
 		}
 	}
 
 	for i := range step.Assertions {
 		assertion := &step.Assertions[i]
-		if n := countChecks(assertion); n != 1 {
+		if n := countSet(assertion); n != 1 {
 			return fail("assertion %d must set exactly one check, got %d", i+1, n)
 		}
 		names := slices.Clone(assertion.NoFixesApplied)
@@ -200,10 +261,11 @@ func validateStep(step *Step, index int) error {
 	return nil
 }
 
-// countChecks counts the fields an assertion sets. An empty list or map sets nothing.
-func countChecks(assertion *Assertion) int {
+// countSet counts the fields set in the struct v points to. An empty list or map
+// sets nothing.
+func countSet(v any) int {
 	count := 0
-	fields := reflect.ValueOf(assertion).Elem()
+	fields := reflect.ValueOf(v).Elem()
 	for i := range fields.NumField() {
 		field := fields.Field(i)
 		switch field.Kind() {

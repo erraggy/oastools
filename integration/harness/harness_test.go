@@ -184,6 +184,149 @@ pipeline:
 `,
 			wantErr: "every document",
 		},
+		{
+			name: "assertions beside expect error",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: validate
+    expect: error
+    error-contains: boom
+    assertions:
+      - error-count: 0
+`,
+			wantErr: "never checked",
+		},
+		{
+			name: "expect error without error-contains",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: validate
+    expect: error
+`,
+			wantErr: "needs error-contains",
+		},
+		{
+			name: "expect invalid on a step that does not validate",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: convert
+    expect: invalid
+    config:
+      target-version: 3.1.0
+`,
+			wantErr: "only read by validate",
+		},
+		{
+			name: "expect valid on a step that does not validate",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: fix
+    expect: valid
+`,
+			wantErr: "only read by validate",
+		},
+		{
+			name: "config bool given a string",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: convert
+    config:
+      target-version: 3.1.0
+      strict: "yes"
+`,
+			wantErr: "strict",
+		},
+		{
+			name: "config string given a number",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: convert
+    config:
+      target-version: 3.1
+`,
+			wantErr: "target-version",
+		},
+		{
+			name: "diff source is not current",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: diff
+    config:
+      source: curren
+`,
+			wantErr: "source",
+		},
+		{
+			name: "diff target is not an index",
+			yaml: `
+name: ignored
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: diff
+    config:
+      target: current
+`,
+			wantErr: "target",
+		},
+		{
+			name: "problems without a parse step",
+			yaml: `
+name: ignored
+inputs:
+  - base: petstore-oas30
+problems:
+  unused-schemas: [Orphan]
+pipeline:
+  - step: parse-all
+`,
+			wantErr: "problems",
+		},
+		{
+			name: "base without a parse step",
+			yaml: `
+name: ignored
+inputs:
+  - base: petstore-oas30
+base: petstore-oas30
+pipeline:
+  - step: parse-all
+`,
+			wantErr: "base",
+		},
+		{
+			name: "inputs without a parse-all step",
+			yaml: `
+name: ignored
+base: petstore-oas30
+inputs:
+  - base: petstore-oas30
+pipeline:
+  - step: parse
+`,
+			wantErr: "inputs",
+		},
 	}
 
 	for _, tc := range cases {
