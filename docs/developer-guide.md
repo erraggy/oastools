@@ -1092,9 +1092,9 @@ rules := &differ.BreakingRulesConfig{
             Severity: differ.SeverityPtr(differ.SeverityInfo),
         },
     },
-    Schema: &differ.SchemaRules{
-        // Ignore type changes entirely
-        TypeChanged: &differ.BreakingChangeRule{
+    Server: &differ.ServerRules{
+        // Ignore removed servers entirely
+        Removed: &differ.BreakingChangeRule{
             Ignore: true,
         },
     },
@@ -1103,9 +1103,11 @@ rules := &differ.BreakingRulesConfig{
 result, err := differ.DiffWithOptions(
     differ.WithSourceFilePath("v1.yaml"),
     differ.WithTargetFilePath("v2.yaml"),
+    differ.WithMode(differ.ModeBreaking), // rules apply only in breaking mode
     differ.WithBreakingRules(rules),
 )
 
+// Not every rule takes effect yet; see the Differ Deep Dive.
 // Or use preset configurations:
 // - differ.DefaultRules() - built-in defaults
 // - differ.StrictRules() - elevates warnings to errors
