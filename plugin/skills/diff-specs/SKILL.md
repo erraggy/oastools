@@ -32,7 +32,7 @@ To focus only on breaking changes:
 
 ### Paginating large diffs
 
-Results are paginated (default limit: 100). When `returned < total_changes`, there are more changes. Page the full call and the `breaking_only: true` call separately, and keep `breaking_only: true` on every page of the filtered one:
+Results are paginated (default limit: 100). There are more changes while `offset + returned < total_changes` (`offset` is `0` on the first call). Page the full call and the `breaking_only: true` call separately, and keep `breaking_only: true` on every page of the filtered one:
 
 ```json
 {
