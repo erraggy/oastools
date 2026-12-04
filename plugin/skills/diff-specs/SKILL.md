@@ -44,7 +44,7 @@ Results are paginated (default limit: 100). When `returned < total_changes`, the
 
 ⚠️ **Strategy for large diffs:** Start with `breaking_only: true` to see all breaking changes first — these are usually the most important and fewest. Then page through the full diff only if the user needs the complete picture. The `total_changes`, `breaking_count`, `warning_count`, and `info_count` fields always reflect the full result, even when paginated.
 
-**Severity from the MCP tool is meaningful only with `breaking_only: true`.** That call returns the Critical and Error changes and nothing else. Without it, every change is labeled `error` and counted in `breaking_count`, so use that result as the list of what changed and ignore its severities and counts.
+**Severity from the MCP tool is meaningful only with `breaking_only: true`.** That call returns the Critical and Error changes and nothing else. Without it, every change is labeled `error` and counted in `breaking_count`, so use that result as the list of what changed and ignore its severities and severity counts. `total_changes` and `returned` are still right for paging through it.
 
 1. **Breaking (critical/error)** -- the changes `breaking_only: true` returns, such as:
    - Removed endpoints or operations
@@ -81,7 +81,7 @@ For each breaking change, provide a concrete migration step:
 
 Provide a migration checklist:
 
-- Total changes (breaking / warning / info)
+- Total changes, and how many are breaking (`total_changes` from the full call and from the `breaking_only: true` call)
 - List of required client-side updates
 - Recommended testing strategy for the migration
 - Whether the version bump follows semver conventions (breaking changes = major bump)
