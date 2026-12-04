@@ -24,36 +24,9 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 		Success:  true,
 	}
 
-	var err error
-	switch step.Name {
-	case "parse":
-		err = executeParse(t, pc, step, &result)
-	case stepParseAll:
-		err = executeParseAll(t, pc, step, &result)
-	case "validate":
-		err = executeValidate(t, pc, step, &result)
-	case stepValidateAll:
-		err = executeValidateAll(t, pc, step, &result)
-	case "fix":
-		err = executeFix(t, pc, step, &result)
-	case "fix-all":
-		err = executeFixAll(t, pc, step, &result)
-	case "join":
-		err = executeJoin(t, pc, step, &result)
-	case "convert":
-		err = executeConvert(t, pc, step, &result)
-	case "convert-all":
-		err = executeConvertAll(t, pc, step, &result)
-	case "diff":
-		err = executeDiff(t, pc, step, &result)
-	case "generate":
-		err = executeGenerate(t, pc, step, &result)
-	case "build":
-		err = executeBuild(t, pc, step, &result)
-	case "overlay":
-		err = executeOverlay(t, pc, step, &result)
-	default:
-		err = fmt.Errorf("unknown step type: %s", step.Name)
+	err := checkDocuments(pc, step.Name)
+	if err == nil {
+		err = runStep(t, pc, step, &result)
 	}
 
 	result.Duration = time.Since(start)
@@ -102,6 +75,93 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 	return result
 }
 
+// runStep runs the step's executor and records whether the pipeline is left
+// working on a set of documents or on one.
+func runStep(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
+	t.Helper()
+
+	var err error
+	switch step.Name {
+	case stepParse:
+		err = executeParse(t, pc, step, result)
+	case stepParseAll:
+		err = executeParseAll(t, pc, step, result)
+	case stepValidate:
+		err = executeValidate(t, pc, step, result)
+	case stepValidateAll:
+		err = executeValidateAll(t, pc, step, result)
+	case stepFix:
+		err = executeFix(t, pc, step, result)
+	case stepFixAll:
+		err = executeFixAll(t, pc, step, result)
+	case stepJoin:
+		err = executeJoin(t, pc, step, result)
+	case stepConvert:
+		err = executeConvert(t, pc, step, result)
+	case stepConvertAll:
+		err = executeConvertAll(t, pc, step, result)
+	case stepDiff:
+		err = executeDiff(t, pc, step, result)
+	case stepGenerate:
+		err = executeGenerate(t, pc, step, result)
+	case stepBuild:
+		err = executeBuild(t, pc, step, result)
+	case stepOverlay:
+		err = executeOverlay(t, pc, step, result)
+	default:
+		err = fmt.Errorf("unknown step type: %s", step.Name)
+	}
+	if err != nil {
+		return err
+	}
+
+	switch step.Name {
+	case stepParseAll, stepFixAll, stepConvertAll:
+		pc.setCurrent = true
+		pc.documentReplaced()
+	case stepParse, stepJoin, stepFix, stepConvert, stepOverlay:
+		pc.setCurrent = false
+		pc.documentReplaced()
+	}
+	// A parse starts over, so no earlier step's result describes what follows
+	if step.Name == stepParse || step.Name == stepParseAll {
+		pc.FixResult, pc.JoinResult, pc.ConvertResult, pc.DiffResult, pc.OverlayResult = nil, nil, nil, nil, nil
+	}
+	return nil
+}
+
+// documentReplaced drops what was derived from the document a step replaced: its
+// validation, and the code generated from it.
+func (pc *PipelineContext) documentReplaced() {
+	pc.ValidationResult, pc.GenerateResult = nil, nil
+	delete(pc.StepData, generateOutputDirKey)
+}
+
+// severalDocuments reports that no one document stands for the pipeline.
+func (pc *PipelineContext) severalDocuments() bool {
+	return pc.setCurrent && len(pc.ParseResults) > 1
+}
+
+// checkDocuments refuses a step that would cover less, or something other, than
+// the pipeline holds: one document of several, or documents a step has replaced.
+func checkDocuments(pc *PipelineContext, step string) error {
+	switch step {
+	case stepJoin, stepFixAll, stepConvertAll, stepValidateAll:
+		if !pc.setCurrent {
+			return fmt.Errorf("%s needs the documents of a parse-all step, with none replaced since", step)
+		}
+	case stepValidate:
+		if pc.severalDocuments() {
+			return fmt.Errorf("validate checks one document and there are %d: use validate-all", len(pc.ParseResults))
+		}
+	case stepFix, stepConvert, stepOverlay, stepGenerate:
+		if pc.severalDocuments() {
+			return fmt.Errorf("%s works on one document and there are %d: join them first", step, len(pc.ParseResults))
+		}
+	}
+	return nil
+}
+
 // checkAssertions evaluates all assertions for a step.
 func checkAssertions(t *testing.T, pc *PipelineContext, step *Step) []AssertionResult {
 	t.Helper()
@@ -116,19 +176,20 @@ func checkAssertions(t *testing.T, pc *PipelineContext, step *Step) []AssertionR
 // missingResult names the assertion's check if the pipeline has not produced the
 // result that check reads, and returns "" otherwise.
 func missingResult(pc *PipelineContext, a *Assertion) string {
+	document := pc.ParseResult != nil && !pc.severalDocuments()
 	checks := []struct {
 		name      string
 		set, have bool
 	}{
-		{"schema-count", a.SchemaCount != nil, pc.ParseResult != nil},
+		{"schema-count", a.SchemaCount != nil, document},
 		{"error-count", a.ErrorCount != nil, pc.ValidationResult != nil},
 		{"error-contains", a.ErrorContains != "", pc.ValidationResult != nil},
-		{"schemas-exist", len(a.SchemasExist) > 0, pc.ParseResult != nil},
-		{"schemas-not-exist", len(a.SchemasNotExist) > 0, pc.ParseResult != nil},
+		{"schemas-exist", len(a.SchemasExist) > 0, document},
+		{"schemas-not-exist", len(a.SchemasNotExist) > 0, document},
 		{"fixes-applied", len(a.FixesApplied) > 0, pc.FixResult != nil},
 		{"no-fixes-applied", len(a.NoFixesApplied) > 0, pc.FixResult != nil},
 		{"collision-count", a.CollisionCount != nil, pc.JoinResult != nil},
-		{"target-version", a.TargetVersion != "", pc.ConvertResult != nil || pc.ParseResult != nil},
+		{targetVersionKey, a.TargetVersion != "", pc.ConvertResult != nil || document},
 		{"warning-count", a.WarningCount != nil, pc.ConvertResult != nil},
 		{"warning-contains", a.WarningContains != "", pc.ConvertResult != nil},
 		{"breaking-changes", a.BreakingChanges != nil, pc.DiffResult != nil},
@@ -154,7 +215,7 @@ func evaluateAssertion(pc *PipelineContext, assertion *Assertion) AssertionResul
 
 	if name := missingResult(pc, assertion); name != "" {
 		ar.Passed = false
-		ar.Message = name + ": no step has produced the result it checks"
+		ar.Message = name + ": there is no result for it to check"
 		return ar
 	}
 

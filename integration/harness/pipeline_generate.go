@@ -12,6 +12,9 @@ import (
 	"github.com/erraggy/oastools/generator"
 )
 
+// generateOutputDirKey is where generate leaves the directory build compiles.
+const generateOutputDirKey = "generate-output-dir"
+
 // executeGenerate generates code from the parsed document.
 func executeGenerate(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
 	t.Helper()
@@ -83,7 +86,7 @@ func executeGenerate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 	}
 
 	// Store the output directory path for subsequent steps (e.g., build)
-	pc.StepData["generate-output-dir"] = outputDir
+	pc.StepData[generateOutputDirKey] = outputDir
 
 	if pc.Debug {
 		t.Logf("  Generated %d files to %s", len(genResult.Files), outputDir)
@@ -100,7 +103,7 @@ func executeBuild(t *testing.T, pc *PipelineContext, _ *Step, _ *StepResult) err
 	t.Helper()
 
 	// Get output directory from generate step
-	outputDir, ok := pc.StepData["generate-output-dir"].(string)
+	outputDir, ok := pc.StepData[generateOutputDirKey].(string)
 	if !ok || outputDir == "" {
 		return fmt.Errorf("build step requires a prior generate step")
 	}

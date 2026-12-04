@@ -5,6 +5,7 @@ package harness
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -341,6 +342,110 @@ pipeline:
 `,
 			wantErr: "last step",
 		},
+		{
+			name: "unknown strategy value",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: join
+    config:
+      strategy: accept-lfet
+`,
+			wantErr: "strategy",
+		},
+		{
+			name: "unknown path-strategy value",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: join
+    config:
+      path-strategy: accept-lfet
+`,
+			wantErr: "path-strategy",
+		},
+		{
+			name: "unknown schema-strategy value",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: join
+    config:
+      schema-strategy: accept-lfet
+`,
+			wantErr: "schema-strategy",
+		},
+		{
+			name: "unknown component-strategy value",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: join
+    config:
+      component-strategy: accept-lfet
+`,
+			wantErr: "component-strategy",
+		},
+		{
+			name: "unknown equivalence-mode value",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: join
+    config:
+      equivalence-mode: accept-lfet
+`,
+			wantErr: "equivalence-mode",
+		},
+		{
+			name: "empty enabled list",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: fix
+    config:
+      enabled: []
+`,
+			wantErr: "enabled",
+		},
+		{
+			name: "negative diff source",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: diff
+    config:
+      source: -1
+`,
+			wantErr: "source",
+		},
+		{
+			name: "negative diff target",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: diff
+    config:
+      target: -1
+`,
+			wantErr: "target",
+		},
 	}
 
 	for _, tc := range cases {
@@ -449,4 +554,223 @@ pipeline:
 
 	_, err := LoadScenario(path)
 	assert.NoError(t, err)
+}
+
+// parsedSet is a pipeline just after parse-all of the given bases.
+func parsedSet(t *testing.T, bases ...string) *PipelineContext {
+	t.Helper()
+	scenario := &Scenario{}
+	for _, base := range bases {
+		scenario.Inputs = append(scenario.Inputs, Input{Base: base})
+	}
+	pc := &PipelineContext{BasesDir: filepath.Join("..", "bases"), Scenario: scenario, StepData: map[string]any{}}
+	result := ExecuteStep(t, pc, &Step{Name: "parse-all"})
+	require.True(t, result.Success, "parse-all: %v", result.Error)
+	return pc
+}
+
+func assertRefused(t *testing.T, pc *PipelineContext, step Step, want string) {
+	t.Helper()
+	result := ExecuteStep(t, pc, &step)
+	require.False(t, result.Success)
+	assert.Contains(t, result.Error.Error(), want)
+}
+
+// A step that works on one document must not quietly take the first of several.
+func TestSingleDocumentStepsNeedOneDocument(t *testing.T) {
+	steps := []Step{
+		{Name: "fix"},
+		{Name: "convert", Config: map[string]any{"target-version": "3.1.0"}},
+		{Name: "overlay", Config: map[string]any{"overlay-file": "unused.yaml"}},
+		{Name: "generate"},
+		{Name: "diff", Config: map[string]any{"source": "current"}},
+	}
+	for _, step := range steps {
+		t.Run(step.Name, func(t *testing.T) {
+			assertRefused(t, parsedSet(t, "petstore-oas30", "petstore-oas30"), step, "one document")
+		})
+	}
+
+	t.Run("fix-all keeps several documents", func(t *testing.T) {
+		pc := parsedSet(t, "petstore-oas30", "petstore-oas30")
+		require.True(t, ExecuteStep(t, pc, &Step{Name: "fix-all"}).Success)
+		assertRefused(t, pc, Step{Name: "validate"}, "validate-all")
+	})
+
+	t.Run("assertion about one document", func(t *testing.T) {
+		pc := parsedSet(t, "petstore-oas30", "petstore-oas30")
+		got := evaluateAssertion(pc, &Assertion{SchemasExist: []string{"Pet"}})
+		assert.False(t, got.Passed)
+	})
+
+	t.Run("join leaves one document", func(t *testing.T) {
+		pc := parsedSet(t, "petstore-oas30", "petstore-oas30")
+		join := joinAcceptingLeft()
+		require.True(t, ExecuteStep(t, pc, &join).Success)
+		result := ExecuteStep(t, pc, &Step{Name: "validate", Expect: "valid"})
+		assert.True(t, result.Success, "%v", result.Error)
+	})
+}
+
+// A step over every document must not reread what an earlier step has replaced.
+func TestMultiDocumentStepsNeedTheCurrentSet(t *testing.T) {
+	multi := []string{"join", "validate-all", "fix-all", "convert-all"}
+	config := map[string]map[string]any{"convert-all": {"target-version": "3.1.0"}}
+
+	for _, name := range multi {
+		t.Run(name+" after join", func(t *testing.T) {
+			pc := parsedSet(t, "petstore-oas30", "petstore-oas30")
+			join := joinAcceptingLeft()
+			require.True(t, ExecuteStep(t, pc, &join).Success)
+			assertRefused(t, pc, Step{Name: name, Config: config[name]}, "parse-all")
+		})
+	}
+
+	t.Run("validate-all after fix of the only document", func(t *testing.T) {
+		pc := parsedSet(t, "petstore-oas30")
+		require.True(t, ExecuteStep(t, pc, &Step{Name: "fix"}).Success)
+		assertRefused(t, pc, Step{Name: "validate-all"}, "parse-all")
+	})
+}
+
+// A problem that changes nothing leaves a scenario testing the unchanged base.
+func TestProblemThatInjectsNothingFails(t *testing.T) {
+	cases := map[string]Problems{
+		"unknown method":       {AddEndpoint: []AddEndpointConfig{{Path: "/health", Method: "gett"}}},
+		"absent response code": {RemoveResponseCode: []RemoveResponseCodeConfig{{Path: "/pets", Method: "get", Code: "418"}}},
+		"one duplicate":        {DuplicateOperationIDs: []DuplicateOperationID{{ID: "x", Count: 1}}},
+		"unread copy-from":     {DuplicateSchemaDifferent: []DuplicateSchema{{Name: "Pet", CopyFrom: "NewPet"}}},
+		"no path template":     {MissingPathParams: []MissingPathParam{{Path: "/things", Method: "get"}}},
+		"legal schema name":    {GenericSchemas: []string{"PetResponse"}},
+		"enum without a comma": {CSVEnums: []CSVEnum{{Schema: "Status", Values: "1"}}},
+		"endpoint that exists": {AddEndpoint: []AddEndpointConfig{{Path: "/pets", Method: "get"}}},
+	}
+	for name, problems := range cases {
+		t.Run(name, func(t *testing.T) {
+			pc := &PipelineContext{
+				BasePath: filepath.Join("..", "bases", "petstore-oas30.yaml"),
+				Scenario: &Scenario{Problems: problems},
+			}
+			assertRefused(t, pc, Step{Name: "parse"}, "problem injection failed")
+		})
+	}
+}
+
+func joinAcceptingLeft() Step {
+	return Step{Name: "join", Config: map[string]any{"schema-strategy": "accept-left", "path-strategy": "accept-left"}}
+}
+
+// A result describes the document it came from, so replacing the document drops it.
+func TestReplacingTheDocumentDropsStaleResults(t *testing.T) {
+	parsed := func(t *testing.T) *PipelineContext {
+		pc := &PipelineContext{
+			BasePath: filepath.Join("..", "bases", "petstore-oas30.yaml"),
+			Scenario: &Scenario{},
+			StepData: map[string]any{},
+		}
+		t.Cleanup(func() {
+			for _, dir := range pc.TempDirs {
+				assert.NoError(t, os.RemoveAll(dir))
+			}
+		})
+		require.True(t, ExecuteStep(t, pc, &Step{Name: "parse"}).Success)
+		return pc
+	}
+	convert := Step{Name: "convert", Config: map[string]any{"target-version": "3.1.0"}}
+	zero := 0
+
+	t.Run("validation", func(t *testing.T) {
+		pc := parsed(t)
+		require.True(t, ExecuteStep(t, pc, &Step{Name: "validate"}).Success)
+		require.True(t, ExecuteStep(t, pc, &convert).Success)
+		assert.False(t, evaluateAssertion(pc, &Assertion{ErrorCount: &zero}).Passed)
+	})
+
+	t.Run("generated code", func(t *testing.T) {
+		pc := parsed(t)
+		require.True(t, ExecuteStep(t, pc, &Step{Name: "generate"}).Success)
+		require.True(t, ExecuteStep(t, pc, &convert).Success)
+		assertRefused(t, pc, Step{Name: "build"}, "prior generate")
+	})
+
+	t.Run("parse starts over", func(t *testing.T) {
+		pc := parsed(t)
+		require.True(t, ExecuteStep(t, pc, &convert).Success)
+		require.True(t, ExecuteStep(t, pc, &Step{Name: "parse"}).Success)
+		assert.False(t, evaluateAssertion(pc, &Assertion{WarningCount: &zero}).Passed)
+	})
+
+	t.Run("validate-all has no single result", func(t *testing.T) {
+		pc := parsedSet(t, "petstore-oas30", "petstore-oas30")
+		require.True(t, ExecuteStep(t, pc, &Step{Name: "validate-all"}).Success)
+		assert.False(t, evaluateAssertion(pc, &Assertion{ErrorCount: &zero}).Passed)
+	})
+}
+
+// QUERY is an operation like any other to the injectors that look one up.
+func TestProblemsReachQueryOperations(t *testing.T) {
+	cases := map[string]Problems{
+		"add parameter":    {AddOptionalParam: []AddOptionalParamConfig{{Path: "/pets/search", Method: "query", ParamName: "q", In: "query"}}},
+		"remove operation": {RemoveOperation: []RemoveOperationConfig{{Path: "/pets/search", Method: "query"}}},
+	}
+	for name, problems := range cases {
+		t.Run(name, func(t *testing.T) {
+			pc := &PipelineContext{
+				BasePath: filepath.Join("..", "bases", "petstore-oas32.yaml"),
+				Scenario: &Scenario{Problems: problems},
+			}
+			result := ExecuteStep(t, pc, &Step{Name: "parse"})
+			assert.True(t, result.Success, "%v", result.Error)
+		})
+	}
+}
+
+// Every scenario the README shows must load, so a new refusal cannot outlaw a
+// documented spelling.
+func TestReadmeExamplesLoad(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
+	require.NoError(t, err)
+
+	scenarios := 0
+	for _, block := range strings.Split(string(readme), "```yaml\n")[1:] {
+		body, _, closed := strings.Cut(block, "```")
+		require.True(t, closed)
+		if strings.HasPrefix(body, "assertions:") {
+			body = "name: assertions\nbase: petstore-oas30\npipeline:\n  - step: parse\n    " +
+				strings.ReplaceAll(body, "\n", "\n    ")
+		}
+		path := filepath.Join(t.TempDir(), "scenario.yaml")
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		_, err := LoadScenario(path)
+		assert.NoError(t, err, "README example:\n%s", body)
+		scenarios++
+	}
+	assert.Equal(t, 3, scenarios)
+}
+
+// A file or document the loader would pass over is a scenario that never runs.
+func TestLoaderPassesOverNothing(t *testing.T) {
+	const scenario = `
+name: one
+base: petstore-oas30
+pipeline:
+  - step: parse
+`
+	write := func(t *testing.T, name, content string) string {
+		path := filepath.Join(t.TempDir(), name)
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		return path
+	}
+
+	t.Run("second document", func(t *testing.T) {
+		_, err := LoadScenario(write(t, "two.yaml", scenario+"---"+scenario))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "one document")
+	})
+
+	t.Run("misnamed file", func(t *testing.T) {
+		_, err := LoadAllScenarios(filepath.Dir(write(t, "typo.yamll", scenario)))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "typo.yamll")
+	})
 }

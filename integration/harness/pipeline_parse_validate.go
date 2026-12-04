@@ -61,11 +61,6 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 		return fmt.Errorf("validate step requires a prior parse step")
 	}
 
-	// parse-all and the other *-all steps leave the first of several documents current
-	if len(pc.ParseResults) > 1 && pc.ParseResult == pc.ParseResults[0] {
-		return fmt.Errorf("validate checks one document and there are %d: use validate-all", len(pc.ParseResults))
-	}
-
 	validationResult, err := validateDocument(pc.ParseResult)
 	if err != nil {
 		return err
@@ -94,10 +89,6 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 func executeValidateAll(t *testing.T, pc *PipelineContext, _ *Step, result *StepResult) error {
 	t.Helper()
 
-	if len(pc.ParseResults) == 0 {
-		return fmt.Errorf("validate-all step requires prior parse-all step")
-	}
-
 	for i, doc := range pc.ParseResults {
 		validationResult, err := validateDocument(doc)
 		if err != nil {
@@ -106,7 +97,7 @@ func executeValidateAll(t *testing.T, pc *PipelineContext, _ *Step, result *Step
 		if !validationResult.Valid {
 			return fmt.Errorf("validate-all: document %d has %w", i, invalidError(validationResult))
 		}
-		pc.ValidationResult = validationResult
+		// Not stored on pc: no one document's result stands for the set
 		result.Output.ValidationResult = validationResult
 	}
 

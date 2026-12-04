@@ -118,7 +118,7 @@ debug:
 |------|-------------|-------|
 | `parse` | Parse the base document | 1 |
 | `parse-all` | Parse multiple input documents | 1 |
-| `validate` | Validate the current document (refused after `parse-all` of several) | 1 |
+| `validate` | Validate the current document | 1 |
 | `validate-all` | Require every input document to be valid | 1 |
 | `fix` | Apply fixes to the document | 2 |
 | `fix-all` | Apply fixes to all documents | 2 |
@@ -129,6 +129,13 @@ debug:
 | `build` | Compile generated code | 5 |
 | `diff` | Compare two documents | 6 |
 | `overlay` | Apply overlay transformations | 6 |
+
+After `parse-all` of several documents, `validate`, `fix`, `convert`, `overlay`
+and `generate` are refused until a `join`. The `join`, `validate-all`, `fix-all`
+and `convert-all` steps are refused once another step has replaced the documents.
+Replacing a document drops its validation result and generated code, and a
+`parse` or `parse-all` drops every earlier result. A problem that would inject
+nothing fails the parse step.
 
 ### Expect Values
 

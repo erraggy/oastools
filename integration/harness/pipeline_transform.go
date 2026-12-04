@@ -251,7 +251,7 @@ func executeConvert(t *testing.T, pc *PipelineContext, step *Step, result *StepR
 	}
 
 	// Get target version from config
-	targetVersion, ok := step.Config["target-version"].(string)
+	targetVersion, ok := step.Config[targetVersionKey].(string)
 	if !ok || targetVersion == "" {
 		return fmt.Errorf("convert step requires 'target-version' config")
 	}
@@ -293,13 +293,8 @@ func executeConvert(t *testing.T, pc *PipelineContext, step *Step, result *StepR
 func executeConvertAll(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
 	t.Helper()
 
-	// Verify we have documents to convert
-	if len(pc.ParseResults) == 0 {
-		return fmt.Errorf("convert-all step requires prior parse-all step")
-	}
-
 	// Get target version from config
-	targetVersion, ok := step.Config["target-version"].(string)
+	targetVersion, ok := step.Config[targetVersionKey].(string)
 	if !ok || targetVersion == "" {
 		return fmt.Errorf("convert-all step requires 'target-version' config")
 	}
@@ -348,11 +343,6 @@ func executeConvertAll(t *testing.T, pc *PipelineContext, step *Step, result *St
 // executeFixAll applies fixes to all documents in ParseResults.
 func executeFixAll(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
 	t.Helper()
-
-	// Verify we have documents to fix
-	if len(pc.ParseResults) == 0 {
-		return fmt.Errorf("fix-all step requires prior parse-all step")
-	}
 
 	// Get enabled fixes configuration
 	enabledFixes, hasExplicitConfig := getEnabledFixes(step.Config)
@@ -418,6 +408,9 @@ func executeDiff(t *testing.T, pc *PipelineContext, step *Step, result *StepResu
 	// Get source document
 	var source *parser.ParseResult
 	if sourceIdx == -1 {
+		if pc.severalDocuments() {
+			return fmt.Errorf("diff step: source='current' names one document and there are %d", len(pc.ParseResults))
+		}
 		if pc.ParseResult == nil {
 			return fmt.Errorf("diff step: source='current' but no current ParseResult")
 		}

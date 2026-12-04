@@ -390,6 +390,9 @@ type PipelineContext struct {
 	ParseResult *parser.ParseResult
 	// ParseResults holds all parsed documents for multi-document scenarios (e.g., join)
 	ParseResults []*parser.ParseResult
+	// setCurrent reports that ParseResults, not ParseResult alone, is what the
+	// pipeline is working on: no later step has replaced the current document
+	setCurrent bool
 	// ValidationResult is the most recent validation result
 	ValidationResult *validator.ValidationResult
 	// FixResult is the most recent fix result

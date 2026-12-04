@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -137,6 +138,9 @@ func InjectProblems(doc *parser.ParseResult, problems *Problems) error {
 
 // injectMissingPathParam adds a path with template variables but no parameter declarations.
 func injectMissingPathParam(doc *parser.ParseResult, mpp MissingPathParam) error {
+	if !strings.Contains(mpp.Path, "{") {
+		return fmt.Errorf("path %q has no template parameter to leave undeclared", mpp.Path)
+	}
 	if doc.IsOAS3() {
 		return injectMissingPathParamOAS3(doc, mpp)
 	}
@@ -167,7 +171,9 @@ func injectMissingPathParamOAS3(doc *parser.ParseResult, mpp MissingPathParam) e
 	}
 
 	// Set the operation on the appropriate method
-	setOperationOnPathItem(pathItem, mpp.Method, operation)
+	if err := setOperationOnPathItem(pathItem, mpp.Method, operation); err != nil {
+		return err
+	}
 
 	oas3Doc.Paths[mpp.Path] = pathItem
 	return nil
@@ -194,13 +200,18 @@ func injectMissingPathParamOAS2(doc *parser.ParseResult, mpp MissingPathParam) e
 		},
 	}
 
-	setOperationOnPathItem(pathItem, mpp.Method, operation)
+	if err := setOperationOnPathItem(pathItem, mpp.Method, operation); err != nil {
+		return err
+	}
 	oas2Doc.Paths[mpp.Path] = pathItem
 	return nil
 }
 
 // injectGenericSchema adds a schema with bracket syntax (e.g., Response[Pet]).
 func injectGenericSchema(doc *parser.ParseResult, schemaName string) error {
+	if naming.IsValidComponentName(schemaName) {
+		return fmt.Errorf("schema name %q is already legal, so there is nothing to rename", schemaName)
+	}
 	schema := &parser.Schema{
 		Type: "object",
 		Properties: map[string]*parser.Schema{
@@ -236,6 +247,9 @@ func injectGenericSchema(doc *parser.ParseResult, schemaName string) error {
 
 // injectDuplicateOperationID creates multiple operations with the same operationId.
 func injectDuplicateOperationID(doc *parser.ParseResult, dup DuplicateOperationID) error {
+	if dup.Count < 2 {
+		return fmt.Errorf("operationId %q needs a count of at least 2 to be duplicated, got %d", dup.ID, dup.Count)
+	}
 	if doc.IsOAS3() {
 		return injectDuplicateOperationIDOAS3(doc, dup)
 	}
@@ -268,7 +282,9 @@ func injectDuplicateOperationIDOAS3(doc *parser.ParseResult, dup DuplicateOperat
 				},
 			},
 		}
-		setOperationOnPathItem(pathItem, method, operation)
+		if err := setOperationOnPathItem(pathItem, method, operation); err != nil {
+			return err
+		}
 		oas3Doc.Paths[path] = pathItem
 	}
 
@@ -301,7 +317,9 @@ func injectDuplicateOperationIDOAS2(doc *parser.ParseResult, dup DuplicateOperat
 				},
 			},
 		}
-		setOperationOnPathItem(pathItem, method, operation)
+		if err := setOperationOnPathItem(pathItem, method, operation); err != nil {
+			return err
+		}
 		oas2Doc.Paths[path] = pathItem
 	}
 
@@ -311,6 +329,9 @@ func injectDuplicateOperationIDOAS2(doc *parser.ParseResult, dup DuplicateOperat
 // injectCSVEnum adds a schema with enum values stored as a CSV string.
 // Note: The CSV enum fixer only works for integer/number types.
 func injectCSVEnum(doc *parser.ParseResult, csvEnum CSVEnum) error {
+	if !strings.Contains(csvEnum.Values, ",") {
+		return fmt.Errorf("enum value %q has no comma to expand", csvEnum.Values)
+	}
 	// Create schema with CSV-style enum (single string value that contains commas)
 	// The fixer expects integer/number type with CSV values like "1,2,3"
 	schema := &parser.Schema{
@@ -412,7 +433,7 @@ func injectEmptyPath(doc *parser.ParseResult, path string) error {
 }
 
 // setOperationOnPathItem sets an operation on the path item for the given method.
-func setOperationOnPathItem(pathItem *parser.PathItem, method string, operation *parser.Operation) {
+func setOperationOnPathItem(pathItem *parser.PathItem, method string, operation *parser.Operation) error {
 	switch strings.ToLower(method) {
 	case "get":
 		pathItem.Get = operation
@@ -432,7 +453,10 @@ func setOperationOnPathItem(pathItem *parser.PathItem, method string, operation 
 		pathItem.Trace = operation
 	case "query":
 		pathItem.Query = operation
+	default:
+		return fmt.Errorf("unknown HTTP method %q", method)
 	}
+	return nil
 }
 
 // generateOperationID creates an operationId from a path and method.
@@ -478,6 +502,9 @@ func injectDuplicateSchemaIdentical(doc *parser.ParseResult, dup DuplicateSchema
 // injectDuplicateSchemaDifferent adds a schema with the same name but different structure.
 // This creates a collision scenario where schemas have the same name but incompatible definitions.
 func injectDuplicateSchemaDifferent(doc *parser.ParseResult, dup DuplicateSchema) error {
+	if dup.CopyFrom != "" {
+		return fmt.Errorf("copy-from is only read for an identical duplicate, not for %q", dup.Name)
+	}
 	// Create a schema with different structure than what typically exists
 	// We use a completely different set of properties to ensure it's different
 	schema := &parser.Schema{
@@ -511,7 +538,9 @@ func injectDuplicatePath(doc *parser.ParseResult, dup DuplicatePathConfig) error
 			},
 		},
 	}
-	setOperationOnPathItem(pathItem, method, operation)
+	if err := setOperationOnPathItem(pathItem, method, operation); err != nil {
+		return err
+	}
 
 	if doc.IsOAS3() {
 		oas3Doc, ok := doc.OAS3Document()
@@ -699,6 +728,9 @@ func injectRemoveOperation(doc *parser.ParseResult, op RemoveOperationConfig) er
 	case "trace":
 		exists = pathItem.Trace != nil
 		pathItem.Trace = nil
+	case "query":
+		exists = pathItem.Query != nil
+		pathItem.Query = nil
 	default:
 		return fmt.Errorf("cannot remove operation %s %s: unknown HTTP method", op.Method, op.Path)
 	}
@@ -743,14 +775,23 @@ func injectRemoveResponseCode(doc *parser.ParseResult, cfg RemoveResponseCodeCon
 		return fmt.Errorf("operation %s %s not found", cfg.Method, cfg.Path)
 	}
 
-	if operation.Responses != nil && operation.Responses.Codes != nil {
-		delete(operation.Responses.Codes, cfg.Code)
+	if operation.Responses == nil || operation.Responses.Codes[cfg.Code] == nil {
+		return fmt.Errorf("operation %s %s has no %q response to remove", cfg.Method, cfg.Path, cfg.Code)
 	}
+	delete(operation.Responses.Codes, cfg.Code)
 	return nil
 }
 
 // injectAddEndpoint adds a new endpoint to the document.
 func injectAddEndpoint(doc *parser.ParseResult, cfg AddEndpointConfig) error {
+	existing, err := getOperation(doc, cfg.Path, cfg.Method)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		return fmt.Errorf("operation %s %s already exists", cfg.Method, cfg.Path)
+	}
+
 	pathItem := &parser.PathItem{}
 	operation := &parser.Operation{
 		Summary:     "New endpoint added for diff testing",
@@ -761,7 +802,9 @@ func injectAddEndpoint(doc *parser.ParseResult, cfg AddEndpointConfig) error {
 			},
 		},
 	}
-	setOperationOnPathItem(pathItem, cfg.Method, operation)
+	if err := setOperationOnPathItem(pathItem, cfg.Method, operation); err != nil {
+		return err
+	}
 
 	if doc.IsOAS3() {
 		oas3Doc, ok := doc.OAS3Document()
@@ -854,6 +897,8 @@ func getOperation(doc *parser.ParseResult, path, method string) (*parser.Operati
 		return pathItem.Head, nil
 	case "trace":
 		return pathItem.Trace, nil
+	case "query":
+		return pathItem.Query, nil
 	}
 
 	return nil, nil
