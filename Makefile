@@ -18,7 +18,7 @@ GOVULNCHECK_VERSION=v1.10.0
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
-QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check
+QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check
 $(QUALITY_TARGETS): export GOTOOLCHAIN = auto
 
 # Default target
@@ -117,6 +117,12 @@ test-coverage: test
 integration-test:
 	@echo "Running integration tests..."
 	go test -tags=integration ./integration/... -v -count=1 -timeout=10m
+
+## integration-test-scenarios: Run the scenarios and harness tests CI runs (no corpus download)
+.PHONY: integration-test-scenarios
+integration-test-scenarios:
+	@echo "Running integration scenarios..."
+	go test -tags=integration ./integration ./integration/harness -v -count=1 -timeout=10m
 
 ## integration-test-debug: Run integration tests with debug output
 .PHONY: integration-test-debug

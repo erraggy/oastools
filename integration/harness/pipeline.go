@@ -32,6 +32,8 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 		err = executeParseAll(t, pc, step, &result)
 	case "validate":
 		err = executeValidate(t, pc, step, &result)
+	case "validate-all":
+		err = executeValidateAll(t, pc, step, &result)
 	case "fix":
 		err = executeFix(t, pc, step, &result)
 	case "fix-all":
@@ -67,7 +69,7 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 					return result
 				}
 				result.Success = false
-				result.Error = fmt.Errorf("expected error containing %q, got: %v", step.ErrorContains, err)
+				result.Error = fmt.Errorf("expected error containing %q, got: %w", step.ErrorContains, err)
 				return result
 			}
 			// Any error is acceptable
@@ -88,7 +90,7 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 	}
 
 	// Check assertions
-	result.AssertionResults = checkAssertions(t, pc, step, &result)
+	result.AssertionResults = checkAssertions(t, pc, step)
 	for _, ar := range result.AssertionResults {
 		if !ar.Passed {
 			result.Success = false
@@ -101,31 +103,64 @@ func ExecuteStep(t *testing.T, pc *PipelineContext, step *Step) StepResult {
 }
 
 // checkAssertions evaluates all assertions for a step.
-func checkAssertions(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) []AssertionResult {
+func checkAssertions(t *testing.T, pc *PipelineContext, step *Step) []AssertionResult {
 	t.Helper()
 
 	results := make([]AssertionResult, 0, len(step.Assertions))
 	for _, assertion := range step.Assertions {
-		results = append(results, evaluateAssertion(t, pc, &assertion, result))
+		results = append(results, evaluateAssertion(pc, &assertion))
 	}
 	return results
 }
 
-// evaluateAssertion evaluates a single assertion.
-func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, result *StepResult) AssertionResult {
-	t.Helper()
+// missingResult names the assertion's check if the pipeline has not produced the
+// result that check reads, and returns "" otherwise.
+func missingResult(pc *PipelineContext, a *Assertion) string {
+	checks := []struct {
+		name      string
+		set, have bool
+	}{
+		{"schema-count", a.SchemaCount != nil, pc.ParseResult != nil},
+		{"error-count", a.ErrorCount != nil, pc.ValidationResult != nil},
+		{"error-contains", a.ErrorContains != "", pc.ValidationResult != nil},
+		{"schemas-exist", len(a.SchemasExist) > 0, pc.ParseResult != nil},
+		{"schemas-not-exist", len(a.SchemasNotExist) > 0, pc.ParseResult != nil},
+		{"fixes-applied", len(a.FixesApplied) > 0, pc.FixResult != nil},
+		{"no-fixes-applied", len(a.NoFixesApplied) > 0, pc.FixResult != nil},
+		{"collision-count", a.CollisionCount != nil, pc.JoinResult != nil},
+		{"target-version", a.TargetVersion != "", pc.ConvertResult != nil || pc.ParseResult != nil},
+		{"warning-count", a.WarningCount != nil, pc.ConvertResult != nil},
+		{"warning-contains", a.WarningContains != "", pc.ConvertResult != nil},
+		{"breaking-changes", a.BreakingChanges != nil, pc.DiffResult != nil},
+		{"breaking-change-count", a.BreakingChangeCount != nil, pc.DiffResult != nil},
+		{"change-count", a.ChangeCount != nil, pc.DiffResult != nil},
+		{"actions-applied", a.ActionsApplied != nil, pc.OverlayResult != nil},
+		{"actions-skipped", a.ActionsSkipped != nil, pc.OverlayResult != nil},
+	}
+	for _, check := range checks {
+		if check.set && !check.have {
+			return check.name
+		}
+	}
+	return ""
+}
 
+// evaluateAssertion evaluates a single assertion.
+func evaluateAssertion(pc *PipelineContext, assertion *Assertion) AssertionResult {
 	ar := AssertionResult{
 		Assertion: *assertion,
 		Passed:    true,
 	}
 
+	if name := missingResult(pc, assertion); name != "" {
+		ar.Passed = false
+		ar.Message = name + ": no step has produced the result it checks"
+		return ar
+	}
+
 	// Schema count assertion
 	if assertion.SchemaCount != nil {
-		actual := 0
-		if pc.ParseResult != nil {
-			actual = pc.ParseResult.Stats.SchemaCount
-		}
+		actual := pc.ParseResult.Stats.SchemaCount
 		expected := *assertion.SchemaCount
 		ar.Expected = expected
 		ar.Actual = actual
@@ -138,10 +173,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Error count assertion
 	if assertion.ErrorCount != nil {
-		actual := 0
-		if pc.ValidationResult != nil {
-			actual = pc.ValidationResult.ErrorCount
-		}
+		actual := pc.ValidationResult.ErrorCount
 		expected := *assertion.ErrorCount
 		ar.Expected = expected
 		ar.Actual = actual
@@ -155,12 +187,10 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 	// Error contains assertion
 	if assertion.ErrorContains != "" {
 		found := false
-		if pc.ValidationResult != nil {
-			for _, e := range pc.ValidationResult.Errors {
-				if strings.Contains(e.String(), assertion.ErrorContains) {
-					found = true
-					break
-				}
+		for _, e := range pc.ValidationResult.Errors {
+			if strings.Contains(e.String(), assertion.ErrorContains) {
+				found = true
+				break
 			}
 		}
 		ar.Expected = assertion.ErrorContains
@@ -210,10 +240,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Collision count assertion
 	if assertion.CollisionCount != nil {
-		actual := 0
-		if pc.JoinResult != nil {
-			actual = pc.JoinResult.CollisionCount
-		}
+		actual := pc.JoinResult.CollisionCount
 		expected := *assertion.CollisionCount
 		ar.Expected = expected
 		ar.Actual = actual
@@ -229,7 +256,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 		var actual string
 		if pc.ConvertResult != nil {
 			actual = pc.ConvertResult.TargetVersion
-		} else if pc.ParseResult != nil {
+		} else {
 			actual = pc.ParseResult.Version
 		}
 		expected := assertion.TargetVersion
@@ -244,10 +271,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Warning count assertion (checks conversion warnings)
 	if assertion.WarningCount != nil {
-		actual := 0
-		if pc.ConvertResult != nil {
-			actual = pc.ConvertResult.WarningCount
-		}
+		actual := pc.ConvertResult.WarningCount
 		expected := *assertion.WarningCount
 		ar.Expected = expected
 		ar.Actual = actual
@@ -261,14 +285,12 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 	// Warning contains assertion (checks if any warning contains the substring)
 	if assertion.WarningContains != "" {
 		found := false
-		if pc.ConvertResult != nil {
-			for _, issue := range pc.ConvertResult.Issues {
-				if issue.Severity == converter.SeverityWarning {
-					if strings.Contains(issue.Message, assertion.WarningContains) ||
-						strings.Contains(issue.Context, assertion.WarningContains) {
-						found = true
-						break
-					}
+		for _, issue := range pc.ConvertResult.Issues {
+			if issue.Severity == converter.SeverityWarning {
+				if strings.Contains(issue.Message, assertion.WarningContains) ||
+					strings.Contains(issue.Context, assertion.WarningContains) {
+					found = true
+					break
 				}
 			}
 		}
@@ -283,10 +305,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Breaking changes assertion (checks if any breaking changes were detected)
 	if assertion.BreakingChanges != nil {
-		actual := false
-		if pc.DiffResult != nil {
-			actual = pc.DiffResult.HasBreakingChanges
-		}
+		actual := pc.DiffResult.HasBreakingChanges
 		expected := *assertion.BreakingChanges
 		ar.Expected = expected
 		ar.Actual = actual
@@ -299,10 +318,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Breaking change count assertion
 	if assertion.BreakingChangeCount != nil {
-		actual := 0
-		if pc.DiffResult != nil {
-			actual = pc.DiffResult.BreakingCount
-		}
+		actual := pc.DiffResult.BreakingCount
 		expected := *assertion.BreakingChangeCount
 		ar.Expected = expected
 		ar.Actual = actual
@@ -315,10 +331,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Total change count assertion
 	if assertion.ChangeCount != nil {
-		actual := 0
-		if pc.DiffResult != nil {
-			actual = len(pc.DiffResult.Changes)
-		}
+		actual := len(pc.DiffResult.Changes)
 		expected := *assertion.ChangeCount
 		ar.Expected = expected
 		ar.Actual = actual
@@ -331,10 +344,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Actions applied assertion (overlay)
 	if assertion.ActionsApplied != nil {
-		actual := 0
-		if pc.OverlayResult != nil {
-			actual = pc.OverlayResult.ActionsApplied
-		}
+		actual := pc.OverlayResult.ActionsApplied
 		expected := *assertion.ActionsApplied
 		ar.Expected = expected
 		ar.Actual = actual
@@ -347,10 +357,7 @@ func evaluateAssertion(t *testing.T, pc *PipelineContext, assertion *Assertion, 
 
 	// Actions skipped assertion (overlay)
 	if assertion.ActionsSkipped != nil {
-		actual := 0
-		if pc.OverlayResult != nil {
-			actual = pc.OverlayResult.ActionsSkipped
-		}
+		actual := pc.OverlayResult.ActionsSkipped
 		expected := *assertion.ActionsSkipped
 		ar.Expected = expected
 		ar.Actual = actual
@@ -369,12 +376,6 @@ func evaluateFixesApplied(pc *PipelineContext, expected map[string]int) Assertio
 	ar := AssertionResult{
 		Assertion: Assertion{FixesApplied: expected},
 		Passed:    true,
-	}
-
-	if pc.FixResult == nil {
-		ar.Passed = false
-		ar.Message = "fixes-applied: no fix result available"
-		return ar
 	}
 
 	// Count fixes by type
@@ -403,11 +404,6 @@ func evaluateNoFixesApplied(pc *PipelineContext, fixTypes []string) AssertionRes
 	ar := AssertionResult{
 		Assertion: Assertion{NoFixesApplied: fixTypes},
 		Passed:    true,
-	}
-
-	if pc.FixResult == nil {
-		// No fixes applied means the assertion passes
-		return ar
 	}
 
 	// Count fixes by type
@@ -443,10 +439,6 @@ func countFixesByType(fr *fixer.FixResult) map[string]int {
 
 // checkSchemasExist returns a list of schemas that do not exist.
 func checkSchemasExist(pc *PipelineContext, schemas []string) []string {
-	if pc.ParseResult == nil {
-		return schemas
-	}
-
 	existingSchemas := getSchemaNames(pc.ParseResult)
 	var missing []string
 	for _, s := range schemas {
@@ -459,10 +451,6 @@ func checkSchemasExist(pc *PipelineContext, schemas []string) []string {
 
 // checkSchemasNotExist returns a list of schemas that exist but should not.
 func checkSchemasNotExist(pc *PipelineContext, schemas []string) []string {
-	if pc.ParseResult == nil {
-		return nil
-	}
-
 	existingSchemas := getSchemaNames(pc.ParseResult)
 	var found []string
 	for _, s := range schemas {

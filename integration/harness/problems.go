@@ -9,6 +9,9 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
+// successDescription describes the response of every injected operation.
+const successDescription = "Success"
+
 // InjectProblems modifies a parsed document by injecting the specified problems.
 func InjectProblems(doc *parser.ParseResult, problems *Problems) error {
 	if problems == nil {
@@ -157,7 +160,7 @@ func injectMissingPathParamOAS3(doc *parser.ParseResult, mpp MissingPathParam) e
 		OperationID: generateOperationID(mpp.Path, mpp.Method),
 		Responses: &parser.Responses{
 			Codes: map[string]*parser.Response{
-				"200": {Description: "Success"},
+				"200": {Description: successDescription},
 			},
 		},
 		// Deliberately NOT adding parameters for the template variables in the path
@@ -186,7 +189,7 @@ func injectMissingPathParamOAS2(doc *parser.ParseResult, mpp MissingPathParam) e
 		OperationID: generateOperationID(mpp.Path, mpp.Method),
 		Responses: &parser.Responses{
 			Codes: map[string]*parser.Response{
-				"200": {Description: "Success"},
+				"200": {Description: successDescription},
 			},
 		},
 	}
@@ -261,7 +264,7 @@ func injectDuplicateOperationIDOAS3(doc *parser.ParseResult, dup DuplicateOperat
 			OperationID: dup.ID, // Same operationId for all
 			Responses: &parser.Responses{
 				Codes: map[string]*parser.Response{
-					"200": {Description: "Success"},
+					"200": {Description: successDescription},
 				},
 			},
 		}
@@ -294,7 +297,7 @@ func injectDuplicateOperationIDOAS2(doc *parser.ParseResult, dup DuplicateOperat
 			OperationID: dup.ID,
 			Responses: &parser.Responses{
 				Codes: map[string]*parser.Response{
-					"200": {Description: "Success"},
+					"200": {Description: successDescription},
 				},
 			},
 		}
@@ -504,7 +507,7 @@ func injectDuplicatePath(doc *parser.ParseResult, dup DuplicatePathConfig) error
 		OperationID: generateOperationID(dup.Path+"_dup", method),
 		Responses: &parser.Responses{
 			Codes: map[string]*parser.Response{
-				"200": {Description: "Success"},
+				"200": {Description: successDescription},
 			},
 		},
 	}
@@ -754,7 +757,7 @@ func injectAddEndpoint(doc *parser.ParseResult, cfg AddEndpointConfig) error {
 		OperationID: generateOperationID(cfg.Path, cfg.Method),
 		Responses: &parser.Responses{
 			Codes: map[string]*parser.Response{
-				"200": {Description: "Success"},
+				"200": {Description: successDescription},
 			},
 		},
 	}

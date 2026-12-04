@@ -108,7 +108,7 @@ func mapFixTypeName(name string) fixer.FixType {
 }
 
 // executeParseAll parses multiple input documents for multi-document scenarios.
-func executeParseAll(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
+func executeParseAll(t *testing.T, pc *PipelineContext, _ *Step, result *StepResult) error {
 	t.Helper()
 
 	if len(pc.Scenario.Inputs) == 0 {

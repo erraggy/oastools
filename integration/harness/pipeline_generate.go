@@ -96,7 +96,7 @@ func executeGenerate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 }
 
 // executeBuild runs go build on generated code.
-func executeBuild(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
+func executeBuild(t *testing.T, pc *PipelineContext, _ *Step, _ *StepResult) error {
 	t.Helper()
 
 	// Get output directory from generate step
@@ -125,14 +125,14 @@ func executeBuild(t *testing.T, pc *PipelineContext, step *Step, result *StepRes
 		modCmd := exec.Command("go", "mod", "init", "test/"+pkgName)
 		modCmd.Dir = outputDir
 		if output, err := modCmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("build: failed to init go module: %s\n%s", err, output)
+			return fmt.Errorf("build: failed to init go module: %w\n%s", err, output)
 		}
 
 		// Run go mod tidy to fetch dependencies
 		tidyCmd := exec.Command("go", "mod", "tidy")
 		tidyCmd.Dir = outputDir
 		if output, err := tidyCmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("build: failed to tidy go module: %s\n%s", err, output)
+			return fmt.Errorf("build: failed to tidy go module: %w\n%s", err, output)
 		}
 	}
 
@@ -142,7 +142,7 @@ func executeBuild(t *testing.T, pc *PipelineContext, step *Step, result *StepRes
 	output, err := buildCmd.CombinedOutput()
 
 	if err != nil {
-		return fmt.Errorf("build failed: %s\n%s", err, output)
+		return fmt.Errorf("build failed: %w\n%s", err, output)
 	}
 
 	if pc.Debug {

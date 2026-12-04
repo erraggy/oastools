@@ -3,12 +3,17 @@
 package harness
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/erraggy/oastools/fixer"
 )
 
 // LoadScenario loads a single scenario from a YAML file.
@@ -18,8 +23,11 @@ func LoadScenario(path string) (*Scenario, error) {
 		return nil, fmt.Errorf("harness: failed to read scenario file %s: %w", path, err)
 	}
 
+	// An unknown key is an error: ignoring a misspelled one would drop a check
 	var scenario Scenario
-	if err := yaml.Unmarshal(data, &scenario); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&scenario); err != nil {
 		return nil, fmt.Errorf("harness: failed to parse scenario file %s: %w", path, err)
 	}
 
@@ -104,47 +112,129 @@ func ValidateScenario(s *Scenario) error {
 	return nil
 }
 
-// validateStep validates a single pipeline step.
+// stepConfigKeys lists every step type and the config keys it reads.
+var stepConfigKeys = map[string][]string{
+	"parse":        nil,
+	"parse-all":    nil,
+	"validate":     nil,
+	"validate-all": nil,
+	"fix":          {"enabled"},
+	"fix-all":      {"enabled"},
+	"join": {
+		"strategy", "path-strategy", "schema-strategy", "component-strategy",
+		"semantic-deduplication", "collision-report", "equivalence-mode",
+	},
+	"convert":     {"target-version", "strict", "include-info"},
+	"convert-all": {"target-version", "strict", "include-info"},
+	"diff":        {"source", "target", "include-info"},
+	"generate":    {"package", "client", "server", "types", "output-dir"},
+	"build":       nil,
+	"overlay":     {"overlay-file", "strict-targets"},
+}
+
+// validateStep rejects a step that would run without checking what it says.
 func validateStep(step *Step, index int) error {
 	if step.Name == "" {
 		return fmt.Errorf("step %d must have a name", index+1)
 	}
 
-	// Validate step name is recognized
-	validSteps := map[string]bool{
-		"parse":       true,
-		"parse-all":   true,
-		"validate":    true,
-		"fix":         true,
-		"fix-all":     true,
-		"join":        true,
-		"convert":     true,
-		"convert-all": true,
-		"diff":        true,
-		"generate":    true,
-		"build":       true,
-		"overlay":     true,
-	}
-
-	if !validSteps[step.Name] {
+	keys, known := stepConfigKeys[step.Name]
+	if !known {
 		return fmt.Errorf("step %d: unknown step type '%s'", index+1, step.Name)
 	}
 
-	// Validate expect value if specified
-	if step.Expect != "" {
-		validExpects := map[string]bool{
-			"valid":   true,
-			"invalid": true,
-			"error":   true,
-			"success": true,
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("step %d (%s): "+format, append([]any{index + 1, step.Name}, args...)...)
+	}
+
+	switch step.Expect {
+	case "", "valid", "invalid", "error", "success":
+	default:
+		return fail("invalid expect value '%s' (must be valid, invalid, error, or success)", step.Expect)
+	}
+
+	if step.ErrorContains != "" && step.Expect != "error" {
+		return fail("error-contains is only read with 'expect: error'")
+	}
+
+	if step.Name == "validate-all" {
+		if len(step.Assertions) > 0 || (step.Expect != "" && step.Expect != "valid") {
+			return fail("only checks that every document is valid")
 		}
-		if !validExpects[step.Expect] {
-			return fmt.Errorf("step %d (%s): invalid expect value '%s' (must be valid, invalid, error, or success)",
-				index+1, step.Name, step.Expect)
+	}
+
+	for key := range step.Config {
+		if !slices.Contains(keys, key) {
+			return fail("unknown config key '%s'", key)
+		}
+	}
+
+	if enabled, ok := step.Config["enabled"]; ok && enabled != "all" {
+		list, isList := enabled.([]any)
+		if !isList {
+			return fail("enabled must be 'all' or a list of fix types")
+		}
+		for _, item := range list {
+			if name, ok := item.(string); !ok || !isFixTypeName(name) {
+				return fail("enabled: unknown fix type '%v'", item)
+			}
+		}
+	}
+
+	for i := range step.Assertions {
+		assertion := &step.Assertions[i]
+		if n := countChecks(assertion); n != 1 {
+			return fail("assertion %d must set exactly one check, got %d", i+1, n)
+		}
+		names := slices.Clone(assertion.NoFixesApplied)
+		for name := range assertion.FixesApplied {
+			names = append(names, name)
+		}
+		for _, name := range names {
+			if !isFixTypeName(name) {
+				return fail("assertion %d: unknown fix type '%s'", i+1, name)
+			}
 		}
 	}
 
 	return nil
+}
+
+// countChecks counts the fields an assertion sets. An empty list or map sets nothing.
+func countChecks(assertion *Assertion) int {
+	count := 0
+	fields := reflect.ValueOf(assertion).Elem()
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		switch field.Kind() {
+		case reflect.Slice, reflect.Map:
+			if field.Len() > 0 {
+				count++
+			}
+		default:
+			if !field.IsZero() {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// isFixTypeName reports whether a scenario's fix type name selects a fixer fix type.
+func isFixTypeName(name string) bool {
+	switch mapFixTypeName(name) {
+	case fixer.FixTypeMissingPathParameter,
+		fixer.FixTypePathParameterNotRequired,
+		fixer.FixTypeRenamedGenericSchema,
+		fixer.FixTypeDuplicateOperationId,
+		fixer.FixTypeEnumCSVExpanded,
+		fixer.FixTypePrunedUnusedSchema,
+		fixer.FixTypePrunedEmptyPath,
+		fixer.FixTypeStubMissingRef:
+		return true
+	default:
+		return false
+	}
 }
 
 // ScenarioPath returns the relative path of the scenario file for display.

@@ -14,6 +14,22 @@ permissions:
 
 jobs:
 
+  # Scenarios and harness only: integration/corpus needs downloaded specs
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: true
+
+    - name: Run integration scenarios
+      run: make integration-test-scenarios
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15  # Allow time for full check suite

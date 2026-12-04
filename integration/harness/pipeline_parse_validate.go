@@ -11,7 +11,7 @@ import (
 )
 
 // executeParse executes a parse step.
-func executeParse(t *testing.T, pc *PipelineContext, step *Step, result *StepResult) error {
+func executeParse(t *testing.T, pc *PipelineContext, _ *Step, result *StepResult) error {
 	t.Helper()
 
 	if pc.BasePath == "" {
@@ -80,12 +80,14 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 		return fmt.Errorf("validate step requires a prior parse step")
 	}
 
-	validationResult, err := validator.ValidateWithOptions(
-		validator.WithParsed(*pc.ParseResult),
-		validator.WithStrictMode(false),
-	)
+	// parse-all and the other *-all steps leave the first of several documents current
+	if len(pc.ParseResults) > 1 && pc.ParseResult == pc.ParseResults[0] {
+		return fmt.Errorf("validate checks one document and there are %d: use validate-all", len(pc.ParseResults))
+	}
+
+	validationResult, err := validateDocument(pc.ParseResult)
 	if err != nil {
-		return fmt.Errorf("validation failed: %w", err)
+		return err
 	}
 
 	// Store result in context
@@ -96,11 +98,7 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 	switch step.Expect {
 	case "valid":
 		if !validationResult.Valid {
-			var errMsgs []string
-			for _, e := range validationResult.Errors {
-				errMsgs = append(errMsgs, e.String())
-			}
-			return fmt.Errorf("expected valid but got %d errors: %v", validationResult.ErrorCount, errMsgs)
+			return fmt.Errorf("expected valid but got %w", invalidError(validationResult))
 		}
 	case "invalid":
 		if validationResult.Valid {
@@ -109,4 +107,46 @@ func executeValidate(t *testing.T, pc *PipelineContext, step *Step, result *Step
 	}
 
 	return nil
+}
+
+// executeValidateAll checks that every document of a multi-document pipeline is valid.
+func executeValidateAll(t *testing.T, pc *PipelineContext, _ *Step, result *StepResult) error {
+	t.Helper()
+
+	if len(pc.ParseResults) == 0 {
+		return fmt.Errorf("validate-all step requires prior parse-all step")
+	}
+
+	for i, doc := range pc.ParseResults {
+		validationResult, err := validateDocument(doc)
+		if err != nil {
+			return fmt.Errorf("validate-all: document %d: %w", i, err)
+		}
+		if !validationResult.Valid {
+			return fmt.Errorf("validate-all: document %d has %w", i, invalidError(validationResult))
+		}
+		pc.ValidationResult = validationResult
+		result.Output.ValidationResult = validationResult
+	}
+
+	return nil
+}
+
+func validateDocument(doc *parser.ParseResult) (*validator.ValidationResult, error) {
+	validationResult, err := validator.ValidateWithOptions(
+		validator.WithParsed(*doc),
+		validator.WithStrictMode(false),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("validation failed: %w", err)
+	}
+	return validationResult, nil
+}
+
+func invalidError(validationResult *validator.ValidationResult) error {
+	errMsgs := make([]string, 0, len(validationResult.Errors))
+	for _, e := range validationResult.Errors {
+		errMsgs = append(errMsgs, e.String())
+	}
+	return fmt.Errorf("%d errors: %v", validationResult.ErrorCount, errMsgs)
 }
