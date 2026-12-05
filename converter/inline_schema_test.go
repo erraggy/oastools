@@ -210,15 +210,6 @@ func TestInlineSchemaLeavesSourceUntouched(t *testing.T) {
 	assert.Len(t, composed.AllOf, 1)
 	assert.Nil(t, composed.Type)
 
-	// Element schemas are merged into a copy, never into either member's.
-	first := &parser.Schema{Type: "string"}
-	merged := c.inlineSchema(&parser.Schema{AllOf: []*parser.Schema{
-		{Type: "array", Items: first},
-		{Items: &parser.Schema{MaxLength: new(3)}},
-	}}, "Parameter", &ConversionResult{}, "p")
-	assert.NotNil(t, merged.Items.(*parser.Schema).MaxLength)
-	assert.Nil(t, first.MaxLength)
-
 	body := c.convertOAS3ParameterToOAS2(&parser.Parameter{Name: "b", In: "body", Schema: element},
 		&ConversionResult{}, "p")
 	assert.NotEmpty(t, body.Schema.Ref)
@@ -628,48 +619,30 @@ func TestInlineKeepsTheTighterBound(t *testing.T) {
 // TestInlineMergeComparesValuesNotSpelling pins that members saying the same
 // thing differently are no conflict, and members that differ still are.
 func TestInlineMergeComparesValuesNotSpelling(t *testing.T) {
-	params, reports := inlineParams(t, "",
+	params, reports := inlineParams(t, `components:
+  schemas:
+    Limited: {type: string, maxLength: 3}
+`,
 		`{allOf: [{type: integer, const: 7}, {const: 7.0}]}`,
 		`{allOf: [{type: string, enum: [red, green]}, {enum: [green, red]}]}`,
 		`{allOf: [{type: integer, enum: [1, 2]}, {enum: [2.0, 1.0]}]}`,
 		`{allOf: [{type: integer, exclusiveMaximum: 5}, {exclusiveMaximum: 5.0}]}`,
-		`{allOf: [{type: array, items: {type: string}}, {items: {type: string, description: x}}]}`,
-		`{allOf: [{type: array, items: {type: string}}, {items: {maxLength: 3}}]}`,
 		`{allOf: [{type: number, const: -0.0, enum: [0, -0.0]}, {const: 0, enum: [-0.0, 0]}]}`,
-		`{allOf: [{type: array, prefixItems: [{type: integer, const: 7}]}, {prefixItems: [{const: 7.0, maximum: 9}]}]}`,
 		// These do differ.
 		`{allOf: [{type: integer, const: 7}, {const: 8}]}`,
 		`{allOf: [{type: string, enum: [red, green]}, {enum: [red]}]}`,
 		`{allOf: [{type: string, enum: [red]}, {enum: [red, green]}]}`,
 		`{allOf: [{type: array, items: {type: string}}, {items: {type: integer}}]}`,
+		// Element and tuple schemas that differ are never silently combined.
+		`{allOf: [{type: array, items: {type: string}}, {items: {$ref: "#/components/schemas/Limited"}}]}`,
+		`{allOf: [{type: array, prefixItems: [{type: string}], items: {type: string, maxLength: 3}}, {prefixItems: [{type: string}, {type: string}], items: {type: string, minLength: 1}}]}`,
 	)
-	for i := range 8 {
+	for i := range 5 {
 		assert.Empty(t, reports[i], i)
 	}
-	require.NotNil(t, params[7].Items.Maximum, "both tuples apply to a position")
 	assert.Equal(t, []any{"red", "green"}, params[1].Enum, "the first spelling is kept")
-	require.NotNil(t, params[5].Items.MaxLength, "every member's element keywords apply")
-	assert.Equal(t, 3, *params[5].Items.MaxLength)
-	for i := 8; i < len(reports); i++ {
+	for i := 5; i < len(reports); i++ {
 		require.Len(t, reports[i], 1, i)
 		assert.Contains(t, reports[i][0], "more than once", i)
 	}
-}
-
-// TestInlineMergesTuplesByPosition pins that two tuples are merged position by
-// position into a copy, keeping the positions only one of them has.
-func TestInlineMergesTuplesByPosition(t *testing.T) {
-	first := &parser.Schema{Type: "string"}
-	short := []*parser.Schema{first}
-	long := []*parser.Schema{{MaxLength: new(3)}, {Type: "integer"}}
-	source := &parser.Schema{AllOf: []*parser.Schema{{Type: "array", PrefixItems: short}, {PrefixItems: long}}}
-
-	declared := newConverter().inlineSchema(source, "Parameter", &ConversionResult{}, "p")
-	require.Len(t, declared.PrefixItems, 2, "the longer tuple keeps its positions")
-	assert.NotNil(t, declared.PrefixItems[0].MaxLength)
-	assert.Equal(t, "integer", declared.PrefixItems[1].Type)
-
-	assert.Nil(t, first.MaxLength, "a member's position is not written to")
-	assert.Same(t, first, short[0], "a member's tuple is not written to")
-	assert.Len(t, short, 1)
 }

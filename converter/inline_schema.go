@@ -431,43 +431,10 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 	mergeKeyword(r, &dst.MinItems, src.MinItems)
 	mergeKeyword(r, &dst.UniqueItems, src.UniqueItems)
 	mergeKeyword(r, &dst.MultipleOf, src.MultipleOf)
-	r.mergeItems(dst, src)
-	dst.PrefixItems = r.mergePositions(dst.PrefixItems, src.PrefixItems)
-}
-
-// mergeItems merges the element schema of src into dst's. Both apply to every
-// element, so two single schemas are merged keyword by keyword.
-func (r *inlineReader) mergeItems(dst, src *parser.Schema) {
-	have, haveOne := dst.Items.(*parser.Schema)
-	add, addOne := src.Items.(*parser.Schema)
-	if !haveOne || !addOne || have == nil || add == nil {
-		mergeKeyword(r, &dst.Items, src.Items)
-		return
-	}
-	merged := *have
-	r.merge(&merged, add)
-	dst.Items = &merged
-}
-
-// mergePositions merges two tuples position by position, since both apply.
-func (r *inlineReader) mergePositions(have, add []*parser.Schema) []*parser.Schema {
-	if len(have) == 0 {
-		return add
-	}
-	merged := slices.Clone(have)
-	for i, schema := range add {
-		switch {
-		case i >= len(merged):
-			merged = append(merged, schema)
-		case merged[i] == nil:
-			merged[i] = schema
-		case schema != nil:
-			position := *merged[i]
-			r.merge(&position, schema)
-			merged[i] = &position
-		}
-	}
-	return merged
+	// Element and tuple schemas are compared whole: merging them would have to
+	// resolve references, bound cycles and apply each tuple's tail by position.
+	mergeKeyword(r, &dst.Items, src.Items)
+	mergeKeyword(r, &dst.PrefixItems, src.PrefixItems)
 }
 
 // sameMembers reports whether two enums admit the same values.
