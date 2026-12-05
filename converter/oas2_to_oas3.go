@@ -164,7 +164,7 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 		}
 	}
 
-	c.reportUnconvertedPathItemRef(src.Ref, result, pathPrefix)
+	c.reportExternalPathItemRef(src.Ref, result, pathPrefix)
 	dst := &parser.PathItem{
 		Ref:         src.Ref,
 		Summary:     src.Summary,

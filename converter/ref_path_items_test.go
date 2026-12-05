@@ -429,3 +429,116 @@ paths:
 		assert.Empty(t, issuesAt(res, "paths./b."+field))
 	}
 }
+
+// A deep $ref is written again, in the spelling of where its target now is.
+func TestEncodedPathItemRefIsRespelled(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /x-literal: {get: {responses: {"200": {description: ok}}}}
+  /ref: {$ref: "#/paths/~1x%2Dliteral"}
+`, "2.0")
+	assert.Equal(t, "#/paths/~1x-literal", pathsOf(t, res)["/ref"].Ref)
+	assert.Empty(t, issuesAt(res, "paths./ref"))
+}
+
+// A $ref to the wrong kind of object is not mistaken for one to an extension
+// because of what the component is called.
+func TestPathItemRefToAComponentNamedLikeAnExtension(t *testing.T) {
+	res := convertPathItems(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+definitions: {x-Pet: {type: object}}
+paths:
+  /ref: {$ref: "#/definitions/x-Pet"}
+`, "3.0.3")
+	assert.Equal(t, "#/components/schemas/x-Pet", pathsOf(t, res)["/ref"].Ref)
+	assert.Empty(t, issuesAt(res, "paths./ref"))
+}
+
+// A local $ref is judged by what it names in the converted document, however it
+// is spelled.
+func TestLocalPathItemRefsAreCheckedAgainstTheOutput(t *testing.T) {
+	const body = `
+info: {title: t, version: "1"}
+x-items: {a: {get: {responses: {"200": {description: ok}}}}}
+paths:
+  /base: {x-template: {}, get: {responses: {"200": {description: ok}}}}
+  /base/sub: {get: {responses: {"200": {description: ok}}}}
+  /x-literal: {get: {responses: {"200": {description: ok}}}}
+  /null:
+  /ref: {$ref: "REF"}
+`
+	const extra = `
+webhooks:
+  ping: {x-t: {}}
+components:
+  x-p: {a: {}}
+  pathItems:
+    A: {$ref: "#/webhooks/missing"}
+    x-named: {get: {responses: {"200": {description: ok}}}}
+`
+	const (
+		kept      = iota // written as is, with nothing to report
+		extension        // written as is, and reported
+		dropped          // names nothing, so reported as critical
+		inlined          // written into the path
+	)
+	cases := []struct {
+		ref  string
+		want int
+	}{
+		{"#/paths/~1base", kept},
+		{"#/paths/~1x-literal", kept},
+		{"#/paths/~1x-literal%7E", dropped},
+		{"#/components/pathItems/x-named", inlined},
+		{"#/x-items/a", extension},
+		{"#/x-items", extension},
+		{"#%2Fx-items%2Fa", extension},
+		{"#/paths/~1base/x-template", extension},
+		{"#/x-items/nope", dropped},
+		{"#/paths/~1nope", dropped},
+		{"#/paths/~1base/sub", dropped},
+		{"#/paths/~1null", dropped},
+		{"#/webhooks/missing", dropped},
+		{"#/webhooks", dropped},
+		{"#/webhooks/ping/x-t", dropped},
+		{"#/components/pathItems", dropped},
+		{"#/components/x-p/a", dropped},
+		{"#/components/pathItems/A", dropped},
+		{"#nothing", dropped},
+	}
+	for _, target := range []string{"2.0", "3.0.3"} {
+		for _, tc := range cases {
+			t.Run(target+" "+tc.ref, func(t *testing.T) {
+				spec := "openapi: 3.1.0" + body + extra
+				want := tc.want
+				if target == "3.0.3" {
+					// The same paths from OAS 2.0, which has no webhooks or components.
+					spec = `swagger: "2.0"` + body
+					switch tc.ref {
+					case "#/components/pathItems/x-named", "#/components/pathItems/A":
+						want = dropped
+					}
+				}
+				res := convertPathItems(t, strings.Replace(spec, "REF", tc.ref, 1), target)
+				got := pathsOf(t, res)["/ref"]
+				switch want {
+				case kept:
+					assert.Equal(t, tc.ref, got.Ref)
+					assert.Empty(t, issuesAt(res, "paths./ref"))
+				case extension:
+					assert.Equal(t, tc.ref, got.Ref)
+					requireIssue(t, res, "paths./ref", SeverityWarning, "names an extension")
+				case dropped:
+					assert.Empty(t, got.Ref)
+					requireIssue(t, res, "paths./ref", SeverityCritical, "names nothing")
+				case inlined:
+					assert.Empty(t, got.Ref)
+					assert.NotNil(t, got.Get)
+				}
+			})
+		}
+	}
+}

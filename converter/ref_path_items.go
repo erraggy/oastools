@@ -7,6 +7,7 @@ package converter
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
@@ -14,24 +15,68 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// reportUnconvertedPathItemRef reports a path item $ref naming what the
-// conversion leaves in the source version's form.
-func (c *Converter) reportUnconvertedPathItemRef(ref string, result *ConversionResult, path string) {
-	// A placeholder is for a deep $ref, which restoreDeepRefs reports.
-	if ref == "" || c.moved.standsIn(ref) {
+// reportExternalPathItemRef reports a path item $ref naming another document,
+// which the conversion does not reach.
+func (c *Converter) reportExternalPathItemRef(ref string, result *ConversionResult, path string) {
+	if ref == "" || strings.HasPrefix(ref, "#") {
 		return
 	}
-	if !strings.HasPrefix(ref, "#") {
-		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Path item $ref %q is external; what it names is not converted", ref),
-			"Convert the referenced document too, or bundle it before converting")
-		return
+	c.addIssueWithContext(result, path,
+		fmt.Sprintf("Path item $ref %q is external; what it names is not converted", ref),
+		"Convert the referenced document too, or bundle it before converting")
+}
+
+// checkLocalPathItemRefs judges each local path item $ref by what it names in
+// the converted document, so it runs once every $ref is written. One that names
+// nothing there is dropped.
+func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
+	var paths map[string]*parser.PathItem
+	switch doc := result.Document.(type) {
+	case *parser.OAS2Document:
+		paths = doc.Paths
+	case *parser.OAS3Document:
+		paths = doc.Paths
 	}
-	if _, extension := pathutil.CutRefPrefix(ref, "#/x-"); extension {
-		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Path item $ref %q names an extension, whose content is not converted", ref),
-			"Extensions are carried across as written")
+
+	var output any
+	decoded := false
+	for _, pattern := range maputil.SortedKeys(paths) {
+		item := paths[pattern]
+		if item == nil || !strings.HasPrefix(item.Ref, "#") {
+			continue
+		}
+		// Almost every one names a path, which needs no decoding to see.
+		if name, ok := pathutil.CutRefPrefix(item.Ref, "#/paths/"); ok && !strings.Contains(name, "/") && paths[pathutil.UnescapeRefToken(name)] != nil {
+			continue
+		}
+		if !decoded {
+			_, output = decodedDocument(result.Document)
+			decoded = true
+		}
+
+		path := "paths." + pattern
+		spellings := pointerSpellingsOf(item.Ref, output)
+		i := slices.IndexFunc(spellings, func(tokens []string) bool { return namesValue(output, tokens) })
+		switch {
+		case i < 0:
+			c.addIssue(result, path,
+				fmt.Sprintf("Path item $ref %q names nothing in the converted document; dropped", item.Ref), SeverityCritical)
+			item.Ref = ""
+		case namesExtension(spellings[i]):
+			c.addIssueWithContext(result, path,
+				fmt.Sprintf("Path item $ref %q names an extension, whose content is not converted", item.Ref),
+				"Extensions are carried across as written")
+		}
 	}
+}
+
+// namesExtension reports whether a pointer goes through a specification
+// extension. A component may itself be named like one.
+func namesExtension(tokens []string) bool {
+	if isComponentPointer(strings.TrimPrefix(pointerKey(tokens), "/")) {
+		return false
+	}
+	return slices.ContainsFunc(tokens, func(token string) bool { return strings.HasPrefix(token, "x-") })
 }
 
 // inlinePathItemRef returns the path item to convert to OAS 2.0 for src. Where

@@ -196,7 +196,7 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 
 // convertOAS3PathItemToOAS2 converts an OAS 3.x path item to OAS 2.0
 func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.OAS2Document, result *ConversionResult, pathPrefix string) *parser.PathItem {
-	c.reportUnconvertedPathItemRef(src.Ref, result, pathPrefix)
+	c.reportExternalPathItemRef(src.Ref, result, pathPrefix)
 	dst := &parser.PathItem{
 		Ref:        src.Ref,
 		Parameters: c.convertParametersToOAS2(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),

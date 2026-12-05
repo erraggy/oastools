@@ -507,6 +507,9 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	if c.moved != nil {
 		c.restoreDeepRefs(c.moved, result)
 	}
+	if sourceIsOAS2 != targetIsOAS2 {
+		c.checkLocalPathItemRefs(result)
+	}
 
 	// Update counts and success status
 	c.updateCounts(result)
