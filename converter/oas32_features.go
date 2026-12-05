@@ -6,9 +6,7 @@ package converter
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
@@ -18,7 +16,7 @@ import (
 // conversion whose target version predates 3.2.
 //
 // Reporting rather than stripping is this package's convention: detectOAS3SchemaFeatures
-// leaves `nullable`, `if`, and `prefixItems` in place and records an issue, and
+// leaves `nullable`, `if`, and `contains` in place and records an issue, and
 // convertOAS3ToOAS3 removes nothing at all. A field is cleared only where the target
 // cannot serialize it, as discriminatorToStringForm does for `mapping`.
 //
@@ -36,15 +34,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 	// The ordered-slice comment on the Tag fields below is the same concern, caught
 	// earlier and solved locally.
 	first := len(result.Issues)
-	defer func() {
-		added := result.Issues[first:]
-		slices.SortStableFunc(added, func(a, b ConversionIssue) int {
-			if n := strings.Compare(a.Path, b.Path); n != 0 {
-				return n
-			}
-			return strings.Compare(a.Message, b.Message)
-		})
-	}()
+	defer func() { sortIssuesByLocation(result.Issues[first:]) }()
 
 	// The oas32Reporter used here and passed into the downstream detectors.
 	report := func(path, field string) {
