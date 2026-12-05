@@ -25,7 +25,7 @@ go run main.go
 Version Conversion Workflow
 ===========================
 
-Input: specs/swagger-v2.yaml
+Input: /path/to/examples/workflows/version-conversion/specs/swagger-v2.yaml
 
 [1/3] Converting OAS 2.0 -> OAS 3.0.3...
       Source: 2.0
@@ -34,12 +34,7 @@ Input: specs/swagger-v2.yaml
 [2/3] Conversion Issues:
       Critical: 0
       Warnings: 0
-      Info: 3
-
-      Details:
-        [INFO] (document): host/basePath/schemes converted to servers
-        [INFO] (document): definitions converted to components/schemas
-        [INFO] (document): securityDefinitions converted to components/securitySchemes
+      Info: 0
 
 [3/3] Key Conversions Applied:
       - host/basePath/schemes -> servers array
@@ -51,11 +46,12 @@ Input: specs/swagger-v2.yaml
 --- Converted Specification (excerpt) ---
 openapi: 3.0.3
 info:
-  title: Legacy User API
-  version: 1.0.0
-  description: A Swagger 2.0 API to convert to OpenAPI 3.x
+    title: Legacy User API
+    description: A Swagger 2.0 API to convert to OpenAPI 3.x
+    version: 1.0.0
 servers:
-  - url: https://api.example.com/v1
+    - url: https://api.example.com/v1
+      description: Server with https scheme
 ...
 
 ---

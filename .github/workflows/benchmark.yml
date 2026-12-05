@@ -173,6 +173,8 @@ jobs:
 
           This PR adds benchmark results for ${VERSION}, generated automatically by the benchmark workflow.
 
+          @coderabbitai ignore
+
           **Workflow run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
           ---

@@ -117,6 +117,8 @@ gh release view v1.X.Y
 
 When merging a PR, follow this complete workflow:
 
+A PR to be admin-merged once CI passes, without waiting for a review, carries `@coderabbitai ignore` on its own line in its description. A PR merged on a CodeRabbit approval does not.
+
 ```bash
 # 1. Merge with squash and admin override (bypasses branch protection for maintainers)
 gh pr merge <PR_NUMBER> --squash --admin

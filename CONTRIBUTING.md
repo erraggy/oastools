@@ -529,7 +529,7 @@ Understanding how OAS evolved helps when working with conversion and validation:
 
 - Full JSON Schema alignment
 - `type` can be array: `["string", "null"]`
-- Deprecated `nullable` field
+- No `nullable` field (`"null"` in `type` replaces it)
 - Added `webhooks` for event-driven APIs
 - Added `license.identifier`
 

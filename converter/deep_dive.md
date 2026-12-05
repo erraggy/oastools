@@ -571,7 +571,7 @@ A target the output does not hold (a dropped tuple position, a media type that w
 |---------|---------|-------|
 | `servers[0]` | `host`, `basePath`, `schemes` | Only first server used |
 | `components.schemas` | `definitions` | Reference paths updated |
-| `requestBody` | `consumes` + body parameter | One media type kept, chosen by rank rather than by map order |
+| `requestBody` | `consumes` + body parameter | One schema kept, chosen by rank rather than by map order; every media type is listed in `consumes`, with a warning |
 | `webhooks` | Dropped | Critical issue logged |
 | `callbacks` | Dropped | Critical issue logged |
 | `links` | Dropped | Critical issue logged |
@@ -671,11 +671,10 @@ table).
 | OAS 3.1 | OAS 3.0 | Notes |
 |---------|---------|-------|
 | `type: ["string", "null"]` | Not rewritten | The output is not valid OAS 3.0; use `type: string` + `nullable: true` ([#565](https://github.com/erraggy/oastools/issues/565)) |
-| `webhooks` | Critical loss | No equivalent in OAS 3.0; must be removed |
+| `webhooks` | Kept, with no issue | The output is not valid OAS 3.0; remove it ([#565](https://github.com/erraggy/oastools/issues/565)) |
 | `exclusiveMinimum: <value>` | `exclusiveMinimum: true` + `minimum` | Numeric to boolean + value pair |
 | `exclusiveMaximum: <value>` | `exclusiveMaximum: true` + `maximum` | Numeric to boolean + value pair |
-| `$comment` | Dropped | JSON Schema keyword with no OAS 3.0 equivalent |
-| `unevaluatedProperties` | Dropped | JSON Schema keyword with no OAS 3.0 equivalent |
+| `$comment`, `unevaluatedProperties` | Kept, with no issue | JSON Schema keywords OAS 3.0 does not define |
 | `prefixItems` | `items` tuple form | Positions are preserved: draft 4 spells a tuple as an array in `items` |
 | `info.summary`, `info.license.identifier` | Dropped | Warning issued; introduced in 3.1 |
 

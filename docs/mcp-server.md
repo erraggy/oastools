@@ -128,7 +128,7 @@ The server registers 17 tools organized into two categories: 9 core tools and 8 
 | `validate` | Validate an OAS document against its version schema |
 | `parse` | Parse an OAS document and return a structural summary |
 | `fix` | Auto-fix common OAS issues (duplicate IDs, missing parameters, etc.) |
-| `convert` | Convert between OAS versions (2.0, 3.0, 3.1) |
+| `convert` | Convert between OAS versions (2.0, 3.0, 3.1, 3.2) |
 | `diff` | Compare two specs and detect breaking changes |
 | `join` | Merge multiple specs with collision strategies |
 | `overlay_apply` | Apply an Overlay document to a spec |
@@ -295,7 +295,7 @@ Convert an OAS document between versions.
 | Field | Type | Description |
 |-------|------|-------------|
 | `spec` | object | The OAS document |
-| `target` | string | Target version (`2.0`, `3.0`, or `3.1`) — **required** |
+| `target` | string | Target version (`2.0`, `3.0`, `3.1`, or `3.2`) — **required** |
 | `output` | string | File path to write the converted document |
 
 **Output:**

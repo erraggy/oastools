@@ -24,7 +24,7 @@ All OAS versions utilize **JSON Schema Specification Draft 2020-12**: https://ww
 
 - **JSON Schema Alignment**: OAS 3.1 fully aligns with JSON Schema Draft 2020-12
 - **Type Arrays**: `type` can be a string or array (e.g., `type: ["string", "null"]`)
-- **Nullable Handling**: Deprecated `nullable: true` in favor of `type: ["string", "null"]`
+- **Nullable Handling**: There is no `nullable` keyword; `"null"` in `type` replaces it (`type: ["string", "null"]`)
 - **Webhooks**: New top-level `webhooks` object for event-driven APIs
 - **License**: Added `identifier` field to license object
 

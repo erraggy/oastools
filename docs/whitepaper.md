@@ -699,7 +699,7 @@ The conversion handles structural changes between versions. The `host`, `basePat
 
 **OAS 3.x → OAS 2.0:**
 
-Downgrade conversions handle feature reduction. Multiple servers collapse to `host` and `basePath`. The `requestBody` becomes a `body` parameter. Features without [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) equivalents (callbacks, links) generate warnings.
+Downgrade conversions handle feature reduction. Multiple servers collapse to `host` and `basePath`. The `requestBody` becomes a `body` parameter. Features without [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) equivalents (callbacks, links) are reported as critical issues.
 
 **Enhanced Downgrade Detection (v1.49.0+):**
 
@@ -711,7 +711,7 @@ The converter now detects additional OAS 3.x features that cannot be faithfully 
 | Server variables | Warning | Extracted but incompatible |
 | Multiple servers | Warning | Only first server used |
 | Callbacks | Critical | No OAS 2.0 equivalent |
-| Links | Warning | No OAS 2.0 equivalent (not yet detected -- planned) |
+| Links | Critical | No OAS 2.0 equivalent |
 
 ### 7.3 Issue Tracking
 
@@ -719,7 +719,7 @@ Conversions may produce issues at different severity levels.
 
 **Critical:** The conversion cannot be completed accurately, such as when incompatible features block conversion.
 
-**Warning:** Information may be lost, such as when multiple servers are collapsed to one or callbacks are removed.
+**Warning:** Information may be lost, such as when multiple servers are collapsed to one.
 
 **Info:** Structural changes were applied, such as when a security scheme was restructured.
 

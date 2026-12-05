@@ -129,7 +129,9 @@ gh workflow run benchmark.yml -f version=v1.X.Y -f output_mode=pr
 Opening that PR needs the repository setting "Allow GitHub Actions to create and approve pull requests", which is off for this repository. With it off the workflow still runs every benchmark, commits the file and pushes `chore/benchmark-v1.X.Y`, and then its last step fails with "GitHub Actions is not permitted to create or approve pull requests". Open the PR yourself:
 
 ```bash
-gh pr create --base main --head chore/benchmark-v1.X.Y --title "chore: add benchmark results for v1.X.Y" --body "Benchmark results for v1.X.Y."
+gh pr create --base main --head chore/benchmark-v1.X.Y --title "chore: add benchmark results for v1.X.Y" --body "Benchmark results for v1.X.Y.
+
+@coderabbitai ignore"
 ```
 
 Monitor the workflow:
