@@ -42,10 +42,13 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	defer func() { c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep = nil, nil, nil, nil, nil }()
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
-		c.deep.index(src.Paths, src.OASVersion)
-		c.deep.index(src.Webhooks, src.OASVersion)
+		c.deep.index(src.Paths, src.OASVersion, false)
+		c.deep.index(src.Webhooks, src.OASVersion, true)
 		if src.Components != nil {
-			c.deep.index(src.Components.PathItems, src.OASVersion)
+			c.deep.index(src.Components.PathItems, src.OASVersion, true)
+			for _, callback := range src.Components.Callbacks {
+				c.deep.indexCallback(callback, src.OASVersion)
+			}
 		}
 	}
 

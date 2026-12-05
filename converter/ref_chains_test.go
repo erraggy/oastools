@@ -55,7 +55,7 @@ func TestChainEnds(t *testing.T) {
 	for label, ends := range map[string]chainEnds[parser.Parameter]{"forgetting": nil, "remembering": {}} {
 		for range 2 {
 			for _, tc := range cases {
-				end := followParam(ends, r, tc.param)
+				end := followParam(ends, r, nil, tc.param)
 				if tc.target == nil {
 					assert.Nil(t, end.target, "%s: %s", label, tc.name)
 				} else {

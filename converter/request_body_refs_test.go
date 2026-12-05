@@ -770,7 +770,7 @@ func TestNewOAS2RefsTakesBodyDefinitionsOnly(t *testing.T) {
 		"Limit": {Name: "limit", In: parser.ParamInQuery},
 		"Value": {Name: "value", In: parser.ParamInFormData},
 	}}
-	r := newOAS2Refs(src, paramutil.NewOAS2Resolver(src), chainEnds[parser.Parameter]{}, &componentRenames{})
+	r := newOAS2Refs(src, paramutil.NewOAS2Resolver(src), chainEnds[parser.Parameter]{}, nil, &componentRenames{})
 	assert.Equal(t, map[*parser.Parameter]string{body: "Pet"}, r.bodies)
 }
 
@@ -1067,7 +1067,7 @@ func TestOAS2SharedBodyDefinitionIsDeterministic(t *testing.T) {
 	body := &parser.Parameter{Name: "body", In: parser.ParamInBody, Schema: &parser.Schema{Type: "object"}}
 	src := &parser.OAS2Document{Parameters: map[string]*parser.Parameter{"B": body, "A": body, "C": body}}
 	for range 50 {
-		r := newOAS2Refs(src, paramutil.NewOAS2Resolver(src), chainEnds[parser.Parameter]{}, &componentRenames{})
+		r := newOAS2Refs(src, paramutil.NewOAS2Resolver(src), chainEnds[parser.Parameter]{}, nil, &componentRenames{})
 		require.Equal(t, "A", r.bodies[body])
 	}
 }
@@ -1130,7 +1130,18 @@ paths:
 		t.Run(target, func(t *testing.T) {
 			res := convertSpec(t, source, target)
 			assert.Empty(t, issuesAt(res, "paths./a.put.parameters[0]"), "%v", res.Issues)
+			assertNoProblems(t, res)
 			requireValidOutput(t, res)
+			var put *parser.Operation
+			switch doc := res.Document.(type) {
+			case *parser.OAS2Document:
+				put = doc.Paths["/a"].Put
+			case *parser.OAS3Document:
+				put = doc.Paths["/a"].Put
+			}
+			require.NotNil(t, put)
+			require.Len(t, put.Parameters, 1)
+			assert.Equal(t, "#/paths/~1a/get/parameters/0", put.Parameters[0].Ref)
 		})
 	}
 }
@@ -1294,4 +1305,303 @@ components:
 	require.Len(t, item.Put.Parameters, 1)
 	assert.Equal(t, "string", item.Put.Parameters[0].Schema.Type)
 	assertNoMarks(t, res.Document)
+}
+
+// Deep and component references can follow one another any number of times.
+func TestChainedDeepBodyRefsOAS2(t *testing.T) {
+	res := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /a:
+    post:
+      parameters: [{name: b, in: body, schema: {type: object}}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{$ref: "#/paths/~1a/post/parameters/0"}]
+      responses: {"200": {description: ok}}
+    patch:
+      parameters: [{$ref: "#/paths/~1a/put/parameters/0"}]
+      responses: {"200": {description: ok}}
+    delete:
+      parameters: [{$ref: "#/parameters/Alias"}]
+      responses: {"200": {description: ok}}
+    options:
+      consumes: [application/x-www-form-urlencoded]
+      parameters: [{$ref: "#/parameters/Field"}]
+      responses: {"200": {description: ok}}
+    head:
+      consumes: [application/x-www-form-urlencoded]
+      parameters: [{name: value, in: formData, type: integer}]
+      responses: {"200": {description: ok}}
+parameters:
+  Alias: {$ref: "#/paths/~1a/post/parameters/0"}
+  Field: {$ref: "#/paths/~1a/head/parameters/0"}
+`, "3.0.3")
+	assertNoProblems(t, res)
+	requireValidOutput(t, res)
+	doc := res.Document.(*parser.OAS3Document)
+	item := doc.Paths["/a"]
+	for name, op := range map[string]*parser.Operation{"put": item.Put, "patch": item.Patch, "delete": item.Delete} {
+		require.NotNil(t, op.RequestBody, name)
+		assert.Equal(t, "object", op.RequestBody.Content["application/json"].Schema.Type, name)
+	}
+	require.NotNil(t, item.Options.RequestBody)
+	assert.Contains(t, item.Options.RequestBody.Content["application/x-www-form-urlencoded"].Schema.Properties, "value")
+	assert.Empty(t, doc.Components.Parameters)
+	require.Contains(t, doc.Components.RequestBodies, "Alias")
+	assert.Equal(t, "object", doc.Components.RequestBodies["Alias"].Content["application/json"].Schema.Type)
+	assertNoMarks(t, doc)
+}
+
+func TestChainedDeepRequestBodyRefs(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {type: object}}}}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/paths/~1a/post/requestBody"}
+      responses: {"200": {description: ok}}
+    patch:
+      requestBody: {$ref: "#/paths/~1a/put/requestBody"}
+      responses: {"200": {description: ok}}
+    delete:
+      requestBody: {$ref: "#/components/requestBodies/Alias"}
+      responses: {"200": {description: ok}}
+    options:
+      requestBody: {$ref: "#/components/requestBodies/Pet"}
+      responses: {"200": {description: ok}}
+    head:
+      requestBody: {$ref: "#/paths/~1a/options/requestBody"}
+      responses: {"200": {description: ok}}
+components:
+  requestBodies:
+    Alias: {$ref: "#/paths/~1a/patch/requestBody"}
+    Pet: {content: {application/json: {schema: {type: string}}}}
+`, "2.0")
+	assertNoProblems(t, res)
+	requireValidOutput(t, res)
+	doc := res.Document.(*parser.OAS2Document)
+	item := doc.Paths["/a"]
+	for name, op := range map[string]*parser.Operation{"put": item.Put, "patch": item.Patch} {
+		require.Len(t, op.Parameters, 1, name)
+		require.NotNil(t, op.Parameters[0].Schema, name)
+		assert.Equal(t, "object", op.Parameters[0].Schema.Type, name)
+	}
+	require.Contains(t, doc.Parameters, "Alias")
+	assert.Equal(t, "object", doc.Parameters["Alias"].Schema.Type)
+	assert.Equal(t, []*parser.Parameter{{Ref: "#/parameters/Alias"}}, item.Delete.Parameters)
+	// A chain ending at a component refers to it rather than copying it.
+	assert.Equal(t, []*parser.Parameter{{Ref: "#/parameters/Pet"}}, item.Head.Parameters)
+	assertNoMarks(t, doc)
+}
+
+// Request bodies that only refer to one another reach no body.
+func TestDeepRequestBodyRefCycle(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {$ref: "#/paths/~1a/put/requestBody"}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/paths/~1a/post/requestBody"}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	item := res.Document.(*parser.OAS2Document).Paths["/a"]
+	assert.Empty(t, item.Post.Parameters)
+	assert.Empty(t, item.Put.Parameters)
+	requireIssue(t, res, "paths./a.post.requestBody", SeverityCritical, "#/paths/~1a/put/requestBody")
+	requireIssue(t, res, "paths./a.put.requestBody", SeverityCritical, "#/paths/~1a/post/requestBody")
+}
+
+// A component alias of a parameter written under an operation is written out,
+// and a deep $ref still names the parameter it copies.
+func TestParameterAliasOfDeepTarget(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /z:
+    get:
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{$ref: "#/components/parameters/Alias"}]
+      responses: {"200": {description: ok}}
+    post:
+      parameters: [{$ref: "#/paths/~1z/get/parameters/0"}]
+      responses: {"200": {description: ok}}
+components:
+  parameters:
+    Alias: {$ref: "#/paths/~1z/get/parameters/0"}
+`, "2.0")
+	assertNoProblems(t, res)
+	requireValidOutput(t, res)
+	doc := res.Document.(*parser.OAS2Document)
+	assert.Equal(t, &parser.Parameter{Name: "q", In: "query", Type: "string"}, doc.Parameters["Alias"])
+	assert.Equal(t, []*parser.Parameter{{Ref: "#/parameters/Alias"}}, doc.Paths["/z"].Put.Parameters)
+	assert.Equal(t, []*parser.Parameter{{Ref: "#/paths/~1z/get/parameters/0"}}, doc.Paths["/z"].Post.Parameters)
+	assertNoMarks(t, doc)
+}
+
+// OAS 2.0 drops callbacks, webhooks and component path items. What is written
+// there reaches the output only through the references to it, which then name
+// the copy.
+func TestDeepTargetsInDroppedPlaces(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {$ref: "#/webhooks/hook/post/requestBody"}
+      parameters: [{$ref: "#/webhooks/hook/post/parameters/0"}]
+      responses: {"200": {description: ok}}
+      callbacks:
+        done:
+          "{$request.query.url}":
+            post:
+              requestBody: {content: {application/json: {schema: {type: integer}}}}
+              responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/paths/~1a/post/callbacks/done/%7B$request.query.url%7D/post/requestBody"}
+      responses: {"200": {description: ok}}
+    patch:
+      requestBody: {$ref: "#/components/requestBodies/Alias"}
+      parameters: [{$ref: "#/components/parameters/Q"}]
+      responses: {"200": {description: ok}}
+webhooks:
+  hook:
+    post:
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      requestBody: {content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Holder:
+      type: object
+      properties:
+        id: {$ref: "#/webhooks/hook/post/requestBody/content/application~1json/schema/properties/id"}
+  parameters:
+    Q: {$ref: "#/webhooks/hook/post/parameters/0"}
+  requestBodies:
+    Alias: {$ref: "#/webhooks/hook/post/requestBody"}
+`, "2.0")
+	doc := res.Document.(*parser.OAS2Document)
+	item := doc.Paths["/a"]
+	require.Len(t, item.Post.Parameters, 2, "%v", res.Issues)
+	assert.Equal(t, &parser.Parameter{Name: "q", In: "query", Type: "string"}, item.Post.Parameters[0])
+	assert.Equal(t, "object", item.Post.Parameters[1].Schema.Type)
+	require.Len(t, item.Put.Parameters, 1, "%v", res.Issues)
+	assert.Equal(t, "integer", item.Put.Parameters[0].Schema.Type)
+	// The ref into the dropped body names one of its copies.
+	assert.NotEmpty(t, doc.Definitions["Holder"].Properties["id"].Ref, "%v", res.Issues)
+	requireValidOutput(t, res)
+	assertNoMarks(t, doc)
+}
+
+// A description on a reference in the middle of a chain is not lost unsaid.
+func TestDeepChainDescriptionToComponent(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {$ref: "#/components/requestBodies/Pet", description: middle}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/paths/~1a/post/requestBody"}
+      responses: {"200": {description: ok}}
+components:
+  requestBodies:
+    Pet: {content: {application/json: {schema: {type: string}}}}
+`, "2.0")
+	requireIssue(t, res, "paths./a.put.requestBody", SeverityWarning, "description")
+}
+
+// A body on a path item with no operation reaches OAS 3.x only through the
+// operations referencing it, and a $ref into its schema names their copy.
+func TestDeepRefToBodyOfPathItemWithoutOperations(t *testing.T) {
+	res := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /y:
+    parameters: [{name: b, in: body, schema: {type: object, properties: {id: {type: integer}}}}]
+  /a:
+    post:
+      parameters: [{$ref: "#/paths/~1y/parameters/0"}]
+      responses: {"200": {description: ok}}
+definitions:
+  Holder:
+    type: object
+    properties:
+      id: {$ref: "#/paths/~1y/parameters/0/schema/properties/id"}
+`, "3.0.3")
+	doc := res.Document.(*parser.OAS3Document)
+	require.NotNil(t, doc.Paths["/a"].Post.RequestBody)
+	assert.Equal(t, "#/paths/~1a/post/requestBody/content/application~1json/schema/properties/id",
+		doc.Components.Schemas["Holder"].Properties["id"].Ref, "%v", res.Issues)
+	requireValidOutput(t, res)
+	assertNoMarks(t, doc)
+}
+
+func TestDeepRequestBodyRefDescriptionAndComponentCallback(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {description: base, content: {application/json: {schema: {type: object}}}}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/paths/~1a/post/requestBody", description: mine}
+      responses: {"200": {description: ok}}
+    patch:
+      requestBody: {$ref: "#/components/callbacks/Done/x/post/requestBody"}
+      responses: {"200": {description: ok}}
+components:
+  callbacks:
+    Done:
+      x:
+        post:
+          requestBody: {content: {application/json: {schema: {type: integer}}}}
+          responses: {"200": {description: ok}}
+`, "2.0")
+	item := res.Document.(*parser.OAS2Document).Paths["/a"]
+	assert.Equal(t, "base", item.Post.Parameters[0].Description)
+	require.Len(t, item.Put.Parameters, 1, "%v", res.Issues)
+	assert.Equal(t, "mine", item.Put.Parameters[0].Description)
+	require.Len(t, item.Patch.Parameters, 1, "%v", res.Issues)
+	assert.Equal(t, "integer", item.Patch.Parameters[0].Schema.Type)
+}
+
+// A formData definition naming a field only a copy carries is still used.
+func TestFormDataAliasOfDroppedFieldIsUsed(t *testing.T) {
+	res := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/x-www-form-urlencoded]
+paths:
+  /y:
+    parameters: [{name: value, in: formData, type: integer}]
+  /a:
+    post:
+      parameters: [{$ref: "#/parameters/Field"}]
+      responses: {"200": {description: ok}}
+parameters:
+  Field: {$ref: "#/paths/~1y/parameters/0"}
+`, "3.0.3")
+	requireIssue(t, res, "parameters.Field", SeverityInfo, "written into each request body")
 }

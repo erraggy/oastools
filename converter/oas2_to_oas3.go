@@ -31,13 +31,13 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
-		c.deep.index(src.Paths, parser.OASVersion20)
+		c.deep.index(src.Paths, parser.OASVersion20, false)
 	}
 	params := paramutil.NewOAS2Resolver(src)
 	ends := chainEnds[parser.Parameter]{}
-	renames := c.planComponentRenames(src, &oas2Refs{params: params, ends: ends}, result)
+	renames := c.planComponentRenames(src, &oas2Refs{params: params, ends: ends, deep: c.deep}, result)
 	c.renames = renames
-	c.refs2 = newOAS2Refs(src, params, ends, renames)
+	c.refs2 = newOAS2Refs(src, params, ends, c.deep, renames)
 	defer func() { c.renames, c.refs2, c.deep = nil, oas2Refs{}, nil }()
 
 	// Convert components
@@ -265,10 +265,14 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 	for _, param := range src.Parameters {
 		if param != nil && param.In == paramInFormData {
 			if c.refs2.formUsed != nil {
-				c.refs2.formUsed[param] = true
+				used := param
+				if original, ok := c.refs2.copies[param]; ok {
+					used = original
+				}
+				c.refs2.formUsed[used] = true
 			}
 			formDataParams = append(formDataParams, param)
-			if param.Type == "file" {
+			if param.Type == paramTypeFile {
 				hasFile = true
 			}
 		}
@@ -290,7 +294,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		}
 		propSchema := &parser.Schema{}
 		switch param.Type {
-		case "file":
+		case paramTypeFile:
 			propSchema.Type = "string"
 			propSchema.Format = "binary"
 		case "array":

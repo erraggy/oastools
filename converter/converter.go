@@ -29,9 +29,11 @@ const (
 )
 
 const (
-	mediaTypeJSON      = httputil.MediaTypeJSON
-	schemeHTTPS        = "https"
-	paramInFormData    = "formData"
+	mediaTypeJSON   = httputil.MediaTypeJSON
+	schemeHTTPS     = "https"
+	paramInFormData = "formData"
+	// paramTypeFile is the OAS 2.0 type of an uploaded file.
+	paramTypeFile      = "file"
 	securityTypeOAuth2 = "oauth2"
 	securityTypeHTTP   = "http"
 )

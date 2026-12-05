@@ -25,6 +25,10 @@ import (
 type oas2Refs struct {
 	params paramutil.Resolver
 	ends   chainEnds[parser.Parameter]
+	// deep reads what the deep $refs name, nil when there are none.
+	deep *deepTargets
+	// copies holds the parameter each copy made for a deep $ref was made from.
+	copies map[*parser.Parameter]*parser.Parameter
 	// bodies names the components.requestBodies entry of each definition a $ref
 	// to a body parameter resolves to.
 	bodies map[*parser.Parameter]string
@@ -36,27 +40,37 @@ type oas2Refs struct {
 // def is nil and unfollowed is the reference naming no definition, or "" when
 // the chain is a cycle.
 func (r *oas2Refs) follow(param *parser.Parameter) (def *parser.Parameter, unfollowed string) {
-	end := followParam(r.ends, r.params, param)
+	end := followParam(r.ends, r.params, r.deep, param)
 	return end.target, end.unfollowed
 }
 
-// followParam returns where a parameter's chain of references ends.
-func followParam(ends chainEnds[parser.Parameter], params paramutil.Resolver, param *parser.Parameter) chainEnd[parser.Parameter] {
-	return ends.follow(param, parameterLink, params.Target)
+// followParam returns where a parameter's chain of references ends, through
+// definitions and deep $refs alike.
+func followParam(ends chainEnds[parser.Parameter], params paramutil.Resolver, deep *deepTargets, param *parser.Parameter) chainEnd[parser.Parameter] {
+	return ends.follow(param, parameterLink, func(ref string) (*parser.Parameter, bool) {
+		if target, ok := params.Target(ref); ok {
+			return target, true
+		}
+		target := deep.param(ref)
+		return target, target != nil
+	})
 }
 
 func parameterLink(param *parser.Parameter) (ref, description string) {
 	return param.Ref, param.Description
 }
 
-func newOAS2Refs(src *parser.OAS2Document, params paramutil.Resolver, ends chainEnds[parser.Parameter], renames *componentRenames) oas2Refs {
-	// A document with no definitions has nothing a reference could name.
-	if len(params) == 0 {
+func newOAS2Refs(src *parser.OAS2Document, params paramutil.Resolver, ends chainEnds[parser.Parameter], deep *deepTargets, renames *componentRenames) oas2Refs {
+	// A document with no definitions and no deep $ref has nothing a parameter
+	// reference could name.
+	if len(params) == 0 && deep == nil {
 		return oas2Refs{}
 	}
 	r := oas2Refs{
 		params:   params,
 		ends:     ends,
+		deep:     deep,
+		copies:   make(map[*parser.Parameter]*parser.Parameter),
 		bodies:   make(map[*parser.Parameter]string),
 		formUsed: make(map[*parser.Parameter]bool),
 	}
@@ -111,16 +125,12 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		if param == nil || param.Ref == "" {
 			continue
 		}
-		def, unfollowed := c.refs2.follow(param)
-		if target := c.deep.param(unfollowed); target != nil {
-			// A copy of another operation's parameter, which the marks do not name.
-			if def, _ = c.refs2.follow(target); def == target {
-				def = target.DeepCopy()
-				c.moved.unmark(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": def}})
-			}
-		}
+		def, _ := c.refs2.follow(param)
 		if def == nil || !isRequestBodyParam(def) {
 			continue
+		}
+		if c.deep.holds(def) {
+			def = c.copyDeepParam(def)
 		}
 		if !cloned {
 			resolved, cloned = slices.Clone(params), true
@@ -128,6 +138,15 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		resolved[i] = def
 	}
 	return resolved, cloned
+}
+
+// copyDeepParam returns a copy of another operation's parameter, which the
+// marks of deep $refs do not name.
+func (c *Converter) copyDeepParam(param *parser.Parameter) *parser.Parameter {
+	clone := param.DeepCopy()
+	c.unmarkCopy(param, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": clone}})
+	c.refs2.copies[clone] = param
+	return clone
 }
 
 // reportUnreadParamRef reports a parameter $ref that names no definition in the
@@ -159,7 +178,7 @@ func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, ds
 			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path+".schema")
 			if param.Ref != "" {
 				// An alias is written as a copy, which a deep $ref does not name.
-				c.moved.unmark(&parser.OAS3Document{Components: &parser.Components{
+				c.unmarkCopy(def, &parser.OAS3Document{Components: &parser.Components{
 					RequestBodies: map[string]*parser.RequestBody{name: body},
 				}})
 			}
@@ -229,9 +248,12 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 	for _, name := range maputil.SortedKeys(src.Components.Parameters) {
 		param := src.Components.Parameters[name]
 		path := fmt.Sprintf("components.parameters.%s", name)
+		// aliased is the definition an alias writes a copy of.
+		var aliased *parser.Parameter
 		if param != nil && param.Ref != "" {
-			end := followParam(c.paramEnds, c.params3, param)
+			end := followParam(c.paramEnds, c.params3, c.deep, param)
 			def := end.target
+			aliased = def
 			if def == nil {
 				c.addIssueWithContext(result, path,
 					fmt.Sprintf("Parameter definition $ref %q does not lead to a parameter definition; dropped", param.Ref),
@@ -246,6 +268,9 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 			param = def
 		}
 		if converted := c.convertOAS3ParameterToOAS2(param, result, path); converted != nil {
+			if aliased != nil {
+				c.unmarkCopy(aliased, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: converted}})
+			}
 			if dst.Parameters == nil {
 				dst.Parameters = make(map[string]*parser.Parameter)
 			}
@@ -258,7 +283,19 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 // carries nothing but the reference, and is dropped when the parameter it names
 // has no OAS 2.0 form.
 func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, result *ConversionResult, path string) *parser.Parameter {
-	end := followParam(c.paramEnds, c.params3, param)
+	// A deep $ref is written again once the conversion is done, or reported.
+	if c.moved.standsIn(param.Ref) {
+		// A parameter written where nothing is kept is converted here instead.
+		if target := c.deep.param(param.Ref); c.deep.isDropped(target) {
+			if def := followParam(c.paramEnds, c.params3, c.deep, target).target; def != nil {
+				c.reportDroppedRefDescription("parameter", param.Description, result, path)
+				return c.convertOAS3ParameterToOAS2(def, result, path)
+			}
+		}
+		c.reportDroppedRefDescription("parameter", param.Description, result, path)
+		return &parser.Parameter{Ref: param.Ref, Extra: parser.DeepCopyExtensions(param.Extra)}
+	}
+	end := followParam(c.paramEnds, c.params3, c.deep, param)
 	def, unfollowed := end.target, end.unfollowed
 	if def == nil {
 		// OAS 2.0 has no components, and a reference into them left behind could
@@ -312,7 +349,7 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 	bodyEnds := chainEnds[parser.RequestBody]{}
 	for _, name := range names {
 		path := fmt.Sprintf("components.requestBodies.%s", name)
-		end := followRequestBody(bodyEnds, src.Components.RequestBodies, src.Components.RequestBodies[name])
+		end := followRequestBody(bodyEnds, src.Components.RequestBodies, c.deep, src.Components.RequestBodies[name])
 		body, override := end.target, end.description
 		if body == nil {
 			c.addIssue(result, path, "Request body reference cannot be followed; dropped", SeverityCritical)
@@ -326,8 +363,8 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 			param.Description = override
 		}
 		if src.Components.RequestBodies[name].Ref != "" {
-			// An alias is written as a copy, which a deep $ref does not name.
-			c.moved.unmark(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: param}})
+			// An alias is written as a copy.
+			c.unmarkCopy(body, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: param}})
 		}
 
 		defName := name
@@ -349,15 +386,20 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 	}
 }
 
-// followRequestBody returns where a chain of component request body references
-// ends.
-func followRequestBody(ends chainEnds[parser.RequestBody], bodies map[string]*parser.RequestBody, body *parser.RequestBody) chainEnd[parser.RequestBody] {
-	return ends.follow(body,
-		func(b *parser.RequestBody) (string, string) { return b.Ref, b.Description },
-		func(ref string) (*parser.RequestBody, bool) {
-			_, next, found := lookupComponent(bodies, ref, pathutil.RefPrefixRequestBodies)
-			return next, found
-		})
+// followRequestBody returns where a chain of request body references ends,
+// through components and deep $refs alike.
+func followRequestBody(ends chainEnds[parser.RequestBody], bodies map[string]*parser.RequestBody, deep *deepTargets, body *parser.RequestBody) chainEnd[parser.RequestBody] {
+	return ends.follow(body, requestBodyLink, func(ref string) (*parser.RequestBody, bool) {
+		if _, next, found := lookupComponent(bodies, ref, pathutil.RefPrefixRequestBodies); found {
+			return next, true
+		}
+		next := deep.body(ref)
+		return next, next != nil
+	})
+}
+
+func requestBodyLink(body *parser.RequestBody) (ref, description string) {
+	return body.Ref, body.Description
 }
 
 // lookupComponent finds the component a $ref names under prefix.
@@ -392,16 +434,25 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 	var consumes []string
 
 	// A $ref to another operation's request body is converted as that body, into
-	// a copy the marks do not name.
-	copied := false
-	if target := c.deep.body(src.Ref); target != nil {
-		src, copied = target, true
+	// a copy the marks do not name. One ending at a component refers to it.
+	var copied *parser.RequestBody
+	override := ""
+	if c.moved.standsIn(src.Ref) {
+		switch end := c.deep.followBodies(src); {
+		case end.target != nil:
+			src, copied, override = end.target, end.target, end.description
+		case end.unfollowed != "":
+			src = &parser.RequestBody{Ref: end.unfollowed, Description: end.description}
+		}
 	}
 
 	if src.Ref == "" {
 		param, consumes = c.convertOAS3RequestBodyToOAS2(src, result, bodyPath)
-		if copied && param != nil {
-			c.moved.unmark(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": param}})
+		if copied != nil && param != nil {
+			if override != "" && c.isOAS31OrLater(result.SourceOASVersion) {
+				param.Description = override
+			}
+			c.unmarkCopy(copied, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": param}})
 		}
 	} else {
 		var def requestBodyDef
