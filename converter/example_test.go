@@ -185,7 +185,7 @@ func Example_upgradeOAS3() {
 // with OAuth2 flows, custom security schemes, and polymorphic schemas to OAS 3.0.
 func Example_complexConversion() {
 	// Convert a complex OAS 2.0 document with strict mode disabled
-	// to allow for lossy conversions (e.g., collectionFormat may not map exactly)
+	// to allow for lossy conversions (e.g., a "tsv" collectionFormat has no OAS 3.x style)
 	result, err := converter.ConvertWithOptions(
 		converter.WithFilePath("../testdata/petstore-2.0.yaml"),
 		converter.WithTargetVersion("3.0.3"),
@@ -315,4 +315,176 @@ definitions:
 	// Output:
 	// WARNING [definitions.*Pet]: schema name "*Pet" is not a valid OAS 3.x component name; renamed to "Pet"
 	// Owner.pet $ref: #/components/schemas/Pet
+}
+
+// Example_upgradeRewritesNullable demonstrates what an OAS 3.0 to 3.1 upgrade
+// does with nullable. OAS 3.1 has no nullable keyword, so a schema declaring
+// type: string with nullable: true is given type: ["string", "null"], and each
+// rewrite is reported at Info severity.
+func Example_upgradeRewritesNullable() {
+	spec := `
+openapi: 3.0.3
+info:
+  title: Pet API
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: object
+      properties:
+        nickname:
+          type: string
+          nullable: true
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	result, err := converter.ConvertWithOptions(
+		converter.WithParsed(*parsed),
+		converter.WithTargetVersion("3.1.0"),
+		converter.WithIncludeInfo(true),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, issue := range result.Issues {
+		if issue.Path == "components.schemas.Pet.properties.nickname" {
+			fmt.Printf("INFO [%s]: %s\n", issue.Path, issue.Message)
+		}
+	}
+
+	nickname := result.Document.(*parser.OAS3Document).Components.Schemas["Pet"].Properties["nickname"]
+	fmt.Printf("type: %v, nullable: %v\n", nickname.Type, nickname.Nullable)
+	// Output:
+	// INFO [components.schemas.Pet.properties.nickname]: 'nullable: true' replaced by 'null' in 'type'
+	// type: [string null], nullable: false
+}
+
+// Example_arraySerialization demonstrates how an OAS 2.0 collectionFormat
+// becomes an OAS 3.x style and explode. OAS 2.0 joins a query array with commas
+// by default, while OAS 3.x sends one value per element by default, so the
+// converter writes the fields that keep the joining the source had. "tsv" has
+// no OAS 3.x equivalent and is reported.
+func Example_arraySerialization() {
+	spec := `
+swagger: "2.0"
+info:
+  title: Pet API
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      parameters:
+        - name: tags
+          in: query
+          type: array
+          items:
+            type: string
+        - name: ids
+          in: query
+          type: array
+          collectionFormat: pipes
+          items:
+            type: integer
+        - name: colors
+          in: query
+          type: array
+          collectionFormat: multi
+          items:
+            type: string
+        - name: sizes
+          in: query
+          type: array
+          collectionFormat: tsv
+          items:
+            type: string
+      responses:
+        "200":
+          description: OK
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	result, err := converter.ConvertWithOptions(
+		converter.WithParsed(*parsed),
+		converter.WithTargetVersion("3.0.3"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, issue := range result.Issues {
+		if issue.Severity == converter.SeverityWarning {
+			fmt.Printf("WARNING [%s]: %s\n", issue.Path, issue.Message)
+		}
+	}
+
+	doc := result.Document.(*parser.OAS3Document)
+	for _, p := range doc.Paths["/pets"].Get.Parameters {
+		explode := "unset"
+		if p.Explode != nil {
+			explode = fmt.Sprint(*p.Explode)
+		}
+		fmt.Printf("%s: style=%q explode=%s\n", p.Name, p.Style, explode)
+	}
+	// Output:
+	// WARNING [paths./pets.get.parameters[3]]: Parameter uses collectionFormat 'tsv', which OAS 3.x cannot express here
+	// tags: style="form" explode=false
+	// ids: style="pipeDelimited" explode=false
+	// colors: style="" explode=unset
+	// sizes: style="form" explode=false
+}
+
+// Example_downgradeInlinesParameterSchema demonstrates converting a
+// parameter schema to OAS 2.0, where a parameter outside the body declares its
+// type inline and cannot hold a $ref. The converter follows the $ref to the
+// component schema and writes its keywords onto the parameter.
+func Example_downgradeInlinesParameterSchema() {
+	spec := `
+openapi: 3.0.3
+info:
+  title: Pet API
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/Status"
+      responses:
+        "200":
+          description: OK
+components:
+  schemas:
+    Status:
+      type: string
+      enum: [available, sold]
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	result, err := converter.ConvertWithOptions(
+		converter.WithParsed(*parsed),
+		converter.WithTargetVersion("2.0"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	status := result.Document.(*parser.OAS2Document).Paths["/pets"].Get.Parameters[0]
+	fmt.Printf("type: %s, enum: %v, has schema: %v\n", status.Type, status.Enum, status.Schema != nil)
+	fmt.Println("critical issues:", result.CriticalCount)
+	// Output:
+	// type: string, enum: [available sold], has schema: false
+	// critical issues: 0
 }

@@ -38,6 +38,20 @@
 // are detected and emit warnings during downgrade. See the examples in
 // example_test.go for handling issues.
 //
+// # References
+//
+// A local $ref is kept naming the same object where the conversion moves or
+// renames it, request body and body parameter references are converted as what
+// they name, and a path item $ref is carried across. A reference whose target
+// the output does not hold is reported.
+//
+// # Nullable
+//
+// Converting an OAS 3.0 source to 3.1 or later replaces "nullable: true" beside
+// a type with "null" in that type, and drops it where there is no type, since it
+// had no effect there. An enum is left as written. Each rewrite is reported as
+// info.
+//
 // # Array Serialization
 //
 // OAS 2.0 collectionFormat and OAS 3.x style with explode are mapped in both

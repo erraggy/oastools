@@ -64,7 +64,7 @@ func main() {
 	fmt.Println("    3.1 -> 3.2: Minor refinements")
 	fmt.Println()
 	fmt.Println("  Downgrades (may lose features):")
-	fmt.Println("    3.1 -> 3.0: Loses type arrays, some JSON Schema features")
+	fmt.Println("    3.1 -> 3.0: 3.1-only keywords stay in the output and need removing")
 	fmt.Println("    3.1 -> 2.0: Loses webhooks, components, many features")
 	fmt.Println("    3.0 -> 2.0: Loses links, callbacks, components structure")
 	fmt.Println()
