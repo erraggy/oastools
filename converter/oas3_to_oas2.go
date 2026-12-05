@@ -311,6 +311,12 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		c.addIssueWithContext(result, bodyPath, message, context)
 	}
 
+	if firstContent != nil && len(firstContent.Encoding) > 0 {
+		c.addIssueWithContext(result, fmt.Sprintf("%s.content.%s.encoding", bodyPath, firstMediaType),
+			"RequestBody encoding is dropped",
+			"An OAS 2.0 body parameter describes its payload by 'schema' alone")
+	}
+
 	// Create body parameter
 	bodyParam := &parser.Parameter{
 		Name:        "body",

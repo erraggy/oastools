@@ -1789,3 +1789,21 @@ components:
 	assert.Equal(t, "#/paths/~1z/get/parameters/0", item.Put.Parameters[0].Ref)
 	assertNoMarks(t, res.Document)
 }
+
+// OAS 2.0 describes no part of a multipart body beyond its schema.
+func TestOAS3RequestBodyEncodingIsReported(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {type: object, properties: {meta: {type: object}}}
+            encoding: {meta: {contentType: application/xml}}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	requireIssue(t, res, "paths./a.post.requestBody.content.multipart/form-data.encoding", SeverityWarning, "encoding")
+}
