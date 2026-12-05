@@ -303,3 +303,96 @@ func TestInlineDeclarationWritesConstAsEnum(t *testing.T) {
 		})
 	}
 }
+
+// TestInlineAlternativesAreJudgedByWhatTheyName pins that a referenced "null"
+// alternative leaves the other one lone, as an inline "null" does.
+func TestInlineAlternativesAreJudgedByWhatTheyName(t *testing.T) {
+	const source = `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: referenced, in: query, schema: {anyOf: [{$ref: "#/components/schemas/Id"}, {$ref: "#/components/schemas/Nothing"}]}}
+        - {name: composed, in: query, schema: {oneOf: [{allOf: [{type: "null"}]}, {$ref: "#/components/schemas/Id"}]}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Id: {type: integer, minimum: 1}
+    Nothing: {type: "null"}
+`
+	result := convertSpec(t, source, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	for i, p := range doc.Paths["/a"].Get.Parameters {
+		assert.Equal(t, "integer", p.Type, p.Name)
+		require.NotNil(t, p.Minimum, p.Name)
+		reports := reportsAt(result, fmt.Sprintf("paths./a.get.parameters[%d]", i))
+		require.Len(t, reports, 1, p.Name)
+		assert.Contains(t, reports[0], "alternatives", p.Name)
+	}
+}
+
+// TestInlineReportsKeywordsBesideRef pins that what OAS 3.1 applies beside a
+// $ref is reported when OAS 2.0 cannot carry it, and what 3.0 ignores is not.
+func TestInlineReportsKeywordsBesideRef(t *testing.T) {
+	const source = `openapi: %s
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: p, in: query, schema: {$ref: "#/components/schemas/Ids", contains: {type: string}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Ids: {type: array, items: {type: string}}
+    Holder:
+      type: object
+      properties:
+        ids: {$ref: "#/components/schemas/Ids", writeOnly: true}
+`
+	for version, want := range map[string]int{"3.0.3": 0, "3.1.0": 1} {
+		result := convertSpec(t, fmt.Sprintf(source, version), "2.0")
+		assert.Len(t, reportsAt(result, "paths./a.get.parameters[0].schema"), want, version)
+		assert.Len(t, reportsAt(result, "components.schemas.Holder.properties.ids"), want, version)
+	}
+}
+
+// TestInlineMergeKeepsExclusiveWithItsBound pins that the OAS 3.0 exclusive
+// flag travels with the bound written beside it.
+func TestInlineMergeKeepsExclusiveWithItsBound(t *testing.T) {
+	const source = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: other, in: query, schema: {allOf: [{type: integer, maximum: 10, minimum: 1}, {maximum: 5, exclusiveMaximum: true, minimum: 2, exclusiveMinimum: true}]}}
+        - {name: same, in: query, schema: {allOf: [{type: integer, maximum: 10, minimum: 1}, {maximum: 10, exclusiveMaximum: true, minimum: 1, exclusiveMinimum: true}]}}
+        - {name: only, in: query, schema: {allOf: [{type: integer}, {maximum: 5, exclusiveMaximum: true, minimum: 2, exclusiveMinimum: true}]}}
+      responses: {"200": {description: ok}}
+`
+	result := convertSpec(t, source, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	params := paramsByName(doc.Paths["/a"].Get.Parameters)
+
+	other := params["other"]
+	assert.InDelta(t, 10, *other.Maximum, 0)
+	assert.False(t, other.ExclusiveMaximum)
+	assert.InDelta(t, 1, *other.Minimum, 0)
+	assert.False(t, other.ExclusiveMinimum)
+	assert.Len(t, reportsAt(result, "paths./a.get.parameters[0]"), 1)
+
+	same := params["same"]
+	assert.True(t, same.ExclusiveMaximum)
+	assert.True(t, same.ExclusiveMinimum)
+	assert.Empty(t, reportsAt(result, "paths./a.get.parameters[1]"))
+
+	only := params["only"]
+	assert.InDelta(t, 5, *only.Maximum, 0)
+	assert.True(t, only.ExclusiveMaximum)
+	assert.InDelta(t, 2, *only.Minimum, 0)
+	assert.True(t, only.ExclusiveMinimum)
+}

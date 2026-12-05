@@ -188,27 +188,27 @@ func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
 	return out
 }
 
-// choose reads the anyOf or oneOf alternatives into declared. A lone alternative
+// choose reads the anyOf or oneOf alternatives into declared. Each is judged by
+// what it reads as, so "null" may be written behind a $ref. A lone alternative
 // beside "null" is read in full. Of several, only the type and elements of the
 // first OAS 2.0 can name are taken, since one alternative's constraints would
 // narrow what the value may be.
 func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches []*parser.Schema) {
 	var candidates []*parser.Schema
 	for _, branch := range branches {
-		if branch != nil && schemautil.GetPrimaryType(branch) != "null" {
-			candidates = append(candidates, branch)
+		if read := r.read(branch); branch != nil && schemautil.GetPrimaryType(read) != "null" {
+			candidates = append(candidates, read)
 		}
 	}
 	if len(branches) > 1 {
 		r.alternatives = keyword
 	}
 	if len(candidates) == 1 {
-		r.merge(declared, r.read(candidates[0]))
+		r.merge(declared, candidates[0])
 		return
 	}
 	var chosen *parser.Schema
-	for _, branch := range candidates {
-		read := r.read(branch)
+	for _, read := range candidates {
 		t := schemautil.GetPrimaryType(read)
 		if t == "" {
 			continue
@@ -248,10 +248,8 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 	mergeKeyword(r, &dst.Format, src.Format)
 	mergeKeyword(r, &dst.Const, src.Const)
 	mergeKeyword(r, &dst.Enum, src.Enum)
-	mergeKeyword(r, &dst.Maximum, src.Maximum)
-	mergeKeyword(r, &dst.ExclusiveMaximum, src.ExclusiveMaximum)
-	mergeKeyword(r, &dst.Minimum, src.Minimum)
-	mergeKeyword(r, &dst.ExclusiveMinimum, src.ExclusiveMinimum)
+	r.mergeBound(&dst.Maximum, &dst.ExclusiveMaximum, src.Maximum, src.ExclusiveMaximum)
+	r.mergeBound(&dst.Minimum, &dst.ExclusiveMinimum, src.Minimum, src.ExclusiveMinimum)
 	mergeKeyword(r, &dst.MaxLength, src.MaxLength)
 	mergeKeyword(r, &dst.MinLength, src.MinLength)
 	mergeKeyword(r, &dst.Pattern, src.Pattern)
@@ -261,6 +259,18 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 	mergeKeyword(r, &dst.MultipleOf, src.MultipleOf)
 	mergeKeyword(r, &dst.Items, src.Items)
 	mergeKeyword(r, &dst.PrefixItems, src.PrefixItems)
+}
+
+// mergeBound merges one bound with its exclusive keyword. The boolean spelling
+// of that keyword qualifies the bound written beside it, so it is not taken
+// across to a different one.
+func (r *inlineReader) mergeBound(bound **float64, exclusive *any, srcBound *float64, srcExclusive any) {
+	if _, flag := srcExclusive.(bool); flag && *bound != nil && srcBound != nil && **bound != *srcBound {
+		r.conflict = true
+		return
+	}
+	mergeKeyword(r, bound, srcBound)
+	mergeKeyword(r, exclusive, srcExclusive)
 }
 
 func mergeKeyword[T any](r *inlineReader, dst *T, src T) {
