@@ -71,6 +71,10 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 		return nil
 	}
 
+	if param.Ref != "" {
+		return c.convertOAS3ParameterRefToOAS2(param, result, path)
+	}
+
 	// Cookie parameters are not supported in OAS 2.0
 	if param.In == "cookie" {
 		c.addIssue(result, path, "Cookie parameters are not supported in OAS 2.0", SeverityCritical)
@@ -78,7 +82,6 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	}
 
 	converted := &parser.Parameter{
-		Ref:         param.Ref, // Copy $ref field
 		Name:        param.Name,
 		In:          param.In,
 		Description: param.Description,

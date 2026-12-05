@@ -1,0 +1,21 @@
+name: "Convert referenced OAS 3.0 bodies to OAS 2.0"
+description: "A request body reached by $ref becomes a body parameter (#574)"
+
+inputs:
+  - base: refbody-oas30
+    as: "converted"
+  - base: refbody-oas2
+    as: "expected"
+
+pipeline:
+  - step: parse-all
+  - step: validate-all
+    expect: valid
+  - step: convert-all
+    config:
+      target-version: "2.0"
+  - step: validate-all
+    expect: valid
+  - step: diff
+    assertions:
+      - change-count: 0

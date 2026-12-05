@@ -1,8 +1,10 @@
 package converter
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -130,4 +132,91 @@ func TestDeepCopyValueCopiesTypedContainers(t *testing.T) {
 type withHidden struct {
 	Tags   []string
 	hidden string
+}
+
+func TestOAS2FormDataEnumAndDefaultAreCopied(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+swagger: "2.0"
+info: {title: tags, version: "1"}
+paths:
+  /items:
+    post:
+      consumes: [multipart/form-data]
+      parameters:
+        - name: tags
+          in: formData
+          type: array
+          default: [red]
+          enum: [[red], [blue]]
+          items: {type: string, enum: [red, blue], default: [red]}
+      responses: {"200": {description: ok}}
+`)))
+	require.NoError(t, err)
+	res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"))
+	require.NoError(t, err)
+
+	body := res.Document.(*parser.OAS3Document).Paths["/items"].Post.RequestBody
+	tags := body.Content["multipart/form-data"].Schema.Properties["tags"]
+	tags.Default.([]any)[0] = "green"
+	tags.Enum[0].([]any)[0] = "green"
+	items := tags.Items.(*parser.Schema)
+	items.Enum[0] = "green"
+	items.Default.([]any)[0] = "green"
+
+	source := parsed.Document.(*parser.OAS2Document).Paths["/items"].Post.Parameters[0]
+	assert.Equal(t, []any{"red"}, source.Default)
+	assert.Equal(t, []any{"red"}, source.Enum[0])
+	assert.Equal(t, "red", source.Items.Enum[0])
+	assert.Equal(t, []any{"red"}, source.Items.Default)
+}
+
+// A constraint the converter moves into a schema is a pointer, and writing
+// through it must not reach the source or another operation's copy.
+func TestOAS2ConstraintsAreCopied(t *testing.T) {
+	const constraints = `maximum: 9, minimum: 1, maxLength: 9, minLength: 1, maxItems: 9, minItems: 1, multipleOf: 3`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(strings.ReplaceAll(`
+swagger: "2.0"
+info: {title: tags, version: "1"}
+parameters:
+  Field: {name: field, in: formData, type: array, C, items: {type: integer, C}}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, type: integer, C}]
+      responses: {"200": {description: ok, headers: {X-N: {type: integer, C}}}}
+    post:
+      parameters: [{$ref: "#/parameters/Field"}]
+      responses: {"200": {description: ok}}
+`, "C", constraints))))
+	require.NoError(t, err)
+	res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"))
+	require.NoError(t, err)
+	doc := res.Document.(*parser.OAS3Document)
+	source := parsed.Document.(*parser.OAS2Document)
+
+	field := doc.Paths["/a"].Post.RequestBody.Content["application/x-www-form-urlencoded"].Schema.Properties["field"]
+	for name, s := range map[string]*parser.Schema{
+		"formData":  field,
+		"items":     field.Items.(*parser.Schema),
+		"parameter": doc.Paths["/a"].Get.Parameters[0].Schema,
+		"header":    doc.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].Schema,
+	} {
+		*s.Maximum, *s.Minimum, *s.MultipleOf = 100, 100, 100
+		*s.MaxLength, *s.MinLength, *s.MaxItems, *s.MinItems = 100, 100, 100, 100
+		for from, got := range map[string][]any{
+			"field":     {source.Parameters["Field"].Maximum, source.Parameters["Field"].Minimum, source.Parameters["Field"].MultipleOf, source.Parameters["Field"].MaxLength, source.Parameters["Field"].MinLength, source.Parameters["Field"].MaxItems, source.Parameters["Field"].MinItems},
+			"items":     {source.Parameters["Field"].Items.Maximum, source.Parameters["Field"].Items.Minimum, source.Parameters["Field"].Items.MultipleOf, source.Parameters["Field"].Items.MaxLength, source.Parameters["Field"].Items.MinLength, source.Parameters["Field"].Items.MaxItems, source.Parameters["Field"].Items.MinItems},
+			"parameter": {source.Paths["/a"].Get.Parameters[0].Maximum, source.Paths["/a"].Get.Parameters[0].Minimum, source.Paths["/a"].Get.Parameters[0].MultipleOf, source.Paths["/a"].Get.Parameters[0].MaxLength, source.Paths["/a"].Get.Parameters[0].MinLength, source.Paths["/a"].Get.Parameters[0].MaxItems, source.Paths["/a"].Get.Parameters[0].MinItems},
+			"header":    {source.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].Maximum, source.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].Minimum, source.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].MultipleOf, source.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].MaxLength, source.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].MinLength, source.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].MaxItems, source.Paths["/a"].Get.Responses.Codes["200"].Headers["X-N"].MinItems},
+		} {
+			for _, p := range got {
+				switch v := p.(type) {
+				case *float64:
+					assert.NotEqual(t, 100.0, *v, "writing %s reached the source %s", name, from)
+				case *int:
+					assert.NotEqual(t, 100, *v, "writing %s reached the source %s", name, from)
+				}
+			}
+		}
+	}
 }

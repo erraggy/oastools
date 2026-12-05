@@ -65,8 +65,8 @@ func MediaTypeKey(mediaType string) string {
 	return mime.FormatMediaType(parsed, params)
 }
 
-// mediaTypeEssence is MediaTypeKey without parameters.
-func mediaTypeEssence(mediaType string) string {
+// MediaTypeEssence is MediaTypeKey without parameters.
+func MediaTypeEssence(mediaType string) string {
 	trimmed := strings.TrimSpace(mediaType)
 	if parsed, _, err := mime.ParseMediaType(trimmed); err == nil {
 		return parsed
@@ -92,8 +92,8 @@ const (
 // Parameters are ignored on both sides, so `application/*; charset=utf-8` is the
 // range `application/*`.
 func MediaTypeMatchRank(pattern, mediaType string) (int, bool) {
-	pattern = mediaTypeEssence(pattern)
-	mediaType = mediaTypeEssence(mediaType)
+	pattern = MediaTypeEssence(pattern)
+	mediaType = MediaTypeEssence(mediaType)
 
 	if pattern == "*/*" {
 		return MediaTypeMatchAny, true

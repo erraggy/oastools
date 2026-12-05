@@ -164,3 +164,13 @@ func deepCopyEnumValues(v []any) []any {
 	}
 	return cp
 }
+
+// clonePtr returns a pointer to a copy of what p points at, or nil. The numeric
+// constraints are pointers, so assigning one across shares it.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}

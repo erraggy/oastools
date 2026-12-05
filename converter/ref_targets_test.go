@@ -258,7 +258,7 @@ paths:
 	assertNoMarks(t, res.Document)
 }
 
-// A body parameter that became a request body is no longer a parameter.
+// A parameter $ref naming a response has nothing to name once converted.
 func TestMovedRefTargetOfAnotherKind(t *testing.T) {
 	res := convertSpecText(t, `
 swagger: "2.0"
@@ -266,10 +266,9 @@ info: {title: t, version: "1"}
 paths:
   /a:
     post:
-      parameters: [{name: b, in: body, schema: {type: string}}]
       responses: {"200": {description: ok}}
     put:
-      parameters: [{$ref: "#/paths/~1a/post/parameters/0"}]
+      parameters: [{$ref: "#/paths/~1a/post/responses/200"}]
       responses: {"200": {description: ok}}
 `, "3.0.3")
 	assert.Empty(t, res.Document.(*parser.OAS3Document).Paths["/a"].Put.Parameters)
@@ -1082,7 +1081,11 @@ components:
 	doc := res.Document.(*parser.OAS2Document)
 	assert.Empty(t, doc.Parameters)
 	assert.Empty(t, doc.Paths["/a"].Put.Parameters)
-	assert.Equal(t, 3, strings.Count(issueText(res), "is not in the converted document"), "%v", res.Issues)
+	// Both aliases, and the operation's reference to one, reach the cookie
+	// parameter, which has no OAS 2.0 form.
+	requireIssue(t, res, "components.parameters.Alias", SeverityCritical, "Cookie")
+	requireIssue(t, res, "components.parameters.Second", SeverityCritical, "Cookie")
+	requireIssue(t, res, "paths./a.put.parameters[0]", SeverityCritical, "cookie")
 }
 
 func TestUnusedPrefix(t *testing.T) {

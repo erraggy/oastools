@@ -7,6 +7,7 @@ import (
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/overlay"
@@ -28,9 +29,11 @@ const (
 )
 
 const (
-	mediaTypeJSON      = httputil.MediaTypeJSON
-	schemeHTTPS        = "https"
-	paramInFormData    = "formData"
+	mediaTypeJSON   = httputil.MediaTypeJSON
+	schemeHTTPS     = "https"
+	paramInFormData = "formData"
+	// paramTypeFile is the OAS 2.0 type of an uploaded file.
+	paramTypeFile      = "file"
 	securityTypeOAuth2 = "oauth2"
 	securityTypeHTTP   = "http"
 )
@@ -150,6 +153,22 @@ type Converter struct {
 	// moved is the deep $refs of the conversion in progress, nil when it has
 	// none.
 	moved *movedRefs
+	// reportedMedia holds the request body media types whose OAS 3.2 fields the
+	// conversion to OAS 2.0 in progress has reported as dropped.
+	reportedMedia map[*parser.MediaType]bool
+	// deep reads what the deep $refs of the conversion in progress name, nil when
+	// it has none.
+	deep *deepTargets
+	// refs2 follows the parameter references of the OAS 2.0 to 3.x conversion
+	// in progress.
+	refs2 oas2Refs
+	// params3, paramEnds, sourceRequestBodies and bodyDefs follow the parameter
+	// and request body references of the OAS 3.x to 2.0 conversion in progress.
+	// bodyDefs is keyed by the components.requestBodies name.
+	params3             paramutil.Resolver
+	paramEnds           chainEnds[parser.Parameter]
+	sourceRequestBodies map[string]*parser.RequestBody
+	bodyDefs            map[string]requestBodyDef
 }
 
 // New creates a new Converter instance with default settings

@@ -38,6 +38,9 @@ type movedRefs struct {
 	// markPrefix begins each mark key, and marks numbers the exact keys made.
 	markPrefix string
 	marks      map[string]int
+	// copied holds the mark keys on copies, which a $ref goes to only where the
+	// object itself is not in the output.
+	copied map[string]bool
 	// placeholders numbers the exact placeholders made, and the rest hold, by
 	// that number, the $ref as written, its mark, and where it was written.
 	placeholders map[string]int
@@ -55,6 +58,16 @@ type movedRefs struct {
 type booleanSlot struct {
 	keyword string
 	value   bool
+}
+
+// standsIn reports whether ref is a placeholder for a deep $ref, which
+// restoreDeepRefs writes out or reports once the conversion is done.
+func (m *movedRefs) standsIn(ref string) bool {
+	if m == nil {
+		return false
+	}
+	_, ok := m.placeholders[ref]
+	return ok
 }
 
 // deepLocalRef reports whether ref is a local pointer past a component, such as
@@ -241,6 +254,7 @@ func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked 
 	moved := &movedRefs{
 		markPrefix:   unusedPrefix(data, refMarkPrefix, "x-"),
 		marks:        make(map[string]int),
+		copied:       make(map[string]bool),
 		placeholders: make(map[string]int),
 		booleans:     make(map[int]booleanSlot),
 	}
@@ -431,6 +445,7 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 	// Of several copies, the first by pointer, so the choice does not follow
 	// map order.
 	found := make(map[markedAt]string)
+	copies := make(map[markedAt]string)
 	visitRefNodes(result.Document, func(path []string, n refNode) {
 		if n.extra == nil {
 			return
@@ -442,8 +457,12 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 			}
 			pointer := pointerKey(path)
 			at := markedAt{id, n.kind}
-			if first, ok := found[at]; !ok || pointer < first {
-				found[at] = pointer
+			into := found
+			if moved.copied[key] {
+				into = copies
+			}
+			if first, ok := into[at]; !ok || pointer < first {
+				into[at] = pointer
 			}
 			delete(*n.extra, key)
 		}
@@ -451,6 +470,12 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 			*n.extra = nil
 		}
 	})
+
+	for at, pointer := range copies {
+		if _, held := found[at]; !held {
+			found[at] = pointer
+		}
+	}
 
 	spell := refSpeller(result.Document)
 	var output any
@@ -761,6 +786,32 @@ func (m *movedRefs) unmarked(schema *parser.Schema) *parser.Schema {
 		}
 	})
 	return clone
+}
+
+// demote turns the marks on a copy into ones a $ref follows only where the
+// object the copy was made from is not in the output.
+func (m *movedRefs) demote(root any) {
+	if m == nil {
+		return
+	}
+	var held []string
+	visitRefNodes(root, func(_ []string, n refNode) {
+		if n.extra == nil {
+			return
+		}
+		held = held[:0]
+		for key := range *n.extra {
+			if _, mark := m.marks[key]; mark && !m.copied[key] {
+				held = append(held, key)
+			}
+		}
+		for _, key := range held {
+			second := key + "-copy"
+			m.marks[second], m.copied[second] = m.marks[key], true
+			delete(*n.extra, key)
+			(*n.extra)[second] = true
+		}
+	})
 }
 
 // carry gives each object of to the marks of the object at the same place in

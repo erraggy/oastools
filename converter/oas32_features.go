@@ -282,14 +282,17 @@ func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, prefix st
 	if mt == nil {
 		return
 	}
-	if mt.ItemSchema != nil {
-		report(prefix, "itemSchema")
-	}
-	if mt.ItemEncoding != nil {
-		report(prefix, "itemEncoding")
-	}
-	if len(mt.PrefixEncoding) > 0 {
-		report(prefix, "prefixEncoding")
+	// A request body converted to OAS 2.0 has these reported as dropped already.
+	if !c.reportedMedia[mt] {
+		if mt.ItemSchema != nil {
+			report(prefix, "itemSchema")
+		}
+		if mt.ItemEncoding != nil {
+			report(prefix, "itemEncoding")
+		}
+		if len(mt.PrefixEncoding) > 0 {
+			report(prefix, "prefixEncoding")
+		}
 	}
 	for name, ex := range mt.Examples {
 		detectOAS32ExampleFeatures(ex, prefix+".examples."+name, report)
