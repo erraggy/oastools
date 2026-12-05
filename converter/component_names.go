@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -50,10 +51,20 @@ type componentRenames struct {
 // nor one chosen for another name, so no two components merge. Names are visited
 // in sorted order so the suffix a collision receives does not depend on Go's map
 // order.
-func (c *Converter) planComponentRenames(src *parser.OAS2Document, result *ConversionResult) *componentRenames {
+func (c *Converter) planComponentRenames(src *parser.OAS2Document, refs *oas2Refs, result *ConversionResult) *componentRenames {
+	// A formData definition becomes no component, so its name needs no rename.
+	params := src.Parameters
+	for name, param := range src.Parameters {
+		if def, _ := refs.follow(param); def != nil && def.In == paramInFormData {
+			if len(params) == len(src.Parameters) {
+				params = maps.Clone(src.Parameters)
+			}
+			delete(params, name)
+		}
+	}
 	return &componentRenames{
 		schemas:   planKind(c, kindSchemas, src.Definitions, result),
-		params:    planKind(c, kindParams, src.Parameters, result),
+		params:    planKind(c, kindParams, params, result),
 		responses: planKind(c, kindResponses, src.Responses, result),
 		security:  planKind(c, kindSecurity, src.SecurityDefinitions, result),
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -28,9 +29,12 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	c.dropOAS31InfoFields(dst.Info, targetVersion, result)
 	c.dropFreeTextTermsOfService(dst.Info, result)
 
-	renames := c.planComponentRenames(src, result)
+	params := paramutil.NewOAS2Resolver(src)
+	ends := chainEnds[parser.Parameter]{}
+	renames := c.planComponentRenames(src, &oas2Refs{params: params, ends: ends}, result)
 	c.renames = renames
-	defer func() { c.renames = nil }()
+	c.refs2 = newOAS2Refs(src, params, ends, renames)
+	defer func() { c.renames, c.refs2 = nil, oas2Refs{} }()
 
 	// Convert components
 	if src.Definitions != nil || src.Parameters != nil || src.Responses != nil || src.SecurityDefinitions != nil {
@@ -48,11 +52,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 
 		renames.addDiscriminatorMappings(src, dst)
 
-		// Convert parameters
-		for name, param := range src.Parameters {
-			path := fmt.Sprintf("parameters.%s", name)
-			dst.Components.Parameters[renames.paramName(name)] = c.convertOAS2ParameterToOAS3(param, result, path)
-		}
+		c.convertOAS2ParameterDefinitions(src, dst, result)
 
 		// Convert responses
 		for name, response := range src.Responses {
@@ -72,6 +72,8 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 		convertedPathItem := c.convertOAS2PathItemToOAS3(pathItem, src, result, fmt.Sprintf("paths.%s", pathPattern))
 		dst.Paths[pathPattern] = convertedPathItem
 	}
+
+	c.reportOAS2FormDataDefinitions(src, result)
 
 	// Handle external docs
 	if src.ExternalDocs != nil {
@@ -142,22 +144,35 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 
 	// OAS 3.x has no body or formData parameter location, so a path item's own
 	// belong to each operation under it, which turns them into a request body.
+	params, _ := c.resolveBodyParams(src.Parameters)
 	var remapped []*parser.Parameter
-	for _, param := range src.Parameters {
-		if isRequestBodyParam(param) {
-			remapped = append(remapped, param)
+	hasOperation := slices.ContainsFunc(standardHTTPMethods, func(m httpMethod) bool { return m.getter(src) != nil })
+	for i, param := range params {
+		if !isRequestBodyParam(param) {
+			continue
+		}
+		remapped = append(remapped, param)
+		if !hasOperation {
+			c.addIssueWithContext(result, fmt.Sprintf("%s.parameters[%d]", pathPrefix, i),
+				fmt.Sprintf("Path item %s parameter is dropped: the path item has no operation to give a request body", param.In),
+				"OAS 3.x has no body or formData parameter location")
 		}
 	}
 
 	dst := &parser.PathItem{
 		Summary:     src.Summary,
 		Description: src.Description,
-		Parameters:  c.convertNonBodyParameters(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
+		Parameters:  c.convertNonBodyParameters(params, result, fmt.Sprintf("%s.parameters", pathPrefix)),
 		Extra:       parser.DeepCopyExtensions(src.Extra),
 	}
 
 	// Convert each standard operation using the shared helper
 	convertStandardOperations(src, dst, pathPrefix, func(op *parser.Operation, path string) *parser.Operation {
+		if resolved, replaced := c.resolveBodyParams(op.Parameters); replaced {
+			own := *op
+			own.Parameters = resolved
+			op = &own
+		}
 		return c.convertOAS2OperationToOAS3(withInheritedBodyParams(op, remapped), doc, result, path)
 	})
 
@@ -192,16 +207,8 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 	}
 
 	// Convert consumes to requestBody
-	hasBodyParam := false
-	for _, param := range src.Parameters {
-		if param != nil && param.In == "body" {
-			hasBodyParam = true
-			break
-		}
-	}
-
-	if hasBodyParam {
-		dst.RequestBody = c.convertOAS2RequestBody(src, doc, result)
+	if i := slices.IndexFunc(src.Parameters, func(p *parser.Parameter) bool { return p != nil && p.In == parser.ParamInBody }); i >= 0 {
+		dst.RequestBody = c.convertOAS2RequestBody(src.Parameters[i], src, doc, result, opPath)
 	}
 
 	// Convert formData parameters to requestBody
@@ -226,21 +233,9 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 	return dst
 }
 
-// convertOAS2RequestBody converts OAS 2.0 body parameters and consumes to OAS 3.x requestBody
-func (c *Converter) convertOAS2RequestBody(src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult) *parser.RequestBody {
-	// Find body parameter
-	var bodyParam *parser.Parameter
-	for _, param := range src.Parameters {
-		if param != nil && param.In == "body" {
-			bodyParam = param
-			break
-		}
-	}
-
-	if bodyParam == nil {
-		return nil
-	}
-
+// oas2RequestBodyFromParameter converts a body parameter into a request body
+// taking the given media types. schemaPath locates the schema in issues.
+func (c *Converter) oas2RequestBodyFromParameter(bodyParam *parser.Parameter, mediaTypes []string, result *ConversionResult, schemaPath string) *parser.RequestBody {
 	requestBody := &parser.RequestBody{
 		Description: bodyParam.Description,
 		Required:    bodyParam.Required,
@@ -248,15 +243,9 @@ func (c *Converter) convertOAS2RequestBody(src *parser.Operation, doc *parser.OA
 		Extra:       parser.DeepCopyExtensions(bodyParam.Extra),
 	}
 
-	// Get consumes media types
-	consumes := c.getConsumes(src, doc)
-	if len(consumes) == 0 {
-		consumes = []string{getDefaultMediaType()}
-	}
-
 	// Convert schema once; deep-copy per media type to avoid shared mutation.
-	convertedSchema := c.convertOAS2SchemaToOAS3(bodyParam.Schema, result.TargetOASVersion, result, "requestBody")
-	for _, mediaType := range consumes {
+	convertedSchema := c.convertOAS2SchemaToOAS3(bodyParam.Schema, result.TargetOASVersion, result, schemaPath)
+	for _, mediaType := range mediaTypes {
 		requestBody.Content[mediaType] = &parser.MediaType{
 			Schema: convertedSchema.DeepCopy(),
 		}
@@ -271,6 +260,9 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 	hasFile := false
 	for _, param := range src.Parameters {
 		if param != nil && param.In == paramInFormData {
+			if c.refs2.formUsed != nil {
+				c.refs2.formUsed[param] = true
+			}
 			formDataParams = append(formDataParams, param)
 			if param.Type == "file" {
 				hasFile = true
@@ -310,15 +302,15 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		// Transfer validation properties from OAS 2.0 parameter to schema
 		propSchema.Default = deepCopyValue(param.Default)
 		propSchema.Enum = deepCopyEnumValues(param.Enum)
-		propSchema.Maximum = param.Maximum
-		propSchema.Minimum = param.Minimum
-		propSchema.MaxLength = param.MaxLength
-		propSchema.MinLength = param.MinLength
+		propSchema.Maximum = clonePtr(param.Maximum)
+		propSchema.Minimum = clonePtr(param.Minimum)
+		propSchema.MaxLength = clonePtr(param.MaxLength)
+		propSchema.MinLength = clonePtr(param.MinLength)
 		propSchema.Pattern = param.Pattern
-		propSchema.MaxItems = param.MaxItems
-		propSchema.MinItems = param.MinItems
+		propSchema.MaxItems = clonePtr(param.MaxItems)
+		propSchema.MinItems = clonePtr(param.MinItems)
 		propSchema.UniqueItems = param.UniqueItems
-		propSchema.MultipleOf = param.MultipleOf
+		propSchema.MultipleOf = clonePtr(param.MultipleOf)
 		if param.ExclusiveMaximum {
 			if c.isOAS31OrLater(result.TargetOASVersion) {
 				if param.Maximum != nil {
@@ -393,15 +385,15 @@ func convertOAS2ItemsToSchema(c *Converter, items *parser.Items, result *Convers
 		Format:      items.Format,
 		Default:     deepCopyValue(items.Default),
 		Enum:        deepCopyEnumValues(items.Enum),
-		Maximum:     items.Maximum,
-		Minimum:     items.Minimum,
-		MaxLength:   items.MaxLength,
-		MinLength:   items.MinLength,
+		Maximum:     clonePtr(items.Maximum),
+		Minimum:     clonePtr(items.Minimum),
+		MaxLength:   clonePtr(items.MaxLength),
+		MinLength:   clonePtr(items.MinLength),
 		Pattern:     items.Pattern,
-		MaxItems:    items.MaxItems,
-		MinItems:    items.MinItems,
+		MaxItems:    clonePtr(items.MaxItems),
+		MinItems:    clonePtr(items.MinItems),
 		UniqueItems: items.UniqueItems,
-		MultipleOf:  items.MultipleOf,
+		MultipleOf:  clonePtr(items.MultipleOf),
 		Extra:       parser.DeepCopyExtensions(items.Extra),
 	}
 	if items.ExclusiveMaximum {
@@ -454,6 +446,7 @@ func (c *Converter) convertNonBodyParameters(params []*parser.Parameter, result 
 		if isRequestBodyParam(param) {
 			return nil
 		}
+		c.reportUnreadParamRef(param, result, path)
 		return c.convertOAS2ParameterToOAS3(param, result, path)
 	})
 }

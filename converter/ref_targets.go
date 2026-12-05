@@ -57,6 +57,16 @@ type booleanSlot struct {
 	value   bool
 }
 
+// standsIn reports whether ref is a placeholder for a deep $ref, which
+// restoreDeepRefs writes out or reports once the conversion is done.
+func (m *movedRefs) standsIn(ref string) bool {
+	if m == nil {
+		return false
+	}
+	_, ok := m.placeholders[ref]
+	return ok
+}
+
 // deepLocalRef reports whether ref is a local pointer past a component, such as
 // "#/definitions/Pet/properties/id" or any pointer into paths. A pointer to a
 // whole component is rewritten by its prefix and is not one.
@@ -748,7 +758,17 @@ func (m *movedRefs) equal(a, b *parser.Schema) bool {
 
 func (m *movedRefs) unmarked(schema *parser.Schema) *parser.Schema {
 	clone := schema.DeepCopy()
-	visitRefNodes(clone, func(_ []string, n refNode) {
+	m.unmark(clone)
+	return clone
+}
+
+// unmark removes this conversion's marks from a document or schema, for a copy
+// that must not be taken for the object it was made from.
+func (m *movedRefs) unmark(root any) {
+	if m == nil {
+		return
+	}
+	visitRefNodes(root, func(_ []string, n refNode) {
 		if n.extra == nil || *n.extra == nil {
 			return
 		}
@@ -760,7 +780,6 @@ func (m *movedRefs) unmarked(schema *parser.Schema) *parser.Schema {
 			*n.extra = nil
 		}
 	})
-	return clone
 }
 
 // carry gives each object of to the marks of the object at the same place in

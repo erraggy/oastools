@@ -5,6 +5,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -37,6 +38,9 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		return fmt.Errorf("converter: source document is not an OAS3Document")
 	}
 
+	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
+	defer func() { c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs = nil, nil, nil, nil }()
+
 	// Create the OAS 2.0 document
 	dst := &parser.OAS2Document{
 		Swagger:    "2.0",
@@ -54,6 +58,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	// Convert components
 	if src.Components != nil {
 		c.sourceHeaders = src.Components.Headers
+		c.sourceRequestBodies = src.Components.RequestBodies
 
 		// Convert schemas
 		if len(src.Components.Schemas) > 0 {
@@ -64,17 +69,9 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 			}
 		}
 
-		// Convert parameters
-		if len(src.Components.Parameters) > 0 {
-			dst.Parameters = make(map[string]*parser.Parameter)
-			for name, param := range src.Components.Parameters {
-				path := fmt.Sprintf("components.parameters.%s", name)
-				convertedParam := c.convertOAS3ParameterToOAS2(param, result, path)
-				if convertedParam != nil {
-					dst.Parameters[name] = convertedParam
-				}
-			}
-		}
+		// Convert parameters and request bodies, which share a map in OAS 2.0
+		c.convertOAS3ParameterDefinitions(src, dst, result)
+		c.convertOAS3RequestBodyDefinitions(src, dst, result)
 
 		// Convert responses
 		if len(src.Components.Responses) > 0 {
@@ -125,6 +122,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format
 	c.rewriteAllRefsOAS3ToOAS2(dst)
+	c.reportUnusedRequestBodyMediaTypes(dst, result)
 
 	c.sourceHeaders = nil
 
@@ -228,15 +226,7 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 
 	// Convert requestBody to body parameter and consumes
 	if src.RequestBody != nil {
-		bodyParam, consumes := c.convertOAS3RequestBodyToOAS2(src.RequestBody, result, opPath)
-		if bodyParam != nil {
-			dst.Parameters = append(dst.Parameters, bodyParam)
-		}
-		if len(consumes) > 0 {
-			dst.Consumes = consumes
-			// Merge into document-level consumes
-			doc.Consumes = mergeStringArrays(doc.Consumes, consumes)
-		}
+		c.addOAS3RequestBody(src.RequestBody, dst, doc, result, opPath+".requestBody")
 	}
 
 	// Convert responses
@@ -289,8 +279,14 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 }
 
 // convertOAS3RequestBodyToOAS2 converts an OAS 3.x requestBody to OAS 2.0 body parameter
-func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, result *ConversionResult, opPath string) (*parser.Parameter, []string) {
-	if requestBody == nil || len(requestBody.Content) == 0 {
+func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
+	if requestBody == nil {
+		return nil, nil
+	}
+	if len(requestBody.Content) == 0 {
+		c.addIssueWithContext(result, bodyPath,
+			"RequestBody has no content; dropped",
+			"A request body describes its payload under 'content', which OAS 3.x requires")
 		return nil, nil
 	}
 
@@ -301,7 +297,7 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 	if len(requestBody.Content) > 1 {
 		message, context := multipleMediaTypeIssue("RequestBody", len(requestBody.Content), firstMediaType,
 			"consumes", "the body parameter falls back to the empty schema")
-		c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody", opPath), message, context)
+		c.addIssueWithContext(result, bodyPath, message, context)
 	}
 
 	// Create body parameter
@@ -314,14 +310,14 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 	}
 
 	if firstContent != nil {
-		schemaPath := fmt.Sprintf("%s.requestBody.content.%s.schema", opPath, firstMediaType)
+		schemaPath := fmt.Sprintf("%s.content.%s.schema", bodyPath, firstMediaType)
 		bodyParam.Schema = c.convertOAS3SchemaToOAS2(firstContent.Schema, result, schemaPath)
 	}
 	if bodyParam.Schema == nil {
 		// A Swagger 2.0 body parameter requires 'schema', so one has to be
 		// written even when the request body offered none. The empty schema
 		// admits any value, which is what an unconstrained body means.
-		c.addIssueWithContext(result, fmt.Sprintf("%s.requestBody", opPath),
+		c.addIssueWithContext(result, bodyPath,
 			"RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema",
 			"A Swagger 2.0 body parameter must carry 'schema'. Describe the body in the request body's content to keep the constraint")
 		bodyParam.Schema = &parser.Schema{}

@@ -520,3 +520,41 @@ func TestResolver_ReadsEncodedLocalPointers(t *testing.T) {
 		})
 	}
 }
+
+func TestResolverName(t *testing.T) {
+	r := paramutil.NewOAS3Resolver(&parser.OAS3Document{Components: &parser.Components{Parameters: map[string]*parser.Parameter{
+		"a/b":   {Name: "q", In: "query"},
+		"Alias": {Ref: "#/components/parameters/a~1b"},
+	}}})
+	for ref, want := range map[string]string{
+		"#/components/parameters/a~1b":        "a/b",
+		"#%2Fcomponents%2Fparameters%2FAlias": "Alias",
+		"#/components/parameters/Al%69as":     "Alias",
+	} {
+		name, ok := r.Name(ref)
+		assert.True(t, ok, ref)
+		assert.Equal(t, want, name, ref)
+	}
+	_, ok := r.Name("#/components/parameters/Missing")
+	assert.False(t, ok)
+
+	name, ok := paramutil.NewOAS2Resolver(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{
+		"Limit": {Name: "limit", In: "query"},
+	}}).Name("#/parameters/Limit")
+	assert.True(t, ok)
+	assert.Equal(t, "Limit", name)
+}
+
+func TestResolverTarget(t *testing.T) {
+	r := paramutil.NewOAS3Resolver(&parser.OAS3Document{Components: &parser.Components{Parameters: map[string]*parser.Parameter{
+		"End":   {Name: "q", In: "query"},
+		"Alias": {Ref: "#/components/parameters/End"},
+	}}})
+	// One hop only: an alias is returned as it stands.
+	target, ok := r.Target("#/components/parameters/Alias")
+	assert.True(t, ok)
+	assert.Equal(t, "#/components/parameters/End", target.Ref)
+
+	_, ok = r.Target("#/components/parameters/Missing")
+	assert.False(t, ok)
+}

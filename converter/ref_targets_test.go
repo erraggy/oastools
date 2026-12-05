@@ -1082,7 +1082,11 @@ components:
 	doc := res.Document.(*parser.OAS2Document)
 	assert.Empty(t, doc.Parameters)
 	assert.Empty(t, doc.Paths["/a"].Put.Parameters)
-	assert.Equal(t, 3, strings.Count(issueText(res), "is not in the converted document"), "%v", res.Issues)
+	// Neither alias names a parameter definition that can be written out, and the
+	// operation's reference is left naming the removed cookie parameter.
+	requireIssue(t, res, "components.parameters.Alias", SeverityWarning, "does not lead to a parameter definition")
+	requireIssue(t, res, "components.parameters.Second", SeverityWarning, "does not lead to a parameter definition")
+	assert.Equal(t, 1, strings.Count(issueText(res), "is not in the converted document"), "%v", res.Issues)
 }
 
 func TestUnusedPrefix(t *testing.T) {

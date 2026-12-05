@@ -482,6 +482,15 @@ requestBody:
         $ref: '#/components/schemas/Pet'
 ```
 
+A parameter reached by `$ref` is followed first, so it is converted as what it names:
+
+| OAS 2.0 definition | OAS 3.x result |
+|--------------------|----------------|
+| body parameter under `parameters` | `components.requestBodies` entry, written with the document's `consumes`. An operation consuming the same media types references it; one consuming others gets its own copy (Info) |
+| `formData` parameter under `parameters` | No component. Its fields go into the request body of each operation that uses it; one nothing uses is dropped with a warning |
+
+In the other direction, each `components.requestBodies` entry becomes a body parameter under the root `parameters` (suffixed `_body` when a parameter already has the name), and an operation referencing it references that parameter and lists its media types in `consumes`. A `components.parameters` entry that is itself a reference is written out in full, and a reference to a cookie parameter is dropped with it. A request body `$ref` that names nothing in the document is reported as a critical issue. The media types of a request body no operation uses are not kept, and are reported. A schema `$ref` into a request body (`#/components/requestBodies/{name}/content/{type}/schema`) follows it to the body parameter. A `components.parameters` alias that does not lead through other definitions to a parameter is not written, and an operation referencing it refers to the alias's target instead. Where OAS 3.1 lets an alias override a description, the override is written into the definition.
+
 ### Component Names OAS 3.x Forbids
 
 OAS 2.0 sets no charset on the keys of `definitions`, `parameters`, `responses` and `securityDefinitions`, but OAS 3.x requires every Components key to match `^[a-zA-Z0-9._-]+$`. A name such as `*Pet`, `Pét` or `map[string]interface {}` is valid in the source and invalid in the result, so the converter renames it: accents are folded (`Pét` becomes `Pet`), other disallowed characters become `_`, runs of `_` collapse and the ends are trimmed (`map[string]interface {}` becomes `map_string_interface`). A name with nothing left becomes `Schema`, `Parameter`, `Response` or `SecurityScheme`, and a result that collides with an existing name or another rename gets `_2`, `_3` and so on. Names are visited in sorted order, so the output is deterministic.

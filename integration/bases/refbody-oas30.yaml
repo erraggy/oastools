@@ -1,0 +1,50 @@
+# OAS 3.0 with request bodies and parameters reached by $ref.
+# refbody-oas2.yaml is the same API in OAS 2.0.
+openapi: "3.0.3"
+info:
+  title: Referenced Bodies API
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com/v1
+    description: Server with https scheme
+
+components:
+  schemas:
+    Pet:
+      type: object
+      properties:
+        name:
+          type: string
+  parameters:
+    Trace:
+      name: X-Trace
+      in: header
+      schema:
+        type: string
+  requestBodies:
+    NewPet:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Pet"
+
+paths:
+  /pets:
+    post:
+      operationId: createPet
+      parameters:
+        - $ref: "#/components/parameters/Trace"
+      requestBody:
+        $ref: "#/components/requestBodies/NewPet"
+      responses:
+        "201":
+          description: Created
+  /pets/batch:
+    put:
+      operationId: replacePets
+      requestBody:
+        $ref: "#/components/requestBodies/NewPet"
+      responses:
+        "200":
+          description: Replaced

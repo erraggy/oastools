@@ -9,6 +9,8 @@
 package paramutil
 
 import (
+	"strings"
+
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -83,22 +85,50 @@ func (r Resolver) Defines(ref string) bool {
 // sequence and decoding it would stop it matching itself. See
 // [pathutil.CutRefPrefix] and [pathutil.DecodeRefToken].
 func (r Resolver) lookup(ref string) (*parser.Parameter, bool) {
-	if target, ok := r[ref]; ok {
-		return target, true
+	key, ok := r.key(ref)
+	return r[key], ok
+}
+
+// key returns the resolver's own spelling of the definition ref names.
+func (r Resolver) key(ref string) (string, bool) {
+	if _, ok := r[ref]; ok {
+		return ref, true
 	}
 	for _, prefix := range [...]string{pathutil.RefPrefixParameters3, pathutil.RefPrefixParameters} {
 		token, ok := pathutil.CutRefPrefix(ref, prefix)
 		if !ok {
 			continue
 		}
-		if target, found := r[prefix+token]; found {
-			return target, true
+		if _, found := r[prefix+token]; found {
+			return prefix + token, true
 		}
-		if target, found := r[prefix+pathutil.EscapeRefToken(pathutil.DecodeRefToken(token))]; found {
-			return target, true
+		if decoded := prefix + pathutil.EscapeRefToken(pathutil.DecodeRefToken(token)); r[decoded] != nil {
+			return decoded, true
 		}
 	}
-	return nil, false
+	return "", false
+}
+
+// Target returns the definition ref names directly, which may itself be a
+// reference, for a caller that follows a chain without the limit
+// [Resolver.Classify] keeps.
+func (r Resolver) Target(ref string) (*parser.Parameter, bool) {
+	return r.lookup(ref)
+}
+
+// Name returns the name of the definition ref names directly, without following
+// a definition that is itself a reference.
+func (r Resolver) Name(ref string) (string, bool) {
+	key, ok := r.key(ref)
+	if !ok {
+		return "", false
+	}
+	for _, prefix := range [...]string{pathutil.RefPrefixParameters3, pathutil.RefPrefixParameters} {
+		if token, found := strings.CutPrefix(key, prefix); found {
+			return pathutil.UnescapeRefToken(token), true
+		}
+	}
+	return "", false
 }
 
 // Reason explains the outcome of following a parameter's $ref chain.
