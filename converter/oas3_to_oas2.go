@@ -39,7 +39,9 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	}
 
 	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
-	defer func() { c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep = nil, nil, nil, nil, nil }()
+	defer func() {
+		c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep, c.reportedMedia = nil, nil, nil, nil, nil, nil
+	}()
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
 		// The version dispatched on, since a document built in Go may carry none.
@@ -298,6 +300,12 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 		media := content[mediaType]
 		if media == nil {
 			continue
+		}
+		if media.ItemSchema != nil || media.ItemEncoding != nil || len(media.PrefixEncoding) > 0 {
+			if c.reportedMedia == nil {
+				c.reportedMedia = make(map[*parser.MediaType]bool)
+			}
+			c.reportedMedia[media] = true
 		}
 		for _, field := range [...]struct {
 			name    string

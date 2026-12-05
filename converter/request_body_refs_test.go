@@ -2037,3 +2037,41 @@ components:
 	assert.Equal(t, map[string]any{"x-target": 1}, doc.Parameters["Body"].Extra)
 	assertNoMarks(t, doc)
 }
+
+// Each field a request body loses is reported once, as dropped. A body no
+// conversion writes keeps the report of the OAS 3.2 pass.
+func TestRequestBodySequentialFieldsAreReportedOnce(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody:
+        content:
+          multipart/mixed: {itemSchema: {type: string}, itemEncoding: {contentType: application/xml}}
+      responses: {"200": {description: ok}}
+    query:
+      requestBody:
+        content:
+          multipart/mixed: {itemSchema: {type: string}}
+      responses: {"200": {description: ok}}
+components:
+  requestBodies:
+    Seq:
+      content:
+        multipart/mixed: {prefixEncoding: [{contentType: application/json}]}
+`, "2.0")
+	naming := func(prefix, field string) (n int) {
+		for _, issue := range res.Issues {
+			if strings.HasPrefix(issue.Path, prefix) && strings.Contains(issue.Message, field) {
+				n++
+			}
+		}
+		return n
+	}
+	assert.Equal(t, 1, naming("paths./a.post", "itemSchema"), "%v", res.Issues)
+	assert.Equal(t, 1, naming("paths./a.post", "itemEncoding"), "%v", res.Issues)
+	assert.Equal(t, 1, naming("components.requestBodies.Seq", "prefixEncoding"), "%v", res.Issues)
+	assert.Equal(t, 1, naming("paths./a.query", "itemSchema"), "%v", res.Issues)
+}

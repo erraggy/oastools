@@ -13,7 +13,7 @@ type chainEnd[T any] struct {
 	// the chain is a cycle.
 	unfollowed string
 	// description is the one given by the outermost reference giving one,
-	// whether or not the chain can be followed.
+	// whether the chain reaches a target or stops at a reference naming nothing.
 	description string
 }
 
@@ -54,7 +54,8 @@ func (ends chainEnds[T]) follow(node *T, link func(*T) (ref, description string)
 	}
 	// Innermost first, so that an outer reference's description wins.
 	for i := len(walked) - 1; i >= 0; i-- {
-		if _, description := link(walked[i]); description != "" {
+		// A cycle keeps none: its members would each find a different one.
+		if _, description := link(walked[i]); description != "" && (end.target != nil || end.unfollowed != "") {
 			end.description = description
 		}
 		if ends != nil {

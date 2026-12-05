@@ -17,6 +17,9 @@ func TestChainEnds(t *testing.T) {
 		"Loop":     {Ref: prefix + "Pool"},
 		"Pool":     {Ref: prefix + "Loop"},
 		"Self":     {Ref: prefix + "Self"},
+
+		"DescribedLoop": {Ref: prefix + "DescribedPool", Description: "loop"},
+		"DescribedPool": {Ref: prefix + "DescribedLoop"},
 		// A tail leading into a cycle it is not part of.
 		"Tail":  {Ref: prefix + "Loop"},
 		"Inner": {Ref: prefix + "End", Description: "inner"},
@@ -49,6 +52,10 @@ func TestChainEnds(t *testing.T) {
 		{"tail into a cycle", ref("Tail"), nil, "", ""},
 		{"outermost description", params["Outer"], params["End"], "", "outer"},
 		{"description further along", params["Quiet"], params["End"], "", "inner"},
+		// A cycle reaches nothing a description could be given to, whichever of
+		// its members is asked first.
+		{"described cycle", ref("DescribedLoop"), nil, "", ""},
+		{"described cycle, other member", ref("DescribedPool"), nil, "", ""},
 		{"nil", nil, nil, "", ""},
 	}
 	// The same answers whether nothing is remembered or everything asked before is.
