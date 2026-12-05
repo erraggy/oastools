@@ -226,3 +226,80 @@ func TestInlineSchemaKeepsPositionOfUnreadElement(t *testing.T) {
 	require.NotNil(t, declared.PrefixItems[0])
 	assert.Nil(t, declared.PrefixItems[0].Type)
 }
+
+const inlineKeywordSource = `openapi: %s
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: composed, in: query, schema: {allOf: [{type: string, writeOnly: true}]}}
+        - {name: plain, in: query, schema: {type: string, writeOnly: true}}
+        - {name: contains, in: query, schema: {oneOf: [{type: array, items: {type: string}, contains: {type: string}}, {type: string}]}}
+        - {name: const, in: query, schema: {type: integer, const: 7}}
+        - {name: constAllOf, in: query, schema: {allOf: [{type: integer}, {const: 7}]}}
+        - {name: constRef, in: query, schema: {$ref: "#/components/schemas/Seven"}}
+        - {name: constEnum, in: query, schema: {type: integer, enum: [7, 8], const: 7}}
+        - {name: constItems, in: query, schema: {type: array, items: {type: integer, const: 7}}}
+        - {name: constClash, in: query, schema: {allOf: [{type: integer, const: 7}, {const: 8}]}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Const: {schema: {type: integer, const: 7}}
+components:
+  schemas:
+    Seven: {type: integer, const: 7}
+`
+
+// TestInlineDeclarationReportsSourceKeywords pins that composing a schema does
+// not silence what is reported about the keywords it uses, each once, where the
+// source writes it.
+func TestInlineDeclarationReportsSourceKeywords(t *testing.T) {
+	result := convertSpec(t, fmt.Sprintf(inlineKeywordSource, "3.1.0"), "2.0")
+	const prefix = "paths./a.get.parameters"
+
+	for path, keyword := range map[string]string{
+		prefix + "[0].schema.allOf[0]": "writeOnly",
+		prefix + "[1].schema":          "writeOnly",
+		prefix + "[2].schema.oneOf[0]": "contains",
+	} {
+		reports := reportsAt(result, path)
+		require.Len(t, reports, 1, path)
+		assert.Contains(t, reports[0], keyword, path)
+	}
+}
+
+// TestInlineDeclarationWritesConstAsEnum pins that const, which 3.1 gives
+// meaning to and an inline OAS 2.0 declaration lacks, becomes a one member enum.
+func TestInlineDeclarationWritesConstAsEnum(t *testing.T) {
+	for _, source := range []string{"3.0.3", "3.1.0"} {
+		t.Run(source, func(t *testing.T) {
+			result := convertSpec(t, fmt.Sprintf(inlineKeywordSource, source), "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			op := doc.Paths["/a"].Get
+			params := paramsByName(op.Parameters)
+			header := op.Responses.Codes["200"].Headers["X-Const"]
+
+			// OAS 3.0 does not define const, so rewriting it would narrow the value.
+			if source == "3.0.3" {
+				assert.Nil(t, params["const"].Enum)
+				assert.Nil(t, params["constItems"].Items.Enum)
+				assert.Nil(t, header.Enum)
+				assert.Equal(t, []any{7, 8}, params["constEnum"].Enum)
+				return
+			}
+			seven := []any{7}
+			for _, name := range []string{"const", "constAllOf", "constRef", "constEnum", "constClash"} {
+				assert.Equal(t, seven, params[name].Enum, name)
+			}
+			assert.Equal(t, seven, params["constItems"].Items.Enum)
+			assert.Equal(t, seven, header.Enum)
+
+			clash := reportsAt(result, "paths./a.get.parameters[8]")
+			require.Len(t, clash, 1)
+			assert.Contains(t, clash[0], "more than once")
+		})
+	}
+}

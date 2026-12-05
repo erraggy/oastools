@@ -95,16 +95,10 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 
 	// Convert schema to type/format
 	if param.Schema != nil {
-		source := param.Schema
-		if param.In != parser.ParamInBody {
-			source = c.inlineSchema(source, "Parameter", result, path)
-		}
-		schema := c.convertOAS3SchemaToOAS2(source, result, fmt.Sprintf("%s.schema", path))
-
-		if param.In == "body" {
+		if param.In == parser.ParamInBody {
 			// The one position OAS 2.0 describes with a Schema Object.
-			converted.Schema = schema
-		} else if schema != nil {
+			converted.Schema = c.convertOAS3SchemaToOAS2(param.Schema, result, path+".schema")
+		} else if schema := c.convertOAS3InlineSchemaToOAS2(param.Schema, "Parameter", result, path); schema != nil {
 			// Elsewhere OAS 2.0 defines no 'schema' field, so it is read into
 			// the type declaration rather than carried alongside it.
 			c.oas2TypedValueFromSchema(schema, "Parameter", result, path).applyToParameter(converted)

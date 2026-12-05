@@ -521,6 +521,7 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | `allOf` | The members merged; a keyword set twice differently keeps the first and is reported |
 | `anyOf` or `oneOf` with one alternative beside `null` | That alternative, with a warning |
 | `anyOf` or `oneOf` with several alternatives | One type (and its `items`), with a warning; no alternative's constraints |
+| `const` (OAS 3.1+) | `enum` with that one value |
 | Any other `$ref`, or a schema that refers to itself | Reported; the declaration falls back to `string` |
 
 ### Component Names OAS 3.x Forbids

@@ -70,6 +70,16 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	return declared
 }
 
+// inlineEnum returns the enum of an inline declaration. OAS 2.0 declares no
+// const there, so one becomes the single member. Only OAS 3.1 and later give
+// const meaning.
+func (c *Converter) inlineEnum(schema *parser.Schema, result *ConversionResult) []any {
+	if schema.Const != nil && c.isOAS31OrLater(result.SourceOASVersion) {
+		return []any{deepCopyValue(schema.Const)}
+	}
+	return deepCopyEnumValues(schema.Enum)
+}
+
 // read returns the declaration schema amounts to, or nil when reading it would
 // not end.
 func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
@@ -236,6 +246,7 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 		r.conflict = true
 	}
 	mergeKeyword(r, &dst.Format, src.Format)
+	mergeKeyword(r, &dst.Const, src.Const)
 	mergeKeyword(r, &dst.Enum, src.Enum)
 	mergeKeyword(r, &dst.Maximum, src.Maximum)
 	mergeKeyword(r, &dst.ExclusiveMaximum, src.ExclusiveMaximum)

@@ -201,7 +201,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	}
 
 	if header.Schema != nil {
-		schema := c.convertOAS3SchemaToOAS2(c.inlineSchema(header.Schema, "Header", result, path), result, path+".schema")
+		schema := c.convertOAS3InlineSchemaToOAS2(header.Schema, "Header", result, path)
 		if schema != nil {
 			c.oas2TypedValueFromSchema(schema, "Header", result, path).applyToHeader(converted)
 			if converted.Type == "" {
@@ -291,7 +291,7 @@ func (c *Converter) oas2ItemsFromSchema(schema *parser.Schema, subject string, r
 		Type:        c.oas2PrimitiveType(schemautil.GetPrimaryType(elem), subject+" items", result, path),
 		Format:      elem.Format,
 		Default:     deepCopyValue(elem.Default),
-		Enum:        deepCopyEnumValues(elem.Enum),
+		Enum:        c.inlineEnum(elem, result),
 		Maximum:     elem.Maximum,
 		Minimum:     elem.Minimum,
 		MaxLength:   elem.MaxLength,
@@ -361,7 +361,7 @@ func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject stri
 		Type:        c.oas2PrimitiveType(schemautil.GetPrimaryType(schema), subject, result, path),
 		Format:      schema.Format,
 		Default:     deepCopyValue(schema.Default),
-		Enum:        deepCopyEnumValues(schema.Enum),
+		Enum:        c.inlineEnum(schema, result),
 		Maximum:     schema.Maximum,
 		Minimum:     schema.Minimum,
 		MaxLength:   schema.MaxLength,
