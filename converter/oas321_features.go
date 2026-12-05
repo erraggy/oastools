@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -106,7 +107,7 @@ func detectOAS321Parameter(param *parser.Parameter, path string, report func(str
 	if param.Explode == nil || *param.Explode || len(param.Content) > 0 {
 		return
 	}
-	if param.Style != "" && param.Style != "form" && param.Style != "cookie" {
+	if param.Style != "" && param.Style != paramutil.StyleForm && param.Style != paramutil.StyleCookie {
 		return
 	}
 	report(path)

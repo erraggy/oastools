@@ -1,11 +1,13 @@
 package httpvalidator
 
 import (
+	"cmp"
 	"math"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -44,13 +46,8 @@ func (d *ParamDeserializer) DeserializePathParam(value string, param *parser.Par
 		return d.deserializeInline([]string{value}, param)
 	}
 
-	style := param.Style
-	if style == "" {
-		style = "simple"
-	}
-
-	// Default explode is false for path params
-	explode := false
+	style := cmp.Or(param.Style, paramutil.DefaultStyle(parser.ParamInPath))
+	explode := paramutil.DefaultExplode(style)
 	if param.Explode != nil {
 		explode = *param.Explode
 	}
@@ -83,13 +80,8 @@ func (d *ParamDeserializer) DeserializeQueryParam(values []string, param *parser
 		return d.deserializeInline(values, param)
 	}
 
-	style := param.Style
-	if style == "" {
-		style = "form"
-	}
-
-	// Default explode is true for query params with form style
-	explode := true
+	style := cmp.Or(param.Style, paramutil.DefaultStyle(parser.ParamInQuery))
+	explode := paramutil.DefaultExplode(style)
 	if param.Explode != nil {
 		explode = *param.Explode
 	}
@@ -160,11 +152,8 @@ func (d *ParamDeserializer) DeserializeHeaderParam(value string, param *parser.P
 		return d.deserializeInline([]string{value}, param)
 	}
 
-	// Header params use simple style by default
-	// Currently only simple style is implemented for headers
-
-	// Default explode is false for header params
-	explode := false
+	// Only the simple style, the header default, is implemented for headers.
+	explode := paramutil.DefaultExplode(paramutil.DefaultStyle(parser.ParamInHeader))
 	if param.Explode != nil {
 		explode = *param.Explode
 	}

@@ -35,9 +35,19 @@
 // OAS 3.x features (webhooks, callbacks, links, TRACE method) cannot convert to
 // OAS 2.0. Additionally, OAS 3.x schema keywords that lack OAS 2.0 equivalents
 // (writeOnly, deprecated, if/then/else, prefixItems, contains, propertyNames)
-// are detected and emit warnings during downgrade. Some OAS 2.0 features
-// (collectionFormat) may not map perfectly to OAS 3.x. See the
-// examples in example_test.go for handling issues.
+// are detected and emit warnings during downgrade. See the examples in
+// example_test.go for handling issues.
+//
+// # Array Serialization
+//
+// OAS 2.0 collectionFormat and OAS 3.x style with explode are mapped in both
+// directions, on parameters and response headers, and from a formData parameter
+// to the Encoding Object. A query or form array that wrote neither is given the
+// fields that keep its joining, since the two versions default differently.
+// What the target cannot express is reported: "tsv", a delimiter on a path
+// parameter or header, a nested array, and the styles OAS 2.0 lacks. A
+// form-urlencoded request body still converts to a body parameter, so its
+// Encoding Object is dropped and reported.
 //
 // # What the Converted Document Carries
 //

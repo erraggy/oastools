@@ -61,6 +61,7 @@ func (c *Converter) convertOAS2ParameterToOAS3(param *parser.Parameter, result *
 	} else if param.Type != "" {
 		converted.Schema = c.oas2TypedValueToSchema(oas2TypedValueOfParameter(param), "Parameter", result, path)
 	}
+	c.writeOAS3Serialization(param, converted, result, path)
 
 	return converted
 }
@@ -87,6 +88,10 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 		Description: param.Description,
 		Required:    param.Required,
 		Extra:       parser.DeepCopyExtensions(param.Extra),
+	}
+	// OAS 3.x defines allowEmptyValue for a query parameter only.
+	if param.In == parser.ParamInQuery {
+		converted.AllowEmptyValue = param.AllowEmptyValue
 	}
 
 	// Convert schema to type/format
@@ -119,11 +124,11 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 		}
 	}
 
-	// Check for OAS 3.x style/explode parameters
-	if param.Style != "" {
+	c.writeOAS2Serialization(param, converted, result, path)
+	if param.Deprecated {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Parameter uses style '%s'", param.Style),
-			"OAS 2.0 uses 'collectionFormat' instead")
+			"Parameter uses 'deprecated', which OAS 2.0 does not define; dropped",
+			"OAS 2.0 has no way to mark a parameter deprecated")
 	}
 
 	return converted

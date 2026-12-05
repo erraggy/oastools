@@ -34,9 +34,13 @@ const (
 	schemeHTTPS     = "https"
 	paramInFormData = "formData"
 	// paramTypeFile is the OAS 2.0 type of an uploaded file.
-	paramTypeFile      = "file"
-	securityTypeOAuth2 = "oauth2"
-	securityTypeHTTP   = "http"
+	paramTypeFile   = "file"
+	schemaTypeArray = "array"
+	// The two media types OAS 2.0 describes with formData parameters.
+	mediaTypeURLEncoded    = "application/x-www-form-urlencoded"
+	mediaTypeMultipartForm = "multipart/form-data"
+	securityTypeOAuth2     = "oauth2"
+	securityTypeHTTP       = "http"
 )
 
 // OAuth flow names. The two versions agree on implicit and password and rename

@@ -76,7 +76,7 @@ The converter follows these principles:
 
 **OAS 2.0 -> OAS 3.x:**
 
-- `collectionFormat` (may not map perfectly to `style`/`explode`)
+- `collectionFormat` values with no `style` equivalent (see [Array serialization](#array-serialization))
 - File upload patterns differ significantly
 
 [Back to top](#top)
@@ -438,7 +438,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | `produces` + schema | `response.content` | Media types explicit |
 | `type: file` | Binary string + format | `type: string, format: binary` |
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
-| `collectionFormat` | `style` + `explode` | Mapping varies by format |
+| `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
 | `info.termsOfService` (free text) | Dropped unless it is a URL | Warning issued; OAS 3.x requires a URL |
 
 **Server URL Construction:**
@@ -489,6 +489,26 @@ A parameter reached by `$ref` is followed first, so it is converted as what it n
 | `formData` parameter under `parameters` | No component. Its fields go into the request body of each operation that uses it; one nothing uses is dropped with a warning |
 
 In the other direction, each `components.requestBodies` entry becomes a body parameter under the root `parameters` (suffixed `_body` when a parameter already has the name), and an operation referencing it references that parameter and lists its media types in `consumes`. A `components.parameters` entry that is itself a reference is written out in full, and a reference to a cookie parameter is dropped with it. A request body `$ref` that names nothing in the document is reported as a critical issue. The media types of a request body no operation uses are not kept, and are reported where they differ from the root `consumes` its definition would be read with. A request body's `encoding`, `itemSchema`, `itemEncoding` and `prefixEncoding` have no OAS 2.0 form and are reported; its media `example` and `examples` are dropped with an Info. A schema `$ref` into a request body (`#/components/requestBodies/{name}/content/{type}/schema`) follows it to the body parameter. A `components.parameters` alias that does not lead through other definitions to a parameter is not written, and an operation referencing it refers to the alias's target instead. A `$ref` to another operation's request body, or to another operation's `body` or `formData` parameter, is converted as what it names, however many references lead there. A chain ending at a component refers to the converted parameter definition; one ending at an inline body or parameter gets a copy of its own. Extensions written beside the reference being replaced, and on the alias being written out, are kept; those on references further along a chain are not. So is a parameter or request body written only where OAS 2.0 keeps nothing, such as a webhook or a callback. An OAS 2.0 form operation takes every form encoding it consumes; one with a file takes only `multipart/form-data`. Where OAS 3.1 lets an alias override a description, the override is written into the definition.
+
+### Array serialization
+
+OAS 2.0 joins an array by `collectionFormat`, which defaults to `csv`. OAS 3.x uses `style` and `explode`, and a query parameter or form field there defaults to one value per element. The converter writes whichever fields keep the joining the source has.
+
+Query parameters and form fields:
+
+| OAS 2.0 `collectionFormat` | OAS 3.x |
+|----------------------------|---------|
+| `csv` (the default) | `style: form`, `explode: false` |
+| `multi` | the default (`form`, `explode: true`) |
+| `ssv` | `style: spaceDelimited`, `explode: false` |
+| `pipes` | `style: pipeDelimited`, `explode: false` |
+| `tsv` | no equivalent: written as `csv`, with a warning |
+
+A path parameter or header joins with commas in both versions (`style: simple`), so only `csv` carries across and anything else is reported.
+
+A form field's `style` and `explode` go in the Encoding Object of `application/x-www-form-urlencoded`, and from OAS 3.1 of `multipart/form-data` too. OAS 3.0 ignores them for multipart, which sends one part per element, so a joined array there is reported.
+
+Converting down, `spaceDelimited` and `pipeDelimited` are expressible on a query parameter only. `label`, `matrix`, `deepObject` and the 3.2 `cookie` style have no OAS 2.0 equivalent and are reported.
 
 ### Component Names OAS 3.x Forbids
 
@@ -883,7 +903,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Schema keywords (`writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
 | `discriminator.mapping` and its extensions | Complete loss | Warning issued; rename target definitions to match discriminator values |
 | Header `content` field | Dropped | OAS 2.0 headers use primitive types only |
-| Header `style`/`explode` | Dropped | OAS 2.0 uses `collectionFormat` for array serialization |
+| `style` with no `collectionFormat`, `allowReserved`, parameter `deprecated` | Dropped | Warning issued; see [Array serialization](#array-serialization) |
 | Header `required` (response) | Dropped | OAS 2.0 has no way to mark response headers required |
 | Header `deprecated` | Dropped | OAS 2.0 has no way to mark response headers deprecated |
 | Header `$ref` | Dropped | A Swagger 2.0 Header Object has no `$ref` member; the reference is reported and removed |
@@ -894,7 +914,7 @@ Understanding what information is lost during conversion is crucial for making i
 
 | Feature | Impact | Mitigation |
 |---------|--------|------------|
-| `collectionFormat` | Mapped to style/explode | Verify serialization behavior |
+| `collectionFormat` with no `style` equivalent | Written as comma separated, or one part per element | Warning issued; see [Array serialization](#array-serialization) |
 | `allowEmptyValue` | Defined for query parameters in 3.x too | Kept on a query parameter. A `formData` parameter becomes a request body property, which has no equivalent, so it is dropped with a warning |
 | File type | Becomes binary string | Functionally equivalent |
 

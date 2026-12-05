@@ -733,8 +733,8 @@ func TestConvertOAS2ParameterToOAS3_ExclusiveKeywords(t *testing.T) {
 	assert.Equal(t, true, converted.Schema.ExclusiveMaximum, "ExclusiveMaximum should be transferred")
 }
 
-// TestConvertOAS2ParameterToOAS3_ItemsCollectionFormat verifies that a
-// non-csv collectionFormat on items generates a conversion warning.
+// TestConvertOAS2ParameterToOAS3_ItemsCollectionFormat verifies that the
+// collectionFormat of a nested array generates a conversion warning.
 func TestConvertOAS2ParameterToOAS3_ItemsCollectionFormat(t *testing.T) {
 	c := newConverter()
 	result := &ConversionResult{}
@@ -744,14 +744,15 @@ func TestConvertOAS2ParameterToOAS3_ItemsCollectionFormat(t *testing.T) {
 		In:   "query",
 		Type: "array",
 		Items: &parser.Items{
-			Type:             "string",
+			Type:             "array",
 			CollectionFormat: "pipes",
+			Items:            &parser.Items{Type: "string"},
 		},
 	}
 
 	c.convertOAS2ParameterToOAS3(param, result, "test")
-	assert.Greater(t, countIssuesContaining(result.Issues, "collectionFormat"), 0,
-		"should warn about non-csv collectionFormat on items")
+	assert.Greater(t, countIssuesContaining(result.Issues, "nested array"), 0,
+		"should warn about a nested array")
 }
 
 // TestConvertOAS2ParameterToOAS3_ArrayWithoutItems verifies that an array
