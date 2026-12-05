@@ -69,3 +69,15 @@ func TestPreferredMediaTypeIsSymmetric(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaTypeEssence(t *testing.T) {
+	for mediaType, want := range map[string]string{
+		"application/x-www-form-urlencoded; charset=utf-8": "application/x-www-form-urlencoded",
+		" Multipart/Form-Data ":                            "multipart/form-data",
+		"*/*; q=1":                                         "*/*",
+		"not a type; x":                                    "not a type",
+		"":                                                 "",
+	} {
+		assert.Equal(t, want, MediaTypeEssence(mediaType), mediaType)
+	}
+}

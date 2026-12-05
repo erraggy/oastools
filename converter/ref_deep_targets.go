@@ -5,6 +5,7 @@
 package converter
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/erraggy/oastools/parser"
@@ -51,6 +52,10 @@ func (d *deepTargets) indexItem(item *parser.PathItem, version parser.OASVersion
 	}
 	d.seen[item] = true
 	operations := parser.GetOperations(item, version)
+	// OAS 2.0 has fewer operations than OAS 3.x, and drops the others whole.
+	kept := func(op *parser.Operation) bool {
+		return slices.ContainsFunc(standardHTTPMethods, func(m httpMethod) bool { return m.getter(item) == op })
+	}
 	// An OAS 2.0 path item's body parameter moves into its operations, and is
 	// dropped where there are none.
 	orphaned := version == parser.OASVersion20
@@ -64,12 +69,13 @@ func (d *deepTargets) indexItem(item *parser.PathItem, version parser.OASVersion
 		if op == nil {
 			continue
 		}
-		d.indexParams(op.Parameters, dropped)
+		lost := dropped || !kept(op)
+		d.indexParams(op.Parameters, lost)
 		if body := op.RequestBody; body != nil {
 			for key := range body.Extra {
 				if _, mark := d.moved.marks[key]; mark {
 					d.bodies[key] = body
-					d.dropped[body] = dropped
+					d.dropped[body] = lost
 				}
 			}
 		}

@@ -1474,13 +1474,16 @@ paths:
 		"urlencoded": {"application/x-www-form-urlencoded", "string", []string{"application/x-www-form-urlencoded"}},
 		"multipart":  {"multipart/mixed", "string", []string{"multipart/mixed"}},
 		"neither":    {"application/json", "string", []string{"application/x-www-form-urlencoded"}},
+		// Parameters do not change which encoding a media type is.
+		"parameters": {`"application/x-www-form-urlencoded; charset=utf-8", multipart/form-data`, "string",
+			[]string{"application/x-www-form-urlencoded; charset=utf-8", "multipart/form-data"}},
 		// Only multipart carries a file.
 		"with a file": {"application/x-www-form-urlencoded, multipart/form-data", "file", []string{"multipart/form-data"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res := convertSpec(t, strings.NewReplacer("CONSUMES", tc.consumes, "TYPE", tc.kind).Replace(spec), "3.0.3")
 			content := res.Document.(*parser.OAS3Document).Paths["/a"].Post.RequestBody.Content
-			assert.ElementsMatch(t, tc.want, slices.Collect(maps.Keys(content)))
+			require.ElementsMatch(t, tc.want, slices.Collect(maps.Keys(content)))
 			if len(tc.want) > 1 {
 				assert.NotSame(t, content[tc.want[0]].Schema, content[tc.want[1]].Schema)
 			}
@@ -1640,4 +1643,86 @@ parameters:
   Field: {$ref: "#/paths/~1y/parameters/0"}
 `, "3.0.3")
 	requireIssue(t, res, "parameters.Field", SeverityInfo, "written into each request body")
+}
+
+// A parameter converted where it is referenced takes the reference's
+// description, and stays findable by a deep $ref to that reference.
+func TestInlinedDroppedParameter(t *testing.T) {
+	spec := `
+openapi: VERSION
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: "#/components/callbacks/Done/x/post/parameters/0", description: mine}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{$ref: "#/paths/~1a/get/parameters/0"}]
+      responses: {"200": {description: ok}}
+components:
+  callbacks:
+    Done:
+      x:
+        post:
+          parameters: [{name: q, in: query, description: base, schema: {type: string}}]
+          responses: {"200": {description: ok}}
+`
+	for version, want := range map[string]string{"3.1.0": "mine", "3.0.3": "base"} {
+		t.Run(version, func(t *testing.T) {
+			res := convertSpec(t, strings.Replace(spec, "VERSION", version, 1), "2.0")
+			assert.Empty(t, issuesAt(res, "paths./a.get.parameters[0]"), "%v", res.Issues)
+			assert.NotContains(t, issueMessages(res), "is not in the converted document")
+			requireValidOutput(t, res)
+			item := res.Document.(*parser.OAS2Document).Paths["/a"]
+			require.Len(t, item.Get.Parameters, 1)
+			assert.Equal(t, "q", item.Get.Parameters[0].Name)
+			assert.Equal(t, want, item.Get.Parameters[0].Description)
+			require.Len(t, item.Put.Parameters, 1)
+			assert.Equal(t, "#/paths/~1a/get/parameters/0", item.Put.Parameters[0].Ref)
+			assertNoMarks(t, res.Document)
+		})
+	}
+}
+
+// OAS 2.0 has no TRACE, QUERY or additional operations, so what is written under
+// one is dropped with it.
+func TestDeepTargetsUnderOperationsOAS2Lacks(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    trace:
+      parameters: [{name: t, in: query, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+    query:
+      requestBody: {content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+      responses: {"200": {description: ok}}
+    additionalOperations:
+      PURGE:
+        parameters: [{name: p, in: query, schema: {type: string}}]
+        responses: {"200": {description: ok}}
+    get:
+      parameters:
+        - {$ref: "#/paths/~1a/trace/parameters/0"}
+        - {$ref: "#/paths/~1a/additionalOperations/PURGE/parameters/0"}
+      responses: {"200": {description: ok}}
+    post:
+      requestBody: {$ref: "#/paths/~1a/query/requestBody"}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Holder:
+      type: object
+      properties:
+        id: {$ref: "#/paths/~1a/query/requestBody/content/application~1json/schema/properties/id"}
+`, "2.0")
+	doc := res.Document.(*parser.OAS2Document)
+	get := doc.Paths["/a"].Get
+	require.Len(t, get.Parameters, 2, "%v", res.Issues)
+	assert.Equal(t, "t", get.Parameters[0].Name)
+	assert.Equal(t, "p", get.Parameters[1].Name)
+	require.Len(t, doc.Paths["/a"].Post.Parameters, 1, "%v", res.Issues)
+	assert.Equal(t, "#/paths/~1a/post/parameters/0/schema/properties/id", doc.Definitions["Holder"].Properties["id"].Ref)
+	assertNoMarks(t, doc)
 }

@@ -9,6 +9,7 @@ package converter
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -287,9 +288,8 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 	if c.moved.standsIn(param.Ref) {
 		// A parameter written where nothing is kept is converted here instead.
 		if target := c.deep.param(param.Ref); c.deep.isDropped(target) {
-			if def := followParam(c.paramEnds, c.params3, c.deep, target).target; def != nil {
-				c.reportDroppedRefDescription("parameter", param.Description, result, path)
-				return c.convertOAS3ParameterToOAS2(def, result, path)
+			if end := followParam(c.paramEnds, c.params3, c.deep, param); end.target != nil {
+				return c.inlineDroppedParam(param, end, result, path)
 			}
 		}
 		c.reportDroppedRefDescription("parameter", param.Description, result, path)
@@ -323,6 +323,26 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 	// A reference that resolved names a definition.
 	name, _ := c.params3.Name(param.Ref)
 	return &parser.Parameter{Ref: pathutil.ParameterRef(name, true), Extra: parser.DeepCopyExtensions(param.Extra)}
+}
+
+// inlineDroppedParam converts the parameter a reference ends at in the
+// reference's place. It takes the description in force along the chain and keeps
+// the reference's extensions, which a $ref to the reference is followed by.
+func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parser.Parameter], result *ConversionResult, path string) *parser.Parameter {
+	def := end.target
+	if end.description != "" && c.isOAS31OrLater(result.SourceOASVersion) {
+		described := *def
+		described.Description = end.description
+		def = &described
+	}
+	converted := c.convertOAS3ParameterToOAS2(def, result, path)
+	if converted == nil || len(ref.Extra) == 0 {
+		return converted
+	}
+	extra := parser.DeepCopyExtensions(ref.Extra)
+	maps.Copy(extra, converted.Extra)
+	converted.Extra = extra
+	return converted
 }
 
 // convertOAS3RequestBodyDefinitions writes each components.requestBodies entry

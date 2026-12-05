@@ -385,7 +385,7 @@ func formContentTypes(consumes []string, hasFile bool) []string {
 	}
 	var out []string
 	for _, mediaType := range consumes {
-		key := httputil.MediaTypeKey(mediaType)
+		key := httputil.MediaTypeEssence(mediaType)
 		if key == urlencoded || strings.HasPrefix(key, "multipart/") {
 			out = append(out, mediaType)
 		}
