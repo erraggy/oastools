@@ -30,6 +30,9 @@ type oas2Refs struct {
 	deep *deepTargets
 	// copies holds the parameter each copy made for a deep $ref was made from.
 	copies map[*parser.Parameter]*parser.Parameter
+	// refExtra holds, for a parameter standing in for a reference, the
+	// extensions written beside that reference.
+	refExtra map[*parser.Parameter]map[string]any
 	// bodies names the components.requestBodies entry of each definition a $ref
 	// to a body parameter resolves to.
 	bodies map[*parser.Parameter]string
@@ -72,6 +75,7 @@ func newOAS2Refs(src *parser.OAS2Document, params paramutil.Resolver, ends chain
 		ends:     ends,
 		deep:     deep,
 		copies:   make(map[*parser.Parameter]*parser.Parameter),
+		refExtra: make(map[*parser.Parameter]map[string]any),
 		bodies:   make(map[*parser.Parameter]string),
 		formUsed: make(map[*parser.Parameter]bool),
 	}
@@ -130,8 +134,18 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		if def == nil || !isRequestBodyParam(def) {
 			continue
 		}
+		reached := def
 		if c.deep.holds(def) {
 			def = c.copyDeepParam(def)
+		}
+		if len(param.Extra) > 0 {
+			// The stand-in carries them, so it cannot be the definition itself.
+			if def == reached {
+				own := *def
+				def = &own
+				c.refs2.copies[def] = reached
+			}
+			c.refs2.refExtra[def] = param.Extra
 		}
 		if !cloned {
 			resolved, cloned = slices.Clone(params), true
@@ -139,6 +153,26 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		resolved[i] = def
 	}
 	return resolved, cloned
+}
+
+// original returns the parameter param stands for, which is itself unless it is
+// a copy.
+func (r *oas2Refs) original(param *parser.Parameter) *parser.Parameter {
+	if original, ok := r.copies[param]; ok {
+		return original
+	}
+	return param
+}
+
+// mergeRefExtensions adds to dst the extensions written beside a reference that
+// something else now stands in the place of. Those dst already holds stay.
+func mergeRefExtensions(dst *map[string]any, ref map[string]any) {
+	if len(ref) == 0 {
+		return
+	}
+	extra := parser.DeepCopyExtensions(ref)
+	maps.Copy(extra, *dst)
+	*dst = extra
 }
 
 // copyDeepParam returns a copy of another operation's parameter, which the
@@ -221,15 +255,21 @@ func (c *Converter) reportOAS2FormDataDefinitions(src *parser.OAS2Document, resu
 // component was written with, and a copy of its own otherwise.
 func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath string) *parser.RequestBody {
 	mediaTypes := requestBodyMediaTypes(c.getConsumes(src, doc))
-	if name, ok := c.refs2.bodies[bodyParam]; ok {
+	var body *parser.RequestBody
+	if name, ok := c.refs2.bodies[c.refs2.original(bodyParam)]; ok {
 		if sameMediaTypes(mediaTypes, requestBodyMediaTypes(doc.Consumes)) {
-			return &parser.RequestBody{Ref: pathutil.RequestBodyRef(name)}
+			body = &parser.RequestBody{Ref: pathutil.RequestBodyRef(name)}
+		} else {
+			c.addInfoWithContext(result, opPath+".requestBody",
+				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", name),
+				"An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation")
 		}
-		c.addInfoWithContext(result, opPath+".requestBody",
-			fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", name),
-			"An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation")
 	}
-	return c.oas2RequestBodyFromParameter(bodyParam, mediaTypes, result, "requestBody")
+	if body == nil {
+		body = c.oas2RequestBodyFromParameter(bodyParam, mediaTypes, result, "requestBody")
+	}
+	mergeRefExtensions(&body.Extra, c.refs2.refExtra[bodyParam])
+	return body
 }
 
 // requestBodyDef is a converted components.requestBodies entry: the OAS 2.0 body
@@ -339,12 +379,9 @@ func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parse
 	if converted != nil {
 		c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": converted}})
 	}
-	if converted == nil || len(ref.Extra) == 0 {
-		return converted
+	if converted != nil {
+		mergeRefExtensions(&converted.Extra, ref.Extra)
 	}
-	extra := parser.DeepCopyExtensions(ref.Extra)
-	maps.Copy(extra, converted.Extra)
-	converted.Extra = extra
 	return converted
 }
 
@@ -458,6 +495,10 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 
 	// A $ref to another operation's request body is converted as that body, into
 	// a copy the marks do not name. One ending at a component refers to it.
+	var refExtra map[string]any
+	if src.Ref != "" {
+		refExtra = src.Extra
+	}
 	var copied *parser.RequestBody
 	override := ""
 	if c.moved.standsIn(src.Ref) {
@@ -497,6 +538,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 	}
 
 	if param != nil {
+		mergeRefExtensions(&param.Extra, refExtra)
 		dst.Parameters = append(dst.Parameters, param)
 	}
 	if len(consumes) > 0 {

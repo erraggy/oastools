@@ -42,12 +42,14 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	defer func() { c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep = nil, nil, nil, nil, nil }()
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
-		c.deep.index(src.Paths, src.OASVersion, false)
-		c.deep.index(src.Webhooks, src.OASVersion, true)
+		// The version dispatched on, since a document built in Go may carry none.
+		version := parseResult.OASVersion
+		c.deep.index(src.Paths, version, false)
+		c.deep.index(src.Webhooks, version, true)
 		if src.Components != nil {
-			c.deep.index(src.Components.PathItems, src.OASVersion, true)
+			c.deep.index(src.Components.PathItems, version, true)
 			for _, callback := range src.Components.Callbacks {
-				c.deep.indexCallback(callback, src.OASVersion)
+				c.deep.indexCallback(callback, version)
 			}
 		}
 	}
@@ -289,6 +291,32 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 	return dst
 }
 
+// reportDroppedMediaTypeFields reports what the media types of a request body say
+// beyond a schema, in the order given.
+func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.MediaType, order []string, result *ConversionResult, bodyPath string) {
+	for _, mediaType := range order {
+		media := content[mediaType]
+		if media == nil {
+			continue
+		}
+		for _, field := range [...]struct {
+			name    string
+			present bool
+		}{
+			{"itemSchema", media.ItemSchema != nil},
+			{"encoding", len(media.Encoding) > 0},
+			{"itemEncoding", media.ItemEncoding != nil},
+			{"prefixEncoding", len(media.PrefixEncoding) > 0},
+		} {
+			if field.present {
+				c.addIssueWithContext(result, fmt.Sprintf("%s.content.%s.%s", bodyPath, mediaType, field.name),
+					fmt.Sprintf("RequestBody %s is dropped", field.name),
+					"An OAS 2.0 body parameter describes its payload by 'schema' alone")
+			}
+		}
+	}
+}
+
 // convertOAS3RequestBodyToOAS2 converts an OAS 3.x requestBody to OAS 2.0 body parameter
 func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
 	if requestBody == nil {
@@ -311,11 +339,7 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		c.addIssueWithContext(result, bodyPath, message, context)
 	}
 
-	if firstContent != nil && len(firstContent.Encoding) > 0 {
-		c.addIssueWithContext(result, fmt.Sprintf("%s.content.%s.encoding", bodyPath, firstMediaType),
-			"RequestBody encoding is dropped",
-			"An OAS 2.0 body parameter describes its payload by 'schema' alone")
-	}
+	c.reportDroppedMediaTypeFields(requestBody.Content, consumes, result, bodyPath)
 
 	// Create body parameter
 	bodyParam := &parser.Parameter{

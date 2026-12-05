@@ -1542,7 +1542,7 @@ components:
 	require.Len(t, item.Put.Parameters, 1, "%v", res.Issues)
 	assert.Equal(t, "integer", item.Put.Parameters[0].Schema.Type)
 	// The ref into the dropped body names one of its copies.
-	assert.NotEmpty(t, doc.Definitions["Holder"].Properties["id"].Ref, "%v", res.Issues)
+	assert.Equal(t, "#/parameters/Alias/schema/properties/id", doc.Definitions["Holder"].Properties["id"].Ref, "%v", res.Issues)
 	requireValidOutput(t, res)
 	assertNoMarks(t, doc)
 }
@@ -1806,4 +1806,131 @@ paths:
       responses: {"200": {description: ok}}
 `, "2.0")
 	requireIssue(t, res, "paths./a.post.requestBody.content.multipart/form-data.encoding", SeverityWarning, "encoding")
+}
+
+// The extensions written beside a request body reference stay on what it becomes,
+// whether that is a copy or another reference.
+func TestRequestBodyRefExtensionsOAS3(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {x-own: target, content: {application/json: {schema: {type: object}}}}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/paths/~1a/post/requestBody", x-name: Deep}
+      responses: {"200": {description: ok}}
+    patch:
+      requestBody: {$ref: "#/components/requestBodies/Pet", x-name: Component}
+      responses: {"200": {description: ok}}
+    delete:
+      requestBody: {$ref: "#/paths/~1a/patch/requestBody", x-name: Chain}
+      responses: {"200": {description: ok}}
+components:
+  requestBodies:
+    Pet: {content: {application/json: {schema: {type: string}}}}
+`, "2.0")
+	item := res.Document.(*parser.OAS2Document).Paths["/a"]
+	require.Len(t, item.Put.Parameters, 1, "%v", res.Issues)
+	assert.Equal(t, map[string]any{"x-name": "Deep", "x-own": "target"}, item.Put.Parameters[0].Extra)
+	assert.Equal(t, map[string]any{"x-name": "Component"}, item.Patch.Parameters[0].Extra)
+	assert.Equal(t, map[string]any{"x-name": "Chain"}, item.Delete.Parameters[0].Extra)
+	assertNoMarks(t, res.Document)
+}
+
+func TestParameterRefExtensionsOAS2(t *testing.T) {
+	res := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /a:
+    post:
+      parameters: [{$ref: "#/parameters/Pet", x-name: Component}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{name: b, in: body, x-own: target, schema: {type: object}}]
+      responses: {"200": {description: ok}}
+    patch:
+      parameters: [{$ref: "#/paths/~1a/put/parameters/0", x-name: Deep}]
+      responses: {"200": {description: ok}}
+    delete:
+      consumes: [application/x-www-form-urlencoded]
+      parameters: [{$ref: "#/parameters/Field", x-name: Form}]
+      responses: {"200": {description: ok}}
+    options:
+      parameters: [{$ref: "#/parameters/Pet"}]
+      responses: {"200": {description: ok}}
+parameters:
+  Pet: {name: pet, in: body, schema: {type: string}}
+  Field: {name: value, in: formData, type: integer}
+`, "3.0.3")
+	assertNoProblems(t, res)
+	doc := res.Document.(*parser.OAS3Document)
+	item := doc.Paths["/a"]
+	assert.Equal(t, "#/components/requestBodies/Pet", item.Post.RequestBody.Ref)
+	assert.Equal(t, map[string]any{"x-name": "Component"}, item.Post.RequestBody.Extra)
+	assert.Equal(t, map[string]any{"x-name": "Deep", "x-own": "target"}, item.Patch.RequestBody.Extra)
+	field := item.Delete.RequestBody.Content["application/x-www-form-urlencoded"].Schema.Properties["value"]
+	assert.Equal(t, map[string]any{"x-name": "Form"}, field.Extra)
+	// The extensions stay with the reference they were written beside, and the
+	// definitions are not written to.
+	assert.Equal(t, "#/components/requestBodies/Pet", item.Options.RequestBody.Ref)
+	assert.Empty(t, item.Options.RequestBody.Extra)
+	assert.Empty(t, doc.Components.RequestBodies["Pet"].Extra)
+	requireIssue(t, res, "parameters.Field", SeverityInfo, "written into each request body")
+	assertNoMarks(t, doc)
+}
+
+// OAS 2.0 describes a request body by its schema alone, so whatever else any of
+// its media types says is reported.
+func TestOAS3RequestBodyMediaTypeLossesAreReported(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody:
+        content:
+          application/json: {schema: {type: object}}
+          multipart/form-data:
+            schema: {type: object}
+            encoding: {meta: {contentType: application/xml}}
+          multipart/mixed:
+            itemSchema: {type: string}
+            itemEncoding: {contentType: application/xml}
+            prefixEncoding: [{contentType: application/json}]
+      responses: {"200": {description: ok}}
+`, "2.0")
+	const content = "paths./a.post.requestBody.content."
+	requireIssue(t, res, content+"multipart/form-data.encoding", SeverityWarning, "encoding")
+	requireIssue(t, res, content+"multipart/mixed.itemEncoding", SeverityWarning, "itemEncoding")
+	requireIssue(t, res, content+"multipart/mixed.prefixEncoding", SeverityWarning, "prefixEncoding")
+	requireIssue(t, res, content+"multipart/mixed.itemSchema", SeverityWarning, "itemSchema")
+	assert.Len(t, issuesAt(res, content+"multipart/mixed.itemSchema"), 1)
+	assert.Empty(t, issuesAt(res, content+"application/json.encoding"))
+}
+
+// A document built in Go may leave its version to the parse result.
+func TestDeepRefIndexUsesTheParseResultVersion(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    query:
+      requestBody: {content: {application/json: {schema: {type: object}}}}
+      responses: {"200": {description: ok}}
+    post:
+      requestBody: {$ref: "#/paths/~1a/query/requestBody"}
+      responses: {"200": {description: ok}}
+`)))
+	require.NoError(t, err)
+	parsed.Document.(*parser.OAS3Document).OASVersion = parser.Unknown
+	res, err := New().ConvertParsed(*parsed, "2.0")
+	require.NoError(t, err)
+	assert.Len(t, res.Document.(*parser.OAS2Document).Paths["/a"].Post.Parameters, 1, "%v", res.Issues)
 }

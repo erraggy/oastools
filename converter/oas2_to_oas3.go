@@ -266,11 +266,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 	for _, param := range src.Parameters {
 		if param != nil && param.In == paramInFormData {
 			if c.refs2.formUsed != nil {
-				used := param
-				if original, ok := c.refs2.copies[param]; ok {
-					used = original
-				}
-				c.refs2.formUsed[used] = true
+				c.refs2.formUsed[c.refs2.original(param)] = true
 			}
 			formDataParams = append(formDataParams, param)
 			if param.Type == paramTypeFile {
@@ -354,6 +350,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		// The property schema is where this parameter ends up, so it is the only
 		// place its extensions can go.
 		propSchema.Extra = parser.DeepCopyExtensions(param.Extra)
+		mergeRefExtensions(&propSchema.Extra, c.refs2.refExtra[param])
 		schema.Properties[param.Name] = propSchema
 		if param.Required {
 			required = append(required, param.Name)
