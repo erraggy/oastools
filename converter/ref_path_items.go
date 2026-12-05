@@ -28,8 +28,9 @@ func (c *Converter) reportExternalPathItemRef(ref string, result *ConversionResu
 
 // checkLocalPathItemRefs judges each local path item $ref by what it names in
 // the converted document, so it runs once every $ref is written. One that names
-// nothing there is dropped, and one that names something other than a path item,
-// such as an extension's content, is reported.
+// no object there is dropped, and one that names an object other than a path
+// item, such as an extension's content, is reported. Only a $ref, which is not
+// an object, is removed here, so no verdict depends on the order of the paths.
 func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 	var paths map[string]*parser.PathItem
 	switch doc := result.Document.(type) {
@@ -64,11 +65,14 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 
 		path := "paths." + pattern
 		spellings := pointerSpellingsOf(item.Ref, output)
-		i := slices.IndexFunc(spellings, func(tokens []string) bool { return namesValue(output, tokens) })
+		i := slices.IndexFunc(spellings, func(tokens []string) bool {
+			_, object := valueAt(output, tokens).(map[string]any)
+			return object
+		})
 		switch {
 		case i < 0:
 			c.addIssue(result, path,
-				fmt.Sprintf("Path item $ref %q names nothing in the converted document; dropped", item.Ref), SeverityCritical)
+				fmt.Sprintf("Path item $ref %q names no object in the converted document; dropped", item.Ref), SeverityCritical)
 			item.Ref = ""
 		case !items[pointerKey(spellings[i])]:
 			c.addIssueWithContext(result, path,

@@ -516,6 +516,7 @@ components:
 		{"#/paths/~1base/x-template", extension},
 		{"#/x-items/nope", dropped},
 		{"#/paths/~1nope", dropped},
+		{"#/info/title", dropped},
 		{"#/paths/~1base/sub", dropped},
 		{"#/paths/~1null", dropped},
 		{"#/webhooks/missing", dropped},
@@ -550,12 +551,29 @@ components:
 					requireIssue(t, res, "paths./ref", SeverityWarning, "names no converted path item")
 				case dropped:
 					assert.Empty(t, got.Ref)
-					requireIssue(t, res, "paths./ref", SeverityCritical, "names nothing")
+					requireIssue(t, res, "paths./ref", SeverityCritical, "names no object")
 				case inlined:
 					assert.Empty(t, got.Ref)
 					assert.NotNil(t, got.Get)
 				}
 			})
 		}
+	}
+}
+
+// The verdict does not depend on which of two paths is judged first, so a $ref
+// to another's $ref is dropped on either side of it.
+func TestPathItemRefToADroppedRef(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a: {$ref: "#/paths/~1m/$ref"}
+  /m: {$ref: "#/missing"}
+  /z: {$ref: "#/paths/~1m/$ref"}
+`, "2.0")
+	for _, path := range []string{"/a", "/m", "/z"} {
+		assert.Empty(t, pathsOf(t, res)[path].Ref, path)
+		requireIssue(t, res, "paths."+path, SeverityCritical, "names no object")
 	}
 }

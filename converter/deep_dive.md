@@ -505,7 +505,7 @@ Each rename is a warning, for example `schema name "*Pet" is not a valid OAS 3.x
 
 ### Path Item `$ref`
 
-Every version has a `$ref` on the Path Item, so it is carried across. An external one is reported, since the document it names is not converted. Between OAS 2.0 and 3.x, a local one is judged by what it names in the output: one naming nothing there is dropped and reported as critical, and one naming something other than a path item, such as the content of an extension, is reported. A 3.x to 3.x conversion does not check it.
+Every version has a `$ref` on the Path Item, so it is carried across. An external one is reported, since the document it names is not converted. Between OAS 2.0 and 3.x, a local one is judged by what it names in the output: one naming no object there is dropped and reported as critical, and one naming an object other than a path item, such as the content of an extension, is reported. A 3.x to 3.x conversion does not check it.
 
 OAS 2.0 has no place for `components.pathItems`, `webhooks` or callbacks, so a path naming a path item in one of them is given that item's fields instead, following aliases:
 
