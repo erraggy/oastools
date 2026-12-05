@@ -166,12 +166,15 @@ func TestUpgradeWritesFormEncoding(t *testing.T) {
 		target string
 		// encoded lists the media types that can say how an array is joined.
 		encoded []string
-		// split names the media types that send one part per element instead.
+		// split names the media types that send one value per element instead.
 		split []string
 	}{
 		{target: "3.0.3", encoded: []string{urlencoded}, split: []string{multipart, mixed}},
 		{target: "3.1.0", encoded: []string{urlencoded, multipart}, split: []string{mixed}},
-		{target: "3.2.0", encoded: []string{urlencoded, multipart}, split: []string{mixed}},
+		// 3.2 applies an Encoding Object to each item of an array property, so
+		// none of its media types can join one.
+		{target: "3.2.0", split: []string{urlencoded, multipart, mixed}},
+		{target: "3.2.1", split: []string{urlencoded, multipart, mixed}},
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			result := convertSpec(t, serializationFormSource2, tc.target)
@@ -203,7 +206,11 @@ func TestUpgradeWritesFormEncoding(t *testing.T) {
 			tsv := reportsAt(result, prefix+"tsv")
 			require.Len(t, tsv, 1)
 			assert.Contains(t, tsv[0], "collectionFormat 'tsv'")
-			assert.Contains(t, tsv[0], "comma separated in "+strings.Join(tc.encoded, ", "))
+			if len(tc.encoded) > 0 {
+				assert.Contains(t, tsv[0], "comma separated in "+strings.Join(tc.encoded, ", "))
+			} else {
+				assert.NotContains(t, tsv[0], "comma separated")
+			}
 			assert.Empty(t, reportsAt(result, prefix+"multi"))
 			assert.Empty(t, reportsAt(result, prefix+"scalar"))
 			nested := reportsAt(result, prefix+"nested")

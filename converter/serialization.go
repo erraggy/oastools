@@ -91,10 +91,15 @@ func (c *Converter) reportNestedArray(items *parser.Items, subject string, resul
 			cmp.Or(items.CollectionFormat, collectionCSV)))
 }
 
-// takesEncodingStyle reports whether an Encoding Object's style and explode
-// apply to mediaType: form-urlencoded in every OAS 3.x version, and
-// multipart/form-data from 3.1.
+// takesEncodingStyle reports whether an Encoding Object's style and explode can
+// join an array property of mediaType: form-urlencoded below OAS 3.2, and
+// multipart/form-data in 3.1. From 3.2 the Encoding Object of an array property
+// applies to each item, so it joins nothing.
+// https://spec.openapis.org/oas/v3.2.0.html#encoding-by-name
 func (c *Converter) takesEncodingStyle(mediaType string, target parser.OASVersion) bool {
+	if target >= parser.OASVersion320 {
+		return false
+	}
 	switch httputil.MediaTypeEssence(mediaType) {
 	case mediaTypeURLEncoded:
 		return true
@@ -140,7 +145,7 @@ func (c *Converter) writeFormEncoding(params []*parser.Parameter, content map[st
 			effects = append(effects, "written as comma separated in "+strings.Join(encoded, ", "))
 		}
 		if len(split) > 0 {
-			effects = append(effects, "sent as one part per element in "+strings.Join(split, ", "))
+			effects = append(effects, "sent as one value per element in "+strings.Join(split, ", "))
 		}
 		if len(effects) == 0 {
 			continue

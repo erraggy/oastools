@@ -506,7 +506,15 @@ Query parameters and form fields:
 
 A path parameter or header joins with commas in both versions (`style: simple`), so only `csv` carries across and anything else is reported.
 
-A form field's `style` and `explode` go in the Encoding Object of `application/x-www-form-urlencoded`, and from OAS 3.1 of `multipart/form-data` too. OAS 3.0 ignores them for multipart, which sends one part per element, so a joined array there is reported.
+Whether a form field can be joined depends on the target version:
+
+| Target | `application/x-www-form-urlencoded` | `multipart/form-data` |
+|--------|-------------------------------------|------------------------|
+| 3.0 | Encoding Object | not possible: `style` and `explode` are ignored there |
+| 3.1 | Encoding Object | Encoding Object |
+| 3.2 and later | not possible | not possible |
+
+OAS 3.2 applies a property's Encoding Object to each item of an array, so nothing joins them. Where joining is not possible, no `style` is written, each element is sent separately, and a warning names the media type.
 
 Converting down, `spaceDelimited` and `pipeDelimited` are expressible on a query parameter only. `label`, `matrix`, `deepObject` and the 3.2 `cookie` style have no OAS 2.0 equivalent and are reported.
 

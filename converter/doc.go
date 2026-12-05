@@ -45,7 +45,8 @@
 // to the Encoding Object. A query or form array that wrote neither is given the
 // fields that keep its joining, since the two versions default differently.
 // What the target cannot express is reported: "tsv", a delimiter on a path
-// parameter or header, a nested array, and the styles OAS 2.0 lacks. A
+// parameter or header, a nested array, a joined array in a multipart body below
+// 3.1 or in any form body from 3.2, and the styles OAS 2.0 lacks. A
 // form-urlencoded request body still converts to a body parameter, so its
 // Encoding Object is dropped and reported.
 //
