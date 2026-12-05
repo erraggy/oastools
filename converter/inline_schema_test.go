@@ -559,6 +559,7 @@ func TestInlineReportsConstOutsideEnum(t *testing.T) {
 		`{allOf: [{type: integer, const: 7}, {enum: [8]}]}`,
 		`{type: integer, const: 7, enum: [7, 8]}`,
 		`{type: number, const: 7, enum: [7.0]}`,
+		`{type: number, const: -0.0, enum: [0]}`,
 		`{type: array, items: {type: array, items: {type: number}, const: [7], enum: [[7.0]]}}`,
 	)
 	for i := range 3 {
@@ -568,7 +569,8 @@ func TestInlineReportsConstOutsideEnum(t *testing.T) {
 	assert.Equal(t, []any{7}, params[0].Enum)
 	assert.Empty(t, reports[3])
 	assert.Empty(t, reports[4])
-	assert.NotContains(t, strings.Join(reports[5], "\n"), "const that its enum does not allow")
+	assert.Empty(t, reports[5], "negative zero is zero")
+	assert.NotContains(t, strings.Join(reports[6], "\n"), "const that its enum does not allow")
 }
 
 // TestInlineBooleanSchemas pins that a schema admitting nothing is reported
@@ -633,20 +635,41 @@ func TestInlineMergeComparesValuesNotSpelling(t *testing.T) {
 		`{allOf: [{type: integer, exclusiveMaximum: 5}, {exclusiveMaximum: 5.0}]}`,
 		`{allOf: [{type: array, items: {type: string}}, {items: {type: string, description: x}}]}`,
 		`{allOf: [{type: array, items: {type: string}}, {items: {maxLength: 3}}]}`,
+		`{allOf: [{type: number, const: -0.0, enum: [0, -0.0]}, {const: 0, enum: [-0.0, 0]}]}`,
+		`{allOf: [{type: array, prefixItems: [{type: integer, const: 7}]}, {prefixItems: [{const: 7.0, maximum: 9}]}]}`,
 		// These do differ.
 		`{allOf: [{type: integer, const: 7}, {const: 8}]}`,
 		`{allOf: [{type: string, enum: [red, green]}, {enum: [red]}]}`,
 		`{allOf: [{type: string, enum: [red]}, {enum: [red, green]}]}`,
 		`{allOf: [{type: array, items: {type: string}}, {items: {type: integer}}]}`,
 	)
-	for i := range 6 {
+	for i := range 8 {
 		assert.Empty(t, reports[i], i)
 	}
+	require.NotNil(t, params[7].Items.Maximum, "both tuples apply to a position")
 	assert.Equal(t, []any{"red", "green"}, params[1].Enum, "the first spelling is kept")
 	require.NotNil(t, params[5].Items.MaxLength, "every member's element keywords apply")
 	assert.Equal(t, 3, *params[5].Items.MaxLength)
-	for i := 6; i < len(reports); i++ {
+	for i := 8; i < len(reports); i++ {
 		require.Len(t, reports[i], 1, i)
 		assert.Contains(t, reports[i][0], "more than once", i)
 	}
+}
+
+// TestInlineMergesTuplesByPosition pins that two tuples are merged position by
+// position into a copy, keeping the positions only one of them has.
+func TestInlineMergesTuplesByPosition(t *testing.T) {
+	first := &parser.Schema{Type: "string"}
+	short := []*parser.Schema{first}
+	long := []*parser.Schema{{MaxLength: new(3)}, {Type: "integer"}}
+	source := &parser.Schema{AllOf: []*parser.Schema{{Type: "array", PrefixItems: short}, {PrefixItems: long}}}
+
+	declared := newConverter().inlineSchema(source, "Parameter", &ConversionResult{}, "p")
+	require.Len(t, declared.PrefixItems, 2, "the longer tuple keeps its positions")
+	assert.NotNil(t, declared.PrefixItems[0].MaxLength)
+	assert.Equal(t, "integer", declared.PrefixItems[1].Type)
+
+	assert.Nil(t, first.MaxLength, "a member's position is not written to")
+	assert.Same(t, first, short[0], "a member's tuple is not written to")
+	assert.Len(t, short, 1)
 }

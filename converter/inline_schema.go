@@ -7,14 +7,13 @@
 package converter
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -90,20 +89,12 @@ func (c *Converter) inlineEnum(schema *parser.Schema, result *ConversionResult, 
 	if schema.Const == nil || !c.isOAS31OrLater(result.SourceOASVersion) {
 		return deepCopyEnumValues(schema.Enum)
 	}
-	if len(schema.Enum) > 0 && !slices.ContainsFunc(schema.Enum, func(member any) bool { return sameJSONValue(member, schema.Const) }) {
+	if len(schema.Enum) > 0 && !slices.ContainsFunc(schema.Enum, func(member any) bool { return equalutil.JSONEqual(member, schema.Const) }) {
 		c.addIssueWithContext(result, path,
 			"Schema declares a const that its enum does not allow",
 			"No value satisfies the source; the inline declaration admits the const")
 	}
 	return []any{deepCopyValue(schema.Const)}
-}
-
-// sameJSONValue reports whether two decoded values are written as the same
-// JSON, so that 7 and 7.0 are one value.
-func sameJSONValue(a, b any) bool {
-	x, errA := json.Marshal(a)
-	y, errB := json.Marshal(b)
-	return errA == nil && errB == nil && bytes.Equal(x, y)
 }
 
 // typeOfValues returns the OAS 2.0 type that every value other than null has, or
@@ -441,7 +432,7 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 	mergeKeyword(r, &dst.UniqueItems, src.UniqueItems)
 	mergeKeyword(r, &dst.MultipleOf, src.MultipleOf)
 	r.mergeItems(dst, src)
-	mergeKeyword(r, &dst.PrefixItems, src.PrefixItems)
+	dst.PrefixItems = r.mergePositions(dst.PrefixItems, src.PrefixItems)
 }
 
 // mergeItems merges the element schema of src into dst's. Both apply to every
@@ -458,11 +449,32 @@ func (r *inlineReader) mergeItems(dst, src *parser.Schema) {
 	dst.Items = &merged
 }
 
+// mergePositions merges two tuples position by position, since both apply.
+func (r *inlineReader) mergePositions(have, add []*parser.Schema) []*parser.Schema {
+	if len(have) == 0 {
+		return add
+	}
+	merged := slices.Clone(have)
+	for i, schema := range add {
+		switch {
+		case i >= len(merged):
+			merged = append(merged, schema)
+		case merged[i] == nil:
+			merged[i] = schema
+		case schema != nil:
+			position := *merged[i]
+			r.merge(&position, schema)
+			merged[i] = &position
+		}
+	}
+	return merged
+}
+
 // sameMembers reports whether two enums admit the same values.
 func sameMembers(a, b []any) bool {
 	within := func(values, set []any) bool {
 		return !slices.ContainsFunc(values, func(v any) bool {
-			return !slices.ContainsFunc(set, func(member any) bool { return sameJSONValue(v, member) })
+			return !slices.ContainsFunc(set, func(member any) bool { return equalutil.JSONEqual(v, member) })
 		})
 	}
 	return within(a, b) && within(b, a)
@@ -485,7 +497,7 @@ func mergeKeyword[T any](r *inlineReader, dst *T, src T) {
 	case reflect.ValueOf(&src).Elem().IsZero():
 	case reflect.ValueOf(dst).Elem().IsZero():
 		*dst = src
-	case !sameJSONValue(*dst, src):
+	case !equalutil.JSONEqual(*dst, src):
 		r.conflict = true
 	}
 }
