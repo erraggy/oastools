@@ -151,6 +151,9 @@ type Converter struct {
 	// moved is the deep $refs of the conversion in progress, nil when it has
 	// none.
 	moved *movedRefs
+	// deep reads what the deep $refs of the conversion in progress name, nil when
+	// it has none.
+	deep *deepTargets
 	// refs2 follows the parameter references of the OAS 2.0 to 3.x conversion
 	// in progress.
 	refs2 oas2Refs

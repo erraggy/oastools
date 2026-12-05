@@ -29,12 +29,16 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	c.dropOAS31InfoFields(dst.Info, targetVersion, result)
 	c.dropFreeTextTermsOfService(dst.Info, result)
 
+	if c.moved != nil {
+		c.deep = newDeepTargets(c.moved)
+		c.deep.index(src.Paths, parser.OASVersion20)
+	}
 	params := paramutil.NewOAS2Resolver(src)
 	ends := chainEnds[parser.Parameter]{}
 	renames := c.planComponentRenames(src, &oas2Refs{params: params, ends: ends}, result)
 	c.renames = renames
 	c.refs2 = newOAS2Refs(src, params, ends, renames)
-	defer func() { c.renames, c.refs2 = nil, oas2Refs{} }()
+	defer func() { c.renames, c.refs2, c.deep = nil, oas2Refs{}, nil }()
 
 	// Convert components
 	if src.Definitions != nil || src.Parameters != nil || src.Responses != nil || src.SecurityDefinitions != nil {

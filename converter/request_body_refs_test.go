@@ -1134,3 +1134,164 @@ paths:
 		})
 	}
 }
+
+// A parameter that is a reference can itself be the target of a $ref into the
+// list holding it.
+func TestDeepRefToReferenceParameter(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: "#/components/parameters/Q"}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{$ref: "#/paths/~1a/get/parameters/0"}]
+      responses: {"200": {description: ok}}
+components:
+  parameters:
+    Q: {name: q, in: query, schema: {type: string}}
+`, "2.0")
+	assertNoProblems(t, res)
+	requireValidOutput(t, res)
+	doc := res.Document.(*parser.OAS2Document)
+	assert.Equal(t, []*parser.Parameter{{Ref: "#/paths/~1a/get/parameters/0"}}, doc.Paths["/a"].Put.Parameters)
+}
+
+// A request body reached by a $ref to another operation's is written for each
+// operation, and a $ref into its schema stays on the one it named.
+func TestDeepRequestBodyRef(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /z:
+    post:
+      requestBody: {content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/components/requestBodies/Pet"}
+      responses: {"200": {description: ok}}
+  /a:
+    post:
+      requestBody: {$ref: "#/paths/~1z/post/requestBody"}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/paths/~1z/put/requestBody"}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Holder:
+      type: object
+      properties:
+        id: {$ref: "#/paths/~1z/post/requestBody/content/application~1json/schema/properties/id"}
+  requestBodies:
+    Pet: {content: {application/json: {schema: {type: string}}}}
+`, "2.0")
+	assertNoProblems(t, res)
+	requireValidOutput(t, res)
+	doc := res.Document.(*parser.OAS2Document)
+	copied := doc.Paths["/a"].Post
+	require.Len(t, copied.Parameters, 1)
+	assert.Equal(t, "body", copied.Parameters[0].In)
+	assert.Equal(t, "object", copied.Parameters[0].Schema.Type)
+	assert.Equal(t, []string{"application/json"}, copied.Consumes)
+	assert.Equal(t, []*parser.Parameter{{Ref: "#/parameters/Pet"}}, doc.Paths["/a"].Put.Parameters)
+	assert.Equal(t, "#/paths/~1z/post/parameters/0/schema/properties/id", doc.Definitions["Holder"].Properties["id"].Ref)
+}
+
+// A body or formData parameter reached by a $ref into another operation's list
+// is converted as what it names.
+func TestDeepBodyParameterRef(t *testing.T) {
+	res := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /z:
+    post:
+      parameters: [{name: b, in: body, schema: {type: object, properties: {id: {type: integer}}}}]
+      responses: {"200": {description: ok}}
+    put:
+      consumes: [application/x-www-form-urlencoded]
+      parameters: [{name: value, in: formData, type: integer}]
+      responses: {"200": {description: ok}}
+    patch:
+      parameters: [{$ref: "#/parameters/Pet"}]
+      responses: {"200": {description: ok}}
+  /a:
+    post:
+      parameters: [{$ref: "#/paths/~1z/post/parameters/0"}]
+      responses: {"200": {description: ok}}
+    put:
+      consumes: [application/x-www-form-urlencoded]
+      parameters: [{$ref: "#/paths/~1z/put/parameters/0"}]
+      responses: {"200": {description: ok}}
+    patch:
+      parameters: [{$ref: "#/paths/~1z/patch/parameters/0"}]
+      responses: {"200": {description: ok}}
+    delete:
+      parameters: [{$ref: "#/paths/~1y/parameters/0"}]
+      responses: {"200": {description: ok}}
+  /y:
+    parameters: [{name: shared, in: body, schema: {type: boolean}}]
+    get:
+      responses: {"200": {description: ok}}
+definitions:
+  Holder:
+    type: object
+    properties:
+      id: {$ref: "#/paths/~1z/post/parameters/0/schema/properties/id"}
+parameters:
+  Pet: {name: pet, in: body, schema: {type: string}}
+`, "3.0.3")
+	assertNoProblems(t, res)
+	requireValidOutput(t, res)
+	doc := res.Document.(*parser.OAS3Document)
+	item := doc.Paths["/a"]
+	require.NotNil(t, item.Post.RequestBody)
+	assert.Equal(t, "object", item.Post.RequestBody.Content["application/json"].Schema.Type)
+	require.NotNil(t, item.Put.RequestBody)
+	assert.Contains(t, item.Put.RequestBody.Content["application/x-www-form-urlencoded"].Schema.Properties, "value")
+	require.NotNil(t, item.Patch.RequestBody)
+	assert.Equal(t, "#/components/requestBodies/Pet", item.Patch.RequestBody.Ref)
+	require.NotNil(t, item.Delete.RequestBody)
+	assert.Equal(t, "boolean", item.Delete.RequestBody.Content["application/json"].Schema.Type)
+	assert.Equal(t, "#/paths/~1z/post/requestBody/content/application~1json/schema/properties/id",
+		doc.Components.Schemas["Holder"].Properties["id"].Ref)
+}
+
+// OAS 2.0 has no webhooks or component path items, so a body written there
+// reaches the output only through the operations referencing it.
+func TestDeepRequestBodyRefOutsidePaths(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {$ref: "#/webhooks/hook/post/requestBody"}
+      responses: {"200": {description: ok}}
+    put:
+      requestBody: {$ref: "#/components/pathItems/Item/post/requestBody"}
+      responses: {"200": {description: ok}}
+webhooks:
+  hook:
+    post:
+      requestBody: {content: {application/json: {schema: {type: object}}}}
+      responses: {"200": {description: ok}}
+components:
+  pathItems:
+    Item:
+      post:
+        requestBody: {content: {application/json: {schema: {type: string}}}}
+        responses: {"200": {description: ok}}
+`, "2.0")
+	item := res.Document.(*parser.OAS2Document).Paths["/a"]
+	require.Len(t, item.Post.Parameters, 1)
+	assert.Equal(t, "object", item.Post.Parameters[0].Schema.Type)
+	require.Len(t, item.Put.Parameters, 1)
+	assert.Equal(t, "string", item.Put.Parameters[0].Schema.Type)
+	assertNoMarks(t, res.Document)
+}

@@ -86,15 +86,18 @@ func requestBodyMediaTypes(consumes []string) []string {
 
 // sameMediaTypes reports whether two lists name the same media types.
 func sameMediaTypes(a, b []string) bool {
-	keys := func(mediaTypes []string) []string {
-		out := make([]string, len(mediaTypes))
-		for i, mediaType := range mediaTypes {
-			out[i] = httputil.MediaTypeKey(mediaType)
-		}
-		slices.Sort(out)
-		return slices.Compact(out)
+	return slices.Equal(mediaTypeSet(a), mediaTypeSet(b))
+}
+
+// mediaTypeSet returns the distinct media types a list names, in a form that
+// compares equal however they were spelled and ordered.
+func mediaTypeSet(mediaTypes []string) []string {
+	out := make([]string, len(mediaTypes))
+	for i, mediaType := range mediaTypes {
+		out[i] = httputil.MediaTypeKey(mediaType)
 	}
-	return slices.Equal(keys(a), keys(b))
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // resolveBodyParams returns params with each $ref to a body or formData
@@ -108,7 +111,14 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		if param == nil || param.Ref == "" {
 			continue
 		}
-		def, _ := c.refs2.follow(param)
+		def, unfollowed := c.refs2.follow(param)
+		if target := c.deep.param(unfollowed); target != nil {
+			// A copy of another operation's parameter, which the marks do not name.
+			if def, _ = c.refs2.follow(target); def == target {
+				def = target.DeepCopy()
+				c.moved.unmark(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": def}})
+			}
+		}
 		if def == nil || !isRequestBodyParam(def) {
 			continue
 		}
@@ -260,12 +270,12 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 			return nil
 		}
 		if c.moved.standsIn(unfollowed) {
-			return &parser.Parameter{Ref: unfollowed}
+			return &parser.Parameter{Ref: unfollowed, Extra: parser.DeepCopyExtensions(param.Extra)}
 		}
 		c.addIssueWithContext(result, path,
 			fmt.Sprintf("Parameter $ref %q cannot be followed; written as %q", param.Ref, unfollowed),
 			"The parameter it names is not converted to OAS 2.0. A reference by position in a list may name another entry where the conversion removes one")
-		return &parser.Parameter{Ref: unfollowed}
+		return &parser.Parameter{Ref: unfollowed, Extra: parser.DeepCopyExtensions(param.Extra)}
 	}
 	if def.In == parser.ParamInCookie {
 		c.addIssue(result, path,
@@ -275,7 +285,7 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 	c.reportDroppedRefDescription("parameter", param.Description, result, path)
 	// A reference that resolved names a definition.
 	name, _ := c.params3.Name(param.Ref)
-	return &parser.Parameter{Ref: pathutil.ParameterRef(name, true)}
+	return &parser.Parameter{Ref: pathutil.ParameterRef(name, true), Extra: parser.DeepCopyExtensions(param.Extra)}
 }
 
 // convertOAS3RequestBodyDefinitions writes each components.requestBodies entry
@@ -381,8 +391,18 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 	var param *parser.Parameter
 	var consumes []string
 
+	// A $ref to another operation's request body is converted as that body, into
+	// a copy the marks do not name.
+	copied := false
+	if target := c.deep.body(src.Ref); target != nil {
+		src, copied = target, true
+	}
+
 	if src.Ref == "" {
 		param, consumes = c.convertOAS3RequestBodyToOAS2(src, result, bodyPath)
+		if copied && param != nil {
+			c.moved.unmark(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": param}})
+		}
 	} else {
 		var def requestBodyDef
 		name, _, found := lookupComponent(c.sourceRequestBodies, src.Ref, pathutil.RefPrefixRequestBodies)
@@ -416,9 +436,10 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 // no operation took, once the operations are converted. An OAS 2.0 definition
 // names none of its own and is read with the document's consumes.
 func (c *Converter) reportUnusedRequestBodyMediaTypes(doc *parser.OAS2Document, result *ConversionResult) {
+	root := mediaTypeSet(requestBodyMediaTypes(doc.Consumes))
 	for _, name := range maputil.SortedKeys(c.bodyDefs) {
 		def := c.bodyDefs[name]
-		if def.used || sameMediaTypes(def.consumes, requestBodyMediaTypes(doc.Consumes)) {
+		if def.used || slices.Equal(mediaTypeSet(def.consumes), root) {
 			continue
 		}
 		c.addIssueWithContext(result, "components.requestBodies."+name,

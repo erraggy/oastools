@@ -39,7 +39,15 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	}
 
 	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
-	defer func() { c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs = nil, nil, nil, nil }()
+	defer func() { c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep = nil, nil, nil, nil, nil }()
+	if c.moved != nil {
+		c.deep = newDeepTargets(c.moved)
+		c.deep.index(src.Paths, src.OASVersion)
+		c.deep.index(src.Webhooks, src.OASVersion)
+		if src.Components != nil {
+			c.deep.index(src.Components.PathItems, src.OASVersion)
+		}
+	}
 
 	// Create the OAS 2.0 document
 	dst := &parser.OAS2Document{

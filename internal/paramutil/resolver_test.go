@@ -558,3 +558,16 @@ func TestResolverTarget(t *testing.T) {
 	_, ok = r.Target("#/components/parameters/Missing")
 	assert.False(t, ok)
 }
+
+func TestResolverNameAndTargetWithoutDefinitions(t *testing.T) {
+	for _, r := range []paramutil.Resolver{nil, {}} {
+		for _, ref := range []string{"", "#/components/parameters/a"} {
+			name, ok := r.Name(ref)
+			assert.False(t, ok, ref)
+			assert.Empty(t, name, ref)
+			target, ok := r.Target(ref)
+			assert.False(t, ok, ref)
+			assert.Nil(t, target, ref)
+		}
+	}
+}

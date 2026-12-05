@@ -258,7 +258,9 @@ paths:
 	assertNoMarks(t, res.Document)
 }
 
-// A body parameter that became a request body is no longer a parameter.
+// A body parameter that became a request body is no longer a parameter, so a
+// definition naming one has nothing to name. An operation using that definition
+// is still given the body.
 func TestMovedRefTargetOfAnotherKind(t *testing.T) {
 	res := convertSpecText(t, `
 swagger: "2.0"
@@ -269,11 +271,16 @@ paths:
       parameters: [{name: b, in: body, schema: {type: string}}]
       responses: {"200": {description: ok}}
     put:
-      parameters: [{$ref: "#/paths/~1a/post/parameters/0"}]
+      parameters: [{$ref: "#/parameters/X"}]
       responses: {"200": {description: ok}}
+parameters:
+  X: {$ref: "#/paths/~1a/post/parameters/0"}
 `, "3.0.3")
-	assert.Empty(t, res.Document.(*parser.OAS3Document).Paths["/a"].Put.Parameters)
+	doc := res.Document.(*parser.OAS3Document)
+	assert.Empty(t, doc.Components.Parameters)
+	require.NotNil(t, doc.Paths["/a"].Put.RequestBody)
 	assert.Contains(t, issueText(res), "is not in the converted document")
+	assertNoMarks(t, res.Document)
 }
 
 // Discriminator mappings are references too, and a target copied under several
