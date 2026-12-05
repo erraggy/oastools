@@ -264,6 +264,7 @@ If user chooses "Yes", from the repository root run:
 
 - **Orchestration Mode**: Delegate agent tasks, don't do the work yourself
 - Use `--admin` flag for PR merge if branch protection blocks
+- A PR to be admin-merged once CI passes, without waiting for a review, carries `@coderabbitai ignore` on its own line in its description. A PR merged on a CodeRabbit approval does not.
 - CI benchmarks run on the pre-release branch and are included in the PR
 - Document all new public API in CLAUDE.md
 - **ALWAYS use scripts** for phases 4-6 - never run release commands manually

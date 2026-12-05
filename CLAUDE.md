@@ -18,6 +18,7 @@
 - `make check` before committing
 - Conventional commits: `feat(parser): add feature`
 - **Never amend a pushed PR commit once review has begun** — add a new commit. PRs squash on merge, so amending only breaks review diffs and comment anchors
+- **Not waiting for a review means ignoring it**: a PR to be admin-merged once CI passes, without waiting for a review, carries `@coderabbitai ignore` on its own line in its description. A PR merged on a CodeRabbit approval does not.
 - See [WORKFLOW.md](WORKFLOW.md) for PR/release process
 - See [AGENTS.md](AGENTS.md) for agent workflow
 

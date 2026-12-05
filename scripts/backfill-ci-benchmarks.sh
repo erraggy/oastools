@@ -246,6 +246,8 @@ $VERSION_TABLE
 
 These CI-generated benchmarks provide consistent, reproducible results for cross-version comparisons.
 
+@coderabbitai ignore
+
 ---
 🤖 Generated via \`scripts/backfill-ci-benchmarks.sh\`" \
     --base main \

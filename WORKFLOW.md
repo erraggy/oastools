@@ -205,6 +205,8 @@ git push origin <branch-name> --no-verify
 
 ### Creating a Pull Request
 
+A PR to be admin-merged once CI passes, without waiting for a review, carries `@coderabbitai ignore` on its own line in its description. A PR merged on a CodeRabbit approval does not.
+
 **Method 1: Using GitHub CLI (recommended):**
 
 ```bash
