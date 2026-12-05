@@ -7,7 +7,10 @@
 package converter
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -81,13 +84,67 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 }
 
 // inlineEnum returns the enum of an inline declaration. OAS 2.0 declares no
-// const there, so one becomes the single member. Only OAS 3.1 and later give
-// const meaning.
-func (c *Converter) inlineEnum(schema *parser.Schema, result *ConversionResult) []any {
-	if schema.Const != nil && c.isOAS31OrLater(result.SourceOASVersion) {
-		return []any{deepCopyValue(schema.Const)}
+// const there, so one becomes the single member, and one its schema's enum does
+// not allow is reported. Only OAS 3.1 and later give const meaning.
+func (c *Converter) inlineEnum(schema *parser.Schema, result *ConversionResult, path string) []any {
+	if schema.Const == nil || !c.isOAS31OrLater(result.SourceOASVersion) {
+		return deepCopyEnumValues(schema.Enum)
 	}
-	return deepCopyEnumValues(schema.Enum)
+	if len(schema.Enum) > 0 && !slices.ContainsFunc(schema.Enum, func(member any) bool { return sameJSONValue(member, schema.Const) }) {
+		c.addIssueWithContext(result, path,
+			"Schema declares a const that its enum does not allow",
+			"No value satisfies the source; the inline declaration admits the const")
+	}
+	return []any{deepCopyValue(schema.Const)}
+}
+
+// sameJSONValue reports whether two decoded values are written as the same
+// JSON, so that 7 and 7.0 are one value.
+func sameJSONValue(a, b any) bool {
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(x, y)
+}
+
+// typeOfValues returns the OAS 2.0 type that every value other than null has, or
+// "" when they have no one type.
+func typeOfValues(values []any) string {
+	var found string
+	for _, value := range values {
+		var t string
+		switch v := reflect.ValueOf(value); {
+		case value == nil:
+			continue
+		case v.Kind() == reflect.String:
+			t = "string"
+		case v.Kind() == reflect.Bool:
+			t = "boolean"
+		case v.CanInt() || v.CanUint():
+			t = "integer"
+		case v.CanFloat() && !math.IsInf(v.Float(), 0) && !math.IsNaN(v.Float()):
+			t = "number"
+			if v.Float() == math.Trunc(v.Float()) {
+				t = "integer"
+			}
+		default:
+			return ""
+		}
+		switch {
+		case found == "" || found == t:
+			found = t
+		case found == "integer" && t == "number", found == "number" && t == "integer":
+			found = "number"
+		default:
+			return ""
+		}
+	}
+	return found
+}
+
+// admitsNothing reports whether schema is the boolean schema false.
+func admitsNothing(schema *parser.Schema) bool {
+	value, isBool := schema.IsBool()
+	return isBool && !value
 }
 
 // read returns the declaration schema amounts to, or nil when reading it would
@@ -99,10 +156,7 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	// OAS 3.0 ignores whatever stands beside a $ref.
 	if schema.Ref == "" || r.siblings {
 		for _, keyword := range unsayableKeywords(schema) {
-			if r.unsaid == nil {
-				r.unsaid = make(map[string]bool)
-			}
-			r.unsaid[keyword] = true
+			r.cannotSay(keyword)
 		}
 	}
 	composed := isComposed(schema)
@@ -151,10 +205,26 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	return declared
 }
 
+// unsaidFalse names the boolean schema false among the unsayable constraints.
+const unsaidFalse = "false"
+
+func (r *inlineReader) cannotSay(keyword string) {
+	if r.unsaid == nil {
+		r.unsaid = make(map[string]bool)
+	}
+	r.unsaid[keyword] = true
+}
+
 // unsayableKeywords returns the constraints of schema that an inline OAS 2.0
 // declaration cannot hold and that nothing else reports.
 func unsayableKeywords(schema *parser.Schema) []string {
 	var keywords []string
+	if admitsNothing(schema) {
+		keywords = append(keywords, unsaidFalse)
+	}
+	if schema.Items == false {
+		keywords = append(keywords, "items")
+	}
 	if schema.Not != nil {
 		keywords = append(keywords, "not")
 	}
@@ -236,18 +306,38 @@ func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
 }
 
 // choose reads the anyOf or oneOf alternatives into declared. Each is judged by
-// what it reads as, so "null" may be written behind a $ref. A lone alternative
-// beside "null" is read in full. Of several, only the type and elements of the
-// first OAS 2.0 can name are taken, since one alternative's constraints would
-// narrow what the value may be.
+// what it reads as, so "null" and false may be written behind a $ref. A false
+// alternative admits nothing and so is none. A lone alternative beside "null" is
+// read in full. Of several, only the types of the first OAS 2.0 can name are
+// taken, since one alternative's constraints would narrow what the value may be.
 func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches []*parser.Schema) {
+	if len(branches) == 0 {
+		return
+	}
+	live := 0
 	var candidates []*parser.Schema
 	for _, branch := range branches {
-		if read := r.read(branch); branch != nil && schemautil.GetPrimaryType(read) != "null" {
+		if branch == nil {
+			continue
+		}
+		reported := r.unsaid[unsaidFalse]
+		read := r.read(branch)
+		if admitsNothing(read) {
+			if !reported {
+				delete(r.unsaid, unsaidFalse)
+			}
+			continue
+		}
+		live++
+		if schemautil.GetPrimaryType(read) != "null" {
 			candidates = append(candidates, read)
 		}
 	}
-	if len(branches) > 1 {
+	if live == 0 {
+		r.cannotSay(unsaidFalse)
+		return
+	}
+	if live > 1 {
 		r.alternatives = keyword
 	}
 	if len(candidates) == 1 {
@@ -256,15 +346,16 @@ func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches 
 	}
 	var chosen *parser.Schema
 	for _, read := range candidates {
-		t := schemautil.GetPrimaryType(read)
+		types := r.typesOnly(read)
+		t := schemautil.GetPrimaryType(types)
 		if t == "" {
 			continue
 		}
 		if chosen == nil {
-			chosen = read
+			chosen = types
 		}
 		if oas2PrimitiveTypes[t] {
-			chosen = read
+			chosen = types
 			break
 		}
 	}
@@ -274,12 +365,54 @@ func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches 
 	}
 }
 
+// typesOnly returns the types a declaration and its elements have, and none of
+// their constraints. schema is one read has returned, so it holds no cycle.
+func (r *inlineReader) typesOnly(schema *parser.Schema) *parser.Schema {
+	if schema == nil {
+		return nil
+	}
+	out := &parser.Schema{Type: schema.Type}
+	if schemautil.GetPrimaryType(schema) == "" {
+		values := schema.Enum
+		if r.siblings && schema.Const != nil {
+			values = []any{schema.Const}
+		}
+		if t := typeOfValues(values); t != "" {
+			out.Type = t
+		}
+	}
+	each := func(schemas []*parser.Schema) []*parser.Schema {
+		if schemas == nil {
+			return nil
+		}
+		types := make([]*parser.Schema, len(schemas))
+		for i, s := range schemas {
+			types[i] = r.typesOnly(s)
+		}
+		return types
+	}
+	switch items := schema.Items.(type) {
+	case *parser.Schema:
+		if items != nil {
+			out.Items = r.typesOnly(items)
+		}
+	case []*parser.Schema:
+		out.Items = each(items)
+	}
+	out.PrefixItems = each(schema.PrefixItems)
+	return out
+}
+
 // merge fills the keywords of an inline declaration that dst leaves unset from
 // src, and records a keyword the two set differently. A default is an
 // annotation, so the one already held stands without remark.
 func (r *inlineReader) merge(dst, src *parser.Schema) {
 	if src == nil {
 		return
+	}
+	// A conjunct that admits nothing leaves the whole admitting nothing.
+	if admitsNothing(src) {
+		dst.BoolForm = src.BoolForm
 	}
 	if dst.Default == nil {
 		dst.Default = src.Default

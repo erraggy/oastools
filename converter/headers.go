@@ -7,6 +7,7 @@
 package converter
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -246,12 +247,16 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 
 // oas2ExclusiveBound splits an OAS 3.1 numeric exclusive bound back into the
 // draft 4 pair OAS 2.0 uses: a boolean flag beside maximum or minimum. A bool is
-// already that spelling and passes through with the bound it qualified.
+// already that spelling and passes through with the bound it qualified. A schema
+// may give both bounds, and the one that admits less is kept.
 func (c *Converter) oas2ExclusiveBound(v any, bound *float64, field string, result *ConversionResult, path string) (bool, *float64) {
 	if b, isBool := v.(bool); isBool {
 		return b, bound
 	}
 	if e, ok, exact := numericBound(v); ok {
+		if bound != nil && (field == fieldExclusiveMaximum && *bound < e || field == fieldExclusiveMinimum && *bound > e) {
+			return false, bound
+		}
 		c.reportInexactBound(exact, field, v, e, result, path)
 		return true, &e
 	}
@@ -287,11 +292,12 @@ func (c *Converter) oas2ItemsFromSchema(schema *parser.Schema, subject string, r
 		return &parser.Items{Type: "string"}
 	}
 
+	enum := c.inlineEnum(elem, result, path)
 	items := &parser.Items{
-		Type:        c.oas2PrimitiveType(schemautil.GetPrimaryType(elem), subject+" items", result, path),
+		Type:        c.oas2PrimitiveType(cmp.Or(schemautil.GetPrimaryType(elem), typeOfValues(enum)), subject+" items", result, path),
 		Format:      elem.Format,
 		Default:     deepCopyValue(elem.Default),
-		Enum:        c.inlineEnum(elem, result),
+		Enum:        enum,
 		Maximum:     elem.Maximum,
 		Minimum:     elem.Minimum,
 		MaxLength:   elem.MaxLength,
@@ -357,11 +363,12 @@ func (c *Converter) convertHeadersToOAS2(headers map[string]*parser.Header, resu
 // positions OAS 2.0 spells with a type rather than a schema: Header Objects, and
 // parameters outside the body.
 func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) oas2TypedValue {
+	enum := c.inlineEnum(schema, result, path)
 	v := oas2TypedValue{
-		Type:        c.oas2PrimitiveType(schemautil.GetPrimaryType(schema), subject, result, path),
+		Type:        c.oas2PrimitiveType(cmp.Or(schemautil.GetPrimaryType(schema), typeOfValues(enum)), subject, result, path),
 		Format:      schema.Format,
 		Default:     deepCopyValue(schema.Default),
-		Enum:        c.inlineEnum(schema, result),
+		Enum:        enum,
 		Maximum:     schema.Maximum,
 		Minimum:     schema.Minimum,
 		MaxLength:   schema.MaxLength,

@@ -528,9 +528,11 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | Keywords beside a `$ref` | Applied from OAS 3.1; ignored in 3.0, as 3.0 requires |
 | `allOf` | The members merged; a keyword set twice differently keeps the first and is reported |
 | `anyOf` or `oneOf` with one alternative beside `null` | That alternative, with a warning |
-| `anyOf` or `oneOf` with several alternatives | One type (and its `items`), with a warning; no alternative's constraints |
-| `const` (OAS 3.1+) | `enum` with that one value |
-| `not`, several types, closed tuple tails, `$dynamicRef` | Reported: a declaration cannot say them |
+| `anyOf` or `oneOf` with several alternatives | One type (and its element types), with a warning; no alternative's constraints. A `false` alternative is not counted |
+| `const` (OAS 3.1+) | `enum` with that one value; a warning if the schema's `enum` does not allow it |
+| `enum` or `const` with no `type` | The type its values share |
+| An inclusive and an exclusive bound together (OAS 3.1+) | The one that admits less |
+| `false`, `not`, several types, closed tuple tails, `$dynamicRef` | Reported: a declaration cannot say them |
 | Any other `$ref`, or a schema that refers to itself | Reported; the declaration falls back to `string` |
 
 ### Component Names OAS 3.x Forbids

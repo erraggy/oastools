@@ -451,3 +451,165 @@ components:
 	result := convertSpec(t, source, "2.0")
 	assert.Empty(t, reportsAt(result, "paths./a.get.parameters[0]"))
 }
+
+// inlineParams converts one query parameter per schema, each named p<index>,
+// and returns them with the reports at each.
+func inlineParams(t *testing.T, components string, schemas ...string) ([]*parser.Parameter, [][]string) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(`openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+`)
+	for i, schema := range schemas {
+		fmt.Fprintf(&b, "        - {name: p%d, in: query, schema: %s}\n", i, schema)
+	}
+	b.WriteString("      responses: {\"200\": {description: ok}}\n" + components)
+
+	result := convertSpec(t, b.String(), "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	params := doc.Paths["/a"].Get.Parameters
+	require.Len(t, params, len(schemas))
+	reports := make([][]string, len(params))
+	for i := range params {
+		reports[i] = reportsAt(result, fmt.Sprintf("paths./a.get.parameters[%d]", i))
+	}
+	return params, reports
+}
+
+// TestInlineAlternativeArraysKeepOnlyTypes pins that no element constraint of
+// one array alternative narrows what another allows.
+func TestInlineAlternativeArraysKeepOnlyTypes(t *testing.T) {
+	params, reports := inlineParams(t, "",
+		`{anyOf: [{type: array, items: {type: string, enum: [a], maxLength: 1}}, {type: array, items: {type: string, enum: [b]}}]}`,
+		`{oneOf: [{type: array, items: {type: array, items: {type: integer, maximum: 1}}}, {type: array, items: {type: array}}]}`,
+		`{anyOf: [{type: array, items: {const: 7}}, {type: array, items: {const: 8}}]}`,
+		`{anyOf: [{type: array, prefixItems: [{type: integer, minimum: 3}]}, {type: string}]}`,
+		`{anyOf: [{type: array, items: [{type: integer, minimum: 3}]}, {type: string}]}`,
+	)
+	for i, p := range params {
+		require.NotNil(t, p.Items, i)
+		assert.Nil(t, p.Items.Enum, i)
+		assert.Nil(t, p.Items.MaxLength, i)
+		assert.Nil(t, p.Items.Minimum, i)
+		require.Len(t, reports[i], 1, i)
+		assert.Contains(t, reports[i][0], "alternatives", i)
+	}
+	assert.Equal(t, "string", params[0].Items.Type)
+	require.NotNil(t, params[1].Items.Items)
+	assert.Equal(t, "integer", params[1].Items.Items.Type)
+	assert.Nil(t, params[1].Items.Items.Maximum)
+	assert.Equal(t, "integer", params[2].Items.Type)
+	assert.Equal(t, "integer", params[3].Items.Type)
+	assert.Equal(t, "integer", params[4].Items.Type)
+}
+
+// TestInlineTypeComesFromValues pins that a schema naming values and no type is
+// given the type of those values, so the declaration can admit them.
+func TestInlineTypeComesFromValues(t *testing.T) {
+	params, reports := inlineParams(t, "",
+		`{const: 7}`,
+		`{const: 1.5}`,
+		`{const: true}`,
+		`{const: abc}`,
+		`{enum: [1, 2]}`,
+		`{enum: [1, 2.5]}`,
+		`{enum: [1, null]}`,
+		`{type: array, items: {const: 7}}`,
+		`{enum: [2.5, 1]}`,
+		`{enum: [1.0, 2.0]}`,
+	)
+	for i, want := range []string{"integer", "number", "boolean", "string", "integer", "number", "integer"} {
+		assert.Equal(t, want, params[i].Type, i)
+		assert.Empty(t, reports[i], i)
+	}
+	assert.Equal(t, "integer", params[7].Items.Type)
+	assert.Empty(t, reports[7])
+	assert.Equal(t, "number", params[8].Type, "an integer after a fraction is still a number")
+	assert.Equal(t, "integer", params[9].Type, "a whole number written with a point is an integer")
+
+	// Values with no one type are still reported.
+	mixed, reports := inlineParams(t, "", `{enum: [1, a]}`, `{enum: [{a: 1}]}`, `{enum: [null]}`)
+	for i, p := range mixed {
+		assert.Equal(t, "string", p.Type, i)
+		require.Len(t, reports[i], 1, i)
+		assert.Contains(t, reports[i][0], "Could not infer", i)
+	}
+}
+
+// TestInlineReportsConstOutsideEnum pins that a const its enum does not allow
+// is reported, comparing numbers by value.
+func TestInlineReportsConstOutsideEnum(t *testing.T) {
+	params, reports := inlineParams(t, "",
+		`{type: integer, const: 7, enum: [8]}`,
+		`{type: array, items: {type: integer, const: 7, enum: [8]}}`,
+		`{allOf: [{type: integer, const: 7}, {enum: [8]}]}`,
+		`{type: integer, const: 7, enum: [7, 8]}`,
+		`{type: number, const: 7, enum: [7.0]}`,
+		`{type: array, items: {type: array, items: {type: number}, const: [7], enum: [[7.0]]}}`,
+	)
+	for i := range 3 {
+		require.Len(t, reports[i], 1, i)
+		assert.Contains(t, reports[i][0], "const", i)
+	}
+	assert.Equal(t, []any{7}, params[0].Enum)
+	assert.Empty(t, reports[3])
+	assert.Empty(t, reports[4])
+	assert.NotContains(t, strings.Join(reports[5], "\n"), "const that its enum does not allow")
+}
+
+// TestInlineBooleanSchemas pins that a schema admitting nothing is reported
+// where it constrains the declaration, and is no alternative where it is one.
+func TestInlineBooleanSchemas(t *testing.T) {
+	const components = `components:
+  schemas:
+    "No": false
+`
+	params, reports := inlineParams(t, components,
+		`{allOf: [{type: integer}, false]}`,
+		`false`,
+		`{type: array, items: false}`,
+		`{type: array, prefixItems: [{type: integer}], items: false}`,
+		`{$ref: "#/components/schemas/No"}`,
+		`{type: integer, anyOf: [false, false]}`,
+		`{anyOf: [false, {type: integer, minimum: 1}]}`,
+		`{oneOf: [{$ref: "#/components/schemas/No"}, {type: integer, minimum: 1}]}`,
+		`{allOf: [{type: integer}, true]}`,
+	)
+	for i := range 6 {
+		require.NotEmpty(t, reports[i], i)
+		assert.Contains(t, strings.Join(reports[i], "\n"), "which an OAS 2.0 inline declaration cannot say", i)
+	}
+	for i := 6; i < 9; i++ {
+		assert.Empty(t, reports[i], i)
+		assert.Equal(t, "integer", params[i].Type, i)
+	}
+	require.NotNil(t, params[6].Minimum)
+	require.NotNil(t, params[7].Minimum)
+}
+
+// TestInlineKeepsTheTighterBound pins that where OAS 3.1 gives both an
+// inclusive and an exclusive bound, the one that admits less is written.
+func TestInlineKeepsTheTighterBound(t *testing.T) {
+	params, _ := inlineParams(t, "",
+		`{type: integer, maximum: 5, exclusiveMaximum: 10, minimum: 5, exclusiveMinimum: 1}`,
+		`{type: integer, maximum: 10, exclusiveMaximum: 5, minimum: 1, exclusiveMinimum: 5}`,
+		`{type: integer, maximum: 5, exclusiveMaximum: 5, minimum: 5, exclusiveMinimum: 5}`,
+		`{type: array, items: {type: integer, maximum: 5, exclusiveMaximum: 10}}`,
+	)
+	for i, want := range []struct {
+		max, min                   float64
+		exclusiveMax, exclusiveMin bool
+	}{{5, 5, false, false}, {5, 5, true, true}, {5, 5, true, true}} {
+		assert.InDelta(t, want.max, *params[i].Maximum, 0, i)
+		assert.InDelta(t, want.min, *params[i].Minimum, 0, i)
+		assert.Equal(t, want.exclusiveMax, params[i].ExclusiveMaximum, i)
+		assert.Equal(t, want.exclusiveMin, params[i].ExclusiveMinimum, i)
+	}
+	assert.InDelta(t, 5, *params[3].Items.Maximum, 0)
+	assert.False(t, params[3].Items.ExclusiveMaximum)
+}
