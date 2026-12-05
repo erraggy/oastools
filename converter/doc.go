@@ -49,6 +49,14 @@
 // form-urlencoded request body still converts to a body parameter, so its
 // Encoding Object is dropped and reported.
 //
+// # Inline Declarations
+//
+// OAS 2.0 declares a parameter outside the body, and a response header, with a
+// type rather than a schema. Converting down, a $ref to a component schema is
+// followed into that declaration and allOf members are merged. Of several anyOf
+// or oneOf alternatives only one type is kept, and that is reported, as is a
+// reference that cannot be followed.
+//
 // # What the Converted Document Carries
 //
 // Specification extensions are preserved on every object the converter rebuilds:

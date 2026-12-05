@@ -706,6 +706,8 @@ func TestConvertOAS3ParameterToOAS2_TypeFallback(t *testing.T) {
 		name         string
 		param        *parser.Parameter
 		expectedType string
+		// lossless marks a schema an inline declaration carries in full.
+		lossless bool
 	}{
 		{
 			name: "allOf with concrete type",
@@ -720,6 +722,7 @@ func TestConvertOAS3ParameterToOAS2_TypeFallback(t *testing.T) {
 				},
 			},
 			expectedType: "string",
+			lossless:     true,
 		},
 		{
 			name: "oneOf with concrete types",
@@ -768,6 +771,10 @@ func TestConvertOAS3ParameterToOAS2_TypeFallback(t *testing.T) {
 
 			require.NotNil(t, converted)
 			assert.Equal(t, tt.expectedType, converted.Type)
+			if tt.lossless {
+				assert.Empty(t, result.Issues)
+				return
+			}
 			assert.NotEmpty(t, result.Issues, "expected conversion issue")
 		})
 	}
@@ -1230,25 +1237,17 @@ paths:
 	assert.Contains(t, messages, "cannot name here", "the direct object type is a loss and has to be reported")
 }
 
-// TestInferTypeFromNestedComposite covers a type that only a nested composite
-// names, and the cycle guard that recursion needs, since Convert takes the
-// caller's document rather than a parsed one.
-func TestInferTypeFromNestedComposite(t *testing.T) {
+// TestInlineSchemaFromNestedComposite covers a type that only a nested
+// composite names.
+func TestInlineSchemaFromNestedComposite(t *testing.T) {
 	nested := &parser.Schema{
 		AnyOf: []*parser.Schema{
 			{AllOf: []*parser.Schema{{Type: "integer"}}},
 		},
 	}
-	assert.Equal(t, "integer", inferTypeFromSchema(nested))
-
-	cyclic := &parser.Schema{}
-	cyclic.AllOf = []*parser.Schema{cyclic}
-	assert.Empty(t, inferTypeFromSchema(cyclic), "a cyclic composite should terminate and name nothing")
-
-	mutual := &parser.Schema{}
-	other := &parser.Schema{AllOf: []*parser.Schema{mutual}}
-	mutual.AllOf = []*parser.Schema{other}
-	assert.Empty(t, inferTypeFromSchema(mutual), "a mutual cycle should terminate too")
+	declared := newConverter().inlineSchema(nested, "Parameter", &ConversionResult{}, "p")
+	assert.Equal(t, "integer", declared.Type)
+	assert.Nil(t, nested.Type, "the source is not written to")
 }
 
 // TestConvertFromOAS3_RefusesNonOAS3Source covers the guards that refuse a

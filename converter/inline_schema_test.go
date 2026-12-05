@@ -1,0 +1,228 @@
+package converter
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const inlineSource = `openapi: %s
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: ref, in: query, schema: {$ref: "#/components/schemas/Ids"}}
+        - {name: chain, in: query, schema: {$ref: "#/components/schemas/Alias"}}
+        - {name: items, in: query, schema: {type: array, items: {$ref: "#/components/schemas/Id"}}}
+        - {name: nested, in: query, schema: {type: array, items: {type: array, items: {$ref: "#/components/schemas/Id"}}}}
+        - {name: enum, in: query, schema: {$ref: "#/components/schemas/Color"}}
+        - {name: wrapped, in: query, schema: {default: red, allOf: [{$ref: "#/components/schemas/Color"}]}}
+        - {name: composed, in: query, schema: {allOf: [{type: array, items: {type: integer}}, {maxItems: 3}]}}
+        - {name: nullable, in: query, schema: {anyOf: [{$ref: "#/components/schemas/Id"}, {type: "null"}]}}
+        - {name: either, in: query, schema: {oneOf: [{type: integer, maximum: 5}, {type: string}]}}
+        - {name: sibling, in: query, schema: {$ref: "#/components/schemas/Ids", maxItems: 2}}
+        - {name: missing, in: query, schema: {$ref: "#/components/schemas/Absent"}}
+        - {name: loop, in: query, schema: {$ref: "#/components/schemas/Loop"}}
+        - {name: self, in: query, schema: {$ref: "#/components/schemas/Self"}}
+        - {name: wide, in: query, schema: {$ref: "#/components/schemas/Wide"}}
+        - {name: twice, in: query, schema: {allOf: [{$ref: "#/components/schemas/Ids"}, {$ref: "#/components/schemas/Ids"}]}}
+        - {name: one, in: query, schema: {anyOf: [{$ref: "#/components/schemas/Id"}]}}
+        - {name: agree, in: query, schema: {allOf: [{type: integer}, {type: [integer, "null"]}]}}
+        - {name: typeClash, in: query, schema: {allOf: [{type: integer}, {type: string}]}}
+        - {name: boundClash, in: query, schema: {allOf: [{type: string, maxLength: 5}, {maxLength: 3}]}}
+        - {name: ownType, in: query, schema: {type: string, anyOf: [{type: integer}, {type: boolean}]}}
+        - {name: arrays, in: query, schema: {oneOf: [{type: array, items: {type: integer}}, {type: array, items: {type: boolean}}]}}
+        - {name: objectFirst, in: query, schema: {oneOf: [{type: object}, {type: integer}]}}
+        - {name: prefix, in: query, schema: {type: array, prefixItems: [{$ref: "#/components/schemas/Id"}]}}
+        - {name: tuple, in: query, schema: {type: array, items: [{$ref: "#/components/schemas/Id"}]}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Ids: {schema: {$ref: "#/components/schemas/Ids"}}
+components:
+  schemas:
+    Ids: {type: array, items: {$ref: "#/components/schemas/Id"}}
+    Alias: {$ref: "#/components/schemas/Ids"}
+    Id: {type: integer, minimum: 1}
+    Color: {type: string, enum: [red, green]}
+    Loop: {$ref: "#/components/schemas/Loop"}
+    Self: {type: array, items: {$ref: "#/components/schemas/Self"}}
+`
+
+// diamondSchemas returns component schemas where each names the next twice, so
+// a walk that does not bound itself takes 2^depth steps.
+func diamondSchemas(depth int) string {
+	var b strings.Builder
+	b.WriteString("    Wide: {$ref: \"#/components/schemas/W0\"}\n")
+	for i := range depth {
+		next := fmt.Sprintf("{$ref: \"#/components/schemas/W%d\"}", i+1)
+		fmt.Fprintf(&b, "    W%d: {allOf: [%s, %s]}\n", i, next, next)
+	}
+	fmt.Fprintf(&b, "    W%d: {type: string}\n", depth)
+	return b.String()
+}
+
+func TestDowngradeReadsReferencedSchemaIntoInlineDeclaration(t *testing.T) {
+	for _, source := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(source, func(t *testing.T) {
+			result := convertSpec(t, fmt.Sprintf(inlineSource, source)+diamondSchemas(60), "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			op := doc.Paths["/a"].Get
+			params := paramsByName(op.Parameters)
+			reports := func(name string) []string {
+				for i, p := range op.Parameters {
+					if p.Name == name {
+						return reportsAt(result, fmt.Sprintf("paths./a.get.parameters[%d]", i))
+					}
+				}
+				require.Failf(t, "no parameter", "%s", name)
+				return nil
+			}
+
+			for _, name := range []string{"ref", "chain", "items", "composed", "sibling"} {
+				p := params[name]
+				assert.Equal(t, "array", p.Type, name)
+				assert.Equal(t, "multi", p.CollectionFormat, name)
+				require.NotNil(t, p.Items, name)
+				assert.Equal(t, "integer", p.Items.Type, name)
+				assert.Empty(t, reports(name), name)
+			}
+			require.NotNil(t, params["ref"].Items.Minimum)
+			require.NotNil(t, params["composed"].MaxItems)
+			assert.Equal(t, 3, *params["composed"].MaxItems)
+
+			// OAS 3.0 ignores what stands beside a $ref; 3.1 applies it.
+			if source == "3.0.3" {
+				assert.Nil(t, params["sibling"].MaxItems)
+			} else {
+				require.NotNil(t, params["sibling"].MaxItems)
+				assert.Equal(t, 2, *params["sibling"].MaxItems)
+			}
+
+			require.NotNil(t, params["nested"].Items.Items)
+			assert.Equal(t, "integer", params["nested"].Items.Items.Type)
+
+			assert.Equal(t, "string", params["enum"].Type)
+			assert.Equal(t, []any{"red", "green"}, params["enum"].Enum)
+			assert.Nil(t, params["enum"].Default)
+			assert.Equal(t, []any{"red", "green"}, params["wrapped"].Enum)
+			assert.Equal(t, "red", params["wrapped"].Default)
+
+			assert.Equal(t, "integer", params["nullable"].Type)
+			require.NotNil(t, params["nullable"].Minimum, "a lone non-null alternative is read in full")
+			require.Len(t, reports("nullable"), 1)
+			assert.Contains(t, reports("nullable")[0], "anyOf")
+
+			assert.Equal(t, "integer", params["either"].Type)
+			assert.Nil(t, params["either"].Maximum, "one alternative's constraint would narrow the value")
+			require.Len(t, reports("either"), 1)
+			assert.Contains(t, reports("either")[0], "oneOf")
+
+			assert.Equal(t, "string", params["missing"].Type)
+			require.NotEmpty(t, reports("missing"))
+			assert.Contains(t, reports("missing")[0], "#/components/schemas/Absent")
+
+			assert.Equal(t, "string", params["loop"].Type)
+			assert.NotEmpty(t, reports("loop"))
+
+			assert.Equal(t, "array", params["self"].Type)
+			require.NotNil(t, params["self"].Items)
+			assert.NotEmpty(t, reports("self"))
+			assert.Nil(t, params["self"].Items.Items, "a cycle is read once, not until the budget runs out")
+
+			for _, name := range []string{"twice", "one", "agree"} {
+				assert.Empty(t, reports(name), name)
+			}
+			assert.Equal(t, "integer", params["twice"].Items.Type)
+			assert.Equal(t, "integer", params["one"].Type)
+			assert.Equal(t, "integer", params["agree"].Type)
+
+			for _, name := range []string{"typeClash", "boundClash"} {
+				require.Len(t, reports(name), 1, name)
+				assert.Contains(t, reports(name)[0], "more than once", name)
+			}
+			assert.Equal(t, "integer", params["typeClash"].Type, "the first is kept")
+			assert.Equal(t, 5, *params["boundClash"].MaxLength, "the first is kept")
+
+			assert.Equal(t, "string", params["ownType"].Type, "the schema's own type stands")
+			require.NotNil(t, params["arrays"].Items)
+			assert.Equal(t, "integer", params["arrays"].Items.Type)
+			assert.Equal(t, "integer", params["objectFirst"].Type, "a type OAS 2.0 can name is preferred")
+			for _, name := range []string{"prefix", "tuple"} {
+				require.NotNil(t, params[name].Items, name)
+				assert.Equal(t, "integer", params[name].Items.Type, name)
+			}
+
+			assert.NotEmpty(t, reports("wide"), "a walk that gives up says so")
+
+			header := op.Responses.Codes["200"].Headers["X-Ids"]
+			assert.Equal(t, "array", header.Type)
+			require.NotNil(t, header.Items)
+			assert.Equal(t, "integer", header.Items.Type)
+			assert.Empty(t, reportsAt(result, "paths./a.get.responses.200.headers.X-Ids"))
+
+			assert.Equal(t, "#/definitions/Id", doc.Definitions["Ids"].Items.(*parser.Schema).Ref,
+				"the definitions keep their references")
+		})
+	}
+}
+
+// TestInlineSchemaWalkTerminatesOnCycles covers graphs only a document built in
+// Go can hold.
+func TestInlineSchemaWalkTerminatesOnCycles(t *testing.T) {
+	cyclic := &parser.Schema{}
+	cyclic.AllOf = []*parser.Schema{cyclic}
+	first, second := &parser.Schema{}, &parser.Schema{}
+	first.AnyOf, second.OneOf = []*parser.Schema{second}, []*parser.Schema{first}
+	array := &parser.Schema{Type: "array"}
+	array.Items = array
+
+	for _, schema := range []*parser.Schema{cyclic, first, array} {
+		c := newConverter()
+		c.convertOAS3ParameterToOAS2(&parser.Parameter{Name: "p", In: "query", Schema: schema},
+			&ConversionResult{}, "p")
+	}
+}
+
+// TestInlineSchemaLeavesSourceUntouched pins that reading a declaration writes
+// to copies, and that a body parameter keeps its references.
+func TestInlineSchemaLeavesSourceUntouched(t *testing.T) {
+	element := &parser.Schema{Ref: "#/components/schemas/Id"}
+	array := &parser.Schema{Type: "array", Items: element}
+	tuple := &parser.Schema{Type: "array", PrefixItems: []*parser.Schema{element}}
+	composed := &parser.Schema{AllOf: []*parser.Schema{array}}
+
+	c := newConverter()
+	c.sourceSchemas = map[string]*parser.Schema{"Id": {Type: "integer"}}
+	for _, schema := range []*parser.Schema{array, tuple, composed} {
+		declared := c.inlineSchema(schema, "Parameter", &ConversionResult{}, "p")
+		assert.Equal(t, "array", declared.Type)
+	}
+	assert.Same(t, element, array.Items)
+	assert.Same(t, element, tuple.PrefixItems[0])
+	assert.Len(t, composed.AllOf, 1)
+	assert.Nil(t, composed.Type)
+
+	body := c.convertOAS3ParameterToOAS2(&parser.Parameter{Name: "b", In: "body", Schema: element},
+		&ConversionResult{}, "p")
+	assert.NotEmpty(t, body.Schema.Ref)
+}
+
+// TestInlineSchemaKeepsPositionOfUnreadElement pins that an element that cannot
+// be read holds its position in a tuple, so a later one does not take its place.
+func TestInlineSchemaKeepsPositionOfUnreadElement(t *testing.T) {
+	array := &parser.Schema{Type: "array"}
+	array.PrefixItems = []*parser.Schema{array, {Type: "integer"}}
+
+	declared := newConverter().inlineSchema(array, "Parameter", &ConversionResult{}, "p")
+	require.Len(t, declared.PrefixItems, 2)
+	require.NotNil(t, declared.PrefixItems[0])
+	assert.Nil(t, declared.PrefixItems[0].Type)
+}

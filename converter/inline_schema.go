@@ -1,0 +1,263 @@
+// inline_schema.go reads the declaration a Schema Object amounts to, for the
+// positions OAS 2.0 declares inline: a parameter outside the body and a response
+// header. OAS 2.0 admits no reference or composition there, so a $ref is
+// followed to the component it names, allOf members are merged, and one of the
+// anyOf or oneOf alternatives is chosen.
+
+package converter
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+
+	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/parser"
+)
+
+// maxInlineSchemaSteps bounds the schemas read for one declaration, since
+// components that name each other twice over expand without end.
+const maxInlineSchemaSteps = 1000
+
+// inlineReader reads one declaration and records what it could not carry.
+type inlineReader struct {
+	schemas map[string]*parser.Schema
+	// siblings reports whether the keywords beside a $ref apply (OAS 3.1+).
+	siblings bool
+	// open holds the schemas being read, to stop at a cycle.
+	open  map[*parser.Schema]bool
+	steps int
+
+	unfollowed string
+	// alternatives is the keyword whose other branches were dropped.
+	alternatives string
+	conflict     bool
+	incomplete   bool
+}
+
+// inlineSchema returns schema with its references and compositions read into the
+// keywords an inline declaration has, and reports what that loses. A schema
+// holding neither is returned as it is, and one that only refers back to itself
+// reads as nil. The source is not written to.
+func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
+	if schema == nil {
+		return nil
+	}
+	r := inlineReader{schemas: c.sourceSchemas, siblings: c.isOAS31OrLater(result.SourceOASVersion)}
+	declared := r.read(schema)
+
+	if r.unfollowed != "" {
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("%s schema $ref %q cannot be followed", subject, r.unfollowed),
+			"OAS 2.0 declares this value inline, and only a reference to a component schema is read")
+	}
+	if r.alternatives != "" {
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("%s schema offers alternatives under '%s', which an OAS 2.0 inline declaration cannot", subject, r.alternatives),
+			"Only one alternative's type is kept")
+	}
+	if r.conflict {
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("%s schema declares a keyword more than once with different values", subject),
+			"An OAS 2.0 inline declaration holds one value for each; the outermost, then the first, is kept")
+	}
+	if r.incomplete {
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("%s schema refers to itself or is too large to read in full", subject),
+			"An OAS 2.0 inline declaration cannot be recursive; the unread part is left out")
+	}
+	return declared
+}
+
+// read returns the declaration schema amounts to, or nil when reading it would
+// not end.
+func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
+	if schema == nil {
+		return nil
+	}
+	composed := isComposed(schema)
+	// The common declarations need no reading, and cost nothing.
+	if !composed && (schemautil.GetPrimaryType(schema) != schemaTypeArray || hasPlainElements(schema)) {
+		return schema
+	}
+	if r.open[schema] || r.steps >= maxInlineSchemaSteps {
+		r.incomplete = true
+		return nil
+	}
+	r.steps++
+	if r.open == nil {
+		r.open = make(map[*parser.Schema]bool)
+	}
+	r.open[schema] = true
+	defer delete(r.open, schema)
+
+	declared := schema
+	if composed {
+		var referenced *parser.Schema
+		if schema.Ref != "" {
+			_, target, found := lookupComponent(r.schemas, schema.Ref, pathutil.RefPrefixSchemas)
+			if !found || target == nil {
+				r.unfollowed = schema.Ref
+			}
+			referenced = r.read(target)
+			// OAS 3.0 ignores whatever stands beside a $ref.
+			if !r.siblings {
+				return referenced
+			}
+		}
+		own := *schema
+		own.Ref, own.AllOf, own.AnyOf, own.OneOf = "", nil, nil, nil
+		declared = &own
+		r.merge(declared, referenced)
+		for _, member := range schema.AllOf {
+			r.merge(declared, r.read(member))
+		}
+		r.choose(declared, "anyOf", schema.AnyOf)
+		r.choose(declared, "oneOf", schema.OneOf)
+	}
+	if schemautil.GetPrimaryType(declared) == schemaTypeArray {
+		declared = r.readElements(declared)
+	}
+	return declared
+}
+
+// isComposed reports whether schema takes keywords from somewhere else.
+func isComposed(schema *parser.Schema) bool {
+	return schema.Ref != "" || len(schema.AllOf) > 0 || len(schema.AnyOf) > 0 || len(schema.OneOf) > 0
+}
+
+// hasPlainElements reports whether an array declares a single element schema
+// that is neither composed nor itself an array.
+func hasPlainElements(array *parser.Schema) bool {
+	items, ok := array.Items.(*parser.Schema)
+	return ok && items != nil && len(array.PrefixItems) == 0 &&
+		!isComposed(items) && schemautil.GetPrimaryType(items) != schemaTypeArray
+}
+
+// readElements reads the element schemas of an array declaration, copying it
+// only when one of them changes.
+func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
+	element := func(s *parser.Schema) *parser.Schema {
+		if read := r.read(s); read != nil || s == nil {
+			return read
+		}
+		return &parser.Schema{}
+	}
+	out := array
+	set := func() *parser.Schema {
+		if out == array {
+			own := *array
+			out = &own
+		}
+		return out
+	}
+	switch items := array.Items.(type) {
+	case *parser.Schema:
+		if read := element(items); read != items {
+			set().Items = read
+		}
+	case []*parser.Schema:
+		read := slices.Clone(items)
+		for i, s := range items {
+			read[i] = element(s)
+		}
+		if !slices.Equal(read, items) {
+			set().Items = read
+		}
+	}
+	if len(array.PrefixItems) > 0 {
+		read := slices.Clone(array.PrefixItems)
+		for i, s := range array.PrefixItems {
+			read[i] = element(s)
+		}
+		if !slices.Equal(read, array.PrefixItems) {
+			set().PrefixItems = read
+		}
+	}
+	return out
+}
+
+// choose reads the anyOf or oneOf alternatives into declared. A lone alternative
+// beside "null" is read in full. Of several, only the type and elements of the
+// first OAS 2.0 can name are taken, since one alternative's constraints would
+// narrow what the value may be.
+func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches []*parser.Schema) {
+	var candidates []*parser.Schema
+	for _, branch := range branches {
+		if branch != nil && schemautil.GetPrimaryType(branch) != "null" {
+			candidates = append(candidates, branch)
+		}
+	}
+	if len(branches) > 1 {
+		r.alternatives = keyword
+	}
+	if len(candidates) == 1 {
+		r.merge(declared, r.read(candidates[0]))
+		return
+	}
+	var chosen *parser.Schema
+	for _, branch := range candidates {
+		read := r.read(branch)
+		t := schemautil.GetPrimaryType(read)
+		if t == "" {
+			continue
+		}
+		if chosen == nil {
+			chosen = read
+		}
+		if oas2PrimitiveTypes[t] {
+			chosen = read
+			break
+		}
+	}
+	if chosen != nil && schemautil.GetPrimaryType(declared) == "" {
+		declared.Type = chosen.Type
+		declared.Items, declared.PrefixItems = chosen.Items, chosen.PrefixItems
+	}
+}
+
+// merge fills the keywords of an inline declaration that dst leaves unset from
+// src, and records a keyword the two set differently. A default is an
+// annotation, so the one already held stands without remark.
+func (r *inlineReader) merge(dst, src *parser.Schema) {
+	if src == nil {
+		return
+	}
+	if dst.Default == nil {
+		dst.Default = src.Default
+	}
+	// Types are compared by name: "integer" and ["integer", "null"] agree.
+	switch have, add := schemautil.GetPrimaryType(dst), schemautil.GetPrimaryType(src); {
+	case add == "":
+	case have == "":
+		dst.Type = src.Type
+	case have != add:
+		r.conflict = true
+	}
+	mergeKeyword(r, &dst.Format, src.Format)
+	mergeKeyword(r, &dst.Enum, src.Enum)
+	mergeKeyword(r, &dst.Maximum, src.Maximum)
+	mergeKeyword(r, &dst.ExclusiveMaximum, src.ExclusiveMaximum)
+	mergeKeyword(r, &dst.Minimum, src.Minimum)
+	mergeKeyword(r, &dst.ExclusiveMinimum, src.ExclusiveMinimum)
+	mergeKeyword(r, &dst.MaxLength, src.MaxLength)
+	mergeKeyword(r, &dst.MinLength, src.MinLength)
+	mergeKeyword(r, &dst.Pattern, src.Pattern)
+	mergeKeyword(r, &dst.MaxItems, src.MaxItems)
+	mergeKeyword(r, &dst.MinItems, src.MinItems)
+	mergeKeyword(r, &dst.UniqueItems, src.UniqueItems)
+	mergeKeyword(r, &dst.MultipleOf, src.MultipleOf)
+	mergeKeyword(r, &dst.Items, src.Items)
+	mergeKeyword(r, &dst.PrefixItems, src.PrefixItems)
+}
+
+func mergeKeyword[T any](r *inlineReader, dst *T, src T) {
+	switch {
+	case reflect.ValueOf(&src).Elem().IsZero():
+	case reflect.ValueOf(dst).Elem().IsZero():
+		*dst = src
+	case !reflect.DeepEqual(*dst, src):
+		r.conflict = true
+	}
+}

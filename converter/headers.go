@@ -201,7 +201,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	}
 
 	if header.Schema != nil {
-		schema := c.convertOAS3SchemaToOAS2(header.Schema, result, path+".schema")
+		schema := c.convertOAS3SchemaToOAS2(c.inlineSchema(header.Schema, "Header", result, path), result, path+".schema")
 		if schema != nil {
 			c.oas2TypedValueFromSchema(schema, "Header", result, path).applyToHeader(converted)
 			if converted.Type == "" {

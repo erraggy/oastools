@@ -510,6 +510,19 @@ A form field's `style` and `explode` go in the Encoding Object of `application/x
 
 Converting down, `spaceDelimited` and `pipeDelimited` are expressible on a query parameter only. `label`, `matrix`, `deepObject` and the 3.2 `cookie` style have no OAS 2.0 equivalent and are reported.
 
+### Inline declarations
+
+OAS 2.0 declares a parameter outside the body, and a response header, with `type`, `items` and the constraints beside them, with no `$ref` or composition. Converting down, the converter reads the schema into that form:
+
+| OAS 3.x schema | OAS 2.0 declaration |
+|----------------|---------------------|
+| `$ref` to a component schema, through any chain | The target's keywords |
+| Keywords beside a `$ref` | Applied from OAS 3.1; ignored in 3.0, as 3.0 requires |
+| `allOf` | The members merged; a keyword set twice differently keeps the first and is reported |
+| `anyOf` or `oneOf` with one alternative beside `null` | That alternative, with a warning |
+| `anyOf` or `oneOf` with several alternatives | One type (and its `items`), with a warning; no alternative's constraints |
+| Any other `$ref`, or a schema that refers to itself | Reported; the declaration falls back to `string` |
+
 ### Component Names OAS 3.x Forbids
 
 OAS 2.0 sets no charset on the keys of `definitions`, `parameters`, `responses` and `securityDefinitions`, but OAS 3.x requires every Components key to match `^[a-zA-Z0-9._-]+$`. A name such as `*Pet`, `Pét` or `map[string]interface {}` is valid in the source and invalid in the result, so the converter renames it: accents are folded (`Pét` becomes `Pet`), other disallowed characters become `_`, runs of `_` collapse and the ends are trimmed (`map[string]interface {}` becomes `map_string_interface`). A name with nothing left becomes `Schema`, `Parameter`, `Response` or `SecurityScheme`, and a result that collides with an existing name or another rename gets `_2`, `_3` and so on. Names are visited in sorted order, so the output is deterministic.

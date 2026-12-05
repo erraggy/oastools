@@ -7,7 +7,6 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
-	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -96,7 +95,11 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 
 	// Convert schema to type/format
 	if param.Schema != nil {
-		schema := c.convertOAS3SchemaToOAS2(param.Schema, result, fmt.Sprintf("%s.schema", path))
+		source := param.Schema
+		if param.In != parser.ParamInBody {
+			source = c.inlineSchema(source, "Parameter", result, path)
+		}
+		schema := c.convertOAS3SchemaToOAS2(source, result, fmt.Sprintf("%s.schema", path))
 
 		if param.In == "body" {
 			// The one position OAS 2.0 describes with a Schema Object.
@@ -108,20 +111,12 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 		}
 	}
 
-	// Fallback: infer type from composite schemas
-	if converted.Type == "" && param.In != "body" {
-		inferred := inferTypeFromSchema(param.Schema)
-		if inferred != "" {
-			converted.Type = c.oas2PrimitiveType(inferred, "Parameter", result, path)
-			c.addIssueWithContext(result, path,
-				fmt.Sprintf("Inferred type '%s' from composite schema", inferred),
-				"OAS 2.0 requires explicit type for non-body parameters")
-		} else {
-			converted.Type = "string"
-			c.addIssueWithContext(result, path,
-				"Could not infer type from schema, defaulting to 'string'",
-				"OAS 2.0 requires explicit type for non-body parameters")
-		}
+	// OAS 2.0 requires a type, and the schema may name none.
+	if converted.Type == "" && param.In != parser.ParamInBody {
+		converted.Type = "string"
+		c.addIssueWithContext(result, path,
+			"Could not infer type from schema, defaulting to 'string'",
+			"OAS 2.0 requires explicit type for non-body parameters")
 	}
 
 	c.writeOAS2Serialization(param, converted, result, path)
@@ -132,46 +127,6 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	}
 
 	return converted
-}
-
-// inferTypeFromSchema walks allOf/oneOf/anyOf to find a concrete type. A branch
-// OAS 2.0 can name wins over an earlier one it cannot, since the alternatives
-// are interchangeable and only one survives the demotion.
-func inferTypeFromSchema(schema *parser.Schema) string {
-	return inferTypeFromSchemaVisited(schema, nil)
-}
-
-// inferTypeFromSchemaVisited carries the set that makes a cyclic composite
-// terminate. Convert takes the caller's document, which a parse did not have to
-// build. The set stays nil until a branch actually nests.
-func inferTypeFromSchemaVisited(schema *parser.Schema, visited map[*parser.Schema]bool) string {
-	if schema == nil || visited[schema] {
-		return ""
-	}
-
-	var fallback string
-	for _, branch := range [][]*parser.Schema{schema.AllOf, schema.OneOf, schema.AnyOf} {
-		for _, sub := range branch {
-			t := schemautil.GetPrimaryType(sub)
-			if t == "" {
-				if visited == nil {
-					visited = make(map[*parser.Schema]bool)
-				}
-				visited[schema] = true
-				t = inferTypeFromSchemaVisited(sub, visited)
-			}
-			if t == "" {
-				continue
-			}
-			if oas2PrimitiveTypes[t] {
-				return t
-			}
-			if fallback == "" {
-				fallback = t
-			}
-		}
-	}
-	return fallback
 }
 
 // resolveHeaderRef resolves a #/components/headers/* ref by inlining the definition.

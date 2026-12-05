@@ -360,7 +360,7 @@ func TestConvertedHeaderAlwaysCarriesAType(t *testing.T) {
 		{
 			// A schema whose type OAS 2.0 has no name for.
 			name:    "schema without a nameable type",
-			header:  "schema:\n                {oneOf: [{type: string}, {type: integer}]}",
+			header:  "schema:\n                {description: untyped}",
 			mention: "no type OAS 2.0 can name",
 		},
 		{
