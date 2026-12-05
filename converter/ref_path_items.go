@@ -28,7 +28,8 @@ func (c *Converter) reportExternalPathItemRef(ref string, result *ConversionResu
 
 // checkLocalPathItemRefs judges each local path item $ref by what it names in
 // the converted document, so it runs once every $ref is written. One that names
-// nothing there is dropped.
+// nothing there is dropped, and one that names something other than a path item,
+// such as an extension's content, is reported.
 func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 	var paths map[string]*parser.PathItem
 	switch doc := result.Document.(type) {
@@ -39,7 +40,7 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 	}
 
 	var output any
-	decoded := false
+	var items map[string]bool
 	for _, pattern := range maputil.SortedKeys(paths) {
 		item := paths[pattern]
 		if item == nil || !strings.HasPrefix(item.Ref, "#") {
@@ -49,9 +50,16 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		if name, ok := pathutil.CutRefPrefix(item.Ref, "#/paths/"); ok && !strings.Contains(name, "/") && paths[pathutil.UnescapeRefToken(name)] != nil {
 			continue
 		}
-		if !decoded {
+		// The walk does not enter an extension, so what it calls a path item is
+		// one that was converted.
+		if items == nil {
 			_, output = decodedDocument(result.Document)
-			decoded = true
+			items = make(map[string]bool)
+			visitRefNodes(result.Document, func(at []string, n refNode) {
+				if n.kind == refKindPathItem {
+					items[pointerKey(at)] = true
+				}
+			})
 		}
 
 		path := "paths." + pattern
@@ -62,21 +70,12 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 			c.addIssue(result, path,
 				fmt.Sprintf("Path item $ref %q names nothing in the converted document; dropped", item.Ref), SeverityCritical)
 			item.Ref = ""
-		case namesExtension(spellings[i]):
+		case !items[pointerKey(spellings[i])]:
 			c.addIssueWithContext(result, path,
-				fmt.Sprintf("Path item $ref %q names an extension, whose content is not converted", item.Ref),
-				"Extensions are carried across as written")
+				fmt.Sprintf("Path item $ref %q names no converted path item", item.Ref),
+				"What it names, such as the content of an extension, is not converted as a path item")
 		}
 	}
-}
-
-// namesExtension reports whether a pointer goes through a specification
-// extension. A component may itself be named like one.
-func namesExtension(tokens []string) bool {
-	if isComponentPointer(strings.TrimPrefix(pointerKey(tokens), "/")) {
-		return false
-	}
-	return slices.ContainsFunc(tokens, func(token string) bool { return strings.HasPrefix(token, "x-") })
 }
 
 // inlinePathItemRef returns the path item to convert to OAS 2.0 for src. Where

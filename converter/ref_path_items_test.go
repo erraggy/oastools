@@ -443,18 +443,35 @@ paths:
 	assert.Empty(t, issuesAt(res, "paths./ref"))
 }
 
-// A $ref to the wrong kind of object is not mistaken for one to an extension
-// because of what the component is called.
-func TestPathItemRefToAComponentNamedLikeAnExtension(t *testing.T) {
+// A templated path is written percent-encoded, which is still that path.
+func TestPathItemRefToATemplatedPath(t *testing.T) {
 	res := convertPathItems(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets/{id}: {get: {parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {"200": {description: ok}}}}
+  /alias/{id}: {$ref: "#/paths/~1pets~1{id}"}
+`, "2.0")
+	assert.Equal(t, "#/paths/~1pets~1%7Bid%7D", pathsOf(t, res)["/alias/{id}"].Ref)
+	assert.Empty(t, issuesAt(res, "paths./alias/{id}"))
+}
+
+// A $ref landing on another kind of object is reported as that, however the
+// object is named.
+func TestPathItemRefToAnotherKindOfObject(t *testing.T) {
+	for _, ref := range []string{"#/definitions/x-Pet", "#/definitions/Pet"} {
+		res := convertPathItems(t, `
 swagger: "2.0"
 info: {title: t, version: "1"}
-definitions: {x-Pet: {type: object}}
+definitions:
+  x-Pet: {type: object, properties: {id: {type: string}}}
+  Pet: {type: object}
 paths:
-  /ref: {$ref: "#/definitions/x-Pet"}
+  /ref: {$ref: "`+ref+`"}
 `, "3.0.3")
-	assert.Equal(t, "#/components/schemas/x-Pet", pathsOf(t, res)["/ref"].Ref)
-	assert.Empty(t, issuesAt(res, "paths./ref"))
+		assert.NotEmpty(t, pathsOf(t, res)["/ref"].Ref, ref)
+		requireIssue(t, res, "paths./ref", SeverityWarning, "names no converted path item")
+	}
 }
 
 // A local $ref is judged by what it names in the converted document, however it
@@ -530,7 +547,7 @@ components:
 					assert.Empty(t, issuesAt(res, "paths./ref"))
 				case extension:
 					assert.Equal(t, tc.ref, got.Ref)
-					requireIssue(t, res, "paths./ref", SeverityWarning, "names an extension")
+					requireIssue(t, res, "paths./ref", SeverityWarning, "names no converted path item")
 				case dropped:
 					assert.Empty(t, got.Ref)
 					requireIssue(t, res, "paths./ref", SeverityCritical, "names nothing")
