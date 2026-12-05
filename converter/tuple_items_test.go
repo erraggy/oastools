@@ -208,37 +208,6 @@ components:
 	}
 }
 
-// TestCheckSchemaNullableReachesTupleAdditionalProperties covers the tuple form
-// in the nullable check, which reports the OAS 3.1 deprecation of 'nullable'.
-func TestCheckSchemaNullableReachesTupleAdditionalProperties(t *testing.T) {
-	const spec = `
-openapi: 3.0.3
-info:
-  title: t
-  version: "1.0.0"
-paths: {}
-components:
-  schemas:
-    Holder:
-      type: object
-      additionalProperties:
-        - type: string
-          nullable: true
-`
-	parsed, err := parser.New().ParseBytes([]byte(spec))
-	require.NoError(t, err)
-
-	result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.1.0"))
-	require.NoError(t, err)
-
-	paths := make([]string, 0, len(result.Issues))
-	for _, issue := range result.Issues {
-		paths = append(paths, issue.Path)
-	}
-	assert.Contains(t, strings.Join(paths, "\n"), "additionalProperties[0]",
-		"the nullable schema in a tuple additionalProperties element was not reached")
-}
-
 // TestTupleConversionByTargetVersion pins what happens to an OAS 2.0 tuple at
 // each target, which differs because the three versions disagree about tuples.
 // OAS 2.0 takes items from JSON Schema draft 4, where an array of schemas

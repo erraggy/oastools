@@ -319,14 +319,13 @@ if err != nil {
     log.Fatal(err)
 }
 
-// 3.1 enables nullable via type arrays
-// nullable: true becomes type: ["string", "null"]
+// type: string with nullable: true becomes type: ["string", "null"]
 fmt.Printf("Converted to %s\n", result.TargetVersion)
 ```
 
 **Key Changes in 3.0 -> 3.1:**
 
-- `nullable: true` is converted to type arrays: `type: ["string", "null"]`
+- `nullable: true` beside a `type` adds `"null"` to that type: `type: ["string", "null"]`.
 - JSON Schema keywords like `unevaluatedProperties` become available
 - Webhooks support is added
 
@@ -560,13 +559,19 @@ schemes:
 
 | OAS 3.0 | OAS 3.1 | Notes |
 |---------|---------|-------|
-| `nullable: true` | `type: ["string", "null"]` | Type becomes array; nullability preserved |
+| `type: T` + `nullable: true` | `type: [T, "null"]` | Applies to a 3.0 source with a 3.1 or later target |
+| `nullable: true` without `type` | Dropped | The keyword had no effect in 3.0 |
 | `example` | `example` | Not rewritten; OAS 3.1 accepts both `example` and `examples` |
 | N/A | `webhooks` | New in 3.1; not available in 3.0 |
 | `exclusiveMinimum: true` + `minimum` | `exclusiveMinimum: <value>` | JSON Schema Draft 2020-12 alignment |
 | `exclusiveMaximum: true` + `maximum` | `exclusiveMaximum: <value>` | JSON Schema Draft 2020-12 alignment |
 | N/A | `unevaluatedProperties` | New JSON Schema keyword in 3.1 |
 | N/A | `prefixItems` | Replaces `items` array tuple form in 3.1 |
+
+Each `nullable` rewrite is reported at Info severity. `enum` and the other
+constraints are left as written, so a schema whose `enum` has no `null` member
+still rejects `null`, as it did in 3.0; that is noted too. A `nullable` in a 3.1
+or later source is left alone, because those versions have no such keyword.
 
 ### OAS 3.2 -> OAS 3.0 / 3.1
 
@@ -620,7 +625,7 @@ table).
 
 | OAS 3.1 | OAS 3.0 | Notes |
 |---------|---------|-------|
-| `type: ["string", "null"]` | `type: string` + `nullable: true` | Array to boolean; nullability preserved |
+| `type: ["string", "null"]` | Not rewritten | The output is not valid OAS 3.0; use `type: string` + `nullable: true` ([#565](https://github.com/erraggy/oastools/issues/565)) |
 | `webhooks` | Critical loss | No equivalent in OAS 3.0; must be removed |
 | `exclusiveMinimum: <value>` | `exclusiveMinimum: true` + `minimum` | Numeric to boolean + value pair |
 | `exclusiveMaximum: <value>` | `exclusiveMaximum: true` + `maximum` | Numeric to boolean + value pair |
@@ -656,7 +661,7 @@ table).
 OAS 3.1 fully aligns with JSON Schema Draft 2020-12. This means:
 
 - `type` can be an array: `type: ["string", "null"]`
-- `nullable` is deprecated in favor of type arrays
+- There is no `nullable` keyword; `"null"` in `type` replaces it
 - New keywords available: `unevaluatedProperties`, `prefixItems`, etc.
 
 **Webhooks:**
@@ -897,7 +902,7 @@ Understanding what information is lost during conversion is crucial for making i
 
 | Feature | Impact | Mitigation |
 |---------|--------|------------|
-| `nullable` vs type array | Semantic equivalence | Both work in most tools |
+| `nullable` vs type array | Rewritten from 3.0 to 3.1 only | Edit type arrays by hand when converting 3.1 to 3.0 |
 | JSON Schema keywords | Available in 3.1 only | Document requirements |
 
 ### Measuring Fidelity Loss
@@ -1104,7 +1109,7 @@ Note: Conversion issues are converted to string warnings in the resulting ParseR
    - For latest features: `3.1.0` or `3.2.0`
    - For JSON Schema alignment: `3.1.0+`
 
-9. **Handle nullable correctly** - When converting 3.1 -> 3.0, verify that `nullable: true` is set where expected.
+9. **Handle nullable correctly** - Converting 3.1 -> 3.0 does not rewrite type arrays to `nullable: true`; do that before relying on the output.
 
 10. **Consider tooling compatibility** - Some tools don't support 3.1+ yet. Check your toolchain before upgrading.
 

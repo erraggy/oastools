@@ -2,13 +2,14 @@ package converter
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
 	"github.com/erraggy/oastools/internal/paramutil"
-	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/overlay"
 	"github.com/erraggy/oastools/parser"
@@ -576,11 +577,6 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 
 	c.dropOAS31InfoFields(converted.Info, targetVersion, result)
 
-	// Check for nullable deprecation when converting 3.0.x to 3.1.x
-	if c.isOAS30(parseResult.OASVersion) && c.isOAS31OrLater(targetVersion) {
-		c.checkNullableDeprecation(converted, result)
-	}
-
 	// Report the 3.2 fixed fields when the target predates them. Gated on the
 	// target rather than on the source being 3.2, because a document may carry a
 	// 3.2 field whatever version string it declares.
@@ -596,9 +592,12 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 
 	// Last: the detections above read the document as the caller wrote it, and a
 	// pass that clears a field would take the value out from under them.
+	// The positions are held in maps, so what the passes report is sorted.
+	first := len(result.Issues)
 	forEachOAS3Schema(converted, func(schema *parser.Schema, path string) {
 		c.applyOAS3SchemaPasses(schema, targetVersion, result, path)
 	})
+	sortIssuesByLocation(result.Issues[first:])
 
 	return nil
 }
@@ -611,116 +610,6 @@ func (c *Converter) isOAS30(v parser.OASVersion) bool {
 // isOAS31OrLater returns true if the version is OAS 3.1.x or later
 func (c *Converter) isOAS31OrLater(v parser.OASVersion) bool {
 	return v >= parser.OASVersion310
-}
-
-// checkNullableDeprecation walks the document and warns about nullable usage
-func (c *Converter) checkNullableDeprecation(doc *parser.OAS3Document, result *ConversionResult) {
-	// Check component schemas
-	if doc.Components != nil && doc.Components.Schemas != nil {
-		for name, schema := range doc.Components.Schemas {
-			c.checkSchemaNullable(schema, fmt.Sprintf("components.schemas.%s", name), result)
-		}
-	}
-
-	// Check paths
-	for pathPattern, pathItem := range doc.Paths {
-		c.checkPathItemNullable(pathItem, fmt.Sprintf("paths.%s", pathPattern), result)
-	}
-}
-
-// checkPathItemNullable checks all operations in a path item for nullable schemas
-func (c *Converter) checkPathItemNullable(pathItem *parser.PathItem, pathPrefix string, result *ConversionResult) {
-	if pathItem == nil {
-		return
-	}
-	ops := map[string]*parser.Operation{
-		"get":     pathItem.Get,
-		"put":     pathItem.Put,
-		"post":    pathItem.Post,
-		"delete":  pathItem.Delete,
-		"options": pathItem.Options,
-		"head":    pathItem.Head,
-		"patch":   pathItem.Patch,
-		"trace":   pathItem.Trace,
-	}
-	for method, op := range ops {
-		if op != nil {
-			c.checkOperationNullable(op, fmt.Sprintf("%s.%s", pathPrefix, method), result)
-		}
-	}
-}
-
-// checkOperationNullable checks request body and responses for nullable schemas
-func (c *Converter) checkOperationNullable(op *parser.Operation, opPath string, result *ConversionResult) {
-	// Check request body
-	if op.RequestBody != nil && op.RequestBody.Content != nil {
-		for mediaType, content := range op.RequestBody.Content {
-			if content.Schema != nil {
-				c.checkSchemaNullable(content.Schema, fmt.Sprintf("%s.requestBody.content.%s.schema", opPath, mediaType), result)
-			}
-		}
-	}
-
-	// Check responses
-	if op.Responses != nil {
-		if op.Responses.Default != nil && op.Responses.Default.Content != nil {
-			for mediaType, content := range op.Responses.Default.Content {
-				if content.Schema != nil {
-					c.checkSchemaNullable(content.Schema, fmt.Sprintf("%s.responses.default.content.%s.schema", opPath, mediaType), result)
-				}
-			}
-		}
-		for code, response := range op.Responses.Codes {
-			if response != nil && response.Content != nil {
-				for mediaType, content := range response.Content {
-					if content.Schema != nil {
-						c.checkSchemaNullable(content.Schema, fmt.Sprintf("%s.responses.%s.content.%s.schema", opPath, code, mediaType), result)
-					}
-				}
-			}
-		}
-	}
-
-	// Check parameters
-	for i, param := range op.Parameters {
-		if param != nil && param.Schema != nil {
-			c.checkSchemaNullable(param.Schema, fmt.Sprintf("%s.parameters[%d].schema", opPath, i), result)
-		}
-	}
-}
-
-// checkSchemaNullable recursively checks a schema for nullable usage
-func (c *Converter) checkSchemaNullable(schema *parser.Schema, path string, result *ConversionResult) {
-	if schema == nil {
-		return
-	}
-
-	if schema.Nullable {
-		c.addIssueWithContext(result, path, "'nullable: true' is deprecated in OAS 3.1", "In OAS 3.1, use 'type: [\"<type>\", \"null\"]' instead of 'nullable: true'")
-	}
-
-	// Check nested schemas
-	for i, itemsSchema := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		c.checkSchemaNullable(itemsSchema, path+".items"+schemautil.IndexSuffix(i), result)
-	}
-	for propName, propSchema := range schema.Properties {
-		c.checkSchemaNullable(propSchema, fmt.Sprintf("%s.properties.%s", path, propName), result)
-	}
-	for i, additionalSchema := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		c.checkSchemaNullable(additionalSchema, path+".additionalProperties"+schemautil.IndexSuffix(i), result)
-	}
-	for i, allOf := range schema.AllOf {
-		c.checkSchemaNullable(allOf, fmt.Sprintf("%s.allOf[%d]", path, i), result)
-	}
-	for i, anyOf := range schema.AnyOf {
-		c.checkSchemaNullable(anyOf, fmt.Sprintf("%s.anyOf[%d]", path, i), result)
-	}
-	for i, oneOf := range schema.OneOf {
-		c.checkSchemaNullable(oneOf, fmt.Sprintf("%s.oneOf[%d]", path, i), result)
-	}
-	if schema.Not != nil {
-		c.checkSchemaNullable(schema.Not, path+".not", result)
-	}
 }
 
 // addIssue is a helper to add a conversion issue to the result
@@ -770,4 +659,14 @@ func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
 		issue.Column = loc.Column
 		issue.File = loc.File
 	}
+}
+
+// sortIssuesByLocation orders issues by path, then message.
+func sortIssuesByLocation(issues []ConversionIssue) {
+	slices.SortStableFunc(issues, func(a, b ConversionIssue) int {
+		if n := strings.Compare(a.Path, b.Path); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Message, b.Message)
+	})
 }

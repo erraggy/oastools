@@ -76,84 +76,124 @@ type refRewriter func(ref string) string
 // calling visit once per schema. This is the generic traversal that handles all
 // nested schema locations; callers supply the per-schema work.
 func walkSchemas(schema *parser.Schema, visit func(*parser.Schema)) {
+	walkSchemasTrail(schema, nil, visit)
+}
+
+// walkSchemasTrail is walkSchemas for a visit that reports where it is: while
+// visit runs, trail holds the way from the starting schema to the one visited.
+// A nil trail records nothing.
+func walkSchemasTrail(schema *parser.Schema, trail *schemaTrail, visit func(*parser.Schema)) {
 	if schema == nil {
 		return
 	}
 
 	visit(schema)
 
-	// Recursively visit nested schemas in properties
-	for _, propSchema := range schema.Properties {
-		walkSchemas(propSchema, visit)
+	named := func(keyword string, schemas map[string]*parser.Schema) {
+		for name, sub := range schemas {
+			trail.push(schemaStep{keyword: keyword, name: name, named: true})
+			walkSchemasTrail(sub, trail, visit)
+			trail.pop()
+		}
+	}
+	listed := func(keyword string, schemas []*parser.Schema) {
+		for i, sub := range schemas {
+			trail.push(schemaStep{keyword: keyword, index: i})
+			walkSchemasTrail(sub, trail, visit)
+			trail.pop()
+		}
+	}
+	single := func(keyword string, sub *parser.Schema) {
+		trail.push(schemaStep{keyword: keyword, index: schemautil.SingleForm})
+		walkSchemasTrail(sub, trail, visit)
+		trail.pop()
+	}
+	schemaOrBool := func(keyword string, value any) {
+		for i, sub := range schemautil.SchemaOrBoolSchemas(value) {
+			trail.push(schemaStep{keyword: keyword, index: i})
+			walkSchemasTrail(sub, trail, visit)
+			trail.pop()
+		}
 	}
 
-	for _, propSchema := range schema.PatternProperties {
-		walkSchemas(propSchema, visit)
-	}
+	named("properties", schema.Properties)
+	named("patternProperties", schema.PatternProperties)
 
 	// Schema-or-bool fields
-	for _, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		walkSchemas(addProps, visit)
-	}
-
-	for _, items := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		walkSchemas(items, visit)
-	}
+	schemaOrBool(fieldAdditionalProperties, schema.AdditionalProperties)
+	schemaOrBool(fieldItems, schema.Items)
 
 	// Composition keywords
-	for _, subSchema := range schema.AllOf {
-		walkSchemas(subSchema, visit)
-	}
-
-	for _, subSchema := range schema.AnyOf {
-		walkSchemas(subSchema, visit)
-	}
-
-	for _, subSchema := range schema.OneOf {
-		walkSchemas(subSchema, visit)
-	}
-
-	walkSchemas(schema.Not, visit)
+	listed("allOf", schema.AllOf)
+	listed("anyOf", schema.AnyOf)
+	listed("oneOf", schema.OneOf)
+	single("not", schema.Not)
 
 	// Array-related keywords
-	for _, addItems := range schemautil.SchemaOrBoolSchemas(schema.AdditionalItems) {
-		walkSchemas(addItems, visit)
-	}
-
-	for _, prefixItem := range schema.PrefixItems {
-		walkSchemas(prefixItem, visit)
-	}
-
-	walkSchemas(schema.Contains, visit)
+	schemaOrBool(fieldAdditionalItems, schema.AdditionalItems)
+	listed(fieldPrefixItems, schema.PrefixItems)
+	single("contains", schema.Contains)
 
 	// Object validation keywords
-	walkSchemas(schema.PropertyNames, visit)
-
-	for _, depSchema := range schema.DependentSchemas {
-		walkSchemas(depSchema, visit)
-	}
+	single("propertyNames", schema.PropertyNames)
+	named("dependentSchemas", schema.DependentSchemas)
 
 	// JSON Schema 2020-12 unevaluated keywords
-	for _, unevalProps := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedProperties) {
-		walkSchemas(unevalProps, visit)
-	}
-
-	for _, unevalItems := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedItems) {
-		walkSchemas(unevalItems, visit)
-	}
+	schemaOrBool(fieldUnevaluatedProperties, schema.UnevaluatedProperties)
+	schemaOrBool(fieldUnevaluatedItems, schema.UnevaluatedItems)
 
 	// JSON Schema 2020-12 content keywords
-	walkSchemas(schema.ContentSchema, visit)
+	single("contentSchema", schema.ContentSchema)
 
 	// Conditional keywords
-	walkSchemas(schema.If, visit)
-	walkSchemas(schema.Then, visit)
-	walkSchemas(schema.Else, visit)
+	single("if", schema.If)
+	single("then", schema.Then)
+	single("else", schema.Else)
 
 	// Schema definitions
-	for _, defSchema := range schema.Defs {
-		walkSchemas(defSchema, visit)
+	named("$defs", schema.Defs)
+}
+
+// schemaStep is one keyword of a schemaTrail, with the member name or position
+// under it. An index of schemautil.SingleForm means the keyword holds the schema itself.
+type schemaStep struct {
+	keyword string
+	name    string
+	named   bool
+	index   int
+}
+
+// schemaTrail is the way to a nested schema. It is written out only where
+// something is reported, so a walk that reports nothing builds no strings.
+type schemaTrail []schemaStep
+
+func (t *schemaTrail) push(step schemaStep) {
+	if t != nil {
+		*t = append(*t, step)
 	}
+}
+
+func (t *schemaTrail) pop() {
+	if t != nil {
+		*t = (*t)[:len(*t)-1]
+	}
+}
+
+// path writes the trail out after base.
+func (t schemaTrail) path(base string) string {
+	var b strings.Builder
+	b.WriteString(base)
+	for _, step := range t {
+		b.WriteByte('.')
+		b.WriteString(step.keyword)
+		if step.named {
+			b.WriteByte('.')
+			b.WriteString(step.name)
+		} else {
+			b.WriteString(schemautil.IndexSuffix(step.index))
+		}
+	}
+	return b.String()
 }
 
 // walkSchemaRefs recursively walks a schema and rewrites all $ref values using the provided rewriter function.

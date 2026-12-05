@@ -10,7 +10,8 @@ import (
 )
 
 // applyOAS3SchemaPasses converts a schema in place for a target OAS 3.x version.
-// The caller owns the deep copy. Every pass keys on the target alone.
+// The caller owns the deep copy. The nullable rewrite also keys on the source
+// version in result; every other pass keys on the target alone.
 func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion parser.OASVersion, result *ConversionResult, path string) {
 	if schema == nil {
 		return
@@ -19,6 +20,11 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 	dropArrayValuedSchemaOrBool(c, schema, result, path)
 
 	if c.isOAS31OrLater(targetVersion) {
+		// Only a 3.0 source gives nullable a meaning: later versions have no
+		// such keyword. Before the tuple rewrite, so paths name what was written.
+		if c.isOAS30(result.SourceOASVersion) {
+			c.rewriteNullable(schema, result, path)
+		}
 		fixSchemaExclusiveMinMaxForOAS31(c, schema, result, path, make(map[*parser.Schema]bool))
 		tupleToPrefixItems(c, schema, result, path)
 	} else {
