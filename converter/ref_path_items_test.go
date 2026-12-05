@@ -577,3 +577,20 @@ paths:
 		requireIssue(t, res, "paths."+path, SeverityCritical, "names no object")
 	}
 }
+
+// The shortcut for a $ref naming a path reads a pointer no differently from the
+// full check: an encoded separator splits it, and a bad escape voids it.
+func TestPathItemRefThatOnlyLooksLikeAPath(t *testing.T) {
+	for _, ref := range []string{"#%2Fpaths%2F~1a%2Fb", "#/paths/~1t~2"} {
+		res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a%2Fb: {get: {responses: {"200": {description: ok}}}}
+  /t~2: {get: {responses: {"200": {description: ok}}}}
+  /ref: {$ref: "`+ref+`"}
+`, "2.0")
+		assert.Empty(t, pathsOf(t, res)["/ref"].Ref, ref)
+		requireIssue(t, res, "paths./ref", SeverityCritical, "names no object")
+	}
+}

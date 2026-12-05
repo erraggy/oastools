@@ -47,8 +47,10 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		if item == nil || !strings.HasPrefix(item.Ref, "#") {
 			continue
 		}
-		// Almost every one names a path, which needs no decoding to see.
-		if name, ok := pathutil.CutRefPrefix(item.Ref, "#/paths/"); ok && !strings.Contains(name, "/") && paths[pathutil.UnescapeRefToken(name)] != nil {
+		// Almost every one names a path, which needs no decoding to see. Only a
+		// pointer taken as written is read here.
+		if name, ok := strings.CutPrefix(item.Ref, "#/paths/"); ok && !strings.Contains(name, "/") &&
+			pathutil.ValidTildes(name) && paths[pathutil.UnescapeRefToken(name)] != nil {
 			continue
 		}
 		// The walk does not enter an extension, so what it calls a path item is
