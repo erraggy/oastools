@@ -439,6 +439,10 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 
 // sameMembers reports whether two enums admit the same values.
 func sameMembers(a, b []any) bool {
+	// Written in the same order, which needs one pass.
+	if slices.EqualFunc(a, b, equalutil.JSONEqual) {
+		return true
+	}
 	within := func(values, set []any) bool {
 		return !slices.ContainsFunc(values, func(v any) bool {
 			return !slices.ContainsFunc(set, func(member any) bool { return equalutil.JSONEqual(v, member) })

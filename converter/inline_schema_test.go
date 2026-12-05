@@ -646,3 +646,15 @@ func TestInlineMergeComparesValuesNotSpelling(t *testing.T) {
 		assert.Contains(t, reports[i][0], "more than once", i)
 	}
 }
+
+// TestSameMembersIsLinearForTheSameOrder pins that two enums written alike are
+// not compared pair by pair, as two references to one component give.
+func TestSameMembersIsLinearForTheSameOrder(t *testing.T) {
+	enum := make([]any, 2000)
+	for i := range enum {
+		enum[i] = i
+	}
+	allocs := testing.AllocsPerRun(1, func() { assert.True(t, sameMembers(enum, enum)) })
+	// A comparison of every pair allocates millions of times.
+	assert.Less(t, allocs, float64(10*len(enum)))
+}
