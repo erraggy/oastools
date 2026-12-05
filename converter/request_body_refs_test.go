@@ -1726,3 +1726,66 @@ components:
 	assert.Equal(t, "#/paths/~1a/post/parameters/0/schema/properties/id", doc.Definitions["Holder"].Properties["id"].Ref)
 	assertNoMarks(t, doc)
 }
+
+// A $ref follows the object it names where that is kept, and otherwise a copy
+// made of it, however it came to be left out.
+func TestDeepRefToOverriddenPathItemBody(t *testing.T) {
+	res := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /y:
+    parameters: [{name: b, in: body, schema: {type: object, properties: {id: {type: integer}}}}]
+    post:
+      parameters: [{name: own, in: body, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+  /a:
+    post:
+      parameters: [{$ref: "#/paths/~1y/parameters/0"}]
+      responses: {"200": {description: ok}}
+definitions:
+  Holder:
+    type: object
+    properties:
+      id: {$ref: "#/paths/~1y/parameters/0/schema/properties/id"}
+`, "3.0.3")
+	doc := res.Document.(*parser.OAS3Document)
+	assert.Equal(t, "#/paths/~1a/post/requestBody/content/application~1json/schema/properties/id",
+		doc.Components.Schemas["Holder"].Properties["id"].Ref, "%v", res.Issues)
+	requireValidOutput(t, res)
+	assertNoMarks(t, doc)
+}
+
+// A parameter inlined from a callback does not stand for the kept parameter its
+// chain ends at.
+func TestInlinedParameterIsNotTakenForItsTarget(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /z:
+    get:
+      parameters: [{name: q, in: query, description: base, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+  /a:
+    get:
+      parameters: [{$ref: "#/components/callbacks/Done/x/post/parameters/0", description: mine}]
+      responses: {"200": {description: ok}}
+    put:
+      parameters: [{$ref: "#/paths/~1z/get/parameters/0"}]
+      responses: {"200": {description: ok}}
+components:
+  callbacks:
+    Done:
+      x:
+        post:
+          parameters: [{$ref: "#/paths/~1z/get/parameters/0"}]
+          responses: {"200": {description: ok}}
+`, "2.0")
+	item := res.Document.(*parser.OAS2Document).Paths["/a"]
+	assert.Equal(t, "mine", item.Get.Parameters[0].Description, "%v", res.Issues)
+	require.Len(t, item.Put.Parameters, 1, "%v", res.Issues)
+	assert.Equal(t, "#/paths/~1z/get/parameters/0", item.Put.Parameters[0].Ref)
+	assertNoMarks(t, res.Document)
+}

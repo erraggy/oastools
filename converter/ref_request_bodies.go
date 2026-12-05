@@ -145,7 +145,7 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 // marks of deep $refs do not name.
 func (c *Converter) copyDeepParam(param *parser.Parameter) *parser.Parameter {
 	clone := param.DeepCopy()
-	c.unmarkCopy(param, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": clone}})
+	c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": clone}})
 	c.refs2.copies[clone] = param
 	return clone
 }
@@ -179,7 +179,7 @@ func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, ds
 			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path+".schema")
 			if param.Ref != "" {
 				// An alias is written as a copy, which a deep $ref does not name.
-				c.unmarkCopy(def, &parser.OAS3Document{Components: &parser.Components{
+				c.moved.demote(&parser.OAS3Document{Components: &parser.Components{
 					RequestBodies: map[string]*parser.RequestBody{name: body},
 				}})
 			}
@@ -270,7 +270,7 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 		}
 		if converted := c.convertOAS3ParameterToOAS2(param, result, path); converted != nil {
 			if aliased != nil {
-				c.unmarkCopy(aliased, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: converted}})
+				c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: converted}})
 			}
 			if dst.Parameters == nil {
 				dst.Parameters = make(map[string]*parser.Parameter)
@@ -336,6 +336,9 @@ func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parse
 		def = &described
 	}
 	converted := c.convertOAS3ParameterToOAS2(def, result, path)
+	if converted != nil {
+		c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": converted}})
+	}
 	if converted == nil || len(ref.Extra) == 0 {
 		return converted
 	}
@@ -384,7 +387,7 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 		}
 		if src.Components.RequestBodies[name].Ref != "" {
 			// An alias is written as a copy.
-			c.unmarkCopy(body, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: param}})
+			c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: param}})
 		}
 
 		defName := name
@@ -472,7 +475,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 			if override != "" && c.isOAS31OrLater(result.SourceOASVersion) {
 				param.Description = override
 			}
-			c.unmarkCopy(copied, &parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": param}})
+			c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": param}})
 		}
 	} else {
 		var def requestBodyDef

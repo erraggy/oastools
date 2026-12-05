@@ -17,11 +17,10 @@ type deepTargets struct {
 	moved  *movedRefs
 	params map[string]*parser.Parameter
 	bodies map[string]*parser.RequestBody
-	// indexed holds the parameters of params.
-	indexed map[*parser.Parameter]bool
-	// dropped holds the targets written somewhere the output has no place for,
-	// so that only the copies made of them reach it.
-	dropped map[any]bool
+	// dropped holds each parameter of params, and whether it is written where the
+	// output has no place for it, so that a reference to it is converted in the
+	// reference's own place.
+	dropped map[*parser.Parameter]bool
 	// seen holds the path items indexed, which one built in Go may share.
 	seen map[*parser.PathItem]bool
 	// ends remembers where each run of deep request body references ends.
@@ -56,15 +55,7 @@ func (d *deepTargets) indexItem(item *parser.PathItem, version parser.OASVersion
 	kept := func(op *parser.Operation) bool {
 		return slices.ContainsFunc(standardHTTPMethods, func(m httpMethod) bool { return m.getter(item) == op })
 	}
-	// An OAS 2.0 path item's body parameter moves into its operations, and is
-	// dropped where there are none.
-	orphaned := version == parser.OASVersion20
-	for _, op := range operations {
-		orphaned = orphaned && op == nil
-	}
-	for _, param := range item.Parameters {
-		d.indexParam(param, dropped || orphaned && param != nil && isRequestBodyParam(param))
-	}
+	d.indexParams(item.Parameters, dropped)
 	for _, op := range operations {
 		if op == nil {
 			continue
@@ -75,7 +66,6 @@ func (d *deepTargets) indexItem(item *parser.PathItem, version parser.OASVersion
 			for key := range body.Extra {
 				if _, mark := d.moved.marks[key]; mark {
 					d.bodies[key] = body
-					d.dropped[body] = lost
 				}
 			}
 		}
@@ -96,26 +86,21 @@ func (d *deepTargets) indexCallback(callback *parser.Callback, version parser.OA
 
 func (d *deepTargets) indexParams(list []*parser.Parameter, dropped bool) {
 	for _, param := range list {
-		d.indexParam(param, dropped)
-	}
-}
-
-func (d *deepTargets) indexParam(param *parser.Parameter, dropped bool) {
-	if param == nil {
-		return
-	}
-	for key := range param.Extra {
-		if _, mark := d.moved.marks[key]; mark {
-			d.params[key] = param
-			d.indexed[param] = true
-			d.dropped[param] = dropped
+		if param == nil {
+			continue
+		}
+		for key := range param.Extra {
+			if _, mark := d.moved.marks[key]; mark {
+				d.params[key] = param
+				d.dropped[param] = dropped
+			}
 		}
 	}
 }
 
-// isDropped reports whether target reaches the output only as copies of it.
-func (d *deepTargets) isDropped(target any) bool {
-	return d != nil && d.dropped[target]
+// isDropped reports whether param is written where the output keeps nothing.
+func (d *deepTargets) isDropped(param *parser.Parameter) bool {
+	return d != nil && d.dropped[param]
 }
 
 func newDeepTargets(moved *movedRefs) *deepTargets {
@@ -123,18 +108,9 @@ func newDeepTargets(moved *movedRefs) *deepTargets {
 		moved:   moved,
 		params:  make(map[string]*parser.Parameter),
 		bodies:  make(map[string]*parser.RequestBody),
-		indexed: make(map[*parser.Parameter]bool),
-		dropped: make(map[any]bool),
+		dropped: make(map[*parser.Parameter]bool),
 		seen:    make(map[*parser.PathItem]bool),
 		ends:    chainEnds[parser.RequestBody]{},
-	}
-}
-
-// unmarkCopy removes the marks from a copy of source, so that a deep $ref names
-// what the copy was made from. Where source is dropped, the copy keeps them.
-func (c *Converter) unmarkCopy(source, copied any) {
-	if !c.deep.isDropped(source) {
-		c.moved.unmark(copied)
 	}
 }
 
@@ -156,7 +132,11 @@ func (d *deepTargets) body(ref string) *parser.RequestBody {
 
 // holds reports whether param is one a deep $ref names.
 func (d *deepTargets) holds(param *parser.Parameter) bool {
-	return d != nil && d.indexed[param]
+	if d == nil {
+		return false
+	}
+	_, held := d.dropped[param]
+	return held
 }
 
 // followBodies follows the deep $refs starting at body. The end holds the body
