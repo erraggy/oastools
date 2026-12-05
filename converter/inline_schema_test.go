@@ -210,6 +210,15 @@ func TestInlineSchemaLeavesSourceUntouched(t *testing.T) {
 	assert.Len(t, composed.AllOf, 1)
 	assert.Nil(t, composed.Type)
 
+	// Element schemas are merged into a copy, never into either member's.
+	first := &parser.Schema{Type: "string"}
+	merged := c.inlineSchema(&parser.Schema{AllOf: []*parser.Schema{
+		{Type: "array", Items: first},
+		{Items: &parser.Schema{MaxLength: new(3)}},
+	}}, "Parameter", &ConversionResult{}, "p")
+	assert.NotNil(t, merged.Items.(*parser.Schema).MaxLength)
+	assert.Nil(t, first.MaxLength)
+
 	body := c.convertOAS3ParameterToOAS2(&parser.Parameter{Name: "b", In: "body", Schema: element},
 		&ConversionResult{}, "p")
 	assert.NotEmpty(t, body.Schema.Ref)
@@ -612,4 +621,32 @@ func TestInlineKeepsTheTighterBound(t *testing.T) {
 	}
 	assert.InDelta(t, 5, *params[3].Items.Maximum, 0)
 	assert.False(t, params[3].Items.ExclusiveMaximum)
+}
+
+// TestInlineMergeComparesValuesNotSpelling pins that members saying the same
+// thing differently are no conflict, and members that differ still are.
+func TestInlineMergeComparesValuesNotSpelling(t *testing.T) {
+	params, reports := inlineParams(t, "",
+		`{allOf: [{type: integer, const: 7}, {const: 7.0}]}`,
+		`{allOf: [{type: string, enum: [red, green]}, {enum: [green, red]}]}`,
+		`{allOf: [{type: integer, enum: [1, 2]}, {enum: [2.0, 1.0]}]}`,
+		`{allOf: [{type: integer, exclusiveMaximum: 5}, {exclusiveMaximum: 5.0}]}`,
+		`{allOf: [{type: array, items: {type: string}}, {items: {type: string, description: x}}]}`,
+		`{allOf: [{type: array, items: {type: string}}, {items: {maxLength: 3}}]}`,
+		// These do differ.
+		`{allOf: [{type: integer, const: 7}, {const: 8}]}`,
+		`{allOf: [{type: string, enum: [red, green]}, {enum: [red]}]}`,
+		`{allOf: [{type: string, enum: [red]}, {enum: [red, green]}]}`,
+		`{allOf: [{type: array, items: {type: string}}, {items: {type: integer}}]}`,
+	)
+	for i := range 6 {
+		assert.Empty(t, reports[i], i)
+	}
+	assert.Equal(t, []any{"red", "green"}, params[1].Enum, "the first spelling is kept")
+	require.NotNil(t, params[5].Items.MaxLength, "every member's element keywords apply")
+	assert.Equal(t, 3, *params[5].Items.MaxLength)
+	for i := 6; i < len(reports); i++ {
+		require.Len(t, reports[i], 1, i)
+		assert.Contains(t, reports[i][0], "more than once", i)
+	}
 }

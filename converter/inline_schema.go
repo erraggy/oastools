@@ -427,7 +427,10 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 	}
 	mergeKeyword(r, &dst.Format, src.Format)
 	mergeKeyword(r, &dst.Const, src.Const)
-	mergeKeyword(r, &dst.Enum, src.Enum)
+	// An enum is a set, so the order its members are written in says nothing.
+	if len(dst.Enum) == 0 || len(src.Enum) == 0 || !sameMembers(dst.Enum, src.Enum) {
+		mergeKeyword(r, &dst.Enum, src.Enum)
+	}
 	r.mergeBound(&dst.Maximum, &dst.ExclusiveMaximum, src.Maximum, src.ExclusiveMaximum)
 	r.mergeBound(&dst.Minimum, &dst.ExclusiveMinimum, src.Minimum, src.ExclusiveMinimum)
 	mergeKeyword(r, &dst.MaxLength, src.MaxLength)
@@ -437,8 +440,32 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 	mergeKeyword(r, &dst.MinItems, src.MinItems)
 	mergeKeyword(r, &dst.UniqueItems, src.UniqueItems)
 	mergeKeyword(r, &dst.MultipleOf, src.MultipleOf)
-	mergeKeyword(r, &dst.Items, src.Items)
+	r.mergeItems(dst, src)
 	mergeKeyword(r, &dst.PrefixItems, src.PrefixItems)
+}
+
+// mergeItems merges the element schema of src into dst's. Both apply to every
+// element, so two single schemas are merged keyword by keyword.
+func (r *inlineReader) mergeItems(dst, src *parser.Schema) {
+	have, haveOne := dst.Items.(*parser.Schema)
+	add, addOne := src.Items.(*parser.Schema)
+	if !haveOne || !addOne || have == nil || add == nil {
+		mergeKeyword(r, &dst.Items, src.Items)
+		return
+	}
+	merged := *have
+	r.merge(&merged, add)
+	dst.Items = &merged
+}
+
+// sameMembers reports whether two enums admit the same values.
+func sameMembers(a, b []any) bool {
+	within := func(values, set []any) bool {
+		return !slices.ContainsFunc(values, func(v any) bool {
+			return !slices.ContainsFunc(set, func(member any) bool { return sameJSONValue(v, member) })
+		})
+	}
+	return within(a, b) && within(b, a)
 }
 
 // mergeBound merges one bound with its exclusive keyword. The boolean spelling
@@ -458,7 +485,7 @@ func mergeKeyword[T any](r *inlineReader, dst *T, src T) {
 	case reflect.ValueOf(&src).Elem().IsZero():
 	case reflect.ValueOf(dst).Elem().IsZero():
 		*dst = src
-	case !reflect.DeepEqual(*dst, src):
+	case !sameJSONValue(*dst, src):
 		r.conflict = true
 	}
 }
