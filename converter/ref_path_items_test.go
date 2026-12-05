@@ -112,7 +112,7 @@ components:
 	for _, path := range []string{"/one", "/alias"} {
 		item := out[path]
 		assert.Empty(t, item.Ref, path)
-		assert.Equal(t, "shared", item.Description, path)
+		requireIssue(t, res, "paths."+path+".description", SeverityInfo, "description")
 		assert.Equal(t, 2, item.Extra["x-item"], path)
 		require.Len(t, item.Parameters, 1, path)
 		assert.Equal(t, "string", item.Parameters[0].Type, path)
@@ -121,9 +121,9 @@ components:
 		assert.Equal(t, "#/parameters/Thing", item.Post.Parameters[0].Ref, path)
 		assert.Equal(t, "#/definitions/Thing", item.Post.Responses.Codes["200"].Schema.Ref, path)
 	}
-	assert.Equal(t, "aliased", out["/alias"].Summary)
+	requireIssue(t, res, "paths./alias.summary", SeverityInfo, "summary")
 	assert.Equal(t, 1, out["/alias"].Extra["x-alias"])
-	assert.Empty(t, out["/one"].Summary)
+	assert.Empty(t, issuesAt(res, "paths./one.summary"))
 
 	// Paths are written in sorted order, so /alias keeps the operationId.
 	assert.Equal(t, "mk", out["/alias"].Post.OperationID)
@@ -170,21 +170,26 @@ info: {title: t, version: "1"}
 
 func TestPathItemFieldsBesideAnInlinedRef(t *testing.T) {
 	res := convertPathItems(t, `
-openapi: 3.1.0
+openapi: 3.2.0
 info: {title: t, version: "1"}
 paths:
   /two:
     $ref: "#/components/pathItems/Item"
     summary: local
     x-both: local
+    additionalOperations: {PURGE: {responses: {"200": {description: ok}}}}
     parameters: [{name: here, in: query, schema: {type: string}}]
     get: {responses: {"200": {description: mine}}}
+    head: {responses: {"200": {description: local only}}}
+    servers: [{url: "https://local.example.com"}]
 components:
   pathItems:
     Item:
       summary: shared
       description: kept
       x-both: shared
+      x-shared: 1
+      additionalOperations: {COPY: {responses: {"200": {description: ok}}}}
       parameters: [{name: there, in: query, schema: {type: string}}]
       get: {operationId: theirs, responses: {"200": {description: theirs}}}
       delete: {responses: {"200": {description: ok}}}
@@ -192,16 +197,36 @@ components:
 	requireValidOutput(t, res)
 	item := pathsOf(t, res)["/two"]
 	assert.Empty(t, item.Ref)
-	assert.Equal(t, "local", item.Summary)
-	assert.Equal(t, "kept", item.Description)
+	requireIssue(t, res, "paths./two.description", SeverityInfo, "description")
 	assert.Equal(t, "local", item.Extra["x-both"])
 	require.Len(t, item.Parameters, 1)
 	assert.Equal(t, "here", item.Parameters[0].Name)
 	assert.Equal(t, "mine", item.Get.Responses.Codes["200"].Description)
 	assert.NotNil(t, item.Delete)
-	for _, field := range []string{"summary", "parameters", "get", "x-both"} {
-		requireIssue(t, res, "paths./two."+field, SeverityWarning, "both")
+	var both []string
+	for _, issue := range res.Issues {
+		if strings.Contains(issue.Message, "declared both") {
+			both = append(both, issue.Path)
+		}
 	}
+	assert.ElementsMatch(t, []string{"paths./two.summary", "paths./two.parameters", "paths./two.get", "paths./two.x-both"}, both)
+}
+
+// An operation declared beside a $ref is not a copy of the one it hides, so the
+// next path to take that one keeps its operationId.
+func TestOperationBesideARefIsNotACopy(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a: {$ref: "#/components/pathItems/Item", get: {responses: {"200": {description: mine}}}}
+  /b: {$ref: "#/components/pathItems/Item"}
+components:
+  pathItems:
+    Item: {get: {operationId: theirs, responses: {"200": {description: theirs}}}}
+`, "2.0")
+	assert.Equal(t, "theirs", pathsOf(t, res)["/b"].Get.OperationID)
+	assert.Empty(t, issuesAt(res, "paths./b.get.operationId"))
 }
 
 func TestPathItemRefToADroppedLocation(t *testing.T) {
@@ -258,7 +283,7 @@ components:
 	requireValidOutput(t, res)
 	out := pathsOf(t, res)
 	assert.Equal(t, "#/paths/~1a", out["/local"].Ref)
-	assert.Equal(t, "via", out["/local"].Summary)
+	requireIssue(t, res, "paths./local.summary", SeverityInfo, "summary")
 	assert.Equal(t, "common.yaml#/x", out["/ext"].Ref)
 	requireIssue(t, res, "paths./ext", SeverityWarning, "common.yaml#/x")
 }
@@ -324,6 +349,7 @@ components:
 	requireValidOutput(t, res)
 	assertRefsResolve(t, res)
 	assert.Zero(t, res.CriticalCount, "%v", res.Issues)
+	assert.Empty(t, issuesAt(res, "paths./two.post.operationId"), "there is no operationId to drop")
 	doc := res.Document.(*parser.OAS2Document)
 	assert.Equal(t, "#/paths/~1one/post/parameters/0/schema/properties/id", doc.Definitions["Use"].Ref)
 
@@ -378,4 +404,28 @@ func TestOverlayPathItemReachesEveryField(t *testing.T) {
 
 	// A second overlay finds every field taken.
 	assert.Len(t, overlayPathItem(&into, &from), value.NumField()-1)
+}
+
+func TestOAS2PathItemHasNoDocumentationOrServers(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    summary: s
+    description: d
+    servers: [{url: "https://other.example.com"}]
+    get: {responses: {"200": {description: ok}}}
+  /b: {get: {responses: {"200": {description: ok}}}}
+`, "2.0")
+	item := pathsOf(t, res)["/a"]
+	assert.Empty(t, item.Summary)
+	assert.Empty(t, item.Description)
+	assert.Empty(t, item.Servers)
+	requireIssue(t, res, "paths./a.summary", SeverityInfo, "summary")
+	requireIssue(t, res, "paths./a.description", SeverityInfo, "description")
+	requireIssue(t, res, "paths./a.servers", SeverityWarning, "servers")
+	for _, field := range []string{"summary", "description", "servers"} {
+		assert.Empty(t, issuesAt(res, "paths./b."+field))
+	}
 }

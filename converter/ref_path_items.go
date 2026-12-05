@@ -135,10 +135,9 @@ func overlayValue[T comparable](both *[]string, name string, into *T, from T) {
 	}
 }
 
-// overlaySlice treats an empty list as declared, since it is written.
 func overlaySlice[T any](both *[]string, name string, into *[]T, from []T) {
 	switch {
-	case from == nil:
+	case len(from) == 0:
 	case *into == nil:
 		*into = from
 	default:

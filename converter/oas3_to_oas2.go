@@ -198,12 +198,11 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.OAS2Document, result *ConversionResult, pathPrefix string) *parser.PathItem {
 	c.reportUnconvertedPathItemRef(src.Ref, result, pathPrefix)
 	dst := &parser.PathItem{
-		Ref:         src.Ref,
-		Summary:     src.Summary,
-		Description: src.Description,
-		Parameters:  c.convertParametersToOAS2(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
-		Extra:       parser.DeepCopyExtensions(src.Extra),
+		Ref:        src.Ref,
+		Parameters: c.convertParametersToOAS2(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
+		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
+	c.reportDroppedPathItemFields(src, result, pathPrefix)
 
 	// Convert each standard operation using the shared helper
 	convertStandardOperations(src, dst, pathPrefix, func(op *parser.Operation, path string) *parser.Operation {
@@ -229,6 +228,21 @@ func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.
 	}
 
 	return dst
+}
+
+// reportDroppedPathItemFields reports the fields of a path item that the OAS 2.0
+// Path Item Object does not define.
+func (c *Converter) reportDroppedPathItemFields(src *parser.PathItem, result *ConversionResult, pathPrefix string) {
+	const context = "The OAS 2.0 Path Item Object does not define it"
+	if src.Summary != "" {
+		c.addInfoWithContext(result, pathPrefix+".summary", "Path item summary is dropped", context)
+	}
+	if src.Description != "" {
+		c.addInfoWithContext(result, pathPrefix+".description", "Path item description is dropped", context)
+	}
+	if len(src.Servers) > 0 {
+		c.addIssueWithContext(result, pathPrefix+".servers", "Path item servers are dropped", context)
+	}
 }
 
 // convertOAS3OperationToOAS2 converts an OAS 3.x operation to OAS 2.0
