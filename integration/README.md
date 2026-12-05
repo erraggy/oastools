@@ -45,7 +45,9 @@ integration/
 │   ├── petstore-oas2.yaml    # OAS 2.0 baseline
 │   ├── petstore-oas30.yaml   # OAS 3.0.3 baseline
 │   ├── petstore-oas31.yaml   # OAS 3.1.0 baseline (with webhooks)
-│   └── petstore-oas32.yaml   # OAS 3.2.0 baseline (with QUERY)
+│   ├── petstore-oas32.yaml   # OAS 3.2.0 baseline (with QUERY)
+│   ├── pointer-oas2.yaml     # OAS 2.0 $refs pointing past a component
+│   └── pointer-oas31.yaml    # OAS 3.1.0 $refs pointing past a component
 ├── scenarios/                # Test scenarios
 │   ├── basics/               # Basic parse/validate tests
 │   ├── fixer/                # Fixer scenarios (Phase 2)
@@ -211,8 +213,10 @@ Base fixtures are minimal but valid OAS documents:
 | `petstore-oas30.yaml` | 3.0.3 | components, requestBody |
 | `petstore-oas31.yaml` | 3.1.0 | webhooks, nullable types |
 | `petstore-oas32.yaml` | 3.2.0 | QUERY method |
+| `pointer-oas2.yaml` | 2.0 | `$ref`s into a tuple and a response schema |
+| `pointer-oas31.yaml` | 3.1.0 | `$ref`s into `prefixItems`, `items` and response content |
 
-Each has:
+Each petstore base has:
 
 - 2-3 paths
 - 2-4 schemas

@@ -1,0 +1,30 @@
+# OAS 2.0 with $refs pointing past a component, into parts that OAS 3.x moves.
+swagger: "2.0"
+info:
+  title: Pointer API
+  version: "1.0.0"
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        "200":
+          description: A pet
+          schema:
+            type: object
+            properties:
+              name:
+                type: string
+definitions:
+  Pair:
+    type: array
+    items:
+      - type: string
+      - type: integer
+  Pet:
+    type: object
+    properties:
+      first:
+        $ref: "#/definitions/Pair/items/0"
+      name:
+        $ref: "#/paths/~1pets/get/responses/200/schema/properties/name"

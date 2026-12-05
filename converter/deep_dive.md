@@ -494,6 +494,12 @@ Every reference follows the rename:
 
 Each rename is a warning, for example `schema name "*Pet" is not a valid OAS 3.x component name; renamed to "Pet"` at `definitions.*Pet`, so `--strict` fails such a conversion.
 
+### `$ref`s That Point Past a Component
+
+A local `$ref` may name something inside a component or a path, such as `#/definitions/Pair/items/0` or `#/paths/~1pets/get/responses/200/schema`. Conversion moves much of what such a pointer goes through, and the `$ref` is rewritten to wherever its target ends up: a tuple position under `prefixItems`, a response schema under its media type, a parameter at its new place in the list.
+
+A target the output does not hold (a dropped tuple position, a media type that was not kept, a parameter that became a request body) is reported as a critical issue. The `$ref` is then emptied, except that a parameter is removed from its list and a response is given a placeholder description. A `$ref` that named nothing in the source is left as it was apart from its component prefix. A document built in Go that holds a cycle, or shares path items without bound, cannot be copied, so converting it returns an error. A rewritten pointer is percent-encoded where a URI fragment requires it, so `{id}` in a path template becomes `%7Bid%7D`.
+
 ### OAS 3.0 -> OAS 2.0
 
 | OAS 3.0 | OAS 2.0 | Notes |

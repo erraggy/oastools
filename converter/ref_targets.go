@@ -1,0 +1,798 @@
+// ref_targets.go keeps a local $ref that points past a component naming the
+// same object after a conversion.
+//
+// A conversion moves, renames and removes the objects inside components and
+// paths: a tuple position, a response's schema, an entry of a parameter list.
+// Rather than restate each of those moves, the object such a $ref names is
+// marked with an extension before the conversion, which carries extensions along
+// with what holds them, and the $ref is written to wherever the mark ends up.
+
+package converter
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/parser"
+	"go.yaml.in/yaml/v4"
+)
+
+const (
+	// refMarkPrefix begins the extension marking a referenced object.
+	refMarkPrefix = "x-oastools-ref-target-"
+	// refPlaceholderPrefix begins the $ref standing in for a referenced one
+	// while the document is converted. No $ref rewriting recognizes it.
+	refPlaceholderPrefix = "#/x-oastools-ref/"
+)
+
+// movedRefs is the deep $refs of one conversion. Its mark keys and placeholders
+// are chosen so that the document wrote none of them.
+type movedRefs struct {
+	// markPrefix begins each mark key, and marks numbers the exact keys made.
+	markPrefix string
+	marks      map[string]int
+	// placeholders numbers the exact placeholders made, and the rest hold, by
+	// that number, the $ref as written, its mark, and where it was written.
+	placeholders map[string]int
+	originals    []string
+	targets      []int
+	writtenAt    [][]string
+	// booleans holds, for a placeholder whose target is a boolean schema, where
+	// it is to be found. A boolean holds no mark, so the placeholder's target is
+	// the mark of the schema holding it.
+	booleans map[int]booleanSlot
+}
+
+// booleanSlot is the keyword of a schema that a boolean schema is under once
+// converted, and its value.
+type booleanSlot struct {
+	keyword string
+	value   bool
+}
+
+// deepLocalRef reports whether ref is a local pointer past a component, such as
+// "#/definitions/Pet/properties/id" or any pointer into paths. A pointer to a
+// whole component is rewritten by its prefix and is not one.
+func deepLocalRef(ref string) bool {
+	rest, ok := pathutil.CutRefPrefix(ref, "#/")
+	if !ok {
+		return false
+	}
+	component := isComponentPointer(rest)
+	// RFC 6901 decodes a fragment before splitting it, so only an encoded
+	// separator or an encoded prefix can change what shape a pointer has. The
+	// test for it keeps every other "%" from costing a decode.
+	if strings.Contains(rest, "%2F") || strings.Contains(rest, "%2f") {
+		if decoded, err := url.PathUnescape(rest); err == nil {
+			return !isComponentPointer(decoded)
+		}
+	}
+	return !component
+}
+
+// isComponentPointer reports whether what follows "#/" names a whole component.
+func isComponentPointer(rest string) bool {
+	root, below, ok := strings.Cut(rest, "/")
+	if !ok {
+		return false
+	}
+	switch root {
+	case "definitions", "parameters", "responses", "securityDefinitions":
+		return !strings.Contains(below, "/")
+	case "components":
+		return strings.Count(below, "/") == 1
+	}
+	return false
+}
+
+// hasDeepRef reports whether any $ref of doc is a deep one. It allocates nothing
+// per node.
+func hasDeepRef(doc any) bool {
+	deep, _ := surveyRefs(doc)
+	return deep
+}
+
+// surveyRefs reports whether any $ref of doc is a deep one, and whether doc, as
+// only one built in Go can, holds a cycle or shares path items without bound.
+func surveyRefs(doc any) (deep, endless bool) {
+	found := false
+	v := &refVisitor{visit: func(_ []string, n refNode) {
+		if !found && n.ref != nil && deepLocalRef(*n.ref) {
+			found = true
+		}
+	}}
+	v.root(doc)
+	return found, v.endless
+}
+
+// pointerSpellingsOf returns the token lists a $ref may name: as written and,
+// where that differs and names nothing as written, percent-decoded.
+func pointerSpellingsOf(ref string, source any) [][]string {
+	pointer, ok := pathutil.CutRefPrefix(ref, "#/")
+	if !ok {
+		return nil
+	}
+	tokens := func(pointer string) []string {
+		out := strings.Split(pointer, "/")
+		for i, token := range out {
+			out[i] = pathutil.UnescapeRefToken(token)
+		}
+		return out
+	}
+	// readable returns the tokens of a pointer, or nothing for one holding a "~"
+	// that begins no escape, which is not a pointer.
+	readable := func(pointer string) [][]string {
+		if !pathutil.ValidTildes(pointer) {
+			return nil
+		}
+		return [][]string{tokens(pointer)}
+	}
+	// As [pathutil.ResolvePointer] reads it: a fragment is taken as written only
+	// when its leading slash is, and otherwise only decoded whole.
+	if !strings.HasPrefix(ref, "#/") {
+		fragment, err := url.PathUnescape(ref[1:])
+		if err != nil {
+			return nil
+		}
+		return readable(strings.TrimPrefix(fragment, "/"))
+	}
+	written := tokens(pointer)
+	decoded, err := url.PathUnescape(pointer)
+	if err != nil || decoded == pointer {
+		return readable(pointer)
+	}
+	// What the spelling as written names may hold no extensions, and the $ref
+	// must not then be taken to mean its decoded neighbor.
+	if pathutil.ValidTildes(pointer) && namesValue(source, written) {
+		return [][]string{written}
+	}
+	return append(readable(pointer), readable(decoded)...)
+}
+
+// namesValue reports whether tokens lead to a value in a decoded document, null
+// included.
+func namesValue(current any, tokens []string) bool {
+	_, found := findValue(current, tokens)
+	return found
+}
+
+// valueAt returns what tokens lead to in a decoded document, or nil.
+func valueAt(current any, tokens []string) any {
+	value, _ := findValue(current, tokens)
+	return value
+}
+
+func findValue(current any, tokens []string) (any, bool) {
+	for _, token := range tokens {
+		switch node := current.(type) {
+		case map[string]any:
+			next, ok := node[token]
+			if !ok {
+				return nil, false
+			}
+			current = next
+		case []any:
+			i, ok := pathutil.ArrayIndex(token)
+			if !ok || i >= len(node) {
+				return nil, false
+			}
+			current = node[i]
+		default:
+			return nil, false
+		}
+	}
+	return current, true
+}
+
+// pointerTokens splits a pointer that begins with "/" into its tokens.
+func pointerTokens(pointer string) []string {
+	tokens := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+	for i, token := range tokens {
+		tokens[i] = pathutil.UnescapeRefToken(token)
+	}
+	return tokens
+}
+
+// pointerKey joins tokens so that no token can be mistaken for two.
+func pointerKey(tokens []string) string {
+	var b strings.Builder
+	for _, token := range tokens {
+		b.WriteString("/")
+		b.WriteString(pathutil.EscapeRefToken(token))
+	}
+	return b.String()
+}
+
+// markDeepRefs returns the document to convert in place of the parsed one: a
+// copy with each deep $ref replaced by a placeholder and its target marked. It
+// returns nil when the document holds no deep $ref, which leaves the source to
+// be converted as it is.
+//
+// endless reports a document that cannot be copied, which no conversion of it
+// would survive.
+func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked *movedRefs, endless bool) {
+	// A document of another type is left for the conversion to refuse.
+	switch parsed.Document.(type) {
+	case *parser.OAS2Document, *parser.OAS3Document:
+	default:
+		return nil, false
+	}
+	deep, endless := surveyRefs(parsed.Document)
+	if !deep || endless {
+		return nil, endless
+	}
+	switch doc := parsed.Document.(type) {
+	case *parser.OAS2Document:
+		parsed.Document = doc.DeepCopy()
+	case *parser.OAS3Document:
+		parsed.Document = doc.DeepCopy()
+	}
+
+	// Neither prefix may be anywhere in the document: an issue can quote any of
+	// its text, and a placeholder found there is replaced.
+	data, source := decodedDocument(parsed.Document)
+	moved := &movedRefs{
+		markPrefix:   unusedPrefix(data, refMarkPrefix, "x-"),
+		marks:        make(map[string]int),
+		placeholders: make(map[string]int),
+		booleans:     make(map[int]booleanSlot),
+	}
+	placeholderPrefix := unusedPrefix(data, refPlaceholderPrefix, "x/")
+
+	spellings := make(map[string][][]string)
+	wanted := make(map[string]bool)
+	visitRefNodes(parsed.Document, func(_ []string, n refNode) {
+		if n.ref == nil || !deepLocalRef(*n.ref) {
+			return
+		}
+		spellings[*n.ref] = pointerSpellingsOf(*n.ref, source)
+		for _, tokens := range spellings[*n.ref] {
+			wanted[pointerKey(tokens)] = true
+			// For a boolean, the schema holding it is what gets marked.
+			if _, boolean := valueAt(source, tokens).(bool); boolean && len(tokens) > 1 {
+				wanted[pointerKey(tokens[:len(tokens)-1])] = true
+			}
+		}
+	})
+
+	// A $ref naming nothing, or naming what holds no extensions, is left to the
+	// prefix rewriting.
+	// A key is built only at a depth some $ref names, so that a deep schema
+	// holding no target costs no key per level.
+	targets := make(map[string]int)
+	depths := make(map[int]bool)
+	for key := range wanted {
+		// Every token of a key follows a "/".
+		depths[strings.Count(key, "/")] = true
+	}
+	visitRefNodes(parsed.Document, func(path []string, n refNode) {
+		if n.extra == nil || !depths[len(path)] {
+			return
+		}
+		key := pointerKey(path)
+		if !wanted[key] {
+			return
+		}
+		if *n.extra == nil {
+			*n.extra = make(map[string]any, 1)
+		}
+		id := len(targets)
+		targets[key] = id
+		mark := moved.markPrefix + strconv.Itoa(id)
+		moved.marks[mark] = id
+		(*n.extra)[mark] = true
+	})
+
+	standIns := make(map[string]string)
+	visitRefNodes(parsed.Document, func(path []string, n refNode) {
+		if n.ref == nil || !deepLocalRef(*n.ref) {
+			return
+		}
+		placeholder, ok := standIns[*n.ref]
+		if !ok {
+			for _, tokens := range spellings[*n.ref] {
+				id, found := targets[pointerKey(tokens)]
+				var slot booleanSlot
+				if !found {
+					if id, slot, found = booleanTarget(source, tokens, targets, target); !found {
+						continue
+					}
+				}
+				number := len(moved.originals)
+				placeholder = placeholderPrefix + strconv.Itoa(number)
+				moved.placeholders[placeholder] = number
+				moved.originals = append(moved.originals, *n.ref)
+				moved.writtenAt = append(moved.writtenAt, nil)
+				if slot.keyword != "" {
+					moved.booleans[number] = slot
+				}
+				moved.targets = append(moved.targets, id)
+				break
+			}
+			standIns[*n.ref] = placeholder
+		}
+		if placeholder != "" {
+			number := moved.placeholders[placeholder]
+			moved.writtenAt[number] = append(moved.writtenAt[number], strings.Join(path, "."))
+			*n.ref = placeholder
+		}
+	})
+	return moved, false
+}
+
+// booleanTarget returns the mark of the schema holding the boolean schema tokens
+// name, and where under it the boolean will be.
+//
+// The tuple rewrite is the one that moves a boolean to another keyword: what
+// follows the positions is `+"`items`"+` beside `+"`prefixItems`"+`, and
+// `+"`additionalItems`"+` beside a list in `+"`items`"+`.
+func booleanTarget(source any, tokens []string, targets map[string]int, target parser.OASVersion) (int, booleanSlot, bool) {
+	value, boolean := valueAt(source, tokens).(bool)
+	if !boolean || len(tokens) < 2 {
+		return 0, booleanSlot{}, false
+	}
+	parent, keyword := tokens[:len(tokens)-1], tokens[len(tokens)-1]
+	switch keyword {
+	case fieldItems, fieldAdditionalItems, fieldAdditionalProperties, fieldUnevaluatedItems, fieldUnevaluatedProperties:
+	default:
+		// No other keyword holds a boolean schema.
+		return 0, booleanSlot{}, false
+	}
+	id, marked := targets[pointerKey(parent)]
+	if !marked {
+		return 0, booleanSlot{}, false
+	}
+	schema, _ := valueAt(source, parent).(map[string]any)
+	switch {
+	case keyword == fieldItems && schema[fieldPrefixItems] != nil && target == parser.OASVersion20:
+		keyword = fieldAdditionalItems
+	case keyword == fieldAdditionalItems:
+		if _, tuple := schema[fieldItems].([]any); tuple {
+			keyword = fieldItems
+		}
+	}
+	return id, booleanSlot{keyword, value}, true
+}
+
+// unusedPrefix returns prefix, followed by enough of lengthen that data holds it
+// nowhere.
+func unusedPrefix(data []byte, prefix, lengthen string) string {
+	most := -1
+	for rest := data; ; {
+		i := bytes.Index(rest, []byte(prefix))
+		if i < 0 {
+			return prefix + strings.Repeat(lengthen, most+1)
+		}
+		rest = rest[i+len(prefix):]
+		count := 0
+		for tail := rest; bytes.HasPrefix(tail, []byte(lengthen)); tail = tail[len(lengthen):] {
+			count++
+		}
+		most = max(most, count)
+	}
+}
+
+// decodedDocument returns doc as written out, and as that decodes, or nils when
+// it cannot be written. JSON cannot hold every value YAML can, such as NaN, so
+// YAML is tried where JSON fails.
+func decodedDocument(doc any) (data []byte, root any) {
+	data, err := json.Marshal(doc)
+	if err == nil {
+		err = json.Unmarshal(data, &root)
+	} else if data, err = yaml.Marshal(doc); err == nil {
+		err = yaml.Unmarshal(data, &root)
+	}
+	if err != nil {
+		return data, nil
+	}
+	return data, root
+}
+
+// markedAt is a mark found in the converted document on one sort of object.
+type markedAt struct {
+	id   int
+	kind refKind
+}
+
+// goneRef is a placeholder whose target is not there for one sort of referrer.
+type goneRef struct {
+	ref  string
+	kind refKind
+}
+
+// restoreDeepRefs writes each placeholder of the converted document as a pointer
+// to where its target now is, and removes the marks. A target the conversion did
+// not keep, or kept as another sort of object, is reported.
+func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) {
+	var lost []lostRef
+	report := func(path []string, original string, writtenAt []string) {
+		issue := lostRef{ConversionIssue: ConversionIssue{
+			Path:     strings.Join(path, "."),
+			Message:  fmt.Sprintf("$ref %q names something that is not in the converted document", original),
+			Severity: SeverityCritical,
+		}}
+		// Removals move entries, so the position as written is the one a source
+		// line can be found for. A $ref written in several places has no one.
+		if len(writtenAt) == 1 {
+			issue.Path, issue.located = writtenAt[0], true
+		}
+		lost = append(lost, issue)
+	}
+
+	removeGoneRefs(result.Document, goneRefs(moved, result.Document, report))
+
+	// Of several copies, the first by pointer, so the choice does not follow
+	// map order.
+	found := make(map[markedAt]string)
+	visitRefNodes(result.Document, func(path []string, n refNode) {
+		if n.extra == nil {
+			return
+		}
+		for key := range *n.extra {
+			id, ok := moved.marks[key]
+			if !ok {
+				continue
+			}
+			pointer := pointerKey(path)
+			at := markedAt{id, n.kind}
+			if first, ok := found[at]; !ok || pointer < first {
+				found[at] = pointer
+			}
+			delete(*n.extra, key)
+		}
+		if *n.extra != nil && len(*n.extra) == 0 {
+			*n.extra = nil
+		}
+	})
+
+	spell := refSpeller(result.Document)
+	var output any
+	decoded := false
+	visitRefNodes(result.Document, func(path []string, n refNode) {
+		if n.ref == nil {
+			return
+		}
+		number, ok := moved.placeholders[*n.ref]
+		if !ok {
+			return
+		}
+		target, ok := found[markedAt{moved.targets[number], n.kind}]
+		if slot, boolean := moved.booleans[number]; boolean && ok {
+			if !decoded {
+				_, output = decodedDocument(result.Document)
+				decoded = true
+			}
+			target += "/" + slot.keyword
+			value, held := valueAt(output, pointerTokens(target)).(bool)
+			ok = held && value == slot.value
+		}
+		if ok {
+			*n.ref = spell(target)
+			return
+		}
+		report(path, moved.originals[number], moved.writtenAt[number])
+		*n.ref = ""
+	})
+
+	moved.quoteOriginals(result.Issues)
+
+	slices.SortFunc(lost, func(a, b lostRef) int {
+		if n := strings.Compare(a.Path, b.Path); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Message, b.Message)
+	})
+	for _, issue := range lost {
+		if issue.located {
+			c.populateIssueLocation(&issue.ConversionIssue, issue.Path)
+		}
+		result.Issues = append(result.Issues, issue.ConversionIssue)
+	}
+}
+
+// lostRef is the report of one lost reference, and whether its path is where the
+// source wrote it.
+type lostRef struct {
+	ConversionIssue
+	located bool
+}
+
+// refSpeller writes a pointer key as a $ref into doc, percent-encoded where a
+// URI fragment requires it.
+//
+// A reader takes a fragment as written before it decodes it, so an encoded
+// spelling that also names something as written would be read as that. The first
+// letter of the root token is then encoded too, which leaves only the decoded
+// reading.
+func refSpeller(doc any) func(key string) string {
+	var root any
+	decoded := false
+	return func(key string) string {
+		escaped := (&url.URL{Fragment: key}).EscapedFragment()
+		if escaped == key {
+			return "#" + key
+		}
+		if !decoded {
+			_, root = decodedDocument(doc)
+			decoded = true
+		}
+		if !namesValue(root, pointerTokens(escaped)) {
+			return "#" + escaped
+		}
+		return fmt.Sprintf("#/%%%02X%s", escaped[1], escaped[2:])
+	}
+}
+
+// goneRefs returns the parameter and response references whose target the
+// converted document does not hold, reporting each. A parameter is removed, and
+// can itself be a target, marked or named as a component, so removals are
+// followed through.
+func goneRefs(moved *movedRefs, doc any, report func(path []string, original string, writtenAt []string)) map[goneRef]bool {
+	type referrer struct {
+		path      []string
+		at        goneRef
+		original  string
+		writtenAt []string
+		// marks numbers the targets this referrer is, which go with it.
+		marks []int
+	}
+	holders := make(map[markedAt]int)
+	waiting := make(map[markedAt][]*referrer)
+	// naming holds the parameter references to each component parameter.
+	naming := make(map[string][]*referrer)
+	var queue []*referrer
+	visitRefNodes(doc, func(path []string, n refNode) {
+		var marks []int
+		if n.extra != nil {
+			for key := range *n.extra {
+				if id, ok := moved.marks[key]; ok {
+					marks = append(marks, id)
+					holders[markedAt{id, n.kind}]++
+				}
+			}
+		}
+		if n.ref == nil || *n.ref == "" || (n.kind != refKindParameter && n.kind != refKindResponse) {
+			return
+		}
+		r := &referrer{at: goneRef{*n.ref, n.kind}, original: *n.ref, marks: marks}
+		if number, ok := moved.placeholders[*n.ref]; ok {
+			r.path = slices.Clone(path)
+			r.original, r.writtenAt = moved.originals[number], moved.writtenAt[number]
+			target := markedAt{moved.targets[number], n.kind}
+			waiting[target] = append(waiting[target], r)
+			return
+		}
+		if name, ok := componentParameterName(*n.ref); ok && n.kind == refKindParameter {
+			r.path = slices.Clone(path)
+			r.writtenAt = []string{strings.Join(path, ".")}
+			naming[name] = append(naming[name], r)
+		}
+	})
+	for target, referrers := range waiting {
+		if holders[target] == 0 {
+			queue = append(queue, referrers...)
+		}
+	}
+
+	gone := make(map[goneRef]bool)
+	for i := 0; i < len(queue); i++ {
+		r := queue[i]
+		gone[r.at] = true
+		report(r.path, r.original, r.writtenAt)
+		// Only a parameter is removed, so only a parameter target can go with
+		// the referrer: a response is kept, with a description.
+		for _, id := range r.marks {
+			target := markedAt{id, refKindParameter}
+			if holders[target]--; holders[target] == 0 {
+				queue = append(queue, waiting[target]...)
+			}
+		}
+		// A removed component parameter is no longer there to be named.
+		if r.at.kind == refKindParameter && isComponentParameterPath(r.path) {
+			name := r.path[len(r.path)-1]
+			queue = append(queue, naming[name]...)
+			delete(naming, name)
+		}
+	}
+	return gone
+}
+
+// componentParameterName returns the component parameter a $ref names.
+func componentParameterName(ref string) (string, bool) {
+	for _, prefix := range [...]string{pathutil.RefPrefixParameters3, pathutil.RefPrefixParameters} {
+		if token, ok := pathutil.CutRefPrefix(ref, prefix); ok && !strings.Contains(token, "/") {
+			return pathutil.DecodeRefToken(token), true
+		}
+	}
+	return "", false
+}
+
+func isComponentParameterPath(path []string) bool {
+	switch len(path) {
+	case 2:
+		return path[0] == "parameters"
+	case 3:
+		return path[0] == "components" && path[1] == "parameters"
+	}
+	return false
+}
+
+// quoteOriginals puts back, in issues written during the conversion, each $ref a
+// placeholder stood in for.
+func (m *movedRefs) quoteOriginals(issues []ConversionIssue) {
+	if len(m.placeholders) == 0 {
+		return
+	}
+	// Longest first, so that a placeholder numbered 1 does not match inside 10.
+	ordered := slices.Collect(maps.Keys(m.placeholders))
+	slices.SortFunc(ordered, func(a, b string) int { return len(b) - len(a) })
+	pairs := make([]string, 0, 2*len(ordered))
+	for _, placeholder := range ordered {
+		pairs = append(pairs, placeholder, m.originals[m.placeholders[placeholder]])
+	}
+	replacer := strings.NewReplacer(pairs...)
+	for i := range issues {
+		issues[i].Message = replacer.Replace(issues[i].Message)
+		issues[i].Context = replacer.Replace(issues[i].Context)
+	}
+}
+
+// removeGoneRefs finishes the references an empty $ref would leave invalid: a
+// parameter whose target is gone is removed, and a response is given the
+// description it must have.
+func removeGoneRefs(doc any, gone map[goneRef]bool) {
+	isGone := func(param *parser.Parameter) bool {
+		return param != nil && gone[goneRef{param.Ref, refKindParameter}]
+	}
+	describe := func(response *parser.Response) {
+		if response != nil && gone[goneRef{response.Ref, refKindResponse}] {
+			response.Ref, response.Description = "", "The referenced response was not converted"
+		}
+	}
+	var prune func(*parser.PathItem)
+	// Pruning an item once is enough, and a document built in Go may reach one
+	// by many routes, or from within itself.
+	var pruned map[*parser.PathItem]bool
+	callback := func(callback *parser.Callback) {
+		if callback != nil {
+			for _, item := range *callback {
+				prune(item)
+			}
+		}
+	}
+	operation := func(op *parser.Operation) {
+		if op == nil {
+			return
+		}
+		op.Parameters = slices.DeleteFunc(op.Parameters, isGone)
+		for _, c := range op.Callbacks {
+			callback(c)
+		}
+		if op.Responses != nil {
+			describe(op.Responses.Default)
+			for _, response := range op.Responses.Codes {
+				describe(response)
+			}
+		}
+	}
+	prune = func(item *parser.PathItem) {
+		if item == nil || pruned[item] {
+			return
+		}
+		if pruned == nil {
+			pruned = make(map[*parser.PathItem]bool)
+		}
+		pruned[item] = true
+		item.Parameters = slices.DeleteFunc(item.Parameters, isGone)
+		for _, entry := range oas32PathItemOperations {
+			operation(entry.get(item))
+		}
+		for _, op := range item.AdditionalOperations {
+			operation(op)
+		}
+	}
+
+	var parameters map[string]*parser.Parameter
+	var responses map[string]*parser.Response
+	switch d := doc.(type) {
+	case *parser.OAS2Document:
+		parameters, responses = d.Parameters, d.Responses
+		for _, item := range d.Paths {
+			prune(item)
+		}
+	case *parser.OAS3Document:
+		for _, item := range d.Paths {
+			prune(item)
+		}
+		for _, item := range d.Webhooks {
+			prune(item)
+		}
+		if d.Components != nil {
+			parameters, responses = d.Components.Parameters, d.Components.Responses
+			for _, item := range d.Components.PathItems {
+				prune(item)
+			}
+			for _, c := range d.Components.Callbacks {
+				callback(c)
+			}
+		}
+	}
+	for name, param := range parameters {
+		if isGone(param) {
+			delete(parameters, name)
+		}
+	}
+	for _, response := range responses {
+		describe(response)
+	}
+}
+
+// equal is [parser.Schema.Equals] taking no account of this conversion's marks.
+// It is Equals itself on a nil receiver, which marks nothing.
+func (m *movedRefs) equal(a, b *parser.Schema) bool {
+	if a.Equals(b) {
+		return true
+	}
+	if m == nil {
+		return false
+	}
+	return m.unmarked(a).Equals(m.unmarked(b))
+}
+
+func (m *movedRefs) unmarked(schema *parser.Schema) *parser.Schema {
+	clone := schema.DeepCopy()
+	visitRefNodes(clone, func(_ []string, n refNode) {
+		if n.extra == nil || *n.extra == nil {
+			return
+		}
+		maps.DeleteFunc(*n.extra, func(key string, _ any) bool {
+			_, mark := m.marks[key]
+			return mark
+		})
+		if len(*n.extra) == 0 {
+			*n.extra = nil
+		}
+	})
+	return clone
+}
+
+// carry gives each object of to the marks of the object at the same place in
+// from, for a schema that stands in for an equal one.
+func (m *movedRefs) carry(from, to *parser.Schema) {
+	if m == nil {
+		return
+	}
+	held := make(map[string][]string)
+	visitRefNodes(from, func(path []string, n refNode) {
+		if n.extra == nil {
+			return
+		}
+		for key := range *n.extra {
+			if _, mark := m.marks[key]; mark {
+				at := pointerKey(path)
+				held[at] = append(held[at], key)
+			}
+		}
+	})
+	if len(held) == 0 {
+		return
+	}
+	visitRefNodes(to, func(path []string, n refNode) {
+		if n.extra == nil {
+			return
+		}
+		for _, key := range held[pointerKey(path)] {
+			if *n.extra == nil {
+				*n.extra = make(map[string]any)
+			}
+			(*n.extra)[key] = true
+		}
+	})
+}

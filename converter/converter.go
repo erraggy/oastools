@@ -147,6 +147,9 @@ type Converter struct {
 	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
 	// progress, nil outside one.
 	renames *componentRenames
+	// moved is the deep $refs of the conversion in progress, nil when it has
+	// none.
+	moved *movedRefs
 }
 
 // New creates a new Converter instance with default settings
@@ -414,7 +417,9 @@ func (c *Converter) Convert(specPath string, targetVersion string) (*ConversionR
 // ConvertParsed converts an already-parsed OpenAPI specification to a target version.
 //
 // A document the parser reported errors for is refused, since converting it
-// would describe a source the converter could not read in full. Every entry
+// would describe a source the converter could not read in full. So is one built
+// with a cycle, or with path items shared without bound, which could not be
+// copied. Every entry
 // point reaches this check, including Convert.
 func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionStr string) (*ConversionResult, error) {
 	// Parse target version
@@ -450,6 +455,14 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		return result, nil
 	}
 
+	moved, endless := markDeepRefs(&parseResult, targetVersion)
+	if endless {
+		// A conversion copies what it keeps, which would not end.
+		return nil, fmt.Errorf("converter: source document holds a cycle, or shares path items without bound, cannot convert")
+	}
+	c.moved = moved
+	defer func() { c.moved = nil }()
+
 	// Determine conversion direction
 	sourceIsOAS2 := parseResult.OASVersion == parser.OASVersion20
 	targetIsOAS2 := targetVersion == parser.OASVersion20
@@ -470,6 +483,10 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 
 	if err != nil {
 		return nil, err
+	}
+
+	if c.moved != nil {
+		c.restoreDeepRefs(c.moved, result)
 	}
 
 	// Update counts and success status
