@@ -2,6 +2,8 @@ package converter
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1450,6 +1452,40 @@ components:
 	assert.Equal(t, []*parser.Parameter{{Ref: "#/parameters/Alias"}}, doc.Paths["/z"].Put.Parameters)
 	assert.Equal(t, []*parser.Parameter{{Ref: "#/paths/~1z/get/parameters/0"}}, doc.Paths["/z"].Post.Parameters)
 	assertNoMarks(t, doc)
+}
+
+// An operation declaring both form encodings accepts both.
+func TestFormDataKeepsEveryDeclaredEncoding(t *testing.T) {
+	spec := `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      consumes: [CONSUMES]
+      parameters: [{name: value, in: formData, type: TYPE}]
+      responses: {"200": {description: ok}}
+`
+	for name, tc := range map[string]struct {
+		consumes, kind string
+		want           []string
+	}{
+		"both":       {"application/x-www-form-urlencoded, multipart/form-data", "string", []string{"application/x-www-form-urlencoded", "multipart/form-data"}},
+		"urlencoded": {"application/x-www-form-urlencoded", "string", []string{"application/x-www-form-urlencoded"}},
+		"multipart":  {"multipart/mixed", "string", []string{"multipart/mixed"}},
+		"neither":    {"application/json", "string", []string{"application/x-www-form-urlencoded"}},
+		// Only multipart carries a file.
+		"with a file": {"application/x-www-form-urlencoded, multipart/form-data", "file", []string{"multipart/form-data"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := convertSpec(t, strings.NewReplacer("CONSUMES", tc.consumes, "TYPE", tc.kind).Replace(spec), "3.0.3")
+			content := res.Document.(*parser.OAS3Document).Paths["/a"].Post.RequestBody.Content
+			assert.ElementsMatch(t, tc.want, slices.Collect(maps.Keys(content)))
+			if len(tc.want) > 1 {
+				assert.NotSame(t, content[tc.want[0]].Schema, content[tc.want[1]].Schema)
+			}
+		})
+	}
 }
 
 // OAS 2.0 drops callbacks, webhooks and component path items. What is written

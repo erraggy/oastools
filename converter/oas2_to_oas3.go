@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -362,25 +363,37 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		schema.Required = required
 	}
 
-	contentType := "application/x-www-form-urlencoded"
-	if hasFile {
-		contentType = "multipart/form-data"
-	} else {
-		consumes := c.getConsumes(src, doc)
-		for _, ct := range consumes {
-			if strings.HasPrefix(ct, "multipart/") {
-				contentType = ct
-				break
-			}
-		}
+	content := make(map[string]*parser.MediaType)
+	for _, contentType := range formContentTypes(c.getConsumes(src, doc), hasFile) {
+		content[contentType] = &parser.MediaType{Schema: schema}
+		// Each media type has a schema of its own.
+		schema = schema.DeepCopy()
 	}
 
 	return &parser.RequestBody{
 		Required: len(required) > 0,
-		Content: map[string]*parser.MediaType{
-			contentType: {Schema: schema},
-		},
+		Content:  content,
 	}
+}
+
+// formContentTypes returns the media types a form request body takes: every form
+// encoding the operation consumes, of which only multipart carries a file.
+func formContentTypes(consumes []string, hasFile bool) []string {
+	const urlencoded, multipart = "application/x-www-form-urlencoded", "multipart/form-data"
+	if hasFile {
+		return []string{multipart}
+	}
+	var out []string
+	for _, mediaType := range consumes {
+		key := httputil.MediaTypeKey(mediaType)
+		if key == urlencoded || strings.HasPrefix(key, "multipart/") {
+			out = append(out, mediaType)
+		}
+	}
+	if len(out) == 0 {
+		return []string{urlencoded}
+	}
+	return out
 }
 
 // convertOAS2ItemsToSchema converts an OAS 2.0 Items object to an OAS 3.x Schema.
