@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -34,6 +36,8 @@ type inlineReader struct {
 	alternatives string
 	conflict     bool
 	incomplete   bool
+	// unsaid names the constraints met that have no inline spelling.
+	unsaid map[string]bool
 }
 
 // inlineSchema returns schema with its references and compositions read into the
@@ -62,6 +66,12 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 			fmt.Sprintf("%s schema declares a keyword more than once with different values", subject),
 			"An OAS 2.0 inline declaration holds one value for each; the outermost, then the first, is kept")
 	}
+	if len(r.unsaid) > 0 {
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("%s schema uses '%s', which an OAS 2.0 inline declaration cannot say",
+				subject, strings.Join(maputil.SortedKeys(r.unsaid), "', '")),
+			"The declaration accepts values the source does not, or rejects ones it accepts")
+	}
 	if r.incomplete {
 		c.addIssueWithContext(result, path,
 			fmt.Sprintf("%s schema refers to itself or is too large to read in full", subject),
@@ -85,6 +95,15 @@ func (c *Converter) inlineEnum(schema *parser.Schema, result *ConversionResult) 
 func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	if schema == nil {
 		return nil
+	}
+	// OAS 3.0 ignores whatever stands beside a $ref.
+	if schema.Ref == "" || r.siblings {
+		for _, keyword := range unsayableKeywords(schema) {
+			if r.unsaid == nil {
+				r.unsaid = make(map[string]bool)
+			}
+			r.unsaid[keyword] = true
+		}
 	}
 	composed := isComposed(schema)
 	// The common declarations need no reading, and cost nothing.
@@ -132,6 +151,33 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	return declared
 }
 
+// unsayableKeywords returns the constraints of schema that an inline OAS 2.0
+// declaration cannot hold and that nothing else reports.
+func unsayableKeywords(schema *parser.Schema) []string {
+	var keywords []string
+	if schema.Not != nil {
+		keywords = append(keywords, "not")
+	}
+	// A declaration names one type.
+	if _, single := schema.Type.(string); !single {
+		types := schemautil.GetSchemaTypes(schema)
+		if len(types) > 2 || len(types) == 2 && !slices.Contains(types, "null") {
+			keywords = append(keywords, "type")
+		}
+	}
+	// true admits anything, which saying nothing does too.
+	if schema.AdditionalItems != nil && schema.AdditionalItems != true {
+		keywords = append(keywords, "additionalItems")
+	}
+	if schema.UnevaluatedItems != nil && schema.UnevaluatedItems != true {
+		keywords = append(keywords, "unevaluatedItems")
+	}
+	if schema.DynamicRef != "" {
+		keywords = append(keywords, "$dynamicRef")
+	}
+	return keywords
+}
+
 // isComposed reports whether schema takes keywords from somewhere else.
 func isComposed(schema *parser.Schema) bool {
 	return schema.Ref != "" || len(schema.AllOf) > 0 || len(schema.AnyOf) > 0 || len(schema.OneOf) > 0
@@ -142,7 +188,8 @@ func isComposed(schema *parser.Schema) bool {
 func hasPlainElements(array *parser.Schema) bool {
 	items, ok := array.Items.(*parser.Schema)
 	return ok && items != nil && len(array.PrefixItems) == 0 &&
-		!isComposed(items) && schemautil.GetPrimaryType(items) != schemaTypeArray
+		!isComposed(items) && schemautil.GetPrimaryType(items) != schemaTypeArray &&
+		len(unsayableKeywords(items)) == 0
 }
 
 // readElements reads the element schemas of an array declaration, copying it

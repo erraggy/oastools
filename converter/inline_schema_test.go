@@ -396,3 +396,58 @@ paths:
 	assert.InDelta(t, 2, *only.Minimum, 0)
 	assert.True(t, only.ExclusiveMinimum)
 }
+
+// TestInlineReportsConstraintsADeclarationCannotSay pins that a constraint with
+// no inline OAS 2.0 spelling is reported wherever it contributes from, and once.
+func TestInlineReportsConstraintsADeclarationCannotSay(t *testing.T) {
+	const source = `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: plain, in: query, schema: {type: string, not: {enum: [admin]}}}
+        - {name: composed, in: query, schema: {allOf: [{type: string}, {not: {enum: [admin]}}]}}
+        - {name: referenced, in: query, schema: {$ref: "#/components/schemas/NotAdmin"}}
+        - {name: element, in: query, schema: {type: array, items: {type: string, not: {enum: [admin]}}}}
+        - {name: types, in: query, schema: {type: [string, integer]}}
+        - {name: closed, in: query, schema: {type: array, items: {type: string}, additionalItems: false}}
+        - {name: unevaluated, in: query, schema: {type: array, items: {type: string}, unevaluatedItems: false}}
+        - {name: dynamic, in: query, schema: {type: string, $dynamicRef: "#x"}}
+        - {name: fine, in: query, schema: {allOf: [{type: [string, "null"]}, {maxLength: 3}]}}
+        - {name: open, in: query, schema: {type: array, items: {type: string}, unevaluatedItems: true}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    NotAdmin: {type: string, not: {enum: [admin]}}
+`
+	result := convertSpec(t, source, "2.0")
+	for i, keyword := range []string{"'not'", "'not'", "'not'", "'not'", "'type'", "'additionalItems'", "'unevaluatedItems'", "'$dynamicRef'", "", ""} {
+		reports := reportsAt(result, fmt.Sprintf("paths./a.get.parameters[%d]", i))
+		if keyword == "" {
+			assert.Empty(t, reports, i)
+			continue
+		}
+		require.Len(t, reports, 1, i)
+		assert.Contains(t, reports[0], keyword, i)
+	}
+}
+
+// TestInlineIgnoresWhatOAS30IgnoresBesideRef pins that a keyword beside a 3.0
+// $ref is not reported as lost, since it never applied.
+func TestInlineIgnoresWhatOAS30IgnoresBesideRef(t *testing.T) {
+	const source = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: p, in: query, schema: {$ref: "#/components/schemas/Id", not: {enum: [1]}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Id: {type: integer}
+`
+	result := convertSpec(t, source, "2.0")
+	assert.Empty(t, reportsAt(result, "paths./a.get.parameters[0]"))
+}
