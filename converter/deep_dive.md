@@ -503,11 +503,23 @@ Every reference follows the rename:
 
 Each rename is a warning, for example `schema name "*Pet" is not a valid OAS 3.x component name; renamed to "Pet"` at `definitions.*Pet`, so `--strict` fails such a conversion.
 
+### Path Item `$ref`
+
+Every version has a `$ref` on the Path Item, so it is carried across. An external one is reported, since the document it names is not converted. Between OAS 2.0 and 3.x, a local one is judged by what it names in the output: one naming no object there is dropped and reported as critical, and one naming an object other than a path item, such as the content of an extension, is reported. A 3.x to 3.x conversion does not check it.
+
+OAS 2.0 has no place for `components.pathItems`, `webhooks` or callbacks, so a path naming a path item in one of them is given that item's fields instead, following aliases:
+
+- A field declared both beside the `$ref` and by its target is undefined by the specification. The one beside the `$ref` is kept, and the other reported.
+- An `operationId` must be unique, so of several paths taking the same operation only the first, by path, keeps it.
+- A chain of aliases that names a missing component, or only itself, is dropped and reported as critical.
+
+The OAS 2.0 Path Item Object has no `summary`, `description` or `servers`, which are dropped and reported.
+
 ### `$ref`s That Point Past a Component
 
 A local `$ref` may name something inside a component or a path, such as `#/definitions/Pair/items/0` or `#/paths/~1pets/get/responses/200/schema`. Conversion moves much of what such a pointer goes through, and the `$ref` is rewritten to wherever its target ends up: a tuple position under `prefixItems`, a response schema under its media type, a parameter at its new place in the list.
 
-A target the output does not hold (a dropped tuple position, a media type that was not kept, a parameter that became a request body) is reported as a critical issue. The `$ref` is then emptied, except that a parameter is removed from its list and a response is given a placeholder description. A `$ref` that named nothing in the source is left as it was apart from its component prefix. A document built in Go that holds a cycle, or shares path items without bound, cannot be copied, so converting it returns an error. A rewritten pointer is percent-encoded where a URI fragment requires it, so `{id}` in a path template becomes `%7Bid%7D`.
+A target the output does not hold (a dropped tuple position, a media type that was not kept, a parameter that became a request body) is reported as a critical issue. The `$ref` is then emptied, except that a parameter is removed from its list and a response is given a placeholder description. A `$ref` that named nothing in the source is left as it was apart from its component prefix (between 2.0 and 3.x a Path Item's is dropped, as above). A document built in Go that holds a cycle, or shares path items without bound, cannot be copied, so converting it returns an error. A rewritten pointer is percent-encoded where a URI fragment requires it, so `{id}` in a path template becomes `%7Bid%7D`.
 
 ### OAS 3.0 -> OAS 2.0
 
