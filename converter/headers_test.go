@@ -126,7 +126,10 @@ func TestOAS3HeaderRefIsInlinedAndConverted(t *testing.T) {
 	// OAS 2.0 Header Objects define none of these, so each is dropped loudly.
 	assertIssueMentioning(t, result, "required")
 	assertIssueMentioning(t, result, "deprecated")
-	assertIssueMentioning(t, result, "style")
+	// style: simple is what an OAS 2.0 header does anyway, so nothing is lost.
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "style")
+	}
 }
 
 func TestOAS2HeaderPromotesToOAS3Spelling(t *testing.T) {
@@ -357,7 +360,7 @@ func TestConvertedHeaderAlwaysCarriesAType(t *testing.T) {
 		{
 			// A schema whose type OAS 2.0 has no name for.
 			name:    "schema without a nameable type",
-			header:  "schema:\n                {oneOf: [{type: string}, {type: integer}]}",
+			header:  "schema:\n                {description: untyped}",
 			mention: "no type OAS 2.0 can name",
 		},
 		{

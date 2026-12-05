@@ -7,9 +7,11 @@
 package converter
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -137,22 +139,12 @@ func (c *Converter) oas2TypedValueToSchema(v oas2TypedValue, subject string, res
 
 	if v.Items != nil {
 		s.Items = convertOAS2ItemsToSchema(c, v.Items, result, path+".items")
-		reportCollectionFormat(c, v.Items.CollectionFormat, subject+" items", result, path)
+		if v.Type == schemaTypeArray {
+			c.reportNestedArray(v.Items, subject, result, path)
+		}
 	}
-	reportCollectionFormat(c, v.CollectionFormat, subject, result, path)
 
 	return s
-}
-
-// reportCollectionFormat notes a collectionFormat OAS 3.x cannot spell. csv maps
-// onto the OAS 3.x defaults and is not reported.
-func reportCollectionFormat(c *Converter, format, subject string, result *ConversionResult, path string) {
-	if format == "" || format == "csv" {
-		return
-	}
-	c.addIssueWithContext(result, path,
-		fmt.Sprintf("%s uses collectionFormat '%s'", subject, format),
-		"OAS 3.x uses 'style' and 'explode' instead; 'csv' format maps to style=form")
 }
 
 // convertOAS2HeaderToOAS3 promotes an OAS 2.0 header's type declaration into the
@@ -175,6 +167,9 @@ func (c *Converter) convertOAS2HeaderToOAS3(header *parser.Header, result *Conve
 		converted.Schema = c.convertOAS2SchemaToOAS3(header.Schema, result.TargetOASVersion, result, path+".schema")
 	case header.Type != "":
 		converted.Schema = c.oas2TypedValueToSchema(oas2TypedValueOfHeader(header), "Header", result, path)
+		if header.Type == schemaTypeArray {
+			c.reportNonCSV(header.CollectionFormat, "Header", result, path)
+		}
 	}
 
 	return converted
@@ -207,7 +202,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	}
 
 	if header.Schema != nil {
-		schema := c.convertOAS3SchemaToOAS2(header.Schema, result, path+".schema")
+		schema := c.convertOAS3InlineSchemaToOAS2(header.Schema, "Header", result, path)
 		if schema != nil {
 			c.oas2TypedValueFromSchema(schema, "Header", result, path).applyToHeader(converted)
 			if converted.Type == "" {
@@ -223,10 +218,12 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 			"Header uses 'content', which OAS 2.0 does not define; dropped",
 			"An OAS 2.0 Header Object describes its value with 'type' and cannot carry a media type. Describe the header with a primitive schema instead")
 	}
-	if header.Style != "" || header.Explode != nil {
+	// A header takes the simple style, which joins an array with commas whatever
+	// explode says, and csv is the OAS 2.0 default.
+	if header.Style != "" && header.Style != paramutil.StyleSimple {
 		c.addIssueWithContext(result, path,
-			"Header uses 'style' or 'explode', which OAS 2.0 does not define; dropped",
-			"OAS 2.0 spells array serialization with 'collectionFormat'")
+			fmt.Sprintf("Header uses style '%s'", header.Style),
+			"OAS 2.0 has no equivalent; the header is described without it")
 	}
 	if header.Required {
 		c.addIssueWithContext(result, path,
@@ -250,12 +247,16 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 
 // oas2ExclusiveBound splits an OAS 3.1 numeric exclusive bound back into the
 // draft 4 pair OAS 2.0 uses: a boolean flag beside maximum or minimum. A bool is
-// already that spelling and passes through with the bound it qualified.
+// already that spelling and passes through with the bound it qualified. A schema
+// may give both bounds, and the one that admits less is kept.
 func (c *Converter) oas2ExclusiveBound(v any, bound *float64, field string, result *ConversionResult, path string) (bool, *float64) {
 	if b, isBool := v.(bool); isBool {
 		return b, bound
 	}
 	if e, ok, exact := numericBound(v); ok {
+		if bound != nil && (field == fieldExclusiveMaximum && *bound < e || field == fieldExclusiveMinimum && *bound > e) {
+			return false, bound
+		}
 		c.reportInexactBound(exact, field, v, e, result, path)
 		return true, &e
 	}
@@ -291,11 +292,12 @@ func (c *Converter) oas2ItemsFromSchema(schema *parser.Schema, subject string, r
 		return &parser.Items{Type: "string"}
 	}
 
+	enum := c.inlineEnum(elem, result, path)
 	items := &parser.Items{
-		Type:        c.oas2PrimitiveType(schemautil.GetPrimaryType(elem), subject+" items", result, path),
+		Type:        c.oas2PrimitiveType(cmp.Or(schemautil.GetPrimaryType(elem), typeOfValues(enum)), subject+" items", result, path),
 		Format:      elem.Format,
 		Default:     deepCopyValue(elem.Default),
-		Enum:        deepCopyEnumValues(elem.Enum),
+		Enum:        enum,
 		Maximum:     elem.Maximum,
 		Minimum:     elem.Minimum,
 		MaxLength:   elem.MaxLength,
@@ -361,11 +363,12 @@ func (c *Converter) convertHeadersToOAS2(headers map[string]*parser.Header, resu
 // positions OAS 2.0 spells with a type rather than a schema: Header Objects, and
 // parameters outside the body.
 func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) oas2TypedValue {
+	enum := c.inlineEnum(schema, result, path)
 	v := oas2TypedValue{
-		Type:        c.oas2PrimitiveType(schemautil.GetPrimaryType(schema), subject, result, path),
+		Type:        c.oas2PrimitiveType(cmp.Or(schemautil.GetPrimaryType(schema), typeOfValues(enum)), subject, result, path),
 		Format:      schema.Format,
 		Default:     deepCopyValue(schema.Default),
-		Enum:        deepCopyEnumValues(schema.Enum),
+		Enum:        enum,
 		Maximum:     schema.Maximum,
 		Minimum:     schema.Minimum,
 		MaxLength:   schema.MaxLength,

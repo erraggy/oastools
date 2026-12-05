@@ -1,22 +1,20 @@
 package httpvalidator
 
 import (
-	"encoding"
 	"fmt"
 	"math"
 	"math/big"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
-	"maps"
-	"slices"
-	"strconv"
 	"unicode/utf8"
 )
 
@@ -57,7 +55,7 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 		return nil
 	}
 
-	data = jsonShape(data)
+	data = equalutil.JSONShape(data)
 	var errors []ValidationError
 
 	// null is a value like any other: type decides whether it is admitted (3.0
@@ -201,10 +199,10 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// 3.0 boolean form, which qualifies minimum or maximum instead.
 	var above, below *big.Float
 	if schema.ExclusiveMinimum != nil {
-		above = exactNumber(schema.ExclusiveMinimum)
+		above = equalutil.ExactNumber(schema.ExclusiveMinimum)
 	}
 	if schema.ExclusiveMaximum != nil {
-		below = exactNumber(schema.ExclusiveMaximum)
+		below = equalutil.ExactNumber(schema.ExclusiveMaximum)
 	}
 	if schema.Minimum == nil && schema.Maximum == nil && schema.MultipleOf == nil &&
 		above == nil && below == nil {
@@ -223,7 +221,7 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// order is nil for NaN, which no bound rejects.
 	var exact *big.Float
 	if schema.Minimum != nil || schema.Maximum != nil || above != nil || below != nil {
-		exact = exactNumber(n)
+		exact = equalutil.ExactNumber(n)
 	}
 	order := func(bound float64) (int, bool) {
 		if exact == nil || math.IsNaN(bound) {
@@ -421,138 +419,6 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	return errors
 }
 
-// jsonShape returns v as the type a JSON decoder would give back for it, so that
-// a named type, a typed slice or a typed map is held to the same constraints as
-// the plain value, and a nil slice, map or pointer is null. A byte slice is left
-// alone, since JSON writes it as a string. Only the outer value is converted;
-// its members are converted when reached.
-func jsonShape(v any) any {
-	switch x := v.(type) {
-	case nil, string, bool, float32, float64, int, int8, int16, int32, int64,
-		uint, uint8, uint16, uint32, uint64:
-		return v
-	case []any:
-		if x == nil {
-			return nil
-		}
-		return v
-	case map[string]any:
-		if x == nil {
-			return nil
-		}
-		return v
-	}
-
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.String:
-		return rv.String()
-	case reflect.Bool:
-		return rv.Bool()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return rv.Int()
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return rv.Uint()
-	case reflect.Float32:
-		return float32(rv.Float())
-	case reflect.Float64:
-		return rv.Float()
-	case reflect.Pointer:
-		if rv.IsNil() {
-			return nil
-		}
-	case reflect.Slice:
-		if rv.IsNil() {
-			return nil
-		}
-		// An array of bytes, unlike a slice of them, is written as an array.
-		if rv.Type().Elem().Kind() == reflect.Uint8 {
-			return v
-		}
-		return jsonArray(rv)
-	case reflect.Array:
-		return jsonArray(rv)
-	case reflect.Map:
-		if rv.IsNil() {
-			return nil
-		}
-		out := make(map[string]any, rv.Len())
-		for iter := rv.MapRange(); iter.Next(); {
-			name, ok := jsonName(iter.Key())
-			if !ok {
-				return v
-			}
-			out[name] = iter.Value().Interface()
-		}
-		return out
-	}
-	return v
-}
-
-// jsonArray returns the elements of a slice or array value.
-func jsonArray(rv reflect.Value) []any {
-	out := make([]any, rv.Len())
-	for i := range out {
-		out[i] = rv.Index(i).Interface()
-	}
-	return out
-}
-
-// jsonName returns the member name JSON writes for a map key, if it can write it.
-func jsonName(key reflect.Value) (string, bool) {
-	if key.Kind() == reflect.String {
-		return key.String(), true
-	}
-	if m, ok := key.Interface().(encoding.TextMarshaler); ok {
-		// A nil pointer key is written as "", and its method may not accept it.
-		if p := reflect.ValueOf(m); p.Kind() == reflect.Pointer && p.IsNil() {
-			return "", true
-		}
-		text, err := m.MarshalText()
-		return string(text), err == nil
-	}
-	switch key.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return strconv.FormatInt(key.Int(), 10), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return strconv.FormatUint(key.Uint(), 10), true
-	}
-	return "", false
-}
-
-// jsonEqual reports whether a and b are the same JSON value. Numbers compare by
-// value at any depth, since a decoded enum member and a request value need not
-// share a Go type.
-func jsonEqual(a, b any) bool {
-	if x, y := exactNumber(a), exactNumber(b); x != nil && y != nil {
-		return x.Cmp(y) == 0
-	}
-	a, b = jsonShape(a), jsonShape(b)
-	switch x := a.(type) {
-	case []any:
-		y, ok := b.([]any)
-		return ok && slices.EqualFunc(x, y, jsonEqual)
-	case map[string]any:
-		y, ok := b.(map[string]any)
-		return ok && maps.EqualFunc(x, y, jsonEqual)
-	}
-	return reflect.DeepEqual(a, b)
-}
-
-// exactNumber returns v without rounding, or nil when v is not a number.
-func exactNumber(v any) *big.Float {
-	rv := reflect.ValueOf(v)
-	switch {
-	case rv.CanInt():
-		return new(big.Float).SetInt64(rv.Int())
-	case rv.CanUint():
-		return new(big.Float).SetUint64(rv.Uint())
-	case rv.CanFloat() && !math.IsNaN(rv.Float()):
-		return big.NewFloat(rv.Float())
-	}
-	return nil
-}
-
 // isMultipleOf reports whether n divides exactly by divisor. A float is read as
 // the shortest decimal that spells it, the number a JSON document most likely
 // wrote, so 0.3 is a multiple of 0.1 and 1e20 is not a multiple of 3. Beyond
@@ -569,7 +435,7 @@ func divides(divisor, x *big.Rat) bool {
 
 // wholeRat returns the exact value of v, or nil when it is not a whole number.
 func wholeRat(v any) *big.Rat {
-	x := exactNumber(v)
+	x := equalutil.ExactNumber(v)
 	if x == nil || !x.IsInt() {
 		return nil
 	}
@@ -590,7 +456,7 @@ func decimalRat(v any) *big.Rat {
 // validateEnum validates that the value is one of the allowed enum values.
 func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path string) []ValidationError {
 	for _, allowed := range schema.Enum {
-		if jsonEqual(data, allowed) {
+		if equalutil.JSONEqual(data, allowed) {
 			return nil
 		}
 	}
@@ -880,44 +746,22 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 func hasDuplicates(arr []any) bool {
 	seen := make(map[string]bool) // unsized, as a duplicate may end the scan early
 	var key []byte
+	var unkeyed []any
 	for _, item := range arr {
-		key = appendJSONKey(key[:0], item)
+		var ok bool
+		if key, ok = equalutil.AppendJSONKey(key[:0], item); !ok {
+			if slices.ContainsFunc(unkeyed, func(other any) bool { return equalutil.JSONEqual(item, other) }) {
+				return true
+			}
+			unkeyed = append(unkeyed, item)
+			continue
+		}
 		if seen[string(key)] {
 			return true
 		}
 		seen[string(key)] = true
 	}
 	return false
-}
-
-// appendJSONKey appends a spelling of v that two values share exactly when
-// jsonEqual holds, so duplicates are found without comparing every pair.
-func appendJSONKey(key []byte, v any) []byte {
-	if n := exactNumber(v); n != nil {
-		if n.Sign() == 0 {
-			return append(key, '0')
-		}
-		return n.Append(key, 'p', 0)
-	}
-	switch x := jsonShape(v).(type) {
-	case string:
-		return strconv.AppendQuote(key, x)
-	case []any:
-		key = append(key, '[')
-		for _, item := range x {
-			key = append(appendJSONKey(key, item), ',')
-		}
-		return append(key, ']')
-	case map[string]any:
-		key = append(key, '{')
-		for _, name := range slices.Sorted(maps.Keys(x)) {
-			key = append(strconv.AppendQuote(key, name), ':')
-			key = append(appendJSONKey(key, x[name]), ',')
-		}
-		return append(key, '}')
-	default:
-		return fmt.Appendf(key, "%T:%v", x, x)
-	}
 }
 
 // Format validation helpers

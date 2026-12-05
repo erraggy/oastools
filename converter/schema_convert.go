@@ -434,11 +434,28 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 		return nil
 	}
 
-	// Deep copy to avoid mutations on the returned schema
-	converted := schema.DeepCopy()
-
 	// Recursively detect OAS 3.x features in the original schema (read-only traversal)
 	walkSchemaFeatures(c, schema, result, path, make(map[*parser.Schema]bool))
+
+	return c.rewriteOAS3SchemaToOAS2(schema, result, path)
+}
+
+// convertOAS3InlineSchemaToOAS2 converts the schema of a value OAS 2.0 declares
+// inline. The features reported are the source's own, since reading it into a
+// declaration leaves behind the members that use them.
+func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
+	declared := c.inlineSchema(source, subject, result, path)
+	walkSchemaFeatures(c, source, result, path+".schema", make(map[*parser.Schema]bool))
+	if declared == nil {
+		return nil
+	}
+	return c.rewriteOAS3SchemaToOAS2(declared, result, path+".schema")
+}
+
+// rewriteOAS3SchemaToOAS2 returns a copy of schema in the OAS 2.0 spelling.
+func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+	// Deep copy to avoid mutations on the returned schema
+	converted := schema.DeepCopy()
 
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format on the deep copy
 	rewriteSchemaRefsOAS3ToOAS2(converted)
@@ -606,19 +623,17 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 
 // walkSchemaFeatures recursively walks a schema and all nested schemas to detect
 // OAS 3.x-only features that are incompatible with OAS 2.0. The visited map provides
-// identity-based cycle detection using schema pointer identity. Schemas with a $ref
-// set are skipped since the referenced definition will be checked separately at the
-// top level.
+// identity-based cycle detection using schema pointer identity. A referenced
+// definition is checked separately at the top level, so a $ref is not followed.
+// What stands beside one is checked from OAS 3.1, which applies it.
 func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] {
 		return
 	}
 	visited[schema] = true
 
-	// Skip schemas that have a $ref set — these point to definitions that will
-	// be checked at the top level, so detecting features here would produce
-	// duplicate warnings.
-	if schema.Ref != "" {
+	// OAS 3.0 ignores whatever stands beside a $ref.
+	if schema.Ref != "" && !c.isOAS31OrLater(result.SourceOASVersion) {
 		return
 	}
 

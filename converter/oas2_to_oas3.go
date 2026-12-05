@@ -368,6 +368,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		// Each media type has a schema of its own.
 		schema = schema.DeepCopy()
 	}
+	c.writeFormEncoding(formDataParams, content, result, opPath)
 
 	return &parser.RequestBody{
 		Required: len(required) > 0,
@@ -378,19 +379,18 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 // formContentTypes returns the media types a form request body takes: every form
 // encoding the operation consumes, of which only multipart carries a file.
 func formContentTypes(consumes []string, hasFile bool) []string {
-	const urlencoded, multipart = "application/x-www-form-urlencoded", "multipart/form-data"
 	if hasFile {
-		return []string{multipart}
+		return []string{mediaTypeMultipartForm}
 	}
 	var out []string
 	for _, mediaType := range consumes {
 		key := httputil.MediaTypeEssence(mediaType)
-		if key == urlencoded || strings.HasPrefix(key, "multipart/") {
+		if key == mediaTypeURLEncoded || strings.HasPrefix(key, "multipart/") {
 			out = append(out, mediaType)
 		}
 	}
 	if len(out) == 0 {
-		return []string{urlencoded}
+		return []string{mediaTypeURLEncoded}
 	}
 	return out
 }

@@ -34,9 +34,13 @@ const (
 	schemeHTTPS     = "https"
 	paramInFormData = "formData"
 	// paramTypeFile is the OAS 2.0 type of an uploaded file.
-	paramTypeFile      = "file"
-	securityTypeOAuth2 = "oauth2"
-	securityTypeHTTP   = "http"
+	paramTypeFile   = "file"
+	schemaTypeArray = "array"
+	// The two media types OAS 2.0 describes with formData parameters.
+	mediaTypeURLEncoded    = "application/x-www-form-urlencoded"
+	mediaTypeMultipartForm = "multipart/form-data"
+	securityTypeOAuth2     = "oauth2"
+	securityTypeHTTP       = "http"
 )
 
 // OAuth flow names. The two versions agree on implicit and password and rename
@@ -148,6 +152,10 @@ type Converter struct {
 	SourceMap *parser.SourceMap
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
+
+	// sourceSchemas holds the OAS 3.x component schemas during a conversion to
+	// 2.0, for the declarations that must be written inline.
+	sourceSchemas map[string]*parser.Schema
 	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
 	// progress, nil outside one.
 	renames *componentRenames

@@ -928,3 +928,13 @@ func TestAdditionalPropertiesFalse(t *testing.T) {
 		assert.NotContains(t, e.Message, "additional property", "additionalProperties: true should not reject extra properties")
 	}
 }
+
+// TestHasDuplicatesWithoutAKey covers values only a Go caller can pass, which
+// are compared one against another.
+func TestHasDuplicatesWithoutAKey(t *testing.T) {
+	type pair struct{ A, B string }
+	one, same := 1, 1
+	assert.False(t, hasDuplicates([]any{pair{"a b", "c"}, pair{"a", "b c"}}))
+	assert.True(t, hasDuplicates([]any{pair{"a", "b"}, "x", pair{"a", "b"}}))
+	assert.True(t, hasDuplicates([]any{&one, 2, &same}))
+}
