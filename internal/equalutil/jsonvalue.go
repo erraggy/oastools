@@ -4,6 +4,7 @@ package equalutil
 
 import (
 	"encoding"
+	"fmt"
 	"maps"
 	"math"
 	"math/big"
@@ -142,4 +143,35 @@ func ExactNumber(v any) *big.Float {
 		return big.NewFloat(rv.Float())
 	}
 	return nil
+}
+
+// AppendJSONKey appends a spelling of v that two values share exactly when
+// JSONEqual holds, NaN apart, so a set of values is searched without comparing
+// every pair.
+func AppendJSONKey(key []byte, v any) []byte {
+	if n := ExactNumber(v); n != nil {
+		if n.Sign() == 0 {
+			return append(key, '0')
+		}
+		return n.Append(key, 'p', 0)
+	}
+	switch x := JSONShape(v).(type) {
+	case string:
+		return strconv.AppendQuote(key, x)
+	case []any:
+		key = append(key, '[')
+		for _, item := range x {
+			key = append(AppendJSONKey(key, item), ',')
+		}
+		return append(key, ']')
+	case map[string]any:
+		key = append(key, '{')
+		for _, name := range slices.Sorted(maps.Keys(x)) {
+			key = append(strconv.AppendQuote(key, name), ':')
+			key = append(AppendJSONKey(key, x[name]), ',')
+		}
+		return append(key, '}')
+	default:
+		return fmt.Appendf(key, "%T:%v", x, x)
+	}
 }

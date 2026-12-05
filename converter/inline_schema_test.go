@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -647,14 +648,31 @@ func TestInlineMergeComparesValuesNotSpelling(t *testing.T) {
 	}
 }
 
-// TestSameMembersIsLinearForTheSameOrder pins that two enums written alike are
-// not compared pair by pair, as two references to one component give.
-func TestSameMembersIsLinearForTheSameOrder(t *testing.T) {
+// TestSameMembersIsLinear pins that two enums are not compared pair by pair,
+// whether written alike, as two references to one component give, or not.
+func TestSameMembersIsLinear(t *testing.T) {
 	enum := make([]any, 2000)
 	for i := range enum {
 		enum[i] = i
 	}
-	allocs := testing.AllocsPerRun(1, func() { assert.True(t, sameMembers(enum, enum)) })
-	// A comparison of every pair allocates millions of times.
-	assert.Less(t, allocs, float64(10*len(enum)))
+	reversed := slices.Clone(enum)
+	slices.Reverse(reversed)
+
+	for _, tc := range []struct {
+		name  string
+		other []any
+		// perMember bounds the allocations. Comparing every pair takes
+		// thousands, and building the two sets twice what one pass does.
+		perMember int
+	}{
+		{"same order", enum, 6},
+		{"reversed", reversed, 12},
+	} {
+		allocs := testing.AllocsPerRun(1, func() { assert.True(t, sameMembers(enum, tc.other), tc.name) })
+		assert.Less(t, allocs, float64(tc.perMember*len(enum)), tc.name)
+	}
+	assert.False(t, sameMembers([]any{1, 2}, []any{3, 4}), "as many members, none shared")
+	assert.False(t, sameMembers(enum, reversed[1:]))
+	assert.False(t, sameMembers(enum[1:], reversed))
+	assert.True(t, sameMembers([]any{1, 1.0, "a"}, []any{"a", 1}), "a repeated member adds nothing")
 }

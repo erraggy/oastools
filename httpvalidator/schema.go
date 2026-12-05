@@ -14,9 +14,6 @@ import (
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
-	"maps"
-	"slices"
-	"strconv"
 	"unicode/utf8"
 )
 
@@ -749,43 +746,13 @@ func hasDuplicates(arr []any) bool {
 	seen := make(map[string]bool) // unsized, as a duplicate may end the scan early
 	var key []byte
 	for _, item := range arr {
-		key = appendJSONKey(key[:0], item)
+		key = equalutil.AppendJSONKey(key[:0], item)
 		if seen[string(key)] {
 			return true
 		}
 		seen[string(key)] = true
 	}
 	return false
-}
-
-// appendJSONKey appends a spelling of v that two values share exactly when
-// equalutil.JSONEqual holds, so duplicates are found without comparing every pair.
-func appendJSONKey(key []byte, v any) []byte {
-	if n := equalutil.ExactNumber(v); n != nil {
-		if n.Sign() == 0 {
-			return append(key, '0')
-		}
-		return n.Append(key, 'p', 0)
-	}
-	switch x := equalutil.JSONShape(v).(type) {
-	case string:
-		return strconv.AppendQuote(key, x)
-	case []any:
-		key = append(key, '[')
-		for _, item := range x {
-			key = append(appendJSONKey(key, item), ',')
-		}
-		return append(key, ']')
-	case map[string]any:
-		key = append(key, '{')
-		for _, name := range slices.Sorted(maps.Keys(x)) {
-			key = append(strconv.AppendQuote(key, name), ':')
-			key = append(appendJSONKey(key, x[name]), ',')
-		}
-		return append(key, '}')
-	default:
-		return fmt.Appendf(key, "%T:%v", x, x)
-	}
 }
 
 // Format validation helpers

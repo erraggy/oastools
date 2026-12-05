@@ -8,6 +8,7 @@ package converter
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -439,16 +440,20 @@ func (r *inlineReader) merge(dst, src *parser.Schema) {
 
 // sameMembers reports whether two enums admit the same values.
 func sameMembers(a, b []any) bool {
-	// Written in the same order, which needs one pass.
+	// Written in the same order, which needs no sets.
 	if slices.EqualFunc(a, b, equalutil.JSONEqual) {
 		return true
 	}
-	within := func(values, set []any) bool {
-		return !slices.ContainsFunc(values, func(v any) bool {
-			return !slices.ContainsFunc(set, func(member any) bool { return equalutil.JSONEqual(v, member) })
-		})
+	keys := func(values []any) map[string]bool {
+		set := make(map[string]bool, len(values))
+		var key []byte
+		for _, value := range values {
+			key = equalutil.AppendJSONKey(key[:0], value)
+			set[string(key)] = true
+		}
+		return set
 	}
-	return within(a, b) && within(b, a)
+	return maps.Equal(keys(a), keys(b))
 }
 
 // mergeBound merges one bound with its exclusive keyword. The boolean spelling
