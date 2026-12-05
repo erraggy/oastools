@@ -138,14 +138,19 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		if c.deep.holds(def) {
 			def = c.copyDeepParam(def)
 		}
-		if len(param.Extra) > 0 {
+		beside := param.Extra
+		// An alias the reference names is replaced along with it.
+		if named, ok := c.refs2.params.Target(param.Ref); ok && named.Ref != "" {
+			mergeRefExtensions(&beside, named.Extra)
+		}
+		if len(beside) > 0 {
 			// The stand-in carries them, so it cannot be the definition itself.
 			if def == reached {
 				own := *def
 				def = &own
 				c.refs2.copies[def] = reached
 			}
-			c.refs2.refExtra[def] = param.Extra
+			c.refs2.refExtra[def] = beside
 		}
 		if !cloned {
 			resolved, cloned = slices.Clone(params), true
@@ -212,6 +217,7 @@ func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, ds
 			}
 			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path+".schema")
 			if param.Ref != "" {
+				mergeRefExtensions(&body.Extra, param.Extra)
 				// An alias is written as a copy, which a deep $ref does not name.
 				c.moved.demote(&parser.OAS3Document{Components: &parser.Components{
 					RequestBodies: map[string]*parser.RequestBody{name: body},
@@ -291,7 +297,9 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 		path := fmt.Sprintf("components.parameters.%s", name)
 		// aliased is the definition an alias writes a copy of.
 		var aliased *parser.Parameter
+		var beside map[string]any
 		if param != nil && param.Ref != "" {
+			beside = param.Extra
 			end := followParam(c.paramEnds, c.params3, c.deep, param)
 			def := end.target
 			aliased = def
@@ -311,6 +319,7 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 		if converted := c.convertOAS3ParameterToOAS2(param, result, path); converted != nil {
 			if aliased != nil {
 				c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: converted}})
+				mergeRefExtensions(&converted.Extra, beside)
 			}
 			if dst.Parameters == nil {
 				dst.Parameters = make(map[string]*parser.Parameter)
@@ -428,9 +437,10 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 		if override != "" && c.isOAS31OrLater(result.SourceOASVersion) {
 			param.Description = override
 		}
-		if src.Components.RequestBodies[name].Ref != "" {
+		if alias := src.Components.RequestBodies[name]; alias.Ref != "" {
 			// An alias is written as a copy.
 			c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: param}})
+			mergeRefExtensions(&param.Extra, alias.Extra)
 		}
 
 		defName := name

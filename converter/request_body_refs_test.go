@@ -1979,3 +1979,61 @@ paths:
 	requireIssue(t, res, content+"application/json.example", SeverityInfo, "example")
 	requireIssue(t, res, content+"application/xml.examples", SeverityInfo, "examples")
 }
+
+// A definition that is only a reference keeps what was written beside it when
+// it is written out in full, and so does what replaces a reference naming it.
+func TestAliasDefinitionExtensionsOAS2(t *testing.T) {
+	res := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /a:
+    post:
+      parameters: [{$ref: "#/parameters/Alias", x-op: 1}]
+      responses: {"200": {description: ok}}
+    put:
+      consumes: [application/x-www-form-urlencoded]
+      parameters: [{$ref: "#/parameters/FieldAlias"}]
+      responses: {"200": {description: ok}}
+parameters:
+  Body: {name: b, in: body, x-target: 1, schema: {type: object}}
+  Alias: {$ref: "#/parameters/Body", x-alias: 1}
+  Field: {name: value, in: formData, type: integer}
+  FieldAlias: {$ref: "#/parameters/Field", x-alias: 1}
+`, "3.0.3")
+	doc := res.Document.(*parser.OAS3Document)
+	assert.Equal(t, map[string]any{"x-alias": 1, "x-target": 1}, doc.Components.RequestBodies["Alias"].Extra)
+	assert.Equal(t, map[string]any{"x-target": 1}, doc.Components.RequestBodies["Body"].Extra)
+	item := doc.Paths["/a"]
+	assert.Equal(t, map[string]any{"x-op": 1, "x-alias": 1}, item.Post.RequestBody.Extra)
+	field := item.Put.RequestBody.Content["application/x-www-form-urlencoded"].Schema.Properties["value"]
+	assert.Equal(t, map[string]any{"x-alias": 1}, field.Extra)
+	assertNoMarks(t, doc)
+}
+
+func TestAliasDefinitionExtensionsOAS3(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {$ref: "#/components/requestBodies/Alias"}
+      responses: {"200": {description: ok}}
+components:
+  parameters:
+    Q: {name: q, in: query, x-target: 1, schema: {type: string}}
+    Alias: {$ref: "#/components/parameters/Q", x-alias: 1}
+  requestBodies:
+    Body: {x-target: 1, content: {application/json: {schema: {type: object}}}}
+    Alias: {$ref: "#/components/requestBodies/Body", x-alias: 1}
+`, "2.0")
+	doc := res.Document.(*parser.OAS2Document)
+	both := map[string]any{"x-alias": 1, "x-target": 1}
+	assert.Equal(t, both, doc.Parameters["Alias"].Extra)
+	assert.Equal(t, map[string]any{"x-target": 1}, doc.Parameters["Q"].Extra)
+	assert.Equal(t, both, doc.Parameters["Alias_body"].Extra)
+	assert.Equal(t, map[string]any{"x-target": 1}, doc.Parameters["Body"].Extra)
+	assertNoMarks(t, doc)
+}
