@@ -1934,3 +1934,48 @@ paths:
 	require.NoError(t, err)
 	assert.Len(t, res.Document.(*parser.OAS2Document).Paths["/a"].Post.Parameters, 1, "%v", res.Issues)
 }
+
+// A chain through a dropped parameter that leaves the document is written as
+// the reference it ends at, like any other such chain.
+func TestDroppedParameterEndingOutsideTheDocument(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: "#/components/callbacks/Done/x/post/parameters/0", x-name: Q}]
+      responses: {"200": {description: ok}}
+components:
+  callbacks:
+    Done:
+      x:
+        post:
+          parameters: [{$ref: "common.yaml#/components/parameters/Q"}]
+          responses: {"200": {description: ok}}
+`, "2.0")
+	get := res.Document.(*parser.OAS2Document).Paths["/a"].Get
+	require.Len(t, get.Parameters, 1, "%v", res.Issues)
+	assert.Equal(t, "common.yaml#/components/parameters/Q", get.Parameters[0].Ref)
+	assert.Equal(t, map[string]any{"x-name": "Q"}, get.Parameters[0].Extra)
+	requireIssue(t, res, "paths./a.get.parameters[0]", SeverityWarning, "cannot be followed")
+	assertNoMarks(t, res.Document)
+}
+
+func TestOAS3RequestBodyExamplesAreReported(t *testing.T) {
+	res := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody:
+        content:
+          application/json: {schema: {type: object}, example: {id: 1}}
+          application/xml: {schema: {type: object}, examples: {one: {value: 2}}}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	const content = "paths./a.post.requestBody.content."
+	requireIssue(t, res, content+"application/json.example", SeverityInfo, "example")
+	requireIssue(t, res, content+"application/xml.examples", SeverityInfo, "examples")
+}

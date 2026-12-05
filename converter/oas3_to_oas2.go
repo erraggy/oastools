@@ -314,6 +314,15 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 					"An OAS 2.0 body parameter describes its payload by 'schema' alone")
 			}
 		}
+		// Examples constrain nothing, so their loss is only noted.
+		if media.Example != nil {
+			c.addInfoWithContext(result, fmt.Sprintf("%s.content.%s.example", bodyPath, mediaType),
+				"RequestBody example is dropped", "An OAS 2.0 body parameter carries no example")
+		}
+		if len(media.Examples) > 0 {
+			c.addInfoWithContext(result, fmt.Sprintf("%s.content.%s.examples", bodyPath, mediaType),
+				"RequestBody examples are dropped", "An OAS 2.0 body parameter carries no example")
+		}
 	}
 }
 

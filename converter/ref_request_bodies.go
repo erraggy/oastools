@@ -328,8 +328,14 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 	if c.moved.standsIn(param.Ref) {
 		// A parameter written where nothing is kept is converted here instead.
 		if target := c.deep.param(param.Ref); c.deep.isDropped(target) {
-			if end := followParam(c.paramEnds, c.params3, c.deep, param); end.target != nil {
+			end := followParam(c.paramEnds, c.params3, c.deep, param)
+			if end.target != nil {
 				return c.inlineDroppedParam(param, end, result, path)
+			}
+			// A chain leaving the document is written as where it leaves.
+			if end.unfollowed != "" && !c.moved.standsIn(end.unfollowed) {
+				outside := &parser.Parameter{Ref: end.unfollowed, Description: end.description, Extra: param.Extra}
+				return c.convertOAS3ParameterRefToOAS2(outside, result, path)
 			}
 		}
 		c.reportDroppedRefDescription("parameter", param.Description, result, path)
