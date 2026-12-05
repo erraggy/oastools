@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -745,8 +746,16 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 func hasDuplicates(arr []any) bool {
 	seen := make(map[string]bool) // unsized, as a duplicate may end the scan early
 	var key []byte
+	var unkeyed []any
 	for _, item := range arr {
-		key = equalutil.AppendJSONKey(key[:0], item)
+		var ok bool
+		if key, ok = equalutil.AppendJSONKey(key[:0], item); !ok {
+			if slices.ContainsFunc(unkeyed, func(other any) bool { return equalutil.JSONEqual(item, other) }) {
+				return true
+			}
+			unkeyed = append(unkeyed, item)
+			continue
+		}
 		if seen[string(key)] {
 			return true
 		}

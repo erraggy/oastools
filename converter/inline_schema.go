@@ -444,16 +444,30 @@ func sameMembers(a, b []any) bool {
 	if slices.EqualFunc(a, b, equalutil.JSONEqual) {
 		return true
 	}
-	keys := func(values []any) map[string]bool {
+	keys := func(values []any) (map[string]bool, bool) {
 		set := make(map[string]bool, len(values))
 		var key []byte
 		for _, value := range values {
-			key = equalutil.AppendJSONKey(key[:0], value)
+			var ok bool
+			if key, ok = equalutil.AppendJSONKey(key[:0], value); !ok {
+				return nil, false
+			}
 			set[string(key)] = true
 		}
-		return set
+		return set, true
 	}
-	return maps.Equal(keys(a), keys(b))
+	if x, ok := keys(a); ok {
+		if y, ok := keys(b); ok {
+			return maps.Equal(x, y)
+		}
+	}
+	// A value with no key, which no parsed document holds.
+	within := func(values, set []any) bool {
+		return !slices.ContainsFunc(values, func(v any) bool {
+			return !slices.ContainsFunc(set, func(member any) bool { return equalutil.JSONEqual(v, member) })
+		})
+	}
+	return within(a, b) && within(b, a)
 }
 
 // mergeBound merges one bound with its exclusive keyword. The boolean spelling

@@ -672,6 +672,16 @@ func TestSameMembersIsLinear(t *testing.T) {
 		assert.Less(t, allocs, float64(tc.perMember*len(enum)), tc.name)
 	}
 	assert.False(t, sameMembers([]any{1, 2}, []any{3, 4}), "as many members, none shared")
+
+	// Values with no key, which only a document built in Go holds.
+	type pair struct{ A, B string }
+	assert.False(t, sameMembers([]any{pair{"a b", "c"}}, []any{pair{"a", "b c"}}))
+	first, second := 1, 2
+	same, other := 1, 2
+	assert.True(t, sameMembers([]any{&first, &second}, []any{&other, &same}), "equal values, reordered")
+	assert.False(t, sameMembers([]any{&first}, []any{&second}))
+	assert.False(t, sameMembers([]any{&first, &second}, []any{&other}))
+	assert.False(t, sameMembers([]any{&other}, []any{&first, &second}))
 	assert.False(t, sameMembers(enum, reversed[1:]))
 	assert.False(t, sameMembers(enum[1:], reversed))
 	assert.True(t, sameMembers([]any{1, 1.0, "a"}, []any{"a", 1}), "a repeated member adds nothing")

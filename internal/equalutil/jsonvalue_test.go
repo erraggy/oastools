@@ -115,12 +115,28 @@ func TestAppendJSONKeyAgreesWithJSONEqual(t *testing.T) {
 		uint64(9007199254740993), float64(9007199254740992), math.Inf(1), math.Inf(-1),
 		[]any{}, []any{1, 2}, []any{2, 1}, []int{1, 2}, []any{"1,2"},
 		map[string]any{}, map[string]any{"a": 1, "b": 2}, map[named]float64{"b": 2, "a": 1},
+		[]byte("ab"), []byte("ba"),
+	}
+	keyOf := func(v any) string {
+		key, ok := AppendJSONKey(nil, v)
+		require.True(t, ok, "%#v", v)
+		return string(key)
 	}
 	for _, a := range values {
 		for _, b := range values {
-			same := string(AppendJSONKey(nil, a)) == string(AppendJSONKey(nil, b))
-			assert.Equal(t, JSONEqual(a, b), same, "%#v and %#v", a, b)
+			assert.Equal(t, JSONEqual(a, b), keyOf(a) == keyOf(b), "%#v and %#v", a, b)
 		}
 	}
-	assert.Equal(t, "x"+string(AppendJSONKey(nil, 7)), string(AppendJSONKey([]byte("x"), 7)), "the key is appended")
+	key, ok := AppendJSONKey([]byte("x"), 7)
+	require.True(t, ok)
+	assert.Equal(t, "x"+keyOf(7), string(key), "the key is appended")
+
+	// A shape whose printed form can hide a difference, or show one that is
+	// not there, has no key at any depth.
+	type pair struct{ A, B string }
+	one := 1
+	for _, v := range []any{pair{"a b", "c"}, &one, []any{1, pair{}}, map[string]any{"a": &one}, 1i} {
+		_, ok := AppendJSONKey(nil, v)
+		assert.False(t, ok, "%#v", v)
+	}
 }

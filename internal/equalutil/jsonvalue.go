@@ -147,31 +147,41 @@ func ExactNumber(v any) *big.Float {
 
 // AppendJSONKey appends a spelling of v that two values share exactly when
 // JSONEqual holds, NaN apart, so a set of values is searched without comparing
-// every pair.
-func AppendJSONKey(key []byte, v any) []byte {
+// every pair. ok is false when v is or holds a value with no such spelling (a
+// struct or a pointer, say), which has to be compared with JSONEqual.
+func AppendJSONKey(key []byte, v any) (out []byte, ok bool) {
 	if n := ExactNumber(v); n != nil {
 		if n.Sign() == 0 {
-			return append(key, '0')
+			return append(key, '0'), true
 		}
-		return n.Append(key, 'p', 0)
+		return n.Append(key, 'p', 0), true
 	}
 	switch x := JSONShape(v).(type) {
 	case string:
-		return strconv.AppendQuote(key, x)
+		return strconv.AppendQuote(key, x), true
 	case []any:
 		key = append(key, '[')
 		for _, item := range x {
-			key = append(AppendJSONKey(key, item), ',')
+			if key, ok = AppendJSONKey(key, item); !ok {
+				return key, false
+			}
+			key = append(key, ',')
 		}
-		return append(key, ']')
+		return append(key, ']'), true
 	case map[string]any:
 		key = append(key, '{')
 		for _, name := range slices.Sorted(maps.Keys(x)) {
 			key = append(strconv.AppendQuote(key, name), ':')
-			key = append(AppendJSONKey(key, x[name]), ',')
+			if key, ok = AppendJSONKey(key, x[name]); !ok {
+				return key, false
+			}
+			key = append(key, ',')
 		}
-		return append(key, '}')
+		return append(key, '}'), true
+	case nil, bool, float32, float64, []byte:
+		// A float reaching here is NaN.
+		return fmt.Appendf(key, "%T:%v", x, x), true
 	default:
-		return fmt.Appendf(key, "%T:%v", x, x)
+		return key, false
 	}
 }
