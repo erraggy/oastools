@@ -1,0 +1,381 @@
+package converter
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// convertPathItems converts spec, asserting that the source is not written to
+// and that no mark is left in the output.
+func convertPathItems(t *testing.T, spec, target string) *ConversionResult {
+	t.Helper()
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	before := documentText(t, parsed.Document)
+	res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(target))
+	require.NoError(t, err)
+	assert.Equal(t, before, documentText(t, parsed.Document), "the source is not written to")
+	assertNoMarks(t, res.Document)
+	return res
+}
+
+func pathsOf(t *testing.T, res *ConversionResult) map[string]*parser.PathItem {
+	t.Helper()
+	switch doc := res.Document.(type) {
+	case *parser.OAS2Document:
+		return doc.Paths
+	case *parser.OAS3Document:
+		return doc.Paths
+	}
+	require.Fail(t, "unexpected document type")
+	return nil
+}
+
+func TestPathItemRefIsCarried(t *testing.T) {
+	const paths = `
+paths:
+  /a: {get: {responses: {"200": {description: ok}}}}
+  /local: {$ref: "#/paths/~1a"}
+  /ext: {$ref: "common.yaml#/paths/~1x"}
+`
+	cases := []struct{ name, version, target string }{
+		{"2.0 to 3.0", `swagger: "2.0"`, "3.0.3"},
+		{"2.0 to 3.1", `swagger: "2.0"`, "3.1.0"},
+		{"2.0 to 3.2", `swagger: "2.0"`, "3.2.0"},
+		{"3.0 to 2.0", `openapi: 3.0.3`, "2.0"},
+		{"3.1 to 2.0", `openapi: 3.1.0`, "2.0"},
+		{"3.2 to 2.0", `openapi: 3.2.0`, "2.0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := convertPathItems(t, tc.version+"\ninfo: {title: t, version: \"1\"}"+paths, tc.target)
+			out := pathsOf(t, res)
+			assert.Equal(t, "#/paths/~1a", out["/local"].Ref)
+			assert.Equal(t, "common.yaml#/paths/~1x", out["/ext"].Ref)
+			assert.Empty(t, issuesAt(res, "paths./local"))
+			requireIssue(t, res, "paths./ext", SeverityWarning, "common.yaml#/paths/~1x")
+			requireValidOutput(t, res)
+		})
+	}
+}
+
+func TestPathItemRefToExtensionIsReported(t *testing.T) {
+	for _, tc := range []struct{ version, target string }{{`swagger: "2.0"`, "3.0.3"}, {`openapi: 3.0.3`, "2.0"}} {
+		res := convertPathItems(t, tc.version+`
+info: {title: t, version: "1"}
+x-items: {a: {get: {responses: {"200": {description: ok}}}}}
+paths:
+  /a: {$ref: "#/x-items/a"}
+`, tc.target)
+		assert.Equal(t, "#/x-items/a", pathsOf(t, res)["/a"].Ref)
+		requireIssue(t, res, "paths./a", SeverityWarning, "#/x-items/a")
+	}
+}
+
+func TestComponentPathItemIsWrittenIntoThePath(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /one: {$ref: "#/components/pathItems/Item"}
+  /alias: {$ref: "#/components/pathItems/Alias"}
+  /encoded: {$ref: "#/components/pathItems/Oth%65r"}
+components:
+  pathItems:
+    Alias: {$ref: "#/components/pathItems/Item", summary: aliased, x-alias: 1}
+    Item:
+      description: shared
+      x-item: 2
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      post:
+        operationId: mk
+        requestBody: {$ref: "#/components/requestBodies/Thing"}
+        responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Thing"}}}}}
+    Other:
+      put:
+        requestBody:
+          content: {multipart/form-data: {schema: {type: object, properties: {f: {type: string, format: binary}}}}}
+        responses: {"200": {description: ok}}
+  requestBodies:
+    Thing: {content: {application/json: {schema: {$ref: "#/components/schemas/Thing"}}}}
+  schemas:
+    Thing: {type: object}
+`, "2.0")
+	requireValidOutput(t, res)
+	out := pathsOf(t, res)
+
+	for _, path := range []string{"/one", "/alias"} {
+		item := out[path]
+		assert.Empty(t, item.Ref, path)
+		assert.Equal(t, "shared", item.Description, path)
+		assert.Equal(t, 2, item.Extra["x-item"], path)
+		require.Len(t, item.Parameters, 1, path)
+		assert.Equal(t, "string", item.Parameters[0].Type, path)
+		require.NotNil(t, item.Post, path)
+		require.Len(t, item.Post.Parameters, 1, path)
+		assert.Equal(t, "#/parameters/Thing", item.Post.Parameters[0].Ref, path)
+		assert.Equal(t, "#/definitions/Thing", item.Post.Responses.Codes["200"].Schema.Ref, path)
+	}
+	assert.Equal(t, "aliased", out["/alias"].Summary)
+	assert.Equal(t, 1, out["/alias"].Extra["x-alias"])
+	assert.Empty(t, out["/one"].Summary)
+
+	// Paths are written in sorted order, so /alias keeps the operationId.
+	assert.Equal(t, "mk", out["/alias"].Post.OperationID)
+	assert.Empty(t, out["/one"].Post.OperationID)
+	requireIssue(t, res, "paths./one.post.operationId", SeverityWarning, `"mk"`)
+	assert.Empty(t, issuesAt(res, "paths./alias.post.operationId"))
+
+	require.NotNil(t, out["/encoded"].Put)
+	assert.Zero(t, res.CriticalCount, "%v", res.Issues)
+}
+
+// A path item written into the path converts as one the document declared there.
+func TestInlinedPathItemConvertsAsAWrittenOne(t *testing.T) {
+	const head = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+`
+	const item = `
+      parameters: [{name: id, in: header, required: true, schema: {type: string}}]
+      put:
+        requestBody:
+          content: {multipart/form-data: {schema: {type: object, properties: {f: {type: string, format: binary}}}}}
+        responses: {"200": {description: ok, headers: {X-N: {schema: {type: integer}}}}}
+      post:
+        parameters: [{$ref: "#/components/parameters/Limit"}]
+        requestBody: {$ref: "#/components/requestBodies/Thing"}
+        responses: {default: {$ref: "#/components/responses/Err"}}
+      trace: {responses: {"200": {description: ok}}}
+`
+	const shared = `
+  parameters:
+    Limit: {name: limit, in: query, schema: {type: integer}}
+  requestBodies:
+    Thing: {required: true, content: {application/xml: {schema: {type: object}}}}
+  responses:
+    Err: {description: no, content: {application/json: {schema: {type: string}}}}
+`
+	written := convertPathItems(t, head+"paths:\n  /a:"+item+"components:"+shared, "2.0")
+	inlined := convertPathItems(t, head+"paths:\n  /a: {$ref: \"#/components/pathItems/A\"}\ncomponents:\n  pathItems:\n    A:"+
+		strings.ReplaceAll(item, "\n  ", "\n    ")+shared, "2.0")
+	assert.Equal(t, documentText(t, written.Document), documentText(t, inlined.Document))
+	assert.ElementsMatch(t, written.Issues, inlined.Issues)
+}
+
+func TestPathItemFieldsBesideAnInlinedRef(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /two:
+    $ref: "#/components/pathItems/Item"
+    summary: local
+    x-both: local
+    parameters: [{name: here, in: query, schema: {type: string}}]
+    get: {responses: {"200": {description: mine}}}
+components:
+  pathItems:
+    Item:
+      summary: shared
+      description: kept
+      x-both: shared
+      parameters: [{name: there, in: query, schema: {type: string}}]
+      get: {operationId: theirs, responses: {"200": {description: theirs}}}
+      delete: {responses: {"200": {description: ok}}}
+`, "2.0")
+	requireValidOutput(t, res)
+	item := pathsOf(t, res)["/two"]
+	assert.Empty(t, item.Ref)
+	assert.Equal(t, "local", item.Summary)
+	assert.Equal(t, "kept", item.Description)
+	assert.Equal(t, "local", item.Extra["x-both"])
+	require.Len(t, item.Parameters, 1)
+	assert.Equal(t, "here", item.Parameters[0].Name)
+	assert.Equal(t, "mine", item.Get.Responses.Codes["200"].Description)
+	assert.NotNil(t, item.Delete)
+	for _, field := range []string{"summary", "parameters", "get", "x-both"} {
+		requireIssue(t, res, "paths./two."+field, SeverityWarning, "both")
+	}
+}
+
+func TestPathItemRefToADroppedLocation(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /hook: {$ref: "#/webhooks/ping"}
+  /callback: {$ref: "#/paths/~1sub/post/callbacks/done/%7B$request.body%23~1url%7D"}
+  /shared: {$ref: "#/components/callbacks/Done/%7B$request.body%23~1url%7D"}
+  /viapath: {$ref: "#/paths/~1hook"}
+  /sub:
+    post:
+      callbacks:
+        done: {"{$request.body#/url}": {put: {responses: {"200": {description: callback}}}}}
+      responses: {"200": {description: ok}}
+webhooks:
+  ping: {get: {responses: {"200": {description: webhook}}}}
+components:
+  callbacks:
+    Done: {"{$request.body#/url}": {patch: {responses: {"200": {description: component}}}}}
+`, "2.0")
+	requireValidOutput(t, res)
+	out := pathsOf(t, res)
+	for path, want := range map[string]string{"/hook": "webhook", "/callback": "callback", "/shared": "component"} {
+		item := out[path]
+		assert.Empty(t, item.Ref, path)
+		ops := parser.GetOperations(item, parser.OASVersion20)
+		var got []string
+		for _, op := range ops {
+			if op != nil {
+				got = append(got, op.Responses.Codes["200"].Description)
+			}
+		}
+		assert.Equal(t, []string{want}, got, path)
+	}
+	// A path stays in the output, so a $ref to one is kept.
+	assert.Equal(t, "#/paths/~1hook", out["/viapath"].Ref)
+}
+
+func TestPathItemAliasEndingOutsideComponents(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a: {get: {responses: {"200": {description: ok}}}}
+  /local: {$ref: "#/components/pathItems/Local"}
+  /ext: {$ref: "#/components/pathItems/External"}
+components:
+  pathItems:
+    Local: {$ref: "#/paths/~1a", summary: via}
+    External: {$ref: "common.yaml#/x"}
+`, "2.0")
+	requireValidOutput(t, res)
+	out := pathsOf(t, res)
+	assert.Equal(t, "#/paths/~1a", out["/local"].Ref)
+	assert.Equal(t, "via", out["/local"].Summary)
+	assert.Equal(t, "common.yaml#/x", out["/ext"].Ref)
+	requireIssue(t, res, "paths./ext", SeverityWarning, "common.yaml#/x")
+}
+
+func TestPathItemRefThatReachesNothing(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /missing: {$ref: "#/components/pathItems/Nope"}
+  /cycle: {$ref: "#/components/pathItems/A"}
+  /null: {$ref: "#/components/pathItems/Null"}
+components:
+  pathItems:
+    A: {$ref: "#/components/pathItems/B"}
+    B: {$ref: "#/components/pathItems/A", get: {responses: {"200": {description: ok}}}}
+    Null:
+`, "2.0")
+	requireValidOutput(t, res)
+	out := pathsOf(t, res)
+	for _, path := range []string{"/missing", "/cycle", "/null"} {
+		assert.Empty(t, out[path].Ref, path)
+	}
+	assert.NotNil(t, out["/cycle"].Get, "what the cycle declares is kept")
+	requireIssue(t, res, "paths./missing", SeverityCritical, "#/components/pathItems/Nope")
+	requireIssue(t, res, "paths./cycle", SeverityCritical, "#/components/pathItems/A")
+	requireIssue(t, res, "paths./null", SeverityCritical, "#/components/pathItems/Null")
+}
+
+func TestPathItemRefWithoutComponents(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /missing: {$ref: "#/components/pathItems/Nope"}
+`, "2.0")
+	assert.Empty(t, pathsOf(t, res)["/missing"].Ref)
+	requireIssue(t, res, "paths./missing", SeverityCritical, "#/components/pathItems/Nope")
+}
+
+func TestRefsIntoAnInlinedPathItem(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /one: {$ref: "#/components/pathItems/Item"}
+  /two: {$ref: "#/components/pathItems/Item"}
+  /other:
+    post:
+      parameters: [{$ref: "#/components/pathItems/Item/parameters/0"}]
+      requestBody: {$ref: "#/components/pathItems/Item/post/requestBody"}
+      responses: {"200": {description: ok}}
+components:
+  pathItems:
+    Item:
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      post:
+        requestBody: {content: {application/json: {schema: {type: object, properties: {id: {type: string}}}}}}
+        responses: {"200": {description: ok}}
+  schemas:
+    Use: {$ref: "#/components/pathItems/Item/post/requestBody/content/application~1json/schema/properties/id"}
+`, "2.0")
+	requireValidOutput(t, res)
+	assertRefsResolve(t, res)
+	assert.Zero(t, res.CriticalCount, "%v", res.Issues)
+	doc := res.Document.(*parser.OAS2Document)
+	assert.Equal(t, "#/paths/~1one/post/parameters/0/schema/properties/id", doc.Definitions["Use"].Ref)
+
+	post := doc.Paths["/other"].Post
+	require.Len(t, post.Parameters, 2)
+	assert.Equal(t, "q", post.Parameters[0].Name)
+	assert.Equal(t, "body", post.Parameters[1].In)
+}
+
+func TestInlinedPathItemReportsWhatOAS2Drops(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a: {$ref: "#/components/pathItems/Item"}
+components:
+  pathItems:
+    Item:
+      query: {responses: {"200": {description: ok}}}
+      additionalOperations: {PURGE: {responses: {"200": {description: ok}}}}
+`, "2.0")
+	requireIssue(t, res, "paths./a.query", SeverityCritical, "QUERY")
+	requireIssue(t, res, "paths./a.additionalOperations.PURGE", SeverityCritical, "PURGE")
+}
+
+func TestOverlayPathItemReachesEveryField(t *testing.T) {
+	var from parser.PathItem
+	value := reflect.ValueOf(&from).Elem()
+	for i := range value.NumField() {
+		field := value.Field(i)
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString("set")
+		case reflect.Pointer:
+			field.Set(reflect.New(field.Type().Elem()))
+		case reflect.Slice:
+			field.Set(reflect.MakeSlice(field.Type(), 1, 1))
+		case reflect.Map:
+			m := reflect.MakeMap(field.Type())
+			m.SetMapIndex(reflect.ValueOf("x-key"), reflect.Zero(field.Type().Elem()))
+			field.Set(m)
+		default:
+			require.Failf(t, "unhandled kind", "PathItem.%s", value.Type().Field(i).Name)
+		}
+	}
+
+	var into parser.PathItem
+	assert.Empty(t, overlayPathItem(&into, &from))
+	// $ref is followed rather than overlaid.
+	into.Ref = from.Ref
+	assert.Equal(t, from, into)
+
+	// A second overlay finds every field taken.
+	assert.Len(t, overlayPathItem(&into, &from), value.NumField()-1)
+}

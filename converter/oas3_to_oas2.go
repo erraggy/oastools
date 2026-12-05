@@ -106,14 +106,18 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		c.convertSecuritySchemes(src, dst, result)
 	}
 
-	// Convert paths
-	for pathPattern, pathItem := range src.Paths {
+	// Convert paths, in order, so that the same one of several copies of a
+	// referenced operation keeps its operationId
+	written := make(map[*parser.Operation]bool)
+	for _, pathPattern := range maputil.SortedKeys(src.Paths) {
+		pathItem := src.Paths[pathPattern]
 		if pathItem == nil {
 			continue
 		}
 
-		convertedPathItem := c.convertOAS3PathItemToOAS2(pathItem, dst, result, fmt.Sprintf("paths.%s", pathPattern))
-		dst.Paths[pathPattern] = convertedPathItem
+		path := fmt.Sprintf("paths.%s", pathPattern)
+		pathItem = c.inlinePathItemRef(pathItem, src, written, result, path)
+		dst.Paths[pathPattern] = c.convertOAS3PathItemToOAS2(pathItem, dst, result, path)
 	}
 
 	// Handle webhooks (OAS 3.1+)
@@ -192,7 +196,9 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 
 // convertOAS3PathItemToOAS2 converts an OAS 3.x path item to OAS 2.0
 func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.OAS2Document, result *ConversionResult, pathPrefix string) *parser.PathItem {
+	c.reportUnconvertedPathItemRef(src.Ref, result, pathPrefix)
 	dst := &parser.PathItem{
+		Ref:         src.Ref,
 		Summary:     src.Summary,
 		Description: src.Description,
 		Parameters:  c.convertParametersToOAS2(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),

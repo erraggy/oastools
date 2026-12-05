@@ -11,12 +11,13 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// deepTargets holds, under each mark key, the operation request body or path
-// parameter a deep $ref names.
+// deepTargets holds, under each mark key, the path item, parameter or request
+// body a deep $ref names.
 type deepTargets struct {
 	moved  *movedRefs
 	params map[string]*parser.Parameter
 	bodies map[string]*parser.RequestBody
+	items  map[string]heldPathItem
 	// dropped holds each parameter of params, and whether it is written where the
 	// output has no place for it, so that a reference to it is converted in the
 	// reference's own place.
@@ -25,6 +26,13 @@ type deepTargets struct {
 	seen map[*parser.PathItem]bool
 	// ends remembers where each run of deep request body references ends.
 	ends chainEnds[parser.RequestBody]
+}
+
+// heldPathItem is a path item a deep $ref names, and whether it is written
+// where the output has no place for it.
+type heldPathItem struct {
+	item    *parser.PathItem
+	dropped bool
 }
 
 // markOf returns the mark key of the target a placeholder stands for, or "" for
@@ -36,8 +44,8 @@ func (m *movedRefs) markOf(ref string) string {
 	return m.markPrefix + strconv.Itoa(m.targets[m.placeholders[ref]])
 }
 
-// index records the marked parameters and request bodies of the path items, and
-// of the callbacks under their operations. dropped says the conversion does not
+// index records the marked path items, their parameters and request bodies, and
+// those of the callbacks under their operations. dropped says the conversion does not
 // keep what it is given; it never keeps a callback written for OAS 2.0.
 func (d *deepTargets) index(items map[string]*parser.PathItem, version parser.OASVersion, dropped bool) {
 	for _, item := range items {
@@ -50,6 +58,11 @@ func (d *deepTargets) indexItem(item *parser.PathItem, version parser.OASVersion
 		return
 	}
 	d.seen[item] = true
+	for key := range item.Extra {
+		if _, mark := d.moved.marks[key]; mark {
+			d.items[key] = heldPathItem{item, dropped}
+		}
+	}
 	operations := parser.GetOperations(item, version)
 	// OAS 2.0 has fewer operations than OAS 3.x, and drops the others whole.
 	kept := func(op *parser.Operation) bool {
@@ -108,6 +121,7 @@ func newDeepTargets(moved *movedRefs) *deepTargets {
 		moved:   moved,
 		params:  make(map[string]*parser.Parameter),
 		bodies:  make(map[string]*parser.RequestBody),
+		items:   make(map[string]heldPathItem),
 		dropped: make(map[*parser.Parameter]bool),
 		seen:    make(map[*parser.PathItem]bool),
 		ends:    chainEnds[parser.RequestBody]{},
@@ -128,6 +142,14 @@ func (d *deepTargets) body(ref string) *parser.RequestBody {
 		return nil
 	}
 	return d.bodies[d.moved.markOf(ref)]
+}
+
+// pathItem returns the path item ref stands for, or none.
+func (d *deepTargets) pathItem(ref string) heldPathItem {
+	if d == nil {
+		return heldPathItem{}
+	}
+	return d.items[d.moved.markOf(ref)]
 }
 
 // holds reports whether param is one a deep $ref names.
