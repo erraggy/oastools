@@ -246,3 +246,19 @@ func parseSpec(t *testing.T, spec string) *ParseResult {
 	require.NoError(t, err)
 	return result
 }
+
+func TestFaultsComeBackInOrder(t *testing.T) {
+	var spec strings.Builder
+	spec.WriteString("openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n")
+	for _, name := range []string{"E", "B", "D", "A", "C"} {
+		spec.WriteString("    " + name + ": {title: 5}\n")
+	}
+	for range 10 {
+		result, err := ParseWithOptions(WithBytes([]byte(spec.String())))
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"components.schemas.A.title", "components.schemas.B.title", "components.schemas.C.title",
+			"components.schemas.D.title", "components.schemas.E.title",
+		}, faultPathsOf(t, result.Errors))
+	}
+}

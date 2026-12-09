@@ -1,8 +1,10 @@
 package parser
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -168,6 +170,9 @@ func checkDocumentTypes(data map[string]any, version string) []error {
 		run()
 		f.errs = append(collisions, f.errs...)
 	}
+	// The checks range over maps, so the order they find faults in changes from
+	// run to run; each message carries its full path, which makes it a stable key.
+	slices.SortFunc(f.errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return f.errs
 }
 
