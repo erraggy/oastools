@@ -32,6 +32,26 @@ func representableInJSONTag(name string) bool {
 	return true
 }
 
+// heldByMediaType returns the media type that directly holds the current node,
+// or nil.
+func heldByMediaType(ctx *walker.WalkContext) *parser.MediaType {
+	if ctx.Parent == nil {
+		return nil
+	}
+	mt, _ := ctx.Parent.Node.(*parser.MediaType)
+	return mt
+}
+
+// isWebhookPathItemParameter reports whether the current parameter is declared
+// on a webhook's path item itself, not on an operation.
+func isWebhookPathItemParameter(ctx *walker.WalkContext) bool {
+	if ctx.Parent == nil || ctx.Parent.Parent != nil || !strings.HasPrefix(ctx.JSONPath, "$.webhooks[") {
+		return false
+	}
+	_, ok := ctx.Parent.Node.(*parser.PathItem)
+	return ok
+}
+
 // rejectUnrepresentableNames refuses a document that names a property, a query
 // parameter or a discriminator with a name that cannot be a `json` struct tag
 // name (see representableInJSONTag). The generated field would be sent under
@@ -49,8 +69,37 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 		}
 	}
 
+	// Nothing is generated from itemSchema, an encoding's headers,
+	// components.mediaTypes or a webhook's own parameters, so a name found only
+	// there reaches no tag.
 	opts := []walker.Option{
+		walker.WithParentTracking(),
+		walker.WithMediaTypeHandler(func(ctx *walker.WalkContext, _ *parser.MediaType) walker.Action {
+			// Only an entry of components.mediaTypes has no parent.
+			if ctx.Parent == nil {
+				return walker.SkipChildren
+			}
+			return walker.Continue
+		}),
+		walker.WithHeaderHandler(func(ctx *walker.WalkContext, _ *parser.Header) walker.Action {
+			if heldByMediaType(ctx) != nil {
+				return walker.SkipChildren
+			}
+			return walker.Continue
+		}),
+		walker.WithParameterHandler(func(ctx *walker.WalkContext, param *parser.Parameter) walker.Action {
+			if isWebhookPathItemParameter(ctx) {
+				return walker.SkipChildren
+			}
+			if client && param.In == "query" {
+				note("query parameter", param.Name, ctx.JSONPath)
+			}
+			return walker.Continue
+		}),
 		walker.WithSchemaHandler(func(ctx *walker.WalkContext, schema *parser.Schema) walker.Action {
+			if mt := heldByMediaType(ctx); mt != nil && mt.ItemSchema == schema && mt.Schema != schema {
+				return walker.SkipChildren
+			}
 			for name := range schema.Properties {
 				note("property", name, ctx.JSONPath)
 			}
@@ -59,14 +108,6 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 			}
 			return walker.Continue
 		}),
-	}
-	if client {
-		opts = append(opts, walker.WithParameterHandler(func(ctx *walker.WalkContext, param *parser.Parameter) walker.Action {
-			if param.In == "query" {
-				note("query parameter", param.Name, ctx.JSONPath)
-			}
-			return walker.Continue
-		}))
 	}
 	if err := walker.Walk(pr, opts...); err != nil {
 		return fmt.Errorf("generator: checking names: %w", err)

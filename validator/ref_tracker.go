@@ -330,6 +330,11 @@ func (rt *refTracker) trackResponseRefs(resp *parser.Response, opRef operationRe
 	if resp.Ref != "" {
 		rt.addRef(resp.Ref, opRef)
 	}
+	for _, link := range resp.Links {
+		if link != nil {
+			rt.addRef(link.Ref, opRef)
+		}
+	}
 	rt.trackContentRefs(resp.Content, opRef, components, visited)
 	for _, header := range resp.Headers {
 		rt.trackHeaderRefs(header, opRef, components, visited)
@@ -783,6 +788,9 @@ func lowestOperation(ops []operationRef) operationRef {
 }
 
 // isReusableComponentPath returns true if the path is under a reusable component section.
+//
+// components.mediaTypes is left out: the parser reads no $ref on a Media Type
+// Object, so which operations use one cannot be known.
 func isReusableComponentPath(path string) bool {
 	prefixes := []string{
 		"components.schemas.",

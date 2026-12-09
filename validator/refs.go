@@ -301,6 +301,7 @@ func (v *Validator) validateParameterRef(param *parser.Parameter, path string, v
 		v.validateSchemaRefs(param.Schema, path+".schema", validRefs, result, baseURL)
 	}
 	v.validateContentRefs(param.Content, path, validRefs, result, baseURL)
+	v.validateExampleRefs(param.Examples, path, validRefs, result, baseURL)
 }
 
 // validateHeaderRef validates a header's $ref and the schema refs it holds.
@@ -315,6 +316,16 @@ func (v *Validator) validateHeaderRef(header *parser.Header, path string, validR
 		v.validateSchemaRefs(header.Schema, path+".schema", validRefs, result, baseURL)
 	}
 	v.validateContentRefs(header.Content, path, validRefs, result, baseURL)
+	v.validateExampleRefs(header.Examples, path, validRefs, result, baseURL)
+}
+
+// validateExampleRefs validates the $ref of each example in a map.
+func (v *Validator) validateExampleRefs(examples map[string]*parser.Example, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
+	for name, example := range examples {
+		if example != nil && example.Ref != "" {
+			v.validateRef(example.Ref, path+".examples."+name, validRefs, result, baseURL)
+		}
+	}
 }
 
 // validateContentRefs validates the refs in each media type of a content map.
@@ -341,6 +352,7 @@ func (v *Validator) validateMediaTypeRefs(mt *parser.MediaType, path string, val
 			v.validateHeaderRef(header, headersPath+"."+name, validRefs, result, baseURL)
 		}
 	}
+	v.validateExampleRefs(mt.Examples, path, validRefs, result, baseURL)
 }
 
 // validateOperationResponses validates all responses for an operation.
@@ -515,6 +527,19 @@ func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *Validatio
 			v.validateHeaderRef(header, "components.headers."+name, validRefs, result, baseURL)
 		}
 
+		// Validate the components that are only ever a $ref or nothing to follow
+		v.validateExampleRefs(doc.Components.Examples, "components", validRefs, result, baseURL)
+		for name, link := range doc.Components.Links {
+			if link != nil && link.Ref != "" {
+				v.validateRef(link.Ref, "components.links."+name, validRefs, result, baseURL)
+			}
+		}
+		for name, scheme := range doc.Components.SecuritySchemes {
+			if scheme != nil && scheme.Ref != "" {
+				v.validateRef(scheme.Ref, "components.securitySchemes."+name, validRefs, result, baseURL)
+			}
+		}
+
 		// Validate media types (OAS 3.2+)
 		for name, mt := range doc.Components.MediaTypes {
 			v.validateMediaTypeRefs(mt, "components.mediaTypes."+name, validRefs, result, baseURL)
@@ -585,11 +610,9 @@ func (v *Validator) validateCallbackRefs(callbacks map[string]*parser.Callback, 
 // validatePathItemOperationRefs validates $ref values within all operations of a PathItem.
 func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
 	operations := parser.GetOperations(pathItem, version)
-	// Sorted for the same reason the callbacks are: see validateCallbackRefs.
-	for _, method := range maputil.SortedKeys(operations) {
-		op := operations[method]
+	check := func(method string, op *parser.Operation) {
 		if op == nil {
-			continue
+			return
 		}
 
 		opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
@@ -617,5 +640,17 @@ func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pat
 
 		// Validate operation responses
 		v.validateOperationResponses(op, opPath, validRefs, result, baseURL)
+	}
+
+	// Order matters only inside a callback, where seen decides which of two
+	// places a shared path item is reported at: see validateCallbackRefs.
+	if seen == nil {
+		for method, op := range operations {
+			check(method, op)
+		}
+		return
+	}
+	for _, method := range maputil.SortedKeys(operations) {
+		check(method, operations[method])
 	}
 }

@@ -105,7 +105,8 @@ type SecuritySchemeHandler func(wc *WalkContext, scheme *parser.SecurityScheme) 
 type HeaderHandler func(wc *WalkContext, header *parser.Header) Action
 
 // MediaTypeHandler is called for each MediaType (OAS 3.x only).
-// The media type name is available in wc.Name. The JSON path is in wc.JSONPath.
+// The media type name is available in wc.Name, or for an entry of
+// components.mediaTypes its component name. The JSON path is in wc.JSONPath.
 type MediaTypeHandler func(wc *WalkContext, mt *parser.MediaType) Action
 
 // LinkHandler is called for each Link (OAS 3.x only).

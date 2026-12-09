@@ -31,6 +31,7 @@ type headerInfo struct {
 	Method      string
 	StatusCode  string
 	IsComponent bool
+	Encoding    bool
 	Header      *parser.Header
 }
 
@@ -42,14 +43,16 @@ type headerSummary struct {
 	Description string `json:"description,omitempty"`
 	Required    bool   `json:"required,omitempty"`
 	Deprecated  bool   `json:"deprecated,omitempty"`
+	Encoding    bool   `json:"encoding,omitempty"`
 }
 
 type headerDetail struct {
-	Name   string         `json:"name"`
-	Path   string         `json:"path,omitempty"`
-	Method string         `json:"method,omitempty"`
-	Status string         `json:"status,omitempty"`
-	Header *parser.Header `json:"header"`
+	Name     string         `json:"name"`
+	Path     string         `json:"path,omitempty"`
+	Method   string         `json:"method,omitempty"`
+	Status   string         `json:"status,omitempty"`
+	Encoding bool           `json:"encoding,omitempty"`
+	Header   *parser.Header `json:"header"`
 }
 
 type walkHeadersOutput struct {
@@ -78,14 +81,22 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 
 	// Collect all headers using the walker.
 	var all []*headerInfo
+	// Parent tracking tells an Encoding Object's header, which a media type
+	// holds, from a response header.
 	err = walker.Walk(result,
+		walker.WithParentTracking(),
 		walker.WithHeaderHandler(func(wc *walker.WalkContext, header *parser.Header) walker.Action {
+			encoding := false
+			if wc.Parent != nil {
+				_, encoding = wc.Parent.Node.(*parser.MediaType)
+			}
 			all = append(all, &headerInfo{
 				Name:        wc.Name,
 				Path:        wc.PathTemplate,
 				Method:      wc.Method,
 				StatusCode:  wc.StatusCode,
 				IsComponent: wc.IsComponent,
+				Encoding:    encoding,
 				Header:      header,
 			})
 			return walker.Continue
@@ -143,21 +154,23 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 		output.Headers = makeSlice[headerDetail](len(returned))
 		for _, info := range returned {
 			output.Headers = append(output.Headers, headerDetail{
-				Name:   info.Name,
-				Path:   info.Path,
-				Method: strings.ToUpper(info.Method),
-				Status: info.StatusCode,
-				Header: info.Header,
+				Name:     info.Name,
+				Path:     info.Path,
+				Method:   strings.ToUpper(info.Method),
+				Status:   info.StatusCode,
+				Encoding: info.Encoding,
+				Header:   info.Header,
 			})
 		}
 	} else {
 		output.Summaries = makeSlice[headerSummary](len(returned))
 		for _, info := range returned {
 			s := headerSummary{
-				Name:   info.Name,
-				Path:   info.Path,
-				Method: strings.ToUpper(info.Method),
-				Status: info.StatusCode,
+				Name:     info.Name,
+				Path:     info.Path,
+				Method:   strings.ToUpper(info.Method),
+				Status:   info.StatusCode,
+				Encoding: info.Encoding,
 			}
 			if info.Header != nil {
 				s.Description = info.Header.Description

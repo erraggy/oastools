@@ -27,8 +27,8 @@ func TestRefGraphFollowsEveryPosition(t *testing.T) {
 	assert.Empty(t, missed)
 }
 
-// A schema named twice by one media type is one use of it, so a rename template
-// does not report it as shared.
+// A schema named by both schema and itemSchema of one media type is one use of
+// it, so a rename template does not report it as shared.
 func TestRefGraphCountsAMediaTypeOnce(t *testing.T) {
 	ref := func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/Pet"} }
 	doc := &parser.OAS3Document{

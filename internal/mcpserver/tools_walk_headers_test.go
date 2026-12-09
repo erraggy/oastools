@@ -303,3 +303,30 @@ func TestWalkHeaders_FilterByExtensionInvalid(t *testing.T) {
 	require.NotNil(t, result)
 	assert.True(t, result.IsError)
 }
+
+func TestWalkHeaders_MarksEncodingHeaders(t *testing.T) {
+	_, output := callWalkHeaders(t, walkHeadersInput{Spec: specInput{Content: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Response: {schema: {type: string}}
+          content:
+            multipart/form-data:
+              encoding:
+                file:
+                  headers:
+                    X-Part: {schema: {type: string}}
+`}})
+
+	marked := make(map[string]bool, len(output.Summaries))
+	for _, s := range output.Summaries {
+		marked[s.Name] = s.Encoding
+	}
+	assert.Equal(t, map[string]bool{"X-Response": false, "X-Part": true}, marked)
+}
