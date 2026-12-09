@@ -788,6 +788,7 @@ err := walker.WalkWithOptions(
 ## Performance
 
 - **Parse-Once Pattern**: Pass pre-parsed `ParseResult` instead of file paths
+- **Subtree Pruning**: Parts of the document in which no registered handler could be called are not walked, so register only the handlers you need. A ref handler keeps nearly the whole document in the walk
 - **Minimal Allocations**: Handler function calls have minimal overhead
 - **Deterministic Order**: Map keys are sorted for consistent traversal
 - **Early Exit**: Use `Stop` to terminate as soon as you find what you need

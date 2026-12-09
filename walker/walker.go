@@ -213,6 +213,7 @@ type Walker struct {
 	// Internal state
 	visitedSchemas map[*parser.Schema]bool
 	stopped        bool
+	want           nodeSet // what the registered handlers can be called for
 }
 
 // New creates a new Walker with default settings.
@@ -439,6 +440,7 @@ func Walk(result *parser.ParseResult, opts ...Option) error {
 func (w *Walker) walk(result *parser.ParseResult) error {
 	w.visitedSchemas = make(map[*parser.Schema]bool)
 	w.stopped = false
+	w.want = w.listening()
 
 	// Create initial walk state with user context and walker reference
 	state := &walkState{
