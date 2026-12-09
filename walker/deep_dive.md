@@ -556,8 +556,10 @@ All handler options (e.g., `WithSchemaHandler`, `WithOperationHandler`) work dir
 4. Servers
 5. Paths → PathItems → Operations → Parameters, RequestBody, Responses, Callbacks
 6. Webhooks (OAS 3.1+)
-7. Components (schemas, responses, parameters, requestBodies, headers, securitySchemes, links, callbacks, examples, pathItems)
+7. Components (schemas, responses, parameters, requestBodies, headers, securitySchemes, links, callbacks, examples, pathItems, mediaTypes)
 8. Tags
+
+Within a Media Type Object: schema, itemSchema, the headers of each Encoding Object (nested ones included), then examples.
 
 ### OAS 2.0 Documents
 
@@ -788,6 +790,7 @@ err := walker.WalkWithOptions(
 ## Performance
 
 - **Parse-Once Pattern**: Pass pre-parsed `ParseResult` instead of file paths
+- **Subtree Pruning**: Parts of the document in which no registered handler could be called are not walked, so register only the handlers you need. A ref handler keeps nearly the whole document in the walk
 - **Minimal Allocations**: Handler function calls have minimal overhead
 - **Deterministic Order**: Map keys are sorted for consistent traversal
 - **Early Exit**: Use `Stop` to terminate as soon as you find what you need

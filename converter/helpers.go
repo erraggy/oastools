@@ -147,7 +147,11 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 }
 
 // convertOAS2ResponseToOAS3Old converts an OAS 2.0 response to OAS 3.x format
-func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, produces []string, targetVersion parser.OASVersion, result *ConversionResult, path string) *parser.Response {
+//
+// A response with no schema still names the media types the operation produces,
+// as schemaless Media Type Objects, unless its status code admits no body.
+// code is the response's status code, empty for a component response.
+func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, produces []string, code string, targetVersion parser.OASVersion, result *ConversionResult, path string) *parser.Response {
 	if response == nil {
 		return nil
 	}
@@ -176,9 +180,20 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 				Schema: convertedSchema.DeepCopy(),
 			}
 		}
+	} else if response.Ref == "" && len(produces) > 0 && statusAllowsBody(code) {
+		converted.Content = make(map[string]*parser.MediaType, len(produces))
+		for _, mediaType := range produces {
+			converted.Content[mediaType] = &parser.MediaType{}
+		}
 	}
 
 	return converted
+}
+
+// statusAllowsBody reports whether a response with the given status code may carry
+// a message body: RFC 9110 allows none on 1xx, 204 and 304.
+func statusAllowsBody(code string) bool {
+	return code != "204" && code != "304" && !strings.HasPrefix(code, "1")
 }
 
 // convertOAS3ResponseToOAS2 converts an OAS 3.x response to OAS 2.0 format

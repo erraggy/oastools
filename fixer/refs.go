@@ -288,6 +288,11 @@ func (c *RefCollector) collectComponentsRefs(comp *parser.Components, version pa
 		}
 	}
 
+	// Media types (OAS 3.2+)
+	for name, mt := range comp.MediaTypes {
+		c.collectMediaTypeRefs(mt, "components.mediaTypes."+name)
+	}
+
 	// Path items (OAS 3.1+)
 	for name, pathItem := range comp.PathItems {
 		c.collectPathItemRefs(pathItem, fmt.Sprintf("components.pathItems.%s", name), version)
@@ -462,12 +467,15 @@ func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path string) {
 		}
 	}
 
+	// ItemSchema (OAS 3.2+)
+	if mt.ItemSchema != nil {
+		c.collectSchemaRefs(mt.ItemSchema, path+".itemSchema")
+	}
+
 	// Encoding headers
-	for encName, encoding := range mt.Encoding {
-		if encoding != nil {
-			for headerName, header := range encoding.Headers {
-				c.collectHeaderRefs(header, fmt.Sprintf("%s.encoding.%s.headers.%s", path, encName, headerName), parser.OASVersion300)
-			}
+	for headersPath, headers := range schemautil.EncodingHeaders(mt, path, schemautil.DottedMember) {
+		for name, header := range headers {
+			c.collectHeaderRefs(header, headersPath+"."+name, parser.OASVersion300)
 		}
 	}
 }

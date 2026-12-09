@@ -1696,7 +1696,7 @@ The MCP server provides 17 tools organized into two categories.
 | `walk_security` | Filter by security scheme name or type |
 | `walk_paths` | Filter by path pattern with glob support |
 | `walk_refs` | Query `$ref` references ranked by count with target filtering |
-| `walk_headers` | Query response and component headers |
+| `walk_headers` | Query response, component and encoding headers |
 
 ### 15.2 Key Capabilities
 

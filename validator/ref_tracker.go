@@ -98,6 +98,8 @@ func buildRefTrackerOAS2(doc *parser.OAS2Document) *refTracker {
 
 // trackPathItemRefs tracks all refs in a path item for OAS3.
 func (rt *refTracker) trackPathItemRefs(item *parser.PathItem, pathPattern string, isWebhook bool, components *parser.Components) {
+	// A $ref to a path item has no method of its own.
+	rt.addRef(item.Ref, operationRef{Path: pathPattern, IsWebhook: isWebhook})
 	operations := []struct {
 		method string
 		op     *parser.Operation
@@ -186,6 +188,12 @@ func (rt *refTracker) trackPathItemRefsOAS2(item *parser.PathItem, pathPattern s
 
 // trackOperationRefs tracks all refs in an operation for OAS3.
 func (rt *refTracker) trackOperationRefs(op *parser.Operation, opRef operationRef, components *parser.Components) {
+	rt.trackCallbackRefs(op, opRef, components, nil)
+	rt.trackMessageRefs(op, opRef, components)
+}
+
+// trackMessageRefs tracks the refs in what an operation sends and receives.
+func (rt *refTracker) trackMessageRefs(op *parser.Operation, opRef operationRef, components *parser.Components) {
 	visited := make(map[string]bool)
 
 	// Track parameter refs
@@ -210,6 +218,55 @@ func (rt *refTracker) trackOperationRefs(op *parser.Operation, opRef operationRe
 				rt.trackResponseRefs(resp, opRef, components, visited)
 			}
 		}
+	}
+}
+
+// trackCallbackRefs tracks the refs of an operation's callbacks, attributing
+// them to opRef, the operation under paths or webhooks that declares them. seen
+// holds the path items already tracked for it.
+func (rt *refTracker) trackCallbackRefs(op *parser.Operation, opRef operationRef, components *parser.Components, seen map[*parser.PathItem]bool) {
+	for _, ref := range op.CallbackRefs {
+		if ref != nil {
+			rt.addRef(ref.Ref, opRef)
+		}
+	}
+	for _, callback := range op.Callbacks {
+		if callback == nil {
+			continue
+		}
+		for _, item := range *callback {
+			if item == nil || seen[item] {
+				continue
+			}
+			if seen == nil {
+				seen = make(map[*parser.PathItem]bool)
+			}
+			seen[item] = true
+			rt.trackCallbackPathItemRefs(item, opRef, components, seen)
+		}
+	}
+}
+
+// trackCallbackPathItemRefs tracks the refs of one path item inside a callback.
+func (rt *refTracker) trackCallbackPathItemRefs(item *parser.PathItem, opRef operationRef, components *parser.Components, seen map[*parser.PathItem]bool) {
+	rt.addRef(item.Ref, opRef)
+	for _, param := range item.Parameters {
+		if param != nil {
+			rt.trackParameterRefs(param, opRef, components)
+		}
+	}
+	track := func(op *parser.Operation) {
+		if op == nil {
+			return
+		}
+		rt.trackCallbackRefs(op, opRef, components, seen)
+		rt.trackMessageRefs(op, opRef, components)
+	}
+	for _, entry := range pathItemOperations {
+		track(entry.get(item))
+	}
+	for _, op := range item.AdditionalOperations {
+		track(op)
 	}
 }
 
@@ -245,6 +302,9 @@ func (rt *refTracker) trackParameterRefs(param *parser.Parameter, opRef operatio
 	if param.Schema != nil {
 		rt.trackSchemaRefs(param.Schema, opRef, components, make(map[string]bool))
 	}
+	if len(param.Content) > 0 {
+		rt.trackContentRefs(param.Content, opRef, components, make(map[string]bool))
+	}
 }
 
 // trackParameterRefsOAS2 tracks refs in an OAS2 parameter.
@@ -262,11 +322,7 @@ func (rt *refTracker) trackRequestBodyRefs(rb *parser.RequestBody, opRef operati
 	if rb.Ref != "" {
 		rt.addRef(rb.Ref, opRef)
 	}
-	for _, mt := range rb.Content {
-		if mt != nil && mt.Schema != nil {
-			rt.trackSchemaRefs(mt.Schema, opRef, components, visited)
-		}
-	}
+	rt.trackContentRefs(rb.Content, opRef, components, visited)
 }
 
 // trackResponseRefs tracks refs in a response.
@@ -274,14 +330,46 @@ func (rt *refTracker) trackResponseRefs(resp *parser.Response, opRef operationRe
 	if resp.Ref != "" {
 		rt.addRef(resp.Ref, opRef)
 	}
-	for _, mt := range resp.Content {
-		if mt != nil && mt.Schema != nil {
-			rt.trackSchemaRefs(mt.Schema, opRef, components, visited)
+	for _, link := range resp.Links {
+		if link != nil {
+			rt.addRef(link.Ref, opRef)
 		}
 	}
+	rt.trackContentRefs(resp.Content, opRef, components, visited)
 	for _, header := range resp.Headers {
-		if header != nil && header.Schema != nil {
-			rt.trackSchemaRefs(header.Schema, opRef, components, visited)
+		rt.trackHeaderRefs(header, opRef, components, visited)
+	}
+}
+
+// trackHeaderRefs tracks the schema refs a header holds.
+func (rt *refTracker) trackHeaderRefs(header *parser.Header, opRef operationRef, components *parser.Components, visited map[string]bool) {
+	if header == nil {
+		return
+	}
+	rt.addRef(header.Ref, opRef)
+	if header.Schema != nil {
+		rt.trackSchemaRefs(header.Schema, opRef, components, visited)
+	}
+	rt.trackContentRefs(header.Content, opRef, components, visited)
+}
+
+// trackContentRefs tracks the schema refs in each media type of a content map,
+// encoding headers included.
+func (rt *refTracker) trackContentRefs(content map[string]*parser.MediaType, opRef operationRef, components *parser.Components, visited map[string]bool) {
+	for _, mt := range content {
+		if mt == nil {
+			continue
+		}
+		if mt.Schema != nil {
+			rt.trackSchemaRefs(mt.Schema, opRef, components, visited)
+		}
+		if mt.ItemSchema != nil {
+			rt.trackSchemaRefs(mt.ItemSchema, opRef, components, visited)
+		}
+		for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
+			for _, header := range headers {
+				rt.trackHeaderRefs(header, opRef, components, visited)
+			}
 		}
 	}
 }
@@ -700,6 +788,9 @@ func lowestOperation(ops []operationRef) operationRef {
 }
 
 // isReusableComponentPath returns true if the path is under a reusable component section.
+//
+// components.mediaTypes is left out: the parser reads no $ref on a Media Type
+// Object, so which operations use one cannot be known.
 func isReusableComponentPath(path string) bool {
 	prefixes := []string{
 		"components.schemas.",

@@ -174,6 +174,12 @@
 //	walker.Walk(result, handlers1...)
 //	walker.Walk(result, handlers2...)
 //
+// A walk leaves out the parts of a document in which none of its handlers could
+// be called, so register only the handlers you need. A walk with just an
+// operation handler does not visit schemas, parameters or responses. A ref,
+// schema-skipped or post-visit handler counts too: a ref handler keeps nearly
+// the whole document in the walk, as a $ref can appear almost anywhere.
+//
 // # Built-in Collectors
 //
 // For common collection patterns, the walker provides pre-built helpers that

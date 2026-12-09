@@ -11,6 +11,9 @@ import (
 // handleRef processes a $ref if ref tracking is enabled.
 // It calls the ref handler if set, and returns Stop if the handler requests it.
 func (w *Walker) handleRef(ref string, jsonPath string, nodeType RefNodeType, state *walkState) Action {
+	if w.stopped {
+		return Stop
+	}
 	if !w.trackRefs || ref == "" {
 		return Continue
 	}
@@ -37,7 +40,7 @@ func (w *Walker) handleRef(ref string, jsonPath string, nodeType RefNodeType, st
 
 // walkParameter walks a Parameter.
 func (w *Walker) walkParameter(param *parser.Parameter, basePath string, state *walkState) error {
-	if param == nil {
+	if param == nil || w.stopped {
 		return nil
 	}
 
@@ -65,7 +68,7 @@ func (w *Walker) walkParameter(param *parser.Parameter, basePath string, state *
 	defer state.popParent()
 
 	// Schema (OAS 3.x)
-	if param.Schema != nil {
+	if param.Schema != nil && w.reaches(reachSchema) {
 		schemaState := state.clone()
 		schemaState.name = "" // Clear name for nested schemas
 		if err := w.walkSchema(param.Schema, basePath+".schema", 0, schemaState); err != nil {
@@ -74,14 +77,14 @@ func (w *Walker) walkParameter(param *parser.Parameter, basePath string, state *
 	}
 
 	// Content (OAS 3.x)
-	if param.Content != nil {
+	if param.Content != nil && w.reaches(reachMediaType) {
 		if err := w.walkContent(param.Content, basePath+".content", state); err != nil {
 			return err
 		}
 	}
 
 	// Examples
-	if param.Examples != nil {
+	if param.Examples != nil && w.reaches(reachExample) {
 		w.walkExamples(param.Examples, basePath+".examples", state)
 	}
 
@@ -106,6 +109,10 @@ func (w *Walker) walkHeaders(headers map[string]*parser.Header, basePath string,
 
 // walkHeader walks a single Header.
 func (w *Walker) walkHeader(name string, header *parser.Header, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	headerState := state.clone()
 	headerState.name = name
 
@@ -133,7 +140,7 @@ func (w *Walker) walkHeader(name string, header *parser.Header, basePath string,
 	defer headerState.popParent()
 
 	// Schema
-	if header.Schema != nil {
+	if header.Schema != nil && w.reaches(reachSchema) {
 		schemaState := headerState.clone()
 		schemaState.name = "" // Clear name for nested schemas
 		if err := w.walkSchema(header.Schema, basePath+".schema", 0, schemaState); err != nil {
@@ -142,14 +149,14 @@ func (w *Walker) walkHeader(name string, header *parser.Header, basePath string,
 	}
 
 	// Content
-	if header.Content != nil {
+	if header.Content != nil && w.reaches(reachMediaType) {
 		if err := w.walkContent(header.Content, basePath+".content", headerState); err != nil {
 			return err
 		}
 	}
 
 	// Examples
-	if header.Examples != nil {
+	if header.Examples != nil && w.reaches(reachExample) {
 		w.walkExamples(header.Examples, basePath+".examples", headerState)
 	}
 
@@ -174,6 +181,10 @@ func (w *Walker) walkContent(content map[string]*parser.MediaType, basePath stri
 
 // walkMediaType walks a single MediaType.
 func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	mtState := state.clone()
 	mtState.name = name
 
@@ -196,7 +207,7 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 	defer mtState.popParent()
 
 	// Schema
-	if mt.Schema != nil {
+	if mt.Schema != nil && w.reaches(reachSchema) {
 		schemaState := mtState.clone()
 		schemaState.name = "" // Clear name for nested schemas
 		if err := w.walkSchema(mt.Schema, basePath+".schema", 0, schemaState); err != nil {
@@ -204,12 +215,64 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 		}
 	}
 
+	// ItemSchema (OAS 3.2+)
+	if mt.ItemSchema != nil && w.reaches(reachSchema) {
+		schemaState := mtState.clone()
+		schemaState.name = "" // Clear name for nested schemas
+		if err := w.walkSchema(mt.ItemSchema, basePath+".itemSchema", 0, schemaState); err != nil {
+			return err
+		}
+	}
+
+	// Headers of the Encoding Objects
+	if w.reaches(reachHeader) {
+		if err := w.walkEncodingHeaders(mt, basePath, mtState); err != nil {
+			return err
+		}
+	}
+
 	// Examples
-	if mt.Examples != nil {
+	if mt.Examples != nil && w.reaches(reachExample) {
 		w.walkExamples(mt.Examples, basePath+".examples", mtState)
 	}
 
 	return nil
+}
+
+// walkEncodingHeaders walks the headers of mt's Encoding Objects. A document
+// built in Go can hold mt again in the content of one of those headers, so they
+// are not entered a second time on the way down.
+func (w *Walker) walkEncodingHeaders(mt *parser.MediaType, basePath string, state *walkState) error {
+	if w.openMediaTypes[mt] {
+		return nil
+	}
+	opened := false
+	defer func() {
+		if opened {
+			delete(w.openMediaTypes, mt)
+		}
+	}()
+
+	for headersPath, headers := range schemautil.EncodingHeaders(mt, basePath, bracketMember) {
+		if w.stopped {
+			return nil
+		}
+		if !opened {
+			if w.openMediaTypes == nil {
+				w.openMediaTypes = make(map[*parser.MediaType]bool)
+			}
+			w.openMediaTypes[mt], opened = true, true
+		}
+		if err := w.walkHeaders(headers, headersPath, state); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// bracketMember joins a map key to a JSONPath.
+func bracketMember(path, name string) string {
+	return path + "['" + name + "']"
 }
 
 // walkExamples walks a map of Examples.
@@ -242,7 +305,7 @@ func (w *Walker) walkExamples(examples map[string]*parser.Example, basePath stri
 
 // walkSchema walks a Schema and all its nested schemas.
 func (w *Walker) walkSchema(schema *parser.Schema, basePath string, depth int, state *walkState) error {
-	if schema == nil {
+	if schema == nil || w.stopped {
 		return nil
 	}
 

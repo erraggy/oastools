@@ -215,6 +215,8 @@ func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, ds
 			if dst.Components.RequestBodies == nil {
 				dst.Components.RequestBodies = make(map[string]*parser.RequestBody)
 			}
+			// A body component names the root list's media types, so it takes the list.
+			c.rootConsumesUsed = true
 			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path+".schema")
 			if param.Ref != "" {
 				mergeRefExtensions(&body.Extra, param.Extra)

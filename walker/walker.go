@@ -105,7 +105,8 @@ type SecuritySchemeHandler func(wc *WalkContext, scheme *parser.SecurityScheme) 
 type HeaderHandler func(wc *WalkContext, header *parser.Header) Action
 
 // MediaTypeHandler is called for each MediaType (OAS 3.x only).
-// The media type name is available in wc.Name. The JSON path is in wc.JSONPath.
+// The media type name is available in wc.Name, or for an entry of
+// components.mediaTypes its component name. The JSON path is in wc.JSONPath.
 type MediaTypeHandler func(wc *WalkContext, mt *parser.MediaType) Action
 
 // LinkHandler is called for each Link (OAS 3.x only).
@@ -213,6 +214,10 @@ type Walker struct {
 	// Internal state
 	visitedSchemas map[*parser.Schema]bool
 	stopped        bool
+	want           nodeSet // what the registered handlers can be called for
+	// openMediaTypes holds the media types whose encoding headers are being
+	// walked.
+	openMediaTypes map[*parser.MediaType]bool
 }
 
 // New creates a new Walker with default settings.
@@ -439,6 +444,8 @@ func Walk(result *parser.ParseResult, opts ...Option) error {
 func (w *Walker) walk(result *parser.ParseResult) error {
 	w.visitedSchemas = make(map[*parser.Schema]bool)
 	w.stopped = false
+	w.want = w.listening()
+	w.openMediaTypes = nil
 
 	// Create initial walk state with user context and walker reference
 	state := &walkState{

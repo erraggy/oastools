@@ -1,6 +1,6 @@
 module petstore-stdlib
 
-go 1.26.11
+go 1.26.12
 
 require github.com/erraggy/oastools v1.66.0
 
