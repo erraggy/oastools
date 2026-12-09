@@ -481,6 +481,18 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 		return nil, fmt.Errorf("parser: failed to parse YAML/JSON: %w", err)
 	}
 
+	// Detect semver
+	version, err := p.detectVersion(rawData)
+	if err != nil {
+		return nil, fmt.Errorf("parser: failed to detect OAS version: %w", err)
+	}
+
+	// Check the types before references are resolved: resolution inlines a shared
+	// subtree at every place it is used, and a fault in one would be reported at
+	// each of them.
+	tc := checkDocumentTypes(rawData, version, data)
+	rawData = tc.data
+
 	// Resolve references if enabled (before semver-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
@@ -488,12 +500,6 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	}
 
 	result.Data = rawData
-
-	// Detect semver
-	version, err := p.detectVersion(rawData)
-	if err != nil {
-		return nil, fmt.Errorf("parser: failed to detect OAS version: %w", err)
-	}
 	result.Version = version
 
 	if hasCircularRefs {
@@ -503,9 +509,8 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	typeFaults := checkDocumentTypes(rawData, version)
-	result.Errors = append(result.Errors, typeFaults...)
-	if p.ResolveRefs || len(typeFaults) > 0 {
+	result.Errors = append(result.Errors, tc.faults...)
+	if p.ResolveRefs || tc.useMap {
 		// Decode directly from the resolved map, avoiding the marshal->unmarshal roundtrip.
 		// This eliminates the intermediate []byte allocation that inflates memory for large specs.
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
@@ -520,7 +525,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := withoutFaultedFields(p.validateStructure(result), typeFaults)
+		validationErrors := withoutFaultedFields(p.validateStructure(result), tc.faults)
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 
@@ -650,6 +655,16 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 		return nil, fmt.Errorf("parser: failed to parse JSON: %w", err)
 	}
 
+	// Detect version
+	version, err := p.detectVersion(rawData)
+	if err != nil {
+		return nil, fmt.Errorf("parser: failed to detect OAS version: %w", err)
+	}
+
+	// Check the types before references are resolved, so a fault in a shared
+	// subtree is reported once, not at each place resolution inlines it.
+	tc := checkDocumentTypes(rawData, version, nil)
+
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
@@ -659,11 +674,6 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	result.Data = rawData
 	result.SourceFormat = SourceFormatJSON
 
-	// Detect version
-	version, err := p.detectVersion(rawData)
-	if err != nil {
-		return nil, fmt.Errorf("parser: failed to detect OAS version: %w", err)
-	}
 	result.Version = version
 
 	if hasCircularRefs {
@@ -673,9 +683,8 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	typeFaults := checkDocumentTypes(rawData, version)
-	result.Errors = append(result.Errors, typeFaults...)
-	if p.ResolveRefs || len(typeFaults) > 0 || jsonNestingDepth(data) > maxStructDecodeDepth {
+	result.Errors = append(result.Errors, tc.faults...)
+	if p.ResolveRefs || tc.useMap || jsonNestingDepth(data) > maxStructDecodeDepth {
 		// Decode directly from the map, avoiding the marshal->unmarshal roundtrip.
 		// Deeply nested input takes this path even without ref resolution: each
 		// nested Schema.UnmarshalJSON rescans its own bytes, so decoding into
@@ -692,7 +701,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := withoutFaultedFields(p.validateStructure(result), typeFaults)
+		validationErrors := withoutFaultedFields(p.validateStructure(result), tc.faults)
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 

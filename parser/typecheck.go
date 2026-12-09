@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // A document's three decoders disagree about a value of the wrong type: the JSON
@@ -27,10 +30,16 @@ import (
 type faults struct {
 	errs []error
 	segs []faultSeg
-	// foreignMap records an object whose keys are not all strings. The YAML
-	// decoder produces map[any]any for one, as for `200:` under responses, which
-	// the typed YAML decode reads and decodeFromMap does not.
+	// foreignMap records an object whose keys are not all strings, and
+	// timestamp a date where a string is expected. The YAML decoder produces
+	// map[any]any for the first (as for `200:` under responses) and time.Time for
+	// the second, and neither can be read back as the text the document wrote.
 	foreignMap bool
+	timestamp  bool
+	// viaMap records a value only decodeFromMap reads as the document means it: an
+	// integral number written with a decimal point (`3.0`) in an integer field,
+	// which the JSON struct decoder refuses.
+	viaMap bool
 }
 
 type faultSeg struct {
@@ -66,8 +75,12 @@ func (f *faults) wrong(want string, got any) {
 		// An entry written as null is an empty one, as it is for every decoder.
 		return
 	}
-	if _, ok := got.(map[any]any); ok {
+	switch got.(type) {
+	case map[any]any:
 		f.foreignMap = true
+		return
+	case time.Time:
+		f.timestamp = true
 		return
 	}
 	f.errs = append(f.errs, fmt.Errorf("parser: invalid type at '%s': expected %s, got %s", f.path(), want, describeValue(got)))
@@ -92,10 +105,8 @@ func describeValue(v any) string {
 		return "array"
 	case map[string]any:
 		return "object"
-	case float64, float32:
+	case float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return "number"
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
-		return "integer"
 	default:
 		return fmt.Sprintf("%T", t)
 	}
@@ -144,15 +155,29 @@ func withoutFaultedFields(errs, faulted []error) []error {
 	return kept
 }
 
-// checkDocumentTypes runs the check over a decoded document and returns its
-// faults. It returns nil for a version it has no check for, which the decode
-// that follows refuses.
-func checkDocumentTypes(data map[string]any, version string) []error {
+// typeCheck is what checkDocumentTypes found in a document.
+type typeCheck struct {
+	// data is the document to read from here on: the one given, or when YAML
+	// spelled an object key or a date in a way its decoder cannot hand back as
+	// text, the document read again with those scalars kept as strings.
+	data map[string]any
+	// faults are the wrong-typed values, in a stable order.
+	faults []error
+	// useMap reports that the document has to be built by decodeFromMap, because
+	// of a fault or of a value the struct decoders read differently.
+	useMap bool
+}
+
+// checkDocumentTypes runs the check over a decoded document. yamlSource is the
+// document's bytes when it is YAML, which is what lets a key or date be read as
+// the text written; it is nil for JSON. It returns no faults for a version it has
+// no check for, which the decode that follows refuses.
+func checkDocumentTypes(data map[string]any, version string, yamlSource []byte) typeCheck {
 	v, ok := ParseVersion(version)
 	if !ok {
-		return nil
+		return typeCheck{data: data}
 	}
-	var f faults
+	f := faults{segs: make([]faultSeg, 0, 32)}
 	run := func() {
 		if v == OASVersion20 {
 			checkOAS2Document(data, &f)
@@ -161,58 +186,57 @@ func checkDocumentTypes(data map[string]any, version string) []error {
 		}
 	}
 	run()
-	if f.foreignMap {
-		// Rewrite the document's objects as map[string]any, as the JSON decoder
-		// builds them, and check again. Only a document with such an object pays.
-		collisions := make([]error, 0, len(f.errs))
-		normalizeMapKeys(data, &faults{segs: f.segs[:0]}, &collisions)
-		f = faults{segs: f.segs[:0]}
-		run()
-		f.errs = append(collisions, f.errs...)
+	if (f.foreignMap || f.timestamp) && yamlSource != nil {
+		// Only a document with such a scalar pays for reading it again.
+		if rebuilt, ok := rereadYAMLScalarsAsText(yamlSource); ok {
+			data = rebuilt
+			f = faults{segs: f.segs[:0]}
+			run()
+		}
 	}
 	// The checks range over maps, so the order they find faults in changes from
 	// run to run; each message carries its full path, which makes it a stable key.
 	slices.SortFunc(f.errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
-	return f.errs
+	return typeCheck{data: data, faults: f.errs, useMap: len(f.errs) > 0 || f.viaMap}
 }
 
-// normalizeMapKeys rewrites every map[any]any under m as a map[string]any, in
-// place, spelling a key that is not a string as fmt.Sprint does. Two keys that
-// spell alike (`01` and "1") cannot both be kept, so each is reported.
-func normalizeMapKeys(m map[string]any, f *faults, collisions *[]error) {
-	for k, v := range m {
-		f.push(k)
-		m[k] = normalizeValue(v, f, collisions)
-		f.pop()
+// rereadYAMLScalarsAsText decodes a YAML document into map[string]any with each
+// object key, and each date, kept as the text the document wrote. The default
+// decode turns `0x1F` into 31, `1.10` into 1.1 and a date into a time.Time, none
+// of which is what the typed YAML decode reads (it takes the text), and it makes
+// `1` and `1.0` the same key.
+func rereadYAMLScalarsAsText(src []byte) (map[string]any, bool) {
+	var root yaml.Node
+	if err := yaml.Unmarshal(src, &root); err != nil {
+		return nil, false
 	}
+	retagScalarsAsText(&root)
+	var out map[string]any
+	if err := root.Decode(&out); err != nil {
+		return nil, false
+	}
+	return out, true
 }
 
-func normalizeValue(v any, f *faults, collisions *[]error) any {
-	switch t := v.(type) {
-	case map[string]any:
-		normalizeMapKeys(t, f, collisions)
-		return t
-	case map[any]any:
-		out := make(map[string]any, len(t))
-		for k, val := range t {
-			key := fmt.Sprint(k)
-			f.push(key)
-			if _, dup := out[key]; dup {
-				*collisions = append(*collisions, fmt.Errorf("parser: duplicate key at '%s': two keys of the object are spelled alike once read as strings", f.path()))
+func retagScalarsAsText(n *yaml.Node) {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		if n.ShortTag() == "!!timestamp" {
+			n.Tag = yamlTagStr
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if key := n.Content[i]; key.Kind == yaml.ScalarNode {
+				if tag := key.ShortTag(); tag != yamlTagStr && tag != "!!merge" {
+					key.Tag = yamlTagStr
+				}
 			}
-			out[key] = normalizeValue(val, f, collisions)
-			f.pop()
+			retagScalarsAsText(n.Content[i+1])
 		}
-		return out
-	case []any:
-		for i, e := range t {
-			f.pushIndex(i)
-			t[i] = normalizeValue(e, f, collisions)
-			f.pop()
-		}
-		return t
 	default:
-		return v
+		for _, c := range n.Content {
+			retagScalarsAsText(c)
+		}
 	}
 }
 
@@ -254,10 +278,12 @@ func faultInt(m map[string]any, key string, f *faults) {
 	switch n := v.(type) {
 	case float64:
 		if n == math.Trunc(n) && n >= math.MinInt && n < -math.MinInt64 {
+			f.viaMap = true
 			return
 		}
 	case float32:
 		if float64(n) == math.Trunc(float64(n)) {
+			f.viaMap = true
 			return
 		}
 	case int, int8, int16, int32, int64, uint8, uint16, uint32:

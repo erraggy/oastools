@@ -188,29 +188,6 @@ paths: {}
 	assert.Equal(t, []string{"servers[0].variables.v.default"}, faultPathsOf(t, result.Errors))
 }
 
-// Two keys that read alike as strings cannot both be kept; the loss is reported.
-func TestCollidingKeysAreReported(t *testing.T) {
-	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
-info: {title: T, version: "1"}
-paths: {}
-components:
-  schemas:
-    A:
-      title: 5
-      properties:
-        01: {type: string}
-        "1": {type: integer}
-`)))
-	if err != nil {
-		t.Skip("the YAML decoder refuses the duplicate before the check sees it: ", err)
-	}
-	var found bool
-	for _, e := range result.Errors {
-		found = found || strings.Contains(e.Error(), "duplicate key at 'components.schemas.A.properties.1'")
-	}
-	assert.True(t, found, "%v", result.Errors)
-}
-
 func TestFaultedRequiredIsNotAlsoReportedAsMissing(t *testing.T) {
 	const spec = `openapi: 3.0.3
 info: {title: T, version: "1"}
@@ -249,7 +226,12 @@ func parseSpec(t *testing.T, spec string) *ParseResult {
 
 func TestFaultsComeBackInOrder(t *testing.T) {
 	var spec strings.Builder
-	spec.WriteString("openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n")
+	spec.WriteString(`openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+`)
 	for _, name := range []string{"E", "B", "D", "A", "C"} {
 		spec.WriteString("    " + name + ": {title: 5}\n")
 	}
@@ -260,5 +242,79 @@ func TestFaultsComeBackInOrder(t *testing.T) {
 			"components.schemas.A.title", "components.schemas.B.title", "components.schemas.C.title",
 			"components.schemas.D.title", "components.schemas.E.title",
 		}, faultPathsOf(t, result.Errors))
+	}
+}
+
+// A key is read as the text the document wrote, as the typed YAML decode reads
+// it, even when the document also has a fault.
+func TestYAMLKeysKeepTheirSpellingBesideAFault(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
+info: {title: 5, version: "1"}
+paths: {}
+components:
+  schemas:
+    A:
+      properties:
+        1.10: {type: string}
+        2024-01-01: {type: string}
+        0x1F: {type: string}
+        1: {type: string}
+        1.0: {type: integer}
+`)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"info.title"}, faultPathsOf(t, result.Errors))
+	props := result.Document.(*OAS3Document).Components.Schemas["A"].Properties
+	for _, key := range []string{"1.10", "2024-01-01", "0x1F", "1", "1.0"} {
+		assert.Contains(t, props, key)
+	}
+	assert.Len(t, props, 5)
+}
+
+// A date written without quotes is the text of a string in YAML 1.2, so it is no
+// fault in a string field.
+func TestUnquotedDateIsAString(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
+info: {title: T, version: 2024-01-01, description: 2021-01-01}
+paths: {}
+`)))
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors)
+	info := result.Document.(*OAS3Document).Info
+	assert.Equal(t, "2024-01-01", info.Version)
+	assert.Equal(t, "2021-01-01", info.Description)
+}
+
+// One fault in a schema that references share is reported once, however many
+// places resolving the references inlines it.
+func TestFaultInSharedSchemaIsReportedOnce(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    Shared: {title: 5}
+    Left: {properties: {a: {$ref: "#/components/schemas/Shared"}, b: {$ref: "#/components/schemas/Shared"}}}
+    Right: {properties: {a: {$ref: "#/components/schemas/Left"}, b: {$ref: "#/components/schemas/Left"}}}
+`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"components.schemas.Shared.title"}, faultPathsOf(t, result.Errors), "resolve=%v", resolve)
+	}
+}
+
+// An integral number written with a decimal point fills an integer field in
+// every decoder.
+func TestIntegralFloatFillsAnIntegerFieldInJSON(t *testing.T) {
+	const spec = `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},
+"components":{"schemas":{"A":{"maxLength":3.0,"minLength":1e1}}}}`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err, "resolve=%v", resolve)
+		assert.Empty(t, result.Errors)
+		a := result.Document.(*OAS3Document).Components.Schemas["A"]
+		require.NotNil(t, a.MaxLength)
+		assert.Equal(t, 3, *a.MaxLength)
+		assert.Equal(t, 10, *a.MinLength)
 	}
 }
