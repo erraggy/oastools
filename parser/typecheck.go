@@ -13,6 +13,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
+// The check reads the document being parsed. A value of the wrong type that
+// $ref resolution brings in from another file or URL, or from a part of this one
+// the check does not read (an extension), is dropped without a report.
+//
 // A document's three decoders disagree about a value of the wrong type: the JSON
 // struct decoder refuses the whole document, the YAML one coerces `title: 5` to
 // "5", and decodeFromMap drops the value without a word (#710). The check below

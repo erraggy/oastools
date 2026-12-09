@@ -37,12 +37,13 @@ type responseDetail struct {
 }
 
 type walkResponsesOutput struct {
-	Total     int               `json:"total"`
-	Matched   int               `json:"matched"`
-	Returned  int               `json:"returned"`
-	Summaries []responseSummary `json:"summaries,omitempty"`
-	Responses []responseDetail  `json:"responses,omitempty"`
-	Groups    []groupCount      `json:"groups,omitempty"`
+	Total      int               `json:"total"`
+	Matched    int               `json:"matched"`
+	Returned   int               `json:"returned"`
+	Summaries  []responseSummary `json:"summaries,omitempty"`
+	Responses  []responseDetail  `json:"responses,omitempty"`
+	Groups     []groupCount      `json:"groups,omitempty"`
+	TypeErrors []string          `json:"type_errors,omitempty"`
 }
 
 func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkResponsesInput) (*mcp.CallToolResult, any, error) {
@@ -91,10 +92,11 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkResponsesOutput{
-			Total:    len(collector.All),
-			Matched:  len(matched),
-			Returned: len(paged),
-			Groups:   paged,
+			TypeErrors: typeErrors(result),
+			Total:      len(collector.All),
+			Matched:    len(matched),
+			Returned:   len(paged),
+			Groups:     paged,
 		}
 		return nil, output, nil
 	}
@@ -107,9 +109,10 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 	returned := paginate(matched, input.Offset, limit)
 
 	output := walkResponsesOutput{
-		Total:    len(collector.All),
-		Matched:  len(matched),
-		Returned: len(returned),
+		TypeErrors: typeErrors(result),
+		Total:      len(collector.All),
+		Matched:    len(matched),
+		Returned:   len(returned),
 	}
 
 	if input.Detail {

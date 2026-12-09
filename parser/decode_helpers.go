@@ -167,6 +167,10 @@ func mapGetStringMap(m map[string]any, key string) map[string]string {
 	}
 	result := make(map[string]string, len(sub))
 	for k, val := range sub {
+		if val == nil {
+			result[k] = ""
+			continue
+		}
 		if s, ok := val.(string); ok {
 			result[k] = s
 		}
@@ -205,6 +209,10 @@ func mapGetDependentRequired(m map[string]any, key string) map[string][]string {
 	}
 	result := make(map[string][]string, len(sub))
 	for k, val := range sub {
+		if val == nil {
+			result[k] = nil // the key is written, as the struct decoders keep it
+			continue
+		}
 		if arr, ok := val.([]any); ok {
 			strs := make([]string, 0, len(arr))
 			for _, item := range arr {
@@ -343,6 +351,10 @@ func decodeSecurityRequirements(arr []any) []SecurityRequirement {
 		if im, ok := item.(map[string]any); ok {
 			sr := make(SecurityRequirement, len(im))
 			for sk, sv := range im {
+				if sv == nil {
+					sr[sk] = nil // still requires the scheme
+					continue
+				}
 				if sarr, ok := sv.([]any); ok {
 					strs := make([]string, 0, len(sarr))
 					for _, s := range sarr {
