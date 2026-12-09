@@ -503,7 +503,9 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	if p.ResolveRefs {
+	typeFaults := checkDocumentTypes(rawData, version)
+	result.Errors = append(result.Errors, typeFaults...)
+	if p.ResolveRefs || len(typeFaults) > 0 {
 		// Decode directly from the resolved map, avoiding the marshal->unmarshal roundtrip.
 		// This eliminates the intermediate []byte allocation that inflates memory for large specs.
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
@@ -671,7 +673,9 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	if p.ResolveRefs || jsonNestingDepth(data) > maxStructDecodeDepth {
+	typeFaults := checkDocumentTypes(rawData, version)
+	result.Errors = append(result.Errors, typeFaults...)
+	if p.ResolveRefs || len(typeFaults) > 0 || jsonNestingDepth(data) > maxStructDecodeDepth {
 		// Decode directly from the map, avoiding the marshal->unmarshal roundtrip.
 		// Deeply nested input takes this path even without ref resolution: each
 		// nested Schema.UnmarshalJSON rescans its own bytes, so decoding into

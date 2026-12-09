@@ -213,6 +213,9 @@ components:
   schemas:
     quoted: "true"
 `
-	_, err := New().ParseBytes([]byte(spec))
-	assert.Error(t, err, "a string where a schema is expected should not parse")
+	result, err := New().ParseBytes([]byte(spec))
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 1, "a string where a schema is expected is reported")
+	assert.Contains(t, result.Errors[0].Error(), "components.schemas.quoted")
+	assert.Nil(t, result.Document.(*OAS3Document).Components.Schemas["quoted"])
 }
