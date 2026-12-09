@@ -62,6 +62,7 @@ paths:
       responses: {"201": {description: created}}
 `, "3.0.3")
 	assertNoProblems(t, res)
+	assert.Empty(t, reportsAt(res, "consumes"), "the referenced body takes the root consumes list")
 	requireValidOutput(t, res)
 	doc := res.Document.(*parser.OAS3Document)
 
@@ -102,6 +103,7 @@ paths:
       responses: {"200": {description: ok}}
 `, "3.0.3")
 	assertNoProblems(t, res)
+	assert.Empty(t, reportsAt(res, "consumes"), "the referenced body takes the root consumes list")
 	requireValidOutput(t, res)
 	doc := res.Document.(*parser.OAS3Document)
 

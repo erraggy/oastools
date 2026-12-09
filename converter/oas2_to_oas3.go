@@ -16,6 +16,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	if !ok {
 		return fmt.Errorf("source document is not an OAS2Document")
 	}
+	c.rootConsumesUsed = false
 
 	// Create the OAS 3.x document
 	dst := &parser.OAS3Document{
@@ -61,7 +62,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 
 		// Convert responses
 		for name, response := range src.Responses {
-			dst.Components.Responses[renames.responseName(name)] = c.convertOAS2ResponseToOAS3Old(response, src.Produces, targetVersion, result, fmt.Sprintf("components.responses.%s", renames.responseName(name)))
+			dst.Components.Responses[renames.responseName(name)] = c.convertOAS2ResponseToOAS3Old(response, src.Produces, "", targetVersion, result, fmt.Sprintf("components.responses.%s", renames.responseName(name)))
 		}
 
 		// Convert security definitions
@@ -79,6 +80,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	}
 
 	c.reportOAS2FormDataDefinitions(src, result)
+	c.reportUnusedRootConsumes(src, result)
 
 	// Handle external docs
 	if src.ExternalDocs != nil {
@@ -203,13 +205,13 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 	// Convert responses
 	if src.Responses != nil {
 		dst.Responses = &parser.Responses{
-			Default: c.convertOAS2ResponseToOAS3Old(src.Responses.Default, c.getProduces(src, doc), result.TargetOASVersion, result, opPath+".responses.default"),
+			Default: c.convertOAS2ResponseToOAS3Old(src.Responses.Default, c.getProduces(src, doc), "default", result.TargetOASVersion, result, opPath+".responses.default"),
 			Codes:   make(map[string]*parser.Response),
 			Extra:   parser.DeepCopyExtensions(src.Responses.Extra),
 		}
 
 		for code, response := range src.Responses.Codes {
-			dst.Responses.Codes[code] = c.convertOAS2ResponseToOAS3Old(response, c.getProduces(src, doc), result.TargetOASVersion, result, fmt.Sprintf("%s.responses.%s", opPath, code))
+			dst.Responses.Codes[code] = c.convertOAS2ResponseToOAS3Old(response, c.getProduces(src, doc), code, result.TargetOASVersion, result, fmt.Sprintf("%s.responses.%s", opPath, code))
 		}
 	}
 
@@ -235,6 +237,15 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 		} else {
 			dst.RequestBody = c.convertOAS2FormDataToRequestBody(src, doc, result, opPath)
 		}
+	}
+
+	if dst.RequestBody != nil && len(src.Consumes) == 0 {
+		c.rootConsumesUsed = true
+	}
+	if dst.RequestBody == nil && len(src.Consumes) > 0 {
+		c.addInfoWithContext(result, opPath+".consumes",
+			"Operation consumes is dropped: it has no body or formData parameter to give a request body",
+			"An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take")
 	}
 
 	return dst
@@ -578,4 +589,16 @@ func bodyParamKey(param *parser.Parameter) string {
 		return "body"
 	}
 	return param.In + ":" + param.Name
+}
+
+// reportUnusedRootConsumes reports a root consumes list that no operation took for
+// a request body: none has a body or formData parameter, written or inherited,
+// that falls back to it.
+func (c *Converter) reportUnusedRootConsumes(src *parser.OAS2Document, result *ConversionResult) {
+	if len(src.Consumes) == 0 || c.rootConsumesUsed {
+		return
+	}
+	c.addInfoWithContext(result, "consumes",
+		"Root consumes is dropped: no operation with a body or formData parameter uses it",
+		"An OAS 3.x request body is written only for a body or formData parameter, and names its own media types")
 }
