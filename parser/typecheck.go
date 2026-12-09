@@ -2,6 +2,7 @@ package parser
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -23,6 +24,22 @@ import (
 // checkOAS2Document, checkOAS3Document and each check<Type> are generated beside
 // decodeFromMap from the same field list, so a new field is checked as it is
 // decoded. A null is no fault: both decoders leave the field empty.
+
+// ErrInvalidType is matched by each error in ParseResult.Errors that reports a
+// value of the wrong type for its field.
+var ErrInvalidType = errors.New("parser: invalid type")
+
+// InvalidTypeError returns the first of r.Errors that matches [ErrInvalidType],
+// or nil. Document does not hold such a value, so writing Document back out
+// would lose it.
+func (r *ParseResult) InvalidTypeError() error {
+	for _, err := range r.Errors {
+		if errors.Is(err, ErrInvalidType) {
+			return err
+		}
+	}
+	return nil
+}
 
 // faults collects what the check finds and tracks where it is. The position is a
 // stack of segments reused for the whole walk, so a document with no fault
@@ -76,7 +93,7 @@ func (f *faults) wrong(want string, got any) {
 		f.timestamps = append(f.timestamps, f.path())
 		return
 	}
-	f.errs = append(f.errs, fmt.Errorf("parser: invalid type at '%s': expected %s, got %s", f.path(), want, describeValue(got)))
+	f.errs = append(f.errs, fmt.Errorf("%w at '%s': expected %s, got %s", ErrInvalidType, f.path(), want, describeValue(got)))
 }
 
 // wrongAt reports the value under key of the current position.

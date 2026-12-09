@@ -476,6 +476,9 @@ func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {
 	if parseResult.Document == nil {
 		return nil, fmt.Errorf("fixer: specification could not be parsed (nil document)")
 	}
+	if err := parseResult.InvalidTypeError(); err != nil {
+		return nil, fmt.Errorf("fixer: cannot fix: the output would leave out a value of the wrong type: %w", err)
+	}
 
 	// Route based on OAS version
 	if parseResult.OASVersion == parser.OASVersion20 {
