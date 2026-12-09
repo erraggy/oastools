@@ -570,6 +570,7 @@ A target the output does not hold (a dropped tuple position, a media type that w
 | OAS 3.0 | OAS 2.0 | Notes |
 |---------|---------|-------|
 | `servers[0]` | `host`, `basePath`, `schemes` | Only first server used |
+| Operation `servers` | Dropped | Warning issued at the operation; OAS 2.0 cannot override host or base path per operation |
 | `components.schemas` | `definitions` | Reference paths updated |
 | `requestBody` | `consumes` + body parameter | One schema kept, chosen by rank rather than by map order; every media type is listed in `consumes`, with a warning |
 | `webhooks` | Dropped | Critical issue logged |

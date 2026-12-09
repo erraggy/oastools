@@ -261,6 +261,11 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
 
+	if len(src.Servers) > 0 {
+		c.addIssueWithContext(result, opPath+".servers", "Operation servers are dropped",
+			"The OAS 2.0 Operation Object cannot override the document host or base path")
+	}
+
 	// Convert requestBody to body parameter and consumes
 	if src.RequestBody != nil {
 		c.addOAS3RequestBody(src.RequestBody, dst, doc, result, opPath+".requestBody")
