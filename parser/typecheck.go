@@ -34,6 +34,9 @@ type faults struct {
 	// decoder reads an unquoted date as a time.Time, which cannot be handed back as
 	// the text the document wrote.
 	timestamps []string
+	// datesRead is set once the document has been read with its dates as text, so a
+	// date still found where a string belongs could not be, and is a fault.
+	datesRead bool
 }
 
 type faultSeg struct {
@@ -69,7 +72,7 @@ func (f *faults) wrong(want string, got any) {
 		// An entry written as null is an empty one, as it is for every decoder.
 		return
 	}
-	if _, ok := got.(time.Time); ok {
+	if _, ok := got.(time.Time); ok && !f.datesRead {
 		f.timestamps = append(f.timestamps, f.path())
 		return
 	}
@@ -97,6 +100,8 @@ func describeValue(v any) string {
 		return "object"
 	case float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return "number"
+	case time.Time:
+		return "date"
 	default:
 		return fmt.Sprintf("%T", t)
 	}
@@ -192,7 +197,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node) ty
 		var again map[string]any
 		if root.Decode(&again) == nil {
 			data = again
-			f = faults{segs: f.segs[:0]}
+			f = faults{segs: f.segs[:0], datesRead: true}
 			run()
 		}
 	}
@@ -257,28 +262,62 @@ func retagTimestampsAsText(n *yaml.Node, paths map[string]bool) {
 }
 
 func retagTimestampsAt(n *yaml.Node, path string, paths map[string]bool) {
+	retagTimestampsWalk(n, path, paths, map[*yaml.Node]bool{})
+}
+
+// retagTimestampsWalk follows an alias to the node it names and the entries a
+// `<<` key merges into the mapping that holds it, which a value read through
+// them sits at the path of the alias or of the merging mapping. seen stops a walk
+// that comes back to a node it is inside.
+func retagTimestampsWalk(n *yaml.Node, path string, paths map[string]bool, seen map[*yaml.Node]bool) {
+	if seen[n] {
+		return
+	}
 	switch n.Kind {
+	case yaml.AliasNode:
+		seen[n] = true
+		retagTimestampsWalk(n.Alias, path, paths, seen)
+		delete(seen, n)
 	case yaml.DocumentNode:
 		for _, c := range n.Content {
-			retagTimestampsAt(c, path, paths)
+			retagTimestampsWalk(c, path, paths, seen)
 		}
 	case yaml.MappingNode:
+		seen[n] = true
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			child := n.Content[i].Value
+			key, value := n.Content[i], n.Content[i+1]
+			if key.ShortTag() == "!!merge" {
+				retagMerged(value, path, paths, seen)
+				continue
+			}
+			child := key.Value
 			if path != "" {
 				child = path + "." + child
 			}
-			retagTimestampsAt(n.Content[i+1], child, paths)
+			retagTimestampsWalk(value, child, paths, seen)
 		}
+		delete(seen, n)
 	case yaml.SequenceNode:
 		for i, c := range n.Content {
-			retagTimestampsAt(c, path+"["+strconv.Itoa(i)+"]", paths)
+			retagTimestampsWalk(c, path+"["+strconv.Itoa(i)+"]", paths, seen)
 		}
 	case yaml.ScalarNode:
 		if paths[path] && n.ShortTag() == "!!timestamp" {
 			n.Tag = yamlTagStr
 		}
 	}
+}
+
+// retagMerged walks what a `<<` key merges: one mapping, or a sequence of them,
+// each possibly an alias, at the path of the mapping that merges them.
+func retagMerged(n *yaml.Node, path string, paths map[string]bool, seen map[*yaml.Node]bool) {
+	if n.Kind == yaml.SequenceNode {
+		for _, c := range n.Content {
+			retagMerged(c, path, paths, seen)
+		}
+		return
+	}
+	retagTimestampsWalk(n, path, paths, seen)
 }
 
 func faultString(m map[string]any, key string, f *faults) {
@@ -319,12 +358,10 @@ func faultInt(m map[string]any, key string, f *faults) {
 	switch n := v.(type) {
 	case float64:
 		if n == math.Trunc(n) && n >= math.MinInt && n < -math.MinInt64 {
-
 			return
 		}
 	case float32:
 		if float64(n) == math.Trunc(float64(n)) {
-
 			return
 		}
 	case int, int8, int16, int32, int64, uint8, uint16, uint32:

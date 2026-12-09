@@ -409,3 +409,33 @@ x-k:
 	_, err = json.Marshal(result.Data)
 	assert.NoError(t, err)
 }
+
+// A date reached through an alias or a `<<` merge is read as text too, and one that
+// still cannot be is reported, not dropped without a word.
+func TestDateThroughAliasOrMergeIsText(t *testing.T) {
+	for name, spec := range map[string]string{
+		"alias": `openapi: 3.1.0
+x-d: &d 2024-01-01
+info: {title: T, version: *d}
+paths: {}
+`,
+		"merge": `openapi: 3.1.0
+x-base: &base {version: 2024-01-01}
+info: {<<: *base, title: T}
+paths: {}
+`,
+		"merge list": `openapi: 3.1.0
+x-a: &a {title: T}
+x-b: &b {version: 2024-01-01}
+info: {<<: [*a, *b]}
+paths: {}
+`,
+	} {
+		for _, resolve := range []bool{false, true} {
+			result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+			require.NoError(t, err, name)
+			assert.Equal(t, "2024-01-01", result.Document.(*OAS3Document).Info.Version, "%s resolve=%v", name, resolve)
+			assert.Empty(t, result.Errors, "%s resolve=%v", name, resolve)
+		}
+	}
+}

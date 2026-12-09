@@ -1337,8 +1337,11 @@ func decodeOriginal(data []byte, dateTexts map[string]bool) (map[string]any, err
 
 // isIntegralNumberRefused reports whether err is encoding/json refusing a number
 // written with a decimal point or an exponent (`3.0`, `1e1`) for an integer field.
-// The error has to be exactly that: any other failure of the struct decode is a
-// document the other decoders would not accept either, and stays an error.
+// The error has to be exactly that: any other failure of the struct decode stays
+// an error. encoding/json reports only the first type error it meets, so a document
+// holding such a number and also a key the check cannot see (one spelled in another
+// case, which encoding/json matches) is accepted, as YAML and a resolved JSON
+// document accept it.
 func isIntegralNumberRefused(err error) bool {
 	var typeErr *json.UnmarshalTypeError
 	if !errors.As(err, &typeErr) || typeErr.Type == nil || !strings.HasPrefix(typeErr.Value, "number ") {
