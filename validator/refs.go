@@ -331,6 +331,17 @@ func (v *Validator) validateExampleRefs(examples map[string]*parser.Example, pat
 // validateContentRefs validates the refs in each media type of a content map.
 func (v *Validator) validateContentRefs(content map[string]*parser.MediaType, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	for mediaType, mt := range content {
+		if mt == nil {
+			continue
+		}
+		// Most media types hold a schema and nothing else, whose path is then
+		// built in one step.
+		if mt.ItemSchema == nil && len(mt.Examples) == 0 && len(mt.Encoding) == 0 && mt.ItemEncoding == nil && len(mt.PrefixEncoding) == 0 {
+			if mt.Schema != nil {
+				v.validateSchemaRefs(mt.Schema, path+".content."+mediaType+".schema", validRefs, result, baseURL)
+			}
+			continue
+		}
 		v.validateMediaTypeRefs(mt, path+".content."+mediaType, validRefs, result, baseURL)
 	}
 }
@@ -629,7 +640,9 @@ func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pat
 			v.validateRequestBodyRef(op.RequestBody, opPath+".requestBody", validRefs, result, baseURL)
 		}
 
-		v.validateCallbackRefs(op.Callbacks, opPath+".callbacks", version, validRefs, result, baseURL, seen)
+		if len(op.Callbacks) > 0 {
+			v.validateCallbackRefs(op.Callbacks, opPath+".callbacks", version, validRefs, result, baseURL, seen)
+		}
 
 		// Validate callbacks written as Reference Objects
 		for name, ref := range op.CallbackRefs {
