@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -501,8 +502,8 @@ func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *Validatio
 		}
 
 		// Validate callbacks written as Reference Objects. The Callback Object
-		// form holds path items rather than a $ref, and its contents are reached
-		// through the schema traversal instead. See parser.Callback.
+		// form holds path items rather than a $ref, and is checked below. See
+		// parser.Callback.
 		for name, ref := range doc.Components.CallbackRefs {
 			if ref != nil {
 				v.validateRef(ref.Ref, "components.callbacks."+name, validRefs, result, baseURL)
@@ -540,8 +541,8 @@ func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *Validatio
 }
 
 // validatePathItemRefs validates a Path Item's $ref, parameters and operations.
-// seen holds the path items already visited on the way here through callbacks,
-// which ends a loop in a document built in Go. It is nil outside a callback.
+// seen holds the path items already checked in this group of callbacks, which
+// ends a loop in a document built in Go. It is nil outside a callback.
 func (v *Validator) validatePathItemRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
 	if pathItem == nil || seen[pathItem] {
 		return
@@ -561,11 +562,15 @@ func (v *Validator) validatePathItemRefs(pathItem *parser.PathItem, pathPrefix s
 
 // validateCallbackRefs validates the refs in the path items of callbacks.
 func (v *Validator) validateCallbackRefs(callbacks map[string]*parser.Callback, path string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
-	for name, callback := range callbacks {
+	// Sorted, so that a path item shared between callbacks is always reported at
+	// the same one.
+	for _, name := range maputil.SortedKeys(callbacks) {
+		callback := callbacks[name]
 		if callback == nil {
 			continue
 		}
-		for expression, pathItem := range *callback {
+		for _, expression := range maputil.SortedKeys(*callback) {
+			pathItem := (*callback)[expression]
 			if httputil.IsExtensionKey(expression) {
 				continue
 			}

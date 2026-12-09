@@ -29,3 +29,25 @@ func TestSchemaHandlerReachesEveryPosition(t *testing.T) {
 	}
 	assert.Empty(t, missed)
 }
+
+// A document built in Go can put a media type inside the content of its own
+// encoding header. The walk has to end.
+func TestWalkEndsOnAMediaTypeLoop(t *testing.T) {
+	mt := &parser.MediaType{}
+	mt.ItemEncoding = &parser.Encoding{Headers: map[string]*parser.Header{
+		"X-Loop": {Content: map[string]*parser.MediaType{"text/plain": mt}},
+		"X-Leaf": {},
+	}}
+	result := &parser.ParseResult{Document: &parser.OAS3Document{
+		OpenAPI:    "3.2.0",
+		Components: &parser.Components{MediaTypes: map[string]*parser.MediaType{"M": mt}},
+	}}
+
+	var headers []string
+	require.NoError(t, Walk(result, WithHeaderHandler(func(wc *WalkContext, _ *parser.Header) Action {
+		headers = append(headers, wc.Name)
+		return Continue
+	})))
+
+	assert.Equal(t, []string{"X-Leaf"}, headers)
+}

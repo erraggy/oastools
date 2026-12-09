@@ -2,6 +2,7 @@ package schemautil
 
 import (
 	"iter"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -22,52 +23,107 @@ func DottedMember(path, name string) string {
 // with its path under base, ending in ".headers". member joins a map key to a
 // path. Encodings held by name come in sorted order.
 //
-// An Encoding Object that holds others is read once, so a document built in Go
-// whose encodings form a loop still ends. A media type with no encoding headers
-// costs no allocation.
+// A header whose content leads back to mt is left out. Only a document built in
+// Go can hold one, and a caller that follows header content then always ends.
+//
+// A media type whose encodings have no headers and hold no other encodings costs
+// no allocation.
 func EncodingHeaders(mt *parser.MediaType, base string, member func(path, name string) string) iter.Seq2[string, map[string]*parser.Header] {
 	return func(yield func(string, map[string]*parser.Header) bool) {
-		if mt == nil || !mayHoldHeaders(mt) {
-			return
-		}
-		// Only an encoding that holds others can close a loop.
-		var seen map[*parser.Encoding]bool
+		allEncodingHeaders(mt, base, member, func(path string, headers map[string]*parser.Header) bool {
+			headers = withoutLoops(mt, headers)
+			return len(headers) == 0 || yield(path, headers)
+		})
+	}
+}
 
-		var held func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path string, depth int) bool
-		visit := func(enc *parser.Encoding, path string, depth int) bool {
-			if enc == nil || depth > maxEncodingDepth || seen[enc] {
-				return true
-			}
-			if len(enc.Headers) > 0 && !yield(path+".headers", enc.Headers) {
-				return false
-			}
-			if !nests(enc) {
-				return true
-			}
-			if seen == nil {
-				seen = make(map[*parser.Encoding]bool)
-			}
-			seen[enc] = true
-			return held(enc.Encoding, enc.ItemEncoding, enc.PrefixEncoding, path, depth+1)
-		}
-		held = func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path string, depth int) bool {
-			for _, name := range maputil.SortedKeys(byName) {
-				if !visit(byName[name], member(path+".encoding", name), depth) {
-					return false
-				}
-			}
-			if item != nil && !visit(item, path+".itemEncoding", depth) {
-				return false
-			}
-			for i, enc := range prefix {
-				if !visit(enc, path+".prefixEncoding["+strconv.Itoa(i)+"]", depth) {
-					return false
-				}
-			}
+// allEncodingHeaders is [EncodingHeaders] with every header kept.
+func allEncodingHeaders(mt *parser.MediaType, base string, member func(path, name string) string, yield func(string, map[string]*parser.Header) bool) {
+	if mt == nil || !mayHoldHeaders(mt) {
+		return
+	}
+	// Only an encoding that holds others can close a loop of encodings.
+	var seen map[*parser.Encoding]bool
+
+	var held func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path string, depth int) bool
+	visit := func(enc *parser.Encoding, path string, depth int) bool {
+		if enc == nil || depth > maxEncodingDepth || seen[enc] {
 			return true
 		}
-		held(mt.Encoding, mt.ItemEncoding, mt.PrefixEncoding, base, 0)
+		if len(enc.Headers) > 0 && !yield(path+".headers", enc.Headers) {
+			return false
+		}
+		if !nests(enc) {
+			return true
+		}
+		if seen == nil {
+			seen = make(map[*parser.Encoding]bool)
+		}
+		seen[enc] = true
+		return held(enc.Encoding, enc.ItemEncoding, enc.PrefixEncoding, path, depth+1)
 	}
+	held = func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path string, depth int) bool {
+		for _, name := range maputil.SortedKeys(byName) {
+			if !visit(byName[name], member(path+".encoding", name), depth) {
+				return false
+			}
+		}
+		if item != nil && !visit(item, path+".itemEncoding", depth) {
+			return false
+		}
+		for i, enc := range prefix {
+			if !visit(enc, path+".prefixEncoding["+strconv.Itoa(i)+"]", depth) {
+				return false
+			}
+		}
+		return true
+	}
+	held(mt.Encoding, mt.ItemEncoding, mt.PrefixEncoding, base, 0)
+}
+
+// withoutLoops returns headers without those whose content leads back to mt,
+// copying the map only when there is one to drop.
+func withoutLoops(mt *parser.MediaType, headers map[string]*parser.Header) map[string]*parser.Header {
+	kept := headers
+	copied := false
+	for name, header := range headers {
+		if header == nil || len(header.Content) == 0 || !leadsTo(header, mt, make(map[*parser.MediaType]bool)) {
+			continue
+		}
+		if !copied {
+			kept, copied = maps.Clone(headers), true
+		}
+		delete(kept, name)
+	}
+	return kept
+}
+
+// leadsTo reports whether target is reached from header through content and
+// encoding headers.
+func leadsTo(header *parser.Header, target *parser.MediaType, seen map[*parser.MediaType]bool) bool {
+	for _, mt := range header.Content {
+		if mt == target {
+			return true
+		}
+		if mt == nil || seen[mt] {
+			continue
+		}
+		seen[mt] = true
+		found := false
+		allEncodingHeaders(mt, "", DottedMember, func(_ string, headers map[string]*parser.Header) bool {
+			for _, next := range headers {
+				if next != nil && leadsTo(next, target, seen) {
+					found = true
+					break
+				}
+			}
+			return !found
+		})
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 // nests reports whether enc holds other Encoding Objects.

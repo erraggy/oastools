@@ -53,3 +53,20 @@ func TestRenameRewritesRefAtEveryPosition(t *testing.T) {
 	}
 	assert.Empty(t, left)
 }
+
+func TestPruneKeepsUnreferencedMediaTypeComponents(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.2.0",
+		OASVersion: parser.OASVersion320,
+		Info:       &parser.Info{Title: "t", Version: "1"},
+		Components: &parser.Components{
+			Schemas:    map[string]*parser.Schema{"Unused": {Type: "string"}},
+			MediaTypes: map[string]*parser.MediaType{"M": {Schema: &parser.Schema{Type: "string"}}},
+		},
+	}
+
+	fixed := fixPositions(t, doc, FixTypePrunedUnusedSchema)
+
+	require.NotNil(t, fixed.Components)
+	assert.Contains(t, fixed.Components.MediaTypes, "M")
+}
