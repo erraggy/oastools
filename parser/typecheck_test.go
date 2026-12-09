@@ -166,6 +166,12 @@ func TestIntegerBounds(t *testing.T) {
 		result, err := ParseWithOptions(WithBytes(spec(n)))
 		require.NoError(t, err, n)
 		assert.Equal(t, wantFault, len(faultPathsOf(t, result.Errors)) > 0, n)
+		minLength := result.Document.(*OAS3Document).Components.Schemas["A"].MinLength
+		if wantFault {
+			assert.Nil(t, minLength, n)
+		} else {
+			assert.NotNil(t, minLength, n)
+		}
 	}
 }
 
@@ -203,4 +209,40 @@ components:
 		found = found || strings.Contains(e.Error(), "duplicate key at 'components.schemas.A.properties.1'")
 	}
 	assert.True(t, found, "%v", result.Errors)
+}
+
+func TestFaultedRequiredIsNotAlsoReportedAsMissing(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: "yes", schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`
+	result, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 1, "%v", result.Errors)
+	assert.Contains(t, result.Errors[0].Error(), "parameters[0].required")
+
+	explicit := parseSpec(t, `openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: false, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`)
+	require.NotEmpty(t, explicit.Errors, "an explicit false is still reported")
+}
+
+func parseSpec(t *testing.T, spec string) *ParseResult {
+	t.Helper()
+	result, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	return result
 }

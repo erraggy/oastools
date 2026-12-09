@@ -99,23 +99,43 @@ func describeValue(v any) string {
 	}
 }
 
-// withoutFaultedFields drops each error naming, in quotes, a path that a fault
-// already reports: the empty field a fault leaves behind would otherwise draw a
-// "missing required field" error that blames the document for what the fault says.
+// quotedPath returns the text between the first pair of single quotes in a
+// message, which is where both a fault and a structure error name their path.
+func quotedPath(msg string) string {
+	start := strings.IndexByte(msg, '\'')
+	if start < 0 {
+		return ""
+	}
+	end := strings.IndexByte(msg[start+1:], '\'')
+	if end < 0 {
+		return ""
+	}
+	return msg[start+1 : start+1+end]
+}
+
+// withoutFaultedFields drops each structure error that a fault already accounts
+// for, so the empty field a fault leaves behind is not also reported as missing:
+// an error naming a faulted path, or one about `required` naming the object whose
+// `required` is faulted (a path parameter whose `required: "yes"` is not true).
 func withoutFaultedFields(errs, faulted []error) []error {
 	if len(faulted) == 0 || len(errs) == 0 {
 		return errs
 	}
+	paths := make(map[string]bool, len(faulted))
+	requiredOwners := make(map[string]bool)
+	for _, fault := range faulted {
+		path := quotedPath(fault.Error())
+		paths[path] = true
+		if owner, ok := strings.CutSuffix(path, ".required"); ok {
+			requiredOwners[owner] = true
+		}
+	}
 	kept := errs[:0:0]
-outer:
 	for _, err := range errs {
-		for _, fault := range faulted {
-			msg := fault.Error()
-			start := strings.Index(msg, "'")
-			end := strings.Index(msg[start+1:], "'")
-			if start >= 0 && end > 0 && strings.Contains(err.Error(), "'"+msg[start+1:start+1+end]+"'") {
-				continue outer
-			}
+		msg := err.Error()
+		path := quotedPath(msg)
+		if paths[path] || (requiredOwners[path] && strings.Contains(msg, "required")) {
+			continue
 		}
 		kept = append(kept, err)
 	}
