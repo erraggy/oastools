@@ -114,3 +114,20 @@ paths:
 	require.Len(t, issues, 1)
 	assert.Contains(t, issues[0], "Root consumes is dropped")
 }
+
+func TestUpgradeRootConsumesTakenByInheritedBodyParameter(t *testing.T) {
+	const source = `swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /a:
+    parameters:
+      - {name: b, in: body, schema: {type: object}}
+    post:
+      responses:
+        "200": {description: ok}
+    delete: null
+  /nil: null
+`
+	assert.Empty(t, reportsAt(convertSpec(t, source, "3.0.3"), "consumes"))
+}

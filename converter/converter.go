@@ -159,6 +159,9 @@ type Converter struct {
 	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
 	// progress, nil outside one.
 	renames *componentRenames
+	// rootConsumesUsed records that an operation of the OAS 2.0 conversion in
+	// progress took the document's consumes list for a request body.
+	rootConsumesUsed bool
 	// moved is the deep $refs of the conversion in progress, nil when it has
 	// none.
 	moved *movedRefs
