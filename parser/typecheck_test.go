@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -316,5 +317,47 @@ func TestIntegralFloatFillsAnIntegerFieldInJSON(t *testing.T) {
 		require.NotNil(t, a.MaxLength)
 		assert.Equal(t, 3, *a.MaxLength)
 		assert.Equal(t, 10, *a.MinLength)
+	}
+}
+
+// An entry under a null key is dropped by every decoder, as the typed YAML decode
+// drops it, so the properties do not depend on whether a fault sends the document
+// through the map.
+func TestNullKeyAgreesAcrossDecoders(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    A:
+      properties:
+        null: {type: string}
+        ~: {type: string}
+        1: {type: string}
+`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err)
+		assert.Empty(t, result.Errors, "resolve=%v", resolve)
+		props := result.Document.(*OAS3Document).Components.Schemas["A"].Properties
+		assert.Len(t, props, 1, "resolve=%v", resolve)
+		assert.Contains(t, props, "1")
+	}
+}
+
+// A date in a field that holds any value keeps the meaning it has always had, with
+// and without an unquoted status code elsewhere in the document.
+func TestDateInAnyFieldDoesNotDependOnOtherKeys(t *testing.T) {
+	for _, extra := range []string{"", "\npaths:\n  /a:\n    get:\n      responses:\n        200: {description: ok}"} {
+		spec := "openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\ncomponents:\n  schemas:\n    D: {example: 2021-01-01}" + extra
+		if extra == "" {
+			spec += "\npaths: {}"
+		}
+		for _, resolve := range []bool{false, true} {
+			result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+			require.NoError(t, err)
+			example := result.Document.(*OAS3Document).Components.Schemas["D"].Example
+			assert.IsType(t, time.Time{}, example, "resolve=%v extra=%q", resolve, extra)
+		}
 	}
 }

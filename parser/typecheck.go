@@ -30,16 +30,14 @@ import (
 type faults struct {
 	errs []error
 	segs []faultSeg
-	// foreignMap records an object whose keys are not all strings, and
-	// timestamp a date where a string is expected. The YAML decoder produces
-	// map[any]any for the first (as for `200:` under responses) and time.Time for
-	// the second, and neither can be read back as the text the document wrote.
-	foreignMap bool
-	timestamp  bool
-	// viaMap records a value only decodeFromMap reads as the document means it: an
-	// integral number written with a decimal point (`3.0`) in an integer field,
-	// which the JSON struct decoder refuses.
-	viaMap bool
+	// timestamp records a date where a string is expected. The YAML decoder reads
+	// an unquoted date as a time.Time, which cannot be handed back as the text the
+	// document wrote.
+	timestamp bool
+	// integralFloat records an integral number held as a float64 in an integer
+	// field. A JSON document holds every number that way, so it cannot tell `3`
+	// from `3.0`, which the JSON struct decoder refuses for an integer field.
+	integralFloat bool
 }
 
 type faultSeg struct {
@@ -75,11 +73,7 @@ func (f *faults) wrong(want string, got any) {
 		// An entry written as null is an empty one, as it is for every decoder.
 		return
 	}
-	switch got.(type) {
-	case map[any]any:
-		f.foreignMap = true
-		return
-	case time.Time:
+	if _, ok := got.(time.Time); ok {
 		f.timestamp = true
 		return
 	}
@@ -158,21 +152,27 @@ func withoutFaultedFields(errs, faulted []error) []error {
 // typeCheck is what checkDocumentTypes found in a document.
 type typeCheck struct {
 	// data is the document to read from here on: the one given, or when YAML
-	// spelled an object key or a date in a way its decoder cannot hand back as
-	// text, the document read again with those scalars kept as strings.
+	// wrote a date where a string belongs, the document read again with its dates
+	// kept as text.
 	data map[string]any
 	// faults are the wrong-typed values, in a stable order.
 	faults []error
-	// useMap reports that the document has to be built by decodeFromMap, because
-	// of a fault or of a value the struct decoders read differently.
+	// useMap reports that a fault means the document has to be built by
+	// decodeFromMap.
 	useMap bool
+	// integralFloat is faults' counterpart for JSON: a number the struct decoder
+	// may refuse, so a failed struct decode is retried from the map.
+	integralFloat bool
+	// datesAsText reports that data holds its dates as text, so a document read
+	// again from its bytes has to as well.
+	datesAsText bool
 }
 
-// checkDocumentTypes runs the check over a decoded document. yamlSource is the
-// document's bytes when it is YAML, which is what lets a key or date be read as
-// the text written; it is nil for JSON. It returns no faults for a version it has
-// no check for, which the decode that follows refuses.
-func checkDocumentTypes(data map[string]any, version string, yamlSource []byte) typeCheck {
+// checkDocumentTypes runs the check over a decoded document. root is the document's
+// yaml.Node when it is YAML, which is what lets a date be read as the text written;
+// it is nil for JSON. It returns no faults for a version it has no check for, which
+// the decode that follows refuses.
+func checkDocumentTypes(data map[string]any, version string, root *yaml.Node) typeCheck {
 	v, ok := ParseVersion(version)
 	if !ok {
 		return typeCheck{data: data}
@@ -186,10 +186,14 @@ func checkDocumentTypes(data map[string]any, version string, yamlSource []byte) 
 		}
 	}
 	run()
-	if (f.foreignMap || f.timestamp) && yamlSource != nil {
-		// Only a document with such a scalar pays for reading it again.
-		if rebuilt, ok := rereadYAMLScalarsAsText(yamlSource); ok {
-			data = rebuilt
+	datesAsText := false
+	if f.timestamp && root != nil {
+		datesAsText = true
+		// Only a document with a date in a string field pays for decoding again.
+		retagTimestampsAsText(root)
+		var again map[string]any
+		if root.Decode(&again) == nil {
+			data = again
 			f = faults{segs: f.segs[:0]}
 			run()
 		}
@@ -197,46 +201,63 @@ func checkDocumentTypes(data map[string]any, version string, yamlSource []byte) 
 	// The checks range over maps, so the order they find faults in changes from
 	// run to run; each message carries its full path, which makes it a stable key.
 	slices.SortFunc(f.errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
-	return typeCheck{data: data, faults: f.errs, useMap: len(f.errs) > 0 || f.viaMap}
+	return typeCheck{data: data, faults: f.errs, useMap: len(f.errs) > 0, integralFloat: f.integralFloat, datesAsText: datesAsText}
 }
 
-// rereadYAMLScalarsAsText decodes a YAML document into map[string]any with each
-// object key, and each date, kept as the text the document wrote. The default
-// decode turns `0x1F` into 31, `1.10` into 1.1 and a date into a time.Time, none
-// of which is what the typed YAML decode reads (it takes the text), and it makes
-// `1` and `1.0` the same key.
-func rereadYAMLScalarsAsText(src []byte) (map[string]any, bool) {
+// decodeYAMLMap decodes a YAML document into map[string]any, with each object key
+// kept as the text the document wrote. Decoding straight into the map turns the
+// key `0x1F` into 31 and `1.10` into 1.1, makes `1` and `1.0` one key, and gives
+// an object with an unquoted `200:` key the type map[any]any, which decodeFromMap
+// cannot read. The typed YAML decode takes the key's text, so this does too. The
+// returned node is the document, for checkDocumentTypes to read dates from.
+func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	var root yaml.Node
-	if err := yaml.Unmarshal(src, &root); err != nil {
-		return nil, false
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return nil, nil, err
 	}
-	retagScalarsAsText(&root)
+	if root.Kind == 0 {
+		return nil, &root, nil // an empty document
+	}
+	retagKeysAsText(&root)
 	var out map[string]any
 	if err := root.Decode(&out); err != nil {
-		return nil, false
+		return nil, nil, err
 	}
-	return out, true
+	return out, &root, nil
 }
 
-func retagScalarsAsText(n *yaml.Node) {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.ShortTag() == "!!timestamp" {
-			n.Tag = yamlTagStr
-		}
-	case yaml.MappingNode:
+// retagKeysAsText marks each scalar object key that is not already a string or a
+// merge key as one, which decodes it as its text. An entry under a null key is
+// left out: the typed YAML decode drops it, and map[string]any has no key for it.
+func retagKeysAsText(n *yaml.Node) {
+	if n.Kind == yaml.MappingNode {
+		kept := n.Content[:0]
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			if key := n.Content[i]; key.Kind == yaml.ScalarNode {
-				if tag := key.ShortTag(); tag != yamlTagStr && tag != "!!merge" {
+			key, value := n.Content[i], n.Content[i+1]
+			if key.Kind == yaml.ScalarNode {
+				switch key.ShortTag() {
+				case "!!null":
+					continue
+				case "!!int", "!!float", "!!bool", "!!timestamp":
 					key.Tag = yamlTagStr
 				}
 			}
-			retagScalarsAsText(n.Content[i+1])
+			kept = append(kept, key, value)
 		}
-	default:
-		for _, c := range n.Content {
-			retagScalarsAsText(c)
-		}
+		n.Content = kept
+	}
+	for _, c := range n.Content {
+		retagKeysAsText(c)
+	}
+}
+
+// retagTimestampsAsText marks each date scalar as a string.
+func retagTimestampsAsText(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && n.ShortTag() == "!!timestamp" {
+		n.Tag = yamlTagStr
+	}
+	for _, c := range n.Content {
+		retagTimestampsAsText(c)
 	}
 }
 
@@ -278,12 +299,12 @@ func faultInt(m map[string]any, key string, f *faults) {
 	switch n := v.(type) {
 	case float64:
 		if n == math.Trunc(n) && n >= math.MinInt && n < -math.MinInt64 {
-			f.viaMap = true
+			f.integralFloat = true
 			return
 		}
 	case float32:
 		if float64(n) == math.Trunc(float64(n)) {
-			f.viaMap = true
+			f.integralFloat = true
 			return
 		}
 	case int, int8, int16, int32, int64, uint8, uint16, uint32:

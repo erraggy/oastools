@@ -476,8 +476,8 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	}
 
 	// First pass: parse to generic map to detect OAS version
-	var rawData map[string]any
-	if err := yaml.Unmarshal(data, &rawData); err != nil {
+	rawData, rootNode, err := decodeYAMLMap(data)
+	if err != nil {
 		return nil, fmt.Errorf("parser: failed to parse YAML/JSON: %w", err)
 	}
 
@@ -490,13 +490,13 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Check the types before references are resolved: resolution inlines a shared
 	// subtree at every place it is used, and a fault in one would be reported at
 	// each of them.
-	tc := checkDocumentTypes(rawData, version, data)
+	tc := checkDocumentTypes(rawData, version, rootNode)
 	rawData = tc.data
 
 	// Resolve references if enabled (before semver-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, baseDir, baseURL, result)
+		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.datesAsText, baseDir, baseURL, result)
 	}
 
 	result.Data = rawData
@@ -547,7 +547,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 //   - result: the ParseResult to append warnings to and set source maps on
 //
 // Returns the (possibly re-parsed) map and whether circular refs were detected.
-func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, baseDir, baseURL string, result *ParseResult) (map[string]any, bool) {
+func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, datesAsText bool, baseDir, baseURL string, result *ParseResult) (map[string]any, bool) {
 	resolver := p.newRefResolver(baseDir, baseURL)
 
 	// If building source maps, pass the source map to the resolver
@@ -573,7 +573,7 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 		for _, e := range joinedErrors(err) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
 		}
-		if fresh, derr := decodeOriginal(originalBytes); derr == nil {
+		if fresh, derr := decodeOriginal(originalBytes, datesAsText); derr == nil {
 			return fresh, false
 		}
 		return partial, circular
@@ -591,7 +591,7 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 
 	// Circular refs or resolution error — shallow copy may have created Go
 	// pointer cycles. Re-parse from original bytes and re-resolve with deep copy.
-	freshData, err := decodeOriginal(originalBytes)
+	freshData, err := decodeOriginal(originalBytes, datesAsText)
 	if err != nil {
 		// If re-parse fails, return the cyclic data with a warning.
 		// This shouldn't happen since the same bytes parsed successfully before.
@@ -668,7 +668,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, baseDir, baseURL, result)
+		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.datesAsText, baseDir, baseURL, result)
 	}
 
 	result.Data = rawData
@@ -692,6 +692,14 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
 	} else {
 		doc, oasVersion, err = p.parseVersionSpecificJSON(data, version)
+		if err != nil && tc.integralFloat {
+			// The struct decoder refuses `3.0` for an integer field, which every
+			// other decoder reads as 3; the map holds both as one float64.
+			structErr := err
+			if doc, oasVersion, err = decodeDocumentFromMap(rawData, version); err == nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("parser: read the document from its generic form after the struct decode failed: %v", structErr))
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -1302,10 +1310,17 @@ func joinedErrors(err error) []error {
 // but it refuses a repeated object key, which encoding/json accepts (the last
 // value wins) and which the JSON path therefore parsed; JSON is tried when YAML
 // refuses.
-func decodeOriginal(data []byte) (map[string]any, error) {
-	var m map[string]any
-	yamlErr := yaml.Unmarshal(data, &m)
+func decodeOriginal(data []byte, datesAsText bool) (map[string]any, error) {
+	m, root, yamlErr := decodeYAMLMap(data)
 	if yamlErr == nil {
+		if datesAsText && root != nil && root.Kind != 0 {
+			// The caller read dates as text, so a document read again does too.
+			retagTimestampsAsText(root)
+			var again map[string]any
+			if root.Decode(&again) == nil {
+				return again, nil
+			}
+		}
 		return m, nil
 	}
 	var j map[string]any
