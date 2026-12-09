@@ -361,3 +361,51 @@ func TestDateInAnyFieldDoesNotDependOnOtherKeys(t *testing.T) {
 		}
 	}
 }
+
+// The retry from the map is for the one thing the struct decoder refuses that the
+// others accept. A failure for any other reason stays a failure, whether or not an
+// integer field in the document holds an integral number.
+func TestJSONStructDecodeFailureIsNotRetried(t *testing.T) {
+	for name, schema := range map[string]string{
+		"wrong-typed key spelled in other case":            `{"MaxLength":"x"}`,
+		"same, with an integral number in another field":   `{"MaxLength":"x","minLength":1}`,
+		"fractional number in a key spelled in other case": `{"MaxLength":3.5,"minLength":1}`,
+	} {
+		spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":` + schema + `}}}`
+		_, err := ParseWithOptions(WithBytes([]byte(spec)))
+		require.Error(t, err, name)
+	}
+}
+
+// Only the dates a fault names are read as text: a date in a field that holds any
+// value is the same with and without resolution and without a date elsewhere.
+func TestOnlyDatesInStringFieldsAreReadAsText(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: T, version: 2024-01-01}
+paths: {}
+components:
+  schemas:
+    D: {example: 2021-01-01}
+`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err)
+		doc := result.Document.(*OAS3Document)
+		assert.Equal(t, "2024-01-01", doc.Info.Version, "resolve=%v", resolve)
+		assert.IsType(t, time.Time{}, doc.Components.Schemas["D"].Example, "resolve=%v", resolve)
+	}
+}
+
+// Whatever tag a key carries, it is read as its text and the document can be
+// written back out.
+func TestKeyWithAnUnusualTagIsReadAsText(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+x-k:
+  !!binary aGk=: b
+`)))
+	require.NoError(t, err)
+	_, err = json.Marshal(result.Data)
+	assert.NoError(t, err)
+}
