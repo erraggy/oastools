@@ -136,3 +136,71 @@ func TestWrongTypedValueDoesNotHideTheOperations(t *testing.T) {
 	assert.Equal(t, []string{"definitions.Pet.required"}, faultPathsOf(t, result.Errors))
 	assert.Equal(t, "listPets", result.Document.(*OAS2Document).Paths["/pets"].Get.OperationID)
 }
+
+// A fault leaves its field empty, and the empty field is not also reported as
+// missing: the fault already says why.
+func TestFaultedFieldIsNotAlsoReportedMissing(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(wrongTypedSpec)))
+	require.NoError(t, err)
+	for _, e := range result.Errors {
+		assert.NotContains(t, e.Error(), "missing required field 'info.title'")
+	}
+
+	absent, err := ParseWithOptions(WithBytes([]byte("openapi: 3.1.0\ninfo: {version: \"1\"}\npaths: {}\n")))
+	require.NoError(t, err)
+	require.NotEmpty(t, absent.Errors)
+	assert.Contains(t, absent.Errors[0].Error(), "missing required field 'info.title'")
+}
+
+func TestIntegerBounds(t *testing.T) {
+	spec := func(n string) []byte {
+		return []byte(`{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":{"minLength":` + n + `}}}}`)
+	}
+	for n, wantFault := range map[string]bool{
+		"3":                    false,
+		"9223372036854774784":  false,
+		"9223372036854775808":  true,
+		"-9223372036854775808": false,
+		"3.5":                  true,
+	} {
+		result, err := ParseWithOptions(WithBytes(spec(n)))
+		require.NoError(t, err, n)
+		assert.Equal(t, wantFault, len(faultPathsOf(t, result.Errors)) > 0, n)
+	}
+}
+
+func TestServerVariableDefaultFaultIsReportedOnce(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.0.3
+info: {title: T, version: "1"}
+servers:
+  - url: https://{v}.example.com
+    variables:
+      v: {default: 5}
+paths: {}
+`)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"servers[0].variables.v.default"}, faultPathsOf(t, result.Errors))
+}
+
+// Two keys that read alike as strings cannot both be kept; the loss is reported.
+func TestCollidingKeysAreReported(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    A:
+      title: 5
+      properties:
+        01: {type: string}
+        "1": {type: integer}
+`)))
+	if err != nil {
+		t.Skip("the YAML decoder refuses the duplicate before the check sees it: ", err)
+	}
+	var found bool
+	for _, e := range result.Errors {
+		found = found || strings.Contains(e.Error(), "duplicate key at 'components.schemas.A.properties.1'")
+	}
+	assert.True(t, found, "%v", result.Errors)
+}

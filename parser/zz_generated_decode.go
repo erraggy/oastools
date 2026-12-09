@@ -2318,7 +2318,6 @@ func checkServerVariable(m map[string]any, f *faults) {
 	faultStringSlice(m, "enum", f)
 	faultString(m, "default", f)
 	faultString(m, "description", f)
-	faultString(m, "default", f)
 }
 
 func (x *Tag) decodeFromMap(m map[string]any) {

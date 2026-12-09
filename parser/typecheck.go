@@ -99,6 +99,29 @@ func describeValue(v any) string {
 	}
 }
 
+// withoutFaultedFields drops each error naming, in quotes, a path that a fault
+// already reports: the empty field a fault leaves behind would otherwise draw a
+// "missing required field" error that blames the document for what the fault says.
+func withoutFaultedFields(errs, faulted []error) []error {
+	if len(faulted) == 0 || len(errs) == 0 {
+		return errs
+	}
+	kept := errs[:0:0]
+outer:
+	for _, err := range errs {
+		for _, fault := range faulted {
+			msg := fault.Error()
+			start := strings.Index(msg, "'")
+			end := strings.Index(msg[start+1:], "'")
+			if start >= 0 && end > 0 && strings.Contains(err.Error(), "'"+msg[start+1:start+1+end]+"'") {
+				continue outer
+			}
+		}
+		kept = append(kept, err)
+	}
+	return kept
+}
+
 // checkDocumentTypes runs the check over a decoded document and returns its
 // faults. It returns nil for a version it has no check for, which the decode
 // that follows refuses.
@@ -119,35 +142,48 @@ func checkDocumentTypes(data map[string]any, version string) []error {
 	if f.foreignMap {
 		// Rewrite the document's objects as map[string]any, as the JSON decoder
 		// builds them, and check again. Only a document with such an object pays.
-		normalizeMapKeys(data)
+		collisions := make([]error, 0, len(f.errs))
+		normalizeMapKeys(data, &faults{segs: f.segs[:0]}, &collisions)
 		f = faults{segs: f.segs[:0]}
 		run()
+		f.errs = append(collisions, f.errs...)
 	}
 	return f.errs
 }
 
 // normalizeMapKeys rewrites every map[any]any under m as a map[string]any, in
-// place, spelling a key that is not a string as fmt.Sprint does.
-func normalizeMapKeys(m map[string]any) {
+// place, spelling a key that is not a string as fmt.Sprint does. Two keys that
+// spell alike (`01` and "1") cannot both be kept, so each is reported.
+func normalizeMapKeys(m map[string]any, f *faults, collisions *[]error) {
 	for k, v := range m {
-		m[k] = normalizeValue(v)
+		f.push(k)
+		m[k] = normalizeValue(v, f, collisions)
+		f.pop()
 	}
 }
 
-func normalizeValue(v any) any {
+func normalizeValue(v any, f *faults, collisions *[]error) any {
 	switch t := v.(type) {
 	case map[string]any:
-		normalizeMapKeys(t)
+		normalizeMapKeys(t, f, collisions)
 		return t
 	case map[any]any:
 		out := make(map[string]any, len(t))
 		for k, val := range t {
-			out[fmt.Sprint(k)] = normalizeValue(val)
+			key := fmt.Sprint(k)
+			f.push(key)
+			if _, dup := out[key]; dup {
+				*collisions = append(*collisions, fmt.Errorf("parser: duplicate key at '%s': two keys of the object are spelled alike once read as strings", f.path()))
+			}
+			out[key] = normalizeValue(val, f, collisions)
+			f.pop()
 		}
 		return out
 	case []any:
 		for i, e := range t {
-			t[i] = normalizeValue(e)
+			f.pushIndex(i)
+			t[i] = normalizeValue(e, f, collisions)
+			f.pop()
 		}
 		return t
 	default:
@@ -192,7 +228,7 @@ func faultInt(m map[string]any, key string, f *faults) {
 	}
 	switch n := v.(type) {
 	case float64:
-		if n == math.Trunc(n) && n >= math.MinInt && n <= math.MaxInt {
+		if n == math.Trunc(n) && n >= math.MinInt && n < -math.MinInt64 {
 			return
 		}
 	case float32:

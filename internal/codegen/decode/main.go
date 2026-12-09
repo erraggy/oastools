@@ -44,6 +44,9 @@ type fieldInfo struct {
 	JSONKey   string // JSON/YAML key from struct tag
 	Strategy  string // decode strategy key
 	ElemType  string // element type name for slices/maps of OAS structs
+	// SkipCheck is set on an absent_string field whose key another field already
+	// holds as a string, so the key is type-checked once.
+	SkipCheck bool
 }
 
 // polymorphicFields maps "StructName.FieldName" to true for fields where
@@ -224,6 +227,17 @@ func checkOAS3Document(m map[string]any, f *faults) {}
 				Strategy:  strategy,
 				ElemType:  elemType,
 			})
+		}
+
+		for i := range fields {
+			if fields[i].Strategy != "absent_string" {
+				continue
+			}
+			for _, other := range fields {
+				if other.Strategy == "string" && other.JSONKey == fields[i].JSONKey {
+					fields[i].SkipCheck = true
+				}
+			}
 		}
 
 		targets = append(targets, decodeTarget{
@@ -611,7 +625,9 @@ func check{{.Name}}(m map[string]any, f *faults) {
 {{- if eq .Strategy "string"}}
 	faultString(m, "{{.JSONKey}}", f)
 {{- else if eq .Strategy "absent_string"}}
+{{- if not .SkipCheck}}
 	faultString(m, "{{.JSONKey}}", f)
+{{- end}}
 {{- else if eq .Strategy "bool"}}
 	faultBool(m, "{{.JSONKey}}", f)
 {{- else if eq .Strategy "ptr_bool"}}

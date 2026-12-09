@@ -520,7 +520,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := p.validateStructure(result)
+		validationErrors := withoutFaultedFields(p.validateStructure(result), typeFaults)
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 
@@ -692,7 +692,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := p.validateStructure(result)
+		validationErrors := withoutFaultedFields(p.validateStructure(result), typeFaults)
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 
