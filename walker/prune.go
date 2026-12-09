@@ -31,10 +31,12 @@ const (
 	reachExample        = kindExample | kindRef
 	reachLink           = kindLink | kindRef
 	reachSecurityScheme = kindSecurityScheme | kindRef
-	reachMediaType      = kindMediaType | reachSchema | reachExample
-	reachHeader         = kindHeader | kindRef | reachSchema | reachMediaType | reachExample
-	reachParameter      = kindParameter | kindRef | reachSchema | reachMediaType | reachExample
-	reachRequestBody    = kindRequestBody | kindRef | reachMediaType
+	// Media types and headers contain one another, through content and through
+	// an encoding's headers, so they share one set.
+	reachMediaType   = kindMediaType | kindHeader | reachSchema | reachExample
+	reachHeader      = reachMediaType
+	reachParameter   = kindParameter | kindRef | reachSchema | reachMediaType | reachExample
+	reachRequestBody = kindRequestBody | kindRef | reachMediaType
 	// An OAS 2.0 response holds a schema directly; a 3.x one through its content.
 	reachResponse = kindResponse | kindRef | reachHeader | reachMediaType | reachSchema | reachLink
 	// Path items, operations and callbacks contain one another, so they share

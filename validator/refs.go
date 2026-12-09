@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -298,6 +299,47 @@ func (v *Validator) validateParameterRef(param *parser.Parameter, path string, v
 	if param.Schema != nil {
 		v.validateSchemaRefs(param.Schema, path+".schema", validRefs, result, baseURL)
 	}
+	v.validateContentRefs(param.Content, path, validRefs, result, baseURL)
+}
+
+// validateHeaderRef validates a header's $ref and the schema refs it holds.
+func (v *Validator) validateHeaderRef(header *parser.Header, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
+	if header == nil {
+		return
+	}
+	if header.Ref != "" {
+		v.validateRef(header.Ref, path, validRefs, result, baseURL)
+	}
+	if header.Schema != nil {
+		v.validateSchemaRefs(header.Schema, path+".schema", validRefs, result, baseURL)
+	}
+	v.validateContentRefs(header.Content, path, validRefs, result, baseURL)
+}
+
+// validateContentRefs validates the refs in each media type of a content map.
+func (v *Validator) validateContentRefs(content map[string]*parser.MediaType, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
+	for mediaType, mt := range content {
+		v.validateMediaTypeRefs(mt, path+".content."+mediaType, validRefs, result, baseURL)
+	}
+}
+
+// validateMediaTypeRefs validates the refs in a media type, its encoding
+// headers included.
+func (v *Validator) validateMediaTypeRefs(mt *parser.MediaType, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
+	if mt == nil {
+		return
+	}
+	if mt.Schema != nil {
+		v.validateSchemaRefs(mt.Schema, path+".schema", validRefs, result, baseURL)
+	}
+	if mt.ItemSchema != nil {
+		v.validateSchemaRefs(mt.ItemSchema, path+".itemSchema", validRefs, result, baseURL)
+	}
+	for headersPath, headers := range schemautil.EncodingHeaders(mt, path, schemautil.DottedMember) {
+		for name, header := range headers {
+			v.validateHeaderRef(header, headersPath+"."+name, validRefs, result, baseURL)
+		}
+	}
 }
 
 // validateOperationResponses validates all responses for an operation.
@@ -331,24 +373,12 @@ func (v *Validator) validateResponseRef(response *parser.Response, path string, 
 		v.validateSchemaRefs(response.Schema, path+".schema", validRefs, result, baseURL)
 	}
 
-	// Validate content schemas (OAS 3.x)
-	for mediaType, mediaTypeObj := range response.Content {
-		if mediaTypeObj != nil && mediaTypeObj.Schema != nil {
-			v.validateSchemaRefs(mediaTypeObj.Schema, path+".content."+mediaType+".schema", validRefs, result, baseURL)
-		}
-	}
+	// Validate content (OAS 3.x)
+	v.validateContentRefs(response.Content, path, validRefs, result, baseURL)
 
 	// Validate headers
 	for headerName, header := range response.Headers {
-		if header != nil {
-			headerPath := path + ".headers." + headerName
-			if header.Ref != "" {
-				v.validateRef(header.Ref, headerPath, validRefs, result, baseURL)
-			}
-			if header.Schema != nil {
-				v.validateSchemaRefs(header.Schema, headerPath+".schema", validRefs, result, baseURL)
-			}
-		}
+		v.validateHeaderRef(header, path+".headers."+headerName, validRefs, result, baseURL)
 	}
 
 	// Validate links (OAS 3.x)
@@ -369,12 +399,7 @@ func (v *Validator) validateRequestBodyRef(requestBody *parser.RequestBody, path
 		v.validateRef(requestBody.Ref, path, validRefs, result, baseURL)
 	}
 
-	// Validate content schemas
-	for mediaType, mediaTypeObj := range requestBody.Content {
-		if mediaTypeObj != nil && mediaTypeObj.Schema != nil {
-			v.validateSchemaRefs(mediaTypeObj.Schema, path+".content."+mediaType+".schema", validRefs, result, baseURL)
-		}
-	}
+	v.validateContentRefs(requestBody.Content, path, validRefs, result, baseURL)
 }
 
 // validateOAS2Refs validates all $ref values in an OAS 2.0 document
@@ -486,65 +511,74 @@ func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *Validatio
 
 		// Validate headers
 		for name, header := range doc.Components.Headers {
-			if header != nil {
-				headerPath := "components.headers." + name
-				if header.Ref != "" {
-					v.validateRef(header.Ref, headerPath, validRefs, result, baseURL)
-				}
-				if header.Schema != nil {
-					v.validateSchemaRefs(header.Schema, headerPath+".schema", validRefs, result, baseURL)
-				}
-			}
+			v.validateHeaderRef(header, "components.headers."+name, validRefs, result, baseURL)
 		}
+
+		// Validate media types (OAS 3.2+)
+		for name, mt := range doc.Components.MediaTypes {
+			v.validateMediaTypeRefs(mt, "components.mediaTypes."+name, validRefs, result, baseURL)
+		}
+
+		// Validate path items (OAS 3.1+)
+		for name, pathItem := range doc.Components.PathItems {
+			v.validatePathItemRefs(pathItem, "components.pathItems."+name, doc.OASVersion, validRefs, result, baseURL, nil)
+		}
+
+		// Validate the path items of callbacks
+		v.validateCallbackRefs(doc.Components.Callbacks, "components.callbacks", doc.OASVersion, validRefs, result, baseURL, nil)
 	}
 
 	// Validate refs in paths
-	if doc.Paths != nil {
-		for pathPattern, pathItem := range doc.Paths {
-			if pathItem == nil {
-				continue
-			}
-
-			pathPrefix := "paths." + pathPattern
-
-			// Validate PathItem $ref
-			if pathItem.Ref != "" {
-				v.validateRef(pathItem.Ref, pathPrefix, validRefs, result, baseURL)
-			}
-
-			// Validate path-level parameters
-			for i, param := range pathItem.Parameters {
-				if param != nil {
-					v.validateParameterRef(param, pathPrefix+".parameters["+strconv.Itoa(i)+"]", validRefs, result, baseURL)
-				}
-			}
-
-			// Validate each operation
-			v.validatePathItemOperationRefs(pathItem, pathPrefix, doc.OASVersion, validRefs, result, baseURL)
-		}
+	for pathPattern, pathItem := range doc.Paths {
+		v.validatePathItemRefs(pathItem, "paths."+pathPattern, doc.OASVersion, validRefs, result, baseURL, nil)
 	}
 
 	// Validate refs in webhooks (OAS 3.1+)
 	for webhookName, pathItem := range doc.Webhooks {
-		if pathItem == nil {
+		v.validatePathItemRefs(pathItem, "webhooks."+webhookName, doc.OASVersion, validRefs, result, baseURL, nil)
+	}
+}
+
+// validatePathItemRefs validates a Path Item's $ref, parameters and operations.
+// seen holds the path items already visited on the way here through callbacks,
+// which ends a loop in a document built in Go. It is nil outside a callback.
+func (v *Validator) validatePathItemRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
+	if pathItem == nil || seen[pathItem] {
+		return
+	}
+	if seen != nil {
+		seen[pathItem] = true
+	}
+
+	if pathItem.Ref != "" {
+		v.validateRef(pathItem.Ref, pathPrefix, validRefs, result, baseURL)
+	}
+	for i, param := range pathItem.Parameters {
+		v.validateParameterRef(param, pathPrefix+".parameters["+strconv.Itoa(i)+"]", validRefs, result, baseURL)
+	}
+	v.validatePathItemOperationRefs(pathItem, pathPrefix, version, validRefs, result, baseURL, seen)
+}
+
+// validateCallbackRefs validates the refs in the path items of callbacks.
+func (v *Validator) validateCallbackRefs(callbacks map[string]*parser.Callback, path string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
+	for name, callback := range callbacks {
+		if callback == nil {
 			continue
 		}
-
-		pathPrefix := "webhooks." + webhookName
-
-		// Validate PathItem $ref
-		if pathItem.Ref != "" {
-			v.validateRef(pathItem.Ref, pathPrefix, validRefs, result, baseURL)
+		for expression, pathItem := range *callback {
+			if httputil.IsExtensionKey(expression) {
+				continue
+			}
+			if seen == nil {
+				seen = make(map[*parser.PathItem]bool)
+			}
+			v.validatePathItemRefs(pathItem, path+"."+name+"."+expression, version, validRefs, result, baseURL, seen)
 		}
-
-		// Validate webhook operations
-		v.validatePathItemOperationRefs(pathItem, pathPrefix, doc.OASVersion, validRefs, result, baseURL)
 	}
 }
 
 // validatePathItemOperationRefs validates $ref values within all operations of a PathItem.
-// This is used by both paths and webhooks validation to avoid code duplication.
-func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string) {
+func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
 	operations := parser.GetOperations(pathItem, version)
 	for method, op := range operations {
 		if op == nil {
@@ -564,6 +598,8 @@ func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pat
 		if op.RequestBody != nil {
 			v.validateRequestBodyRef(op.RequestBody, opPath+".requestBody", validRefs, result, baseURL)
 		}
+
+		v.validateCallbackRefs(op.Callbacks, opPath+".callbacks", version, validRefs, result, baseURL, seen)
 
 		// Validate callbacks written as Reference Objects
 		for name, ref := range op.CallbackRefs {

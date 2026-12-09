@@ -4,7 +4,9 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemarefs"
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -73,9 +75,7 @@ func (g *RefGraph) recordPathItemOAS3(path string, pathItem *parser.PathItem, ve
 		// Record request body schema references
 		if op.RequestBody != nil && op.RequestBody.Content != nil {
 			for mediaType, content := range op.RequestBody.Content {
-				if content != nil && content.Schema != nil {
-					g.recordOperationSchemaRef(content.Schema, baseRef, UsageTypeRequest, "", "", mediaType)
-				}
+				g.recordMediaTypeSchemaRefs(content, baseRef, UsageTypeRequest, "", mediaType)
 			}
 		}
 
@@ -154,9 +154,7 @@ func (g *RefGraph) recordPathItemCallbackOAS3(pathItem *parser.PathItem, baseRef
 		// Record request body
 		if op.RequestBody != nil && op.RequestBody.Content != nil {
 			for mediaType, content := range op.RequestBody.Content {
-				if content != nil && content.Schema != nil {
-					g.recordOperationSchemaRef(content.Schema, callbackRef, UsageTypeCallback, "", "", mediaType)
-				}
+				g.recordMediaTypeSchemaRefs(content, callbackRef, UsageTypeCallback, "", mediaType)
 			}
 		}
 
@@ -178,15 +176,33 @@ func (g *RefGraph) recordPathItemCallbackOAS3(pathItem *parser.PathItem, baseRef
 func (g *RefGraph) recordResponseSchemaRefs(response *parser.Response, baseRef OperationRef, statusCode string) {
 	// Record content schema references
 	for mediaType, content := range response.Content {
-		if content != nil && content.Schema != nil {
-			g.recordOperationSchemaRef(content.Schema, baseRef, UsageTypeResponse, statusCode, "", mediaType)
-		}
+		g.recordMediaTypeSchemaRefs(content, baseRef, UsageTypeResponse, statusCode, mediaType)
 	}
 
 	// Record header schema references
 	for headerName, header := range response.Headers {
 		if header != nil && header.Schema != nil {
 			g.recordOperationSchemaRef(header.Schema, baseRef, UsageTypeHeader, statusCode, headerName, "")
+		}
+	}
+}
+
+// recordMediaTypeSchemaRefs records the schema references of one media type: its
+// schema, its itemSchema and those of its encoding headers.
+func (g *RefGraph) recordMediaTypeSchemaRefs(mt *parser.MediaType, baseRef OperationRef, usage UsageType, statusCode, mediaType string) {
+	if mt == nil {
+		return
+	}
+	for _, schema := range []*parser.Schema{mt.Schema, mt.ItemSchema} {
+		if schema != nil {
+			g.recordOperationSchemaRef(schema, baseRef, usage, statusCode, "", mediaType)
+		}
+	}
+	for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
+		for _, name := range maputil.SortedKeys(headers) {
+			if header := headers[name]; header != nil && header.Schema != nil {
+				g.recordOperationSchemaRef(header.Schema, baseRef, usage, statusCode, "", mediaType)
+			}
 		}
 	}
 }

@@ -623,7 +623,28 @@ func (w *Walker) walkOAS3Components(components *parser.Components, basePath stri
 	if err := w.walkComponentExamples(components, basePath, state); err != nil {
 		return err
 	}
-	return w.walkComponentPathItems(components, basePath, state)
+	if err := w.walkComponentPathItems(components, basePath, state); err != nil {
+		return err
+	}
+	return w.walkComponentMediaTypes(components, basePath, state)
+}
+
+// walkComponentMediaTypes walks the reusable Media Type Objects of OAS 3.2+.
+func (w *Walker) walkComponentMediaTypes(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachMediaType) {
+		return nil
+	}
+	for _, name := range maputil.SortedKeys(components.MediaTypes) {
+		if w.stopped {
+			return nil
+		}
+		if mt := components.MediaTypes[name]; mt != nil {
+			if err := w.walkMediaType(name, mt, basePath+".mediaTypes['"+name+"']", state); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (w *Walker) walkComponentSchemas(components *parser.Components, basePath string, state *walkState) error {

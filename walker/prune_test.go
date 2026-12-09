@@ -37,6 +37,21 @@ func fullContent() map[string]*parser.MediaType {
 	}
 }
 
+// encodedMediaType adds the positions a Media Type Object has besides schema.
+func encodedMediaType() *parser.MediaType {
+	encoding := func() *parser.Encoding {
+		return &parser.Encoding{Headers: map[string]*parser.Header{
+			"X-E": {Ref: "#/eh", Schema: fullSchema(), Content: fullContent(), Examples: fullExamples()},
+		}}
+	}
+	return &parser.MediaType{
+		ItemSchema:     fullSchema(),
+		Encoding:       map[string]*parser.Encoding{"file": encoding()},
+		ItemEncoding:   encoding(),
+		PrefixEncoding: []*parser.Encoding{encoding()},
+	}
+}
+
 func fullHeaders() map[string]*parser.Header {
 	return map[string]*parser.Header{
 		"X-H": {Ref: "#/h", Schema: fullSchema(), Content: fullContent(), Examples: fullExamples()},
@@ -73,7 +88,9 @@ func fullOperation(depth int) *parser.Operation {
 	op := &parser.Operation{
 		ExternalDocs: &parser.ExternalDocs{URL: "https://example.com"},
 		Parameters:   []*parser.Parameter{fullParameter()},
-		RequestBody:  &parser.RequestBody{Ref: "#/rb", Content: fullContent()},
+		RequestBody: &parser.RequestBody{Ref: "#/rb", Content: map[string]*parser.MediaType{
+			"multipart/mixed": encodedMediaType(),
+		}},
 		Responses:    fullResponses(),
 		CallbackRefs: map[string]*parser.Reference{"ref": {Ref: "#/cb"}},
 	}
@@ -111,6 +128,7 @@ func fullDocuments() map[string]*parser.ParseResult {
 				Callbacks:       map[string]*parser.Callback{"C": fullCallback(1)},
 				CallbackRefs:    map[string]*parser.Reference{"CR": {Ref: "#/cb"}},
 				PathItems:       map[string]*parser.PathItem{"I": fullPathItem(1)},
+				MediaTypes:      map[string]*parser.MediaType{"M": encodedMediaType()},
 			},
 		}},
 		"oas2": {Document: &parser.OAS2Document{

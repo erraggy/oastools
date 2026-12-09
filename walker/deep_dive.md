@@ -556,8 +556,10 @@ All handler options (e.g., `WithSchemaHandler`, `WithOperationHandler`) work dir
 4. Servers
 5. Paths → PathItems → Operations → Parameters, RequestBody, Responses, Callbacks
 6. Webhooks (OAS 3.1+)
-7. Components (schemas, responses, parameters, requestBodies, headers, securitySchemes, links, callbacks, examples, pathItems)
+7. Components (schemas, responses, parameters, requestBodies, headers, securitySchemes, links, callbacks, examples, pathItems, mediaTypes)
 8. Tags
+
+Within a Media Type Object: schema, itemSchema, the headers of each Encoding Object (nested ones included), then examples.
 
 ### OAS 2.0 Documents
 

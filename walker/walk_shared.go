@@ -215,12 +215,38 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 		}
 	}
 
+	// ItemSchema (OAS 3.2+)
+	if mt.ItemSchema != nil && w.reaches(reachSchema) {
+		schemaState := mtState.clone()
+		schemaState.name = "" // Clear name for nested schemas
+		if err := w.walkSchema(mt.ItemSchema, basePath+".itemSchema", 0, schemaState); err != nil {
+			return err
+		}
+	}
+
+	// Headers of the Encoding Objects
+	if w.reaches(reachHeader) {
+		for headersPath, headers := range schemautil.EncodingHeaders(mt, basePath, bracketMember) {
+			if w.stopped {
+				return nil
+			}
+			if err := w.walkHeaders(headers, headersPath, mtState); err != nil {
+				return err
+			}
+		}
+	}
+
 	// Examples
 	if mt.Examples != nil && w.reaches(reachExample) {
 		w.walkExamples(mt.Examples, basePath+".examples", mtState)
 	}
 
 	return nil
+}
+
+// bracketMember joins a map key to a JSONPath.
+func bracketMember(path, name string) string {
+	return path + "['" + name + "']"
 }
 
 // walkExamples walks a map of Examples.

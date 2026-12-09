@@ -245,6 +245,7 @@ func (rt *refTracker) trackParameterRefs(param *parser.Parameter, opRef operatio
 	if param.Schema != nil {
 		rt.trackSchemaRefs(param.Schema, opRef, components, make(map[string]bool))
 	}
+	rt.trackContentRefs(param.Content, opRef, components, make(map[string]bool))
 }
 
 // trackParameterRefsOAS2 tracks refs in an OAS2 parameter.
@@ -262,11 +263,7 @@ func (rt *refTracker) trackRequestBodyRefs(rb *parser.RequestBody, opRef operati
 	if rb.Ref != "" {
 		rt.addRef(rb.Ref, opRef)
 	}
-	for _, mt := range rb.Content {
-		if mt != nil && mt.Schema != nil {
-			rt.trackSchemaRefs(mt.Schema, opRef, components, visited)
-		}
-	}
+	rt.trackContentRefs(rb.Content, opRef, components, visited)
 }
 
 // trackResponseRefs tracks refs in a response.
@@ -274,14 +271,40 @@ func (rt *refTracker) trackResponseRefs(resp *parser.Response, opRef operationRe
 	if resp.Ref != "" {
 		rt.addRef(resp.Ref, opRef)
 	}
-	for _, mt := range resp.Content {
-		if mt != nil && mt.Schema != nil {
+	rt.trackContentRefs(resp.Content, opRef, components, visited)
+	for _, header := range resp.Headers {
+		rt.trackHeaderRefs(header, opRef, components, visited)
+	}
+}
+
+// trackHeaderRefs tracks the schema refs a header holds.
+func (rt *refTracker) trackHeaderRefs(header *parser.Header, opRef operationRef, components *parser.Components, visited map[string]bool) {
+	if header == nil {
+		return
+	}
+	if header.Schema != nil {
+		rt.trackSchemaRefs(header.Schema, opRef, components, visited)
+	}
+	rt.trackContentRefs(header.Content, opRef, components, visited)
+}
+
+// trackContentRefs tracks the schema refs in each media type of a content map,
+// encoding headers included.
+func (rt *refTracker) trackContentRefs(content map[string]*parser.MediaType, opRef operationRef, components *parser.Components, visited map[string]bool) {
+	for _, mt := range content {
+		if mt == nil {
+			continue
+		}
+		if mt.Schema != nil {
 			rt.trackSchemaRefs(mt.Schema, opRef, components, visited)
 		}
-	}
-	for _, header := range resp.Headers {
-		if header != nil && header.Schema != nil {
-			rt.trackSchemaRefs(header.Schema, opRef, components, visited)
+		if mt.ItemSchema != nil {
+			rt.trackSchemaRefs(mt.ItemSchema, opRef, components, visited)
+		}
+		for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
+			for _, header := range headers {
+				rt.trackHeaderRefs(header, opRef, components, visited)
+			}
 		}
 	}
 }
