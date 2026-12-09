@@ -79,7 +79,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	}
 
 	c.reportOAS2FormDataDefinitions(src, result)
-	c.reportUnusedRootConsumes(src, dst, result)
+	c.reportUnusedRootConsumes(src, result)
 
 	// Handle external docs
 	if src.ExternalDocs != nil {
@@ -587,20 +587,26 @@ func bodyParamKey(param *parser.Parameter) string {
 	return param.In + ":" + param.Name
 }
 
-// reportUnusedRootConsumes reports a root consumes list that no converted operation
-// took, because none has a request body to carry it.
-func (c *Converter) reportUnusedRootConsumes(src *parser.OAS2Document, dst *parser.OAS3Document, result *ConversionResult) {
+// reportUnusedRootConsumes reports a root consumes list that no operation took:
+// none has a body or formData parameter that falls back to it, either because
+// there is no such parameter or because the operation lists its own consumes.
+func (c *Converter) reportUnusedRootConsumes(src *parser.OAS2Document, result *ConversionResult) {
 	if len(src.Consumes) == 0 {
 		return
 	}
-	for _, item := range dst.Paths {
-		for _, op := range parser.GetOperations(item, dst.OASVersion) {
-			if op != nil && op.RequestBody != nil {
-				return
+	for _, item := range src.Paths {
+		for _, op := range parser.GetOperations(item, src.OASVersion) {
+			if op == nil || len(op.Consumes) > 0 {
+				continue
+			}
+			for _, param := range op.Parameters {
+				if param != nil && (param.In == parser.ParamInBody || param.In == paramInFormData) {
+					return
+				}
 			}
 		}
 	}
 	c.addInfoWithContext(result, "consumes",
-		"Root consumes is dropped: no operation has a body or formData parameter to give a request body",
-		"An OAS 3.x request body is written only for a body or formData parameter")
+		"Root consumes is dropped: no operation with a body or formData parameter uses it",
+		"An OAS 3.x request body is written only for a body or formData parameter, and names its own media types")
 }

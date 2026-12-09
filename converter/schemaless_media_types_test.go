@@ -95,3 +95,22 @@ func TestSchemalessMediaTypesSurviveRoundTrip(t *testing.T) {
 	doc := back.Document.(*parser.OAS2Document)
 	assert.Equal(t, []string{"application/json", "application/xml"}, doc.Paths["/pets"].Get.Produces)
 }
+
+func TestUpgradeReportsRootConsumesEveryBodyOverrides(t *testing.T) {
+	const source = `swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /a:
+    post:
+      consumes: [application/xml]
+      parameters:
+        - {name: b, in: body, schema: {type: object}}
+      responses:
+        "200": {description: ok}
+`
+	result := convertSpec(t, source, "3.0.3")
+	issues := reportsAt(result, "consumes")
+	require.Len(t, issues, 1)
+	assert.Contains(t, issues[0], "Root consumes is dropped")
+}
