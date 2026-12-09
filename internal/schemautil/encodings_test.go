@@ -53,13 +53,22 @@ func TestEncodingHeadersEndsOnALoop(t *testing.T) {
 }
 
 func TestEncodingHeadersStopsWhenAsked(t *testing.T) {
-	mt := &parser.MediaType{ItemEncoding: withHeader(), PrefixEncoding: []*parser.Encoding{withHeader()}}
-	count := 0
-	for range EncodingHeaders(mt, "m", DottedMember) {
-		count++
-		break
+	// Whichever of the three places the first headers are found in, breaking
+	// there reads no further.
+	for name, mt := range map[string]*parser.MediaType{
+		"by name":     {Encoding: map[string]*parser.Encoding{"a": withHeader()}, ItemEncoding: withHeader()},
+		"per item":    {ItemEncoding: withHeader(), PrefixEncoding: []*parser.Encoding{withHeader()}},
+		"by position": {PrefixEncoding: []*parser.Encoding{withHeader(), withHeader()}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			count := 0
+			for range EncodingHeaders(mt, "m", DottedMember) {
+				count++
+				break
+			}
+			assert.Equal(t, 1, count)
+		})
 	}
-	assert.Equal(t, 1, count)
 }
 
 func TestEncodingWithoutHeadersAllocatesNothing(t *testing.T) {

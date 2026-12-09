@@ -67,3 +67,9 @@ func TestRefGraphKeepsTheNameThroughContent(t *testing.T) {
 
 	assert.ElementsMatch(t, []string{"filter", "X-Pet"}, names)
 }
+
+func TestRefGraphSurvivesNilEntries(t *testing.T) {
+	assert.NotPanics(t, func() {
+		buildRefGraphOAS3(refpositiontest.NilEntries(), parser.OASVersion320)
+	})
+}

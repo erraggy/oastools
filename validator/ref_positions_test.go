@@ -39,3 +39,12 @@ func TestDanglingSchemaRefReportedAtEveryPosition(t *testing.T) {
 	}
 	assert.Empty(t, missed)
 }
+
+func TestValidateSurvivesNilEntries(t *testing.T) {
+	doc := refpositiontest.NilEntries()
+
+	assert.NotPanics(t, func() {
+		validateDocument(t, doc)
+		buildRefTrackerOAS3(doc)
+	})
+}

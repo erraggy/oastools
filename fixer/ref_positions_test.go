@@ -76,3 +76,25 @@ func TestPruneKeepsUnreferencedMediaTypeComponents(t *testing.T) {
 	assert.Contains(t, fixed.Components.MediaTypes, "M")
 	assert.NotContains(t, fixed.Components.Schemas, "Unused")
 }
+
+// MutableInput hands the passes the document itself: the deep copy they get
+// otherwise leaves out most nil map entries (those under paths and callbacks
+// are kept).
+func TestRefPassesSurviveNilEntries(t *testing.T) {
+	fix := func(fixType FixType) *parser.OAS3Document {
+		doc := refpositiontest.NilEntries()
+		_, err := FixWithOptions(
+			WithParsed(parser.ParseResult{Document: doc, OASVersion: doc.OASVersion, Version: doc.OpenAPI, Data: map[string]any{}}),
+			WithEnabledFixes(fixType),
+			WithMutableInput(true),
+		)
+		require.NoError(t, err)
+		return doc
+	}
+
+	assert.NotPanics(t, func() { fix(FixTypePrunedUnusedSchema) })
+
+	var renamed *parser.OAS3Document
+	require.NotPanics(t, func() { renamed = fix(FixTypeRenamedGenericSchema) })
+	assert.Equal(t, "#/components/schemas/Pet_v1", renamed.Components.Schemas["Holder"].Ref)
+}

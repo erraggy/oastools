@@ -62,3 +62,10 @@ func TestWalkEndsOnAMediaTypeLoop(t *testing.T) {
 	assert.Equal(t, []string{"X-A", "X-B"}, headers)
 	assert.Equal(t, []string{"B"}, schemas)
 }
+
+func TestWalkSurvivesNilEntries(t *testing.T) {
+	doc := refpositiontest.NilEntries()
+	opts := stoppingHandlers(func(string) Action { return Continue }, func() {})
+
+	assert.NoError(t, Walk(&parser.ParseResult{Document: doc, OASVersion: doc.OASVersion}, opts...))
+}
