@@ -426,6 +426,7 @@ func isComponentsEmpty(comp *parser.Components) bool {
 		len(comp.Callbacks) == 0 &&
 		len(comp.CallbackRefs) == 0 &&
 		len(comp.PathItems) == 0 &&
+		len(comp.MediaTypes) == 0 &&
 		len(comp.Extra) == 0
 }
 

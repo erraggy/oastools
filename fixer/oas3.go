@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -80,18 +81,7 @@ func (f *Fixer) rewriteAllRefsOAS3(doc *parser.OAS3Document, refRenames map[stri
 
 		// Parameters
 		for _, param := range doc.Components.Parameters {
-			if param == nil {
-				continue
-			}
-			if param.Schema != nil {
-				rewriteSchemaRefs(param.Schema, refRenames)
-			}
-			// Content schemas
-			for _, mt := range param.Content {
-				if mt != nil && mt.Schema != nil {
-					rewriteSchemaRefs(mt.Schema, refRenames)
-				}
-			}
+			f.rewriteParameterRefs(param, refRenames)
 		}
 
 		// Responses
@@ -106,17 +96,12 @@ func (f *Fixer) rewriteAllRefsOAS3(doc *parser.OAS3Document, refRenames map[stri
 
 		// Headers
 		for _, header := range doc.Components.Headers {
-			if header == nil {
-				continue
-			}
-			if header.Schema != nil {
-				rewriteSchemaRefs(header.Schema, refRenames)
-			}
-			for _, mt := range header.Content {
-				if mt != nil && mt.Schema != nil {
-					rewriteSchemaRefs(mt.Schema, refRenames)
-				}
-			}
+			f.rewriteHeaderRefs(header, refRenames)
+		}
+
+		// Media types (OAS 3.2+)
+		for _, mt := range doc.Components.MediaTypes {
+			f.rewriteMediaTypeRefs(mt, refRenames)
 		}
 
 		// Callbacks
@@ -153,17 +138,7 @@ func (f *Fixer) rewritePathItemRefs(pathItem *parser.PathItem, refRenames map[st
 
 	// Path-level parameters
 	for _, param := range pathItem.Parameters {
-		if param == nil {
-			continue
-		}
-		if param.Schema != nil {
-			rewriteSchemaRefs(param.Schema, refRenames)
-		}
-		for _, mt := range param.Content {
-			if mt != nil && mt.Schema != nil {
-				rewriteSchemaRefs(mt.Schema, refRenames)
-			}
-		}
+		f.rewriteParameterRefs(param, refRenames)
 	}
 
 	// Operations
@@ -173,6 +148,9 @@ func (f *Fixer) rewritePathItemRefs(pathItem *parser.PathItem, refRenames map[st
 	}
 
 	for _, op := range operations {
+		f.rewriteOperationRefs(op, refRenames)
+	}
+	for _, op := range pathItem.AdditionalOperations {
 		f.rewriteOperationRefs(op, refRenames)
 	}
 }
@@ -185,17 +163,7 @@ func (f *Fixer) rewriteOperationRefs(op *parser.Operation, refRenames map[string
 
 	// Parameters
 	for _, param := range op.Parameters {
-		if param == nil {
-			continue
-		}
-		if param.Schema != nil {
-			rewriteSchemaRefs(param.Schema, refRenames)
-		}
-		for _, mt := range param.Content {
-			if mt != nil && mt.Schema != nil {
-				rewriteSchemaRefs(mt.Schema, refRenames)
-			}
-		}
+		f.rewriteParameterRefs(param, refRenames)
 	}
 
 	// Request body
@@ -226,12 +194,7 @@ func (f *Fixer) rewriteRequestBodyRefs(reqBody *parser.RequestBody, refRenames m
 	if reqBody == nil {
 		return
 	}
-
-	for _, mt := range reqBody.Content {
-		if mt != nil && mt.Schema != nil {
-			rewriteSchemaRefs(mt.Schema, refRenames)
-		}
-	}
+	f.rewriteContentRefs(reqBody.Content, refRenames)
 }
 
 // rewriteResponseRefs rewrites $refs in a response.
@@ -239,26 +202,55 @@ func (f *Fixer) rewriteResponseRefs(resp *parser.Response, refRenames map[string
 	if resp == nil {
 		return
 	}
-
-	// Content schemas
-	for _, mt := range resp.Content {
-		if mt != nil && mt.Schema != nil {
-			rewriteSchemaRefs(mt.Schema, refRenames)
-		}
-	}
-
-	// Header schemas
+	f.rewriteContentRefs(resp.Content, refRenames)
 	for _, header := range resp.Headers {
-		if header == nil {
-			continue
-		}
-		if header.Schema != nil {
-			rewriteSchemaRefs(header.Schema, refRenames)
-		}
-		for _, mt := range header.Content {
-			if mt != nil && mt.Schema != nil {
-				rewriteSchemaRefs(mt.Schema, refRenames)
-			}
+		f.rewriteHeaderRefs(header, refRenames)
+	}
+}
+
+// rewriteParameterRefs rewrites $refs in a parameter.
+func (f *Fixer) rewriteParameterRefs(param *parser.Parameter, refRenames map[string]string) {
+	if param == nil {
+		return
+	}
+	if param.Schema != nil {
+		rewriteSchemaRefs(param.Schema, refRenames)
+	}
+	f.rewriteContentRefs(param.Content, refRenames)
+}
+
+// rewriteHeaderRefs rewrites $refs in a header.
+func (f *Fixer) rewriteHeaderRefs(header *parser.Header, refRenames map[string]string) {
+	if header == nil {
+		return
+	}
+	if header.Schema != nil {
+		rewriteSchemaRefs(header.Schema, refRenames)
+	}
+	f.rewriteContentRefs(header.Content, refRenames)
+}
+
+// rewriteContentRefs rewrites $refs in each media type of a content map.
+func (f *Fixer) rewriteContentRefs(content map[string]*parser.MediaType, refRenames map[string]string) {
+	for _, mt := range content {
+		f.rewriteMediaTypeRefs(mt, refRenames)
+	}
+}
+
+// rewriteMediaTypeRefs rewrites $refs in a media type, its encoding headers included.
+func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames map[string]string) {
+	if mt == nil {
+		return
+	}
+	if mt.Schema != nil {
+		rewriteSchemaRefs(mt.Schema, refRenames)
+	}
+	if mt.ItemSchema != nil {
+		rewriteSchemaRefs(mt.ItemSchema, refRenames)
+	}
+	for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
+		for _, header := range headers {
+			f.rewriteHeaderRefs(header, refRenames)
 		}
 	}
 }

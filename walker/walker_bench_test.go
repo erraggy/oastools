@@ -1,6 +1,7 @@
 package walker
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -273,5 +274,43 @@ func BenchmarkWalkOAS2(b *testing.B) {
 				return Continue
 			}),
 		)
+	}
+}
+
+// BenchmarkWalkOperationsOnly walks for operations through a document whose
+// bulk is in places the walk has no handler for.
+func BenchmarkWalkOperationsOnly(b *testing.B) {
+	schema := &parser.Schema{
+		Type: "object",
+		Properties: map[string]*parser.Schema{
+			"id":   {Type: "integer"},
+			"name": {Type: "string"},
+		},
+	}
+	content := map[string]*parser.MediaType{"application/json": {Schema: schema}}
+	paths := make(parser.Paths)
+	schemas := make(map[string]*parser.Schema)
+	for i := range 100 {
+		name := strconv.Itoa(i)
+		paths["/resources/"+name] = &parser.PathItem{
+			Get: &parser.Operation{
+				Parameters: []*parser.Parameter{{Name: "id", In: "query", Schema: schema}},
+				Responses:  &parser.Responses{Codes: map[string]*parser.Response{"200": {Content: content}}},
+			},
+		}
+		schemas["Schema"+name] = schema
+	}
+	result := &parser.ParseResult{
+		Document: &parser.OAS3Document{
+			OpenAPI:    "3.0.3",
+			Paths:      paths,
+			Components: &parser.Components{Schemas: schemas},
+		},
+		OASVersion: parser.OASVersion303,
+	}
+	handler := WithOperationHandler(func(*WalkContext, *parser.Operation) Action { return Continue })
+
+	for b.Loop() {
+		_ = Walk(result, handler)
 	}
 }

@@ -66,14 +66,14 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 	}
 
 	// Paths
-	if doc.Paths != nil {
+	if doc.Paths != nil && w.reaches(kindPath|reachPathItem) {
 		if err := w.walkOAS2Paths(doc.Paths, "$.paths", state); err != nil {
 			return err
 		}
 	}
 
 	// Definitions (schemas) - these are components in OAS 2.0
-	if doc.Definitions != nil {
+	if doc.Definitions != nil && w.reaches(reachSchema) {
 		defState := state.clone()
 		defState.isComponent = true
 
@@ -93,7 +93,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 	}
 
 	// Parameters (reusable) - these are components in OAS 2.0
-	if doc.Parameters != nil {
+	if doc.Parameters != nil && w.reaches(reachParameter) {
 		paramState := state.clone()
 		paramState.isComponent = true
 
@@ -113,7 +113,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 	}
 
 	// Responses (reusable) - these are components in OAS 2.0
-	if doc.Responses != nil {
+	if doc.Responses != nil && w.reaches(reachResponse) {
 		respState := state.clone()
 		respState.isComponent = true
 
@@ -133,7 +133,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 	}
 
 	// SecurityDefinitions - these are components in OAS 2.0
-	if doc.SecurityDefinitions != nil {
+	if doc.SecurityDefinitions != nil && w.reaches(reachSecurityScheme) {
 		ssState := state.clone()
 		ssState.isComponent = true
 
@@ -214,7 +214,7 @@ func (w *Walker) walkOAS2Paths(paths parser.Paths, basePath string, state *walkS
 			}
 		}
 
-		if continueToChildren {
+		if continueToChildren && w.reaches(reachPathItem) {
 			if err := w.walkOAS2PathItem(pathItem, itemPath, pathState); err != nil {
 				return err
 			}
@@ -225,6 +225,10 @@ func (w *Walker) walkOAS2Paths(paths parser.Paths, basePath string, state *walkS
 
 // walkOAS2PathItem walks a single PathItem.
 func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Check for $ref
 	if w.handleRef(pathItem.Ref, basePath, RefNodePathItem, state) == Stop {
 		return nil
@@ -250,12 +254,14 @@ func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath string, st
 	defer state.popParent()
 
 	// PathItem-level parameters
-	for i, param := range pathItem.Parameters {
-		if w.stopped {
-			return nil
-		}
-		if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
-			return err
+	if w.reaches(reachParameter) {
+		for i, param := range pathItem.Parameters {
+			if w.stopped {
+				return nil
+			}
+			if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -298,6 +304,10 @@ func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath string, st
 
 // walkOAS2Operation walks a single Operation.
 func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Operation pre-visit handler
 	continueToChildren := true
 	if w.onOperation != nil {
@@ -328,17 +338,19 @@ func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath string, state 
 	}
 
 	// Parameters
-	for i, param := range op.Parameters {
-		if w.stopped {
-			return nil
-		}
-		if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
-			return err
+	if w.reaches(reachParameter) {
+		for i, param := range op.Parameters {
+			if w.stopped {
+				return nil
+			}
+			if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
+				return err
+			}
 		}
 	}
 
 	// Responses
-	if op.Responses != nil {
+	if op.Responses != nil && w.reaches(reachResponse) {
 		if err := w.walkOAS2Responses(op.Responses, basePath+".responses", state); err != nil {
 			return err
 		}
@@ -387,6 +399,10 @@ func (w *Walker) walkOAS2Responses(responses *parser.Responses, basePath string,
 
 // walkOAS2Response walks a single Response (OAS 2.0 style).
 func (w *Walker) walkOAS2Response(resp *parser.Response, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Check for $ref
 	if w.handleRef(resp.Ref, basePath, RefNodeResponse, state) == Stop {
 		return nil
@@ -412,14 +428,14 @@ func (w *Walker) walkOAS2Response(resp *parser.Response, basePath string, state 
 	defer state.popParent()
 
 	// Headers
-	if resp.Headers != nil {
+	if resp.Headers != nil && w.reaches(reachHeader) {
 		if err := w.walkHeaders(resp.Headers, basePath+".headers", state); err != nil {
 			return err
 		}
 	}
 
 	// Schema (OAS 2.0 uses schema directly, not content)
-	if resp.Schema != nil {
+	if resp.Schema != nil && w.reaches(reachSchema) {
 		schemaState := state.clone()
 		schemaState.name = "" // Clear name for nested schemas
 		if err := w.walkSchema(resp.Schema, basePath+".schema", 0, schemaState); err != nil {

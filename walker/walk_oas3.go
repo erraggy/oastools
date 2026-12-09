@@ -78,14 +78,14 @@ func (w *Walker) walkOAS3(doc *parser.OAS3Document, state *walkState) error {
 	}
 
 	// Paths
-	if doc.Paths != nil {
+	if doc.Paths != nil && w.reaches(kindPath|reachPathItem) {
 		if err := w.walkOAS3Paths(doc.Paths, "$.paths", state); err != nil {
 			return err
 		}
 	}
 
 	// Webhooks (OAS 3.1+)
-	if doc.Webhooks != nil {
+	if doc.Webhooks != nil && w.reaches(reachPathItem) {
 		if err := w.walkOAS3Webhooks(doc.Webhooks, "$.webhooks", state); err != nil {
 			return err
 		}
@@ -151,7 +151,7 @@ func (w *Walker) walkOAS3Paths(paths parser.Paths, basePath string, state *walkS
 			}
 		}
 
-		if continueToChildren {
+		if continueToChildren && w.reaches(reachPathItem) {
 			if err := w.walkOAS3PathItem(pathItem, itemPath, pathState); err != nil {
 				return err
 			}
@@ -177,21 +177,8 @@ func (w *Walker) walkOAS3Webhooks(webhooks map[string]*parser.PathItem, basePath
 		webhookState := state.clone()
 		webhookState.pathTemplate = name
 
-		// PathItem handler for webhook
-		continueToChildren := true
-		if w.onPathItem != nil {
-			wc := webhookState.buildContext(itemPath)
-			continueToChildren = w.handleAction(w.onPathItem(wc, pathItem))
-			releaseContext(wc)
-			if w.stopped {
-				return nil
-			}
-		}
-
-		if continueToChildren {
-			if err := w.walkOAS3PathItemOperations(pathItem, itemPath, webhookState); err != nil {
-				return err
-			}
+		if err := w.walkOAS3PathItem(pathItem, itemPath, webhookState); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -199,6 +186,10 @@ func (w *Walker) walkOAS3Webhooks(webhooks map[string]*parser.PathItem, basePath
 
 // walkOAS3PathItem walks a single PathItem.
 func (w *Walker) walkOAS3PathItem(pathItem *parser.PathItem, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Check for $ref
 	if w.handleRef(pathItem.Ref, basePath, RefNodePathItem, state) == Stop {
 		return nil
@@ -224,12 +215,14 @@ func (w *Walker) walkOAS3PathItem(pathItem *parser.PathItem, basePath string, st
 	defer state.popParent()
 
 	// PathItem-level parameters
-	for i, param := range pathItem.Parameters {
-		if w.stopped {
-			return nil
-		}
-		if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
-			return err
+	if w.reaches(reachParameter) {
+		for i, param := range pathItem.Parameters {
+			if w.stopped {
+				return nil
+			}
+			if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -301,6 +294,10 @@ func (w *Walker) walkOAS3PathItemOperations(pathItem *parser.PathItem, basePath 
 
 // walkOAS3Operation walks a single Operation.
 func (w *Walker) walkOAS3Operation(op *parser.Operation, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Operation pre-visit handler
 	continueToChildren := true
 	if w.onOperation != nil {
@@ -331,24 +328,26 @@ func (w *Walker) walkOAS3Operation(op *parser.Operation, basePath string, state 
 	}
 
 	// Parameters
-	for i, param := range op.Parameters {
-		if w.stopped {
-			return nil
-		}
-		if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
-			return err
+	if w.reaches(reachParameter) {
+		for i, param := range op.Parameters {
+			if w.stopped {
+				return nil
+			}
+			if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
+				return err
+			}
 		}
 	}
 
 	// RequestBody
-	if op.RequestBody != nil {
+	if op.RequestBody != nil && w.reaches(reachRequestBody) {
 		if err := w.walkOAS3RequestBody(op.RequestBody, basePath+".requestBody", state); err != nil {
 			return err
 		}
 	}
 
 	// Responses
-	if op.Responses != nil {
+	if op.Responses != nil && w.reaches(reachResponse) {
 		if err := w.walkOAS3Responses(op.Responses, basePath+".responses", state); err != nil {
 			return err
 		}
@@ -384,6 +383,10 @@ func (w *Walker) walkOAS3Operation(op *parser.Operation, basePath string, state 
 
 // walkOAS3RequestBody walks a RequestBody.
 func (w *Walker) walkOAS3RequestBody(reqBody *parser.RequestBody, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Check for $ref
 	if w.handleRef(reqBody.Ref, basePath, RefNodeRequestBody, state) == Stop {
 		return nil
@@ -409,8 +412,10 @@ func (w *Walker) walkOAS3RequestBody(reqBody *parser.RequestBody, basePath strin
 	defer state.popParent()
 
 	// Content
-	if err := w.walkContent(reqBody.Content, basePath+".content", state); err != nil {
-		return err
+	if w.reaches(reachMediaType) {
+		if err := w.walkContent(reqBody.Content, basePath+".content", state); err != nil {
+			return err
+		}
 	}
 
 	// Call post-visit handler after children (but before popParent)
@@ -456,6 +461,10 @@ func (w *Walker) walkOAS3Responses(responses *parser.Responses, basePath string,
 
 // walkOAS3Response walks a single Response.
 func (w *Walker) walkOAS3Response(resp *parser.Response, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Check for $ref
 	if w.handleRef(resp.Ref, basePath, RefNodeResponse, state) == Stop {
 		return nil
@@ -481,21 +490,21 @@ func (w *Walker) walkOAS3Response(resp *parser.Response, basePath string, state 
 	defer state.popParent()
 
 	// Headers
-	if resp.Headers != nil {
+	if resp.Headers != nil && w.reaches(reachHeader) {
 		if err := w.walkHeaders(resp.Headers, basePath+".headers", state); err != nil {
 			return err
 		}
 	}
 
 	// Content
-	if resp.Content != nil {
+	if resp.Content != nil && w.reaches(reachMediaType) {
 		if err := w.walkContent(resp.Content, basePath+".content", state); err != nil {
 			return err
 		}
 	}
 
 	// Links
-	if resp.Links != nil {
+	if resp.Links != nil && w.reaches(reachLink) {
 		for _, name := range maputil.SortedKeys(resp.Links) {
 			if w.stopped {
 				return nil
@@ -534,6 +543,10 @@ func (w *Walker) walkOAS3Response(resp *parser.Response, basePath string, state 
 
 // walkOAS3Callback walks a Callback.
 func (w *Walker) walkOAS3Callback(name string, callback parser.Callback, basePath string, state *walkState) error {
+	if w.stopped {
+		return nil
+	}
+
 	// Callback pre-visit handler
 	cbState := state.clone()
 	cbState.name = name
@@ -610,10 +623,34 @@ func (w *Walker) walkOAS3Components(components *parser.Components, basePath stri
 	if err := w.walkComponentExamples(components, basePath, state); err != nil {
 		return err
 	}
-	return w.walkComponentPathItems(components, basePath, state)
+	if err := w.walkComponentPathItems(components, basePath, state); err != nil {
+		return err
+	}
+	return w.walkComponentMediaTypes(components, basePath, state)
+}
+
+// walkComponentMediaTypes walks the reusable Media Type Objects of OAS 3.2+.
+func (w *Walker) walkComponentMediaTypes(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachMediaType) {
+		return nil
+	}
+	for _, name := range maputil.SortedKeys(components.MediaTypes) {
+		if w.stopped {
+			return nil
+		}
+		if mt := components.MediaTypes[name]; mt != nil {
+			if err := w.walkMediaType(name, mt, basePath+".mediaTypes['"+name+"']", state); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (w *Walker) walkComponentSchemas(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachSchema) {
+		return nil
+	}
 	if components.Schemas == nil {
 		return nil
 	}
@@ -633,6 +670,9 @@ func (w *Walker) walkComponentSchemas(components *parser.Components, basePath st
 }
 
 func (w *Walker) walkComponentResponses(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachResponse) {
+		return nil
+	}
 	if components.Responses == nil {
 		return nil
 	}
@@ -653,6 +693,9 @@ func (w *Walker) walkComponentResponses(components *parser.Components, basePath 
 }
 
 func (w *Walker) walkComponentParameters(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachParameter) {
+		return nil
+	}
 	if components.Parameters == nil {
 		return nil
 	}
@@ -672,6 +715,9 @@ func (w *Walker) walkComponentParameters(components *parser.Components, basePath
 }
 
 func (w *Walker) walkComponentRequestBodies(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachRequestBody) {
+		return nil
+	}
 	if components.RequestBodies == nil {
 		return nil
 	}
@@ -691,6 +737,9 @@ func (w *Walker) walkComponentRequestBodies(components *parser.Components, baseP
 }
 
 func (w *Walker) walkComponentHeaders(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachHeader) {
+		return nil
+	}
 	if components.Headers == nil {
 		return nil
 	}
@@ -698,6 +747,9 @@ func (w *Walker) walkComponentHeaders(components *parser.Components, basePath st
 }
 
 func (w *Walker) walkComponentSecuritySchemes(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachSecurityScheme) {
+		return nil
+	}
 	if components.SecuritySchemes == nil {
 		return nil
 	}
@@ -729,6 +781,9 @@ func (w *Walker) walkComponentSecuritySchemes(components *parser.Components, bas
 }
 
 func (w *Walker) walkComponentLinks(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachLink) {
+		return nil
+	}
 	if components.Links == nil {
 		return nil
 	}
@@ -760,6 +815,9 @@ func (w *Walker) walkComponentLinks(components *parser.Components, basePath stri
 }
 
 func (w *Walker) walkComponentCallbacks(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachPathItem) {
+		return nil
+	}
 	for _, name := range maputil.SortedKeys(components.Callbacks) {
 		if w.stopped {
 			return nil
@@ -783,6 +841,9 @@ func (w *Walker) walkComponentCallbacks(components *parser.Components, basePath 
 // expecting a map of runtime expressions has no use for one. See
 // [parser.Callback].
 func (w *Walker) walkCallbackRefs(refs map[string]*parser.Reference, basePath string, state *walkState) Action {
+	if !w.reaches(kindRef) {
+		return Continue
+	}
 	for _, name := range maputil.SortedKeys(refs) {
 		if w.stopped {
 			return Stop
@@ -799,6 +860,9 @@ func (w *Walker) walkCallbackRefs(refs map[string]*parser.Reference, basePath st
 }
 
 func (w *Walker) walkComponentExamples(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachExample) {
+		return nil
+	}
 	if components.Examples == nil {
 		return nil
 	}
@@ -830,6 +894,9 @@ func (w *Walker) walkComponentExamples(components *parser.Components, basePath s
 }
 
 func (w *Walker) walkComponentPathItems(components *parser.Components, basePath string, state *walkState) error {
+	if !w.reaches(reachPathItem) {
+		return nil
+	}
 	if components.PathItems == nil {
 		return nil
 	}
