@@ -31,23 +31,34 @@ func TestSchemaHandlerReachesEveryPosition(t *testing.T) {
 }
 
 // A document built in Go can put a media type inside the content of its own
-// encoding header. The walk has to end.
+// encoding header, directly or through another. The walk has to end, having
+// seen everything once on the way round.
 func TestWalkEndsOnAMediaTypeLoop(t *testing.T) {
-	mt := &parser.MediaType{}
-	mt.ItemEncoding = &parser.Encoding{Headers: map[string]*parser.Header{
-		"X-Loop": {Content: map[string]*parser.MediaType{"text/plain": mt}},
-		"X-Leaf": {},
+	a := &parser.MediaType{}
+	b := &parser.MediaType{Schema: &parser.Schema{Title: "B"}}
+	a.ItemEncoding = &parser.Encoding{Headers: map[string]*parser.Header{
+		"X-A": {Content: map[string]*parser.MediaType{"text/plain": b}},
+	}}
+	b.ItemEncoding = &parser.Encoding{Headers: map[string]*parser.Header{
+		"X-B": {Content: map[string]*parser.MediaType{"text/plain": a}},
 	}}
 	result := &parser.ParseResult{Document: &parser.OAS3Document{
 		OpenAPI:    "3.2.0",
-		Components: &parser.Components{MediaTypes: map[string]*parser.MediaType{"M": mt}},
+		Components: &parser.Components{MediaTypes: map[string]*parser.MediaType{"M": a}},
 	}}
 
-	var headers []string
-	require.NoError(t, Walk(result, WithHeaderHandler(func(wc *WalkContext, _ *parser.Header) Action {
-		headers = append(headers, wc.Name)
-		return Continue
-	})))
+	var headers, schemas []string
+	require.NoError(t, Walk(result,
+		WithHeaderHandler(func(wc *WalkContext, _ *parser.Header) Action {
+			headers = append(headers, wc.Name)
+			return Continue
+		}),
+		WithSchemaHandler(func(_ *WalkContext, s *parser.Schema) Action {
+			schemas = append(schemas, s.Title)
+			return Continue
+		}),
+	))
 
-	assert.Equal(t, []string{"X-Leaf"}, headers)
+	assert.Equal(t, []string{"X-A", "X-B"}, headers)
+	assert.Equal(t, []string{"B"}, schemas)
 }

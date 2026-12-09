@@ -43,3 +43,22 @@ func TestOperationContextFollowsHeaderAndCallbackRefs(t *testing.T) {
 	assert.NotEmpty(t, tracked["components.headers.H"])
 	assert.NotEmpty(t, tracked["components.callbacks.C"])
 }
+
+func TestOperationContextFollowsPathItemRefs(t *testing.T) {
+	ref := func(name string) *parser.PathItem { return &parser.PathItem{Ref: "#/components/pathItems/" + name} }
+	callback := parser.Callback{"{$request.query.url}": ref("InCallback")}
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.1.0",
+		Paths: parser.Paths{
+			"/a": ref("Path"),
+			"/b": {Post: &parser.Operation{Callbacks: map[string]*parser.Callback{"c": &callback}}},
+		},
+		Webhooks: map[string]*parser.PathItem{"hook": ref("Webhook")},
+	}
+
+	tracked := buildRefTrackerOAS3(doc).componentToOps
+
+	for _, name := range []string{"Path", "InCallback", "Webhook"} {
+		assert.NotEmpty(t, tracked["components.pathItems."+name], name)
+	}
+}

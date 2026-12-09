@@ -142,6 +142,19 @@ func (b *builder) operation(position string) *parser.Operation {
 	}
 }
 
+// callback fills the positions a callback's path item has, and nests one more
+// callback inside its operation.
 func (b *builder) callback(position string) *parser.Callback {
-	return &parser.Callback{"{$request.query.url}": {Post: b.operation(position)}}
+	op := b.operation(position)
+	op.Parameters = []*parser.Parameter{b.parameter(position + "Param")}
+	op.RequestBody = &parser.RequestBody{Content: map[string]*parser.MediaType{
+		"application/json": {Schema: b.schema(position + "Body")},
+	}}
+	op.Callbacks = map[string]*parser.Callback{
+		"nested": {"{$request.query.next}": {Post: b.operation(position + "Nested")}},
+	}
+	return &parser.Callback{"{$request.query.url}": {
+		Parameters: []*parser.Parameter{b.parameter(position + "PathParam")},
+		Post:       op,
+	}}
 }

@@ -585,7 +585,9 @@ func (v *Validator) validateCallbackRefs(callbacks map[string]*parser.Callback, 
 // validatePathItemOperationRefs validates $ref values within all operations of a PathItem.
 func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pathPrefix string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
 	operations := parser.GetOperations(pathItem, version)
-	for method, op := range operations {
+	// Sorted for the same reason the callbacks are: see validateCallbackRefs.
+	for _, method := range maputil.SortedKeys(operations) {
+		op := operations[method]
 		if op == nil {
 			continue
 		}

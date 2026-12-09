@@ -43,3 +43,27 @@ func TestRefGraphCountsAMediaTypeOnce(t *testing.T) {
 
 	assert.Len(t, buildRefGraphOAS3(doc, parser.OASVersion320).operationRefs["Pet"], 1)
 }
+
+func TestRefGraphKeepsTheNameThroughContent(t *testing.T) {
+	content := func() map[string]*parser.MediaType {
+		return map[string]*parser.MediaType{"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/Pet"}}}
+	}
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.1.0",
+		Paths: parser.Paths{"/a": {Get: &parser.Operation{
+			Parameters: []*parser.Parameter{{Name: "filter", In: parser.ParamInQuery, Content: content()}},
+			Responses: &parser.Responses{Default: &parser.Response{
+				Headers: map[string]*parser.Header{"X-Pet": {Content: content()}},
+			}},
+		}}},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Pet": {}}},
+	}
+
+	refs := buildRefGraphOAS3(doc, parser.OASVersion310).operationRefs["Pet"]
+	names := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		names = append(names, ref.ParamName)
+	}
+
+	assert.ElementsMatch(t, []string{"filter", "X-Pet"}, names)
+}

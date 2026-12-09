@@ -98,6 +98,8 @@ func buildRefTrackerOAS2(doc *parser.OAS2Document) *refTracker {
 
 // trackPathItemRefs tracks all refs in a path item for OAS3.
 func (rt *refTracker) trackPathItemRefs(item *parser.PathItem, pathPattern string, isWebhook bool, components *parser.Components) {
+	// A $ref to a path item has no method of its own.
+	rt.addRef(item.Ref, operationRef{Path: pathPattern, IsWebhook: isWebhook})
 	operations := []struct {
 		method string
 		op     *parser.Operation
@@ -247,6 +249,7 @@ func (rt *refTracker) trackCallbackRefs(op *parser.Operation, opRef operationRef
 
 // trackCallbackPathItemRefs tracks the refs of one path item inside a callback.
 func (rt *refTracker) trackCallbackPathItemRefs(item *parser.PathItem, opRef operationRef, components *parser.Components, seen map[*parser.PathItem]bool) {
+	rt.addRef(item.Ref, opRef)
 	for _, param := range item.Parameters {
 		if param != nil {
 			rt.trackParameterRefs(param, opRef, components)
@@ -299,7 +302,9 @@ func (rt *refTracker) trackParameterRefs(param *parser.Parameter, opRef operatio
 	if param.Schema != nil {
 		rt.trackSchemaRefs(param.Schema, opRef, components, make(map[string]bool))
 	}
-	rt.trackContentRefs(param.Content, opRef, components, make(map[string]bool))
+	if len(param.Content) > 0 {
+		rt.trackContentRefs(param.Content, opRef, components, make(map[string]bool))
+	}
 }
 
 // trackParameterRefsOAS2 tracks refs in an OAS2 parameter.

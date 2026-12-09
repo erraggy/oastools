@@ -75,7 +75,7 @@ func (g *RefGraph) recordPathItemOAS3(path string, pathItem *parser.PathItem, ve
 		// Record request body schema references
 		if op.RequestBody != nil && op.RequestBody.Content != nil {
 			for mediaType, content := range op.RequestBody.Content {
-				g.recordMediaTypeSchemaRefs(content, baseRef, UsageTypeRequest, "", mediaType)
+				g.recordMediaTypeSchemaRefs(content, baseRef, UsageTypeRequest, "", "", mediaType)
 			}
 		}
 
@@ -98,36 +98,47 @@ func (g *RefGraph) recordPathItemOAS3(path string, pathItem *parser.PathItem, ve
 			g.recordParameterSchemaRefs(param, baseRef)
 		}
 
-		// Record callback schema references (OAS 3.0+)
-		for callbackName, callback := range op.Callbacks {
-			if callback == nil {
-				continue
-			}
-			for cbPath, cbPathItem := range *callback {
-				if cbPathItem != nil {
-					// Recursively record the callback path item
-					cbRef := OperationRef{
-						Path:        fmt.Sprintf("%s->%s:%s", path, callbackName, cbPath),
-						Method:      method,
-						OperationID: op.OperationID,
-						Tags:        op.Tags,
-						UsageType:   UsageTypeCallback,
-					}
-					g.recordPathItemCallbackOAS3(cbPathItem, cbRef, version)
-				}
-			}
-		}
+		g.recordCallbackSchemaRefs(op, path, baseRef, version, nil)
 	}
 
-	// Also check path-level parameters
 	// Path-level parameters don't have a specific operation
 	for _, param := range pathItem.Parameters {
 		g.recordParameterSchemaRefs(param, OperationRef{Path: path})
 	}
 }
 
+// recordCallbackSchemaRefs records the schema references of an operation's
+// callbacks, and of theirs. from is the path that led to op, and seen holds the
+// path items already recorded on the way.
+func (g *RefGraph) recordCallbackSchemaRefs(op *parser.Operation, from string, opRef OperationRef, version parser.OASVersion, seen map[*parser.PathItem]bool) {
+	for callbackName, callback := range op.Callbacks {
+		if callback == nil {
+			continue
+		}
+		for expression, item := range *callback {
+			if item == nil || seen[item] {
+				continue
+			}
+			if seen == nil {
+				seen = make(map[*parser.PathItem]bool)
+			}
+			seen[item] = true
+
+			callbackRef := OperationRef{
+				Path:        fmt.Sprintf("%s->%s:%s", from, callbackName, expression),
+				Method:      opRef.Method,
+				OperationID: opRef.OperationID,
+				Tags:        opRef.Tags,
+				UsageType:   UsageTypeCallback,
+			}
+			g.recordPathItemCallbackOAS3(item, callbackRef, version, seen)
+			delete(seen, item)
+		}
+	}
+}
+
 // recordPathItemCallbackOAS3 records schema references from a callback PathItem.
-func (g *RefGraph) recordPathItemCallbackOAS3(pathItem *parser.PathItem, baseRef OperationRef, version parser.OASVersion) {
+func (g *RefGraph) recordPathItemCallbackOAS3(pathItem *parser.PathItem, baseRef OperationRef, version parser.OASVersion, seen map[*parser.PathItem]bool) {
 	for _, param := range pathItem.Parameters {
 		g.recordParameterSchemaRefs(param, baseRef)
 	}
@@ -152,10 +163,12 @@ func (g *RefGraph) recordPathItemCallbackOAS3(pathItem *parser.PathItem, baseRef
 			g.recordParameterSchemaRefs(param, callbackRef)
 		}
 
+		g.recordCallbackSchemaRefs(op, baseRef.Path, callbackRef, version, seen)
+
 		// Record request body
 		if op.RequestBody != nil && op.RequestBody.Content != nil {
 			for mediaType, content := range op.RequestBody.Content {
-				g.recordMediaTypeSchemaRefs(content, callbackRef, UsageTypeCallback, "", mediaType)
+				g.recordMediaTypeSchemaRefs(content, callbackRef, UsageTypeCallback, "", "", mediaType)
 			}
 		}
 
@@ -177,7 +190,7 @@ func (g *RefGraph) recordPathItemCallbackOAS3(pathItem *parser.PathItem, baseRef
 func (g *RefGraph) recordResponseSchemaRefs(response *parser.Response, baseRef OperationRef, statusCode string) {
 	// Record content schema references
 	for mediaType, content := range response.Content {
-		g.recordMediaTypeSchemaRefs(content, baseRef, UsageTypeResponse, statusCode, mediaType)
+		g.recordMediaTypeSchemaRefs(content, baseRef, UsageTypeResponse, statusCode, "", mediaType)
 	}
 
 	// Record header schema references
@@ -196,7 +209,7 @@ func (g *RefGraph) recordParameterSchemaRefs(param *parser.Parameter, baseRef Op
 		g.recordOperationSchemaRef(param.Schema, baseRef, UsageTypeParameter, "", param.Name, "")
 	}
 	for _, mediaType := range maputil.SortedKeys(param.Content) {
-		g.recordMediaTypeSchemaRefs(param.Content[mediaType], baseRef, UsageTypeParameter, "", mediaType)
+		g.recordMediaTypeSchemaRefs(param.Content[mediaType], baseRef, UsageTypeParameter, "", param.Name, mediaType)
 	}
 }
 
@@ -210,26 +223,26 @@ func (g *RefGraph) recordHeaderSchemaRefs(header *parser.Header, baseRef Operati
 		g.recordOperationSchemaRef(header.Schema, baseRef, usage, statusCode, headerName, mediaType)
 	}
 	for _, contentType := range maputil.SortedKeys(header.Content) {
-		g.recordMediaTypeSchemaRefs(header.Content[contentType], baseRef, usage, statusCode, contentType)
+		g.recordMediaTypeSchemaRefs(header.Content[contentType], baseRef, usage, statusCode, headerName, contentType)
 	}
 }
 
 // recordMediaTypeSchemaRefs records the schema references of one media type: its
 // schema, its itemSchema and those of its encoding headers. A schema it names in
 // both schema and itemSchema is recorded once.
-func (g *RefGraph) recordMediaTypeSchemaRefs(mt *parser.MediaType, baseRef OperationRef, usage UsageType, statusCode, mediaType string) {
+func (g *RefGraph) recordMediaTypeSchemaRefs(mt *parser.MediaType, baseRef OperationRef, usage UsageType, statusCode, paramName, mediaType string) {
 	if mt == nil {
 		return
 	}
 	if mt.Schema != nil {
-		g.recordOperationSchemaRef(mt.Schema, baseRef, usage, statusCode, "", mediaType)
+		g.recordOperationSchemaRef(mt.Schema, baseRef, usage, statusCode, paramName, mediaType)
 	}
 	if mt.ItemSchema != nil && (mt.Schema == nil || mt.Schema.Ref != mt.ItemSchema.Ref) {
-		g.recordOperationSchemaRef(mt.ItemSchema, baseRef, usage, statusCode, "", mediaType)
+		g.recordOperationSchemaRef(mt.ItemSchema, baseRef, usage, statusCode, paramName, mediaType)
 	}
 	for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
 		for _, name := range maputil.SortedKeys(headers) {
-			g.recordHeaderSchemaRefs(headers[name], baseRef, usage, statusCode, "", mediaType)
+			g.recordHeaderSchemaRefs(headers[name], baseRef, usage, statusCode, paramName, mediaType)
 		}
 	}
 }

@@ -27,8 +27,13 @@ func fixPositions(t *testing.T, doc *parser.OAS3Document, fix FixType) *parser.O
 func TestPruneKeepsSchemaReferencedFromEveryPosition(t *testing.T) {
 	doc, names := refpositiontest.Document(func(position string) string { return position })
 
+	// The control: a schema nothing references is still removed.
+	doc.Components.Schemas["Unreferenced"] = &parser.Schema{Type: "string"}
+
 	fixed := fixPositions(t, doc, FixTypePrunedUnusedSchema)
 
+	require.NotNil(t, fixed.Components)
+	assert.NotContains(t, fixed.Components.Schemas, "Unreferenced")
 	var pruned []string
 	for _, name := range names {
 		if fixed.Components == nil || fixed.Components.Schemas[name] == nil {
@@ -69,4 +74,5 @@ func TestPruneKeepsUnreferencedMediaTypeComponents(t *testing.T) {
 
 	require.NotNil(t, fixed.Components)
 	assert.Contains(t, fixed.Components.MediaTypes, "M")
+	assert.NotContains(t, fixed.Components.Schemas, "Unused")
 }

@@ -488,3 +488,25 @@ func TestCollectCountsAReferenceIntoAComponent(t *testing.T) {
 	assert.Equal(t, [][]string{{"Destination"}, {"Origin"}},
 		d.Split([]string{"Origin", "Destination"}))
 }
+
+// Two names referenced together are told apart wherever the schema tree is,
+// itemSchema included.
+func TestCollectReadsItemSchema(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0",
+		Paths: parser.Paths{"/a": {Post: &parser.Operation{
+			RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
+				"application/jsonl": {ItemSchema: &parser.Schema{Properties: map[string]*parser.Schema{
+					"from": {Ref: "#/components/schemas/Origin"},
+					"to":   {Ref: "#/components/schemas/Destination"},
+				}}},
+			}},
+		}}},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Origin": {}, "Destination": {}}},
+	}
+
+	distinct, err := Collect(doc)
+	require.NoError(t, err)
+
+	assert.Len(t, distinct.Split([]string{"Destination", "Origin"}), 2)
+}

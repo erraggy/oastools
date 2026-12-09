@@ -226,13 +226,8 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 
 	// Headers of the Encoding Objects
 	if w.reaches(reachHeader) {
-		for headersPath, headers := range schemautil.EncodingHeaders(mt, basePath, bracketMember) {
-			if w.stopped {
-				return nil
-			}
-			if err := w.walkHeaders(headers, headersPath, mtState); err != nil {
-				return err
-			}
+		if err := w.walkEncodingHeaders(mt, basePath, mtState); err != nil {
+			return err
 		}
 	}
 
@@ -241,6 +236,37 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 		w.walkExamples(mt.Examples, basePath+".examples", mtState)
 	}
 
+	return nil
+}
+
+// walkEncodingHeaders walks the headers of mt's Encoding Objects. A document
+// built in Go can hold mt again in the content of one of those headers, so they
+// are not entered a second time on the way down.
+func (w *Walker) walkEncodingHeaders(mt *parser.MediaType, basePath string, state *walkState) error {
+	if w.openMediaTypes[mt] {
+		return nil
+	}
+	opened := false
+	defer func() {
+		if opened {
+			delete(w.openMediaTypes, mt)
+		}
+	}()
+
+	for headersPath, headers := range schemautil.EncodingHeaders(mt, basePath, bracketMember) {
+		if w.stopped {
+			return nil
+		}
+		if !opened {
+			if w.openMediaTypes == nil {
+				w.openMediaTypes = make(map[*parser.MediaType]bool)
+			}
+			w.openMediaTypes[mt], opened = true, true
+		}
+		if err := w.walkHeaders(headers, headersPath, state); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
