@@ -186,12 +186,12 @@ func (f *faults) shortPath() string {
 		used += f.segs[tail-1].length()
 	}
 	var b strings.Builder
-	for i := range f.segs {
-		if i >= head && i < tail {
-			if i == head {
-				b.WriteString("...")
-			}
-			continue
+	for i := 0; i < len(f.segs); i++ {
+		if i == head && head < tail {
+			// Jump the omitted middle: stepping through it costs its length on
+			// every fault. tail is below len(f.segs) whenever it is above head.
+			b.WriteString("...")
+			i = tail
 		}
 		s := f.segs[i]
 		if s.isIdx {
