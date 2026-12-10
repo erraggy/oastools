@@ -546,6 +546,7 @@ func (cg *oas2CodeGenerator) generateClientMethod(path, method string, op *parse
 	// Process all parameters in a single pass
 	var pathParams []pathParam
 	var queryParams []*parser.Parameter
+	argNames := clientMethodNames()
 	var hasBody bool
 	var bodyParamSchema *parser.Schema
 	for _, param := range op.Parameters {
@@ -555,7 +556,7 @@ func (cg *oas2CodeGenerator) generateClientMethod(path, method string, op *parse
 		switch param.In {
 		case parser.ParamInPath:
 			goType := cg.paramToGoType(param)
-			paramName := toParamName(param.Name)
+			paramName := uniqueName(toParamName(param.Name), "Param", argNames)
 			params = append(params, fmt.Sprintf("%s %s", paramName, goType))
 			pathParams = append(pathParams, pathParam{name: param.Name, varName: paramName})
 		case parser.ParamInQuery:
@@ -753,17 +754,19 @@ func (cg *oas2CodeGenerator) generateRequestType(path, method string, op *parser
 		}
 	}
 
+	fields := requestFieldNames(op)
+
 	// Path parameters
 	for _, param := range pathParams {
 		goType := cg.paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
 	}
 
 	// Query parameters
 	for _, param := range queryParams {
 		goType := cg.paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		if !param.Required {
 			fmt.Fprintf(&buf, "\t%s *%s\n", fieldName, goType)
 		} else {
@@ -774,7 +777,7 @@ func (cg *oas2CodeGenerator) generateRequestType(path, method string, op *parser
 	// Header parameters
 	for _, param := range headerParams {
 		goType := cg.paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		if !param.Required {
 			fmt.Fprintf(&buf, "\t%s *%s\n", fieldName, goType)
 		} else {
@@ -895,6 +898,8 @@ func (cg *oas2CodeGenerator) buildBinderOperationData(methodName string, op *par
 		RequestType: resolveWrapperName(methodName, cg.generatedTypes),
 	}
 
+	fields := requestFieldNames(op)
+
 	// Process parameters
 	for _, param := range op.Parameters {
 		if param == nil {
@@ -912,7 +917,7 @@ func (cg *oas2CodeGenerator) buildBinderOperationData(methodName string, op *par
 
 		paramData := ParamBindData{
 			Name:      param.Name,
-			FieldName: toFieldName(param.Name),
+			FieldName: fields[param],
 			GoType:    cg.paramToGoType(param),
 			Required:  param.Required,
 			IsPointer: !param.Required && param.In != parser.ParamInPath,
@@ -982,7 +987,6 @@ func (cg *oas2CodeGenerator) generateServerRouter() error {
 		paramToBindData: func(param *parser.Parameter) ParamBindData {
 			return ParamBindData{
 				Name:       param.Name,
-				FieldName:  toFieldName(param.Name),
 				GoType:     cg.paramToGoType(param),
 				Required:   param.Required,
 				SchemaType: cg.getOAS2ParamSchemaType(param),

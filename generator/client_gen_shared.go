@@ -95,14 +95,14 @@ func pathFormat(path string, params []pathParam) (format string, args []string) 
 }
 
 // writeQueryStringBuilding writes the query string construction code.
-func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter) {
+func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter, fields map[*parser.Parameter]string) {
 	if len(queryParams) == 0 {
 		return
 	}
 	buf.WriteString("\tquery := make(url.Values)\n")
 	buf.WriteString("\tif params != nil {\n")
 	for _, param := range queryParams {
-		paramName := toFieldName(param.Name)
+		paramName := fields[param]
 		if param.Required {
 			fmt.Fprintf(buf, "\t\tquery.Set(%q, fmt.Sprintf(\"%%v\", params.%s))\n", param.Name, paramName)
 		} else {
@@ -195,7 +195,7 @@ func writeResponseParsing(buf *bytes.Buffer, responseType string) {
 
 // writeParamsStruct writes the query parameters struct definition.
 // paramToGoType is a callback to get the Go type for a parameter (version-specific).
-func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*parser.Parameter, paramToGoType func(*parser.Parameter) string) {
+func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*parser.Parameter, fields map[*parser.Parameter]string, paramToGoType func(*parser.Parameter) string) {
 	if len(queryParams) == 0 {
 		return
 	}
@@ -203,7 +203,7 @@ func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*pars
 	fmt.Fprintf(buf, "type %sParams struct {\n", methodName)
 	for _, param := range queryParams {
 		goType := paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		if param.Description != "" {
 			fmt.Fprintf(buf, "\t// %s\n", cleanDescription(param.Description))
 		}
@@ -224,12 +224,13 @@ func writeClientMethod(buf *bytes.Buffer, op *parser.Operation, methodName, meth
 	writeMethodDoc(buf, op, methodName, method, path)
 	writeMethodSignature(buf, methodName, params, responseType)
 	writeURLBuilding(buf, path, pathParams)
-	writeQueryStringBuilding(buf, queryParams)
+	fields := paramFieldNames(queryParams, map[string]bool{})
+	writeQueryStringBuilding(buf, queryParams, fields)
 	writeRequestCreation(buf, hasBody, method, responseType)
 	writeRequestHeaders(buf, hasBody, contentType)
 	writeRequestEditors(buf, responseType)
 	writeRequestExecution(buf, responseType)
 	writeErrorResponseHandling(buf, responseType)
 	writeResponseParsing(buf, responseType)
-	writeParamsStruct(buf, methodName, queryParams, paramToGoType)
+	writeParamsStruct(buf, methodName, queryParams, fields, paramToGoType)
 }
