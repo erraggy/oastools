@@ -853,7 +853,8 @@ func TestOAS3DuplicateOperationIdAcrossTags(t *testing.T) {
 	// Parse the synthetic test file with duplicate operationIds across tags
 	parseResult, err := oasparser.ParseWithOptions(
 		oasparser.WithFilePath("../testdata/generator/duplicate_operations_oas3.json"),
-		oasparser.WithValidateStructure(true),
+		// A duplicate operationId is a structure error, which the generator refuses.
+		oasparser.WithValidateStructure(false),
 	)
 	require.NoError(t, err)
 
@@ -911,7 +912,8 @@ func TestOAS3DuplicateOperationIdSingleFile(t *testing.T) {
 	// Parse the synthetic test file with duplicate operationIds across tags
 	parseResult, err := oasparser.ParseWithOptions(
 		oasparser.WithFilePath("../testdata/generator/duplicate_operations_oas3.json"),
-		oasparser.WithValidateStructure(true),
+		// A duplicate operationId is a structure error, which the generator refuses.
+		oasparser.WithValidateStructure(false),
 	)
 	require.NoError(t, err)
 
@@ -967,7 +969,8 @@ func TestOAS2DuplicateOperationIdAcrossTags(t *testing.T) {
 	// Parse the synthetic test file with duplicate operationIds across tags
 	parseResult, err := oasparser.ParseWithOptions(
 		oasparser.WithFilePath("../testdata/generator/duplicate_operations_oas2.json"),
-		oasparser.WithValidateStructure(true),
+		// A duplicate operationId is a structure error, which the generator refuses.
+		oasparser.WithValidateStructure(false),
 	)
 	require.NoError(t, err)
 
@@ -1068,7 +1071,8 @@ func TestOAS2DuplicateOperationIdSingleFile(t *testing.T) {
 	// Parse the synthetic test file with duplicate operationIds across tags
 	parseResult, err := oasparser.ParseWithOptions(
 		oasparser.WithFilePath("../testdata/generator/duplicate_operations_oas2.json"),
-		oasparser.WithValidateStructure(true),
+		// A duplicate operationId is a structure error, which the generator refuses.
+		oasparser.WithValidateStructure(false),
 	)
 	require.NoError(t, err)
 

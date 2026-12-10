@@ -771,21 +771,22 @@ func (g *Generator) Generate(specPath string) (*GenerateResult, error) {
 		return nil, fmt.Errorf("generator: failed to parse specification: %w", err)
 	}
 
-	// Check for parse errors
-	if len(parseResult.Errors) > 0 {
-		return nil, fmt.Errorf("generator: source document has %d parse error(s), cannot generate", len(parseResult.Errors))
-	}
-
 	return g.GenerateParsed(*parseResult)
 }
 
-// GenerateParsed generates code from an already-parsed OpenAPI specification
+// GenerateParsed generates code from an already-parsed OpenAPI specification.
+// It refuses a result carrying parse errors. A caller that wants code from a
+// document with structure faults parses it with
+// parser.WithValidateStructure(false).
 func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateResult, error) {
 	startTime := time.Now()
 
 	// The code would not hold what a value missing from the document said.
 	if err := parseResult.InvalidTypeError(); err != nil {
 		return nil, fmt.Errorf("generator: source document has a value of the wrong type: %w", err)
+	}
+	if n := len(parseResult.Errors); n > 0 {
+		return nil, fmt.Errorf("generator: source document has %d parse error(s), cannot generate", n)
 	}
 
 	// Initialize result

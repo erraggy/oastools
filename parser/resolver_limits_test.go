@@ -68,15 +68,16 @@ func TestResolveHTTPRefs_DeadURLIsTriedOncePerPass(t *testing.T) {
 	assert.GreaterOrEqual(t, int(hits.Load()), 1)
 }
 
-func TestResolveAllRefs_ReportsEveryFailureAndDropsTheMemo(t *testing.T) {
+func TestResolveAllRefs_ReportsEachDistinctRefAndDropsTheMemo(t *testing.T) {
 	r := NewRefResolver(t.TempDir(), 0, 0, 0)
 	doc := map[string]any{}
 	for i := 0; i < 5; i++ {
-		doc[fmt.Sprintf("s%d", i)] = map[string]any{"$ref": "./missing.yaml"}
+		doc[fmt.Sprintf("s%d", i)] = map[string]any{"$ref": fmt.Sprintf("./missing.yaml#/s%d", i)}
+		doc[fmt.Sprintf("again%d", i)] = map[string]any{"$ref": fmt.Sprintf("./missing.yaml#/s%d", i)}
 	}
 	err := r.ResolveAllRefs(doc)
 	require.Error(t, err)
-	assert.Len(t, joinedErrors(err), 5, "every ref still reports its failure")
+	assert.Len(t, joinedErrors(err), 5, "each ref reports its failure, once")
 
 	// The memo is dropped with the pass, so a later direct call tries again.
 	assert.Nil(t, r.failedLoads)

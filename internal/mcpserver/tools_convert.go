@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/erraggy/oastools/converter"
 	"github.com/erraggy/oastools/internal/fileutil"
@@ -94,29 +93,16 @@ func handleConvert(_ context.Context, _ *mcp.CallToolRequest, input convertInput
 	return nil, output, nil
 }
 
-// buildConverterOptions translates the MCP input into converter options,
-// handling the three input modes (file, url, content) and the target version.
+// buildConverterOptions translates the MCP input into converter options: the
+// resolved specification and the target version.
 func buildConverterOptions(input convertInput) ([]converter.Option, error) {
-	var opts []converter.Option
-
-	switch {
-	case input.Spec.File != "":
-		opts = append(opts, converter.WithFilePath(input.Spec.File))
-	case input.Spec.URL != "":
-		opts = append(opts, converter.WithFilePath(input.Spec.URL))
-	case input.Spec.Content != "":
-		parseResult, err := parser.ParseWithOptions(
-			parser.WithReader(strings.NewReader(input.Spec.Content)),
-		)
-		if err != nil {
-			return nil, err
-		}
-		opts = append(opts, converter.WithParsed(*parseResult))
-	default:
-		return nil, fmt.Errorf("exactly one of file, url, or content must be provided")
+	parseResult, err := input.Spec.resolve()
+	if err != nil {
+		return nil, err
 	}
 
-	opts = append(opts, converter.WithTargetVersion(input.Target))
-
-	return opts, nil
+	return []converter.Option{
+		converter.WithParsed(*parseResult),
+		converter.WithTargetVersion(input.Target),
+	}, nil
 }

@@ -239,6 +239,9 @@ func WithBaseDir(dir string) Option {
 // This is disabled by default for security (SSRF protection)
 // Must be explicitly enabled when parsing specifications with HTTP refs
 // Note: This option only takes effect when ResolveRefs is also enabled
+//
+// A document fetched over HTTP never resolves file refs. Its relative refs
+// resolve against its own URL, on the same host.
 func WithResolveHTTPRefs(enabled bool) Option {
 	return func(cfg *parseConfig) error {
 		cfg.resolveHTTPRefs = enabled
@@ -339,6 +342,9 @@ func WithMaxFileSize(size int) Option {
 // This prevents resource exhaustion from reading oversized inputs via ParseReader or ParseBytes.
 // A value of 0 means use the default (100 MiB).
 // Returns an error if size is negative.
+//
+// The limit applies to every input. A file path must also name a regular file or
+// a pipe.
 func WithMaxInputSize(size int) Option {
 	return func(cfg *parseConfig) error {
 		if size < 0 {

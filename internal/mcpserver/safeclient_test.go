@@ -47,14 +47,26 @@ func TestNewSafeHTTPClient(t *testing.T) {
 
 func TestIsBlockedIP_ReservedRanges(t *testing.T) {
 	for _, s := range []string{
-		"0.1.2.3",            // 0.0.0.0/8
-		"100.64.0.1",         // CGNAT lower bound
-		"100.100.100.200",    // Alibaba metadata
-		"100.127.255.254",    // CGNAT upper bound
-		"198.18.0.1",         // benchmarking
-		"198.19.255.254",     // benchmarking upper bound
-		"64:ff9b::a9fe:a9fe", // NAT64 embedding 169.254.169.254
-		"fec0::1",            // site-local
+		"0.1.2.3",              // 0.0.0.0/8
+		"100.64.0.1",           // CGNAT lower bound
+		"100.100.100.200",      // Alibaba metadata
+		"100.127.255.254",      // CGNAT upper bound
+		"198.18.0.1",           // benchmarking
+		"198.19.255.254",       // benchmarking upper bound
+		"64:ff9b::a9fe:a9fe",   // NAT64 embedding 169.254.169.254
+		"fec0::1",              // site-local
+		"224.0.0.1",            // multicast
+		"239.255.255.250",      // multicast upper range
+		"ff02::1",              // IPv6 multicast
+		"240.0.0.1",            // reserved
+		"255.255.255.255",      // broadcast
+		"64:ff9b:1::a9fe:a9fe", // local-use NAT64
+		"2002:a9fe:a9fe::1",    // 6to4
+		"2001:0:4136:e378::1",  // Teredo
+		"::7f00:1",             // IPv4-compatible
+		"::ffff:0:7f00:1",      // IPv4-translated
+		"192.0.0.192",          // IETF assignments (Oracle metadata)
+		"100::1",               // discard prefix
 	} {
 		t.Run(s, func(t *testing.T) {
 			ip := net.ParseIP(s)
@@ -62,7 +74,7 @@ func TestIsBlockedIP_ReservedRanges(t *testing.T) {
 			assert.True(t, isBlockedIP(ip))
 		})
 	}
-	for _, s := range []string{"100.63.255.255", "100.128.0.0", "198.17.255.255", "198.20.0.0"} {
+	for _, s := range []string{"100.63.255.255", "100.128.0.0", "198.17.255.255", "198.20.0.0", "223.255.255.255", "2001:4860:4860::8888", "2003::1", "64:ff9b:2::1"} {
 		t.Run("outside "+s, func(t *testing.T) {
 			assert.False(t, isBlockedIP(net.ParseIP(s)))
 		})

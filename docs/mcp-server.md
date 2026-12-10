@@ -156,8 +156,8 @@ Every tool accepts an OpenAPI spec through a `spec` object with three mutually e
 
 | Field | Description |
 |-------|-------------|
-| `file` | Path to an OAS file on disk |
-| `url` | URL to fetch an OAS document from |
+| `file` | Path to an OAS file on disk (a regular file, not a URL) |
+| `url` | An `http://` or `https://` URL to fetch the document from |
 | `content` | Inline OAS document content (JSON or YAML string) |
 
 Exactly one must be provided.

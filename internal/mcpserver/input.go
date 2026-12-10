@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -168,6 +170,9 @@ func makeCacheKey(s specInput, extraOpts []parser.Option) string {
 // resolve parses the spec from whichever input was provided, using the cache
 // for file, URL, and content inputs. Additional parser options can be passed
 // to customize parsing behavior.
+//
+// Every tool reads a specification through it. The result may be cached and
+// shared between calls, so a caller must not change it.
 func (s specInput) resolve(extraOpts ...parser.Option) (*parser.ParseResult, error) {
 	count := 0
 	if s.File != "" {
@@ -181,6 +186,22 @@ func (s specInput) resolve(extraOpts ...parser.Option) (*parser.ParseResult, err
 	}
 	if count != 1 {
 		return nil, fmt.Errorf("exactly one of file, url, or content must be provided (got %d)", count)
+	}
+
+	// Each field is read only as what it names.
+	if httputil.IsHTTPURL(s.File) {
+		return nil, fmt.Errorf("file takes a path on disk; use url for an http:// or https:// URL")
+	}
+	if s.URL != "" && !httputil.IsHTTPURL(s.URL) {
+		return nil, fmt.Errorf("url must start with http:// or https://; use file for a path on disk")
+	}
+
+	// The server's own stdin is a pipe, and a pipe nothing writes to would block
+	// the call, so a tool reads regular files only.
+	if s.File != "" {
+		if err := fileutil.CheckRegular(s.File); err != nil {
+			return nil, err
+		}
 	}
 
 	// Enforce inline content size limit.
@@ -216,9 +237,8 @@ func (s specInput) resolve(extraOpts ...parser.Option) (*parser.ParseResult, err
 		opts = append(opts, parser.WithFilePath(s.File))
 	case s.URL != "":
 		opts = append(opts, parser.WithFilePath(s.URL))
-		// Inject SSRF-safe HTTP client for URL resolution unless private IPs are allowed.
-		if !cfg.AllowPrivateIPs {
-			opts = append(opts, parser.WithHTTPClient(newSafeHTTPClient()))
+		if client := urlHTTPClient(); client != nil {
+			opts = append(opts, parser.WithHTTPClient(client))
 		}
 	case s.Content != "":
 		opts = append(opts, parser.WithReader(strings.NewReader(s.Content)))

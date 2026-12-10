@@ -98,7 +98,8 @@ var OperationSecurity = make(map[string][]SecurityRequirement)
 var GlobalSecurity = []SecurityRequirement{
 `)
 		for _, req := range globalSecurity {
-			for schemeName, scopes := range req {
+			for _, schemeName := range maputil.SortedKeys(req) {
+				scopes := req[schemeName]
 				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}
@@ -125,7 +126,7 @@ func (g *SecurityEnforceGenerator) GenerateSecurityEnforceGroupFile(_, groupDisp
 
 package %s
 
-`, groupDisplayName, g.PackageName)
+`, oneLine(groupDisplayName), g.PackageName)
 
 	// Generate init() function to populate the map
 	buf.WriteString("func init() {\n")
@@ -141,7 +142,8 @@ package %s
 
 		_, _ = fmt.Fprintf(&buf, "\tOperationSecurity[%q] = []SecurityRequirement{\n", opID)
 		for _, req := range reqs {
-			for schemeName, scopes := range req {
+			for _, schemeName := range maputil.SortedKeys(req) {
+				scopes := req[schemeName]
 				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
@@ -187,7 +189,8 @@ var OperationSecurity = map[string][]SecurityRequirement{
 
 		_, _ = fmt.Fprintf(&buf, "\t%q: {\n", opID)
 		for _, req := range reqs {
-			for schemeName, scopes := range req {
+			for _, schemeName := range maputil.SortedKeys(req) {
+				scopes := req[schemeName]
 				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
@@ -205,7 +208,8 @@ var OperationSecurity = map[string][]SecurityRequirement{
 var GlobalSecurity = []SecurityRequirement{
 `)
 		for _, req := range globalSecurity {
-			for schemeName, scopes := range req {
+			for _, schemeName := range maputil.SortedKeys(req) {
+				scopes := req[schemeName]
 				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}

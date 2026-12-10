@@ -468,6 +468,8 @@ reports them independently.
 
 ### HTTP Reference Resolution
 
+A document fetched over HTTP never resolves file refs. Its relative refs resolve against its own URL, on the same host.
+
 See also: [HTTP refs example](https://pkg.go.dev/github.com/erraggy/oastools/parser#example-package-ParseWithHTTPRefs), [Parse from URL example](https://pkg.go.dev/github.com/erraggy/oastools/parser#example-package-ParseFromURL) on pkg.go.dev
 
 ```go
@@ -546,7 +548,7 @@ Both copy nil to nil, so an object with no extensions does not gain an empty map
 | `WithMaxCachedDocuments(n)` | Max cached external docs (default: 100) |
 | `WithMaxResolvedNodes(n)` | Max values reference resolution may walk (default: 5,000,000) |
 | `WithMaxFileSize(n)` | Max file size in bytes (default: 10MB) |
-| `WithMaxInputSize(size int)` | Max input size in bytes |
+| `WithMaxInputSize(size int)` | Max input size in bytes; a file path must name a regular file or a pipe |
 | `WithSourceName(name string)` | Override source name for bytes/reader input |
 
 ### ParseResult Fields

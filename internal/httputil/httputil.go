@@ -67,6 +67,12 @@ func IsExtensionKey(key string) bool {
 	return strings.HasPrefix(key, ExtensionPrefix)
 }
 
+// IsHTTPURL reports whether s is read as a URL to fetch, rather than as a path
+// on disk.
+func IsHTTPURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
 // IsStatusCode reports whether code is an HTTP status code or a wildcard range:
 //   - Wildcard patterns: 1XX, 2XX, 3XX, 4XX, 5XX
 //   - Numeric codes: 100-599
