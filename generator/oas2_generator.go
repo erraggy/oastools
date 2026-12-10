@@ -319,7 +319,7 @@ func (cg *oas2CodeGenerator) generateSchemaType(name string, schema *parser.Sche
 
 	default:
 		// Handle allOf
-		if len(schema.AllOf) > 0 {
+		if len(schemautil.Members(schema.AllOf)) > 0 {
 			return cg.generateAllOfType(typeName, schema)
 		}
 		// Default to any

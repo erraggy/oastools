@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -62,7 +63,7 @@ func hasDiscriminator(schema *parser.Schema) bool {
 		return false
 	}
 	// Check oneOf/anyOf with discriminator
-	if (len(schema.OneOf) > 0 || len(schema.AnyOf) > 0) &&
+	if (len(schemautil.Members(schema.OneOf)) > 0 || len(schemautil.Members(schema.AnyOf)) > 0) &&
 		schema.Discriminator != nil &&
 		schema.Discriminator.PropertyName != "" {
 		return true
@@ -108,10 +109,10 @@ func (cg *oas3CodeGenerator) buildTypeDefinition(name string, schema *parser.Sch
 
 	default:
 		// Handle allOf, oneOf, anyOf
-		if len(schema.AllOf) > 0 {
+		if len(schemautil.Members(schema.AllOf)) > 0 {
 			return cg.buildAllOfTypeDefinition(typeName, schema)
 		}
-		if len(schema.OneOf) > 0 || len(schema.AnyOf) > 0 {
+		if len(schemautil.Members(schema.OneOf)) > 0 || len(schemautil.Members(schema.AnyOf)) > 0 {
 			return cg.buildOneOfTypeDefinition(typeName, name, schema)
 		}
 		// Default to any
@@ -427,9 +428,9 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		Comment:  "represents a union type.",
 	}
 
-	schemas := schema.OneOf
+	schemas := schemautil.Members(schema.OneOf)
 	if len(schemas) == 0 {
-		schemas = schema.AnyOf
+		schemas = schemautil.Members(schema.AnyOf)
 	}
 
 	// Handle discriminator
