@@ -440,7 +440,7 @@ func retagTimestampsWalk(n *yaml.Node, at *dateNode, seen map[retagVisit]bool) {
 				retagMerged(value, at, seen)
 				continue
 			}
-			if child := at.keys[key.Value]; child != nil {
+			if child := at.keys[keyText(key)]; child != nil {
 				retagTimestampsWalk(value, child, seen)
 			}
 		}

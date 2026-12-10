@@ -97,3 +97,30 @@ components:
 		})
 	}
 }
+
+// A date elsewhere makes the document be read a second time, which has to read
+// info.version as text again. A key written as an alias is the key it names.
+func TestInfoVersionBesideDatesAndAliasKeys(t *testing.T) {
+	cycle := "components:\n  schemas:\n    Node: {type: object, properties: {next: {$ref: '#/components/schemas/Node'}}}\n"
+	date := "openapi: 3.0.3\ninfo: {title: t, version: 1.10, description: 2024-01-01}\npaths: {}\n"
+	for name, tc := range map[string]struct{ spec, version, description string }{
+		"a date beside it":            {date, "1.10", "2024-01-01"},
+		"a date beside it, reread":    {date + cycle, "1.10", "2024-01-01"},
+		"alias key":                   {"x-k: &k version\nopenapi: 3.0.3\ninfo: {title: t, *k : 1.10}\npaths: {}\n", "1.10", ""},
+		"alias key over a merged one": {"x-k: &k version\nx-d: &d {version: 2.0}\nopenapi: 3.0.3\ninfo: {<<: *d, title: t, *k : 1.10}\npaths: {}\n", "1.10", ""},
+		"alias key before a date":     {"x-k: &k description\nopenapi: 3.0.3\ninfo: {title: t, version: \"1\", *k : 2024-01-01}\npaths: {}\n", "1", "2024-01-01"},
+	} {
+		for mode, opts := range map[string][]Option{"plain": nil, "resolved": {WithResolveRefs(true)}} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				result, err := ParseWithOptions(append([]Option{WithBytes([]byte(tc.spec))}, opts...)...)
+				require.NoError(t, err)
+
+				assert.Empty(t, result.Errors)
+				info := result.AsAccessor().GetInfo()
+				require.NotNil(t, info)
+				assert.Equal(t, tc.version, info.Version)
+				assert.Equal(t, tc.description, info.Description)
+			})
+		}
+	}
+}

@@ -56,6 +56,15 @@ func jsonTextAt(raw []byte, outer, inner string) string {
 	return strings.TrimSpace(string(held[inner]))
 }
 
+// keyText is the text of a mapping key. A key written as an alias is the scalar it
+// names, where the node's own Value is the anchor's name.
+func keyText(key *yaml.Node) string {
+	if key.Kind == yaml.AliasNode && key.Alias != nil {
+		return key.Alias.Value
+	}
+	return key.Value
+}
+
 // scalarAt returns the scalar node found by following keys from n, through
 // aliases and `<<` merges, or nil. A key written in a mapping wins over a merged
 // one, and an earlier merged mapping over a later.
@@ -93,7 +102,7 @@ func scalarAt(n *yaml.Node, keys ...string) *yaml.Node {
 			}
 			continue
 		}
-		if key.Value == want {
+		if keyText(key) == want {
 			return scalarAt(value, rest...)
 		}
 	}

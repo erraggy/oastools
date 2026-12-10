@@ -383,8 +383,9 @@ The exception is a value of the wrong type for its field, such as
 `required: name` where a list belongs. The document read from such a file does
 not hold the value, so `fix` and `overlay apply` refuse it and write nothing,
 as `convert`, `diff`, `join` and `generate` do. Correct the value first;
-`validate` names it. An unquoted `info.version` is not such a fault: it is read
-as the text written, with a warning.
+`validate` names it. An unquoted `info.version` is not such a fault: every
+command reads it as the text written, and `validate` and `parse` warn about
+it.
 
 Only the file given is checked. A value of the wrong type reached through a
 `$ref` to another file or URL is not reported.
