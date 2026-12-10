@@ -104,13 +104,3 @@ func scalarAt(n *yaml.Node, keys ...string) *yaml.Node {
 	}
 	return nil
 }
-
-// withInfoVersion marks info.version in dates, so that a document read again from
-// its bytes reads it as text too.
-func withInfoVersion(dates *dateNode) *dateNode {
-	if dates == nil {
-		dates = &dateNode{}
-	}
-	dates.child(faultSeg{key: infoKey}).child(faultSeg{key: jsonKeyVersion}).here = true
-	return dates
-}

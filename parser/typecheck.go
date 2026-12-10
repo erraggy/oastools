@@ -299,12 +299,11 @@ type typeCheck struct {
 	data map[string]any
 	// faults are the wrong-typed values, in a stable order.
 	faults []error
-	// useMap reports that a fault means the document has to be built by
-	// decodeFromMap.
+	// useMap reports that the document has to be built by decodeFromMap: it has a
+	// fault, or is JSON with an unquoted info.version.
 	useMap bool
-	// dates are the positions whose dates (or unquoted info.version) data holds
-	// as text, so a document read again from its bytes has to read those the same
-	// way.
+	// dates are the positions whose dates data holds as text, so a document read
+	// again from its bytes has to read those the same way.
 	dates *dateNode
 	// warnings are for values read as another type than written.
 	warnings []string
@@ -349,7 +348,6 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 	checked := typeCheck{data: data, faults: errs, useMap: len(errs) > 0, dates: dates}
 	if coerced {
 		checked.warnings = []string{warning}
-		checked.dates = withInfoVersion(dates)
 		// The JSON struct decoder refuses a number for a string, where the typed
 		// YAML decode takes its text.
 		checked.useMap = checked.useMap || root == nil
@@ -453,7 +451,7 @@ func retagTimestampsWalk(n *yaml.Node, at *dateNode, seen map[retagVisit]bool) {
 			}
 		}
 	case yaml.ScalarNode:
-		if tag := n.ShortTag(); at.here && (tag == "!!timestamp" || tag == "!!int" || tag == "!!float" || tag == "!!bool") {
+		if at.here && n.ShortTag() == "!!timestamp" {
 			n.Tag = yamlTagStr
 		}
 	}

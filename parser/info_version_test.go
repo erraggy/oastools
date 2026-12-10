@@ -58,3 +58,42 @@ func TestOtherNumbersWhereAStringBelongsAreStillFaults(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, result.InvalidTypeError(), ErrInvalidType)
 }
+
+// A circular reference makes resolution fall back to reading the original bytes
+// again, which has to read info.version as the first read did and change
+// nothing else.
+func TestInfoVersionWhenResolutionReadsTheBytesAgain(t *testing.T) {
+	node := `
+components:
+  schemas:
+    Node:
+      type: object
+      maxProperties: *v
+      properties:
+        next: {$ref: '#/components/schemas/Node'}
+`
+	for name, tc := range map[string]struct {
+		spec, want string
+		limit      bool
+	}{
+		"yaml":                   {"x-v: &v 2\nopenapi: 3.0.3\ninfo: {title: t, version: 1.10}\npaths: {}\n" + node, "1.10", true},
+		"yaml sharing an anchor": {"openapi: 3.0.3\ninfo: {title: t, version: &v 2}\npaths: {}\n" + node, "2", true},
+		// YAML refuses a repeated key, so this is read again as JSON.
+		"json yaml cannot read": {`{"openapi":"3.0.3","info":{"title":"t","title":"t","version":1.10},"paths":{},` +
+			`"components":{"schemas":{"Node":{"type":"object","properties":{"next":{"$ref":"#/components/schemas/Node"}}}}}}`, "1.10", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := ParseWithOptions(WithBytes([]byte(tc.spec)), WithResolveRefs(true))
+			require.NoError(t, err)
+
+			assert.Empty(t, result.Errors)
+			doc, ok := result.OAS3Document()
+			require.True(t, ok)
+			assert.Equal(t, tc.want, doc.Info.Version)
+			if tc.limit {
+				require.NotNil(t, doc.Components.Schemas["Node"].MaxProperties)
+				assert.Equal(t, 2, *doc.Components.Schemas["Node"].MaxProperties)
+			}
+		})
+	}
+}

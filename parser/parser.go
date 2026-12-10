@@ -1317,7 +1317,7 @@ func joinedErrors(err error) []error {
 // map, to get a copy that resolution has not touched. YAML reads both formats,
 // but it refuses a repeated object key, which encoding/json accepts (the last
 // value wins) and which the JSON path therefore parsed; JSON is tried when YAML
-// refuses.
+// refuses. Either way info.version is read as text, as the first read had it.
 func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 	m, root, yamlErr := decodeYAMLMap(data)
 	if yamlErr == nil {
@@ -1326,13 +1326,15 @@ func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 			retagTimestampsAsText(root, dates)
 			var again map[string]any
 			if root.Decode(&again) == nil {
-				return again, nil
+				m = again
 			}
 		}
+		readInfoVersionAsText(m, root, data)
 		return m, nil
 	}
 	var j map[string]any
 	if json.Unmarshal(data, &j) == nil {
+		readInfoVersionAsText(j, nil, data)
 		return j, nil
 	}
 	return nil, yamlErr
