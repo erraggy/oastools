@@ -18,16 +18,17 @@ func TestBooleanSchemas(t *testing.T) {
 		body  string
 		valid bool
 	}{
-		`false`:                                     {`42`, false},
-		`true`:                                      {`42`, true},
-		`{oneOf: [null, false]}`:                    {`42`, false},
-		`{oneOf: [null, true]}`:                     {`42`, true},
-		`{oneOf: [true, false]}`:                    {`42`, true},
-		`{anyOf: [false]}`:                          {`42`, false},
-		`{allOf: [true, false]}`:                    {`42`, false},
-		`{type: object, properties: {a: false}}`:    {`{"a":1}`, false},
-		`{type: object, properties: {a: false} }`:   {`{}`, true},
-		`{type: array, prefixItems: [true, false]}`: {`[1]`, true},
+		`false`:                                         {`42`, false},
+		`true`:                                          {`42`, true},
+		`{oneOf: [null, false]}`:                        {`42`, false},
+		`{oneOf: [null, true]}`:                         {`42`, true},
+		`{oneOf: [true, false]}`:                        {`42`, true},
+		`{anyOf: [false]}`:                              {`42`, false},
+		`{allOf: [true, false]}`:                        {`42`, false},
+		`{type: object, properties: {a: false}}`:        {`{"a":1}`, false},
+		`{type: object, properties: {a: false} }`:       {`{}`, true},
+		`{type: array, items: {allOf: [true, false]}}`:  {`[1]`, false},
+		`{type: array, items: {allOf: [true, false]} }`: {`[]`, true},
 	} {
 		for mode, resolve := range map[string]bool{"plain": false, "resolved": true} {
 			t.Run(schema+"/"+mode, func(t *testing.T) {

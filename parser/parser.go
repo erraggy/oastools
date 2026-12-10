@@ -882,9 +882,9 @@ func (p *Parser) validateOAS2(doc *OAS2Document) []error {
 
 	// Validate swagger version field
 	if doc.Swagger == "" {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required root field 'swagger': must be set to \"2.0\""))
+		errors = append(errors, atField("swagger", fmt.Errorf("oas 2.0: missing required root field 'swagger': must be set to \"2.0\"")))
 	} else if doc.Swagger != "2.0" {
-		errors = append(errors, fmt.Errorf("oas 2.0: invalid 'swagger' field value: expected \"2.0\", got \"%s\"", doc.Swagger))
+		errors = append(errors, atField("swagger", fmt.Errorf("oas 2.0: invalid 'swagger' field value: expected \"2.0\", got \"%s\"", doc.Swagger)))
 	}
 
 	// Validate info object
@@ -892,7 +892,7 @@ func (p *Parser) validateOAS2(doc *OAS2Document) []error {
 
 	// Validate paths object
 	if doc.Paths == nil {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required root field 'paths': Paths object is required per spec (https://spec.openapis.org/oas/v2.0.html#pathsObject)"))
+		errors = append(errors, atField("paths", fmt.Errorf("oas 2.0: missing required root field 'paths': Paths object is required per spec (https://spec.openapis.org/oas/v2.0.html#pathsObject)")))
 	} else {
 		errors = append(errors, p.validateOAS2Paths(doc.Paths)...)
 	}
@@ -903,13 +903,13 @@ func (p *Parser) validateOAS2(doc *OAS2Document) []error {
 func (p *Parser) validateOAS2Info(info *Info) []error {
 	errors := make([]error, 0)
 	if info == nil {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v2.0.html#infoObject)"))
+		errors = append(errors, atField("info", fmt.Errorf("oas 2.0: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v2.0.html#infoObject)")))
 	} else {
 		if info.Title == "" {
-			errors = append(errors, fmt.Errorf("oas 2.0: missing required field 'info.title': Info object must have a title per spec"))
+			errors = append(errors, atField("info.title", fmt.Errorf("oas 2.0: missing required field 'info.title': Info object must have a title per spec")))
 		}
 		if info.Version == "" {
-			errors = append(errors, fmt.Errorf("oas 2.0: missing required field 'info.version': Info object must have a version string per spec"))
+			errors = append(errors, atField("info.version", fmt.Errorf("oas 2.0: missing required field 'info.version': Info object must have a version string per spec")))
 		}
 	}
 	return errors
@@ -929,7 +929,7 @@ func (p *Parser) validateOAS2Paths(paths map[string]*PathItem) []error {
 
 		// Validate path pattern
 		if pathPattern != "" && pathPattern[0] != '/' {
-			errors = append(errors, fmt.Errorf("oas 2.0: invalid path pattern 'paths.%s': path must begin with '/'", pathPattern))
+			errors = append(errors, atField("paths."+pathPattern, fmt.Errorf("oas 2.0: invalid path pattern 'paths.%s': path must begin with '/'", pathPattern)))
 		}
 
 		// Check all operations in this path
@@ -971,7 +971,7 @@ func (p *Parser) validateOAS2Operation(op *Operation, opPath string, operationID
 
 	// Validate responses object exists
 	if op.Responses == nil {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required field '%s.responses': Operation must have a responses object", opPath))
+		errors = append(errors, atField(opPath+".responses", fmt.Errorf("oas 2.0: missing required field '%s.responses': Operation must have a responses object", opPath)))
 	} else {
 		if op.Responses.IsEmpty() {
 			errors = append(errors, &StructureError{
@@ -1019,10 +1019,10 @@ func (p *Parser) validateOAS2Parameter(param *Parameter, opPath string, index in
 	}
 
 	if param.Name == "" {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required field '%s.name': Parameter must have a name", paramPath))
+		errors = append(errors, atField(paramPath+".name", fmt.Errorf("oas 2.0: missing required field '%s.name': Parameter must have a name", paramPath)))
 	}
 	if param.In == "" {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", paramPath))
+		errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", paramPath)))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:    true,
@@ -1032,7 +1032,7 @@ func (p *Parser) validateOAS2Parameter(param *Parameter, opPath string, index in
 			ParamInBody:     true,
 		}
 		if !validLocations[param.In] {
-			errors = append(errors, fmt.Errorf("oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", paramPath, param.In))
+			errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", paramPath, param.In)))
 		}
 	}
 
@@ -1046,9 +1046,9 @@ func (p *Parser) validateOAS3(doc *OAS3Document) []error {
 
 	// Validate openapi version field
 	if doc.OpenAPI == "" {
-		errors = append(errors, fmt.Errorf("oas 3.x: missing required root field 'openapi': must be set to a valid 3.x version (e.g., \"3.0.3\", \"3.1.0\")"))
+		errors = append(errors, atField("openapi", fmt.Errorf("oas 3.x: missing required root field 'openapi': must be set to a valid 3.x version (e.g., \"3.0.3\", \"3.1.0\")")))
 	} else if !versionInRangeExclusive(doc.OpenAPI, oas300, "4.0.0") {
-		errors = append(errors, fmt.Errorf("oas %s: invalid 'openapi' field value: \"%s\" is not a valid 3.x version", version, doc.OpenAPI))
+		errors = append(errors, atField("openapi", fmt.Errorf("oas %s: invalid 'openapi' field value: \"%s\" is not a valid 3.x version", version, doc.OpenAPI)))
 	}
 
 	// Validate info object
@@ -1065,7 +1065,7 @@ func (p *Parser) validateOAS3(doc *OAS3Document) []error {
 	// Validate webhooks if present (OAS 3.1+)
 	if len(doc.Webhooks) > 0 {
 		if versionInRangeExclusive(doc.OpenAPI, "0.0.0", oas310) {
-			errors = append(errors, fmt.Errorf("oas %s: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version %s", version, doc.OpenAPI))
+			errors = append(errors, atField("webhooks", fmt.Errorf("oas %s: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version %s", version, doc.OpenAPI)))
 		} else {
 			// Validate webhook structure (webhooks are PathItems like paths)
 			errors = append(errors, p.validateOAS3Webhooks(doc.Webhooks, version)...)
@@ -1078,13 +1078,13 @@ func (p *Parser) validateOAS3(doc *OAS3Document) []error {
 func (p *Parser) validateOAS3Info(info *Info, version string) []error {
 	errors := make([]error, 0)
 	if info == nil {
-		errors = append(errors, fmt.Errorf("oas %s: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v3.0.0.html#info-object)", version))
+		errors = append(errors, atField("info", fmt.Errorf("oas %s: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v3.0.0.html#info-object)", version)))
 	} else {
 		if info.Title == "" {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field 'info.title': Info object must have a title per spec", version))
+			errors = append(errors, atField("info.title", fmt.Errorf("oas %s: missing required field 'info.title': Info object must have a title per spec", version)))
 		}
 		if info.Version == "" {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field 'info.version': Info object must have a version string per spec", version))
+			errors = append(errors, atField("info.version", fmt.Errorf("oas %s: missing required field 'info.version': Info object must have a version string per spec", version)))
 		}
 	}
 	return errors
@@ -1094,7 +1094,7 @@ func (p *Parser) validateOAS3PathsRequirement(doc *OAS3Document, version string)
 	errors := make([]error, 0)
 	if versionInRangeExclusive(doc.OpenAPI, oas300, oas310) {
 		if doc.Paths == nil {
-			errors = append(errors, fmt.Errorf("oas %s: missing required root field 'paths': Paths object is required in OAS 3.0.x (https://spec.openapis.org/oas/v3.0.0.html#paths-object)", version))
+			errors = append(errors, atField("paths", fmt.Errorf("oas %s: missing required root field 'paths': Paths object is required in OAS 3.0.x (https://spec.openapis.org/oas/v3.0.0.html#paths-object)", version)))
 		}
 	} else if versionInRangeExclusive(doc.OpenAPI, oas310, "") {
 		// OAS 3.1+ relaxed the 3.0 requirement into a three-way choice. The
@@ -1126,7 +1126,7 @@ func (p *Parser) validateOAS3Paths(paths map[string]*PathItem, version string) [
 
 		// Validate path pattern
 		if pathPattern != "" && pathPattern[0] != '/' {
-			errors = append(errors, fmt.Errorf("oas %s: invalid path pattern 'paths.%s': path must begin with '/'", version, pathPattern))
+			errors = append(errors, atField("paths."+pathPattern, fmt.Errorf("oas %s: invalid path pattern 'paths.%s': path must begin with '/'", version, pathPattern)))
 		}
 
 		// Check all operations in this path
@@ -1175,7 +1175,7 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 	// field's row — which, per its own preamble, means OPTIONAL.
 	if op.Responses == nil {
 		if versionInRangeExclusive(version, oas300, oas310) {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)", version, opPath))
+			errors = append(errors, atField(opPath+".responses", fmt.Errorf("oas %s: missing required field '%s.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)", version, opPath)))
 		}
 	} else {
 		if op.Responses.IsEmpty() {
@@ -1208,7 +1208,7 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 	if op.RequestBody != nil && op.RequestBody.Ref == "" {
 		rbPath := fmt.Sprintf("%s.requestBody", opPath)
 		if len(op.RequestBody.Content) == 0 {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath))
+			errors = append(errors, atField(rbPath+".content", fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath)))
 		}
 	}
 
@@ -1225,10 +1225,10 @@ func (p *Parser) validateOAS3Parameter(param *Parameter, opPath string, index in
 	}
 
 	if param.Name == "" {
-		errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.name': Parameter must have a name", version, paramPath))
+		errors = append(errors, atField(paramPath+".name", fmt.Errorf("oas %s: missing required field '%s.name': Parameter must have a name", version, paramPath)))
 	}
 	if param.In == "" {
-		errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", version, paramPath))
+		errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", version, paramPath)))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:  true,
@@ -1246,13 +1246,13 @@ func (p *Parser) validateOAS3Parameter(param *Parameter, opPath string, index in
 			locations = "query, querystring, header, path, or cookie"
 		}
 		if !validLocations[param.In] {
-			errors = append(errors, fmt.Errorf("oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", version, paramPath, param.In, locations))
+			errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", version, paramPath, param.In, locations)))
 		}
 	}
 
 	// Path parameters must be required
 	if param.In == ParamInPath && !param.Required {
-		errors = append(errors, fmt.Errorf("oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", version, paramPath))
+		errors = append(errors, atField(paramPath+".required", fmt.Errorf("oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", version, paramPath)))
 	}
 
 	return errors

@@ -60,13 +60,11 @@ const (
 )
 
 // typeFault is the error for one value of the wrong type. path is where it is, as
-// the message writes it, kept so that nothing has to read it back out. ambiguous
-// is set when that spelling cannot be matched against a structure error: it is
-// not the whole path, or some key of the document holds the quote that bounds a
-// path in those messages.
+// the message writes it, kept so that nothing has to read it back out. shortened
+// is set when that spelling is not the whole path, and so may be another field's.
 type typeFault struct {
 	path, want, got string
-	ambiguous       bool
+	shortened       bool
 }
 
 func (e *typeFault) Error() string {
@@ -90,8 +88,6 @@ type faults struct {
 	datesRead bool
 	// unlisted counts the faults dropped past maxTypeFaults.
 	unlisted int
-	// quotedKey is set once a key holding a single quote has been entered.
-	quotedKey bool
 }
 
 type faultSeg struct {
@@ -150,12 +146,7 @@ func (d *dateNode) child(s faultSeg) *dateNode {
 	return d.keys[s.key]
 }
 
-func (f *faults) push(key string) {
-	if strings.IndexByte(key, '\'') >= 0 {
-		f.quotedKey = true
-	}
-	f.segs = append(f.segs, faultSeg{key: key})
-}
+func (f *faults) push(key string) { f.segs = append(f.segs, faultSeg{key: key}) }
 
 func (f *faults) pushIndex(i int) { f.segs = append(f.segs, faultSeg{idx: i, isIdx: true}) }
 
@@ -172,7 +163,7 @@ func (f *faults) wrong(want string, got any) {
 		return
 	}
 	path, shortened := f.shortPath()
-	f.errs = append(f.errs, &typeFault{path: path, ambiguous: shortened, want: want, got: describeValue(got)})
+	f.errs = append(f.errs, &typeFault{path: path, shortened: shortened, want: want, got: describeValue(got)})
 	// Trimmed in batches, keeping the first by message so that the same ones are
 	// listed on every run, whatever order the maps came out in.
 	if len(f.errs) >= 2*maxTypeFaults {
@@ -193,14 +184,6 @@ func (f *faults) trim() {
 // listed returns the faults to report, with a last one counting any dropped.
 func (f *faults) listed() []error {
 	f.trim()
-	if f.quotedKey {
-		for _, err := range f.errs {
-			var fault *typeFault
-			if errors.As(err, &fault) {
-				fault.ambiguous = true
-			}
-		}
-	}
 	if f.unlisted > 0 {
 		f.errs = append(f.errs, fmt.Errorf("%w: %d more values are not listed", ErrInvalidType, f.unlisted))
 	}
@@ -283,47 +266,37 @@ func describeValue(v any) string {
 	}
 }
 
-// quotedPath returns the text between the first pair of single quotes in a
-// message, which is where a structure error names its path.
-func quotedPath(msg string) string {
-	_, rest, found := strings.Cut(msg, "'")
-	if !found {
-		return ""
-	}
-	path, _, found := strings.Cut(rest, "'")
-	if !found {
-		return ""
-	}
-	return path
+// fieldError is a structure error about one field of the document. Its message
+// is its error's own; field is that field's path, as a type fault spells it.
+type fieldError struct {
+	field string
+	error
 }
 
-// withoutFaultedFields drops each structure error that a fault already accounts
-// for, so the empty field a fault leaves behind is not also reported as missing:
-// an error naming a faulted path, or one about `required` naming the object whose
-// `required` is faulted (a path parameter whose `required: "yes"` is not true).
+func atField(field string, err error) error { return &fieldError{field: field, error: err} }
+
+func (e *fieldError) Unwrap() error { return e.error }
+
+// withoutFaultedFields drops each structure error about a field a fault already
+// reports, so the empty field a fault leaves behind is not also reported as
+// missing.
 func withoutFaultedFields(errs, faulted []error) []error {
 	if len(faulted) == 0 || len(errs) == 0 {
 		return errs
 	}
 	paths := make(map[string]bool, len(faulted))
-	requiredOwners := make(map[string]bool)
 	for _, err := range faulted {
 		var fault *typeFault
-		if !errors.As(err, &fault) || fault.ambiguous {
-			// The entry counting the faults not listed, or a path that cannot be
-			// matched to one field.
-			continue
-		}
-		paths[fault.path] = true
-		if owner, ok := strings.CutSuffix(fault.path, ".required"); ok {
-			requiredOwners[owner] = true
+		// A shortened path does not identify a field.
+		if errors.As(err, &fault) && !fault.shortened {
+			paths[fault.path] = true
 		}
 	}
 	kept := errs[:0:0]
 	for _, err := range errs {
-		msg := err.Error()
-		path := quotedPath(msg)
-		if paths[path] || (requiredOwners[path] && strings.Contains(msg, "required")) {
+		var field *fieldError
+		var structure *StructureError
+		if (errors.As(err, &field) && paths[field.field]) || (errors.As(err, &structure) && paths[structure.Path]) {
 			continue
 		}
 		kept = append(kept, err)

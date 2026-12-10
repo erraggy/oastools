@@ -195,3 +195,23 @@ func TestFaultUnderAShortenedPathHidesNothingElse(t *testing.T) {
 	}
 	assert.Contains(t, strings.Join(other, "\n"), "invalid path pattern 'paths."+prefix+"...'")
 }
+
+// An error about a value, which may be spelled like a path, is accounted for by
+// no fault.
+func TestFaultHidesNoDuplicateOperationID(t *testing.T) {
+	result, _ := parseOAS3(t, `
+openapi: 3.0.3
+info: {title: 7, version: "1"}
+paths:
+  /a: {get: {operationId: "info.title'x", responses: {"200": {description: ok}}}}
+  /b: {get: {operationId: "info.title'x", responses: {"200": {description: ok}}}}
+`)
+
+	messages := make([]string, 0, len(result.Errors))
+	for _, err := range result.Errors {
+		messages = append(messages, err.Error())
+	}
+	joined := strings.Join(messages, "\n")
+	assert.Contains(t, joined, "duplicate operationId")
+	assert.NotContains(t, joined, "missing required field 'info.title'", "the fault still accounts for the field it emptied")
+}
