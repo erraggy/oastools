@@ -40,21 +40,26 @@ paths:
 	assert.Contains(t, strings.Join(messages, "\n"), "parameters[2].name")
 }
 
-// A quote in a key does not make one fault account for another field's error.
+// A quote in a key does not make one fault account for another field's error,
+// wherever the quote falls.
 func TestFaultUnderAQuotedKeyHidesNothingElse(t *testing.T) {
-	result, _ := parseOAS3(t, `
-openapi: 3.0.3
-info: {title: t, version: "1"}
-paths: {a: {}, "a'b": 7}
-`)
+	for name, tc := range map[string]struct{ paths, kept string }{
+		"the faulted key":         {`{a: {}, "a'b": 7}`, "paths.a'"},
+		"the other key":           {`{a: 7, "a':b": {}}`, "paths.a':b'"},
+		"the other key and space": {`{a: 7, "a' b": {}}`, "paths.a' b'"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, _ := parseOAS3(t, "openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths: "+tc.paths+"\n")
 
-	var other []string
-	for _, err := range result.Errors {
-		if !errors.Is(err, ErrInvalidType) {
-			other = append(other, err.Error())
-		}
+			var other []string
+			for _, err := range result.Errors {
+				if !errors.Is(err, ErrInvalidType) {
+					other = append(other, err.Error())
+				}
+			}
+			assert.Contains(t, strings.Join(other, "\n"), "invalid path pattern '"+tc.kept)
+		})
 	}
-	assert.Contains(t, strings.Join(other, "\n"), "invalid path pattern 'paths.a'")
 }
 
 // Accepting a numeric info.version must not round a sibling integer.

@@ -60,11 +60,13 @@ const (
 )
 
 // typeFault is the error for one value of the wrong type. path is where it is, as
-// the message writes it, kept so that nothing has to read it back out. shortened
-// is set when that spelling is not the whole path, and so may be another field's.
+// the message writes it, kept so that nothing has to read it back out. ambiguous
+// is set when that spelling cannot be matched against a structure error: it is
+// not the whole path, or some key of the document holds the quote that bounds a
+// path in those messages.
 type typeFault struct {
 	path, want, got string
-	shortened       bool
+	ambiguous       bool
 }
 
 func (e *typeFault) Error() string {
@@ -88,6 +90,8 @@ type faults struct {
 	datesRead bool
 	// unlisted counts the faults dropped past maxTypeFaults.
 	unlisted int
+	// quotedKey is set once a key holding a single quote has been entered.
+	quotedKey bool
 }
 
 type faultSeg struct {
@@ -146,7 +150,12 @@ func (d *dateNode) child(s faultSeg) *dateNode {
 	return d.keys[s.key]
 }
 
-func (f *faults) push(key string) { f.segs = append(f.segs, faultSeg{key: key}) }
+func (f *faults) push(key string) {
+	if strings.IndexByte(key, '\'') >= 0 {
+		f.quotedKey = true
+	}
+	f.segs = append(f.segs, faultSeg{key: key})
+}
 
 func (f *faults) pushIndex(i int) { f.segs = append(f.segs, faultSeg{idx: i, isIdx: true}) }
 
@@ -163,7 +172,7 @@ func (f *faults) wrong(want string, got any) {
 		return
 	}
 	path, shortened := f.shortPath()
-	f.errs = append(f.errs, &typeFault{path: path, shortened: shortened, want: want, got: describeValue(got)})
+	f.errs = append(f.errs, &typeFault{path: path, ambiguous: shortened, want: want, got: describeValue(got)})
 	// Trimmed in batches, keeping the first by message so that the same ones are
 	// listed on every run, whatever order the maps came out in.
 	if len(f.errs) >= 2*maxTypeFaults {
@@ -184,6 +193,14 @@ func (f *faults) trim() {
 // listed returns the faults to report, with a last one counting any dropped.
 func (f *faults) listed() []error {
 	f.trim()
+	if f.quotedKey {
+		for _, err := range f.errs {
+			var fault *typeFault
+			if errors.As(err, &fault) {
+				fault.ambiguous = true
+			}
+		}
+	}
 	if f.unlisted > 0 {
 		f.errs = append(f.errs, fmt.Errorf("%w: %d more values are not listed", ErrInvalidType, f.unlisted))
 	}
@@ -266,26 +283,18 @@ func describeValue(v any) string {
 	}
 }
 
-// quotedPath returns the path a structure error names between single quotes. It
-// ends at the first quote followed by the end of the message or by punctuation,
-// so a quote inside a key usually does not end it.
+// quotedPath returns the text between the first pair of single quotes in a
+// message, which is where a structure error names its path.
 func quotedPath(msg string) string {
-	start := strings.IndexByte(msg, '\'')
-	if start < 0 {
+	_, rest, found := strings.Cut(msg, "'")
+	if !found {
 		return ""
 	}
-	rest := msg[start+1:]
-	for from := 0; ; {
-		end := strings.IndexByte(rest[from:], '\'')
-		if end < 0 {
-			return ""
-		}
-		end += from
-		if end+1 == len(rest) || strings.IndexByte(": ,)", rest[end+1]) >= 0 {
-			return rest[:end]
-		}
-		from = end + 1
+	path, _, found := strings.Cut(rest, "'")
+	if !found {
+		return ""
 	}
+	return path
 }
 
 // withoutFaultedFields drops each structure error that a fault already accounts
@@ -300,9 +309,9 @@ func withoutFaultedFields(errs, faulted []error) []error {
 	requiredOwners := make(map[string]bool)
 	for _, err := range faulted {
 		var fault *typeFault
-		if !errors.As(err, &fault) || fault.shortened {
-			// The entry counting the faults not listed, or a path that does not
-			// identify one field.
+		if !errors.As(err, &fault) || fault.ambiguous {
+			// The entry counting the faults not listed, or a path that cannot be
+			// matched to one field.
 			continue
 		}
 		paths[fault.path] = true
