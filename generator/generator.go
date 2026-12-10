@@ -813,6 +813,12 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	if err := rejectDuplicateParameters(&parseResult); err != nil {
 		return nil, err
 	}
+	// The checks above read each list as written; the generators read what each
+	// operation takes. Types alone use no parameters.
+	if g.GenerateClient || g.GenerateServer {
+		reporter := baseCodeGenerator{g: g, result: result}
+		parseResult = withEffectiveParameters(parseResult, reporter.addIssue)
+	}
 
 	// Create code generator based on OAS version
 	var cg codeGenerator

@@ -512,6 +512,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(path, method string, op *parse
 	// Process all parameters in a single pass
 	var pathParams []pathParam
 	var queryParams []*parser.Parameter
+	argNames := map[string]bool{}
 	for _, param := range op.Parameters {
 		if param == nil {
 			continue
@@ -519,7 +520,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(path, method string, op *parse
 		switch param.In {
 		case parser.ParamInPath:
 			goType := cg.paramToGoType(param)
-			paramName := toParamName(param.Name)
+			paramName := uniqueName(toParamName(param.Name), "Param", argNames, clientMethodNames())
 			params = append(params, fmt.Sprintf("%s %s", paramName, goType))
 			pathParams = append(pathParams, pathParam{name: param.Name, varName: paramName})
 		case parser.ParamInQuery:
@@ -551,7 +552,12 @@ func (cg *oas3CodeGenerator) generateClientMethod(path, method string, op *parse
 // paramToGoType converts a parameter to its Go type
 func (cg *oas3CodeGenerator) paramToGoType(param *parser.Parameter) string {
 	if param.Schema != nil {
-		return cg.schemaToGoType(param.Schema, param.Required)
+		goType := cg.schemaToGoType(param.Schema, param.Required)
+		// A path segment is never absent, so a nullable one is not a pointer.
+		if param.In == parser.ParamInPath {
+			return strings.TrimPrefix(goType, "*")
+		}
+		return goType
 	}
 	// Fallback for OAS 2.0 style parameters
 	return paramTypeToGoType(param.Type, param.Format)
@@ -756,31 +762,33 @@ func (cg *oas3CodeGenerator) generateRequestType(path, method string, op *parser
 		}
 	}
 
+	fields := requestFieldNames(op)
+
 	// Path parameters
 	for _, param := range pathParams {
 		goType := cg.paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
 	}
 
 	// Query parameters - paramToGoType already handles pointer for optional params
 	for _, param := range queryParams {
 		goType := cg.paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
 	}
 
 	// Header parameters - paramToGoType already handles pointer for optional params
 	for _, param := range headerParams {
 		goType := cg.paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
 	}
 
 	// Cookie parameters - paramToGoType already handles pointer for optional params
 	for _, param := range cookieParams {
 		goType := cg.paramToGoType(param)
-		fieldName := toFieldName(param.Name)
+		fieldName := fields[param]
 		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
 	}
 
@@ -1042,6 +1050,8 @@ func (cg *oas3CodeGenerator) buildBinderOperationData(methodName string, op *par
 		RequestType: resolveWrapperName(methodName, cg.generatedTypes),
 	}
 
+	fields := requestFieldNames(op)
+
 	// Process parameters
 	for _, param := range op.Parameters {
 		if param == nil {
@@ -1050,7 +1060,7 @@ func (cg *oas3CodeGenerator) buildBinderOperationData(methodName string, op *par
 
 		paramData := ParamBindData{
 			Name:      param.Name,
-			FieldName: toFieldName(param.Name),
+			FieldName: fields[param],
 			GoType:    cg.paramToGoType(param),
 			Required:  param.Required,
 			IsPointer: !param.Required && param.In != parser.ParamInPath,
@@ -1149,10 +1159,9 @@ func (cg *oas3CodeGenerator) generateServerRouter() error {
 		addIssue:     cg.addIssue,
 		paramToBindData: func(param *parser.Parameter) ParamBindData {
 			data := ParamBindData{
-				Name:      param.Name,
-				FieldName: toFieldName(param.Name),
-				GoType:    cg.paramToGoType(param),
-				Required:  param.Required,
+				Name:     param.Name,
+				GoType:   cg.paramToGoType(param),
+				Required: param.Required,
 			}
 			if param.Schema != nil {
 				data.SchemaType = cg.getSchemaType(param.Schema)

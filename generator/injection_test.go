@@ -77,6 +77,13 @@ func injectionSpec(site string) map[string]any {
 		"tags": []any{map[string]any{"name": v("tag.name", "pets"), "description": v("tag.desc", "d")}},
 		"paths": map[string]any{
 			v("path.literal", "/pets") + "/{" + pathParam + "}/{" + intName + "}/{" + numName + "}/{" + boolName + "}": map[string]any{
+				// A path item's parameters, inline and referenced, reach the code of
+				// every operation under it.
+				"parameters": []any{
+					typed(v("param.item.header.name", "X-Item"), "header", "integer"),
+					map[string]any{"$ref": "#/components/parameters/Query"},
+					map[string]any{"$ref": "#/components/parameters/Header"},
+				},
 				"get": map[string]any{
 					"operationId": v("op.id", "getPet"), "summary": v("op.summary", "s"), "description": v("op.desc", "d"),
 					"tags": []any{v("tag.name", "pets")},
@@ -107,6 +114,10 @@ func injectionSpec(site string) map[string]any {
 			},
 		},
 		"components": map[string]any{
+			"parameters": map[string]any{
+				"Query":  map[string]any{"name": v("param.component.query.name", "shared"), "in": "query", "description": v("param.component.query.desc", "d"), "schema": map[string]any{"type": "string"}},
+				"Header": map[string]any{"name": v("param.component.header.name", "X-Shared"), "in": "header", "schema": map[string]any{"type": "string"}},
+			},
 			"schemas": map[string]any{
 				v("schema.name", "Pet"): map[string]any{
 					"type": "object", "description": v("schema.desc", "d"), "title": v("schema.title", "t"),
@@ -146,6 +157,7 @@ var injectionSiteNames = []string{
 	"path.literal", "param.path.name", "param.path.desc", "op.id", "op.summary", "op.desc",
 	"param.path.int.name", "param.path.num.name", "param.path.bool.name", "param.query.int.name", "param.header.int.name", "param.cookie.int.name",
 	"param.query.name", "param.query.desc", "param.query.enum", "param.query.default", "param.header.name", "param.cookie.name",
+	"param.item.header.name", "param.component.query.name", "param.component.query.desc", "param.component.header.name",
 	"sec.req.scope", "resp.desc", "resp.header.name", "resp.header.desc", "resp.media", "resp.default.desc", "req.desc", "req.media",
 	"schema.name", "schema.desc", "schema.title", "prop.name", "prop.desc", "prop.pattern", "prop.format", "prop.default", "prop.example", "prop.enum",
 	"ext.name", "ext.value", "enum.schema.name", "enum.value", "enum.desc", "disc.prop", "disc.map.key",
@@ -157,6 +169,7 @@ var injectionSiteNames = []string{
 // generate, so that its output is actually checked.
 var refusedSites = map[string]bool{
 	"prop.name": true, "disc.prop": true, "param.query.name": true, "param.query.int.name": true,
+	"param.component.query.name": true,
 }
 
 var pwnedIdent = regexp.MustCompile(`^Pwned`)

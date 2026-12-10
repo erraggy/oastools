@@ -185,9 +185,12 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 			}
 
 			// Collect path parameters with type info for proper conversion in templates
+			fields := requestFieldNames(op)
 			for _, param := range op.Parameters {
 				if param != nil && param.In == parser.ParamInPath {
-					opData.PathParams = append(opData.PathParams, ctx.paramToBindData(param))
+					bind := ctx.paramToBindData(param)
+					bind.FieldName = fields[param]
+					opData.PathParams = append(opData.PathParams, bind)
 				}
 			}
 

@@ -2,8 +2,6 @@ package differ
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
@@ -62,15 +60,6 @@ type inheritedParams struct {
 	source, target []*parser.Parameter
 }
 
-// parameterKey is what makes two parameters the same one: the name and location.
-// A $ref that cannot be followed has neither, so the reference stands in.
-func parameterKey(param *parser.Parameter) string {
-	if param.Ref != "" && param.Name == "" && param.In == "" {
-		return "$ref:" + param.Ref
-	}
-	return paramutil.Identity(param.Name, param.In)
-}
-
 // parameterLabel is how a parameter is named in a change's path.
 func parameterLabel(param *parser.Parameter) string {
 	if param.Ref != "" && param.Name == "" && param.In == "" {
@@ -79,36 +68,17 @@ func parameterLabel(param *parser.Parameter) string {
 	return param.Name + ":" + param.In
 }
 
-// effectiveParameters returns the parameters an operation takes: the path item's,
-// with the operation's own overriding the one of the same name and location. Each
-// $ref is read through resolver, since it carries no name or location until it is.
-func effectiveParameters(resolver paramutil.Resolver, pathLevel, own []*parser.Parameter) []*parser.Parameter {
-	effective := make(map[string]*parser.Parameter, len(pathLevel)+len(own))
-	for _, list := range [][]*parser.Parameter{pathLevel, own} {
-		for _, param := range list {
-			if param == nil {
-				continue
-			}
-			if resolved, ok := resolver.Resolve(param); ok {
-				param = resolved
-			}
-			effective[parameterKey(param)] = param
-		}
-	}
-	return slices.Collect(maps.Values(effective))
-}
-
 // diffParametersUnified compares the parameter lists two operations effectively take.
 func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path string, result *DiffResult) {
 	// Build maps by name+in for easier comparison
 	sourceMap := make(map[string]*parser.Parameter)
 	for _, param := range source {
-		sourceMap[parameterKey(param)] = param
+		sourceMap[paramutil.Key(param)] = param
 	}
 
 	targetMap := make(map[string]*parser.Parameter)
 	for _, param := range target {
-		targetMap[parameterKey(param)] = param
+		targetMap[paramutil.Key(param)] = param
 	}
 
 	// Find removed parameters
@@ -287,8 +257,8 @@ func (d *Differ) diffOperationUnified(source, target *parser.Operation, inherite
 
 	// Compare parameters
 	d.diffParametersUnified(
-		effectiveParameters(d.sourceParams, inherited.source, source.Parameters),
-		effectiveParameters(d.targetParams, inherited.target, target.Parameters),
+		d.sourceParams.Effective(inherited.source, source.Parameters),
+		d.targetParams.Effective(inherited.target, target.Parameters),
 		path+".parameters", result)
 
 	// Compare responses

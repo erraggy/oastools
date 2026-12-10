@@ -22,11 +22,12 @@ func rejectDuplicateParameters(pr *parser.ParseResult) error {
 	var (
 		paths    map[string]*parser.PathItem
 		resolver paramutil.Resolver
+		version  parser.OASVersion
 	)
 	if doc, ok := pr.OAS3Document(); ok {
-		paths, resolver = doc.Paths, paramutil.NewOAS3Resolver(doc)
+		paths, resolver, version = doc.Paths, paramutil.NewOAS3Resolver(doc), doc.OASVersion
 	} else if doc, ok := pr.OAS2Document(); ok {
-		paths, resolver = doc.Paths, paramutil.NewOAS2Resolver(doc)
+		paths, resolver, version = doc.Paths, paramutil.NewOAS2Resolver(doc), parser.OASVersion20
 	} else {
 		return nil
 	}
@@ -59,7 +60,7 @@ func rejectDuplicateParameters(pr *parser.ParseResult) error {
 		}
 		prefix := "paths." + pattern
 		check(item.Parameters, prefix)
-		for method, op := range parser.GetOperations(item, pr.OASVersion) {
+		for method, op := range parser.GetOperations(item, version) {
 			if op != nil {
 				check(op.Parameters, prefix+"."+parser.OperationPathSegment(item, method, op))
 			}

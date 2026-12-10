@@ -700,6 +700,42 @@ paths:
 	})
 }
 
+// A header parameter's name is compared ignoring case, so an operation's
+// `x-trace` overrides the path item's `X-Trace` instead of joining it.
+func TestValidator_GetParameters_HeaderOverrideIgnoresCase(t *testing.T) {
+	parsed := mustParse(t, `
+openapi: "3.0.0"
+info:
+  title: Test
+  version: "1.0"
+paths:
+  /items:
+    parameters:
+      - {name: X-Trace, in: header, required: true, schema: {type: string}}
+      - {name: tenant, in: query, schema: {type: string}}
+    get:
+      parameters:
+        - {name: x-trace, in: header, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer}}
+      responses:
+        "200":
+          description: OK
+`)
+	v, err := New(parsed)
+	require.NoError(t, err)
+
+	params := v.getParameters("/items", v.getOperation("/items", "GET"))
+	names := make([]string, 0, len(params))
+	for _, p := range params {
+		names = append(names, p.Name)
+	}
+	assert.Equal(t, []string{"tenant", "x-trace", "limit"}, names)
+
+	result, err := v.ValidateRequest(httptest.NewRequest(http.MethodGet, "/items", nil))
+	require.NoError(t, err)
+	assert.True(t, result.Valid, "the path item's required header is overridden: %v", result.Errors)
+}
+
 func TestValidator_MatchPath_NilMatcherSet(t *testing.T) {
 	v := &Validator{
 		pathMatcherSet: nil,
