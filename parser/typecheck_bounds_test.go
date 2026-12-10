@@ -115,7 +115,8 @@ func TestFaultsUnderADeepPathStayBounded(t *testing.T) {
 
 	result, allocated := allocatedParsing(t, []byte(spec))
 
-	assert.Less(t, allocated, uint64(300<<20))
+	// About 270 MiB with the paths shortened (400 under -race) and 3 GiB without.
+	assert.Less(t, allocated, uint64(1<<30))
 	require.NotEmpty(t, result.Errors)
 	for _, err := range result.Errors {
 		assert.Less(t, len(err.Error()), 2*maxPathBytes)
