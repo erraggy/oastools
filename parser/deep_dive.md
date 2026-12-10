@@ -449,6 +449,14 @@ the document is returned **without** the value. Check
 says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
 last entry counts the rest.
 
+`info.version` is the exception. `version: 1.10` without quotes is read as the
+string `"1.10"`, with a warning in `result.Warnings`, because nothing in a
+specification acts on that value.
+
+**Limitation:** only the document being parsed is type checked. A value of the
+wrong type that `$ref` resolution brings in from another file or URL is left out
+of the resolved document with no error.
+
 The other entries come from structure validation, which
 `WithValidateStructure(false)` turns off (type errors are reported either way).
 Disable it and the structural findings go with it; the `validator` package

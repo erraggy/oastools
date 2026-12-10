@@ -28,7 +28,8 @@ import (
 //
 // checkOAS2Document, checkOAS3Document and each check<Type> are generated beside
 // decodeFromMap from the same field list, so a new field is checked as it is
-// decoded. A null is no fault. In a map of objects (properties, paths, responses)
+// decoded. An unquoted info.version is not a fault: see readInfoVersionAsText. A
+// null is no fault. In a map of objects (properties, paths, responses)
 // a null entry is kept by the struct decoders and left out by decodeFromMap.
 
 // ErrInvalidType is matched by each error in ParseResult.Errors that reports a
@@ -301,16 +302,19 @@ type typeCheck struct {
 	// useMap reports that a fault means the document has to be built by
 	// decodeFromMap.
 	useMap bool
-	// dates are the positions whose dates data holds as text, so a document read
-	// again from its bytes has to read those the same way.
+	// dates are the positions whose dates (or unquoted info.version) data holds
+	// as text, so a document read again from its bytes has to read those the same
+	// way.
 	dates *dateNode
+	// warnings are for values read as another type than written.
+	warnings []string
 }
 
 // checkDocumentTypes runs the check over a decoded document. root is the document's
 // yaml.Node when it is YAML, which is what lets a date be read as the text written;
-// it is nil for JSON. It returns no faults for a version it has no check for, which
+// it is nil for JSON, where raw holds the document's bytes instead. It returns no faults for a version it has no check for, which
 // the decode that follows refuses.
-func checkDocumentTypes(data map[string]any, version string, root *yaml.Node) typeCheck {
+func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, raw []byte) typeCheck {
 	v, ok := ParseVersion(version)
 	if !ok {
 		return typeCheck{data: data}
@@ -323,6 +327,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node) ty
 			checkOAS3Document(data, &f)
 		}
 	}
+	warning, coerced := readInfoVersionAsText(data, root, raw)
 	run()
 	dates := f.dates
 	if dates != nil && root != nil {
@@ -334,13 +339,22 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node) ty
 		if root.Decode(&again) == nil {
 			data = again
 			f = faults{segs: f.segs[:0], datesRead: true}
+			readInfoVersionAsText(data, root, raw)
 			run()
 		}
 	}
 	// The checks range over maps, so the order they find faults in changes from
 	// run to run; listed sorts them by message, which carries the path.
 	errs := f.listed()
-	return typeCheck{data: data, faults: errs, useMap: len(errs) > 0, dates: dates}
+	checked := typeCheck{data: data, faults: errs, useMap: len(errs) > 0, dates: dates}
+	if coerced {
+		checked.warnings = []string{warning}
+		checked.dates = withInfoVersion(dates)
+		// The JSON struct decoder refuses a number for a string, where the typed
+		// YAML decode takes its text.
+		checked.useMap = checked.useMap || root == nil
+	}
+	return checked
 }
 
 // decodeYAMLMap decodes a YAML document into map[string]any, with each object key
@@ -439,7 +453,7 @@ func retagTimestampsWalk(n *yaml.Node, at *dateNode, seen map[retagVisit]bool) {
 			}
 		}
 	case yaml.ScalarNode:
-		if at.here && n.ShortTag() == "!!timestamp" {
+		if tag := n.ShortTag(); at.here && (tag == "!!timestamp" || tag == "!!int" || tag == "!!float" || tag == "!!bool") {
 			n.Tag = yamlTagStr
 		}
 	}

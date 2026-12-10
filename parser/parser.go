@@ -495,7 +495,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Check the types before references are resolved: resolution inlines a shared
 	// subtree at every place it is used, and a fault in one would be reported at
 	// each of them.
-	tc := checkDocumentTypes(rawData, version, rootNode)
+	tc := checkDocumentTypes(rawData, version, rootNode, data)
 	rawData = tc.data
 
 	// Resolve references if enabled (before semver-specific parsing)
@@ -515,6 +515,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	var doc any
 	var oasVersion OASVersion
 	result.Errors = append(result.Errors, tc.faults...)
+	result.Warnings = append(result.Warnings, tc.warnings...)
 	if p.ResolveRefs || tc.useMap {
 		// Decode directly from the resolved map, avoiding the marshal->unmarshal roundtrip.
 		// This eliminates the intermediate []byte allocation that inflates memory for large specs.
@@ -668,7 +669,8 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 	// Check the types before references are resolved, so a fault in a shared
 	// subtree is reported once, not at each place resolution inlines it.
-	tc := checkDocumentTypes(rawData, version, nil)
+	tc := checkDocumentTypes(rawData, version, nil, data)
+	rawData = tc.data
 
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool
@@ -689,6 +691,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	var doc any
 	var oasVersion OASVersion
 	result.Errors = append(result.Errors, tc.faults...)
+	result.Warnings = append(result.Warnings, tc.warnings...)
 	if p.ResolveRefs || tc.useMap || jsonNestingDepth(data) > maxStructDecodeDepth {
 		// Decode directly from the map, avoiding the marshal->unmarshal roundtrip.
 		// Deeply nested input takes this path even without ref resolution: each

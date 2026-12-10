@@ -68,6 +68,12 @@
 // writing the document out or enforcing what it says. These errors match
 // ErrInvalidType.
 //
+// info.version is the exception: a number or boolean written there without quotes
+// is read as the text written, with a warning in ParseResult.Warnings.
+//
+// Only the document being parsed is checked. A value of the wrong type that $ref
+// resolution brings in from another file or URL is left out with no error.
+//
 // The other entries in ParseResult.Errors come from structure validation, which
 // WithValidateStructure(false) turns off; type errors are reported either way. A
 // caller that disables it and wants the structural findings should run the

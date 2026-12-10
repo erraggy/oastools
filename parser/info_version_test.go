@@ -1,0 +1,60 @@
+package parser
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// info.version is metadata no part of a specification acts on, so an unquoted
+// one is read as the text written and warned about, not refused.
+func TestUnquotedInfoVersionIsReadAsTextWithAWarning(t *testing.T) {
+	yaml := func(info string) string { return "openapi: 3.0.3\ninfo: " + info + "\npaths: {}\n" }
+	for name, tc := range map[string]struct{ spec, want string }{
+		"yaml float":         {yaml(`{title: t, version: 1.0}`), "1.0"},
+		"yaml trailing zero": {yaml(`{title: t, version: 1.10}`), "1.10"},
+		"yaml integer":       {yaml(`{title: t, version: 2}`), "2"},
+		"yaml boolean":       {yaml(`{title: t, version: true}`), "true"},
+		"yaml alias":         {"x-v: &v 1.10\n" + yaml(`{title: t, version: *v}`), "1.10"},
+		"yaml merge":         {"x-i: &i {version: 1.10}\n" + yaml(`{<<: *i, title: t}`), "1.10"},
+		"yaml 2.0":           {"swagger: \"2.0\"\ninfo: {title: t, version: 1.10}\npaths: {}\n", "1.10"},
+		"json float":         {`{"openapi":"3.0.3","info":{"title":"t","version":1.10},"paths":{}}`, "1.10"},
+		"json integer":       {`{"openapi":"3.0.3","info":{"title":"t","version":2},"paths":{}}`, "2"},
+		"json boolean":       {`{"openapi":"3.0.3","info":{"title":"t","version":false},"paths":{}}`, "false"},
+	} {
+		for mode, opts := range map[string][]Option{"plain": nil, "resolved": {WithResolveRefs(true)}} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				result, err := ParseWithOptions(append([]Option{WithBytes([]byte(tc.spec))}, opts...)...)
+				require.NoError(t, err)
+
+				assert.Empty(t, result.Errors)
+				info := result.AsAccessor().GetInfo()
+				require.NotNil(t, info)
+				assert.Equal(t, tc.want, info.Version)
+				assert.Equal(t, "t", info.Title)
+				warnings := strings.Join(result.Warnings, "\n")
+				assert.Contains(t, warnings, "info.version")
+				assert.Contains(t, warnings, `"`+tc.want+`"`)
+			})
+		}
+	}
+}
+
+func TestInfoVersionThatIsNotAScalarIsStillAFault(t *testing.T) {
+	for name, value := range map[string]string{"object": `{major: 1}`, "array": `[1]`} {
+		t.Run(name, func(t *testing.T) {
+			result, err := ParseWithOptions(WithBytes([]byte("openapi: 3.0.3\ninfo: {title: t, version: " + value + "}\npaths: {}\n")))
+			require.NoError(t, err)
+			require.ErrorIs(t, result.InvalidTypeError(), ErrInvalidType)
+		})
+	}
+}
+
+// Only info.version is read this way.
+func TestOtherNumbersWhereAStringBelongsAreStillFaults(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte("openapi: 3.0.3\ninfo: {title: 1.0, version: \"1\"}\npaths: {}\n")))
+	require.NoError(t, err)
+	require.ErrorIs(t, result.InvalidTypeError(), ErrInvalidType)
+}
