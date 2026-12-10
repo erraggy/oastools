@@ -345,12 +345,13 @@ func (x *Encoding) decodeFromMap(m map[string]any) {
 		x.ItemEncoding.decodeFromMap(sub)
 	}
 	if arr, ok := m["prefixEncoding"].([]any); ok {
-		x.PrefixEncoding = make([]*Encoding, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.PrefixEncoding = make([]*Encoding, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Encoding)
-				elem.decodeFromMap(sub)
-				x.PrefixEncoding = append(x.PrefixEncoding, elem)
+				x.PrefixEncoding[i] = new(Encoding)
+				x.PrefixEncoding[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -767,12 +768,13 @@ func (x *MediaType) decodeFromMap(m map[string]any) {
 		x.ItemEncoding.decodeFromMap(sub)
 	}
 	if arr, ok := m["prefixEncoding"].([]any); ok {
-		x.PrefixEncoding = make([]*Encoding, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.PrefixEncoding = make([]*Encoding, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Encoding)
-				elem.decodeFromMap(sub)
-				x.PrefixEncoding = append(x.PrefixEncoding, elem)
+				x.PrefixEncoding[i] = new(Encoding)
+				x.PrefixEncoding[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -910,12 +912,13 @@ func (x *OAS2Document) decodeFromMap(m map[string]any) {
 		x.Security = decodeSecurityRequirements(arr)
 	}
 	if arr, ok := m["tags"].([]any); ok {
-		x.Tags = make([]*Tag, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Tags = make([]*Tag, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Tag)
-				elem.decodeFromMap(sub)
-				x.Tags = append(x.Tags, elem)
+				x.Tags[i] = new(Tag)
+				x.Tags[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -1045,12 +1048,13 @@ func (x *OAS3Document) decodeFromMap(m map[string]any) {
 		x.Info.decodeFromMap(sub)
 	}
 	if arr, ok := m["servers"].([]any); ok {
-		x.Servers = make([]*Server, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Servers = make([]*Server, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Server)
-				elem.decodeFromMap(sub)
-				x.Servers = append(x.Servers, elem)
+				x.Servers[i] = new(Server)
+				x.Servers[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -1075,12 +1079,13 @@ func (x *OAS3Document) decodeFromMap(m map[string]any) {
 		x.Security = decodeSecurityRequirements(arr)
 	}
 	if arr, ok := m["tags"].([]any); ok {
-		x.Tags = make([]*Tag, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Tags = make([]*Tag, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Tag)
-				elem.decodeFromMap(sub)
-				x.Tags = append(x.Tags, elem)
+				x.Tags[i] = new(Tag)
+				x.Tags[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -1284,12 +1289,13 @@ func (x *Operation) decodeFromMap(m map[string]any) {
 	}
 	x.OperationID, _ = m["operationId"].(string)
 	if arr, ok := m["parameters"].([]any); ok {
-		x.Parameters = make([]*Parameter, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Parameters = make([]*Parameter, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Parameter)
-				elem.decodeFromMap(sub)
-				x.Parameters = append(x.Parameters, elem)
+				x.Parameters[i] = new(Parameter)
+				x.Parameters[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -1309,12 +1315,13 @@ func (x *Operation) decodeFromMap(m map[string]any) {
 		x.Security = decodeSecurityRequirements(arr)
 	}
 	if arr, ok := m["servers"].([]any); ok {
-		x.Servers = make([]*Server, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Servers = make([]*Server, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Server)
-				elem.decodeFromMap(sub)
-				x.Servers = append(x.Servers, elem)
+				x.Servers[i] = new(Server)
+				x.Servers[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -1577,22 +1584,24 @@ func (x *PathItem) decodeFromMap(m map[string]any) {
 		x.Query.decodeFromMap(sub)
 	}
 	if arr, ok := m["servers"].([]any); ok {
-		x.Servers = make([]*Server, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Servers = make([]*Server, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Server)
-				elem.decodeFromMap(sub)
-				x.Servers = append(x.Servers, elem)
+				x.Servers[i] = new(Server)
+				x.Servers[i].decodeFromMap(sub)
 			}
 		}
 	}
 	if arr, ok := m["parameters"].([]any); ok {
-		x.Parameters = make([]*Parameter, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Parameters = make([]*Parameter, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Parameter)
-				elem.decodeFromMap(sub)
-				x.Parameters = append(x.Parameters, elem)
+				x.Parameters[i] = new(Parameter)
+				x.Parameters[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -1936,11 +1945,11 @@ func (x *Schema) decodeFromMap(m map[string]any) {
 	x.Pattern, _ = m["pattern"].(string)
 	x.Items = decodeSchemaOrBool(m["items"])
 	if arr, ok := m["prefixItems"].([]any); ok {
-		x.PrefixItems = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.PrefixItems = append(x.PrefixItems, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.PrefixItems = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.PrefixItems[i] = decodeSchemaValue(item)
 		}
 	}
 	x.AdditionalItems = decodeSchemaOrBool(m["additionalItems"])
@@ -1986,27 +1995,27 @@ func (x *Schema) decodeFromMap(m map[string]any) {
 	x.Then = decodeSchemaValue(m["then"])
 	x.Else = decodeSchemaValue(m["else"])
 	if arr, ok := m["allOf"].([]any); ok {
-		x.AllOf = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.AllOf = append(x.AllOf, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.AllOf = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.AllOf[i] = decodeSchemaValue(item)
 		}
 	}
 	if arr, ok := m["anyOf"].([]any); ok {
-		x.AnyOf = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.AnyOf = append(x.AnyOf, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.AnyOf = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.AnyOf[i] = decodeSchemaValue(item)
 		}
 	}
 	if arr, ok := m["oneOf"].([]any); ok {
-		x.OneOf = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.OneOf = append(x.OneOf, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.OneOf = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.OneOf[i] = decodeSchemaValue(item)
 		}
 	}
 	x.Not = decodeSchemaValue(m["not"])

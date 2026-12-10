@@ -59,6 +59,18 @@ const (
 	maxSegmentBytes = 128
 )
 
+// typeFault is the error for one value of the wrong type. path is where it is, as
+// the message writes it, kept so that nothing has to read it back out.
+type typeFault struct {
+	path, want, got string
+}
+
+func (e *typeFault) Error() string {
+	return fmt.Sprintf("%v at '%s': expected %s, got %s", ErrInvalidType, e.path, e.want, e.got)
+}
+
+func (e *typeFault) Unwrap() error { return ErrInvalidType }
+
 // faults collects what the check finds and tracks where it is. The position is a
 // stack of segments reused for the whole walk, so a document with no fault
 // allocates nothing for it; a path becomes a string only for a fault.
@@ -148,7 +160,7 @@ func (f *faults) wrong(want string, got any) {
 		f.addDate()
 		return
 	}
-	f.errs = append(f.errs, fmt.Errorf("%w at '%s': expected %s, got %s", ErrInvalidType, f.shortPath(), want, describeValue(got)))
+	f.errs = append(f.errs, &typeFault{path: f.shortPath(), want: want, got: describeValue(got)})
 	// Trimmed in batches, keeping the first by message so that the same ones are
 	// listed on every run, whatever order the maps came out in.
 	if len(f.errs) >= 2*maxTypeFaults {
@@ -248,18 +260,26 @@ func describeValue(v any) string {
 	}
 }
 
-// quotedPath returns the text between the first pair of single quotes in a
-// message, which is where both a fault and a structure error name their path.
+// quotedPath returns the path a structure error names between single quotes. A
+// quote inside a key does not end it: only one followed by the end of the message
+// or by punctuation does.
 func quotedPath(msg string) string {
 	start := strings.IndexByte(msg, '\'')
 	if start < 0 {
 		return ""
 	}
-	end := strings.IndexByte(msg[start+1:], '\'')
-	if end < 0 {
-		return ""
+	rest := msg[start+1:]
+	for from := 0; ; {
+		end := strings.IndexByte(rest[from:], '\'')
+		if end < 0 {
+			return ""
+		}
+		end += from
+		if end+1 == len(rest) || strings.IndexByte(": ,)", rest[end+1]) >= 0 {
+			return rest[:end]
+		}
+		from = end + 1
 	}
-	return msg[start+1 : start+1+end]
 }
 
 // withoutFaultedFields drops each structure error that a fault already accounts
@@ -272,10 +292,13 @@ func withoutFaultedFields(errs, faulted []error) []error {
 	}
 	paths := make(map[string]bool, len(faulted))
 	requiredOwners := make(map[string]bool)
-	for _, fault := range faulted {
-		path := quotedPath(fault.Error())
-		paths[path] = true
-		if owner, ok := strings.CutSuffix(path, ".required"); ok {
+	for _, err := range faulted {
+		var fault *typeFault
+		if !errors.As(err, &fault) {
+			continue // the entry counting the faults not listed
+		}
+		paths[fault.path] = true
+		if owner, ok := strings.CutSuffix(fault.path, ".required"); ok {
 			requiredOwners[owner] = true
 		}
 	}
@@ -299,9 +322,12 @@ type typeCheck struct {
 	data map[string]any
 	// faults are the wrong-typed values, in a stable order.
 	faults []error
-	// useMap reports that the document has to be built by decodeFromMap: it has a
-	// fault, or is JSON with an unquoted info.version.
+	// useMap reports that a fault means the document has to be built by
+	// decodeFromMap.
 	useMap bool
+	// structJSON is the JSON for the struct decoder to read in place of the
+	// document's own bytes, or nil.
+	structJSON []byte
 	// dates are the positions whose dates data holds as text, so a document read
 	// again from its bytes has to read those the same way.
 	dates *dateNode
@@ -349,8 +375,11 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 	if coerced {
 		checked.warnings = []string{warning}
 		// The JSON struct decoder refuses a number for a string, where the typed
-		// YAML decode takes its text.
-		checked.useMap = checked.useMap || root == nil
+		// YAML decode takes its text. Quoting it keeps that decoder, which reads a
+		// large integer exactly where the generic map would round it.
+		if root == nil {
+			checked.structJSON = quoteJSONScalars(raw, infoKey, jsonKeyVersion)
+		}
 	}
 	return checked
 }
@@ -385,13 +414,24 @@ func retagKeysAsText(n *yaml.Node) {
 		kept := n.Content[:0]
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			key, value := n.Content[i], n.Content[i+1]
-			if key.Kind == yaml.ScalarNode {
-				switch key.ShortTag() {
+			scalar := key
+			if scalar.Kind == yaml.AliasNode && scalar.Alias != nil {
+				scalar = scalar.Alias
+			}
+			if scalar.Kind == yaml.ScalarNode {
+				switch scalar.ShortTag() {
 				case "!!null":
 					continue
 				case yamlTagStr, "!!merge":
 				default:
-					key.Tag = yamlTagStr
+					if scalar.Anchor == "" {
+						scalar.Tag = yamlTagStr // nothing else can name this node
+						break
+					}
+					// A copy: an alias elsewhere may name this node as a value.
+					text := *scalar
+					text.Tag, text.Anchor = yamlTagStr, ""
+					key = &text
 				}
 			}
 			kept = append(kept, key, value)
@@ -404,9 +444,14 @@ func retagKeysAsText(n *yaml.Node) {
 }
 
 // retagTimestampsAsText retags as a string each date at a position marked in
-// dates, so that decoding again reads it as the text the document wrote.
-func retagTimestampsAsText(n *yaml.Node, dates *dateNode) {
-	retagTimestampsWalk(n, dates, map[retagVisit]bool{})
+// dates, so that decoding again reads it as the text the document wrote. A node
+// is copied before it is changed, along with those leading to it, since an alias
+// may name any of them where a date is wanted as a date.
+func retagTimestampsAsText(root *yaml.Node, dates *dateNode) {
+	seen := map[retagVisit]*yaml.Node{}
+	for i, c := range root.Content {
+		root.Content[i] = retagged(c, dates, seen)
+	}
 }
 
 type retagVisit struct {
@@ -414,59 +459,95 @@ type retagVisit struct {
 	at *dateNode
 }
 
-// retagTimestampsWalk follows an alias to the node it names and the entries a
-// `<<` key merges into the mapping that holds it, since a value read through
-// either sits at the position of the alias or of the merging mapping. Only the
-// positions leading to a date are entered, and a node is walked once for each:
-// an alias can be written many times, and following every one afresh is
-// exponential.
-func retagTimestampsWalk(n *yaml.Node, at *dateNode, seen map[retagVisit]bool) {
+// retagged returns n as it reads at the position at: n itself when no date under
+// it is wanted as text, and otherwise a copy. It follows an alias to the node it
+// names and the entries a `<<` key merges into the mapping that holds it, since a
+// value read through either sits at the position of the alias or of the merging
+// mapping. Only the positions leading to a date are entered, and a node is read
+// once for each: an alias can be written many times, and following every one
+// afresh is exponential.
+func retagged(n *yaml.Node, at *dateNode, seen map[retagVisit]*yaml.Node) *yaml.Node {
 	visit := retagVisit{n, at}
-	if seen[visit] {
-		return
+	if done, ok := seen[visit]; ok {
+		return done
 	}
-	seen[visit] = true
+	seen[visit] = n // a loop back to n reads it as written
+	out := n
 	switch n.Kind {
 	case yaml.AliasNode:
-		retagTimestampsWalk(n.Alias, at, seen)
-	case yaml.DocumentNode:
-		for _, c := range n.Content {
-			retagTimestampsWalk(c, at, seen)
+		if named := retagged(n.Alias, at, seen); named != n.Alias {
+			out = named
 		}
 	case yaml.MappingNode:
+		var content []*yaml.Node
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			key, value := n.Content[i], n.Content[i+1]
+			replacement := value
 			if key.ShortTag() == "!!merge" {
-				retagMerged(value, at, seen)
+				replacement = retaggedMerge(value, at, seen)
+			} else if child := at.keys[keyText(key)]; child != nil {
+				replacement = retagged(value, child, seen)
+			}
+			if replacement != value {
+				if content == nil {
+					content = slices.Clone(n.Content)
+				}
+				content[i+1] = replacement
+			}
+		}
+		out = withContent(n, content)
+	case yaml.SequenceNode:
+		var content []*yaml.Node
+		for i, child := range at.items {
+			if i >= len(n.Content) {
 				continue
 			}
-			if child := at.keys[keyText(key)]; child != nil {
-				retagTimestampsWalk(value, child, seen)
+			if replacement := retagged(n.Content[i], child, seen); replacement != n.Content[i] {
+				if content == nil {
+					content = slices.Clone(n.Content)
+				}
+				content[i] = replacement
 			}
 		}
-	case yaml.SequenceNode:
-		for i, child := range at.items {
-			if i < len(n.Content) {
-				retagTimestampsWalk(n.Content[i], child, seen)
-			}
-		}
+		out = withContent(n, content)
 	case yaml.ScalarNode:
 		if at.here && n.ShortTag() == "!!timestamp" {
-			n.Tag = yamlTagStr
+			text := *n
+			text.Tag, text.Anchor = yamlTagStr, ""
+			out = &text
 		}
 	}
+	seen[visit] = out
+	return out
 }
 
-// retagMerged walks what a `<<` key merges: one mapping, or a sequence of them,
-// each possibly an alias, at the position of the mapping that merges them.
-func retagMerged(n *yaml.Node, at *dateNode, seen map[retagVisit]bool) {
-	if n.Kind == yaml.SequenceNode {
-		for _, c := range n.Content {
-			retagMerged(c, at, seen)
-		}
-		return
+// retaggedMerge is retagged for what a `<<` key merges: one mapping, or a
+// sequence of them, each possibly an alias, at the position of the mapping that
+// merges them.
+func retaggedMerge(n *yaml.Node, at *dateNode, seen map[retagVisit]*yaml.Node) *yaml.Node {
+	if n.Kind != yaml.SequenceNode {
+		return retagged(n, at, seen)
 	}
-	retagTimestampsWalk(n, at, seen)
+	var content []*yaml.Node
+	for i, c := range n.Content {
+		if replacement := retaggedMerge(c, at, seen); replacement != c {
+			if content == nil {
+				content = slices.Clone(n.Content)
+			}
+			content[i] = replacement
+		}
+	}
+	return withContent(n, content)
+}
+
+// withContent returns n when content is nil, and otherwise a copy of n holding it.
+func withContent(n *yaml.Node, content []*yaml.Node) *yaml.Node {
+	if content == nil {
+		return n
+	}
+	changed := *n
+	changed.Content, changed.Anchor = content, ""
+	return &changed
 }
 
 func faultString(m map[string]any, key string, f *faults) {

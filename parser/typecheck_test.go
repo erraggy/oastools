@@ -2,6 +2,7 @@ package parser
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -159,9 +160,9 @@ func TestIntegerBounds(t *testing.T) {
 	}
 	for n, wantFault := range map[string]bool{
 		"3":                    false,
-		"9223372036854774784":  false,
+		"9223372036854774784":  strconv.IntSize == 32,
 		"9223372036854775808":  true,
-		"-9223372036854775808": false,
+		"-9223372036854775808": strconv.IntSize == 32,
 		"3.5":                  true,
 	} {
 		result, err := ParseWithOptions(WithBytes(spec(n)))

@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -44,6 +45,59 @@ func readInfoVersionAsText(data map[string]any, root *yaml.Node, raw []byte) (st
 	}
 	info[jsonKeyVersion] = text
 	return fmt.Sprintf("parser: info.version is a %s, read as the string %q; quote it", describeValue(value), text), true
+}
+
+// quoteJSONScalars returns raw with each number or boolean under outer and inner
+// written as a string of its own text, or nil when there is none to quote.
+func quoteJSONScalars(raw []byte, outer, inner string) []byte {
+	type span struct{ from, to int }
+	var spans []span
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	// members calls each for every key of the object next in dec, which then has
+	// to consume that key's value.
+	members := func(each func(key string) bool) bool {
+		if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+			return false
+		}
+		for dec.More() {
+			token, err := dec.Token()
+			key, ok := token.(string)
+			if err != nil || !ok || !each(key) {
+				return false
+			}
+		}
+		_, err := dec.Token()
+		return err == nil
+	}
+	var skipped json.RawMessage
+	read := members(func(key string) bool {
+		if key != outer {
+			return dec.Decode(&skipped) == nil
+		}
+		return members(func(key string) bool {
+			if dec.Decode(&skipped) != nil {
+				return false
+			}
+			if key == inner && len(skipped) > 0 && skipped[0] != '"' && skipped[0] != 'n' {
+				to := int(dec.InputOffset())
+				spans = append(spans, span{to - len(skipped), to})
+			}
+			return true
+		})
+	})
+	if !read || len(spans) == 0 {
+		return nil
+	}
+	out := make([]byte, 0, len(raw)+2*len(spans))
+	last := 0
+	for _, s := range spans {
+		out = append(out, raw[last:s.from]...)
+		out = append(out, '"')
+		out = append(out, raw[s.from:s.to]...)
+		out = append(out, '"')
+		last = s.to
+	}
+	return append(out, raw[last:]...)
 }
 
 // jsonTextAt returns the text of the scalar under outer and inner in a JSON

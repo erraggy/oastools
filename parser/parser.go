@@ -8,12 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"time"
 
@@ -699,7 +698,11 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 		// structs costs O(size x depth), while the map is already decoded once.
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
 	} else {
-		doc, oasVersion, err = p.parseVersionSpecificJSON(data, version)
+		structData := data
+		if tc.structJSON != nil {
+			structData = tc.structJSON
+		}
+		doc, oasVersion, err = p.parseVersionSpecificJSON(structData, version)
 		if isIntegralNumberRefused(err) {
 			// The struct decoder refuses `3.0` for an integer field, which every
 			// other decoder reads as 3; the map holds both as one float64.
@@ -1352,7 +1355,9 @@ func isIntegralNumberRefused(err error) bool {
 	if !errors.As(err, &typeErr) || typeErr.Type == nil || !strings.HasPrefix(typeErr.Value, "number ") {
 		return false
 	}
-	if n, perr := strconv.ParseFloat(strings.TrimPrefix(typeErr.Value, "number "), 64); perr != nil || n != math.Trunc(n) {
+	// Enough precision that a fraction too small for a float64 is still seen.
+	n, _, perr := big.ParseFloat(strings.TrimPrefix(typeErr.Value, "number "), 10, 200, big.ToNearestEven)
+	if perr != nil || !n.IsInt() {
 		return false
 	}
 	switch typeErr.Type.Kind() {

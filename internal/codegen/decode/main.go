@@ -537,20 +537,21 @@ func (x *{{.Name}}) decodeFromMap(m map[string]any) {
 	}
 {{- else if eq .Strategy "oas_slice"}}
 	if arr, ok := m["{{.JSONKey}}"].([]any); ok {
-		x.{{.FieldName}} = make([]*{{.ElemType}}, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.{{.FieldName}} = make([]*{{.ElemType}}, len(arr))
 {{- if eq .ElemType "Schema"}}
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.{{.FieldName}} = append(x.{{.FieldName}}, elem)
-			}
-{{- else}}
-			if sub, ok := item.(map[string]any); ok {
-				elem := new({{.ElemType}})
-				elem.decodeFromMap(sub)
-				x.{{.FieldName}} = append(x.{{.FieldName}}, elem)
-			}
-{{- end}}
+		for i, item := range arr {
+			x.{{.FieldName}}[i] = decodeSchemaValue(item)
 		}
+{{- else}}
+		for i, item := range arr {
+			if sub, ok := item.(map[string]any); ok {
+				x.{{.FieldName}}[i] = new({{.ElemType}})
+				x.{{.FieldName}}[i].decodeFromMap(sub)
+			}
+		}
+{{- end}}
 	}
 {{- else if eq .Strategy "oas_ptr"}}
 {{- if eq .ElemType "Schema"}}
