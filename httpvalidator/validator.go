@@ -3,6 +3,7 @@ package httpvalidator
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/paramutil"
@@ -219,38 +220,20 @@ func (v *Validator) findMatchedOperation(req *http.Request, result *ResponseVali
 	return operation
 }
 
-// getParameters returns all parameters for an operation, including path-level parameters.
-// Operation-level parameters override path-level parameters with the same name and location.
+// getParameters returns the parameters an operation takes: the path item's, with
+// the operation's own overriding the one of the same name and location. A $ref
+// that cannot be followed has neither, so it is left out.
 func (v *Validator) getParameters(pathTemplate string, operation *parser.Operation) []*parser.Parameter {
-	// Merge path-level and operation-level parameters
-	// Operation parameters override path parameters with same name+in
-	paramMap := make(map[string]*parser.Parameter)
-	add := func(params []*parser.Parameter) {
-		for _, p := range params {
-			// A $ref parameter has no name or location until it is resolved.
-			if resolved, ok := v.params.Resolve(p); ok {
-				paramMap[resolved.In+":"+resolved.Name] = resolved
-			}
-		}
-	}
-
-	// Add path-level parameters first
+	var pathLevel, own []*parser.Parameter
 	if pathItem := v.getPathItem(pathTemplate); pathItem != nil {
-		add(pathItem.Parameters)
+		pathLevel = pathItem.Parameters
 	}
-
-	// Override with operation-level parameters
 	if operation != nil {
-		add(operation.Parameters)
+		own = operation.Parameters
 	}
-
-	// Convert back to slice
-	result := make([]*parser.Parameter, 0, len(paramMap))
-	for _, p := range paramMap {
-		result = append(result, p)
-	}
-
-	return result
+	return slices.DeleteFunc(v.params.Effective(pathLevel, own), func(p *parser.Parameter) bool {
+		return p.Ref != ""
+	})
 }
 
 // getParametersByLocation returns parameters filtered by location (path, query, header, cookie).
