@@ -54,6 +54,13 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 	if schema == nil {
 		return nil
 	}
+	// A boolean schema has no keywords: true admits any value and false none.
+	if admits, ok := schema.IsBool(); ok {
+		if admits {
+			return nil
+		}
+		return []ValidationError{{Path: path, Message: "no value is allowed by the schema false", Severity: SeverityError}}
+	}
 
 	data = equalutil.JSONShape(data)
 	var errors []ValidationError
