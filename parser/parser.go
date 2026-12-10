@@ -501,7 +501,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Resolve references if enabled (before semver-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dateTexts, baseDir, baseURL, result)
+		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dates, baseDir, baseURL, result)
 	}
 
 	result.Data = rawData
@@ -552,7 +552,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 //   - result: the ParseResult to append warnings to and set source maps on
 //
 // Returns the (possibly re-parsed) map and whether circular refs were detected.
-func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, dateTexts map[string]bool, baseDir, baseURL string, result *ParseResult) (map[string]any, bool) {
+func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, dates *dateNode, baseDir, baseURL string, result *ParseResult) (map[string]any, bool) {
 	resolver := p.newRefResolver(baseDir, baseURL)
 
 	// If building source maps, pass the source map to the resolver
@@ -578,7 +578,7 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 		for _, e := range joinedErrors(err) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
 		}
-		if fresh, derr := decodeOriginal(originalBytes, dateTexts); derr == nil {
+		if fresh, derr := decodeOriginal(originalBytes, dates); derr == nil {
 			return fresh, false
 		}
 		return partial, circular
@@ -596,7 +596,7 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 
 	// Circular refs or resolution error — shallow copy may have created Go
 	// pointer cycles. Re-parse from original bytes and re-resolve with deep copy.
-	freshData, err := decodeOriginal(originalBytes, dateTexts)
+	freshData, err := decodeOriginal(originalBytes, dates)
 	if err != nil {
 		// If re-parse fails, return the cyclic data with a warning.
 		// This shouldn't happen since the same bytes parsed successfully before.
@@ -673,7 +673,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dateTexts, baseDir, baseURL, result)
+		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dates, baseDir, baseURL, result)
 	}
 
 	result.Data = rawData
@@ -1315,12 +1315,12 @@ func joinedErrors(err error) []error {
 // but it refuses a repeated object key, which encoding/json accepts (the last
 // value wins) and which the JSON path therefore parsed; JSON is tried when YAML
 // refuses.
-func decodeOriginal(data []byte, dateTexts map[string]bool) (map[string]any, error) {
+func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 	m, root, yamlErr := decodeYAMLMap(data)
 	if yamlErr == nil {
-		if len(dateTexts) > 0 && root != nil && root.Kind != 0 {
+		if dates != nil && root != nil && root.Kind != 0 {
 			// The caller read these dates as text, so a document read again does too.
-			retagTimestampsAsText(root, dateTexts)
+			retagTimestampsAsText(root, dates)
 			var again map[string]any
 			if root.Decode(&again) == nil {
 				return again, nil

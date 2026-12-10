@@ -56,9 +56,6 @@ const (
 	// end, and maxSegmentBytes how much of one segment.
 	maxPathSegments = 32
 	maxSegmentBytes = 128
-	// maxDatePathBytes bounds the exact paths held to read dates again as text.
-	// Past it, the dates are reported as faults.
-	maxDatePathBytes = 1 << 20
 )
 
 // faults collects what the check finds and tracks where it is. The position is a
@@ -67,25 +64,71 @@ const (
 type faults struct {
 	errs []error
 	segs []faultSeg
-	// timestamps are the paths of dates where a string is expected. The YAML
-	// decoder reads an unquoted date as a time.Time, which cannot be handed back as
-	// the text the document wrote.
-	timestamps []string
-	// dateBytes is the length of the paths in timestamps, and tooManyDates is set
-	// once that passed maxDatePathBytes.
-	dateBytes    int
-	tooManyDates bool
-	// unlisted counts the faults dropped past maxTypeFaults.
-	unlisted int
+	// dates holds the positions of dates where a string is expected, or is nil
+	// when there are none. The YAML decoder reads an unquoted date as a
+	// time.Time, which cannot be handed back as the text the document wrote.
+	dates *dateNode
 	// datesRead is set once the document has been read with its dates as text, so a
 	// date still found where a string belongs could not be, and is a fault.
 	datesRead bool
+	// unlisted counts the faults dropped past maxTypeFaults.
+	unlisted int
 }
 
 type faultSeg struct {
 	key   string
 	idx   int
 	isIdx bool
+	// date is this position in faults.dates, once something under it needed one.
+	date *dateNode
+}
+
+// dateNode is a position in the document on the way to a date to be read as
+// text. A tree of them shares what paths share, so no path is spelled out.
+type dateNode struct {
+	here  bool
+	keys  map[string]*dateNode
+	items map[int]*dateNode
+}
+
+// addDate records the current position in dates. Each segment on the stack
+// remembers its node, so a long key is looked up once however many dates are
+// under it.
+func (f *faults) addDate() {
+	if f.dates == nil {
+		f.dates = &dateNode{}
+	}
+	node, from := f.dates, 0
+	for i := len(f.segs) - 1; i >= 0; i-- {
+		if f.segs[i].date != nil {
+			node, from = f.segs[i].date, i+1
+			break
+		}
+	}
+	for i := from; i < len(f.segs); i++ {
+		node = node.child(f.segs[i])
+		f.segs[i].date = node
+	}
+	node.here = true
+}
+
+func (d *dateNode) child(s faultSeg) *dateNode {
+	if s.isIdx {
+		if d.items == nil {
+			d.items = make(map[int]*dateNode)
+		}
+		if d.items[s.idx] == nil {
+			d.items[s.idx] = &dateNode{}
+		}
+		return d.items[s.idx]
+	}
+	if d.keys == nil {
+		d.keys = make(map[string]*dateNode)
+	}
+	if d.keys[s.key] == nil {
+		d.keys[s.key] = &dateNode{}
+	}
+	return d.keys[s.key]
 }
 
 func (f *faults) push(key string) { f.segs = append(f.segs, faultSeg{key: key}) }
@@ -94,34 +137,15 @@ func (f *faults) pushIndex(i int) { f.segs = append(f.segs, faultSeg{idx: i, isI
 
 func (f *faults) pop() { f.segs = f.segs[:len(f.segs)-1] }
 
-func (f *faults) path() string {
-	var b strings.Builder
-	for _, s := range f.segs {
-		if s.isIdx {
-			b.WriteString("[" + strconv.Itoa(s.idx) + "]")
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteByte('.')
-		}
-		b.WriteString(s.key)
-	}
-	return b.String()
-}
-
 // wrong reports the value at the current position.
 func (f *faults) wrong(want string, got any) {
 	if got == nil {
 		// An entry written as null is an empty one, as it is for every decoder.
 		return
 	}
-	if _, ok := got.(time.Time); ok && !f.datesRead && !f.tooManyDates {
-		path := f.path()
-		if f.dateBytes += len(path); f.dateBytes <= maxDatePathBytes {
-			f.timestamps = append(f.timestamps, path)
-			return
-		}
-		f.tooManyDates = true
+	if _, ok := got.(time.Time); ok && !f.datesRead {
+		f.addDate()
+		return
 	}
 	f.errs = append(f.errs, fmt.Errorf("%w at '%s': expected %s, got %s", ErrInvalidType, f.shortPath(), want, describeValue(got)))
 	// Trimmed in batches, keeping the first by message so that the same ones are
@@ -150,7 +174,7 @@ func (f *faults) listed() []error {
 	return f.errs
 }
 
-// shortPath is path with a very long one cut down, for a message.
+// shortPath is the current position, with a very long path cut down.
 func (f *faults) shortPath() string {
 	var b strings.Builder
 	for i := 0; i < len(f.segs); i++ {
@@ -258,9 +282,9 @@ type typeCheck struct {
 	// useMap reports that a fault means the document has to be built by
 	// decodeFromMap.
 	useMap bool
-	// dateTexts are the paths whose dates data holds as text, so a document read
+	// dates are the positions whose dates data holds as text, so a document read
 	// again from its bytes has to read those the same way.
-	dateTexts map[string]bool
+	dates *dateNode
 }
 
 // checkDocumentTypes runs the check over a decoded document. root is the document's
@@ -281,20 +305,12 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node) ty
 		}
 	}
 	run()
-	var dateTexts map[string]bool
-	if f.tooManyDates {
-		// Too many to read again: report every one of them.
-		f = faults{segs: f.segs[:0], datesRead: true}
-		run()
-	} else if len(f.timestamps) > 0 && root != nil {
+	dates := f.dates
+	if dates != nil && root != nil {
 		// Only a document with a date in a string field pays for decoding again,
 		// and only those dates are read as text: a date in a field that holds any
 		// value stays what the decoder made it.
-		dateTexts = make(map[string]bool, len(f.timestamps))
-		for _, path := range f.timestamps {
-			dateTexts[path] = true
-		}
-		retagTimestampsAsText(root, dateTexts)
+		retagTimestampsAsText(root, dates)
 		var again map[string]any
 		if root.Decode(&again) == nil {
 			data = again
@@ -305,7 +321,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node) ty
 	// The checks range over maps, so the order they find faults in changes from
 	// run to run; listed sorts them by message, which carries the path.
 	errs := f.listed()
-	return typeCheck{data: data, faults: errs, useMap: len(errs) > 0, dateTexts: dateTexts}
+	return typeCheck{data: data, faults: errs, useMap: len(errs) > 0, dates: dates}
 }
 
 // decodeYAMLMap decodes a YAML document into map[string]any, with each object key
@@ -358,74 +374,68 @@ func retagKeysAsText(n *yaml.Node) {
 
 // retagTimestampsAsText marks the date scalars at the given paths as strings. A path
 // is spelled as a fault spells it: keys joined by dots, an index in brackets.
-func retagTimestampsAsText(n *yaml.Node, paths map[string]bool) {
-	retagTimestampsAt(n, "", paths)
+func retagTimestampsAsText(n *yaml.Node, dates *dateNode) {
+	retagTimestampsWalk(n, dates, map[retagVisit]bool{})
 }
 
-func retagTimestampsAt(n *yaml.Node, path string, paths map[string]bool) {
-	retagTimestampsWalk(n, []byte(path), paths, map[*yaml.Node]bool{})
+type retagVisit struct {
+	n  *yaml.Node
+	at *dateNode
 }
 
 // retagTimestampsWalk follows an alias to the node it names and the entries a
-// `<<` key merges into the mapping that holds it, which a value read through
-// them sits at the path of the alias or of the merging mapping. seen stops a walk
-// that comes back to a node it is inside. path is one buffer reused down the
-// walk, so a long key is not copied for every node under it.
-func retagTimestampsWalk(n *yaml.Node, path []byte, paths map[string]bool, seen map[*yaml.Node]bool) {
-	if seen[n] {
+// `<<` key merges into the mapping that holds it, since a value read through
+// either sits at the position of the alias or of the merging mapping. Only the
+// positions leading to a date are entered, and a node is walked once for each:
+// an alias can be written many times, and following every one afresh is
+// exponential.
+func retagTimestampsWalk(n *yaml.Node, at *dateNode, seen map[retagVisit]bool) {
+	visit := retagVisit{n, at}
+	if seen[visit] {
 		return
 	}
+	seen[visit] = true
 	switch n.Kind {
 	case yaml.AliasNode:
-		seen[n] = true
-		retagTimestampsWalk(n.Alias, path, paths, seen)
-		delete(seen, n)
+		retagTimestampsWalk(n.Alias, at, seen)
 	case yaml.DocumentNode:
 		for _, c := range n.Content {
-			retagTimestampsWalk(c, path, paths, seen)
+			retagTimestampsWalk(c, at, seen)
 		}
 	case yaml.MappingNode:
-		seen[n] = true
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			key, value := n.Content[i], n.Content[i+1]
 			if key.ShortTag() == "!!merge" {
-				retagMerged(value, path, paths, seen)
+				retagMerged(value, at, seen)
 				continue
 			}
-			child := path
-			if len(child) > 0 {
-				child = append(child, '.')
+			if child := at.keys[key.Value]; child != nil {
+				retagTimestampsWalk(value, child, seen)
 			}
-			child = append(child, key.Value...)
-			retagTimestampsWalk(value, child, paths, seen)
-			path = child[:len(path)] // keep a grown buffer for the next entry
 		}
-		delete(seen, n)
 	case yaml.SequenceNode:
-		for i, c := range n.Content {
-			child := append(path, '[')
-			child = strconv.AppendInt(child, int64(i), 10)
-			child = append(child, ']')
-			retagTimestampsWalk(c, child, paths, seen)
-			path = child[:len(path)]
+		for i, child := range at.items {
+			if i < len(n.Content) {
+				retagTimestampsWalk(n.Content[i], child, seen)
+			}
 		}
 	case yaml.ScalarNode:
-		if paths[string(path)] && n.ShortTag() == "!!timestamp" {
+		if at.here && n.ShortTag() == "!!timestamp" {
 			n.Tag = yamlTagStr
 		}
 	}
 }
 
 // retagMerged walks what a `<<` key merges: one mapping, or a sequence of them,
-// each possibly an alias, at the path of the mapping that merges them.
-func retagMerged(n *yaml.Node, path []byte, paths map[string]bool, seen map[*yaml.Node]bool) {
+// each possibly an alias, at the position of the mapping that merges them.
+func retagMerged(n *yaml.Node, at *dateNode, seen map[retagVisit]bool) {
 	if n.Kind == yaml.SequenceNode {
 		for _, c := range n.Content {
-			retagMerged(c, path, paths, seen)
+			retagMerged(c, at, seen)
 		}
 		return
 	}
-	retagTimestampsWalk(n, path, paths, seen)
+	retagTimestampsWalk(n, at, seen)
 }
 
 func faultString(m map[string]any, key string, f *faults) {
@@ -458,6 +468,8 @@ func faultNumber(m map[string]any, key string, f *faults) {
 	}
 }
 
+// A JSON number reaches the check as a float64, which rounds the few hundred
+// integers just below the int limit up past it, so those are reported.
 func faultInt(m map[string]any, key string, f *faults) {
 	v, ok := m[key]
 	if !ok || v == nil {

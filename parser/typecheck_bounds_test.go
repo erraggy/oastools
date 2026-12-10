@@ -87,3 +87,19 @@ func TestIntegerBeyondIntIsAFault(t *testing.T) {
 func TestNullInABooleanMapKeepsItsKey(t *testing.T) {
 	assert.Equal(t, map[string]bool{"v": false}, mapGetBoolMap(map[string]any{"k": map[string]any{"v": nil}}, "k"))
 }
+
+// A `<<` merge can name a value the decoder never builds, nesting aliases so that
+// following every one of them again is exponential in the size of the document.
+func TestDateRetagDoesNotExpandUnusedAliases(t *testing.T) {
+	var spec strings.Builder
+	spec.WriteString("openapi: 3.1.0\ninfo:\n  title: t\n  version: 2024-01-01\n  <<:\n    title:\n      - &a0 [x,x,x,x,x,x,x,x,x,x]\n")
+	for i := 1; i <= 7; i++ {
+		fmt.Fprintf(&spec, "      - &a%d [%s*a%d]\n", i, strings.Repeat(fmt.Sprintf("*a%d,", i-1), 9), i-1)
+	}
+	spec.WriteString("paths: {}\n")
+
+	result, allocated := allocatedParsing(t, []byte(spec.String()))
+
+	assert.Less(t, allocated, uint64(20<<20))
+	assert.Empty(t, result.Errors)
+}

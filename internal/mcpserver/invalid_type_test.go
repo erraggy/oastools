@@ -3,11 +3,14 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
 )
 
 const wrongTypeSpec = `
@@ -94,4 +97,16 @@ func TestReadToolsReportValuesOfTheWrongType(t *testing.T) {
 			assert.Contains(t, string(data), "components.schemas.A.required")
 		})
 	}
+}
+
+func TestTypeErrorsSaysWhenThereAreMore(t *testing.T) {
+	result := &parser.ParseResult{}
+	for range maxReportedTypeErrors + 3 {
+		result.Errors = append(result.Errors, fmt.Errorf("%w at 'x'", parser.ErrInvalidType))
+	}
+
+	found := typeErrors(result)
+
+	require.Len(t, found, maxReportedTypeErrors+1)
+	assert.Contains(t, found[maxReportedTypeErrors], "more")
 }

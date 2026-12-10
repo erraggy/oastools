@@ -77,6 +77,9 @@ type ValidationResult struct {
 	// SourcePath is the original source path from the parsed document.
 	// Used by ToParseResult() to preserve the original path for package chaining.
 	SourcePath string
+	// typeErrors are the source's parse errors for values of the wrong type,
+	// which ToParseResult hands on.
+	typeErrors []error
 }
 
 // ToParseResult converts the ValidationResult to a ParseResult for use with
@@ -86,6 +89,9 @@ type ValidationResult struct {
 // Validation errors and warnings are converted to string warnings with
 // severity prefixes for programmatic filtering:
 // "[error] path: message", "[warning] path: message", etc.
+//
+// The parse errors for values of the wrong type are kept in Errors (see
+// parser.ErrInvalidType): Document is still the one missing those values.
 func (r *ValidationResult) ToParseResult() *parser.ParseResult {
 	// Convert validation errors/warnings to string warnings with severity prefix
 	warnings := make([]string, 0, len(r.Errors)+len(r.Warnings))
@@ -108,7 +114,7 @@ func (r *ValidationResult) ToParseResult() *parser.ParseResult {
 		Version:      r.Version,
 		OASVersion:   r.OASVersion,
 		Document:     r.Document,
-		Errors:       make([]error, 0),
+		Errors:       append(make([]error, 0, len(r.typeErrors)), r.typeErrors...),
 		Warnings:     warnings,
 		Stats:        r.Stats,
 		LoadTime:     r.LoadTime,
@@ -276,6 +282,11 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		Document:     parseResult.Document,
 		SourceFormat: parseResult.SourceFormat,
 		SourcePath:   parseResult.SourcePath,
+	}
+	for _, parseErr := range parseResult.Errors {
+		if errors.Is(parseErr, parser.ErrInvalidType) {
+			result.typeErrors = append(result.typeErrors, parseErr)
+		}
 	}
 
 	// Record the OAS version for version-sensitive checks (e.g., type "null"
