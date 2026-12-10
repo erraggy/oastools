@@ -171,6 +171,9 @@ func resolveOverlayInput(ctx context.Context, s specInput) (*overlay.Overlay, er
 
 	switch {
 	case s.File != "":
+		if err := fileutil.CheckRegular(s.File); err != nil {
+			return nil, err
+		}
 		return overlay.ParseOverlayFile(s.File)
 	case s.URL != "":
 		client := urlHTTPClient()

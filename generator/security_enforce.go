@@ -125,7 +125,7 @@ func (g *SecurityEnforceGenerator) GenerateSecurityEnforceGroupFile(_, groupDisp
 
 package %s
 
-`, groupDisplayName, g.PackageName)
+`, oneLine(groupDisplayName), g.PackageName)
 
 	// Generate init() function to populate the map
 	buf.WriteString("func init() {\n")

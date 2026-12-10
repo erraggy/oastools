@@ -204,9 +204,14 @@ func (b *baseCodeGenerator) schemaToGoTypeBase(schema *parser.Schema, required b
 	return goType
 }
 
-// buildStatusCodes builds status code data for an operation's responses.
-func (b *baseCodeGenerator) buildStatusCodes(op *parser.Operation) []StatusCodeData {
-	return buildStatusCodesShared(op, b.statusCodeDataBuilder)
+// buildStatusCodes builds status code data for an operation's responses, and
+// reports each key it generates no method for. opPath locates the operation.
+func (b *baseCodeGenerator) buildStatusCodes(op *parser.Operation, opPath string) []StatusCodeData {
+	codes, skipped := buildStatusCodesShared(op, b.statusCodeDataBuilder)
+	for _, code := range skipped {
+		b.addIssue(opPath+".responses", fmt.Sprintf("response key %q is not a status code, a range such as 2XX, or default: no response method generated", code), SeverityWarning)
+	}
+	return codes
 }
 
 // generateServerResponses generates typed response helpers for each operation.
@@ -252,7 +257,7 @@ func (b *baseCodeGenerator) generateServerResponses() error {
 			opData := ResponseOperationData{
 				MethodName:   methodName,
 				ResponseType: methodName + "Response",
-				StatusCodes:  b.buildStatusCodes(op),
+				StatusCodes:  b.buildStatusCodes(op, "paths."+path+"."+parser.OperationPathSegment(pathItem, method, op)),
 			}
 
 			data.Operations = append(data.Operations, opData)

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 	"github.com/erraggy/oastools"
 	"go.yaml.in/yaml/v4"
 
+	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 )
@@ -320,7 +320,7 @@ func (p *Parser) Parse(specPath string) (*ParseResult, error) {
 	} else {
 		// Read from file
 		loadStart = time.Now()
-		data, err = os.ReadFile(specPath)
+		data, err = fileutil.Read(specPath, p.maxInputSizeOrDefault())
 		loadTime = time.Since(loadStart)
 		if err != nil {
 			return nil, fmt.Errorf("parser: failed to read file: %w", err)
@@ -361,8 +361,8 @@ func (p *Parser) Parse(specPath string) (*ParseResult, error) {
 }
 
 // defaultMaxInputSize is the default maximum input size (100 MiB) applied to
-// ParseReader, ParseBytes, and fetchURL when MaxInputSize is not configured.
-const defaultMaxInputSize int64 = 100 * 1024 * 1024
+// every input when MaxInputSize is not configured.
+const defaultMaxInputSize = fileutil.DefaultMaxReadSize
 
 // maxInputSizeOrDefault returns the configured MaxInputSize, or defaultMaxInputSize if unset.
 func (p *Parser) maxInputSizeOrDefault() int64 {

@@ -6,9 +6,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type walkOperationsInput struct {
@@ -199,38 +200,34 @@ func matchWalkPath(pathTemplate, pattern string) bool {
 	return matchPathParts(pathParts, patternParts)
 }
 
-// matchPathParts recursively matches path segments against pattern segments.
+// matchPathParts matches path segments against pattern segments.
 // * matches exactly one segment, ** matches zero or more segments.
+//
+// On a mismatch only the last ** seen takes one more segment, because anything
+// an earlier one could take the last one can take instead. That bounds the work
+// by len(path) * len(pattern).
 func matchPathParts(path, pattern []string) bool {
-	for len(pattern) > 0 {
-		seg := pattern[0]
-		pattern = pattern[1:]
-
-		if seg == "**" {
-			// If ** is the last pattern segment, it matches everything remaining.
-			if len(pattern) == 0 {
-				return true
-			}
-			// Try matching the rest of the pattern at every possible position.
-			for i := range len(path) + 1 {
-				if matchPathParts(path[i:], pattern) {
-					return true
-				}
-			}
+	var i, j int
+	star, taken := -1, 0
+	for i < len(path) {
+		switch {
+		case j < len(pattern) && pattern[j] == "**":
+			star, taken = j, i
+			j++
+		case j < len(pattern) && (pattern[j] == "*" || pattern[j] == path[i]):
+			i++
+			j++
+		case star >= 0:
+			taken++
+			i, j = taken, star+1
+		default:
 			return false
 		}
-
-		if len(path) == 0 {
-			return false
-		}
-
-		if seg != "*" && seg != path[0] {
-			return false
-		}
-
-		path = path[1:]
 	}
-	return len(path) == 0
+	for j < len(pattern) && pattern[j] == "**" {
+		j++
+	}
+	return j == len(pattern)
 }
 
 // parseExtensionKeyValue parses a simple "key=value" extension filter.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools"
+	"github.com/erraggy/oastools/internal/httputil"
 )
 
 // FormatBytes formats a byte count into a human-readable string using binary units (KiB, MiB, etc.)
@@ -70,7 +71,7 @@ func detectFormatFromContent(data []byte) SourceFormat {
 
 // isURL determines if the given path is a URL (http:// or https://)
 func isURL(path string) bool {
-	return strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://")
+	return httputil.IsHTTPURL(path)
 }
 
 // fetchURL fetches content from a URL and returns the bytes and Content-Type header

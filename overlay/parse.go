@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 
+	"github.com/erraggy/oastools/internal/fileutil"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -26,10 +26,11 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 
 // ParseOverlayFile parses an overlay document from a file path.
 //
-// The function reads the file and parses it as an overlay document.
+// The function reads the file and parses it as an overlay document. The path
+// must name a regular file or a pipe holding at most 100 MiB.
 // Supports both YAML (.yaml, .yml) and JSON (.json) files.
 func ParseOverlayFile(path string) (*Overlay, error) {
-	data, err := os.ReadFile(path)
+	data, err := fileutil.Read(path, fileutil.DefaultMaxReadSize)
 	if err != nil {
 		return nil, &ParseError{Path: path, Cause: err}
 	}

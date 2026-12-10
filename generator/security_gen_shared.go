@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -479,6 +480,9 @@ func buildSecuritySchemeSummariesOAS3(schemes map[string]*parser.SecurityScheme)
 //   - "2XX", "4XX", etc. → Status2XX, IsWildcard=true, StatusCodeInt=200/400/etc.
 //   - "200", "404", etc. → Status200, StatusCodeInt=200, IsSuccess=true if 2xx
 //
+// MethodName is a Go identifier only for those forms, so a caller must not pass
+// any other key: see buildStatusCodesShared.
+//
 // Returns a StatusCodeData with metadata fields populated. The caller should
 // fill in Description, HasBody, ContentType, and BodyType as appropriate.
 func parseStatusCodeMetadata(code string) StatusCodeData {
@@ -495,6 +499,8 @@ func parseStatusCodeMetadata(code string) StatusCodeData {
 		data.MethodName = "Status" + code
 		data.IsWildcard = true
 		switch code[0] {
+		case '1':
+			data.StatusCodeInt = 100
 		case '2':
 			data.StatusCodeInt = 200
 			data.IsSuccess = true
@@ -603,13 +609,17 @@ type statusCodeDataBuilder func(code string, resp *parser.Response) StatusCodeDa
 
 // buildStatusCodesShared builds status code data for an operation's responses.
 // This is 100% identical between OAS 2.0 and OAS 3.x except for the buildData callback.
-func buildStatusCodesShared(op *parser.Operation, buildData statusCodeDataBuilder) []StatusCodeData {
+//
+// A key of Responses.Codes names a method only when it is a status code, a range
+// or "default". Any other key is returned in skipped, in sorted order: a document
+// built in Go can hold one with no parse error to refuse it.
+func buildStatusCodesShared(op *parser.Operation, buildData statusCodeDataBuilder) (codes []StatusCodeData, skipped []string) {
 	if op.Responses == nil {
-		return nil
+		return nil, nil
 	}
 
 	// Pre-allocate: 1 for default + status codes
-	codes := make([]StatusCodeData, 0, 1+len(op.Responses.Codes))
+	codes = make([]StatusCodeData, 0, 1+len(op.Responses.Codes))
 
 	// Process default response first
 	if op.Responses.Default != nil {
@@ -625,9 +635,14 @@ func buildStatusCodesShared(op *parser.Operation, buildData statusCodeDataBuilde
 		if resp == nil {
 			continue
 		}
+		// Default already named the "default" method.
+		if !httputil.IsStatusCode(code) && (code != defaultName || op.Responses.Default != nil) {
+			skipped = append(skipped, code)
+			continue
+		}
 		statusData := buildData(code, resp)
 		codes = append(codes, statusData)
 	}
 
-	return codes
+	return codes, skipped
 }

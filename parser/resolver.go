@@ -3,7 +3,6 @@ package parser
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/oaserrors"
 	"go.yaml.in/yaml/v4"
@@ -35,6 +36,8 @@ const (
 	// Inlining a $ref copies its target at every use, so a document of a few
 	// kilobytes can expand exponentially; this bounds the work.
 	MaxResolvedNodes = 5_000_000
+	// maxRefErrors is how many unresolved refs ResolveAllRefs lists.
+	maxRefErrors = 1000
 )
 
 // HTTPFetcher is a function type for fetching content from HTTP/HTTPS URLs
@@ -57,9 +60,9 @@ type RefResolver struct {
 	// not be loaded, so many refs into one unreachable file or URL cost one
 	// attempt and not one each.
 	failedLoads map[string]error
-	// refErrors collects refs that could not be resolved during ResolveAllRefs.
-	// Resolution carries on past them, leaving each unresolved $ref in place.
-	refErrors []error
+	// refErrors holds, for each ref that could not be resolved during
+	// ResolveAllRefs, why. A ref is written once however often it is reached.
+	refErrors map[string]error
 	// nodesVisited counts values walked by ResolveAllRefs, and maxNodes bounds it.
 	nodesVisited int64
 	maxNodes     int64
@@ -408,6 +411,8 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 			return nil, r.failLoad(urlStr, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
 		}
 
+		anchorRefs(extDoc, urlStr)
+
 		// Build source map for HTTP document if enabled
 		r.buildExternalSourceMap(urlStr, data)
 
@@ -445,6 +450,10 @@ func (r *RefResolver) Resolve(doc map[string]any, ref string) (any, error) {
 		return r.ResolveHTTP(ref)
 	}
 
+	if written, ok := strings.CutPrefix(ref, refusedRefPrefix); ok {
+		return nil, fmt.Errorf("a document fetched over HTTP cannot refer to %s", written)
+	}
+
 	// Check if we have a base URL and this is a relative reference
 	// (not starting with # and not an absolute URL)
 	if r.baseURL != "" {
@@ -460,10 +469,65 @@ func (r *RefResolver) Resolve(doc map[string]any, ref string) (any, error) {
 	return r.ResolveExternal(ref)
 }
 
-// resolveRelativeURL resolves a relative reference against the baseURL
-// using the standard RFC 3986 resolution algorithm via url.URL.ResolveReference.
+// refusedRefPrefix marks a ref, written in a document fetched over HTTP, that
+// names no URL it may reach. The mark travels with the ref wherever resolution
+// copies it, so it is never read as a file path.
+const refusedRefPrefix = "refused-remote-ref:"
+
+// anchorRefs rewrites each $ref in a document fetched from docURL that is
+// relative to that document, so that it names its target wherever resolution
+// copies it. A document reached over HTTP has no location on disk, so a ref that
+// names no HTTP URL it may reach is marked as refused. A ref within the document
+// ("#...") is left as written.
+func anchorRefs(node any, docURL string) {
+	switch v := node.(type) {
+	case map[string]any:
+		if ref, ok := v[jsonKeyRef].(string); ok && !strings.HasPrefix(ref, "#") {
+			v[jsonKeyRef] = anchorRef(docURL, ref)
+		}
+		for _, child := range v {
+			anchorRefs(child, docURL)
+		}
+	case []any:
+		for _, child := range v {
+			anchorRefs(child, docURL)
+		}
+	}
+}
+
+// anchorRef returns the absolute HTTP URL that ref, written in the document at
+// docURL, names, keeping the fragment as written. A ref that names none comes
+// back marked with refusedRefPrefix.
+func anchorRef(docURL, ref string) string {
+	target, fragment, hasFragment := strings.Cut(ref, "#")
+	u, err := url.Parse(target)
+	switch {
+	case err != nil:
+		return refusedRefPrefix + ref
+	case u.Scheme == "":
+		if target, err = resolveSameOrigin(docURL, target); err != nil {
+			return refusedRefPrefix + ref
+		}
+	case (u.Scheme == "http" || u.Scheme == "https") && u.Host != "":
+		target = u.String()
+	default:
+		return refusedRefPrefix + ref
+	}
+	if hasFragment {
+		target += "#" + fragment
+	}
+	return target
+}
+
+// resolveRelativeURL resolves a relative reference against the baseURL.
 func (r *RefResolver) resolveRelativeURL(ref string) (string, error) {
-	base, err := url.Parse(r.baseURL)
+	return resolveSameOrigin(r.baseURL, ref)
+}
+
+// resolveSameOrigin resolves a relative reference against baseURL
+// using the standard RFC 3986 resolution algorithm via url.URL.ResolveReference.
+func resolveSameOrigin(baseURL, ref string) (string, error) {
+	base, err := url.Parse(baseURL)
 	if err != nil {
 		return "", fmt.Errorf("invalid base URL: %w", err)
 	}
@@ -492,7 +556,11 @@ func unescapeJSONPointer(token string) string {
 	return token
 }
 
-// ResolveAllRefs walks through the entire document and resolves all $ref references
+// ResolveAllRefs walks through the entire document and resolves all $ref references.
+//
+// The error joins one error for each distinct ref that could not be resolved, in
+// ref order and at most 1000 of them, with a count of any others, and then the
+// error that stopped resolution, if one did.
 func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 	// Reset circular ref flag for each resolution pass
 	r.hasCircularRefs = false
@@ -501,7 +569,24 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 	r.failedLoads = make(map[string]error)
 	defer func() { r.failedLoads = nil }()
 	err := r.resolveRefsRecursive(doc, doc, 0)
-	return errors.Join(append(r.refErrors, err)...)
+	return errors.Join(append(r.listRefErrors(), err)...)
+}
+
+// listRefErrors returns the recorded errors as ResolveAllRefs describes them.
+func (r *RefResolver) listRefErrors() []error {
+	if len(r.refErrors) == 0 {
+		return nil
+	}
+	refs := maputil.SortedKeys(r.refErrors)
+	listed := min(len(refs), maxRefErrors)
+	list := make([]error, 0, listed+1)
+	for _, ref := range refs[:listed] {
+		list = append(list, r.refErrors[ref])
+	}
+	if more := len(refs) - listed; more > 0 {
+		list = append(list, fmt.Errorf("%d more unresolved references are not listed", more))
+	}
+	return list
 }
 
 // failLoad records err as the outcome of loading key for the rest of the pass.
@@ -512,15 +597,21 @@ func (r *RefResolver) failLoad(key string, err error) error {
 	return err
 }
 
-// recordRefError notes a ref that could not be resolved and reports whether
-// resolution can go on. A resource limit stops it: continuing would repeat the
-// same failure for every remaining ref.
-func (r *RefResolver) recordRefError(err error) error {
+// recordRefError notes why ref could not be resolved, the first time it fails,
+// and reports whether resolution can go on. A resource limit stops it:
+// continuing would repeat the same failure for every remaining ref. describe is
+// called only for an error that is kept.
+func (r *RefResolver) recordRefError(ref string, cause error, describe func() error) error {
 	var limit *oaserrors.ResourceLimitError
-	if errors.As(err, &limit) {
-		return err
+	if errors.As(cause, &limit) {
+		return describe()
 	}
-	r.refErrors = append(r.refErrors, err)
+	if _, seen := r.refErrors[ref]; !seen {
+		if r.refErrors == nil {
+			r.refErrors = make(map[string]error)
+		}
+		r.refErrors[ref] = describe()
+	}
 	return nil
 }
 
@@ -578,12 +669,16 @@ func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
 			resolved, err := r.Resolve(rootMap, ref)
 			if err != nil {
 				delete(r.resolving, ref)
-				return r.recordRefError(fmt.Errorf("failed to resolve $ref %s: %w", ref, err))
+				return r.recordRefError(ref, err, func() error {
+					return fmt.Errorf("failed to resolve $ref %s: %w", ref, err)
+				})
 			}
 			resolvedMap, ok := resolved.(map[string]any)
 			if !ok {
 				delete(r.resolving, ref)
-				return r.recordRefError(fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved))
+				return r.recordRefError(ref, nil, func() error {
+					return fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved)
+				})
 			}
 
 			// An object that is its own target has nothing to copy over itself, and
@@ -749,7 +844,8 @@ func (r *RefResolver) updateAllRefTargets() {
 }
 
 // readConfined reads rel from within dir, refusing any path whose resolution
-// (including through symlinks) leaves dir, and any file over maxSize.
+// (including through symlinks) leaves dir, anything but a regular file, and any
+// file over maxSize.
 func readConfined(dir, rel string, maxSize int64) ([]byte, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -757,24 +853,5 @@ func readConfined(dir, rel string, maxSize int64) ([]byte, error) {
 	}
 	defer func() { _ = root.Close() }()
 
-	f, err := root.Open(rel)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-
-	// One byte more than the limit shows the file is too big; saturate so a
-	// limit of math.MaxInt64 does not wrap to a negative and read nothing.
-	readLimit := maxSize + 1
-	if readLimit <= 0 {
-		readLimit = maxSize
-	}
-	data, err := io.ReadAll(io.LimitReader(f, readLimit))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxSize {
-		return nil, fmt.Errorf("exceeds maximum size limit (%d bytes)", maxSize)
-	}
-	return data, nil
+	return fileutil.ReadRegularIn(root, rel, maxSize)
 }

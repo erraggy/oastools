@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/fileutil"
@@ -117,30 +116,15 @@ func handleFix(_ context.Context, _ *mcp.CallToolRequest, input fixInput) (*mcp.
 	return nil, output, nil
 }
 
-// buildFixerOptions translates the MCP input into fixer options, handling
-// the three input modes (file, url, content) and all optional fix flags.
+// buildFixerOptions translates the MCP input into fixer options: the resolved
+// specification and all optional fix flags.
 func buildFixerOptions(input fixInput) ([]fixer.Option, error) {
-	var opts []fixer.Option
-
-	// Determine input source. For file/url, use fixer.WithFilePath directly
-	// (the fixer handles its own parsing). For inline content, parse first
-	// and pass the result via fixer.WithParsed.
-	switch {
-	case input.Spec.File != "":
-		opts = append(opts, fixer.WithFilePath(input.Spec.File))
-	case input.Spec.URL != "":
-		opts = append(opts, fixer.WithFilePath(input.Spec.URL))
-	case input.Spec.Content != "":
-		parseResult, err := parser.ParseWithOptions(
-			parser.WithReader(strings.NewReader(input.Spec.Content)),
-		)
-		if err != nil {
-			return nil, err
-		}
-		opts = append(opts, fixer.WithParsed(*parseResult), fixer.WithMutableInput(true))
-	default:
-		return nil, fmt.Errorf("exactly one of file, url, or content must be provided")
+	// The result may be cached, so the fixer works on a copy of it.
+	parseResult, err := input.Spec.resolve()
+	if err != nil {
+		return nil, err
 	}
+	opts := []fixer.Option{fixer.WithParsed(*parseResult)}
 
 	// Build the list of enabled fix types based on input flags, starting from the
 	// fixer's own defaults (the mechanical path parameter fixes, always enabled).
