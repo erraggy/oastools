@@ -56,12 +56,13 @@ type headerDetail struct {
 }
 
 type walkHeadersOutput struct {
-	Total     int             `json:"total"`
-	Matched   int             `json:"matched"`
-	Returned  int             `json:"returned"`
-	Summaries []headerSummary `json:"summaries,omitempty"`
-	Headers   []headerDetail  `json:"headers,omitempty"`
-	Groups    []groupCount    `json:"groups,omitempty"`
+	Total      int             `json:"total"`
+	Matched    int             `json:"matched"`
+	Returned   int             `json:"returned"`
+	Summaries  []headerSummary `json:"summaries,omitempty"`
+	Headers    []headerDetail  `json:"headers,omitempty"`
+	Groups     []groupCount    `json:"groups,omitempty"`
+	TypeErrors []string        `json:"type_errors,omitempty"`
 }
 
 func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHeadersInput) (*mcp.CallToolResult, any, error) {
@@ -129,10 +130,11 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkHeadersOutput{
-			Total:    len(all),
-			Matched:  len(matched),
-			Returned: len(paged),
-			Groups:   paged,
+			TypeErrors: typeErrors(result),
+			Total:      len(all),
+			Matched:    len(matched),
+			Returned:   len(paged),
+			Groups:     paged,
 		}
 		return nil, output, nil
 	}
@@ -145,9 +147,10 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 	returned := paginate(matched, input.Offset, limit)
 
 	output := walkHeadersOutput{
-		Total:    len(all),
-		Matched:  len(matched),
-		Returned: len(returned),
+		TypeErrors: typeErrors(result),
+		Total:      len(all),
+		Matched:    len(matched),
+		Returned:   len(returned),
 	}
 
 	if input.Detail {

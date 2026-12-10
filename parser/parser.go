@@ -5,11 +5,15 @@ package parser
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/erraggy/oastools"
@@ -476,24 +480,30 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	}
 
 	// First pass: parse to generic map to detect OAS version
-	var rawData map[string]any
-	if err := yaml.Unmarshal(data, &rawData); err != nil {
+	rawData, rootNode, err := decodeYAMLMap(data)
+	if err != nil {
 		return nil, fmt.Errorf("parser: failed to parse YAML/JSON: %w", err)
 	}
-
-	// Resolve references if enabled (before semver-specific parsing)
-	var hasCircularRefs bool
-	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, baseDir, baseURL, result)
-	}
-
-	result.Data = rawData
 
 	// Detect semver
 	version, err := p.detectVersion(rawData)
 	if err != nil {
 		return nil, fmt.Errorf("parser: failed to detect OAS version: %w", err)
 	}
+
+	// Check the types before references are resolved: resolution inlines a shared
+	// subtree at every place it is used, and a fault in one would be reported at
+	// each of them.
+	tc := checkDocumentTypes(rawData, version, rootNode, data)
+	rawData = tc.data
+
+	// Resolve references if enabled (before semver-specific parsing)
+	var hasCircularRefs bool
+	if p.ResolveRefs {
+		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dates, baseDir, baseURL, result)
+	}
+
+	result.Data = rawData
 	result.Version = version
 
 	if hasCircularRefs {
@@ -503,7 +513,9 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	if p.ResolveRefs {
+	result.Errors = append(result.Errors, tc.faults...)
+	result.Warnings = append(result.Warnings, tc.warnings...)
+	if p.ResolveRefs || tc.useMap {
 		// Decode directly from the resolved map, avoiding the marshal->unmarshal roundtrip.
 		// This eliminates the intermediate []byte allocation that inflates memory for large specs.
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
@@ -518,7 +530,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := p.validateStructure(result)
+		validationErrors := withoutFaultedFields(p.validateStructure(result), tc.faults)
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 
@@ -540,7 +552,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 //   - result: the ParseResult to append warnings to and set source maps on
 //
 // Returns the (possibly re-parsed) map and whether circular refs were detected.
-func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, baseDir, baseURL string, result *ParseResult) (map[string]any, bool) {
+func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, dates *dateNode, baseDir, baseURL string, result *ParseResult) (map[string]any, bool) {
 	resolver := p.newRefResolver(baseDir, baseURL)
 
 	// If building source maps, pass the source map to the resolver
@@ -566,7 +578,7 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 		for _, e := range joinedErrors(err) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
 		}
-		if fresh, derr := decodeOriginal(originalBytes); derr == nil {
+		if fresh, derr := decodeOriginal(originalBytes, dates); derr == nil {
 			return fresh, false
 		}
 		return partial, circular
@@ -584,7 +596,7 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 
 	// Circular refs or resolution error — shallow copy may have created Go
 	// pointer cycles. Re-parse from original bytes and re-resolve with deep copy.
-	freshData, err := decodeOriginal(originalBytes)
+	freshData, err := decodeOriginal(originalBytes, dates)
 	if err != nil {
 		// If re-parse fails, return the cyclic data with a warning.
 		// This shouldn't happen since the same bytes parsed successfully before.
@@ -648,20 +660,26 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 		return nil, fmt.Errorf("parser: failed to parse JSON: %w", err)
 	}
 
-	// Resolve references if enabled (before version-specific parsing)
-	var hasCircularRefs bool
-	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, baseDir, baseURL, result)
-	}
-
-	result.Data = rawData
-	result.SourceFormat = SourceFormatJSON
-
 	// Detect version
 	version, err := p.detectVersion(rawData)
 	if err != nil {
 		return nil, fmt.Errorf("parser: failed to detect OAS version: %w", err)
 	}
+
+	// Check the types before references are resolved, so a fault in a shared
+	// subtree is reported once, not at each place resolution inlines it.
+	tc := checkDocumentTypes(rawData, version, nil, data)
+	rawData = tc.data
+
+	// Resolve references if enabled (before version-specific parsing)
+	var hasCircularRefs bool
+	if p.ResolveRefs {
+		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dates, baseDir, baseURL, result)
+	}
+
+	result.Data = rawData
+	result.SourceFormat = SourceFormatJSON
+
 	result.Version = version
 
 	if hasCircularRefs {
@@ -671,14 +689,36 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Parse to version-specific structure
 	var doc any
 	var oasVersion OASVersion
-	if p.ResolveRefs || jsonNestingDepth(data) > maxStructDecodeDepth {
+	result.Errors = append(result.Errors, tc.faults...)
+	result.Warnings = append(result.Warnings, tc.warnings...)
+	if p.ResolveRefs || tc.useMap || jsonNestingDepth(data) > maxStructDecodeDepth {
 		// Decode directly from the map, avoiding the marshal->unmarshal roundtrip.
 		// Deeply nested input takes this path even without ref resolution: each
 		// nested Schema.UnmarshalJSON rescans its own bytes, so decoding into
 		// structs costs O(size x depth), while the map is already decoded once.
 		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
 	} else {
-		doc, oasVersion, err = p.parseVersionSpecificJSON(data, version)
+		structData := data
+		if tc.structJSON != nil {
+			structData = tc.structJSON
+		}
+		doc, oasVersion, err = p.parseVersionSpecificJSON(structData, version)
+		if err != nil && tc.structJSON != nil && !isIntegralNumberRefused(err) {
+			// Quoting the version was not enough: another spelling of the key,
+			// which encoding/json matches ignoring case.
+			structErr := err
+			if doc, oasVersion, err = decodeDocumentFromMap(rawData, version); err == nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("parser: read the document from its generic form after the struct decode failed: %v", structErr))
+			}
+		}
+		if isIntegralNumberRefused(err) {
+			// The struct decoder refuses `3.0` for an integer field, which every
+			// other decoder reads as 3; the map holds both as one float64.
+			structErr := err
+			if doc, oasVersion, err = decodeDocumentFromMap(rawData, version); err == nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("parser: read the document from its generic form after the struct decode failed: %v", structErr))
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -688,7 +728,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := p.validateStructure(result)
+		validationErrors := withoutFaultedFields(p.validateStructure(result), tc.faults)
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 
@@ -842,9 +882,9 @@ func (p *Parser) validateOAS2(doc *OAS2Document) []error {
 
 	// Validate swagger version field
 	if doc.Swagger == "" {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required root field 'swagger': must be set to \"2.0\""))
+		errors = append(errors, atField("swagger", fmt.Errorf("oas 2.0: missing required root field 'swagger': must be set to \"2.0\"")))
 	} else if doc.Swagger != "2.0" {
-		errors = append(errors, fmt.Errorf("oas 2.0: invalid 'swagger' field value: expected \"2.0\", got \"%s\"", doc.Swagger))
+		errors = append(errors, atField("swagger", fmt.Errorf("oas 2.0: invalid 'swagger' field value: expected \"2.0\", got \"%s\"", doc.Swagger)))
 	}
 
 	// Validate info object
@@ -852,7 +892,7 @@ func (p *Parser) validateOAS2(doc *OAS2Document) []error {
 
 	// Validate paths object
 	if doc.Paths == nil {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required root field 'paths': Paths object is required per spec (https://spec.openapis.org/oas/v2.0.html#pathsObject)"))
+		errors = append(errors, atField("paths", fmt.Errorf("oas 2.0: missing required root field 'paths': Paths object is required per spec (https://spec.openapis.org/oas/v2.0.html#pathsObject)")))
 	} else {
 		errors = append(errors, p.validateOAS2Paths(doc.Paths)...)
 	}
@@ -863,13 +903,13 @@ func (p *Parser) validateOAS2(doc *OAS2Document) []error {
 func (p *Parser) validateOAS2Info(info *Info) []error {
 	errors := make([]error, 0)
 	if info == nil {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v2.0.html#infoObject)"))
+		errors = append(errors, atField("info", fmt.Errorf("oas 2.0: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v2.0.html#infoObject)")))
 	} else {
 		if info.Title == "" {
-			errors = append(errors, fmt.Errorf("oas 2.0: missing required field 'info.title': Info object must have a title per spec"))
+			errors = append(errors, atField("info.title", fmt.Errorf("oas 2.0: missing required field 'info.title': Info object must have a title per spec")))
 		}
 		if info.Version == "" {
-			errors = append(errors, fmt.Errorf("oas 2.0: missing required field 'info.version': Info object must have a version string per spec"))
+			errors = append(errors, atField("info.version", fmt.Errorf("oas 2.0: missing required field 'info.version': Info object must have a version string per spec")))
 		}
 	}
 	return errors
@@ -889,7 +929,7 @@ func (p *Parser) validateOAS2Paths(paths map[string]*PathItem) []error {
 
 		// Validate path pattern
 		if pathPattern != "" && pathPattern[0] != '/' {
-			errors = append(errors, fmt.Errorf("oas 2.0: invalid path pattern 'paths.%s': path must begin with '/'", pathPattern))
+			errors = append(errors, atField("paths."+pathPattern, fmt.Errorf("oas 2.0: invalid path pattern 'paths.%s': path must begin with '/'", pathPattern)))
 		}
 
 		// Check all operations in this path
@@ -931,7 +971,7 @@ func (p *Parser) validateOAS2Operation(op *Operation, opPath string, operationID
 
 	// Validate responses object exists
 	if op.Responses == nil {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required field '%s.responses': Operation must have a responses object", opPath))
+		errors = append(errors, atField(opPath+".responses", fmt.Errorf("oas 2.0: missing required field '%s.responses': Operation must have a responses object", opPath)))
 	} else {
 		if op.Responses.IsEmpty() {
 			errors = append(errors, &StructureError{
@@ -979,10 +1019,10 @@ func (p *Parser) validateOAS2Parameter(param *Parameter, opPath string, index in
 	}
 
 	if param.Name == "" {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required field '%s.name': Parameter must have a name", paramPath))
+		errors = append(errors, atField(paramPath+".name", fmt.Errorf("oas 2.0: missing required field '%s.name': Parameter must have a name", paramPath)))
 	}
 	if param.In == "" {
-		errors = append(errors, fmt.Errorf("oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", paramPath))
+		errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", paramPath)))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:    true,
@@ -992,7 +1032,7 @@ func (p *Parser) validateOAS2Parameter(param *Parameter, opPath string, index in
 			ParamInBody:     true,
 		}
 		if !validLocations[param.In] {
-			errors = append(errors, fmt.Errorf("oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", paramPath, param.In))
+			errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", paramPath, param.In)))
 		}
 	}
 
@@ -1006,9 +1046,9 @@ func (p *Parser) validateOAS3(doc *OAS3Document) []error {
 
 	// Validate openapi version field
 	if doc.OpenAPI == "" {
-		errors = append(errors, fmt.Errorf("oas 3.x: missing required root field 'openapi': must be set to a valid 3.x version (e.g., \"3.0.3\", \"3.1.0\")"))
+		errors = append(errors, atField("openapi", fmt.Errorf("oas 3.x: missing required root field 'openapi': must be set to a valid 3.x version (e.g., \"3.0.3\", \"3.1.0\")")))
 	} else if !versionInRangeExclusive(doc.OpenAPI, oas300, "4.0.0") {
-		errors = append(errors, fmt.Errorf("oas %s: invalid 'openapi' field value: \"%s\" is not a valid 3.x version", version, doc.OpenAPI))
+		errors = append(errors, atField("openapi", fmt.Errorf("oas %s: invalid 'openapi' field value: \"%s\" is not a valid 3.x version", version, doc.OpenAPI)))
 	}
 
 	// Validate info object
@@ -1025,7 +1065,7 @@ func (p *Parser) validateOAS3(doc *OAS3Document) []error {
 	// Validate webhooks if present (OAS 3.1+)
 	if len(doc.Webhooks) > 0 {
 		if versionInRangeExclusive(doc.OpenAPI, "0.0.0", oas310) {
-			errors = append(errors, fmt.Errorf("oas %s: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version %s", version, doc.OpenAPI))
+			errors = append(errors, atField("webhooks", fmt.Errorf("oas %s: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version %s", version, doc.OpenAPI)))
 		} else {
 			// Validate webhook structure (webhooks are PathItems like paths)
 			errors = append(errors, p.validateOAS3Webhooks(doc.Webhooks, version)...)
@@ -1038,13 +1078,13 @@ func (p *Parser) validateOAS3(doc *OAS3Document) []error {
 func (p *Parser) validateOAS3Info(info *Info, version string) []error {
 	errors := make([]error, 0)
 	if info == nil {
-		errors = append(errors, fmt.Errorf("oas %s: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v3.0.0.html#info-object)", version))
+		errors = append(errors, atField("info", fmt.Errorf("oas %s: missing required root field 'info': Info object is required per spec (https://spec.openapis.org/oas/v3.0.0.html#info-object)", version)))
 	} else {
 		if info.Title == "" {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field 'info.title': Info object must have a title per spec", version))
+			errors = append(errors, atField("info.title", fmt.Errorf("oas %s: missing required field 'info.title': Info object must have a title per spec", version)))
 		}
 		if info.Version == "" {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field 'info.version': Info object must have a version string per spec", version))
+			errors = append(errors, atField("info.version", fmt.Errorf("oas %s: missing required field 'info.version': Info object must have a version string per spec", version)))
 		}
 	}
 	return errors
@@ -1054,7 +1094,7 @@ func (p *Parser) validateOAS3PathsRequirement(doc *OAS3Document, version string)
 	errors := make([]error, 0)
 	if versionInRangeExclusive(doc.OpenAPI, oas300, oas310) {
 		if doc.Paths == nil {
-			errors = append(errors, fmt.Errorf("oas %s: missing required root field 'paths': Paths object is required in OAS 3.0.x (https://spec.openapis.org/oas/v3.0.0.html#paths-object)", version))
+			errors = append(errors, atField("paths", fmt.Errorf("oas %s: missing required root field 'paths': Paths object is required in OAS 3.0.x (https://spec.openapis.org/oas/v3.0.0.html#paths-object)", version)))
 		}
 	} else if versionInRangeExclusive(doc.OpenAPI, oas310, "") {
 		// OAS 3.1+ relaxed the 3.0 requirement into a three-way choice. The
@@ -1086,7 +1126,7 @@ func (p *Parser) validateOAS3Paths(paths map[string]*PathItem, version string) [
 
 		// Validate path pattern
 		if pathPattern != "" && pathPattern[0] != '/' {
-			errors = append(errors, fmt.Errorf("oas %s: invalid path pattern 'paths.%s': path must begin with '/'", version, pathPattern))
+			errors = append(errors, atField("paths."+pathPattern, fmt.Errorf("oas %s: invalid path pattern 'paths.%s': path must begin with '/'", version, pathPattern)))
 		}
 
 		// Check all operations in this path
@@ -1135,7 +1175,7 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 	// field's row — which, per its own preamble, means OPTIONAL.
 	if op.Responses == nil {
 		if versionInRangeExclusive(version, oas300, oas310) {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)", version, opPath))
+			errors = append(errors, atField(opPath+".responses", fmt.Errorf("oas %s: missing required field '%s.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)", version, opPath)))
 		}
 	} else {
 		if op.Responses.IsEmpty() {
@@ -1168,7 +1208,7 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 	if op.RequestBody != nil && op.RequestBody.Ref == "" {
 		rbPath := fmt.Sprintf("%s.requestBody", opPath)
 		if len(op.RequestBody.Content) == 0 {
-			errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath))
+			errors = append(errors, atField(rbPath+".content", fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath)))
 		}
 	}
 
@@ -1185,10 +1225,10 @@ func (p *Parser) validateOAS3Parameter(param *Parameter, opPath string, index in
 	}
 
 	if param.Name == "" {
-		errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.name': Parameter must have a name", version, paramPath))
+		errors = append(errors, atField(paramPath+".name", fmt.Errorf("oas %s: missing required field '%s.name': Parameter must have a name", version, paramPath)))
 	}
 	if param.In == "" {
-		errors = append(errors, fmt.Errorf("oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", version, paramPath))
+		errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", version, paramPath)))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:  true,
@@ -1206,13 +1246,13 @@ func (p *Parser) validateOAS3Parameter(param *Parameter, opPath string, index in
 			locations = "query, querystring, header, path, or cookie"
 		}
 		if !validLocations[param.In] {
-			errors = append(errors, fmt.Errorf("oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", version, paramPath, param.In, locations))
+			errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", version, paramPath, param.In, locations)))
 		}
 	}
 
 	// Path parameters must be required
 	if param.In == ParamInPath && !param.Required {
-		errors = append(errors, fmt.Errorf("oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", version, paramPath))
+		errors = append(errors, atField(paramPath+".required", fmt.Errorf("oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", version, paramPath)))
 	}
 
 	return errors
@@ -1288,16 +1328,73 @@ func joinedErrors(err error) []error {
 // map, to get a copy that resolution has not touched. YAML reads both formats,
 // but it refuses a repeated object key, which encoding/json accepts (the last
 // value wins) and which the JSON path therefore parsed; JSON is tried when YAML
-// refuses.
-func decodeOriginal(data []byte) (map[string]any, error) {
-	var m map[string]any
-	yamlErr := yaml.Unmarshal(data, &m)
+// refuses. Either way info.version is read as text, as the first read had it.
+func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
+	m, root, yamlErr := decodeYAMLMap(data)
 	if yamlErr == nil {
+		if dates != nil && root != nil && root.Kind != 0 {
+			// The caller read these dates as text, so a document read again does too.
+			retagTimestampsAsText(root, dates)
+			var again map[string]any
+			if root.Decode(&again) == nil {
+				m = again
+			}
+		}
+		readInfoVersionAsText(m, root, data)
 		return m, nil
 	}
 	var j map[string]any
 	if json.Unmarshal(data, &j) == nil {
+		readInfoVersionAsText(j, nil, data)
 		return j, nil
 	}
 	return nil, yamlErr
+}
+
+// isIntegralLiteral reports whether a JSON number literal names an integer. It
+// reads the text, in one pass: converting it would round a long fraction away, or
+// cost the square of its length.
+func isIntegralLiteral(literal string) bool {
+	mantissa, exponent := literal, 0
+	if at := strings.IndexAny(literal, "eE"); at >= 0 {
+		if strings.Trim(literal[:at], "-0.") == "" {
+			return true // zero, at any exponent
+		}
+		n, err := strconv.Atoi(literal[at+1:])
+		if err != nil {
+			return false
+		}
+		mantissa, exponent = literal[:at], n
+	}
+	whole, fraction, _ := strings.Cut(strings.TrimPrefix(mantissa, "-"), ".")
+	if fraction = strings.TrimRight(fraction, "0"); fraction != "" {
+		return exponent >= len(fraction)
+	}
+	significant := strings.TrimRight(whole, "0")
+	// A negative exponent may only consume the zeros that end the whole part. It is
+	// compared without negating it, which would wrap at the limit of int.
+	return significant == "" || exponent >= len(significant)-len(whole)
+}
+
+// isIntegralNumberRefused reports whether err is encoding/json refusing a number
+// written with a decimal point or an exponent (`3.0`, `1e1`) for an integer field.
+// The error has to be exactly that: any other failure of the struct decode stays
+// an error. encoding/json reports only the first type error it meets, so a document
+// holding such a number and also a key the check cannot see (one spelled in another
+// case, which encoding/json matches) is accepted, as YAML and a resolved JSON
+// document accept it.
+func isIntegralNumberRefused(err error) bool {
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) || typeErr.Type == nil || !strings.HasPrefix(typeErr.Value, "number ") {
+		return false
+	}
+	if !isIntegralLiteral(strings.TrimPrefix(typeErr.Value, "number ")) {
+		return false
+	}
+	switch typeErr.Type.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	}
+	return false
 }

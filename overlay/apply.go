@@ -52,6 +52,9 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 	if errs := Validate(o); len(errs) > 0 {
 		return nil, errs[0] // Return first validation error
 	}
+	if err := refuseInvalidTypes(spec); err != nil {
+		return nil, err
+	}
 
 	// Deep copy the document to avoid modifying the original
 	doc := deepCopy(spec.Document)
@@ -110,6 +113,9 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 	if errs := Validate(o); len(errs) > 0 {
 		return nil, errs[0]
 	}
+	if err := refuseInvalidTypes(spec); err != nil {
+		return nil, err
+	}
 
 	// Work with a copy to avoid any side effects
 	doc := deepCopy(spec.Document)
@@ -146,6 +152,15 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 	}
 
 	return result, nil
+}
+
+// refuseInvalidTypes refuses a specification holding a value of the wrong type.
+// The typed document does not carry it, so the result would be written without it.
+func refuseInvalidTypes(spec *parser.ParseResult) error {
+	if err := spec.InvalidTypeError(); err != nil {
+		return fmt.Errorf("overlay: cannot apply: the output would leave out a value of the wrong type: %w", err)
+	}
+	return nil
 }
 
 // previewAction previews what a single action would do.

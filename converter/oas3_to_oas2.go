@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -153,7 +154,8 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 
 // convertServersToHostBasePath converts OAS 3.x servers to OAS 2.0 host/basePath/schemes
 func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
-	if len(src.Servers) == 0 {
+	first := slices.IndexFunc(src.Servers, func(s *parser.Server) bool { return s != nil })
+	if first < 0 {
 		// No servers defined, use defaults
 		dst.Host = "localhost"
 		dst.BasePath = "/"
@@ -162,13 +164,20 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 		return
 	}
 
-	// Use the first server
-	firstServer := src.Servers[0]
+	// Use the first server, past any null entry
+	firstServer := src.Servers[first]
+	firstPath := fmt.Sprintf("servers[%d]", first)
+	declared := 0
+	for _, server := range src.Servers {
+		if server != nil {
+			declared++
+		}
+	}
 
 	// Parse the server URL
 	host, basePath, schemes, err := parseServerURL(firstServer.URL)
 	if err != nil {
-		c.addIssueWithContext(result, "servers[0]",
+		c.addIssueWithContext(result, firstPath,
 			fmt.Sprintf("Failed to parse server URL: %v", err),
 			"Using default values")
 		dst.Host = "localhost"
@@ -182,15 +191,15 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 	dst.Schemes = schemes
 
 	// Warn about multiple servers
-	if len(src.Servers) > 1 {
+	if declared > 1 {
 		c.addIssueWithContext(result, "servers",
-			fmt.Sprintf("Multiple servers defined (%d), using only the first one", len(src.Servers)),
+			fmt.Sprintf("Multiple servers defined (%d), using only the first one", declared),
 			"OAS 2.0 supports only a single host/basePath combination")
 	}
 
 	// Warn about server variables
 	if len(firstServer.Variables) > 0 {
-		c.addIssueWithContext(result, "servers[0].variables",
+		c.addIssueWithContext(result, firstPath+".variables",
 			"Server variables are not supported in OAS 2.0",
 			"Variables have been removed from the server URL")
 	}
@@ -420,6 +429,9 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 	dst.SecurityDefinitions = make(map[string]*parser.SecurityScheme)
 
 	for name, scheme := range src.Components.SecuritySchemes {
+		if scheme == nil {
+			continue
+		}
 		path := fmt.Sprintf("components.securitySchemes.%s", name)
 
 		secDef := &parser.SecurityScheme{

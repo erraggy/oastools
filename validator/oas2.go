@@ -371,6 +371,10 @@ func (v *Validator) validateOAS2Security(doc *parser.OAS2Document, result *Valid
 	for name, secDef := range doc.SecurityDefinitions {
 		path := "securityDefinitions." + name
 
+		if secDef == nil {
+			v.addError(result, path, "Security scheme must be an object")
+			continue
+		}
 		if secDef.Type == "" {
 			v.addError(result, path,
 				"Security scheme must have a type",

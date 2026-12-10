@@ -38,12 +38,13 @@ type pathInfo struct {
 }
 
 type walkPathsOutput struct {
-	Total     int           `json:"total"`
-	Matched   int           `json:"matched"`
-	Returned  int           `json:"returned"`
-	Summaries []pathSummary `json:"summaries,omitempty"`
-	Paths     []pathDetail  `json:"paths,omitempty"`
-	Groups    []groupCount  `json:"groups,omitempty"`
+	Total      int           `json:"total"`
+	Matched    int           `json:"matched"`
+	Returned   int           `json:"returned"`
+	Summaries  []pathSummary `json:"summaries,omitempty"`
+	Paths      []pathDetail  `json:"paths,omitempty"`
+	Groups     []groupCount  `json:"groups,omitempty"`
+	TypeErrors []string      `json:"type_errors,omitempty"`
 }
 
 func handleWalkPaths(_ context.Context, _ *mcp.CallToolRequest, input walkPathsInput) (*mcp.CallToolResult, any, error) {
@@ -92,10 +93,11 @@ func handleWalkPaths(_ context.Context, _ *mcp.CallToolRequest, input walkPathsI
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkPathsOutput{
-			Total:    len(all),
-			Matched:  len(matched),
-			Returned: len(paged),
-			Groups:   paged,
+			TypeErrors: typeErrors(result),
+			Total:      len(all),
+			Matched:    len(matched),
+			Returned:   len(paged),
+			Groups:     paged,
 		}
 		return nil, output, nil
 	}
@@ -108,9 +110,10 @@ func handleWalkPaths(_ context.Context, _ *mcp.CallToolRequest, input walkPathsI
 	returned := paginate(matched, input.Offset, limit)
 
 	output := walkPathsOutput{
-		Total:    len(all),
-		Matched:  len(matched),
-		Returned: len(returned),
+		TypeErrors: typeErrors(result),
+		Total:      len(all),
+		Matched:    len(matched),
+		Returned:   len(returned),
 	}
 
 	if input.Detail {

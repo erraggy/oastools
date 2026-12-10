@@ -44,6 +44,9 @@ type fieldInfo struct {
 	JSONKey   string // JSON/YAML key from struct tag
 	Strategy  string // decode strategy key
 	ElemType  string // element type name for slices/maps of OAS structs
+	// SkipCheck is set on an absent_string field whose key another field already
+	// holds as a string, so the key is type-checked once.
+	SkipCheck bool
 }
 
 // polymorphicFields maps "StructName.FieldName" to true for fields where
@@ -112,6 +115,15 @@ func (x *PathItem) decodeFromMap(m map[string]any)      {}
 func (x *Response) decodeFromMap(m map[string]any)      {}
 func (x *Discriminator) decodeFromMap(m map[string]any) {}
 func (x *Reference) decodeFromMap(m map[string]any)     {}
+
+func checkSchema(m map[string]any, f *faults) {}
+func checkPathItem(m map[string]any, f *faults) {}
+func checkResponse(m map[string]any, f *faults) {}
+func checkDiscriminator(m map[string]any, f *faults) {}
+func checkReference(m map[string]any, f *faults) {}
+func checkServerVariable(m map[string]any, f *faults) {}
+func checkOAS2Document(m map[string]any, f *faults) {}
+func checkOAS3Document(m map[string]any, f *faults) {}
 `)
 
 	// Load the parser package using go/types
@@ -215,6 +227,17 @@ func (x *Reference) decodeFromMap(m map[string]any)     {}
 				Strategy:  strategy,
 				ElemType:  elemType,
 			})
+		}
+
+		for i := range fields {
+			if fields[i].Strategy != "absent_string" {
+				continue
+			}
+			for _, other := range fields {
+				if other.Strategy == "string" && other.JSONKey == fields[i].JSONKey {
+					fields[i].SkipCheck = true
+				}
+			}
 		}
 
 		targets = append(targets, decodeTarget{
@@ -514,20 +537,21 @@ func (x *{{.Name}}) decodeFromMap(m map[string]any) {
 	}
 {{- else if eq .Strategy "oas_slice"}}
 	if arr, ok := m["{{.JSONKey}}"].([]any); ok {
-		x.{{.FieldName}} = make([]*{{.ElemType}}, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.{{.FieldName}} = make([]*{{.ElemType}}, len(arr))
 {{- if eq .ElemType "Schema"}}
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.{{.FieldName}} = append(x.{{.FieldName}}, elem)
-			}
-{{- else}}
-			if sub, ok := item.(map[string]any); ok {
-				elem := new({{.ElemType}})
-				elem.decodeFromMap(sub)
-				x.{{.FieldName}} = append(x.{{.FieldName}}, elem)
-			}
-{{- end}}
+		for i, item := range arr {
+			x.{{.FieldName}}[i] = decodeSchemaValue(item)
 		}
+{{- else}}
+		for i, item := range arr {
+			if sub, ok := item.(map[string]any); ok {
+				x.{{.FieldName}}[i] = new({{.ElemType}})
+				x.{{.FieldName}}[i].decodeFromMap(sub)
+			}
+		}
+{{- end}}
 	}
 {{- else if eq .Strategy "oas_ptr"}}
 {{- if eq .ElemType "Schema"}}
@@ -593,6 +617,140 @@ func (x *{{.Name}}) decodeFromMap(m map[string]any) {
 {{- end}}
 {{- end}}
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// check{{.Name}} reports each value of m that decodeFromMap cannot place in
+// {{.Name}} because its type is wrong.
+func check{{.Name}}(m map[string]any, f *faults) {
+{{- range .Fields}}
+{{- if eq .Strategy "string"}}
+	faultString(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "absent_string"}}
+{{- if not .SkipCheck}}
+	faultString(m, "{{.JSONKey}}", f)
+{{- end}}
+{{- else if eq .Strategy "bool"}}
+	faultBool(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "ptr_bool"}}
+	faultBool(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "ptr_int"}}
+	faultInt(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "ptr_float64"}}
+	faultNumber(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "polymorphic_schema"}}
+	faultSchemaOrBool(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "string_slice"}}
+	faultStringSlice(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "any_slice"}}
+	faultArray(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "oas_slice"}}
+{{- if eq .ElemType "Schema"}}
+	faultSchemaSlice(m, "{{.JSONKey}}", f)
+{{- else}}
+	if v, ok := m["{{.JSONKey}}"]; ok && v != nil {
+		f.push("{{.JSONKey}}")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					check{{.ElemType}}(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+{{- end}}
+{{- else if eq .Strategy "oas_ptr"}}
+{{- if eq .ElemType "Schema"}}
+	if v, ok := m["{{.JSONKey}}"]; ok {
+		f.push("{{.JSONKey}}")
+		faultSchema(v, f)
+		f.pop()
+	}
+{{- else}}
+	if v, ok := m["{{.JSONKey}}"]; ok && v != nil {
+		f.push("{{.JSONKey}}")
+		if sub, ok := v.(map[string]any); ok {
+			check{{.ElemType}}(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+{{- end}}
+{{- else if eq .Strategy "string_or_object"}}
+	if v, ok := m["{{.JSONKey}}"]; ok && v != nil {
+		f.push("{{.JSONKey}}")
+		switch t := v.(type) {
+		case string:
+		case map[string]any:
+			check{{.ElemType}}(t, f)
+		default:
+			f.wrong("string or object", v)
+		}
+		f.pop()
+	}
+{{- else if eq .Strategy "oas_map"}}
+	if v, ok := m["{{.JSONKey}}"]; ok && v != nil {
+		f.push("{{.JSONKey}}")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+{{- if eq .ElemType "Schema"}}
+				faultSchema(v, f)
+{{- else}}
+				if vm, ok := v.(map[string]any); ok {
+					check{{.ElemType}}(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+{{- end}}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+{{- else if eq .Strategy "string_map"}}
+	faultStringMap(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "bool_map"}}
+	faultBoolMap(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "dependent_required"}}
+	faultDependentRequired(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "any_map"}}
+	faultObject(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "server_variable_map"}}
+	if v, ok := m["{{.JSONKey}}"]; ok && v != nil {
+		f.push("{{.JSONKey}}")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkServerVariable(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+{{- else if eq .Strategy "paths"}}
+	faultPaths(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "callbacks_map"}}
+	faultCallbacks(m, "{{.JSONKey}}", f)
+{{- else if eq .Strategy "security_reqs"}}
+	faultSecurityRequirements(m, "{{.JSONKey}}", f)
+{{- end}}
+{{- end}}
 }
 {{end}}
 func (x *Responses) decodeFromMap(m map[string]any) {

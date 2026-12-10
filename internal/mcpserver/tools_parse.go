@@ -29,6 +29,7 @@ type parseOutput struct {
 	Tags           []string             `json:"tags,omitempty"`
 	Format         string               `json:"format"`
 	FullDocument   string               `json:"full_document,omitempty"`
+	TypeErrors     []string             `json:"type_errors,omitempty"`
 }
 
 func handleParse(_ context.Context, _ *mcp.CallToolRequest, input parseInput) (*mcp.CallToolResult, parseOutput, error) {
@@ -43,6 +44,7 @@ func handleParse(_ context.Context, _ *mcp.CallToolRequest, input parseInput) (*
 	}
 
 	output := parseOutput{
+		TypeErrors:     typeErrors(result),
 		Version:        result.Version,
 		Format:         string(result.SourceFormat),
 		PathCount:      result.Stats.PathCount,

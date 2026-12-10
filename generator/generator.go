@@ -783,6 +783,11 @@ func (g *Generator) Generate(specPath string) (*GenerateResult, error) {
 func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateResult, error) {
 	startTime := time.Now()
 
+	// The code would not hold what a value missing from the document said.
+	if err := parseResult.InvalidTypeError(); err != nil {
+		return nil, fmt.Errorf("generator: source document has a value of the wrong type: %w", err)
+	}
+
 	// Initialize result
 	result := &GenerateResult{
 		Files:            make([]GeneratedFile, 0),

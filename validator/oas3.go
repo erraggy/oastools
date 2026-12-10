@@ -136,6 +136,9 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 // validateOAS3Servers validates server objects in OAS 3.x
 func (v *Validator) validateOAS3Servers(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
 	for i, server := range doc.Servers {
+		if server == nil {
+			continue // a null entry holds nothing to check
+		}
 		path := "servers[" + strconv.Itoa(i) + "]"
 
 		if server.URL == "" {

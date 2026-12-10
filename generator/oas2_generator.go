@@ -319,7 +319,7 @@ func (cg *oas2CodeGenerator) generateSchemaType(name string, schema *parser.Sche
 
 	default:
 		// Handle allOf
-		if len(schema.AllOf) > 0 {
+		if len(schemautil.Members(schema.AllOf)) > 0 {
 			return cg.generateAllOfType(typeName, schema)
 		}
 		// Default to any
@@ -337,6 +337,9 @@ func (cg *oas2CodeGenerator) generateAllOfType(typeName string, schema *parser.S
 	fmt.Fprintf(&buf, "type %s struct {\n", typeName)
 
 	for _, subSchema := range schema.AllOf {
+		if subSchema == nil {
+			continue
+		}
 		if subSchema.Ref != "" {
 			refType := cg.resolveRef(subSchema.Ref)
 			fmt.Fprintf(&buf, "\t%s\n", refType)

@@ -249,7 +249,7 @@ func buildOrderedNode(sourceNode *yaml.Node, data any) (*yaml.Node, error) {
 			if err != nil {
 				return nil, err
 			}
-			result.Content = append(result.Content, scalarNode("!!str", key), valNode)
+			result.Content = append(result.Content, scalarNode(yamlTagStr, key), valNode)
 		}
 
 		return result, nil
@@ -369,7 +369,7 @@ func valueToNode(v any) (*yaml.Node, error) {
 	case float64:
 		return scalarNode("!!float", strconv.FormatFloat(val, 'f', -1, 64)), nil
 	case string:
-		return scalarNode("!!str", val), nil
+		return scalarNode(yamlTagStr, val), nil
 	case []any:
 		node := &yaml.Node{
 			Kind:    yaml.SequenceNode,
@@ -406,7 +406,7 @@ func valueToNode(v any) (*yaml.Node, error) {
 			if err != nil {
 				return nil, err
 			}
-			node.Content = append(node.Content, scalarNode("!!str", k), valNode)
+			node.Content = append(node.Content, scalarNode(yamlTagStr, k), valNode)
 		}
 		return node, nil
 	default:

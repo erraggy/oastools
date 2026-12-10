@@ -33,11 +33,12 @@ type securityDetail struct {
 }
 
 type walkSecurityOutput struct {
-	Total     int               `json:"total"`
-	Matched   int               `json:"matched"`
-	Returned  int               `json:"returned"`
-	Summaries []securitySummary `json:"summaries,omitempty"`
-	Schemes   []securityDetail  `json:"schemes,omitempty"`
+	Total      int               `json:"total"`
+	Matched    int               `json:"matched"`
+	Returned   int               `json:"returned"`
+	Summaries  []securitySummary `json:"summaries,omitempty"`
+	Schemes    []securityDetail  `json:"schemes,omitempty"`
+	TypeErrors []string          `json:"type_errors,omitempty"`
 }
 
 func handleWalkSecurity(_ context.Context, _ *mcp.CallToolRequest, input walkSecurityInput) (*mcp.CallToolResult, any, error) {
@@ -66,9 +67,10 @@ func handleWalkSecurity(_ context.Context, _ *mcp.CallToolRequest, input walkSec
 	returned := paginate(matched, input.Offset, input.Limit)
 
 	output := walkSecurityOutput{
-		Total:    len(collector.All),
-		Matched:  len(matched),
-		Returned: len(returned),
+		TypeErrors: typeErrors(result),
+		Total:      len(collector.All),
+		Matched:    len(matched),
+		Returned:   len(returned),
 	}
 
 	if input.Detail {

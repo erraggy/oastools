@@ -214,7 +214,7 @@ func marshalYAMLWithCallbackRefs[T any](alias *T, callbacks map[string]*Callback
 		// Every entry is a reference, so the alias emitted no `callbacks` key.
 		entries = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		node.Content = append(node.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: yamlKeyCallbacks},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: yamlTagStr, Value: yamlKeyCallbacks},
 			entries)
 	}
 	for _, name := range slices.Sorted(maps.Keys(refs)) {
@@ -223,7 +223,7 @@ func marshalYAMLWithCallbackRefs[T any](alias *T, callbacks map[string]*Callback
 			return nil, err
 		}
 		entries.Content = append(entries.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: yamlTagStr, Value: name},
 			&value)
 	}
 	return &node, nil

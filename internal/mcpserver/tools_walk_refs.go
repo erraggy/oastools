@@ -35,12 +35,13 @@ type refDetail struct {
 // Matched count unique ref targets. In detail and group_by modes, they count
 // individual ref occurrences (a single target referenced 3 times counts as 3).
 type walkRefsOutput struct {
-	Total     int          `json:"total"`
-	Matched   int          `json:"matched"`
-	Returned  int          `json:"returned"`
-	Summaries []refSummary `json:"refs,omitempty"`
-	Details   []refDetail  `json:"details,omitempty"`
-	Groups    []groupCount `json:"groups,omitempty"`
+	Total      int          `json:"total"`
+	Matched    int          `json:"matched"`
+	Returned   int          `json:"returned"`
+	Summaries  []refSummary `json:"refs,omitempty"`
+	Details    []refDetail  `json:"details,omitempty"`
+	Groups     []groupCount `json:"groups,omitempty"`
+	TypeErrors []string     `json:"type_errors,omitempty"`
 }
 
 func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInput) (*mcp.CallToolResult, any, error) {
@@ -81,10 +82,11 @@ func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInp
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkRefsOutput{
-			Total:    len(allRefs),
-			Matched:  len(filtered),
-			Returned: len(paged),
-			Groups:   paged,
+			TypeErrors: typeErrors(result),
+			Total:      len(allRefs),
+			Matched:    len(filtered),
+			Returned:   len(paged),
+			Groups:     paged,
 		}
 		return nil, output, nil
 	}
@@ -94,10 +96,11 @@ func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInp
 		limit := detailLimit(input.Limit)
 		paged := paginate(filtered, input.Offset, limit)
 		output := walkRefsOutput{
-			Total:    len(allRefs),
-			Matched:  len(filtered),
-			Returned: len(paged),
-			Details:  makeSlice[refDetail](len(paged)),
+			TypeErrors: typeErrors(result),
+			Total:      len(allRefs),
+			Matched:    len(filtered),
+			Returned:   len(paged),
+			Details:    makeSlice[refDetail](len(paged)),
 		}
 		for _, ref := range paged {
 			output.Details = append(output.Details, refDetail{
@@ -128,10 +131,11 @@ func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInp
 
 	paged := paginate(summaries, input.Offset, input.Limit)
 	output := walkRefsOutput{
-		Total:     countUniqueRefs(allRefs),
-		Matched:   countUniqueRefs(filtered),
-		Returned:  len(paged),
-		Summaries: paged,
+		TypeErrors: typeErrors(result),
+		Total:      countUniqueRefs(allRefs),
+		Matched:    countUniqueRefs(filtered),
+		Returned:   len(paged),
+		Summaries:  paged,
 	}
 	return nil, output, nil
 }

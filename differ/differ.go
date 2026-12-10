@@ -504,6 +504,15 @@ func (d *Differ) Diff(sourcePath, targetPath string) (*DiffResult, error) {
 
 // DiffParsed compares two already-parsed OpenAPI specifications
 func (d *Differ) DiffParsed(source, target parser.ParseResult) (*DiffResult, error) {
+	// A value of the wrong type is in neither document, so a change to it would
+	// not be reported.
+	if err := source.InvalidTypeError(); err != nil {
+		return nil, fmt.Errorf("differ: source document has a value of the wrong type: %w", err)
+	}
+	if err := target.InvalidTypeError(); err != nil {
+		return nil, fmt.Errorf("differ: target document has a value of the wrong type: %w", err)
+	}
+
 	// Initialize result
 	result := &DiffResult{
 		SourceVersion:      source.Version,

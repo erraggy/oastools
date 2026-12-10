@@ -113,6 +113,178 @@ func (x *Components) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkComponents reports each value of m that decodeFromMap cannot place in
+// Components because its type is wrong.
+func checkComponents(m map[string]any, f *faults) {
+	if v, ok := m["schemas"]; ok && v != nil {
+		f.push("schemas")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				faultSchema(v, f)
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["responses"]; ok && v != nil {
+		f.push("responses")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkResponse(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["parameters"]; ok && v != nil {
+		f.push("parameters")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkParameter(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["examples"]; ok && v != nil {
+		f.push("examples")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkExample(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["requestBodies"]; ok && v != nil {
+		f.push("requestBodies")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkRequestBody(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["headers"]; ok && v != nil {
+		f.push("headers")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkHeader(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["securitySchemes"]; ok && v != nil {
+		f.push("securitySchemes")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkSecurityScheme(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["links"]; ok && v != nil {
+		f.push("links")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkLink(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultCallbacks(m, "callbacks", f)
+	if v, ok := m["pathItems"]; ok && v != nil {
+		f.push("pathItems")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkPathItem(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["mediaTypes"]; ok && v != nil {
+		f.push("mediaTypes")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkMediaType(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+}
+
 func (x *Contact) decodeFromMap(m map[string]any) {
 	x.Name, _ = m["name"].(string)
 	x.URL, _ = m["url"].(string)
@@ -120,11 +292,27 @@ func (x *Contact) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkContact reports each value of m that decodeFromMap cannot place in
+// Contact because its type is wrong.
+func checkContact(m map[string]any, f *faults) {
+	faultString(m, "name", f)
+	faultString(m, "url", f)
+	faultString(m, "email", f)
+}
+
 func (x *Discriminator) decodeFromMap(m map[string]any) {
 	x.PropertyName, _ = m["propertyName"].(string)
 	x.Mapping = mapGetStringMap(m, "mapping")
 	x.DefaultMapping, _ = m["defaultMapping"].(string)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkDiscriminator reports each value of m that decodeFromMap cannot place in
+// Discriminator because its type is wrong.
+func checkDiscriminator(m map[string]any, f *faults) {
+	faultString(m, "propertyName", f)
+	faultStringMap(m, "mapping", f)
+	faultString(m, "defaultMapping", f)
 }
 
 func (x *Encoding) decodeFromMap(m map[string]any) {
@@ -157,16 +345,86 @@ func (x *Encoding) decodeFromMap(m map[string]any) {
 		x.ItemEncoding.decodeFromMap(sub)
 	}
 	if arr, ok := m["prefixEncoding"].([]any); ok {
-		x.PrefixEncoding = make([]*Encoding, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.PrefixEncoding = make([]*Encoding, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Encoding)
-				elem.decodeFromMap(sub)
-				x.PrefixEncoding = append(x.PrefixEncoding, elem)
+				x.PrefixEncoding[i] = new(Encoding)
+				x.PrefixEncoding[i].decodeFromMap(sub)
 			}
 		}
 	}
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkEncoding reports each value of m that decodeFromMap cannot place in
+// Encoding because its type is wrong.
+func checkEncoding(m map[string]any, f *faults) {
+	faultString(m, "contentType", f)
+	if v, ok := m["headers"]; ok && v != nil {
+		f.push("headers")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkHeader(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "style", f)
+	faultBool(m, "explode", f)
+	faultBool(m, "allowReserved", f)
+	if v, ok := m["encoding"]; ok && v != nil {
+		f.push("encoding")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkEncoding(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["itemEncoding"]; ok && v != nil {
+		f.push("itemEncoding")
+		if sub, ok := v.(map[string]any); ok {
+			checkEncoding(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["prefixEncoding"]; ok && v != nil {
+		f.push("prefixEncoding")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkEncoding(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
 }
 
 func (x *Example) decodeFromMap(m map[string]any) {
@@ -180,10 +438,27 @@ func (x *Example) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkExample reports each value of m that decodeFromMap cannot place in
+// Example because its type is wrong.
+func checkExample(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "summary", f)
+	faultString(m, "description", f)
+	faultString(m, "externalValue", f)
+	faultString(m, "serializedValue", f)
+}
+
 func (x *ExternalDocs) decodeFromMap(m map[string]any) {
 	x.Description, _ = m["description"].(string)
 	x.URL, _ = m["url"].(string)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkExternalDocs reports each value of m that decodeFromMap cannot place in
+// ExternalDocs because its type is wrong.
+func checkExternalDocs(m map[string]any, f *faults) {
+	faultString(m, "description", f)
+	faultString(m, "url", f)
 }
 
 func (x *Header) decodeFromMap(m map[string]any) {
@@ -240,6 +515,80 @@ func (x *Header) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkHeader reports each value of m that decodeFromMap cannot place in
+// Header because its type is wrong.
+func checkHeader(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "description", f)
+	faultBool(m, "required", f)
+	faultBool(m, "deprecated", f)
+	faultString(m, "style", f)
+	faultBool(m, "explode", f)
+	if v, ok := m["schema"]; ok {
+		f.push("schema")
+		faultSchema(v, f)
+		f.pop()
+	}
+	if v, ok := m["examples"]; ok && v != nil {
+		f.push("examples")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkExample(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["content"]; ok && v != nil {
+		f.push("content")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkMediaType(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "type", f)
+	faultString(m, "format", f)
+	if v, ok := m["items"]; ok && v != nil {
+		f.push("items")
+		if sub, ok := v.(map[string]any); ok {
+			checkItems(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "collectionFormat", f)
+	faultNumber(m, "maximum", f)
+	faultBool(m, "exclusiveMaximum", f)
+	faultNumber(m, "minimum", f)
+	faultBool(m, "exclusiveMinimum", f)
+	faultInt(m, "maxLength", f)
+	faultInt(m, "minLength", f)
+	faultString(m, "pattern", f)
+	faultInt(m, "maxItems", f)
+	faultInt(m, "minItems", f)
+	faultBool(m, "uniqueItems", f)
+	faultArray(m, "enum", f)
+	faultNumber(m, "multipleOf", f)
+}
+
 func (x *Info) decodeFromMap(m map[string]any) {
 	x.Title, _ = m["title"].(string)
 	x.Description, _ = m["description"].(string)
@@ -255,6 +604,34 @@ func (x *Info) decodeFromMap(m map[string]any) {
 	x.Version, _ = m["version"].(string)
 	x.Summary, _ = m["summary"].(string)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkInfo reports each value of m that decodeFromMap cannot place in
+// Info because its type is wrong.
+func checkInfo(m map[string]any, f *faults) {
+	faultString(m, "title", f)
+	faultString(m, "description", f)
+	faultString(m, "termsOfService", f)
+	if v, ok := m["contact"]; ok && v != nil {
+		f.push("contact")
+		if sub, ok := v.(map[string]any); ok {
+			checkContact(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["license"]; ok && v != nil {
+		f.push("license")
+		if sub, ok := v.(map[string]any); ok {
+			checkLicense(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "version", f)
+	faultString(m, "summary", f)
 }
 
 func (x *Items) decodeFromMap(m map[string]any) {
@@ -283,11 +660,48 @@ func (x *Items) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkItems reports each value of m that decodeFromMap cannot place in
+// Items because its type is wrong.
+func checkItems(m map[string]any, f *faults) {
+	faultString(m, "type", f)
+	faultString(m, "format", f)
+	if v, ok := m["items"]; ok && v != nil {
+		f.push("items")
+		if sub, ok := v.(map[string]any); ok {
+			checkItems(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "collectionFormat", f)
+	faultNumber(m, "maximum", f)
+	faultBool(m, "exclusiveMaximum", f)
+	faultNumber(m, "minimum", f)
+	faultBool(m, "exclusiveMinimum", f)
+	faultInt(m, "maxLength", f)
+	faultInt(m, "minLength", f)
+	faultString(m, "pattern", f)
+	faultInt(m, "maxItems", f)
+	faultInt(m, "minItems", f)
+	faultBool(m, "uniqueItems", f)
+	faultArray(m, "enum", f)
+	faultNumber(m, "multipleOf", f)
+}
+
 func (x *License) decodeFromMap(m map[string]any) {
 	x.Name, _ = m["name"].(string)
 	x.URL, _ = m["url"].(string)
 	x.Identifier, _ = m["identifier"].(string)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkLicense reports each value of m that decodeFromMap cannot place in
+// License because its type is wrong.
+func checkLicense(m map[string]any, f *faults) {
+	faultString(m, "name", f)
+	faultString(m, "url", f)
+	faultString(m, "identifier", f)
 }
 
 func (x *Link) decodeFromMap(m map[string]any) {
@@ -304,6 +718,25 @@ func (x *Link) decodeFromMap(m map[string]any) {
 		x.Server.decodeFromMap(sub)
 	}
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkLink reports each value of m that decodeFromMap cannot place in
+// Link because its type is wrong.
+func checkLink(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "operationRef", f)
+	faultString(m, "operationId", f)
+	faultObject(m, "parameters", f)
+	faultString(m, "description", f)
+	if v, ok := m["server"]; ok && v != nil {
+		f.push("server")
+		if sub, ok := v.(map[string]any); ok {
+			checkServer(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
 }
 
 func (x *MediaType) decodeFromMap(m map[string]any) {
@@ -335,16 +768,92 @@ func (x *MediaType) decodeFromMap(m map[string]any) {
 		x.ItemEncoding.decodeFromMap(sub)
 	}
 	if arr, ok := m["prefixEncoding"].([]any); ok {
-		x.PrefixEncoding = make([]*Encoding, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.PrefixEncoding = make([]*Encoding, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Encoding)
-				elem.decodeFromMap(sub)
-				x.PrefixEncoding = append(x.PrefixEncoding, elem)
+				x.PrefixEncoding[i] = new(Encoding)
+				x.PrefixEncoding[i].decodeFromMap(sub)
 			}
 		}
 	}
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkMediaType reports each value of m that decodeFromMap cannot place in
+// MediaType because its type is wrong.
+func checkMediaType(m map[string]any, f *faults) {
+	if v, ok := m["schema"]; ok {
+		f.push("schema")
+		faultSchema(v, f)
+		f.pop()
+	}
+	if v, ok := m["examples"]; ok && v != nil {
+		f.push("examples")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkExample(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["encoding"]; ok && v != nil {
+		f.push("encoding")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkEncoding(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["itemSchema"]; ok {
+		f.push("itemSchema")
+		faultSchema(v, f)
+		f.pop()
+	}
+	if v, ok := m["itemEncoding"]; ok && v != nil {
+		f.push("itemEncoding")
+		if sub, ok := v.(map[string]any); ok {
+			checkEncoding(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["prefixEncoding"]; ok && v != nil {
+		f.push("prefixEncoding")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkEncoding(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
 }
 
 func (x *OAS2Document) decodeFromMap(m map[string]any) {
@@ -403,12 +912,13 @@ func (x *OAS2Document) decodeFromMap(m map[string]any) {
 		x.Security = decodeSecurityRequirements(arr)
 	}
 	if arr, ok := m["tags"].([]any); ok {
-		x.Tags = make([]*Tag, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Tags = make([]*Tag, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Tag)
-				elem.decodeFromMap(sub)
-				x.Tags = append(x.Tags, elem)
+				x.Tags[i] = new(Tag)
+				x.Tags[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -419,6 +929,118 @@ func (x *OAS2Document) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkOAS2Document reports each value of m that decodeFromMap cannot place in
+// OAS2Document because its type is wrong.
+func checkOAS2Document(m map[string]any, f *faults) {
+	faultString(m, "swagger", f)
+	if v, ok := m["info"]; ok && v != nil {
+		f.push("info")
+		if sub, ok := v.(map[string]any); ok {
+			checkInfo(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "host", f)
+	faultString(m, "basePath", f)
+	faultStringSlice(m, "schemes", f)
+	faultStringSlice(m, "consumes", f)
+	faultStringSlice(m, "produces", f)
+	faultPaths(m, "paths", f)
+	if v, ok := m["definitions"]; ok && v != nil {
+		f.push("definitions")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				faultSchema(v, f)
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["parameters"]; ok && v != nil {
+		f.push("parameters")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkParameter(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["responses"]; ok && v != nil {
+		f.push("responses")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkResponse(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["securityDefinitions"]; ok && v != nil {
+		f.push("securityDefinitions")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkSecurityScheme(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultSecurityRequirements(m, "security", f)
+	if v, ok := m["tags"]; ok && v != nil {
+		f.push("tags")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkTag(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["externalDocs"]; ok && v != nil {
+		f.push("externalDocs")
+		if sub, ok := v.(map[string]any); ok {
+			checkExternalDocs(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+}
+
 func (x *OAS3Document) decodeFromMap(m map[string]any) {
 	x.OpenAPI, _ = m["openapi"].(string)
 	if sub, ok := m["info"].(map[string]any); ok {
@@ -426,12 +1048,13 @@ func (x *OAS3Document) decodeFromMap(m map[string]any) {
 		x.Info.decodeFromMap(sub)
 	}
 	if arr, ok := m["servers"].([]any); ok {
-		x.Servers = make([]*Server, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Servers = make([]*Server, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Server)
-				elem.decodeFromMap(sub)
-				x.Servers = append(x.Servers, elem)
+				x.Servers[i] = new(Server)
+				x.Servers[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -456,12 +1079,13 @@ func (x *OAS3Document) decodeFromMap(m map[string]any) {
 		x.Security = decodeSecurityRequirements(arr)
 	}
 	if arr, ok := m["tags"].([]any); ok {
-		x.Tags = make([]*Tag, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Tags = make([]*Tag, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Tag)
-				elem.decodeFromMap(sub)
-				x.Tags = append(x.Tags, elem)
+				x.Tags[i] = new(Tag)
+				x.Tags[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -474,6 +1098,94 @@ func (x *OAS3Document) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkOAS3Document reports each value of m that decodeFromMap cannot place in
+// OAS3Document because its type is wrong.
+func checkOAS3Document(m map[string]any, f *faults) {
+	faultString(m, "openapi", f)
+	if v, ok := m["info"]; ok && v != nil {
+		f.push("info")
+		if sub, ok := v.(map[string]any); ok {
+			checkInfo(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["servers"]; ok && v != nil {
+		f.push("servers")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkServer(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+	faultPaths(m, "paths", f)
+	if v, ok := m["webhooks"]; ok && v != nil {
+		f.push("webhooks")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkPathItem(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["components"]; ok && v != nil {
+		f.push("components")
+		if sub, ok := v.(map[string]any); ok {
+			checkComponents(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultSecurityRequirements(m, "security", f)
+	if v, ok := m["tags"]; ok && v != nil {
+		f.push("tags")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkTag(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["externalDocs"]; ok && v != nil {
+		f.push("externalDocs")
+		if sub, ok := v.(map[string]any); ok {
+			checkExternalDocs(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "jsonSchemaDialect", f)
+	faultString(m, "$self", f)
+}
+
 func (x *OAuthFlow) decodeFromMap(m map[string]any) {
 	x.AuthorizationURL, _ = m["authorizationUrl"].(string)
 	x.TokenURL, _ = m["tokenUrl"].(string)
@@ -481,6 +1193,16 @@ func (x *OAuthFlow) decodeFromMap(m map[string]any) {
 	x.Scopes = mapGetStringMap(m, "scopes")
 	x.DeviceAuthorizationURL, _ = m["deviceAuthorizationUrl"].(string)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkOAuthFlow reports each value of m that decodeFromMap cannot place in
+// OAuthFlow because its type is wrong.
+func checkOAuthFlow(m map[string]any, f *faults) {
+	faultString(m, "authorizationUrl", f)
+	faultString(m, "tokenUrl", f)
+	faultString(m, "refreshUrl", f)
+	faultStringMap(m, "scopes", f)
+	faultString(m, "deviceAuthorizationUrl", f)
 }
 
 func (x *OAuthFlows) decodeFromMap(m map[string]any) {
@@ -507,6 +1229,56 @@ func (x *OAuthFlows) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkOAuthFlows reports each value of m that decodeFromMap cannot place in
+// OAuthFlows because its type is wrong.
+func checkOAuthFlows(m map[string]any, f *faults) {
+	if v, ok := m["implicit"]; ok && v != nil {
+		f.push("implicit")
+		if sub, ok := v.(map[string]any); ok {
+			checkOAuthFlow(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["password"]; ok && v != nil {
+		f.push("password")
+		if sub, ok := v.(map[string]any); ok {
+			checkOAuthFlow(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["clientCredentials"]; ok && v != nil {
+		f.push("clientCredentials")
+		if sub, ok := v.(map[string]any); ok {
+			checkOAuthFlow(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["authorizationCode"]; ok && v != nil {
+		f.push("authorizationCode")
+		if sub, ok := v.(map[string]any); ok {
+			checkOAuthFlow(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["deviceAuthorization"]; ok && v != nil {
+		f.push("deviceAuthorization")
+		if sub, ok := v.(map[string]any); ok {
+			checkOAuthFlow(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+}
+
 func (x *Operation) decodeFromMap(m map[string]any) {
 	x.Tags = mapGetStringSlice(m, "tags")
 	x.Summary, _ = m["summary"].(string)
@@ -517,12 +1289,13 @@ func (x *Operation) decodeFromMap(m map[string]any) {
 	}
 	x.OperationID, _ = m["operationId"].(string)
 	if arr, ok := m["parameters"].([]any); ok {
-		x.Parameters = make([]*Parameter, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Parameters = make([]*Parameter, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Parameter)
-				elem.decodeFromMap(sub)
-				x.Parameters = append(x.Parameters, elem)
+				x.Parameters[i] = new(Parameter)
+				x.Parameters[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -542,12 +1315,13 @@ func (x *Operation) decodeFromMap(m map[string]any) {
 		x.Security = decodeSecurityRequirements(arr)
 	}
 	if arr, ok := m["servers"].([]any); ok {
-		x.Servers = make([]*Server, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Servers = make([]*Server, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Server)
-				elem.decodeFromMap(sub)
-				x.Servers = append(x.Servers, elem)
+				x.Servers[i] = new(Server)
+				x.Servers[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -555,6 +1329,82 @@ func (x *Operation) decodeFromMap(m map[string]any) {
 	x.Produces = mapGetStringSlice(m, "produces")
 	x.Schemes = mapGetStringSlice(m, "schemes")
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkOperation reports each value of m that decodeFromMap cannot place in
+// Operation because its type is wrong.
+func checkOperation(m map[string]any, f *faults) {
+	faultStringSlice(m, "tags", f)
+	faultString(m, "summary", f)
+	faultString(m, "description", f)
+	if v, ok := m["externalDocs"]; ok && v != nil {
+		f.push("externalDocs")
+		if sub, ok := v.(map[string]any); ok {
+			checkExternalDocs(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "operationId", f)
+	if v, ok := m["parameters"]; ok && v != nil {
+		f.push("parameters")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkParameter(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["requestBody"]; ok && v != nil {
+		f.push("requestBody")
+		if sub, ok := v.(map[string]any); ok {
+			checkRequestBody(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["responses"]; ok && v != nil {
+		f.push("responses")
+		if sub, ok := v.(map[string]any); ok {
+			checkResponses(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultCallbacks(m, "callbacks", f)
+	faultBool(m, "deprecated", f)
+	faultSecurityRequirements(m, "security", f)
+	if v, ok := m["servers"]; ok && v != nil {
+		f.push("servers")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkServer(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+	faultStringSlice(m, "consumes", f)
+	faultStringSlice(m, "produces", f)
+	faultStringSlice(m, "schemes", f)
 }
 
 func (x *Parameter) decodeFromMap(m map[string]any) {
@@ -615,6 +1465,84 @@ func (x *Parameter) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkParameter reports each value of m that decodeFromMap cannot place in
+// Parameter because its type is wrong.
+func checkParameter(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "name", f)
+	faultString(m, "in", f)
+	faultString(m, "description", f)
+	faultBool(m, "required", f)
+	faultBool(m, "deprecated", f)
+	faultString(m, "style", f)
+	faultBool(m, "explode", f)
+	faultBool(m, "allowReserved", f)
+	if v, ok := m["schema"]; ok {
+		f.push("schema")
+		faultSchema(v, f)
+		f.pop()
+	}
+	if v, ok := m["examples"]; ok && v != nil {
+		f.push("examples")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkExample(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["content"]; ok && v != nil {
+		f.push("content")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkMediaType(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "type", f)
+	faultString(m, "format", f)
+	faultBool(m, "allowEmptyValue", f)
+	if v, ok := m["items"]; ok && v != nil {
+		f.push("items")
+		if sub, ok := v.(map[string]any); ok {
+			checkItems(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "collectionFormat", f)
+	faultNumber(m, "maximum", f)
+	faultBool(m, "exclusiveMaximum", f)
+	faultNumber(m, "minimum", f)
+	faultBool(m, "exclusiveMinimum", f)
+	faultInt(m, "maxLength", f)
+	faultInt(m, "minLength", f)
+	faultString(m, "pattern", f)
+	faultInt(m, "maxItems", f)
+	faultInt(m, "minItems", f)
+	faultBool(m, "uniqueItems", f)
+	faultArray(m, "enum", f)
+	faultNumber(m, "multipleOf", f)
+}
+
 func (x *PathItem) decodeFromMap(m map[string]any) {
 	x.Ref, _ = m["$ref"].(string)
 	x.Summary, _ = m["summary"].(string)
@@ -656,22 +1584,24 @@ func (x *PathItem) decodeFromMap(m map[string]any) {
 		x.Query.decodeFromMap(sub)
 	}
 	if arr, ok := m["servers"].([]any); ok {
-		x.Servers = make([]*Server, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Servers = make([]*Server, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Server)
-				elem.decodeFromMap(sub)
-				x.Servers = append(x.Servers, elem)
+				x.Servers[i] = new(Server)
+				x.Servers[i].decodeFromMap(sub)
 			}
 		}
 	}
 	if arr, ok := m["parameters"].([]any); ok {
-		x.Parameters = make([]*Parameter, 0, len(arr))
-		for _, item := range arr {
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.Parameters = make([]*Parameter, len(arr))
+		for i, item := range arr {
 			if sub, ok := item.(map[string]any); ok {
-				elem := new(Parameter)
-				elem.decodeFromMap(sub)
-				x.Parameters = append(x.Parameters, elem)
+				x.Parameters[i] = new(Parameter)
+				x.Parameters[i].decodeFromMap(sub)
 			}
 		}
 	}
@@ -688,11 +1618,159 @@ func (x *PathItem) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkPathItem reports each value of m that decodeFromMap cannot place in
+// PathItem because its type is wrong.
+func checkPathItem(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "summary", f)
+	faultString(m, "description", f)
+	if v, ok := m["get"]; ok && v != nil {
+		f.push("get")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["put"]; ok && v != nil {
+		f.push("put")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["post"]; ok && v != nil {
+		f.push("post")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["delete"]; ok && v != nil {
+		f.push("delete")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["options"]; ok && v != nil {
+		f.push("options")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["head"]; ok && v != nil {
+		f.push("head")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["patch"]; ok && v != nil {
+		f.push("patch")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["trace"]; ok && v != nil {
+		f.push("trace")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["query"]; ok && v != nil {
+		f.push("query")
+		if sub, ok := v.(map[string]any); ok {
+			checkOperation(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["servers"]; ok && v != nil {
+		f.push("servers")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkServer(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["parameters"]; ok && v != nil {
+		f.push("parameters")
+		if arr, ok := v.([]any); ok {
+			for i, item := range arr {
+				f.pushIndex(i)
+				if sub, ok := item.(map[string]any); ok {
+					checkParameter(sub, f)
+				} else {
+					f.wrong("object", item)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("array", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["additionalOperations"]; ok && v != nil {
+		f.push("additionalOperations")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkOperation(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+}
+
 func (x *Reference) decodeFromMap(m map[string]any) {
 	x.Ref, _ = m["$ref"].(string)
 	x.Summary, _ = m["summary"].(string)
 	x.Description, _ = m["description"].(string)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkReference reports each value of m that decodeFromMap cannot place in
+// Reference because its type is wrong.
+func checkReference(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "summary", f)
+	faultString(m, "description", f)
 }
 
 func (x *RequestBody) decodeFromMap(m map[string]any) {
@@ -710,6 +1788,31 @@ func (x *RequestBody) decodeFromMap(m map[string]any) {
 	}
 	x.Required, _ = m["required"].(bool)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkRequestBody reports each value of m that decodeFromMap cannot place in
+// RequestBody because its type is wrong.
+func checkRequestBody(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "description", f)
+	if v, ok := m["content"]; ok && v != nil {
+		f.push("content")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkMediaType(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultBool(m, "required", f)
 }
 
 func (x *Response) decodeFromMap(m map[string]any) {
@@ -753,6 +1856,71 @@ func (x *Response) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkResponse reports each value of m that decodeFromMap cannot place in
+// Response because its type is wrong.
+func checkResponse(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "description", f)
+	if v, ok := m["headers"]; ok && v != nil {
+		f.push("headers")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkHeader(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["content"]; ok && v != nil {
+		f.push("content")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkMediaType(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["links"]; ok && v != nil {
+		f.push("links")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkLink(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "summary", f)
+	if v, ok := m["schema"]; ok {
+		f.push("schema")
+		faultSchema(v, f)
+		f.pop()
+	}
+	faultObject(m, "examples", f)
+}
+
 func (x *Schema) decodeFromMap(m map[string]any) {
 	x.Ref, _ = m["$ref"].(string)
 	x.Schema, _ = m["$schema"].(string)
@@ -777,11 +1945,11 @@ func (x *Schema) decodeFromMap(m map[string]any) {
 	x.Pattern, _ = m["pattern"].(string)
 	x.Items = decodeSchemaOrBool(m["items"])
 	if arr, ok := m["prefixItems"].([]any); ok {
-		x.PrefixItems = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.PrefixItems = append(x.PrefixItems, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.PrefixItems = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.PrefixItems[i] = decodeSchemaValue(item)
 		}
 	}
 	x.AdditionalItems = decodeSchemaOrBool(m["additionalItems"])
@@ -827,27 +1995,27 @@ func (x *Schema) decodeFromMap(m map[string]any) {
 	x.Then = decodeSchemaValue(m["then"])
 	x.Else = decodeSchemaValue(m["else"])
 	if arr, ok := m["allOf"].([]any); ok {
-		x.AllOf = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.AllOf = append(x.AllOf, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.AllOf = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.AllOf[i] = decodeSchemaValue(item)
 		}
 	}
 	if arr, ok := m["anyOf"].([]any); ok {
-		x.AnyOf = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.AnyOf = append(x.AnyOf, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.AnyOf = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.AnyOf[i] = decodeSchemaValue(item)
 		}
 	}
 	if arr, ok := m["oneOf"].([]any); ok {
-		x.OneOf = make([]*Schema, 0, len(arr))
-		for _, item := range arr {
-			if elem := decodeSchemaValue(item); elem != nil {
-				x.OneOf = append(x.OneOf, elem)
-			}
+		// An entry that is no object stays as nil, so those after it keep the
+		// index they were written at.
+		x.OneOf = make([]*Schema, len(arr))
+		for i, item := range arr {
+			x.OneOf[i] = decodeSchemaValue(item)
 		}
 	}
 	x.Not = decodeSchemaValue(m["not"])
@@ -887,6 +2055,171 @@ func (x *Schema) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkSchema reports each value of m that decodeFromMap cannot place in
+// Schema because its type is wrong.
+func checkSchema(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "$schema", f)
+	faultString(m, "title", f)
+	faultString(m, "description", f)
+	faultArray(m, "examples", f)
+	faultArray(m, "enum", f)
+	faultNumber(m, "multipleOf", f)
+	faultNumber(m, "maximum", f)
+	faultNumber(m, "minimum", f)
+	faultInt(m, "maxLength", f)
+	faultInt(m, "minLength", f)
+	faultString(m, "pattern", f)
+	faultSchemaOrBool(m, "items", f)
+	faultSchemaSlice(m, "prefixItems", f)
+	faultSchemaOrBool(m, "additionalItems", f)
+	faultSchemaOrBool(m, "unevaluatedItems", f)
+	faultInt(m, "maxItems", f)
+	faultInt(m, "minItems", f)
+	faultBool(m, "uniqueItems", f)
+	if v, ok := m["contains"]; ok {
+		f.push("contains")
+		faultSchema(v, f)
+		f.pop()
+	}
+	faultInt(m, "maxContains", f)
+	faultInt(m, "minContains", f)
+	if v, ok := m["properties"]; ok && v != nil {
+		f.push("properties")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				faultSchema(v, f)
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["patternProperties"]; ok && v != nil {
+		f.push("patternProperties")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				faultSchema(v, f)
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultSchemaOrBool(m, "additionalProperties", f)
+	faultSchemaOrBool(m, "unevaluatedProperties", f)
+	faultStringSlice(m, "required", f)
+	if v, ok := m["propertyNames"]; ok {
+		f.push("propertyNames")
+		faultSchema(v, f)
+		f.pop()
+	}
+	faultInt(m, "maxProperties", f)
+	faultInt(m, "minProperties", f)
+	faultDependentRequired(m, "dependentRequired", f)
+	if v, ok := m["dependentSchemas"]; ok && v != nil {
+		f.push("dependentSchemas")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				faultSchema(v, f)
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["if"]; ok {
+		f.push("if")
+		faultSchema(v, f)
+		f.pop()
+	}
+	if v, ok := m["then"]; ok {
+		f.push("then")
+		faultSchema(v, f)
+		f.pop()
+	}
+	if v, ok := m["else"]; ok {
+		f.push("else")
+		faultSchema(v, f)
+		f.pop()
+	}
+	faultSchemaSlice(m, "allOf", f)
+	faultSchemaSlice(m, "anyOf", f)
+	faultSchemaSlice(m, "oneOf", f)
+	if v, ok := m["not"]; ok {
+		f.push("not")
+		faultSchema(v, f)
+		f.pop()
+	}
+	faultBool(m, "nullable", f)
+	if v, ok := m["discriminator"]; ok && v != nil {
+		f.push("discriminator")
+		switch t := v.(type) {
+		case string:
+		case map[string]any:
+			checkDiscriminator(t, f)
+		default:
+			f.wrong("string or object", v)
+		}
+		f.pop()
+	}
+	faultBool(m, "readOnly", f)
+	faultBool(m, "writeOnly", f)
+	if v, ok := m["xml"]; ok && v != nil {
+		f.push("xml")
+		if sub, ok := v.(map[string]any); ok {
+			checkXML(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	if v, ok := m["externalDocs"]; ok && v != nil {
+		f.push("externalDocs")
+		if sub, ok := v.(map[string]any); ok {
+			checkExternalDocs(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultBool(m, "deprecated", f)
+	faultString(m, "format", f)
+	faultString(m, "contentEncoding", f)
+	faultString(m, "contentMediaType", f)
+	if v, ok := m["contentSchema"]; ok {
+		f.push("contentSchema")
+		faultSchema(v, f)
+		f.pop()
+	}
+	faultString(m, "collectionFormat", f)
+	faultString(m, "$id", f)
+	faultString(m, "$anchor", f)
+	faultString(m, "$dynamicRef", f)
+	faultString(m, "$dynamicAnchor", f)
+	faultBoolMap(m, "$vocabulary", f)
+	faultString(m, "$comment", f)
+	if v, ok := m["$defs"]; ok && v != nil {
+		f.push("$defs")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				faultSchema(v, f)
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+}
+
 func (x *SecurityScheme) decodeFromMap(m map[string]any) {
 	x.Ref, _ = m["$ref"].(string)
 	x.Type, _ = m["type"].(string)
@@ -909,6 +2242,34 @@ func (x *SecurityScheme) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkSecurityScheme reports each value of m that decodeFromMap cannot place in
+// SecurityScheme because its type is wrong.
+func checkSecurityScheme(m map[string]any, f *faults) {
+	faultString(m, "$ref", f)
+	faultString(m, "type", f)
+	faultString(m, "description", f)
+	faultString(m, "name", f)
+	faultString(m, "in", f)
+	faultString(m, "scheme", f)
+	faultString(m, "bearerFormat", f)
+	if v, ok := m["flows"]; ok && v != nil {
+		f.push("flows")
+		if sub, ok := v.(map[string]any); ok {
+			checkOAuthFlows(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "flow", f)
+	faultString(m, "authorizationUrl", f)
+	faultString(m, "tokenUrl", f)
+	faultStringMap(m, "scopes", f)
+	faultString(m, "openIdConnectUrl", f)
+	faultBool(m, "deprecated", f)
+	faultString(m, "oauth2MetadataUrl", f)
+}
+
 func (x *Server) decodeFromMap(m map[string]any) {
 	x.URL, _ = m["url"].(string)
 	x.Description, _ = m["description"].(string)
@@ -926,6 +2287,31 @@ func (x *Server) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkServer reports each value of m that decodeFromMap cannot place in
+// Server because its type is wrong.
+func checkServer(m map[string]any, f *faults) {
+	faultString(m, "url", f)
+	faultString(m, "description", f)
+	if v, ok := m["variables"]; ok && v != nil {
+		f.push("variables")
+		if sub, ok := v.(map[string]any); ok {
+			for k, v := range sub {
+				f.push(k)
+				if vm, ok := v.(map[string]any); ok {
+					checkServerVariable(vm, f)
+				} else {
+					f.wrong("object", v)
+				}
+				f.pop()
+			}
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "name", f)
+}
+
 func (x *ServerVariable) decodeFromMap(m map[string]any) {
 	x.Enum = mapGetStringSlice(m, "enum")
 	x.Default, _ = m["default"].(string)
@@ -933,6 +2319,14 @@ func (x *ServerVariable) decodeFromMap(m map[string]any) {
 	_, written := m["default"].(string)
 	x.DefaultAbsent = !written
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkServerVariable reports each value of m that decodeFromMap cannot place in
+// ServerVariable because its type is wrong.
+func checkServerVariable(m map[string]any, f *faults) {
+	faultStringSlice(m, "enum", f)
+	faultString(m, "default", f)
+	faultString(m, "description", f)
 }
 
 func (x *Tag) decodeFromMap(m map[string]any) {
@@ -948,6 +2342,25 @@ func (x *Tag) decodeFromMap(m map[string]any) {
 	x.Extra = extractExtensionsFromMap(m)
 }
 
+// checkTag reports each value of m that decodeFromMap cannot place in
+// Tag because its type is wrong.
+func checkTag(m map[string]any, f *faults) {
+	faultString(m, "name", f)
+	faultString(m, "description", f)
+	if v, ok := m["externalDocs"]; ok && v != nil {
+		f.push("externalDocs")
+		if sub, ok := v.(map[string]any); ok {
+			checkExternalDocs(sub, f)
+		} else {
+			f.wrong("object", v)
+		}
+		f.pop()
+	}
+	faultString(m, "summary", f)
+	faultString(m, "parent", f)
+	faultString(m, "kind", f)
+}
+
 func (x *XML) decodeFromMap(m map[string]any) {
 	x.Name, _ = m["name"].(string)
 	x.Namespace, _ = m["namespace"].(string)
@@ -956,6 +2369,17 @@ func (x *XML) decodeFromMap(m map[string]any) {
 	x.Wrapped, _ = m["wrapped"].(bool)
 	x.NodeType, _ = m["nodeType"].(string)
 	x.Extra = extractExtensionsFromMap(m)
+}
+
+// checkXML reports each value of m that decodeFromMap cannot place in
+// XML because its type is wrong.
+func checkXML(m map[string]any, f *faults) {
+	faultString(m, "name", f)
+	faultString(m, "namespace", f)
+	faultString(m, "prefix", f)
+	faultBool(m, "attribute", f)
+	faultBool(m, "wrapped", f)
+	faultString(m, "nodeType", f)
 }
 
 func (x *Responses) decodeFromMap(m map[string]any) {

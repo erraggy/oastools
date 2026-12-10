@@ -41,12 +41,13 @@ type schemaDetail struct {
 }
 
 type walkSchemasOutput struct {
-	Total     int             `json:"total"`
-	Matched   int             `json:"matched"`
-	Returned  int             `json:"returned"`
-	Summaries []schemaSummary `json:"summaries,omitempty"`
-	Schemas   []schemaDetail  `json:"schemas,omitempty"`
-	Groups    []groupCount    `json:"groups,omitempty"`
+	Total      int             `json:"total"`
+	Matched    int             `json:"matched"`
+	Returned   int             `json:"returned"`
+	Summaries  []schemaSummary `json:"summaries,omitempty"`
+	Schemas    []schemaDetail  `json:"schemas,omitempty"`
+	Groups     []groupCount    `json:"groups,omitempty"`
+	TypeErrors []string        `json:"type_errors,omitempty"`
 }
 
 func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSchemasInput) (*mcp.CallToolResult, any, error) {
@@ -105,10 +106,11 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkSchemasOutput{
-			Total:    len(collector.All),
-			Matched:  len(filtered),
-			Returned: len(paged),
-			Groups:   paged,
+			TypeErrors: typeErrors(result),
+			Total:      len(collector.All),
+			Matched:    len(filtered),
+			Returned:   len(paged),
+			Groups:     paged,
 		}
 		return nil, output, nil
 	}
@@ -121,9 +123,10 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 	returned := paginate(filtered, input.Offset, limit)
 
 	output := walkSchemasOutput{
-		Total:    len(collector.All),
-		Matched:  len(filtered),
-		Returned: len(returned),
+		TypeErrors: typeErrors(result),
+		Total:      len(collector.All),
+		Matched:    len(filtered),
+		Returned:   len(returned),
 	}
 
 	if input.Detail {

@@ -1,0 +1,442 @@
+package parser
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
+)
+
+const wrongTypedSpec = `openapi: 3.1.0
+info: {title: 5, version: "1"}
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        "200": {description: ok}
+components:
+  schemas:
+    A:
+      title: 5
+      deprecated: "yes"
+      readOnly: "on"
+      required: [1, true]
+      minLength: "3"
+    B:
+      required: true
+      properties:
+        name: {type: string}
+`
+
+var wrongTypedPaths = []string{
+	"info.title",
+	"components.schemas.A.title",
+	"components.schemas.A.deprecated",
+	"components.schemas.A.readOnly",
+	"components.schemas.A.required[0]",
+	"components.schemas.A.required[1]",
+	"components.schemas.A.minLength",
+	"components.schemas.B.required",
+}
+
+func toJSON(t *testing.T, spec string) string {
+	t.Helper()
+	var v any
+	require.NoError(t, yaml.Unmarshal([]byte(spec), &v))
+	out, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(out)
+}
+
+func faultPathsOf(t *testing.T, errs []error) []string {
+	t.Helper()
+	var out []string
+	for _, err := range errs {
+		msg := err.Error()
+		start := len("parser: invalid type at '")
+		if !strings.HasPrefix(msg, "parser: invalid type at '") {
+			continue // a structure error, which the empty field also draws
+		}
+		end := start
+		for msg[end] != '\'' {
+			end++
+		}
+		out = append(out, msg[start:end])
+	}
+	return out
+}
+
+// A wrong-typed value gets the same verdict from the YAML decoder, the JSON
+// decoder and the resolved-refs decoder: an error at its path and an empty
+// field, with the rest of the document returned.
+func TestWrongTypedValueAgreesAcrossDecoders(t *testing.T) {
+	jsonSpec := toJSON(t, wrongTypedSpec)
+	for name, parse := range map[string]func() (*ParseResult, error){
+		"yaml": func() (*ParseResult, error) { return ParseWithOptions(WithBytes([]byte(wrongTypedSpec))) },
+		"json": func() (*ParseResult, error) { return ParseWithOptions(WithBytes([]byte(jsonSpec))) },
+		"yaml resolved": func() (*ParseResult, error) {
+			return ParseWithOptions(WithBytes([]byte(wrongTypedSpec)), WithResolveRefs(true))
+		},
+		"json resolved": func() (*ParseResult, error) {
+			return ParseWithOptions(WithBytes([]byte(jsonSpec)), WithResolveRefs(true))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := parse()
+			require.NoError(t, err)
+			assert.ElementsMatch(t, wrongTypedPaths, faultPathsOf(t, result.Errors))
+
+			doc := result.Document.(*OAS3Document)
+			assert.Empty(t, doc.Info.Title)
+			a := doc.Components.Schemas["A"]
+			assert.Empty(t, a.Title)
+			assert.False(t, a.Deprecated)
+			assert.False(t, a.ReadOnly)
+			assert.Nil(t, a.MinLength)
+			assert.Nil(t, doc.Components.Schemas["B"].Required)
+			assert.NotNil(t, doc.Components.Schemas["B"].Properties["name"])
+			assert.NotNil(t, doc.Paths["/pets"].Get, "the rest of the document is returned")
+		})
+	}
+}
+
+func TestWellTypedDocumentHasNoFault(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        200: {description: ok}
+        default: {description: err}
+    parameters: null
+components:
+  schemas:
+    A: {type: object, nullable: null, required: [a], additionalProperties: false, items: [{type: string}]}
+`
+	result, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors)
+	assert.Contains(t, result.Document.(*OAS3Document).Paths["/a"].Get.Responses.Codes, "200",
+		"an integer status code key is kept")
+}
+
+// A document whose faults sit in a part its reader never uses still parses, with
+// no ResolveRefs needed to get it.
+func TestWrongTypedValueDoesNotHideTheOperations(t *testing.T) {
+	const spec = `{"swagger":"2.0","info":{"title":"Pets","version":"1"},
+"paths":{"/pets":{"get":{"operationId":"listPets","responses":{"200":{"description":"ok","schema":{"$ref":"#/definitions/Pet"}}}}}},
+"definitions":{"Pet":{"type":"object","required":"name","properties":{"name":{"type":"string"}}}}}`
+	result, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"definitions.Pet.required"}, faultPathsOf(t, result.Errors))
+	assert.Equal(t, "listPets", result.Document.(*OAS2Document).Paths["/pets"].Get.OperationID)
+}
+
+// A fault leaves its field empty, and the empty field is not also reported as
+// missing: the fault already says why.
+func TestFaultedFieldIsNotAlsoReportedMissing(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(wrongTypedSpec)))
+	require.NoError(t, err)
+	for _, e := range result.Errors {
+		assert.NotContains(t, e.Error(), "missing required field 'info.title'")
+	}
+
+	absent, err := ParseWithOptions(WithBytes([]byte("openapi: 3.1.0\ninfo: {version: \"1\"}\npaths: {}\n")))
+	require.NoError(t, err)
+	require.NotEmpty(t, absent.Errors)
+	assert.Contains(t, absent.Errors[0].Error(), "missing required field 'info.title'")
+}
+
+func TestIntegerBounds(t *testing.T) {
+	spec := func(n string) []byte {
+		return []byte(`{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":{"minLength":` + n + `}}}}`)
+	}
+	for n, wantFault := range map[string]bool{
+		"3":                    false,
+		"9223372036854774784":  strconv.IntSize == 32,
+		"9223372036854775808":  true,
+		"-9223372036854775808": strconv.IntSize == 32,
+		"3.5":                  true,
+	} {
+		result, err := ParseWithOptions(WithBytes(spec(n)))
+		require.NoError(t, err, n)
+		assert.Equal(t, wantFault, len(faultPathsOf(t, result.Errors)) > 0, n)
+		minLength := result.Document.(*OAS3Document).Components.Schemas["A"].MinLength
+		if wantFault {
+			assert.Nil(t, minLength, n)
+		} else {
+			assert.NotNil(t, minLength, n)
+		}
+	}
+}
+
+func TestServerVariableDefaultFaultIsReportedOnce(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.0.3
+info: {title: T, version: "1"}
+servers:
+  - url: https://{v}.example.com
+    variables:
+      v: {default: 5}
+paths: {}
+`)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"servers[0].variables.v.default"}, faultPathsOf(t, result.Errors))
+}
+
+func TestFaultedRequiredIsNotAlsoReportedAsMissing(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: "yes", schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`
+	result, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 1, "%v", result.Errors)
+	assert.Contains(t, result.Errors[0].Error(), "parameters[0].required")
+
+	explicit := parseSpec(t, `openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: false, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+`)
+	require.NotEmpty(t, explicit.Errors, "an explicit false is still reported")
+}
+
+func parseSpec(t *testing.T, spec string) *ParseResult {
+	t.Helper()
+	result, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	return result
+}
+
+func TestFaultsComeBackInOrder(t *testing.T) {
+	var spec strings.Builder
+	spec.WriteString(`openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+`)
+	for _, name := range []string{"E", "B", "D", "A", "C"} {
+		spec.WriteString("    " + name + ": {title: 5}\n")
+	}
+	for range 10 {
+		result, err := ParseWithOptions(WithBytes([]byte(spec.String())))
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"components.schemas.A.title", "components.schemas.B.title", "components.schemas.C.title",
+			"components.schemas.D.title", "components.schemas.E.title",
+		}, faultPathsOf(t, result.Errors))
+	}
+}
+
+// A key is read as the text the document wrote, as the typed YAML decode reads
+// it, even when the document also has a fault.
+func TestYAMLKeysKeepTheirSpellingBesideAFault(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
+info: {title: 5, version: "1"}
+paths: {}
+components:
+  schemas:
+    A:
+      properties:
+        1.10: {type: string}
+        2024-01-01: {type: string}
+        0x1F: {type: string}
+        1: {type: string}
+        1.0: {type: integer}
+`)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"info.title"}, faultPathsOf(t, result.Errors))
+	props := result.Document.(*OAS3Document).Components.Schemas["A"].Properties
+	for _, key := range []string{"1.10", "2024-01-01", "0x1F", "1", "1.0"} {
+		assert.Contains(t, props, key)
+	}
+	assert.Len(t, props, 5)
+}
+
+// A date written without quotes is the text of a string in YAML 1.2, so it is no
+// fault in a string field.
+func TestUnquotedDateIsAString(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
+info: {title: T, version: 2024-01-01, description: 2021-01-01}
+paths: {}
+`)))
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors)
+	info := result.Document.(*OAS3Document).Info
+	assert.Equal(t, "2024-01-01", info.Version)
+	assert.Equal(t, "2021-01-01", info.Description)
+}
+
+// One fault in a schema that references share is reported once, however many
+// places resolving the references inlines it.
+func TestFaultInSharedSchemaIsReportedOnce(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    Shared: {title: 5}
+    Left: {properties: {a: {$ref: "#/components/schemas/Shared"}, b: {$ref: "#/components/schemas/Shared"}}}
+    Right: {properties: {a: {$ref: "#/components/schemas/Left"}, b: {$ref: "#/components/schemas/Left"}}}
+`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"components.schemas.Shared.title"}, faultPathsOf(t, result.Errors), "resolve=%v", resolve)
+	}
+}
+
+// An integral number written with a decimal point fills an integer field in
+// every decoder.
+func TestIntegralFloatFillsAnIntegerFieldInJSON(t *testing.T) {
+	const spec = `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},
+"components":{"schemas":{"A":{"maxLength":3.0,"minLength":1e1}}}}`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err, "resolve=%v", resolve)
+		assert.Empty(t, result.Errors)
+		a := result.Document.(*OAS3Document).Components.Schemas["A"]
+		require.NotNil(t, a.MaxLength)
+		assert.Equal(t, 3, *a.MaxLength)
+		assert.Equal(t, 10, *a.MinLength)
+	}
+}
+
+// An entry under a null key is dropped by every decoder, as the typed YAML decode
+// drops it, so the properties do not depend on whether a fault sends the document
+// through the map.
+func TestNullKeyAgreesAcrossDecoders(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    A:
+      properties:
+        null: {type: string}
+        ~: {type: string}
+        1: {type: string}
+`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err)
+		assert.Empty(t, result.Errors, "resolve=%v", resolve)
+		props := result.Document.(*OAS3Document).Components.Schemas["A"].Properties
+		assert.Len(t, props, 1, "resolve=%v", resolve)
+		assert.Contains(t, props, "1")
+	}
+}
+
+// A date in a field that holds any value keeps the meaning it has always had, with
+// and without an unquoted status code elsewhere in the document.
+func TestDateInAnyFieldDoesNotDependOnOtherKeys(t *testing.T) {
+	for _, extra := range []string{"", "\npaths:\n  /a:\n    get:\n      responses:\n        200: {description: ok}"} {
+		spec := "openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\ncomponents:\n  schemas:\n    D: {example: 2021-01-01}" + extra
+		if extra == "" {
+			spec += "\npaths: {}"
+		}
+		for _, resolve := range []bool{false, true} {
+			result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+			require.NoError(t, err)
+			example := result.Document.(*OAS3Document).Components.Schemas["D"].Example
+			assert.IsType(t, time.Time{}, example, "resolve=%v extra=%q", resolve, extra)
+		}
+	}
+}
+
+// The retry from the map is for the one thing the struct decoder refuses that the
+// others accept. A failure for any other reason stays a failure, whether or not an
+// integer field in the document holds an integral number.
+func TestJSONStructDecodeFailureIsNotRetried(t *testing.T) {
+	for name, schema := range map[string]string{
+		"wrong-typed key spelled in other case":            `{"MaxLength":"x"}`,
+		"same, with an integral number in another field":   `{"MaxLength":"x","minLength":1}`,
+		"fractional number in a key spelled in other case": `{"MaxLength":3.5,"minLength":1}`,
+	} {
+		spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":` + schema + `}}}`
+		_, err := ParseWithOptions(WithBytes([]byte(spec)))
+		require.Error(t, err, name)
+	}
+}
+
+// Only the dates a fault names are read as text: a date in a field that holds any
+// value is the same with and without resolution and without a date elsewhere.
+func TestOnlyDatesInStringFieldsAreReadAsText(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: T, version: 2024-01-01}
+paths: {}
+components:
+  schemas:
+    D: {example: 2021-01-01}
+`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err)
+		doc := result.Document.(*OAS3Document)
+		assert.Equal(t, "2024-01-01", doc.Info.Version, "resolve=%v", resolve)
+		assert.IsType(t, time.Time{}, doc.Components.Schemas["D"].Example, "resolve=%v", resolve)
+	}
+}
+
+// Whatever tag a key carries, it is read as its text and the document can be
+// written back out.
+func TestKeyWithAnUnusualTagIsReadAsText(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+x-k:
+  !!binary aGk=: b
+`)))
+	require.NoError(t, err)
+	_, err = json.Marshal(result.Data)
+	assert.NoError(t, err)
+}
+
+// A date reached through an alias or a `<<` merge is read as text too, and one that
+// still cannot be is reported, not dropped without a word.
+func TestDateThroughAliasOrMergeIsText(t *testing.T) {
+	for name, spec := range map[string]string{
+		"alias": `openapi: 3.1.0
+x-d: &d 2024-01-01
+info: {title: T, version: *d}
+paths: {}
+`,
+		"merge": `openapi: 3.1.0
+x-base: &base {version: 2024-01-01}
+info: {<<: *base, title: T}
+paths: {}
+`,
+		"merge list": `openapi: 3.1.0
+x-a: &a {title: T}
+x-b: &b {version: 2024-01-01}
+info: {<<: [*a, *b]}
+paths: {}
+`,
+	} {
+		for _, resolve := range []bool{false, true} {
+			result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+			require.NoError(t, err, name)
+			assert.Equal(t, "2024-01-01", result.Document.(*OAS3Document).Info.Version, "%s resolve=%v", name, resolve)
+			assert.Empty(t, result.Errors, "%s resolve=%v", name, resolve)
+		}
+	}
+}

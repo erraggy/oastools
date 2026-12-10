@@ -457,7 +457,9 @@ func (f *Fixer) Fix(specPath string) (*FixResult, error) {
 // errors exist (since that's often the reason for using the fixer).
 //
 // Those errors are recorded in FixResult.ParseErrors rather than refused, so
-// fixing still helps a document that has problems no fix covers. A caller
+// fixing still helps a document that has problems no fix covers. The exception
+// is a value of the wrong type (see parser.ErrInvalidType), which the document
+// does not hold: that is refused, since the output would be written without it. A caller
 // using the fixer as a gate should consult HasParseErrors, since the returned
 // document can still be one validator rejects and converter will not accept.
 func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {
@@ -475,6 +477,9 @@ func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {
 	// Only fail if the document couldn't be parsed at all
 	if parseResult.Document == nil {
 		return nil, fmt.Errorf("fixer: specification could not be parsed (nil document)")
+	}
+	if err := parseResult.InvalidTypeError(); err != nil {
+		return nil, fmt.Errorf("fixer: cannot fix: the output would leave out a value of the wrong type: %w", err)
 	}
 
 	// Route based on OAS version

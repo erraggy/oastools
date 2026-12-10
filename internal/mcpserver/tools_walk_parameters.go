@@ -47,6 +47,7 @@ type walkParametersOutput struct {
 	Summaries  []parameterSummary `json:"summaries,omitempty"`
 	Parameters []parameterDetail  `json:"parameters,omitempty"`
 	Groups     []groupCount       `json:"groups,omitempty"`
+	TypeErrors []string           `json:"type_errors,omitempty"`
 }
 
 func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkParametersInput) (*mcp.CallToolResult, any, error) {
@@ -92,10 +93,11 @@ func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkP
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkParametersOutput{
-			Total:    len(collector.All),
-			Matched:  len(matched),
-			Returned: len(paged),
-			Groups:   paged,
+			TypeErrors: typeErrors(result),
+			Total:      len(collector.All),
+			Matched:    len(matched),
+			Returned:   len(paged),
+			Groups:     paged,
 		}
 		return nil, output, nil
 	}
@@ -108,9 +110,10 @@ func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkP
 	returned := paginate(matched, input.Offset, limit)
 
 	output := walkParametersOutput{
-		Total:    len(collector.All),
-		Matched:  len(matched),
-		Returned: len(returned),
+		TypeErrors: typeErrors(result),
+		Total:      len(collector.All),
+		Matched:    len(matched),
+		Returned:   len(returned),
 	}
 
 	if input.Detail {

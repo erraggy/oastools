@@ -68,12 +68,16 @@ type validationFlags struct {
 }
 
 // New creates a new HTTP Validator from a parsed OpenAPI specification.
-// The validator pre-compiles path matchers for efficient matching.
+// It refuses a specification holding a value of the wrong type, since it could not
+// enforce what that value says. The validator pre-compiles path matchers for efficient matching.
 //
 // Returns an error if the parsed result is nil or contains invalid path templates.
 func New(parsed *parser.ParseResult) (*Validator, error) {
 	if parsed == nil {
 		return nil, fmt.Errorf("httpvalidator: parsed result cannot be nil")
+	}
+	if err := parsed.InvalidTypeError(); err != nil {
+		return nil, fmt.Errorf("httpvalidator: the specification holds a value of the wrong type, whose constraint would not be enforced: %w", err)
 	}
 
 	v := &Validator{

@@ -48,6 +48,7 @@ type walkOperationsOutput struct {
 	Summaries  []operationSummary `json:"summaries,omitempty"`
 	Operations []operationDetail  `json:"operations,omitempty"`
 	Groups     []groupCount       `json:"groups,omitempty"`
+	TypeErrors []string           `json:"type_errors,omitempty"`
 }
 
 func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkOperationsInput) (*mcp.CallToolResult, any, error) {
@@ -93,10 +94,11 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkOperationsOutput{
-			Total:    len(collector.All),
-			Matched:  len(matched),
-			Returned: len(paged),
-			Groups:   paged,
+			TypeErrors: typeErrors(result),
+			Total:      len(collector.All),
+			Matched:    len(matched),
+			Returned:   len(paged),
+			Groups:     paged,
 		}
 		return nil, output, nil
 	}
@@ -109,9 +111,10 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 	returned := paginate(matched, input.Offset, limit)
 
 	output := walkOperationsOutput{
-		Total:    len(collector.All),
-		Matched:  len(matched),
-		Returned: len(returned),
+		TypeErrors: typeErrors(result),
+		Total:      len(collector.All),
+		Matched:    len(matched),
+		Returned:   len(returned),
 	}
 
 	if input.Detail {

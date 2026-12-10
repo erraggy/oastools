@@ -54,6 +54,13 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 	if schema == nil {
 		return nil
 	}
+	// A boolean schema has no keywords: true admits any value and false none.
+	if admits, ok := schema.IsBool(); ok {
+		if admits {
+			return nil
+		}
+		return []ValidationError{{Path: path, Message: "no value is allowed by the schema false", Severity: SeverityError}}
+	}
 
 	data = equalutil.JSONShape(data)
 	var errors []ValidationError
@@ -493,9 +500,9 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	}
 
 	// anyOf - at least one schema must match
-	if len(schema.AnyOf) > 0 {
+	if anyOf := schemautil.Members(schema.AnyOf); len(anyOf) > 0 {
 		matched := false
-		for _, subSchema := range schema.AnyOf {
+		for _, subSchema := range anyOf {
 			if len(v.Validate(data, subSchema, path)) == 0 {
 				matched = true
 				break
@@ -511,9 +518,9 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	}
 
 	// oneOf - exactly one schema must match
-	if len(schema.OneOf) > 0 {
+	if oneOf := schemautil.Members(schema.OneOf); len(oneOf) > 0 {
 		matchCount := 0
-		for _, subSchema := range schema.OneOf {
+		for _, subSchema := range oneOf {
 			if len(v.Validate(data, subSchema, path)) == 0 {
 				matchCount++
 			}

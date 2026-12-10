@@ -82,12 +82,16 @@ func (d *Differ) diffTagUnified(source, target *parser.Tag, path string, result 
 func (d *Differ) diffTagsUnified(source, target []*parser.Tag, path string, result *DiffResult) {
 	sourceMap := make(map[string]*parser.Tag)
 	for _, tag := range source {
-		sourceMap[tag.Name] = tag
+		if tag != nil {
+			sourceMap[tag.Name] = tag
+		}
 	}
 
 	targetMap := make(map[string]*parser.Tag)
 	for _, tag := range target {
-		targetMap[tag.Name] = tag
+		if tag != nil {
+			targetMap[tag.Name] = tag
+		}
 	}
 
 	// Find removed tags
@@ -136,12 +140,16 @@ func (d *Differ) diffServersUnified(source, target []*parser.Server, path string
 	// Build maps by URL for easier comparison
 	sourceMap := make(map[string]*parser.Server)
 	for _, srv := range source {
-		sourceMap[srv.URL] = srv
+		if srv != nil {
+			sourceMap[srv.URL] = srv
+		}
 	}
 
 	targetMap := make(map[string]*parser.Server)
 	for _, srv := range target {
-		targetMap[srv.URL] = srv
+		if srv != nil {
+			targetMap[srv.URL] = srv
+		}
 	}
 
 	// Find removed servers
@@ -210,6 +218,13 @@ func (d *Differ) diffInfoUnified(source, target *parser.Info, path string, resul
 
 // diffSecuritySchemeUnified compares individual SecurityScheme objects
 func (d *Differ) diffSecuritySchemeUnified(source, target *parser.SecurityScheme, path string, result *DiffResult) {
+	// A null entry compares as a scheme with nothing written.
+	if source == nil {
+		source = &parser.SecurityScheme{}
+	}
+	if target == nil {
+		target = &parser.SecurityScheme{}
+	}
 	if source.Type != target.Type {
 		d.addChange(result, path+".type", ChangeTypeModified, CategorySecurity,
 			SeverityError, source.Type, target.Type, fmt.Sprintf("security scheme type changed from %q to %q", source.Type, target.Type))

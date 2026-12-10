@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -55,15 +56,38 @@ type WalkFlags struct {
 
 // parseSpec parses an OAS file from a file path, URL, or stdin ("-").
 // When resolveRefs is true, all $ref pointers are resolved during parsing.
+//
+// A value of the wrong type is not in the returned document, so each one is
+// written to stderr.
 func parseSpec(specPath string, resolveRefs bool) (*parser.ParseResult, error) {
 	p := parser.New()
 	p.ResolveRefs = resolveRefs
 
+	var result *parser.ParseResult
+	var err error
 	if specPath == StdinFilePath {
 		p.BaseDir = "." // stdin is the user's own shell: its working directory is the base
-		return p.ParseReader(os.Stdin)
+		result, err = p.ParseReader(os.Stdin)
+	} else {
+		result, err = p.Parse(specPath)
 	}
-	return p.Parse(specPath)
+	if err != nil {
+		return nil, err
+	}
+	const maxWarnings = 20
+	found := 0
+	for _, parseErr := range result.Errors {
+		if !errors.Is(parseErr, parser.ErrInvalidType) {
+			continue
+		}
+		if found++; found <= maxWarnings {
+			Writef(os.Stderr, "Warning: not shown: %s\n", parseErr)
+		}
+	}
+	if found > maxWarnings {
+		Writef(os.Stderr, "Warning: and %d more; run 'oastools validate' to list them.\n", found-maxWarnings)
+	}
+	return result, nil
 }
 
 // renderNoResults prints an informative message when no results match the filters.

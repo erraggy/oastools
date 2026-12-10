@@ -54,3 +54,6 @@ const (
 	oas310 = "3.1.0"
 	oas320 = "3.2.0"
 )
+
+// yamlTagStr is the YAML tag of a string scalar.
+const yamlTagStr = "!!str"

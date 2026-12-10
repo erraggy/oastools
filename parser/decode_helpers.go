@@ -86,7 +86,7 @@ func mapGetIntPtr(m map[string]any, key string) *int {
 	}
 	switch n := v.(type) {
 	case float64:
-		if n != n || n > float64(math.MaxInt) || n < float64(math.MinInt) {
+		if n != n || n != math.Trunc(n) || n >= -float64(math.MinInt) || n < float64(math.MinInt) {
 			return nil
 		}
 		i := int(n)
@@ -94,6 +94,9 @@ func mapGetIntPtr(m map[string]any, key string) *int {
 	case int:
 		return &n
 	case int64:
+		if int64(int(n)) != n {
+			return nil
+		}
 		i := int(n)
 		return &i
 	case uint64:
@@ -167,6 +170,10 @@ func mapGetStringMap(m map[string]any, key string) map[string]string {
 	}
 	result := make(map[string]string, len(sub))
 	for k, val := range sub {
+		if val == nil {
+			result[k] = ""
+			continue
+		}
 		if s, ok := val.(string); ok {
 			result[k] = s
 		}
@@ -186,6 +193,10 @@ func mapGetBoolMap(m map[string]any, key string) map[string]bool {
 	}
 	result := make(map[string]bool, len(sub))
 	for k, val := range sub {
+		if val == nil {
+			result[k] = false // the key is written, as the struct decoders keep it
+			continue
+		}
 		if b, ok := val.(bool); ok {
 			result[k] = b
 		}
@@ -205,6 +216,10 @@ func mapGetDependentRequired(m map[string]any, key string) map[string][]string {
 	}
 	result := make(map[string][]string, len(sub))
 	for k, val := range sub {
+		if val == nil {
+			result[k] = nil // the key is written, as the struct decoders keep it
+			continue
+		}
 		if arr, ok := val.([]any); ok {
 			strs := make([]string, 0, len(arr))
 			for _, item := range arr {
@@ -343,6 +358,10 @@ func decodeSecurityRequirements(arr []any) []SecurityRequirement {
 		if im, ok := item.(map[string]any); ok {
 			sr := make(SecurityRequirement, len(im))
 			for sk, sv := range im {
+				if sv == nil {
+					sr[sk] = nil // still requires the scheme
+					continue
+				}
 				if sarr, ok := sv.([]any); ok {
 					strs := make([]string, 0, len(sarr))
 					for _, s := range sarr {
