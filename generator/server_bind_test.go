@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,7 +29,8 @@ func writeServerModule(t *testing.T, result *GenerateResult) string {
 	for _, block := range requires {
 		module += "\n" + string(block) + "\n"
 	}
-	module += "\nrequire github.com/erraggy/oastools v0.0.0\n\nreplace github.com/erraggy/oastools => " + filepath.ToSlash(root) + "\n"
+	// Quoted, since a checkout path may hold a space.
+	module += "\nrequire github.com/erraggy/oastools v0.0.0\n\nreplace github.com/erraggy/oastools => " + strconv.Quote(filepath.ToSlash(root)) + "\n"
 
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(module), 0o600))
@@ -318,6 +320,19 @@ func TestBindValue(t *testing.T) {
 	require.NoError(t, bindEmptyAllowed(&number, "4"))
 	assert.Equal(t, ptr(int64(4)), number)
 
+	// An empty value is a value of text and of bytes, raw or not, and stands for
+	// nothing in any other field.
+	var bytes, plainBytes *[]byte
+	require.NoError(t, bindEmptyAllowed(&bytes, ""))
+	require.NoError(t, bindRawEmptyAllowed(&plainBytes, ""))
+	assert.Equal(t, ptr([]byte{}), bytes)
+	assert.Equal(t, ptr([]byte{}), plainBytes)
+	require.NoError(t, bindRawEmptyAllowed(&plainBytes, "hi!"))
+	assert.Equal(t, ptr([]byte("hi!")), plainBytes)
+	var odd *int64
+	require.NoError(t, bindRawEmptyAllowed(&odd, ""))
+	assert.Nil(t, odd)
+
 	// A path segment is never absent, so an empty one is no number or list.
 	for _, field := range []any{new(int64), new(float64), new(bool), new(time.Time), new([]int64), new([]string)} {
 		assert.Error(t, bindPathValue(field, ""), "%T", field)
@@ -540,6 +555,7 @@ paths:
         - {name: h, in: header, type: string, format: binary}
         - {name: c, in: query, type: array, items: {type: string, format: binary}}
         - {name: e, in: query, allowEmptyValue: true, type: integer}
+        - {name: b, in: query, allowEmptyValue: true, type: string, format: binary}
       responses: {"204": {description: ok}}
 `,
 	}
@@ -553,7 +569,12 @@ paths:
 					assert.Contains(t, binder, "if err := bindRaw(&req."+field+", v); err != nil {", framework)
 				}
 				assert.Contains(t, binder, "if err := bindEmptyAllowed(&req.E, v); err != nil {", framework)
-				assert.Equal(t, 5, strings.Count(binder, "return nil, &BindingError{Message:"), "every location refuses")
+				refusals := 5
+				if strings.Contains(spec, "name: b, in: query") {
+					assert.Contains(t, binder, "if err := bindRawEmptyAllowed(&req.B, v); err != nil {", framework)
+					refusals++
+				}
+				assert.Equal(t, refusals, strings.Count(binder, "return nil, &BindingError{Message:"), "every location refuses")
 			}
 		})
 	}

@@ -220,6 +220,8 @@ type ParamBindData struct {
 // BindFunc names the generated function that stores a value of the parameter.
 func (p ParamBindData) BindFunc() string {
 	switch {
+	case p.Binary && p.AllowEmpty:
+		return "bindRawEmptyAllowed"
 	case p.Binary:
 		return "bindRaw"
 	case p.AllowEmpty:

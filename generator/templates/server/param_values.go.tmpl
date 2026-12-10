@@ -32,17 +32,34 @@ func bindRaw(dst, value any) error {
 	return bind(dst, value, true)
 }
 
-// bindEmptyAllowed is bindValue for a parameter that allows an empty value,
-// which stands for nothing unless the field is text.
+// bindEmptyAllowed is bindValue for a parameter that allows an empty value.
 func bindEmptyAllowed(dst, value any) error {
+	if standsForNothing(dst, value) {
+		return nil
+	}
+	return bindValue(dst, value)
+}
+
+// bindRawEmptyAllowed is bindRaw for a parameter that allows an empty value.
+func bindRawEmptyAllowed(dst, value any) error {
+	if standsForNothing(dst, value) {
+		return nil
+	}
+	return bindRaw(dst, value)
+}
+
+// standsForNothing reports an empty value for a field that is neither text nor
+// bytes, which has no empty value of its own.
+func standsForNothing(dst, value any) bool {
+	if value != "" {
+		return false
+	}
 	field := reflect.TypeOf(dst).Elem()
 	if field.Kind() == reflect.Pointer {
 		field = field.Elem()
 	}
-	if value == "" && field.Kind() != reflect.String {
-		return nil
-	}
-	return bindValue(dst, value)
+	isBytes := field.Kind() == reflect.Slice && field.Elem().Kind() == reflect.Uint8
+	return field.Kind() != reflect.String && !isBytes
 }
 
 // bindPathValue is bindValue for the text of a path segment, in which the items
