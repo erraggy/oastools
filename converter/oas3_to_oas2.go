@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -153,7 +154,8 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 
 // convertServersToHostBasePath converts OAS 3.x servers to OAS 2.0 host/basePath/schemes
 func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
-	if len(src.Servers) == 0 {
+	first := slices.IndexFunc(src.Servers, func(s *parser.Server) bool { return s != nil })
+	if first < 0 {
 		// No servers defined, use defaults
 		dst.Host = "localhost"
 		dst.BasePath = "/"
@@ -162,8 +164,8 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 		return
 	}
 
-	// Use the first server
-	firstServer := src.Servers[0]
+	// Use the first server, past any null entry
+	firstServer := src.Servers[first]
 
 	// Parse the server URL
 	host, basePath, schemes, err := parseServerURL(firstServer.URL)

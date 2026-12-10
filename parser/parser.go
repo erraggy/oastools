@@ -8,11 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -703,6 +703,11 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 			structData = tc.structJSON
 		}
 		doc, oasVersion, err = p.parseVersionSpecificJSON(structData, version)
+		if err != nil && tc.structJSON != nil {
+			// Quoting the version was not enough: another spelling of the key,
+			// which encoding/json matches ignoring case.
+			doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
+		}
 		if isIntegralNumberRefused(err) {
 			// The struct decoder refuses `3.0` for an integer field, which every
 			// other decoder reads as 3; the map holds both as one float64.
@@ -1343,6 +1348,28 @@ func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 	return nil, yamlErr
 }
 
+// isIntegralLiteral reports whether a JSON number literal names an integer. It
+// reads the text, in one pass: converting it would round a long fraction away, or
+// cost the square of its length.
+func isIntegralLiteral(literal string) bool {
+	mantissa, exponent := literal, 0
+	if at := strings.IndexAny(literal, "eE"); at >= 0 {
+		n, err := strconv.Atoi(literal[at+1:])
+		if err != nil {
+			return false
+		}
+		mantissa, exponent = literal[:at], n
+	}
+	whole, fraction, _ := strings.Cut(strings.TrimPrefix(mantissa, "-"), ".")
+	if fraction = strings.TrimRight(fraction, "0"); fraction != "" {
+		return exponent >= len(fraction)
+	}
+	significant := strings.TrimRight(whole, "0")
+	// Zero is an integer at any exponent; otherwise a negative one may only
+	// consume the zeros that end the whole part.
+	return significant == "" || exponent >= 0 || -exponent <= len(whole)-len(significant)
+}
+
 // isIntegralNumberRefused reports whether err is encoding/json refusing a number
 // written with a decimal point or an exponent (`3.0`, `1e1`) for an integer field.
 // The error has to be exactly that: any other failure of the struct decode stays
@@ -1355,9 +1382,7 @@ func isIntegralNumberRefused(err error) bool {
 	if !errors.As(err, &typeErr) || typeErr.Type == nil || !strings.HasPrefix(typeErr.Value, "number ") {
 		return false
 	}
-	// Enough precision that a fraction too small for a float64 is still seen.
-	n, _, perr := big.ParseFloat(strings.TrimPrefix(typeErr.Value, "number "), 10, 200, big.ToNearestEven)
-	if perr != nil || !n.IsInt() {
+	if !isIntegralLiteral(strings.TrimPrefix(typeErr.Value, "number ")) {
 		return false
 	}
 	switch typeErr.Type.Kind() {

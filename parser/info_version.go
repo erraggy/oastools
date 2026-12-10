@@ -78,7 +78,7 @@ func quoteJSONScalars(raw []byte, outer, inner string) []byte {
 			if dec.Decode(&skipped) != nil {
 				return false
 			}
-			if key == inner && len(skipped) > 0 && skipped[0] != '"' && skipped[0] != 'n' {
+			if key == inner && len(skipped) > 0 && strings.IndexByte("-0123456789tf", skipped[0]) >= 0 {
 				to := int(dec.InputOffset())
 				spans = append(spans, span{to - len(skipped), to})
 			}

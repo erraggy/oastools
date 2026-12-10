@@ -337,6 +337,9 @@ func (cg *oas2CodeGenerator) generateAllOfType(typeName string, schema *parser.S
 	fmt.Fprintf(&buf, "type %s struct {\n", typeName)
 
 	for _, subSchema := range schema.AllOf {
+		if subSchema == nil {
+			continue
+		}
 		if subSchema.Ref != "" {
 			refType := cg.resolveRef(subSchema.Ref)
 			fmt.Fprintf(&buf, "\t%s\n", refType)

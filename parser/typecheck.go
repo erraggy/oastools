@@ -260,9 +260,9 @@ func describeValue(v any) string {
 	}
 }
 
-// quotedPath returns the path a structure error names between single quotes. A
-// quote inside a key does not end it: only one followed by the end of the message
-// or by punctuation does.
+// quotedPath returns the path a structure error names between single quotes. It
+// ends at the first quote followed by the end of the message or by punctuation,
+// so a quote inside a key usually does not end it.
 func quotedPath(msg string) string {
 	start := strings.IndexByte(msg, '\'')
 	if start < 0 {

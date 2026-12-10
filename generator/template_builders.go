@@ -392,6 +392,9 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName string, schema *p
 	}
 
 	for _, subSchema := range schema.AllOf {
+		if subSchema == nil {
+			continue
+		}
 		if subSchema.Ref != "" {
 			// Embedded type
 			refType := cg.resolveRef(subSchema.Ref)
@@ -454,6 +457,9 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 
 	// Build variants
 	for i, subSchema := range schemas {
+		if subSchema == nil {
+			continue
+		}
 		if subSchema.Ref != "" {
 			refType := cg.resolveRef(subSchema.Ref)
 			oneOfData.Variants = append(oneOfData.Variants, OneOfVariant{

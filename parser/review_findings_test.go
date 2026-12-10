@@ -134,3 +134,31 @@ func TestInvalidTypeErrorIgnoresOtherErrors(t *testing.T) {
 	assert.NoError(t, (&ParseResult{Errors: []error{structural}}).InvalidTypeError())
 	assert.Same(t, first, (&ParseResult{Errors: []error{structural, first, ErrInvalidType}}).InvalidTypeError())
 }
+
+// Whether a literal is an integer is read from its text, whatever its length.
+func TestIsIntegralLiteral(t *testing.T) {
+	for literal, want := range map[string]bool{
+		"3": true, "-3.0": true, "1e1": true, "1.5e1": true, "100e-2": true, "0.000": true, "0e-9": true,
+		"3.5": false, "1e-1": false, "1.25e1": false, "101e-2": false,
+		"3." + strings.Repeat("0", 70) + "1": false,
+		"3." + strings.Repeat("0", 70):       true,
+		"1e99999999999999999999":             false,
+	} {
+		assert.Equal(t, want, isIntegralLiteral(literal), literal)
+	}
+}
+
+// Only a number or boolean version is quoted for the struct decoder, and a
+// document it still cannot read is read from the generic map.
+func TestNumericVersionBesideAnotherSpelling(t *testing.T) {
+	for name, info := range map[string]string{
+		"repeated with an object": `"title":"t","version":{"a":1},"version":1`,
+		"another case":            `"title":"t","version":1,"Version":2`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, doc := parseOAS3(t, `{"openapi":"3.0.3","info":{`+info+`},"paths":{}}`)
+			assert.Equal(t, "t", doc.Info.Title)
+			assert.Equal(t, "1", doc.Info.Version)
+		})
+	}
+}
