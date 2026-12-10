@@ -74,6 +74,10 @@
 // Only the document being parsed is checked. A value of the wrong type that $ref
 // resolution brings in from another file or URL is left out with no error.
 //
+// A number is checked as a float64 holds it, so for an integer field a JSON or
+// YAML fraction too small to survive that (3.00000000000000001) can be read as
+// the integer beside it.
+//
 // The other entries in ParseResult.Errors come from structure validation, which
 // WithValidateStructure(false) turns off; type errors are reported either way. A
 // caller that disables it and wants the structural findings should run the

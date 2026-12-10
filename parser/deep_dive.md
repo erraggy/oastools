@@ -457,6 +457,10 @@ specification acts on that value.
 wrong type that `$ref` resolution brings in from another file or URL is left out
 of the resolved document with no error.
 
+**Limitation:** a number is checked as a `float64` holds it. For an integer field,
+a fraction too small to survive that, such as `maxLength: 3.00000000000000001`,
+can be read as the integer beside it.
+
 The other entries come from structure validation, which
 `WithValidateStructure(false)` turns off (type errors are reported either way).
 Disable it and the structural findings go with it; the `validator` package

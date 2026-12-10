@@ -571,7 +571,8 @@ func faultNumber(m map[string]any, key string, f *faults) {
 }
 
 // A JSON number reaches the check as a float64, which rounds the few hundred
-// integers just below the int limit up past it, so those are reported.
+// integers just below the int limit up past it, so those are reported. The same
+// rounding drops a fraction too small for a float64 to hold.
 func faultInt(m map[string]any, key string, f *faults) {
 	v, ok := m[key]
 	if !ok || v == nil {
