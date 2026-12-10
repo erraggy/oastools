@@ -2,6 +2,7 @@ package refpositiontest_test
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,7 +19,8 @@ import (
 	"github.com/erraggy/oastools/walker"
 )
 
-// A `- null` in a list decodes to a nil entry. Nothing may fall over on one.
+// A null written for a list entry or a map value decodes to a nil entry. Nothing
+// may fall over on one.
 
 const nullEntries3 = `
 openapi: 3.0.3
@@ -51,9 +53,18 @@ paths:
       responses: {"200": {description: ok, content: {application/json: {schema: {allOf: [null]}}}}}
 components:
   schemas:
-    A: {allOf: [null]}
+    N: null
+    A: {allOf: [null], properties: {p: null}, patternProperties: {x: null}}
     B: {oneOf: [null], discriminator: {propertyName: k}}
     C: {anyOf: [null]}
+  responses: {n: null, h: {description: d, headers: {n: null}, content: {n: null}, links: {n: null}}}
+  parameters: {n: null}
+  requestBodies: {n: null, c: {content: {n: null, "a/b": {examples: {n: null}, encoding: {n: null}}}}}
+  headers: {n: null}
+  securitySchemes: {n: null, o: {type: oauth2, flows: {implicit: null}}}
+  examples: {n: null}
+  links: {n: null}
+  callbacks: {n: null, c: {"{$url}": null}}
 `
 
 const nullEntries2 = `
@@ -77,10 +88,14 @@ paths:
       parameters: [null, {name: b, in: body, schema: {allOf: [null]}}]
       responses: {"200": {description: ok, schema: {allOf: [null]}}}
 definitions:
-  A: {allOf: [null]}
+  N: null
+  A: {allOf: [null], properties: {p: null}}
+parameters: {n: null}
+responses: {n: null, h: {description: d, headers: {n: null}}}
+securityDefinitions: {n: null}
 `
 
-func TestNullListEntriesDoNotPanic(t *testing.T) {
+func TestNullEntriesDoNotPanic(t *testing.T) {
 	for version, spec := range map[string]string{"3.0": nullEntries3, "2.0": nullEntries2} {
 		for mode, resolve := range map[string]bool{"plain": false, "resolved": true} {
 			parse := func(t *testing.T) parser.ParseResult {
@@ -102,20 +117,33 @@ func TestNullListEntriesDoNotPanic(t *testing.T) {
 				if version == "2.0" {
 					target = "3.0.3"
 				}
-				_, _ = converter.New().ConvertParsed(parse(t), target)
+				_, err := converter.New().ConvertParsed(parse(t), target)
+				require.NoError(t, err)
 			})
-			run("upgrade", func(t *testing.T) { _, _ = converter.New().ConvertParsed(parse(t), "3.1.0") })
+			run("upgrade", func(t *testing.T) {
+				if version == "3.0" {
+					_, err := converter.New().ConvertParsed(parse(t), "3.1.0")
+					require.NoError(t, err)
+				}
+			})
 			run("diff", func(t *testing.T) { _, _ = differ.New().DiffParsed(parse(t), parse(t)) })
 			run("generate", func(t *testing.T) {
 				g := generator.New()
 				g.GenerateClient, g.GenerateServer, g.GenerateTypes = true, true, true
-				_, _ = g.GenerateParsed(parse(t))
+				_, err := g.GenerateParsed(parse(t))
+				require.NoError(t, err)
 			})
 			run("fix", func(t *testing.T) {
 				_, _ = fixer.FixWithOptions(fixer.WithParsed(parse(t)), fixer.WithEnabledFixes())
 			})
 			run("join", func(t *testing.T) {
-				_, _ = joiner.New(joiner.DefaultConfig()).JoinParsed([]parser.ParseResult{parse(t), parse(t)})
+				// Keeping the left side of each collision runs the whole merge.
+				config := joiner.DefaultConfig()
+				config.PathStrategy = joiner.StrategyAcceptLeft
+				config.SchemaStrategy = joiner.StrategyAcceptLeft
+				config.ComponentStrategy = joiner.StrategyAcceptLeft
+				_, err := joiner.New(config).JoinParsed([]parser.ParseResult{parse(t), parse(t)})
+				require.NoError(t, err)
 			})
 			run("walk", func(t *testing.T) {
 				result := parse(t)
@@ -127,10 +155,12 @@ func TestNullListEntriesDoNotPanic(t *testing.T) {
 			run("http", func(t *testing.T) {
 				result := parse(t)
 				v, err := httpvalidator.New(&result)
-				if err != nil {
-					return
-				}
-				_, _ = v.ValidateRequest(httptest.NewRequest("POST", "/a", nil))
+				require.NoError(t, err)
+				body := `{"tuple":[1],"all":{},"one":"a","any":"a","prefix":[1]}`
+				request := httptest.NewRequest("POST", "/a?q=a", strings.NewReader(body))
+				request.Header.Set("Content-Type", "application/json")
+				_, err = v.ValidateRequest(request)
+				require.NoError(t, err)
 			})
 		}
 	}

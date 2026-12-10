@@ -162,3 +162,15 @@ func TestNumericVersionBesideAnotherSpelling(t *testing.T) {
 		})
 	}
 }
+
+// An integral float elsewhere is warned about whether or not info.version is
+// quoted, and an exponent at the int limit does not wrap round.
+func TestNumericVersionKeepsTheIntegralNumberWarning(t *testing.T) {
+	result, doc := parseOAS3(t, `{"openapi":"3.0.3","info":{"title":"t","version":1},"paths":{},`+
+		`"components":{"schemas":{"A":{"minLength":3.0}}}}`)
+
+	assert.Equal(t, "1", doc.Info.Version)
+	assert.Contains(t, strings.Join(result.Warnings, "\n"), "struct decode failed")
+	assert.False(t, isIntegralLiteral("1e-9223372036854775808"))
+	assert.True(t, isIntegralLiteral("0e99999999999999999999"))
+}

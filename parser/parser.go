@@ -703,10 +703,13 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 			structData = tc.structJSON
 		}
 		doc, oasVersion, err = p.parseVersionSpecificJSON(structData, version)
-		if err != nil && tc.structJSON != nil {
+		if err != nil && tc.structJSON != nil && !isIntegralNumberRefused(err) {
 			// Quoting the version was not enough: another spelling of the key,
 			// which encoding/json matches ignoring case.
-			doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
+			structErr := err
+			if doc, oasVersion, err = decodeDocumentFromMap(rawData, version); err == nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("parser: read the document from its generic form after the struct decode failed: %v", structErr))
+			}
 		}
 		if isIntegralNumberRefused(err) {
 			// The struct decoder refuses `3.0` for an integer field, which every
@@ -1354,6 +1357,9 @@ func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 func isIntegralLiteral(literal string) bool {
 	mantissa, exponent := literal, 0
 	if at := strings.IndexAny(literal, "eE"); at >= 0 {
+		if strings.Trim(literal[:at], "-0.") == "" {
+			return true // zero, at any exponent
+		}
 		n, err := strconv.Atoi(literal[at+1:])
 		if err != nil {
 			return false
@@ -1365,9 +1371,9 @@ func isIntegralLiteral(literal string) bool {
 		return exponent >= len(fraction)
 	}
 	significant := strings.TrimRight(whole, "0")
-	// Zero is an integer at any exponent; otherwise a negative one may only
-	// consume the zeros that end the whole part.
-	return significant == "" || exponent >= 0 || -exponent <= len(whole)-len(significant)
+	// A negative exponent may only consume the zeros that end the whole part. It is
+	// compared without negating it, which would wrap at the limit of int.
+	return significant == "" || exponent >= len(significant)-len(whole)
 }
 
 // isIntegralNumberRefused reports whether err is encoding/json refusing a number

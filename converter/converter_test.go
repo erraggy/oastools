@@ -1646,3 +1646,24 @@ paths:
 	}
 	assert.ElementsMatch(t, []string{"paths./a.parameters[1]", "paths./a.post.parameters[1]"}, paths)
 }
+
+// A null server is passed over, and what is reported names the server used.
+func TestServersPastANullEntryAreReportedWhereTheyAre(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [null, {url: "https://example.com/{v}", variables: {v: {default: a}}}]
+paths: {}
+`)))
+	require.NoError(t, err)
+
+	result, err := New().ConvertParsed(*parsed, "2.0")
+	require.NoError(t, err)
+
+	paths := make([]string, 0, len(result.Issues))
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "Multiple servers")
+		paths = append(paths, issue.Path)
+	}
+	assert.Contains(t, paths, "servers[1].variables")
+}

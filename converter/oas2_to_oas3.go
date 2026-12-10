@@ -489,6 +489,9 @@ func (c *Converter) convertParameters(params []*parser.Parameter, result *Conver
 // convertSecurityDefinitions converts OAS 2.0 securityDefinitions to OAS 3.x components.securitySchemes
 func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *parser.OAS3Document, renames *componentRenames, result *ConversionResult) {
 	for name, secDef := range src.SecurityDefinitions {
+		if secDef == nil {
+			continue
+		}
 		path := fmt.Sprintf("securityDefinitions.%s", name)
 
 		scheme := &parser.SecurityScheme{
