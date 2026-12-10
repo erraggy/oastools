@@ -135,7 +135,7 @@ func scalarAt(n *yaml.Node, keys ...string) *yaml.Node {
 	if n == nil {
 		return nil
 	}
-	if len(keys) == 0 {
+	if len(keys) < 1 {
 		if n.Kind == yaml.ScalarNode {
 			return n
 		}

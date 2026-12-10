@@ -90,7 +90,7 @@ func startTestSession(t *testing.T) *mcp.ClientSession {
 	t.Cleanup(func() {
 		_ = session.Close()
 		cancel()
-		<-done
+		t.Logf("server stopped: %v", <-done)
 	})
 
 	return session

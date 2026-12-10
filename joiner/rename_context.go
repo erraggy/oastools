@@ -348,7 +348,7 @@ func buildRenameContext(
 
 // selectPrimaryOperation selects the primary operation based on policy.
 func selectPrimaryOperation(refs []OperationRef, policy PrimaryOperationPolicy) OperationRef {
-	if len(refs) == 0 {
+	if len(refs) < 1 {
 		return OperationRef{}
 	}
 
