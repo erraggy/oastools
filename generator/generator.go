@@ -856,6 +856,11 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 				return nil, fmt.Errorf("generator: failed to generate server responses: %w", err)
 			}
 		}
+		if g.ServerBinder || g.ServerRouter != "" {
+			if err := cg.generateServerParamValues(); err != nil {
+				return nil, fmt.Errorf("generator: failed to generate server parameter values: %w", err)
+			}
+		}
 		if g.ServerBinder {
 			if err := cg.generateServerBinder(); err != nil {
 				return nil, fmt.Errorf("generator: failed to generate server binder: %w", err)
@@ -933,6 +938,7 @@ type codeGenerator interface {
 	generateSecurityHelpers()
 	// Server generation extensions
 	generateServerResponses() error
+	generateServerParamValues() error
 	generateServerBinder() error
 	generateServerMiddleware() error
 	generateServerRouter() error

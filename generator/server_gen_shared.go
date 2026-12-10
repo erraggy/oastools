@@ -130,6 +130,8 @@ type serverRouterContext struct {
 	httpMethods  []string
 	packageName  string
 	serverRouter string
+	// hasResponses reports that server_responses.go is generated too.
+	hasResponses bool
 	schemaTypes  map[string]bool
 	result       *GenerateResult
 	addIssue     issueAdder
@@ -155,7 +157,8 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 		Header: HeaderData{
 			PackageName: ctx.packageName,
 		},
-		Operations: make([]RouterOperationData, 0),
+		Operations:     make([]RouterOperationData, 0),
+		DeclareWriters: !ctx.hasResponses,
 	}
 
 	for _, path := range pathKeys {

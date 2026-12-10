@@ -44,13 +44,7 @@ var templateFuncs = template.FuncMap{
 
 	// Custom helpers
 	"zeroValue":       zeroValue,
-	"trimPointer":     trimPointer,
 	"methodToChiFunc": methodToChiFunc,
-}
-
-// trimPointer removes the leading * from a pointer type string
-func trimPointer(s string) string {
-	return strings.TrimPrefix(s, "*")
 }
 
 // methodToChiFunc converts an HTTP method to its chi router function name.

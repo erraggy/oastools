@@ -4,8 +4,10 @@ package {{.Header.PackageName}}
 
 import (
 	"context"
+{{- if .DeclareWriters}}
+	"encoding/json"
+{{- end}}
 	"net/http"
-	"strconv"
 
 	"github.com/erraggy/oastools/httpvalidator"
 	"github.com/erraggy/oastools/parser"
@@ -147,29 +149,14 @@ func (r *ServerRouter) handle{{.MethodName}}(w http.ResponseWriter, req *http.Re
 
 {{range .PathParams}}
 	// Extract path parameter: {{.Name | comment}}
-	{{- if eq .SchemaType "integer"}}
-	if v, err := strconv.ParseInt(PathParam(req, {{.Name | quote}}), 10, 64); err != nil {
-		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
-		return
-	} else {
-		srvReq.{{.FieldName}} = {{.GoType}}(v)
-	}
-	{{- else if eq .SchemaType "number"}}
-	if v, err := strconv.ParseFloat(PathParam(req, {{.Name | quote}}), 64); err != nil {
-		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
-		return
-	} else {
-		srvReq.{{.FieldName}} = {{.GoType}}(v)
-	}
-	{{- else if eq .SchemaType "boolean"}}
-	if v, err := strconv.ParseBool(PathParam(req, {{.Name | quote}})); err != nil {
-		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
-		return
-	} else {
-		srvReq.{{.FieldName}} = v
-	}
+	{{- if .Lenient}}
+	// The parameter admits values its field type cannot hold; such a one is left unset.
+	_ = {{.PathBindFunc}}(&srvReq.{{.FieldName}}, PathParam(req, {{.Name | quote}}))
 	{{- else}}
-	srvReq.{{.FieldName}} = PathParam(req, {{.Name | quote}})
+	if err := {{.PathBindFunc}}(&srvReq.{{.FieldName}}, PathParam(req, {{.Name | quote}})); err != nil {
+		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
+		return
+	}
 	{{- end}}
 {{end}}
 
@@ -202,4 +189,21 @@ func (r *ServerRouter) handle{{.MethodName}}(w http.ResponseWriter, req *http.Re
 	WriteJSON(w, http.StatusOK, resp)
 }
 
+{{end}}
+
+{{if .DeclareWriters}}
+// WriteJSON writes a JSON response with the given status code.
+func WriteJSON(w http.ResponseWriter, statusCode int, body any) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	if body != nil {
+		return json.NewEncoder(w).Encode(body)
+	}
+	return nil
+}
+
+// WriteError writes a JSON error response.
+func WriteError(w http.ResponseWriter, statusCode int, message string) error {
+	return WriteJSON(w, statusCode, map[string]string{"error": message})
+}
 {{end}}

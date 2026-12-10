@@ -210,8 +210,37 @@ type ParamBindData struct {
 	FieldName  string // Go field name
 	GoType     string // Go type
 	Required   bool
-	IsPointer  bool
-	SchemaType string // "integer", "string", "array", etc.
+	IsPointer  bool   // not read by the generated templates
+	SchemaType string // "integer", "string", "array", etc.; not read by the generated templates
+	Binary     bool   // format binary: the bytes are the text itself
+	Lenient    bool   // the field type cannot hold every value the parameter admits
+	AllowEmpty bool   // the parameter allows an empty value
+}
+
+// BindFunc names the generated function that stores a value of the parameter.
+func (p ParamBindData) BindFunc() string {
+	switch {
+	case p.Binary && p.AllowEmpty:
+		return "bindRawEmptyAllowed"
+	case p.Binary:
+		return "bindRaw"
+	case p.AllowEmpty:
+		return "bindEmptyAllowed"
+	}
+	return "bindValue"
+}
+
+// PathBindFunc names the generated function that stores a path segment.
+func (p ParamBindData) PathBindFunc() string {
+	if p.Binary {
+		return "bindRawPathValue"
+	}
+	return "bindPathValue"
+}
+
+// ServerParamValuesFileData contains data for param_values.go
+type ServerParamValuesFileData struct {
+	Header HeaderData
 }
 
 // ServerMiddlewareFileData contains data for server_middleware.go
@@ -225,6 +254,9 @@ type ServerRouterFileData struct {
 	Framework  string // "stdlib"
 	Routes     []RouteData
 	Operations []RouterOperationData
+	// DeclareWriters has the router declare WriteJSON and WriteError, which
+	// server_responses.go otherwise declares.
+	DeclareWriters bool
 }
 
 // RouteData contains data for a single route

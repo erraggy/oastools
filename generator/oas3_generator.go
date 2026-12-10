@@ -1070,6 +1070,7 @@ func (cg *oas3CodeGenerator) buildBinderOperationData(methodName string, op *par
 		if param.Schema != nil {
 			paramData.SchemaType = cg.getSchemaType(param.Schema)
 		}
+		cg.shapeParam(&paramData, param)
 
 		switch param.In {
 		case parser.ParamInPath:
@@ -1154,6 +1155,7 @@ func (cg *oas3CodeGenerator) generateServerRouter() error {
 		httpMethods:  httpMethods,
 		packageName:  cg.result.PackageName,
 		serverRouter: cg.g.ServerRouter,
+		hasResponses: cg.g.ServerResponses,
 		schemaTypes:  cg.generatedTypes,
 		result:       cg.result,
 		addIssue:     cg.addIssue,
@@ -1166,6 +1168,7 @@ func (cg *oas3CodeGenerator) generateServerRouter() error {
 			if param.Schema != nil {
 				data.SchemaType = cg.getSchemaType(param.Schema)
 			}
+			cg.shapeParam(&data, param)
 			return data
 		},
 	})
