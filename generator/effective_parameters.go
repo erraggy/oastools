@@ -21,18 +21,18 @@ import (
 func withEffectiveParameters(pr parser.ParseResult, addIssue issueAdder) parser.ParseResult {
 	if doc, ok := pr.OAS3Document(); ok {
 		view := *doc
-		view.Paths = effectivePaths(doc.Paths, pr.OASVersion, paramutil.NewOAS3Resolver(doc), addIssue)
+		view.Paths = effectivePaths(doc.Paths, doc.OASVersion, paramutil.NewOAS3Resolver(doc), addIssue)
 		pr.Document = &view
 	} else if doc, ok := pr.OAS2Document(); ok {
 		view := *doc
-		view.Paths = effectivePaths(doc.Paths, pr.OASVersion, paramutil.NewOAS2Resolver(doc), addIssue)
+		view.Paths = effectivePaths(doc.Paths, parser.OASVersion20, paramutil.NewOAS2Resolver(doc), addIssue)
 		pr.Document = &view
 	}
 	return pr
 }
 
-// effectivePaths copies the path items and operations whose parameter list is
-// not already the effective one.
+// effectivePaths copies the operations that need merging or have a $ref to
+// follow, and the path items holding them. Everything else is shared.
 func effectivePaths(paths parser.Paths, version parser.OASVersion, resolver paramutil.Resolver, addIssue issueAdder) parser.Paths {
 	view := maps.Clone(paths)
 	for _, pattern := range maputil.SortedKeys(paths) {
@@ -52,8 +52,12 @@ func effectivePaths(paths parser.Paths, version parser.OASVersion, resolver para
 				if p.Ref == "" {
 					return false
 				}
+				why := "cannot be resolved"
+				if _, reason := resolver.Classify(p); reason == paramutil.ReasonExternal {
+					why = "points outside the document, which is not followed"
+				}
 				addIssue("paths."+pattern+"."+method,
-					fmt.Sprintf("$ref %q cannot be resolved: the parameter is left out of the generated code", p.Ref),
+					fmt.Sprintf("$ref %q %s: the parameter is left out of the generated code", p.Ref, why),
 					SeverityWarning)
 				return true
 			})

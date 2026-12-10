@@ -24,6 +24,8 @@ func TestResolverEffective(t *testing.T) {
 		missing = ref("#/components/parameters/missing")
 		other   = ref("#/components/parameters/other")
 		toOrg   = ref("#/components/parameters/org")
+		payload = param("payload", "body")
+		data    = param("data", "body")
 	)
 	resolver := paramutil.NewOAS3Resolver(&parser.OAS3Document{
 		Components: &parser.Components{Parameters: map[string]*parser.Parameter{"org": orgDef}},
@@ -43,6 +45,9 @@ func TestResolverEffective(t *testing.T) {
 		{"a reference is replaced by its target", nil, list(toOrg), list(orgDef)},
 		{"a reference is overridden by what it names", list(toOrg), list(orgOwn), list(orgOwn)},
 		{"unfollowable references are kept as written, one per target", list(missing), list(other, missing), list(other, missing)},
+		{"an operation has one body, so its own replaces the path item's", list(payload, org), list(data), list(org, data)},
+		{"the path item's body stands when the operation declares none", list(payload), list(limit), list(payload, limit)},
+		{"two bodies in one list are left as written", nil, list(payload, data), list(payload, data)},
 		{"nil entries are dropped", list(nil, org), list(nil), list(org)},
 	}
 	for _, tt := range tests {

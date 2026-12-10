@@ -377,14 +377,14 @@ OAS 3.0 forbids an array-valued `items`, so a tuple there still generates as `[]
 
 ### Parameters and their Go names
 
-An operation takes its Path Item's parameters, overridden by its own of the same `name` and `in`, and each `$ref` to a shared parameter is followed. The client method and request struct are generated from that list. Inherited path parameters come first in the method signature, then the operation's own in the order written. A `$ref` that cannot be followed (to another file, or to a place other than the document's reusable parameters) is reported as a warning and left out.
+An operation takes its Path Item's parameters, overridden by its own of the same `name` and `in`, and each `$ref` to a shared parameter is followed. The client method and request struct are generated from that list. Inherited path parameters come first in the method signature, then the operation's own in the order written. A `$ref` that cannot be followed (to another file, or to anything but an existing entry of the document's reusable parameters) is reported as a warning and left out.
 
-When two names would collide in Go, the later one gets a suffix and the name on the wire does not change:
+When two names would collide in Go, one gets a suffix and the name on the wire does not change. A client argument gives way to a name the method itself uses, and a later path argument to an earlier one. A request struct field goes to the path parameter first, then query, header and cookie, whatever order they are written in.
 
 - A client argument that matches a name the method itself uses, such as `path` or `ctx`, becomes `pathParam` or `ctxParam`.
 - A request struct holding `id` in both the path and the query has the fields `Id` and `IdQuery`.
 
-A path parameter is never a pointer, even when its schema is `nullable`, since a path segment cannot be absent.
+A path parameter is never a pointer, even when its schema is `nullable`, since a path segment cannot be absent. A client sends a pointer query field as the value it points to, and leaves it out when it is nil.
 
 ### Names the generator refuses
 

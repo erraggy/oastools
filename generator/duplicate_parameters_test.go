@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -70,4 +71,26 @@ paths:
 
 	_, err := GenerateWithOptions(WithFilePath(file), WithPackageName("api"), WithClient(true))
 	assert.NoError(t, err)
+}
+
+// The check reads the operations the builders emit, which they choose by the
+// document's own version. A result assembled in Go may carry none of its own.
+func TestGenerateRefusesDuplicateParametersByDocumentVersion(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    trace:
+      operationId: tracePets
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: integer}}
+      responses: {"204": {description: ok}}
+`)))
+	require.NoError(t, err)
+	parsed.OASVersion = parser.Unknown
+
+	_, err = GenerateWithOptions(WithParsed(*parsed), WithPackageName("api"), WithClient(true))
+	require.ErrorContains(t, err, "duplicate parameter")
 }

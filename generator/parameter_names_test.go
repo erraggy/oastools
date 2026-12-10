@@ -11,11 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requireCompiles builds the generated types, client and server.
+// requireCompiles builds the generated types, client and server. The binder and
+// router are not built here: they import oastools, and the binder does not yet
+// convert every parameter type (#589).
 func requireCompiles(t *testing.T, spec string) {
 	t.Helper()
 	if testing.Short() {
-		return
+		t.Skip("skipping compile check in short mode")
 	}
 	result := generateFromSpec(t, spec, WithTypes(true), WithClient(true), WithServer(true))
 	dir := t.TempDir()
@@ -32,11 +34,12 @@ func requireCompiles(t *testing.T, spec string) {
 // A path parameter may have the name of anything the client method declares or
 // calls. Its argument is renamed; the name on the wire is not.
 func TestGenerateClientArgumentNamesAvoidMethodLocals(t *testing.T) {
-	names := []string{"bytes", "body", "body_data", "c", "ctx", "err", "fmt", "http", "io", "json", "params", "path", "query", "req", "resp", "result", "url"}
+	names := []string{"any", "int64", "len", "make", "nil", "string", "time", "true", "bytes", "body", "body_data", "c", "ctx", "err", "fmt", "http", "io", "json", "params", "path", "query", "req", "resp", "result", "url"}
 	var path, params strings.Builder
 	for _, name := range names {
 		path.WriteString("/{" + name + "}")
-		params.WriteString("        - {name: " + name + ", in: path, required: true, schema: {type: string}}\n")
+		params.WriteString(`
+        - {name: '` + name + `', in: path, required: true, schema: {type: string}}`)
 	}
 	spec := `
 openapi: 3.0.3
@@ -45,8 +48,8 @@ paths:
   ` + path.String() + `:
     post:
       operationId: sendAll
-      parameters:
-` + params.String() + `        - {name: limit, in: query, schema: {type: integer}}
+      parameters:` + params.String() + `
+        - {name: limit, in: query, schema: {type: integer}}
       requestBody:
         content:
           application/json:
@@ -56,7 +59,7 @@ paths:
           description: ok
           content:
             application/json:
-              schema: {type: object, properties: {a: {type: string}}}
+              schema: {type: object, additionalProperties: {type: string, format: date-time}}
 `
 	client := goFiles(generateFromSpec(t, spec, WithClient(true)))["client.go"]
 	assert.Contains(t, client, "pathParam string")
@@ -175,4 +178,91 @@ paths:
 	assert.Contains(t, files["client.go"], "GetA(ctx context.Context, x string, y int64)")
 	assert.Regexp(t, `(?m)^\tX +string$`, files["server.go"])
 	requireCompiles(t, spec)
+}
+
+// An OAS 2.0 client renames its arguments the same way.
+func TestGenerateOAS2ClientArgumentNames(t *testing.T) {
+	spec := `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a/{path}/{ctx}:
+    get:
+      operationId: getA
+      parameters:
+        - {name: path, in: path, required: true, type: string}
+        - {name: ctx, in: path, required: true, type: string}
+        - {name: limit, in: query, type: integer}
+      responses: {"204": {description: ok}}
+`
+	client := goFiles(generateFromSpec(t, spec, WithClient(true)))["client.go"]
+	assert.Contains(t, client, "GetA(ctx context.Context, pathParam string, ctxParam string, params *GetAParams)")
+	// A query parameter that may be left out is a pointer.
+	assert.Regexp(t, `(?m)^\tLimit +\*int64 `, client)
+	requireCompiles(t, spec)
+}
+
+// A query parameter reaches the wire as its value, whether it may be left out,
+// is nullable, or neither. The generated client is built and called.
+func TestGeneratedClientSendsQueryValuesNotPointers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping compile check in short mode")
+	}
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      parameters:
+        - {name: s, in: query, schema: {type: string}}
+        - {name: n, in: query, schema: {type: integer}}
+        - {name: r, in: query, required: true, schema: {type: string, nullable: true}}
+        - {name: q, in: query, required: true, schema: {type: string}}
+        - {name: unset, in: query, schema: {type: string}}
+      responses: {"204": {description: ok}}
+`
+	result := generateFromSpec(t, spec, WithTypes(true), WithClient(true))
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(testModuleGoMod), 0o600))
+	for name, content := range goFiles(result) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "wire_test.go"), []byte(`package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestWire(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, n, r := "x", int64(7), "y"
+	resp, err := client.GetA(context.Background(), &GetAParams{S: &s, N: &n, R: &r, Q: "z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if want := "n=7&q=z&r=y&s=x"; got != want {
+		t.Fatalf("query = %q, want %q", got, want)
+	}
+}
+`), 0o600))
+
+	cmd := exec.Command("go", "test", "./...")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
 }

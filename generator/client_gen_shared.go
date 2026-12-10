@@ -94,8 +94,18 @@ func pathFormat(path string, params []pathParam) (format string, args []string) 
 	return b.String(), args
 }
 
-// writeQueryStringBuilding writes the query string construction code.
-func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter, fields map[*parser.Parameter]string) {
+// queryFieldType is the type of a query parameter's field in the params struct:
+// a pointer when the parameter may be left out, and never a pointer to one.
+func queryFieldType(param *parser.Parameter, goType string) string {
+	if !param.Required && !strings.HasPrefix(goType, "*") {
+		return "*" + goType
+	}
+	return goType
+}
+
+// writeQueryStringBuilding writes the query string construction code. A pointer
+// is sent as what it points to, and not at all when it is nil.
+func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter, fields map[*parser.Parameter]string, paramToGoType func(*parser.Parameter) string) {
 	if len(queryParams) == 0 {
 		return
 	}
@@ -103,12 +113,12 @@ func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter
 	buf.WriteString("\tif params != nil {\n")
 	for _, param := range queryParams {
 		paramName := fields[param]
-		if param.Required {
-			fmt.Fprintf(buf, "\t\tquery.Set(%q, fmt.Sprintf(\"%%v\", params.%s))\n", param.Name, paramName)
-		} else {
+		if strings.HasPrefix(queryFieldType(param, paramToGoType(param)), "*") {
 			fmt.Fprintf(buf, "\t\tif params.%s != nil {\n", paramName)
 			fmt.Fprintf(buf, "\t\t\tquery.Set(%q, fmt.Sprintf(\"%%v\", *params.%s))\n", param.Name, paramName)
 			buf.WriteString("\t\t}\n")
+		} else {
+			fmt.Fprintf(buf, "\t\tquery.Set(%q, fmt.Sprintf(\"%%v\", params.%s))\n", param.Name, paramName)
 		}
 	}
 	buf.WriteString("\t}\n")
@@ -202,13 +212,13 @@ func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*pars
 	fmt.Fprintf(buf, "// %sParams contains query parameters for %s.\n", methodName, methodName)
 	fmt.Fprintf(buf, "type %sParams struct {\n", methodName)
 	for _, param := range queryParams {
-		goType := paramToGoType(param)
+		goType := queryFieldType(param, paramToGoType(param))
 		fieldName := fields[param]
 		if param.Description != "" {
 			fmt.Fprintf(buf, "\t// %s\n", cleanDescription(param.Description))
 		}
 		if !param.Required {
-			fmt.Fprintf(buf, "\t%s *%s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", param.Name+",omitempty")))
+			fmt.Fprintf(buf, "\t%s %s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", param.Name+",omitempty")))
 		} else {
 			fmt.Fprintf(buf, "\t%s %s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", param.Name)))
 		}
@@ -225,7 +235,7 @@ func writeClientMethod(buf *bytes.Buffer, op *parser.Operation, methodName, meth
 	writeMethodSignature(buf, methodName, params, responseType)
 	writeURLBuilding(buf, path, pathParams)
 	fields := paramFieldNames(queryParams, map[string]bool{})
-	writeQueryStringBuilding(buf, queryParams, fields)
+	writeQueryStringBuilding(buf, queryParams, fields, paramToGoType)
 	writeRequestCreation(buf, hasBody, method, responseType)
 	writeRequestHeaders(buf, hasBody, contentType)
 	writeRequestEditors(buf, responseType)

@@ -289,10 +289,10 @@ info: {title: T, version: "1"}
 paths:
   /pets/{id}:
     parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
-`)
+      - {name: id, in: path, required: true, schema: {type: string}}`)
 	for _, method := range httpMethods {
-		spec.WriteString("    " + method + `: {operationId: ` + method + `Pet, responses: {"204": {description: ok}}}` + "\n")
+		spec.WriteString(`
+    ` + method + `: {operationId: ` + method + `Pet, responses: {"204": {description: ok}}}`)
 	}
 	result := generateFromSpec(t, spec.String(), WithClient(true))
 
@@ -300,6 +300,52 @@ paths:
 	for _, method := range httpMethods {
 		assert.Contains(t, client, toFieldName(method)+"Pet(ctx context.Context, id string)")
 	}
+}
+
+// An OAS 2.0 operation has one body, so its own replaces the path item's even
+// under another name.
+func TestGenerateOperationBodyReplacesPathItemBody(t *testing.T) {
+	spec := `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /pets:
+    parameters:
+      - {name: payload, in: body, schema: {$ref: '#/definitions/Pet'}}
+    put:
+      operationId: putIt
+      parameters:
+        - {name: data, in: body, schema: {$ref: '#/definitions/Cat'}}
+      responses: {"204": {description: ok}}
+definitions:
+  Pet: {type: object, properties: {n: {type: string}}}
+  Cat: {type: object, properties: {m: {type: string}}}
+`
+	files := goFiles(generateFromSpec(t, spec, WithClient(true), WithServer(true)))
+	assert.Contains(t, files["client.go"], "PutIt(ctx context.Context, body Cat)")
+	assert.Regexp(t, `(?m)^\tBody +Cat$`, files["server.go"])
+}
+
+// The view is built for the operations the builders emit, which they choose by
+// the document's own version. A result assembled in Go may carry none of its own.
+func TestGenerateViewFollowsTheDocumentVersion(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    trace:
+      operationId: tracePet
+      responses: {"204": {description: ok}}
+`)))
+	require.NoError(t, err)
+	parsed.OASVersion = parser.Unknown
+
+	result, err := GenerateWithOptions(WithParsed(*parsed), WithPackageName("api"), WithClient(true))
+	require.NoError(t, err)
+	assert.Contains(t, goFiles(result)["client.go"], "TracePet(ctx context.Context, id string)")
 }
 
 // The generator reads a view of the document; the caller's own is not changed.
@@ -338,6 +384,12 @@ paths:
     delete:
       operationId: deletePets
       responses: {"204": {description: ok}}
+  /owners:
+    get:
+      operationId: listOwners
+      parameters:
+        - $ref: '#/components/parameters/gone'
+      responses: {"200": {description: ok}}
 `
 	for name, opt := range map[string]Option{"client": WithClient(true), "server": WithServer(true)} {
 		t.Run(name, func(t *testing.T) {
@@ -348,12 +400,14 @@ paths:
 				assert.Equal(t, SeverityWarning, issue.Severity)
 				got = append(got, issue.Path+": "+issue.Message)
 			}
+			// By path, then method name.
 			assert.Equal(t, []string{
-				`paths./pets.get: $ref "./shared.yaml#/components/parameters/tenant" cannot be resolved: the parameter is left out of the generated code`,
+				`paths./owners.get: $ref "#/components/parameters/gone" cannot be resolved: the parameter is left out of the generated code`,
+				`paths./pets.get: $ref "./shared.yaml#/components/parameters/tenant" points outside the document, which is not followed: the parameter is left out of the generated code`,
 				`paths./pets.get: $ref "#/components/parameters/missing" cannot be resolved: the parameter is left out of the generated code`,
-				`paths./pets.delete: $ref "./shared.yaml#/components/parameters/tenant" cannot be resolved: the parameter is left out of the generated code`,
+				`paths./pets.delete: $ref "./shared.yaml#/components/parameters/tenant" points outside the document, which is not followed: the parameter is left out of the generated code`,
 			}, got)
-			assert.Equal(t, 3, result.WarningCount)
+			assert.Equal(t, 4, result.WarningCount)
 		})
 	}
 
@@ -381,7 +435,8 @@ paths:
 	})
 }
 
-// Code generated from referenced and inherited parameters builds.
+// The types, client and server generated from referenced and inherited
+// parameters build.
 func TestGeneratedEffectiveParametersCompile(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping compile check in short mode")

@@ -512,7 +512,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(path, method string, op *parse
 	// Process all parameters in a single pass
 	var pathParams []pathParam
 	var queryParams []*parser.Parameter
-	argNames := clientMethodNames()
+	argNames := map[string]bool{}
 	for _, param := range op.Parameters {
 		if param == nil {
 			continue
@@ -520,7 +520,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(path, method string, op *parse
 		switch param.In {
 		case parser.ParamInPath:
 			goType := cg.paramToGoType(param)
-			paramName := uniqueName(toParamName(param.Name), "Param", argNames)
+			paramName := uniqueName(toParamName(param.Name), "Param", argNames, clientMethodNames())
 			params = append(params, fmt.Sprintf("%s %s", paramName, goType))
 			pathParams = append(pathParams, pathParam{name: param.Name, varName: paramName})
 		case parser.ParamInQuery:

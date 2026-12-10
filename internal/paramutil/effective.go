@@ -18,7 +18,9 @@ func Key(param *parser.Parameter) string {
 
 // Effective returns the parameters an operation takes: the path item's, with the
 // operation's own overriding the one of the same [Key]. Those only the path item
-// declares come first, then the operation's, each in the order written.
+// declares come first, then the operation's, each in the order written. An
+// operation has one body, so its own also replaces a path item body of another
+// name.
 //
 // A $ref is replaced by the definition it names. One that cannot be followed is
 // returned as written, with Ref set, so a caller can report it or leave it out.
@@ -29,7 +31,8 @@ func (r Resolver) Effective(pathLevel, own []*parser.Parameter) []*parser.Parame
 	}
 	effective := make([]*parser.Parameter, 0, size)
 	index := make(map[string]int, size)
-	for _, list := range [...][]*parser.Parameter{pathLevel, own} {
+	body := -1 // the position of the path item's body parameter
+	for level, list := range [...][]*parser.Parameter{pathLevel, own} {
 		for _, param := range list {
 			if param == nil {
 				continue
@@ -40,6 +43,13 @@ func (r Resolver) Effective(pathLevel, own []*parser.Parameter) []*parser.Parame
 			key := Key(param)
 			if i, ok := index[key]; ok {
 				effective[i] = nil
+			}
+			if param.In == parser.ParamInBody {
+				if level == 0 {
+					body = len(effective)
+				} else if body >= 0 {
+					effective[body] = nil
+				}
 			}
 			index[key] = len(effective)
 			effective = append(effective, param)
