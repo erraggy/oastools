@@ -103,3 +103,21 @@ func TestDateRetagDoesNotExpandUnusedAliases(t *testing.T) {
 	assert.Less(t, allocated, uint64(20<<20))
 	assert.Empty(t, result.Errors)
 }
+
+// A path is made for every wrong value, listed or not, so its length has to be
+// bounded as a whole: many long names deep add up like one very long name.
+func TestFaultsUnderADeepPathStayBounded(t *testing.T) {
+	name := strings.Repeat("n", maxSegmentBytes)
+	spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":` +
+		strings.Repeat(`{"properties":{"`+name+`":`, 40) +
+		`{"required":[` + strings.Repeat("1,", 49_999) + `1]}` +
+		strings.Repeat(`}}`, 40) + `}}}`
+
+	result, allocated := allocatedParsing(t, []byte(spec))
+
+	assert.Less(t, allocated, uint64(300<<20))
+	require.NotEmpty(t, result.Errors)
+	for _, err := range result.Errors {
+		assert.Less(t, len(err.Error()), 2*maxPathBytes)
+	}
+}

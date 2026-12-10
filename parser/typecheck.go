@@ -52,9 +52,9 @@ func (r *ParseResult) InvalidTypeError() error {
 const (
 	// maxTypeFaults is how many faults are listed. The rest are only counted.
 	maxTypeFaults = 1000
-	// maxPathSegments is how many segments of a long path a message keeps at each
-	// end, and maxSegmentBytes how much of one segment.
-	maxPathSegments = 32
+	// maxPathBytes is about how long a path in a message gets, keeping both ends,
+	// and maxSegmentBytes how much of one segment.
+	maxPathBytes    = 512
 	maxSegmentBytes = 128
 )
 
@@ -174,13 +174,24 @@ func (f *faults) listed() []error {
 	return f.errs
 }
 
-// shortPath is the current position, with a very long path cut down.
+// shortPath is the current position, the middle of a very long path left out.
 func (f *faults) shortPath() string {
+	// The two halves are measured first, so only what is kept is built.
+	head, used := 0, 0
+	for ; head < len(f.segs) && used < maxPathBytes/2; head++ {
+		used += f.segs[head].length()
+	}
+	tail, used := len(f.segs), 0
+	for ; tail > head && used < maxPathBytes/2; tail-- {
+		used += f.segs[tail-1].length()
+	}
 	var b strings.Builder
-	for i := 0; i < len(f.segs); i++ {
-		if len(f.segs) > 2*maxPathSegments && i == maxPathSegments {
-			b.WriteString("...")
-			i = len(f.segs) - maxPathSegments
+	for i := range f.segs {
+		if i >= head && i < tail {
+			if i == head {
+				b.WriteString("...")
+			}
+			continue
 		}
 		s := f.segs[i]
 		if s.isIdx {
@@ -198,6 +209,14 @@ func (f *faults) shortPath() string {
 		b.WriteString(s.key)
 	}
 	return b.String()
+}
+
+// length is about how much of a message the segment takes.
+func (s faultSeg) length() int {
+	if s.isIdx {
+		return 4
+	}
+	return min(len(s.key), maxSegmentBytes) + 1
 }
 
 // wrongAt reports the value under key of the current position.
@@ -372,8 +391,8 @@ func retagKeysAsText(n *yaml.Node) {
 	}
 }
 
-// retagTimestampsAsText marks the date scalars at the given paths as strings. A path
-// is spelled as a fault spells it: keys joined by dots, an index in brackets.
+// retagTimestampsAsText retags as a string each date at a position marked in
+// dates, so that decoding again reads it as the text the document wrote.
 func retagTimestampsAsText(n *yaml.Node, dates *dateNode) {
 	retagTimestampsWalk(n, dates, map[retagVisit]bool{})
 }
