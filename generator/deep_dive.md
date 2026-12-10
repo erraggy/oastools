@@ -54,6 +54,8 @@ When generating server code (`--server` or `WithServer(true)`), additional exten
 | `--server-stubs` / `WithServerStubs(true)` | `server_stubs.go` | Configurable stub implementations for testing |
 | `--server-all` / `WithServerAll()` | All above | Enable all server extensions |
 
+The binder and the router also generate `param_values.go`, which converts parameter values to field types. A router generated without the response helpers declares `WriteJSON` and `WriteError` itself.
+
 ### Response Helpers (`server_responses.go`)
 
 Response helpers provide type-safe response writing with per-operation response types:
@@ -100,8 +102,8 @@ func NewRequestBinder(parsed *parser.ParseResult) (*RequestBinder, error) { ... 
 func NewRequestBinderFromValidator(v *httpvalidator.Validator) *RequestBinder { ... }
 
 // Per-operation binding methods
-func (b *RequestBinder) BindListPetsRequest(r *http.Request) (*ListPetsRequest, *BindingError) { ... }
-func (b *RequestBinder) BindCreatePetRequest(r *http.Request) (*CreatePetRequest, *BindingError) { ... }
+func (b *RequestBinder) BindListPetsRequest(r *http.Request) (*ListPetsRequest, error) { ... }
+func (b *RequestBinder) BindCreatePetRequest(r *http.Request) (*CreatePetRequest, error) { ... }
 ```
 
 **Usage:**
@@ -118,6 +120,10 @@ http.HandleFunc("/pets", func(w http.ResponseWriter, r *http.Request) {
     // req is now a typed *ListPetsRequest with validated parameters
 })
 ```
+
+Each value is converted to its field's Go type: numbers and booleans (including named types), `date-time` as RFC 3339 into `time.Time`, `byte` from base64, `binary` as the text itself, and arrays item by item. An object or union is decoded as `encoding/json` decodes it into the generated type: a `binary` property is read from base64, and a union without a discriminator or a map-like object type, whose contents JSON cannot fill, arrives empty. A request that does not validate, or holds a scalar or list its field cannot, returns a `*BindingError`. A field is left unset instead where the failure is not the request's: an object or union written in a style the binder cannot read, and a parameter whose field type cannot hold every value it admits (a list of types, or nested OAS 2.0 arrays).
+
+The router converts path parameters the same way, splitting an array's items at commas, and answers 400 for one it cannot convert or an empty one, except where the field is left unset as above. It reads the `simple` style only.
 
 ### Validation Middleware (`server_middleware.go`)
 
@@ -294,6 +300,7 @@ if err != nil {
 // - server.go          (ServerInterface, request types, UnimplementedServer)
 // - server_responses.go (response types and helpers)
 // - server_binder.go   (request binding)
+// - param_values.go    (parameter value conversion)
 // - server_middleware.go (validation middleware)
 // - server_router.go   (HTTP routing)
 // - server_stubs.go    (test stubs)

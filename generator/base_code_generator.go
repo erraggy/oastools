@@ -279,6 +279,26 @@ func (b *baseCodeGenerator) generateServerResponses() error {
 	return nil
 }
 
+// generateServerParamValues generates the conversion of parameter values to
+// request field types, which the binder and the router share.
+func (b *baseCodeGenerator) generateServerParamValues() error {
+	if len(b.paths) == 0 {
+		return nil
+	}
+	// No operation group file can be named this: those start server_, client_,
+	// types_ or security_enforce_.
+	const name = "param_values.go"
+	formatted, err := executeTemplate("param_values.go.tmpl", ServerParamValuesFileData{
+		Header: HeaderData{PackageName: b.result.PackageName},
+	})
+	if err != nil {
+		b.addIssue(name, fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
+		return err
+	}
+	b.result.Files = append(b.result.Files, GeneratedFile{Name: name, Content: formatted})
+	return nil
+}
+
 // generateServerBinder generates parameter binding helpers.
 func (b *baseCodeGenerator) generateServerBinder() error {
 	if len(b.paths) == 0 {

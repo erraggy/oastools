@@ -17,6 +17,7 @@ const (
 // OpenAPI format and value constants.
 const (
 	formatDateTime = "date-time"
+	formatBinary   = "binary"
 
 	httpMethodPost = "post"
 

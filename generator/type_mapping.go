@@ -49,7 +49,7 @@ func stringFormatToGoType(format string) string {
 		return "string"
 	case "byte":
 		return "[]byte"
-	case "binary":
+	case formatBinary:
 		return "[]byte"
 	default:
 		return "string"

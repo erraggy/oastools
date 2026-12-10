@@ -11,9 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requireCompiles builds the generated types, client and server. The binder and
-// router are not built here: they import oastools, and the binder does not yet
-// convert every parameter type (#589).
+// requireCompiles builds the generated types, client and server, which need no
+// module but their own.
 func requireCompiles(t *testing.T, spec string) {
 	t.Helper()
 	if testing.Short() {
@@ -95,8 +94,8 @@ paths:
 	assert.Contains(t, client, `query.Set("sortBy", fmt.Sprintf("%v", *params.SortByQuery))`)
 	assert.Contains(t, client, `query.Set("sort-by", fmt.Sprintf("%v", *params.SortByQuery2))`)
 	assert.Contains(t, client, `query.Set("sort.by", fmt.Sprintf("%v", *params.SortByQuery3))`)
-	assert.Regexp(t, `srvReq\.UserId = PathParam\(req, "user_id"\)`, files["server_router.go"])
-	assert.Regexp(t, `srvReq\.UserIdPath = PathParam\(req, "userId"\)`, files["server_router.go"])
+	assert.Regexp(t, `bindPathValue\(&srvReq\.UserId, PathParam\(req, "user_id"\)\)`, files["server_router.go"])
+	assert.Regexp(t, `bindPathValue\(&srvReq\.UserIdPath, PathParam\(req, "userId"\)\)`, files["server_router.go"])
 	requireCompiles(t, spec)
 }
 
@@ -150,10 +149,10 @@ paths:
 			for _, field := range []string{"Id", "IdQuery", "IdHeader", "BodyQuery", "HTTPRequestQuery", "HTTPRequest", "Body"} {
 				assert.Regexp(t, `(?m)^\t`+field+` +`, server, field)
 			}
-			assert.Contains(t, binder, `req.Id = `)
-			assert.Contains(t, binder, `req.IdQuery = `)
-			assert.Contains(t, binder, `req.IdHeader = `)
-			assert.Contains(t, binder, `req.BodyQuery = `)
+			assert.Contains(t, binder, `bindValue(&req.Id, v)`)
+			assert.Contains(t, binder, `bindValue(&req.IdQuery, v)`)
+			assert.Contains(t, binder, `bindValue(&req.IdHeader, v)`)
+			assert.Contains(t, binder, `bindValue(&req.BodyQuery, v)`)
 			requireCompiles(t, spec)
 		})
 	}

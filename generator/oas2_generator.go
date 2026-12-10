@@ -925,6 +925,7 @@ func (cg *oas2CodeGenerator) buildBinderOperationData(methodName string, op *par
 
 		// OAS 2.0: Type is directly on the parameter (not in Schema)
 		paramData.SchemaType = cg.getOAS2ParamSchemaType(param)
+		cg.shapeParam(&paramData, param)
 
 		switch param.In {
 		case parser.ParamInPath:
@@ -981,16 +982,19 @@ func (cg *oas2CodeGenerator) generateServerRouter() error {
 		httpMethods:  oas2HttpMethods,
 		packageName:  cg.result.PackageName,
 		serverRouter: cg.g.ServerRouter,
+		hasResponses: cg.g.ServerResponses,
 		schemaTypes:  cg.generatedTypes,
 		result:       cg.result,
 		addIssue:     cg.addIssue,
 		paramToBindData: func(param *parser.Parameter) ParamBindData {
-			return ParamBindData{
+			data := ParamBindData{
 				Name:       param.Name,
 				GoType:     cg.paramToGoType(param),
 				Required:   param.Required,
 				SchemaType: cg.getOAS2ParamSchemaType(param),
 			}
+			cg.shapeParam(&data, param)
+			return data
 		},
 	})
 }
