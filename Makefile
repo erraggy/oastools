@@ -8,7 +8,7 @@ BENCH_TIME=5s
 # The golangci-lint version this repository is checked against. CI installs this
 # exact version in both workflows, so `make lint` and CI cannot disagree. Bumping
 # it is a deliberate, reviewable change; see issue #413 for why it is pinned.
-GOLANGCI_VERSION=v2.12.2
+GOLANGCI_VERSION=v2.16.0
 
 # The govulncheck version `make vuln` runs, fetched with `go run` so nothing has
 # to be installed and CI and a laptop run the same scanner. Bumping it is a

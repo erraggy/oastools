@@ -11,7 +11,7 @@ import (
 
 // HandleWalk routes the walk command to the appropriate subcommand handler.
 func HandleWalk(args []string) error {
-	if len(args) == 0 {
+	if len(args) < 1 {
 		printWalkUsage()
 		return fmt.Errorf("walk command requires a subcommand")
 	}
