@@ -457,7 +457,9 @@ func (f *Fixer) Fix(specPath string) (*FixResult, error) {
 // errors exist (since that's often the reason for using the fixer).
 //
 // Those errors are recorded in FixResult.ParseErrors rather than refused, so
-// fixing still helps a document that has problems no fix covers. A caller
+// fixing still helps a document that has problems no fix covers. The exception
+// is a value of the wrong type (see parser.ErrInvalidType), which the document
+// does not hold: that is refused, since the output would be written without it. A caller
 // using the fixer as a gate should consult HasParseErrors, since the returned
 // document can still be one validator rejects and converter will not accept.
 func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {

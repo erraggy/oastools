@@ -430,8 +430,8 @@ fmt.Printf("Parsed %s v%s\n", result.Version, result.OASVersion)
 Check both, because they answer different questions. A returned `err` means no
 document was produced: the input could not be read (a missing file, a failed
 fetch, a size limit) or could not be decoded (malformed YAML or JSON, an
-unsupported version, a value of the wrong type for its field). A document that
-decodes but breaks a rule of the specification comes back with the problem in
+unsupported version). A document that decodes but breaks a rule of the
+specification comes back with the problem in
 `result.Errors`: an invalid response status code is one of those, and so is a
 `responses` object that is present and holds no response (checked for the
 operations under `paths` and `webhooks`; the `validator` package also covers
@@ -443,9 +443,16 @@ which carries a `Kind`, the dot-joined `Path` and the `Message` (use
 `errors.As`). Today only the empty Responses Object has one; the rest are plain
 errors.
 
-`result.Errors` is filled by structure validation, which
-`WithValidateStructure(false)` turns off. Disable it and these findings go with
-it; the `validator` package reports them independently.
+A value of the wrong type for its field is also reported in `result.Errors`, and
+the document is returned **without** the value. Check
+`result.InvalidTypeError()` before writing the document out or enforcing what it
+says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
+last entry counts the rest.
+
+The other entries come from structure validation, which
+`WithValidateStructure(false)` turns off (type errors are reported either way).
+Disable it and the structural findings go with it; the `validator` package
+reports them independently.
 
 ### HTTP Reference Resolution
 

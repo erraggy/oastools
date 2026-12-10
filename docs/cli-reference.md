@@ -379,6 +379,12 @@ usually why the document is being fixed at all. It lists those problems under
 is not read as a clean bill of health. `validate` rejects and `convert` refuses
 the same documents.
 
+The exception is a value of the wrong type for its field, such as
+`required: name` where a list belongs. The document read from such a file does
+not hold the value, so `fix` and `overlay apply` refuse it and write nothing,
+as `convert`, `diff`, `join` and `generate` do. Correct the value first;
+`validate` names it.
+
 `parse` and the `walk` commands do not do this: they report on whatever
 document they are given, including a broken one, which is what they are for.
 

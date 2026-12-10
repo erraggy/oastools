@@ -48,9 +48,9 @@
 //
 // A returned error means no document was produced: the input could not be read
 // (a missing file, a failed fetch, a size limit) or could not be decoded
-// (malformed YAML or JSON, an unsupported version, a value of the wrong type
-// for its field). A document that decodes but breaks a rule of the
-// specification is returned, with the problem in ParseResult.Errors:
+// (malformed YAML or JSON, an unsupported version). A document that decodes but
+// breaks a rule of the specification is returned, with the problem in
+// ParseResult.Errors:
 //
 //	result, err := p.Parse("api.yaml")
 //	if err != nil {
@@ -63,10 +63,15 @@
 // Check both. Treating a nil error as "this document is valid" misses every
 // structural fault, and an invalid response status code is one of them.
 //
-// ParseResult.Errors is populated by structure validation, which
-// WithValidateStructure(false) turns off. A caller that disables it and wants
-// these findings should run the validator package, which reports them
-// independently.
+// A value of the wrong type for its field is one of those problems. The document
+// is returned without the value, so check ParseResult.InvalidTypeError before
+// writing the document out or enforcing what it says. These errors match
+// ErrInvalidType.
+//
+// The other entries in ParseResult.Errors come from structure validation, which
+// WithValidateStructure(false) turns off; type errors are reported either way. A
+// caller that disables it and wants the structural findings should run the
+// validator package, which reports them independently.
 //
 // HTTP/HTTPS $ref resolution is available via WithResolveHTTPRefs (opt-in for
 // security). Use WithInsecureSkipVerify for self-signed certificates. HTTP

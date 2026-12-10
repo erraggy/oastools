@@ -94,6 +94,9 @@ func mapGetIntPtr(m map[string]any, key string) *int {
 	case int:
 		return &n
 	case int64:
+		if int64(int(n)) != n {
+			return nil
+		}
 		i := int(n)
 		return &i
 	case uint64:
@@ -190,6 +193,10 @@ func mapGetBoolMap(m map[string]any, key string) map[string]bool {
 	}
 	result := make(map[string]bool, len(sub))
 	for k, val := range sub {
+		if val == nil {
+			result[k] = false // the key is written, as the struct decoders keep it
+			continue
+		}
 		if b, ok := val.(bool); ok {
 			result[k] = b
 		}

@@ -74,10 +74,18 @@ func parseSpec(specPath string, resolveRefs bool) (*parser.ParseResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	const maxWarnings = 20
+	found := 0
 	for _, parseErr := range result.Errors {
-		if errors.Is(parseErr, parser.ErrInvalidType) {
+		if !errors.Is(parseErr, parser.ErrInvalidType) {
+			continue
+		}
+		if found++; found <= maxWarnings {
 			Writef(os.Stderr, "Warning: not shown: %s\n", parseErr)
 		}
+	}
+	if found > maxWarnings {
+		Writef(os.Stderr, "Warning: and %d more; run 'oastools validate' to list them.\n", found-maxWarnings)
 	}
 	return result, nil
 }
