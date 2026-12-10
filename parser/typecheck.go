@@ -60,9 +60,11 @@ const (
 )
 
 // typeFault is the error for one value of the wrong type. path is where it is, as
-// the message writes it, kept so that nothing has to read it back out.
+// the message writes it, kept so that nothing has to read it back out. shortened
+// is set when that spelling is not the whole path, and so may be another field's.
 type typeFault struct {
 	path, want, got string
+	shortened       bool
 }
 
 func (e *typeFault) Error() string {
@@ -160,7 +162,8 @@ func (f *faults) wrong(want string, got any) {
 		f.addDate()
 		return
 	}
-	f.errs = append(f.errs, &typeFault{path: f.shortPath(), want: want, got: describeValue(got)})
+	path, shortened := f.shortPath()
+	f.errs = append(f.errs, &typeFault{path: path, shortened: shortened, want: want, got: describeValue(got)})
 	// Trimmed in batches, keeping the first by message so that the same ones are
 	// listed on every run, whatever order the maps came out in.
 	if len(f.errs) >= 2*maxTypeFaults {
@@ -187,8 +190,9 @@ func (f *faults) listed() []error {
 	return f.errs
 }
 
-// shortPath is the current position, the middle of a very long path left out.
-func (f *faults) shortPath() string {
+// shortPath is the current position, the middle of a very long path left out and
+// a very long segment cut, and reports whether either happened.
+func (f *faults) shortPath() (string, bool) {
 	// The two halves are measured first, so only what is kept is built.
 	head, used := 0, 0
 	for ; head < len(f.segs) && used < maxPathBytes/2; head++ {
@@ -199,6 +203,7 @@ func (f *faults) shortPath() string {
 		used += f.segs[tail-1].length()
 	}
 	var b strings.Builder
+	shortened := head < tail
 	for i := 0; i < len(f.segs); i++ {
 		if i == head && head < tail {
 			// Jump the omitted middle: stepping through it costs its length on
@@ -217,11 +222,12 @@ func (f *faults) shortPath() string {
 		if len(s.key) > maxSegmentBytes {
 			b.WriteString(strings.ToValidUTF8(s.key[:maxSegmentBytes], ""))
 			b.WriteString("...")
+			shortened = true
 			continue
 		}
 		b.WriteString(s.key)
 	}
-	return b.String()
+	return b.String(), shortened
 }
 
 // length is about how much of a message the segment takes.
@@ -294,8 +300,10 @@ func withoutFaultedFields(errs, faulted []error) []error {
 	requiredOwners := make(map[string]bool)
 	for _, err := range faulted {
 		var fault *typeFault
-		if !errors.As(err, &fault) {
-			continue // the entry counting the faults not listed
+		if !errors.As(err, &fault) || fault.shortened {
+			// The entry counting the faults not listed, or a path that does not
+			// identify one field.
+			continue
 		}
 		paths[fault.path] = true
 		if owner, ok := strings.CutSuffix(fault.path, ".required"); ok {

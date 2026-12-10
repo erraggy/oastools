@@ -174,3 +174,19 @@ func TestNumericVersionKeepsTheIntegralNumberWarning(t *testing.T) {
 	assert.False(t, isIntegralLiteral("1e-9223372036854775808"))
 	assert.True(t, isIntegralLiteral("0e99999999999999999999"))
 }
+
+// A long key is cut down in a message, which can spell another key of the
+// document. A fault under it still accounts for nothing but its own field.
+func TestFaultUnderAShortenedPathHidesNothingElse(t *testing.T) {
+	prefix := strings.Repeat("a", maxSegmentBytes)
+	result, _ := parseOAS3(t, "openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths: {"+
+		prefix+"...: {}, "+prefix+"b: 7}\n")
+
+	var other []string
+	for _, err := range result.Errors {
+		if !errors.Is(err, ErrInvalidType) {
+			other = append(other, err.Error())
+		}
+	}
+	assert.Contains(t, strings.Join(other, "\n"), "invalid path pattern 'paths."+prefix+"...'")
+}
