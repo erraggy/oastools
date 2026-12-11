@@ -4,13 +4,14 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/paramutil"
-	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // diffOAS2Unified compares two OAS 2.0 documents
 func (d *Differ) diffOAS2Unified(source, target *parser.OAS2Document, result *DiffResult) {
 	basePath := "document"
+
+	d.sharedParams = sharedParameters(source.Parameters, target.Parameters)
 
 	// Compare Info
 	d.diffInfoUnified(source.Info, target.Info, basePath+".info", result)
@@ -58,6 +59,10 @@ func (d *Differ) diffOAS3Unified(source, target *parser.OAS3Document, result *Di
 
 	// Compare Info
 	d.diffInfoUnified(source.Info, target.Info, basePath+".info", result)
+
+	if source.Components != nil && target.Components != nil {
+		d.sharedParams = sharedParameters(source.Components.Parameters, target.Components.Parameters)
+	}
 
 	// Compare Servers
 	d.diffServersUnified(source.Servers, target.Servers, basePath+".servers", result)
@@ -110,6 +115,27 @@ func (d *Differ) diffCrossVersionUnified(source, target parser.ParseResult, resu
 
 	d.diffInfoUnified(sourceInfo, targetInfo, "document.info", result)
 	d.diffPathsUnified(sourcePaths, targetPaths, "document.paths", result)
+
+	// A $ref naming one component in both documents is not read where it stands,
+	// so the schemas both declare under one name are compared here. A conversion
+	// renames and moves definitions, so one declared on a single side is not
+	// reported. A response is written too differently to be compared.
+	schemas := "document.components.schemas"
+	if _, ok := source.OAS2Document(); ok {
+		schemas = "document.definitions"
+	}
+	d.diffSchemasUnified(declaredIn(d.sourceRefs.schemas, d.targetRefs.schemas), declaredIn(d.targetRefs.schemas, d.sourceRefs.schemas), schemas, result)
+}
+
+// declaredIn returns the entries of definitions whose names other declares too.
+func declaredIn[V any](definitions, other map[string]V) map[string]V {
+	shared := make(map[string]V)
+	for name, definition := range definitions {
+		if _, ok := other[name]; ok {
+			shared[name] = definition
+		}
+	}
+	return shared
 }
 
 // diffUnified performs the unified diff that handles both ModeSimple and ModeBreaking
@@ -127,8 +153,8 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 
 	d.sourceParams = parameterResolver(source)
 	d.targetParams = parameterResolver(target)
-	d.sourceBodies = requestBodies(source)
-	d.targetBodies = requestBodies(target)
+	d.sourceRefs = newRefDoc(source)
+	d.targetRefs = newRefDoc(target)
 	d.bothOAS2 = sourceIsOAS2 && targetIsOAS2
 	d.sourceVersion = source.OASVersion
 	d.targetVersion = target.OASVersion
@@ -142,6 +168,26 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 		// Cross-version comparison
 		d.diffCrossVersionUnified(source, target, result)
 	}
+	d.diffRefChanges(result)
+}
+
+// parameterPair is a parameter of the source document and one of the target.
+type parameterPair struct{ source, target *parser.Parameter }
+
+// sharedParameters pairs the reusable parameters the two documents declare under
+// one name. A change to one is reported where it is declared, so an operation
+// taking such a pair is not compared again.
+func sharedParameters(source, target map[string]*parser.Parameter) map[parameterPair]bool {
+	var shared map[parameterPair]bool
+	for name, sourceParam := range source {
+		if targetParam := target[name]; sourceParam != nil && targetParam != nil {
+			if shared == nil {
+				shared = make(map[parameterPair]bool, len(source))
+			}
+			shared[parameterPair{sourceParam, targetParam}] = true
+		}
+	}
+	return shared
 }
 
 // parameterResolver reads the parameter $refs of a document.
@@ -153,18 +199,4 @@ func parameterResolver(pr parser.ParseResult) paramutil.Resolver {
 		return paramutil.NewOAS3Resolver(doc)
 	}
 	return nil
-}
-
-// requestBodies returns the reusable request bodies of an OAS 3.x document, keyed
-// by the $ref that names each.
-func requestBodies(pr parser.ParseResult) map[string]*parser.RequestBody {
-	doc, ok := pr.OAS3Document()
-	if !ok || doc.Components == nil {
-		return nil
-	}
-	bodies := make(map[string]*parser.RequestBody, len(doc.Components.RequestBodies))
-	for name, body := range doc.Components.RequestBodies {
-		bodies[pathutil.RequestBodyRef(name)] = body
-	}
-	return bodies
 }

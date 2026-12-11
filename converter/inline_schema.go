@@ -171,7 +171,7 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	if composed {
 		var referenced *parser.Schema
 		if schema.Ref != "" {
-			_, target, found := lookupComponent(r.schemas, schema.Ref, pathutil.RefPrefixSchemas)
+			_, target, found := pathutil.LookupComponent(r.schemas, schema.Ref, pathutil.RefPrefixSchemas)
 			if !found || target == nil {
 				r.unfollowed = schema.Ref
 			}

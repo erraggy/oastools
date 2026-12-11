@@ -149,7 +149,7 @@ func (c *Converter) placelessPathItem(ref string, doc *parser.OAS3Document) (*pa
 	if doc.Components != nil {
 		items = doc.Components.PathItems
 	}
-	_, item, _ := lookupComponent(items, ref, pathutil.RefPrefixPathItems)
+	_, item, _ := pathutil.LookupComponent(items, ref, pathutil.RefPrefixPathItems)
 	return item, true
 }
 
