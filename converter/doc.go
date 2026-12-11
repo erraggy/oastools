@@ -132,6 +132,10 @@
 // whose target equals the source version returns the document unchanged, so
 // nothing is removed then.
 //
+// A source that leaves out paths, which OAS 3.1 made optional, gains an empty
+// Paths Object when the target is below 3.1, reported as an Info issue, since
+// OAS 3.0 requires the field.
+//
 // # Converting with the Validator Package
 //
 // Always validate converted documents for the target version:

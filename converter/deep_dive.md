@@ -677,6 +677,7 @@ table).
 | `$comment`, `unevaluatedProperties` | Kept, with no issue | JSON Schema keywords OAS 3.0 does not define |
 | `prefixItems` | `items` tuple form | Positions are preserved: draft 4 spells a tuple as an array in `items` |
 | `info.summary`, `info.license.identifier` | Dropped | Warning issued; introduced in 3.1 |
+| No `paths` | `paths: {}` | Info issue issued; OAS 3.0 requires the field, which 3.1 made optional. Also applies to a 3.2 source |
 
 [Back to top](#top)
 

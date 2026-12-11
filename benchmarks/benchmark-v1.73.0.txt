@@ -1,0 +1,365 @@
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/parser
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkParseResultEquals/Identical/SmallOAS3-4         	 2658858	      2255 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseResultEquals/Identical/MediumOAS3-4        	  192991	     30874 ns/op	    6696 B/op	       9 allocs/op
+BenchmarkParseResultEquals/Identical/LargeOAS3-4         	   12991	    461108 ns/op	  108760 B/op	      20 allocs/op
+BenchmarkParseResultEquals/Identical/SmallOAS2-4         	 3059902	      1970 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseResultEquals/Identical/MediumOAS2-4        	  217753	     27156 ns/op	    6696 B/op	       9 allocs/op
+BenchmarkEquals_EarlyExit/DifferentVersion-4             	1000000000	         4.790 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEquals_EarlyExit/DifferentOASVersion-4          	1000000000	         1.696 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEquals_EarlyExit/DifferentInfo-4                	445316959	        13.30 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEquals_EarlyExit/DifferentLastPath-4            	  338877	     17613 ns/op	    6696 B/op	       9 allocs/op
+BenchmarkSchemaEquals/Simple-4                           	41242953	       144.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSchemaEquals/WithProperties-4                   	 5898979	      1013 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSchemaEquals/Complex-4                          	 3327246	      1804 ns/op	     456 B/op	       3 allocs/op
+BenchmarkSchemaEquals/Nested-4                           	 6482986	       922.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocumentEquals/OAS3/Small-4                     	 2666168	      2253 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocumentEquals/OAS3/Medium-4                    	  195272	     30698 ns/op	    6696 B/op	       9 allocs/op
+BenchmarkDocumentEquals/OAS3/Large-4                     	   12976	    462341 ns/op	  108760 B/op	      20 allocs/op
+BenchmarkDocumentEquals/OAS2/Small-4                     	 3063061	      1955 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocumentEquals/OAS2/Medium-4                    	  221646	     26659 ns/op	    6696 B/op	       9 allocs/op
+BenchmarkMarshalInfo/NoExtra-4                           	 7240203	       827.4 ns/op	     192 B/op	       2 allocs/op
+BenchmarkMarshalInfo/Extra1-4                            	 3309054	      1813 ns/op	     896 B/op	      16 allocs/op
+BenchmarkMarshalInfo/Extra5-4                            	 1868617	      3211 ns/op	    1376 B/op	      24 allocs/op
+BenchmarkMarshalInfo/Extra10-4                           	 1000000	      5734 ns/op	    2697 B/op	      37 allocs/op
+BenchmarkMarshalInfo/Extra20-4                           	  561684	     10649 ns/op	    5228 B/op	      59 allocs/op
+BenchmarkMarshalContact/NoExtra-4                        	 7088203	       847.3 ns/op	     192 B/op	       2 allocs/op
+BenchmarkMarshalContact/WithExtra-4                      	 1785640	      3362 ns/op	    1376 B/op	      24 allocs/op
+BenchmarkMarshalServer/NoExtra-4                         	 8274564	       723.5 ns/op	     160 B/op	       2 allocs/op
+BenchmarkMarshalServer/WithExtra-4                       	 1307448	      4587 ns/op	    2297 B/op	      30 allocs/op
+BenchmarkMarshalOAS3Document/Small-4                     	  164924	     36264 ns/op	    6805 B/op	      56 allocs/op
+BenchmarkMarshalOAS3Document/Medium-4                    	   15676	    382448 ns/op	   63645 B/op	     459 allocs/op
+BenchmarkMarshalOAS3Document/Large-4                     	    1276	   4671552 ns/op	  814724 B/op	    4966 allocs/op
+BenchmarkMarshalOAS2Document/Small-4                     	  184167	     32408 ns/op	    6169 B/op	      48 allocs/op
+BenchmarkMarshalOAS2Document/Medium-4                    	   19311	    310182 ns/op	   52707 B/op	     384 allocs/op
+BenchmarkUnmarshalInfo/NoExtra-4                         	 3642883	      1643 ns/op	     511 B/op	      10 allocs/op
+BenchmarkUnmarshalInfo/WithExtra-4                       	  973221	      6167 ns/op	    1736 B/op	      46 allocs/op
+BenchmarkUnmarshalOperationWithoutCallbacks-4            	  452545	     13311 ns/op	    6568 B/op	      86 allocs/op
+BenchmarkJSONFastPath/FastPath-4                         	    7365	    799441 ns/op	  391716 B/op	    5209 allocs/op
+BenchmarkJSONFastPath/YAMLPath_SourceMap-4               	    1294	   4493204 ns/op	 5984662 B/op	   20759 allocs/op
+BenchmarkJSONFastPath/YAMLPath_PreserveOrder-4           	    1342	   4487031 ns/op	 5736170 B/op	   20078 allocs/op
+BenchmarkMarshalOrderedJSON/SmallOAS3-4                  	  379270	     15832 ns/op	    3761 B/op	     156 allocs/op
+BenchmarkMarshalOrderedJSON/MediumOAS3-4                 	   35902	    167134 ns/op	   40447 B/op	    1524 allocs/op
+BenchmarkMarshalOrderedJSON/LargeOAS3-4                  	    3106	   1897110 ns/op	  483809 B/op	   17421 allocs/op
+BenchmarkMarshalOrderedYAML/SmallOAS3-4                  	   55279	    107492 ns/op	  190413 B/op	     387 allocs/op
+BenchmarkMarshalOrderedYAML/MediumOAS3-4                 	    4693	   1214014 ns/op	 1821213 B/op	    3492 allocs/op
+BenchmarkMarshalOrderedYAML/LargeOAS3-4                  	     524	  11411361 ns/op	22548157 B/op	   38846 allocs/op
+BenchmarkMarshalOrderedJSONIndent-4                      	   24994	    239912 ns/op	   60965 B/op	    1525 allocs/op
+BenchmarkMarshalOrderedJSON_vs_Standard/OrderPreserving-4         	   35353	    169829 ns/op	   40451 B/op	    1524 allocs/op
+BenchmarkMarshalOrderedJSON_vs_Standard/Standard-4                	   15523	    386084 ns/op	   63782 B/op	     460 allocs/op
+BenchmarkPreserveOrderOverhead/WithPreserveOrder-4                	    1755	   3394859 ns/op	 2055624 B/op	   23365 allocs/op
+BenchmarkPreserveOrderOverhead/WithoutPreserveOrder-4             	    2176	   2754554 ns/op	 1756705 B/op	   18642 allocs/op
+BenchmarkParse/SmallOAS3-4                                        	   19693	    305594 ns/op	  227268 B/op	    2196 allocs/op
+BenchmarkParse/MediumOAS3-4                                       	    2104	   2805467 ns/op	 1771397 B/op	   18646 allocs/op
+BenchmarkParse/LargeOAS3-4                                        	     187	  31891295 ns/op	20226382 B/op	  209905 allocs/op
+BenchmarkParse/SmallOAS2-4                                        	   20808	    288017 ns/op	  201999 B/op	    2180 allocs/op
+BenchmarkParse/MediumOAS2-4                                       	    2496	   2412825 ns/op	 1518765 B/op	   17165 allocs/op
+BenchmarkParseNoValidation/SmallOAS3-4                            	   19988	    301104 ns/op	  226155 B/op	    2173 allocs/op
+BenchmarkParseNoValidation/MediumOAS3-4                           	    2173	   2777575 ns/op	 1765753 B/op	   18560 allocs/op
+BenchmarkParseBytes/SmallOAS3-4                                   	   20100	    298663 ns/op	  224582 B/op	    2188 allocs/op
+BenchmarkParseBytes/MediumOAS3-4                                  	    2182	   2758691 ns/op	 1756366 B/op	   18638 allocs/op
+BenchmarkParseCore/SmallOAS3-4                                    	   19698	    303781 ns/op	  224593 B/op	    2188 allocs/op
+BenchmarkParseCore/MediumOAS3-4                                   	    2131	   2823391 ns/op	 1756461 B/op	   18638 allocs/op
+BenchmarkParseCore/LargeOAS3-4                                    	     188	  31725152 ns/op	20061865 B/op	  209897 allocs/op
+BenchmarkParseCore/SmallOAS2-4                                    	   21072	    284485 ns/op	  199575 B/op	    2172 allocs/op
+BenchmarkParseCore/MediumOAS2-4                                   	    2457	   2436193 ns/op	 1505959 B/op	   17158 allocs/op
+BenchmarkParseWithOptions/FilePath/SmallOAS3-4                    	   19381	    312560 ns/op	  227624 B/op	    2201 allocs/op
+BenchmarkParseWithOptions/Bytes/SmallOAS3-4                       	   19959	    300806 ns/op	  224921 B/op	    2192 allocs/op
+BenchmarkParseWithOptions/ResolveRefs/SmallOAS3-4                 	   47018	    127898 ns/op	   71384 B/op	     904 allocs/op
+BenchmarkParseReader/MediumOAS3-4                                 	    2082	   2852381 ns/op	 1784311 B/op	   18651 allocs/op
+BenchmarkParseResultCopy/SmallOAS3-4                              	  455193	     12538 ns/op	   21856 B/op	     121 allocs/op
+BenchmarkParseResolveRefs/MediumOAS3-4                            	    4003	   1497526 ns/op	  758391 B/op	    8232 allocs/op
+BenchmarkFormatBytes-4                                            	12028104	       496.4 ns/op	      64 B/op	       8 allocs/op
+BenchmarkDeepCopy/SmallOAS3-4                                     	 1000000	      5105 ns/op	   10952 B/op	      51 allocs/op
+BenchmarkDeepCopy/MediumOAS3-4                                    	   94651	     62814 ns/op	  128600 B/op	     474 allocs/op
+BenchmarkDeepCopy/LargeOAS3-4                                     	    6430	    951185 ns/op	 1497573 B/op	    5224 allocs/op
+BenchmarkDeepCopy/SmallOAS2-4                                     	 1332392	      4520 ns/op	    9608 B/op	      45 allocs/op
+BenchmarkDeepCopy/MediumOAS2-4                                    	  114043	     53075 ns/op	  112184 B/op	     395 allocs/op
+BenchmarkSourceMapOverhead/Small/Default-4                        	   19224	    312166 ns/op	  227627 B/op	    2201 allocs/op
+BenchmarkSourceMapOverhead/Small/SourceMapDisabled-4              	   19268	    311729 ns/op	  227627 B/op	    2201 allocs/op
+BenchmarkSourceMapOverhead/Small/SourceMapEnabled-4               	   14281	    419110 ns/op	  297106 B/op	    2833 allocs/op
+BenchmarkSourceMapOverhead/Medium/Default-4                       	    2109	   2836177 ns/op	 1771734 B/op	   18651 allocs/op
+BenchmarkSourceMapOverhead/Medium/SourceMapDisabled-4             	    2127	   2834652 ns/op	 1771739 B/op	   18651 allocs/op
+BenchmarkSourceMapOverhead/Medium/SourceMapEnabled-4              	    1672	   3591602 ns/op	 2339921 B/op	   24122 allocs/op
+BenchmarkSourceMapOverhead/Large/Default-4                        	     186	  32045127 ns/op	20226732 B/op	  209910 allocs/op
+BenchmarkSourceMapOverhead/Large/SourceMapDisabled-4              	     186	  32131059 ns/op	20226717 B/op	  209910 allocs/op
+BenchmarkSourceMapOverhead/Large/SourceMapEnabled-4               	     147	  40887337 ns/op	25983169 B/op	  270602 allocs/op
+BenchmarkParseURL_CustomClient-4                                  	    6912	    891838 ns/op	  463605 B/op	    4894 allocs/op
+BenchmarkParseURL_DefaultClient-4                                 	    6626	    900665 ns/op	  463688 B/op	    4895 allocs/op
+BenchmarkMarshalBufferPool-4                                      	416047066	        14.41 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMarshalBufferNoPool-4                                    	204007006	        29.42 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMarshalBufferPool_LargePayload-4                         	 4031187	      1488 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMarshalToJSON-4                                          	 7911691	       756.3 ns/op	     368 B/op	      11 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/parser	535.048s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/validator
+cpu: AMD EPYC 9V74 80-Core Processor                
+BenchmarkValidate/SmallOAS3-4    	   19009	    314062 ns/op	  238335 B/op	    2285 allocs/op
+BenchmarkValidate/MediumOAS3-4   	    2222	   2729114 ns/op	 1847588 B/op	   19390 allocs/op
+BenchmarkValidate/LargeOAS3-4    	     182	  32387683 ns/op	20827979 B/op	  217730 allocs/op
+BenchmarkValidate/SmallOAS2-4    	   20124	    300130 ns/op	  210867 B/op	    2241 allocs/op
+BenchmarkValidate/MediumOAS2-4   	    2358	   2422413 ns/op	 1574099 B/op	   17725 allocs/op
+BenchmarkValidateNoWarnings/SmallOAS3-4         	   18296	    327485 ns/op	  238824 B/op	    2285 allocs/op
+BenchmarkValidateNoWarnings/MediumOAS3-4        	    2121	   2780917 ns/op	 1844526 B/op	   19389 allocs/op
+BenchmarkValidateNoWarnings/LargeOAS3-4         	     183	  32195627 ns/op	20827778 B/op	  217730 allocs/op
+BenchmarkValidateParsed/SmallOAS3-4             	  457795	     13148 ns/op	    8315 B/op	      85 allocs/op
+BenchmarkValidateParsed/MediumOAS3-4            	   59208	    102893 ns/op	   49043 B/op	     733 allocs/op
+BenchmarkValidateParsed/LargeOAS3-4             	    4594	   1269702 ns/op	  570324 B/op	    7814 allocs/op
+BenchmarkValidateStrictMode/SmallOAS3-4         	   17996	    330748 ns/op	  239399 B/op	    2285 allocs/op
+BenchmarkValidateStrictMode/MediumOAS3-4        	    2187	   2843497 ns/op	 1844620 B/op	   19389 allocs/op
+BenchmarkValidateStrictMode/LargeOAS3-4         	     181	  32994933 ns/op	20830678 B/op	  217730 allocs/op
+BenchmarkValidateWithOptions/FilePath/SmallOAS3-4         	   18346	    334285 ns/op	  239873 B/op	    2288 allocs/op
+BenchmarkValidateWithOptions/Parsed/SmallOAS3-4           	  432296	     14212 ns/op	    8644 B/op	      88 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/validator	96.185s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/fixer
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkFixDocuments/SmallOAS3-4         	   14751	    406650 ns/op	  231349 B/op	    2222 allocs/op
+BenchmarkFixDocuments/MediumOAS3-4        	    1776	   3438664 ns/op	 1805774 B/op	   18796 allocs/op
+BenchmarkFixDocuments/LargeOAS3-4         	     132	  44335637 ns/op	20350613 B/op	  210838 allocs/op
+BenchmarkFixDocuments/SmallOAS2-4         	   14948	    402024 ns/op	  206153 B/op	    2206 allocs/op
+BenchmarkFixDocuments/MediumOAS2-4        	    1983	   3051010 ns/op	 1549536 B/op	   17315 allocs/op
+BenchmarkFixWithInferTypes/SmallOAS3-4    	   14102	    425059 ns/op	  232055 B/op	    2222 allocs/op
+BenchmarkFixWithInferTypes/MediumOAS3-4   	    1693	   3527635 ns/op	 1808217 B/op	   18797 allocs/op
+BenchmarkFixWithInferTypes/LargeOAS3-4    	     140	  42615669 ns/op	20350513 B/op	  210838 allocs/op
+BenchmarkFixParsed/SmallOAS3-4            	  579736	     10390 ns/op	   13062 B/op	      74 allocs/op
+BenchmarkFixParsed/MediumOAS3-4           	   59647	    100845 ns/op	  145070 B/op	     619 allocs/op
+BenchmarkFixParsed/LargeOAS3-4            	    4960	   1192466 ns/op	 1597771 B/op	    6150 allocs/op
+BenchmarkFixWithOptions/FilePath/SmallOAS3-4         	   14325	    416630 ns/op	  232419 B/op	    2226 allocs/op
+BenchmarkFixWithOptions/Parsed/SmallOAS3-4           	  565483	     11281 ns/op	   13706 B/op	      78 allocs/op
+BenchmarkFix-4                                       	  440073	     13714 ns/op	   15619 B/op	     116 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/fixer	84.475s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/httpvalidator
+cpu: AMD EPYC 9V74 80-Core Processor                
+BenchmarkMatchPattern-4                 	96007762	        63.53 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatchPatternParallel-4         	175600208	        31.35 ns/op	       0 B/op	       0 allocs/op
+BenchmarkValidateRequest/SmallOAS3-4    	13833751	       434.9 ns/op	     528 B/op	       8 allocs/op
+BenchmarkValidateRequest/MediumOAS3-4   	10940862	       541.9 ns/op	     528 B/op	       8 allocs/op
+BenchmarkValidateRequest/LargeOAS3-4    	 6795291	       888.5 ns/op	     528 B/op	       8 allocs/op
+BenchmarkValidateRequestWithParams-4    	13870519	       431.5 ns/op	     528 B/op	       8 allocs/op
+BenchmarkValidateRequestWithBody-4      	 6875778	       881.8 ns/op	    1520 B/op	      16 allocs/op
+BenchmarkValidateResponse-4             	33618494	       176.2 ns/op	     256 B/op	       2 allocs/op
+BenchmarkValidateStrictMode-4           	13970742	       430.9 ns/op	     528 B/op	       8 allocs/op
+BenchmarkValidateRequestWithOptions/FilePath/SmallOAS3-4         	   21075	    285116 ns/op	  236850 B/op	    2327 allocs/op
+BenchmarkValidateRequestWithOptions/Parsed/SmallOAS3-4           	  888021	      6682 ns/op	    9252 B/op	     126 allocs/op
+BenchmarkPathMatching/SmallOAS3-4                                	13034360	       460.7 ns/op	     528 B/op	       8 allocs/op
+BenchmarkPathMatching/MediumOAS3-4                               	10387386	       577.4 ns/op	     528 B/op	       8 allocs/op
+BenchmarkPathMatching/LargeOAS3-4                                	 3368656	      1776 ns/op	     528 B/op	       8 allocs/op
+BenchmarkParameterDeserialization-4                              	13900206	       434.5 ns/op	     528 B/op	       8 allocs/op
+BenchmarkSchemaValidation-4                                      	 6702672	       898.9 ns/op	    1520 B/op	      16 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/httpvalidator	99.142s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/converter
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkConvertOAS2ToOAS3/Small-4   	   19792	    301319 ns/op	  221986 B/op	    2320 allocs/op
+BenchmarkConvertOAS2ToOAS3/Medium-4  	    2436	   2472090 ns/op	 1687585 B/op	   18037 allocs/op
+BenchmarkConvertOAS3ToOAS2/Small-4   	   17977	    337815 ns/op	  253337 B/op	    2484 allocs/op
+BenchmarkConvertOAS3ToOAS2/Medium-4  	    1971	   3079877 ns/op	 2036265 B/op	   21687 allocs/op
+BenchmarkConvertParsedOAS2ToOAS3/Small-4         	  398863	     15351 ns/op	   19821 B/op	     137 allocs/op
+BenchmarkConvertParsedOAS2ToOAS3/Medium-4        	   42043	    144330 ns/op	  168699 B/op	     869 allocs/op
+BenchmarkConvertParsedOAS3ToOAS2/Small-4         	  214832	     28216 ns/op	   23188 B/op	     284 allocs/op
+BenchmarkConvertParsedOAS3ToOAS2/Medium-4        	   19432	    308318 ns/op	  240027 B/op	    3032 allocs/op
+BenchmarkConvertNoInfo/Small-4                   	   20193	    297119 ns/op	  221989 B/op	    2320 allocs/op
+BenchmarkConvertNoInfo/Medium-4                  	    2425	   2514888 ns/op	 1687590 B/op	   18037 allocs/op
+BenchmarkConvertWithOptions/FilePath/Small-4     	   20062	    298927 ns/op	  222102 B/op	    2322 allocs/op
+BenchmarkConvertWithOptions/Parsed/Small-4       	  390999	     15201 ns/op	   20109 B/op	     139 allocs/op
+BenchmarkConvertOAS30ToOAS31/Small-4             	   18232	    330202 ns/op	  251208 B/op	    2473 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/converter	79.103s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/joiner
+cpu: AMD EPYC 9V74 80-Core Processor                
+BenchmarkCompareSchemas/SimpleSchemas-4         	22367676	       265.9 ns/op	     128 B/op	       1 allocs/op
+BenchmarkCompareSchemas/ObjectWithProperties-4  	 4908252	      1229 ns/op	     128 B/op	       1 allocs/op
+BenchmarkCompareSchemas/NestedSchemas-4         	 2730822	      2196 ns/op	     128 B/op	       1 allocs/op
+BenchmarkCompareSchemas/AllOfComposition-4      	 2645461	      2253 ns/op	     137 B/op	       4 allocs/op
+BenchmarkCompareSchemas/DeeplyNested-4          	 2688738	      2229 ns/op	     384 B/op	       2 allocs/op
+BenchmarkCompareSchemas/ShallowMode-4           	30768013	       197.4 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComparePath/ComparePathSlice-4         	61637970	        93.14 ns/op	     160 B/op	       2 allocs/op
+BenchmarkComparePath/ComparePathSliceDeep-4     	61684333	        96.77 ns/op	     160 B/op	       2 allocs/op
+BenchmarkCompareSchemasDifferences/SingleDifference-4         	18619374	       321.7 ns/op	     224 B/op	       2 allocs/op
+BenchmarkCompareSchemasDifferences/MultipleDifferences-4      	13735855	       440.4 ns/op	     448 B/op	       5 allocs/op
+BenchmarkCompareSchemasDifferences/NestedDifference-4         	 5004339	      1196 ns/op	     272 B/op	       3 allocs/op
+BenchmarkJoin/TwoDocs-4                                       	   29257	    203132 ns/op	  163281 B/op	    1605 allocs/op
+BenchmarkJoin/ThreeDocs-4                                     	   20026	    301371 ns/op	  241932 B/op	    2362 allocs/op
+BenchmarkJoin/FiveDocs-4                                      	   10000	    505079 ns/op	  406303 B/op	    4023 allocs/op
+BenchmarkJoinParsed/TwoDocs-4                                 	 2845164	      2099 ns/op	    3288 B/op	      32 allocs/op
+BenchmarkJoinParsed/ThreeDocs-4                               	 2376452	      2551 ns/op	    3688 B/op	      33 allocs/op
+BenchmarkJoinParsed/FiveDocs-4                                	  831828	      7203 ns/op	    8042 B/op	     120 allocs/op
+BenchmarkJoinRenames/RenameRightTwoDocs-4                     	   50200	    119974 ns/op	  156428 B/op	     896 allocs/op
+BenchmarkJoinRenames/RenameRightThreeDocs-4                   	   26782	    224868 ns/op	  295838 B/op	    1655 allocs/op
+BenchmarkJoinRenames/RenameRightFiveDocs-4                    	   13827	    433855 ns/op	  557553 B/op	    3160 allocs/op
+BenchmarkJoinRenames/RenameLeftFiveDocs-4                     	   12278	    488369 ns/op	  565234 B/op	    3240 allocs/op
+BenchmarkJoinDeduplicateOrRename/RenameRightThenDedup/10Docs-4         	   16969	    353604 ns/op	  204416 B/op	    2862 allocs/op
+BenchmarkJoinDeduplicateOrRename/DeduplicateOrRename/10Docs-4          	   21812	    274998 ns/op	  160441 B/op	    2159 allocs/op
+BenchmarkJoinDeduplicateOrRename/RenameRightThenDedup/100Docs-4        	    1237	   4899316 ns/op	 2193799 B/op	   28582 allocs/op
+BenchmarkJoinDeduplicateOrRename/DeduplicateOrRename/100Docs-4         	    2155	   2792598 ns/op	 1641023 B/op	   20531 allocs/op
+BenchmarkJoinStrategy/AcceptLeft-4                                     	   29674	    203351 ns/op	  163280 B/op	    1605 allocs/op
+BenchmarkJoinStrategy/AcceptRight-4                                    	   29562	    202856 ns/op	  163281 B/op	    1605 allocs/op
+BenchmarkJoinOptions/MergeArrays-4                                     	   29292	    204090 ns/op	  163283 B/op	    1605 allocs/op
+BenchmarkJoinOptions/DeduplicateTags-4                                 	   29392	    203683 ns/op	  163284 B/op	    1605 allocs/op
+BenchmarkJoinWithOptions/FilePaths-4                                   	   29422	    204499 ns/op	  164134 B/op	    1610 allocs/op
+BenchmarkJoinWithOptions/Parsed-4                                      	 2475757	      2431 ns/op	    4104 B/op	      36 allocs/op
+BenchmarkJoinWriteResult-4                                             	   18157	    357118 ns/op	  138576 B/op	     583 allocs/op
+BenchmarkJoinHelpers/DefaultConfig-4                                   	317077190	        18.93 ns/op	       0 B/op	       0 allocs/op
+BenchmarkJoinHelpers/IsValidStrategy-4                                 	846075229	         7.190 ns/op	       0 B/op	       0 allocs/op
+BenchmarkJoinHelpers/ValidStrategies-4                                 	1000000000	         3.981 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/joiner	207.612s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/differ
+cpu: AMD EPYC 9V74 80-Core Processor                
+BenchmarkDiff/FilePath-4     	    6096	   1012849 ns/op	  714673 B/op	    7635 allocs/op
+BenchmarkDiff/Parsed-4       	  207156	     28586 ns/op	   21243 B/op	     330 allocs/op
+BenchmarkDiffMode/Simple-4   	  210340	     28565 ns/op	   21243 B/op	     330 allocs/op
+BenchmarkDiffMode/Breaking-4 	  210543	     29032 ns/op	   21243 B/op	     330 allocs/op
+BenchmarkDiffIncludeInfo/WithInfo-4         	  206137	     29189 ns/op	   21244 B/op	     330 allocs/op
+BenchmarkDiffIncludeInfo/WithoutInfo-4      	  202576	     29258 ns/op	   23036 B/op	     331 allocs/op
+BenchmarkDiffIdentical-4                    	  275740	     22209 ns/op	   15930 B/op	     279 allocs/op
+BenchmarkDiffWithOptions/FilePath-4         	    5918	   1006366 ns/op	  715320 B/op	    7642 allocs/op
+BenchmarkChangeString-4                     	 9225129	       647.2 ns/op	     400 B/op	      15 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/differ	55.584s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/generator
+cpu: AMD EPYC 9V74 80-Core Processor                
+BenchmarkGenerate/Types-4               	    2251	   2660536 ns/op	  104508 B/op	    1538 allocs/op
+BenchmarkGenerate/Client-4              	     900	   6528602 ns/op	  504957 B/op	    9132 allocs/op
+BenchmarkGenerate/Server-4              	    1136	   5280844 ns/op	  208228 B/op	    2728 allocs/op
+BenchmarkGenerate/All-4                 	     682	   8800343 ns/op	  553048 B/op	    8841 allocs/op
+BenchmarkTemplateBuffer_WithPool-4      	319672018	        18.83 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTemplateBuffer_WithoutPool-4   	20142673	       298.3 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/generator	53.330s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/builder
+cpu: AMD EPYC 9V45 96-Core Processor                
+BenchmarkBuilderNew-4                   	13449939	       446.6 ns/op	    1152 B/op	      18 allocs/op
+BenchmarkBuilderSetInfo-4               	13238578	       465.1 ns/op	    1264 B/op	      19 allocs/op
+BenchmarkSchemaFrom/Primitive-4         	 9864879	       606.2 ns/op	    2048 B/op	      19 allocs/op
+BenchmarkSchemaFrom/Struct-4            	  983974	      6160 ns/op	   17080 B/op	      72 allocs/op
+BenchmarkSchemaFrom/NestedStruct-4      	  633958	      9232 ns/op	   26472 B/op	     102 allocs/op
+BenchmarkSchemaFrom/Slice-4             	  969940	      6309 ns/op	   17976 B/op	      73 allocs/op
+BenchmarkSchemaFrom/Map-4               	  955917	      6264 ns/op	   17976 B/op	      73 allocs/op
+BenchmarkBuilderAddOperation/Simple-4   	  700786	      7988 ns/op	   20869 B/op	      95 allocs/op
+BenchmarkBuilderAddOperation/WithParams-4         	  565468	     10656 ns/op	   29184 B/op	     130 allocs/op
+BenchmarkBuilderAddOperation/WithRequestBody-4    	  473580	     13036 ns/op	   35370 B/op	     152 allocs/op
+BenchmarkBuilderBuild-4                           	  424723	     14218 ns/op	   37506 B/op	     189 allocs/op
+BenchmarkBuilderMarshal/YAML-4                    	   84568	     70173 ns/op	  132651 B/op	     663 allocs/op
+BenchmarkBuilderMarshal/JSON-4                    	  232807	     25338 ns/op	    8518 B/op	      38 allocs/op
+BenchmarkOASTag/Apply-4                           	14389932	       414.8 ns/op	    1248 B/op	       5 allocs/op
+BenchmarkOASTag/Parse-4                           	25901967	       230.8 ns/op	     336 B/op	       2 allocs/op
+BenchmarkBuilderFormParams/OAS2-4                 	 1000000	      5405 ns/op	   17364 B/op	      90 allocs/op
+BenchmarkBuilderFormParams/OAS3-4                 	 1323304	      4528 ns/op	   15020 B/op	      73 allocs/op
+BenchmarkSchemaNaming/default-4                   	 1529340	      3911 ns/op	   10707 B/op	      61 allocs/op
+BenchmarkSchemaNaming/pascal-4                    	 1504778	      3969 ns/op	   10731 B/op	      64 allocs/op
+BenchmarkSchemaNaming/camel-4                     	 1490391	      4034 ns/op	   10747 B/op	      65 allocs/op
+BenchmarkSchemaNaming/snake-4                     	 1485883	      4042 ns/op	   10739 B/op	      64 allocs/op
+BenchmarkSchemaNaming/kebab-4                     	 1473780	      4078 ns/op	   10755 B/op	      65 allocs/op
+BenchmarkSchemaNaming/type_only-4                 	 1555546	      3847 ns/op	   10667 B/op	      60 allocs/op
+BenchmarkSchemaNaming/full_path-4                 	 1556274	      3850 ns/op	   10763 B/op	      61 allocs/op
+BenchmarkGenericNaming/underscore-4               	 1000000	      5294 ns/op	   13139 B/op	      78 allocs/op
+BenchmarkGenericNaming/of-4                       	 1000000	      5341 ns/op	   13139 B/op	      78 allocs/op
+BenchmarkGenericNaming/for-4                      	 1000000	      5480 ns/op	   13163 B/op	      78 allocs/op
+BenchmarkGenericNaming/flat-4                     	 1000000	      5400 ns/op	   13123 B/op	      77 allocs/op
+BenchmarkGenericNaming/angle_brackets-4           	 1000000	      5382 ns/op	   13139 B/op	      78 allocs/op
+BenchmarkSchemaNameTemplate/simple-4              	  581506	     10371 ns/op	   19838 B/op	     132 allocs/op
+BenchmarkSchemaNameTemplate/pascal-4              	  433984	     13863 ns/op	   20790 B/op	     169 allocs/op
+BenchmarkSchemaNameTemplate/complex-4             	  386785	     15640 ns/op	   21422 B/op	     185 allocs/op
+BenchmarkSchemaNameTemplate/generic_aware-4       	  437668	     13943 ns/op	   20965 B/op	     168 allocs/op
+BenchmarkCaseConversions/toPascalCase-4           	52603738	       110.9 ns/op	      56 B/op	       3 allocs/op
+BenchmarkCaseConversions/toCamelCase-4            	34223169	       183.3 ns/op	      80 B/op	       4 allocs/op
+BenchmarkCaseConversions/toSnakeCase-4            	56361396	       105.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkCaseConversions/toKebabCase-4            	41224496	       147.6 ns/op	      80 B/op	       4 allocs/op
+BenchmarkCaseConversions_Separators/toPascalCase-4         	44489750	       132.4 ns/op	      56 B/op	       3 allocs/op
+BenchmarkCaseConversions_Separators/toCamelCase-4          	28527249	       207.4 ns/op	      88 B/op	       4 allocs/op
+BenchmarkCaseConversions_Separators/toSnakeCase-4          	43774209	       136.7 ns/op	      56 B/op	       3 allocs/op
+BenchmarkCaseConversions_Separators/toKebabCase-4          	35908354	       169.1 ns/op	      88 B/op	       4 allocs/op
+BenchmarkExtractGenericParams/simple-4                     	128889751	        46.64 ns/op	      24 B/op	       2 allocs/op
+BenchmarkExtractGenericParams/multi-4                      	74289946	        79.38 ns/op	      48 B/op	       3 allocs/op
+BenchmarkExtractGenericParams/nested-4                     	72267326	        84.15 ns/op	      40 B/op	       3 allocs/op
+BenchmarkExtractGenericParams/triple-4                     	77092753	        79.12 ns/op	      88 B/op	       4 allocs/op
+BenchmarkExtractGenericParams/deeply_nested-4              	41908728	       142.2 ns/op	      72 B/op	       4 allocs/op
+BenchmarkExtractGenericParams/none-4                       	809533630	         7.468 ns/op	       0 B/op	       0 allocs/op
+BenchmarkExtractBaseTypeName/generic-4                     	1000000000	         2.915 ns/op	       0 B/op	       0 allocs/op
+BenchmarkExtractBaseTypeName/non_generic-4                 	1000000000	         3.154 ns/op	       0 B/op	       0 allocs/op
+BenchmarkExtractBaseTypeName/nested-4                      	1000000000	         3.186 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSanitizeSchemaName/clean-4                        	203856666	        29.43 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSanitizeSchemaName/brackets-4                     	79084376	        74.63 ns/op	      32 B/op	       2 allocs/op
+BenchmarkSanitizeSchemaName/complex-4                      	40111681	       149.0 ns/op	      96 B/op	       4 allocs/op
+BenchmarkSanitizeSchemaName/spaces-4                       	100000000	        57.32 ns/op	      16 B/op	       1 allocs/op
+BenchmarkSchemaNamer_Name/default_simple-4                 	52038832	       115.9 ns/op	      72 B/op	       2 allocs/op
+BenchmarkSchemaNamer_Name/default_generic-4                	12204727	       486.5 ns/op	     272 B/op	      10 allocs/op
+BenchmarkSchemaNamer_Name/pascal_simple-4                  	31306708	       191.2 ns/op	      96 B/op	       5 allocs/op
+BenchmarkSchemaNamer_Name/pascal_generic-4                 	10085983	       606.8 ns/op	     336 B/op	      14 allocs/op
+BenchmarkSchemaNamer_Name/snake_nested-4                   	31119843	       193.4 ns/op	     104 B/op	       5 allocs/op
+BenchmarkSchemaNamer_BuildContext/simple-4                 	82405707	        71.06 ns/op	      48 B/op	       1 allocs/op
+BenchmarkSchemaNamer_BuildContext/generic-4                	13545037	       441.9 ns/op	     240 B/op	       9 allocs/op
+BenchmarkSchemaNamer_BuildContext/nested_generic-4         	13350470	       443.0 ns/op	     240 B/op	       9 allocs/op
+BenchmarkGenericNamingConfig/default-4                     	 1000000	      5443 ns/op	   13139 B/op	      78 allocs/op
+BenchmarkGenericNamingConfig/of_strategy-4                 	 1000000	      5354 ns/op	   13139 B/op	      78 allocs/op
+BenchmarkGenericNamingConfig/include_package-4             	 1000000	      5360 ns/op	   13339 B/op	      79 allocs/op
+BenchmarkGenericNamingConfig/apply_casing-4                	 1000000	      5313 ns/op	   13139 B/op	      78 allocs/op
+BenchmarkGenericNamingConfig/custom_separators-4           	 1000000	      5257 ns/op	   13163 B/op	      78 allocs/op
+BenchmarkBuilderWithNamingOptions/default-4                	  597931	     10174 ns/op	   26367 B/op	     135 allocs/op
+BenchmarkBuilderWithNamingOptions/with_pascal_naming-4     	  577440	     10503 ns/op	   26487 B/op	     145 allocs/op
+BenchmarkBuilderWithNamingOptions/with_template-4          	  305646	     19593 ns/op	   34514 B/op	     238 allocs/op
+BenchmarkBuilderWithNamingOptions/with_custom_func-4       	  561519	     10777 ns/op	   26487 B/op	     145 allocs/op
+BenchmarkBuilderWithNamingOptions/combined_pascal_of-4     	  555345	     10701 ns/op	   26487 B/op	     145 allocs/op
+BenchmarkSchemaNameFunc/simple_func_non_generic-4          	76604460	        76.33 ns/op	      48 B/op	       1 allocs/op
+BenchmarkSchemaNameFunc/simple_func_generic-4              	13406787	       448.8 ns/op	     240 B/op	       9 allocs/op
+BenchmarkSchemaNameFunc/complex_func_non_generic-4         	42187362	       143.8 ns/op	      80 B/op	       3 allocs/op
+BenchmarkSchemaNameFunc/complex_func_generic-4             	12409698	       473.0 ns/op	     264 B/op	      10 allocs/op
+BenchmarkFormatGenericSuffix/underscore-4                  	141757038	        42.30 ns/op	      32 B/op	       2 allocs/op
+BenchmarkFormatGenericSuffix/of-4                          	142481074	        42.04 ns/op	      32 B/op	       2 allocs/op
+BenchmarkFormatGenericSuffix/for-4                         	141678544	        42.18 ns/op	      32 B/op	       2 allocs/op
+BenchmarkFormatGenericSuffix/flat-4                        	283490908	        20.94 ns/op	      16 B/op	       1 allocs/op
+BenchmarkFormatGenericSuffix/angle-4                       	144170640	        41.67 ns/op	      32 B/op	       2 allocs/op
+BenchmarkSanitizeGenericParams/exclude_package-4           	53313020	       113.2 ns/op	      48 B/op	       1 allocs/op
+BenchmarkSanitizeGenericParams/include_package-4           	30066436	       195.6 ns/op	      96 B/op	       4 allocs/op
+BenchmarkSanitizeGenericParams/apply_casing-4              	28797626	       207.8 ns/op	      72 B/op	       4 allocs/op
+BenchmarkTemplateParsing/simple-4                          	 1638200	      3662 ns/op	    5849 B/op	      44 allocs/op
+BenchmarkTemplateParsing/pascal-4                          	 1000000	      5373 ns/op	    6433 B/op	      63 allocs/op
+BenchmarkTemplateParsing/complex-4                         	  899764	      6664 ns/op	    6993 B/op	      78 allocs/op
+BenchmarkTemplateParsing/full-4                            	  961545	      6416 ns/op	    7057 B/op	      76 allocs/op
+BenchmarkSanitizePath/short-4                              	970278428	         6.230 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSanitizePath/medium-4                             	156082861	        38.24 ns/op	      24 B/op	       1 allocs/op
+BenchmarkSanitizePath/long-4                               	99497347	        59.68 ns/op	      64 B/op	       1 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/builder	529.114s
+goos: linux
+goarch: amd64
+pkg: github.com/erraggy/oastools/walker
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkWalk_WithPooling-4          	 2144305	      2788 ns/op	    1768 B/op	      28 allocs/op
+BenchmarkWalk_WithMapRefTracking-4   	 2702739	      2224 ns/op	    1600 B/op	      24 allocs/op
+BenchmarkWalk_WithParentTracking/without_parent_tracking-4         	 1000000	      5182 ns/op	    3800 B/op	      50 allocs/op
+BenchmarkWalk_WithParentTracking/with_parent_tracking-4            	 1000000	      5642 ns/op	    4432 B/op	      62 allocs/op
+BenchmarkWalk_WithPostHandler-4                                    	   48208	    125152 ns/op	   78656 B/op	    1206 allocs/op
+BenchmarkWalk_WithRefTracking-4                                    	 1538667	      3897 ns/op	    2864 B/op	      43 allocs/op
+BenchmarkWalk_WithoutRefTracking-4                                 	 1500876	      4149 ns/op	    2816 B/op	      42 allocs/op
+BenchmarkWalkSmallDocument-4                                       	 3040646	      1974 ns/op	    1216 B/op	      20 allocs/op
+BenchmarkWalkMediumDocument-4                                      	   49815	    120749 ns/op	   73119 B/op	    1205 allocs/op
+BenchmarkWalkNoHandlers-4                                          	37392801	       157.5 ns/op	     368 B/op	       2 allocs/op
+BenchmarkWalkAllHandlers-4                                         	 2388766	      2509 ns/op	    1096 B/op	      21 allocs/op
+BenchmarkWalkSchemaOnly-4                                          	 2034769	      2949 ns/op	    2544 B/op	      31 allocs/op
+BenchmarkWalkWithStop-4                                            	  761338	      7861 ns/op	    2216 B/op	       5 allocs/op
+BenchmarkWalkOAS2-4                                                	 3060336	      1960 ns/op	    1160 B/op	      21 allocs/op
+BenchmarkWalkOperationsOnly-4                                      	  245965	     24450 ns/op	    7761 B/op	     203 allocs/op
+PASS
+ok  	github.com/erraggy/oastools/walker	95.558s
