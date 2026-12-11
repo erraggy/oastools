@@ -57,7 +57,8 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Deprecated operations
 - Removed optional parameters or optional properties
 - Removed an optional request body
-- Removed error response codes, response content types, response headers or links
+- Removed error response codes, response content types, response schemas, response headers or links
+- Removed a reusable parameter, request body, response, header, link, path item or media type definition
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`, or a response header's `type`
 - Relaxed constraints (a maximum raised, a minimum lowered)
@@ -87,7 +88,8 @@ Changes classified as **Info** are backward compatible and generally improve the
 - Added new endpoints
 - Added new operations to existing paths
 - Added new success response codes (e.g., adding `201` when `200` already exists)
-- Added new content types or response headers
+- Added new content types, response schemas or response headers
+- Added a reusable parameter, request body, response, header, link, path item or media type definition
 - Added enum values
 - Changed info, schema, response or response header descriptions, titles or the API version
 
@@ -107,12 +109,16 @@ These changes produce no output today:
 - Operation `security` requirements and OAuth scopes
 - Server variables
 - A `$ref` pointed at a different request body, response or schema, and changes to `const`, `patternProperties` or `$defs` ([#580](https://github.com/erraggy/oastools/issues/580))
-- Reusable request bodies, responses, headers, links, examples and callbacks, and OAS 2.0 root `responses`, even where an operation uses them ([#581](https://github.com/erraggy/oastools/issues/581)). A change to a reusable parameter is reported at each operation that uses it, though not for a parameter no operation uses
+- Reusable examples and callbacks, and an operation's `callbacks` and `servers` ([#581](https://github.com/erraggy/oastools/issues/581))
+- A media type's `encoding` and `itemSchema` ([#581](https://github.com/erraggy/oastools/issues/581))
+- A reusable definition or webhook that is written out in one document and is a `$ref` in the other ([#580](https://github.com/erraggy/oastools/issues/580))
 - OAS 2.0 parameter constraints, and `style`, `explode` or `content` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
 - Removing a `minimum`, `maximum`, length or count bound
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`
 - Adding or removing `multipleOf`
+
+A reusable definition is compared where it is declared, whether or not an operation uses it. A change to a reusable parameter is also reported at each operation that uses it.
 
 ---
 

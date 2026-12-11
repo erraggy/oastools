@@ -68,17 +68,26 @@ func parameterLabel(param *parser.Parameter) string {
 	return param.Name + ":" + param.In
 }
 
+// parameterKey is what matches a parameter of one document with one of the other:
+// its name and location, except that a body parameter's name has no effect.
+func parameterKey(param *parser.Parameter) string {
+	if param.In == parser.ParamInBody {
+		return parser.ParamInBody
+	}
+	return paramutil.Key(param)
+}
+
 // diffParametersUnified compares the parameter lists two operations effectively take.
 func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path string, result *DiffResult) {
 	// Build maps by name+in for easier comparison
 	sourceMap := make(map[string]*parser.Parameter)
 	for _, param := range source {
-		sourceMap[paramutil.Key(param)] = param
+		sourceMap[parameterKey(param)] = param
 	}
 
 	targetMap := make(map[string]*parser.Parameter)
 	for _, param := range target {
-		targetMap[paramutil.Key(param)] = param
+		targetMap[parameterKey(param)] = param
 	}
 
 	// Find removed parameters
@@ -200,7 +209,7 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryRequestBody,
-				SeverityError, nil, nil, fmt.Sprintf("request body media type %q removed", entry.name))
+				SeverityError, entry.value, nil, fmt.Sprintf("request body media type %q removed", entry.name))
 		}
 	}
 
@@ -209,7 +218,7 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryRequestBody,
-				SeverityInfo, nil, nil, fmt.Sprintf("request body media type %q added", targetEntry.name))
+				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("request body media type %q added", targetEntry.name))
 			continue
 		}
 
@@ -220,15 +229,17 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 
 // diffRequestBodyMediaTypeUnified compares request body MediaType objects
 func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	// Compare schemas if present
 	if source.Schema != nil && target.Schema != nil {
 		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	} else if source.Schema != nil && target.Schema == nil {
 		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryRequestBody,
-			SeverityError, nil, nil, "request body schema removed")
+			SeverityError, source.Schema, nil, "request body schema removed")
 	} else if source.Schema == nil && target.Schema != nil {
 		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryRequestBody,
-			SeverityWarning, nil, nil, "request body schema added")
+			SeverityWarning, nil, target.Schema, "request body schema added")
 	}
 
 	// Compare MediaType extensions
@@ -273,43 +284,41 @@ func (d *Differ) diffOperationUnified(source, target *parser.Operation, inherite
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
+// operationsOf returns the operations a path item holds in a document of the
+// given version, keyed by method. A document built in Go may name no version, and
+// every operation it holds then counts.
+func operationsOf(item *parser.PathItem, version parser.OASVersion) map[string]*parser.Operation {
+	if version == parser.Unknown {
+		version = parser.OASVersion320
+	}
+	return parser.GetOperations(item, version)
+}
+
 // diffPathItemUnified compares PathItem objects
 func (d *Differ) diffPathItemUnified(source, target *parser.PathItem, path string, result *DiffResult) {
-	operations := map[string]struct {
-		source *parser.Operation
-		target *parser.Operation
-	}{
-		"get":     {source.Get, target.Get},
-		"put":     {source.Put, target.Put},
-		"post":    {source.Post, target.Post},
-		"delete":  {source.Delete, target.Delete},
-		"options": {source.Options, target.Options},
-		"head":    {source.Head, target.Head},
-		"patch":   {source.Patch, target.Patch},
-		"trace":   {source.Trace, target.Trace},
+	source, target = orEmpty(source), orEmpty(target)
+	sourceOps := operationsOf(source, d.sourceVersion)
+	targetOps := operationsOf(target, d.targetVersion)
+	inherited := inheritedParams{source.Parameters, target.Parameters}
+
+	for method, sourceOp := range sourceOps {
+		targetOp := targetOps[method]
+		switch {
+		case sourceOp == nil:
+			// Reported below, if the target has it.
+		case targetOp == nil:
+			d.addChange(result, path+"."+parser.OperationPathSegment(source, method, sourceOp), ChangeTypeRemoved, CategoryOperation,
+				SeverityError, sourceOp, nil, fmt.Sprintf("operation %s removed", method))
+		default:
+			d.diffOperationUnified(sourceOp, targetOp, inherited, path+"."+parser.OperationPathSegment(source, method, sourceOp), result)
+		}
 	}
 
-	for method, ops := range operations {
-		opPath := fmt.Sprintf("%s.%s", path, method)
-
-		if ops.source == nil && ops.target == nil {
-			continue
+	for method, targetOp := range targetOps {
+		if targetOp != nil && sourceOps[method] == nil {
+			d.addChange(result, path+"."+parser.OperationPathSegment(target, method, targetOp), ChangeTypeAdded, CategoryOperation,
+				SeverityInfo, nil, targetOp, fmt.Sprintf("operation %s added", method))
 		}
-
-		if ops.source == nil && ops.target != nil {
-			d.addChange(result, opPath, ChangeTypeAdded, CategoryOperation,
-				SeverityInfo, nil, ops.target, fmt.Sprintf("operation %s added", method))
-			continue
-		}
-
-		if ops.source != nil && ops.target == nil {
-			d.addChange(result, opPath, ChangeTypeRemoved, CategoryOperation,
-				SeverityError, ops.source, nil, fmt.Sprintf("operation %s removed", method))
-			continue
-		}
-
-		// Compare operations
-		d.diffOperationUnified(ops.source, ops.target, inheritedParams{source.Parameters, target.Parameters}, opPath, result)
 	}
 
 	// Compare PathItem extensions
@@ -342,27 +351,22 @@ func (d *Differ) diffPathsUnified(source, target parser.Paths, path string, resu
 
 // diffComponentsUnified compares Components objects (OAS 3.x)
 func (d *Differ) diffComponentsUnified(source, target *parser.Components, path string, result *DiffResult) {
-	if source == nil && target == nil {
-		return
-	}
-
-	if source == nil {
-		d.addChange(result, path, ChangeTypeAdded, CategorySchema,
-			SeverityInfo, nil, nil, "components added")
-		return
-	}
-
-	if target == nil {
-		d.addChange(result, path, ChangeTypeRemoved, CategorySchema,
-			SeverityError, nil, nil, "components removed")
-		return
-	}
+	// A document without the Components Object defines nothing.
+	source, target = orEmpty(source), orEmpty(target)
 
 	// Compare schemas
 	d.diffSchemasUnified(source.Schemas, target.Schemas, path+".schemas", result)
 
 	// Compare security schemes
 	d.diffSecuritySchemesUnified(source.SecuritySchemes, target.SecuritySchemes, path+".securitySchemes", result)
+
+	// Compare the other reusable definitions
+	diffDefinitionsUnified(d, source.Parameters, target.Parameters, path+".parameters", "parameter", CategoryParameter, d.diffParameterDefinitionUnified, result)
+	diffDefinitionsUnified(d, source.RequestBodies, target.RequestBodies, path+".requestBodies", "request body", CategoryRequestBody, d.diffRequestBodyUnified, result)
+	diffDefinitionsUnified(d, source.Responses, target.Responses, path+".responses", "response", CategoryResponse, d.diffResponseUnified, result)
+	diffDefinitionsUnified(d, source.Headers, target.Headers, path+".headers", "header", CategoryResponse, d.diffHeaderUnified, result)
+	diffDefinitionsUnified(d, source.Links, target.Links, path+".links", "link", CategoryResponse, d.diffLinkUnified, result)
+	diffDefinitionsUnified(d, source.PathItems, target.PathItems, path+".pathItems", "path item", CategoryEndpoint, d.diffPathItemUnified, result)
 
 	// Compare mediaTypes (OAS 3.2+)
 	d.diffMediaTypesUnified(source.MediaTypes, target.MediaTypes, path+".mediaTypes", result)
@@ -371,38 +375,79 @@ func (d *Differ) diffComponentsUnified(source, target *parser.Components, path s
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
+// isRef reports whether a definition is written as a $ref. Its fields are then
+// elsewhere, so comparing it with one written out would report each of them as
+// removed or added.
+func isRef(definition any) bool {
+	switch v := definition.(type) {
+	case *parser.Parameter:
+		return v.Ref != ""
+	case *parser.RequestBody:
+		return v.Ref != ""
+	case *parser.Response:
+		return v.Ref != ""
+	case *parser.Header:
+		return v.Ref != ""
+	case *parser.Link:
+		return v.Ref != ""
+	case *parser.PathItem:
+		return v.Ref != ""
+	case *parser.MediaType:
+		// MediaType has no Ref field, so one written lands with the extensions.
+		_, ref := v.Extra["$ref"]
+		return ref
+	}
+	return false
+}
+
+// diffDefinitionsUnified compares a map of reusable definitions by name. Adding
+// or removing one changes nothing a client sends or receives until something
+// refers to it, so neither is breaking. compare is given an entry written with no
+// value as an empty definition.
+func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path, kind string, category ChangeCategory,
+	compare func(source, target *V, path string, result *DiffResult), result *DiffResult) {
+	for name, sourceValue := range source {
+		targetValue, exists := target[name]
+		if !exists {
+			d.addChange(result, path+"."+name, ChangeTypeRemoved, category,
+				SeverityWarning, sourceValue, nil, fmt.Sprintf("%s %q removed", kind, name))
+			continue
+		}
+		before, after := orEmpty(sourceValue), orEmpty(targetValue)
+		if isRef(before) != isRef(after) {
+			continue
+		}
+		compare(before, after, path+"."+name, result)
+	}
+
+	for name, targetValue := range target {
+		if _, exists := source[name]; !exists {
+			d.addChange(result, path+"."+name, ChangeTypeAdded, category,
+				SeverityInfo, nil, targetValue, fmt.Sprintf("%s %q added", kind, name))
+		}
+	}
+}
+
+// diffParameterDefinitionUnified compares a reusable parameter. An operation's
+// parameters are matched by name and location, but a definition is matched by
+// the name it is declared under, so either can differ here.
+func (d *Differ) diffParameterDefinitionUnified(source, target *parser.Parameter, path string, result *DiffResult) {
+	// A $ref declares no name or location of its own, and the caller passes two
+	// definitions only when both are written the same way.
+	if source.Ref == "" {
+		if source.In != target.In {
+			d.addChange(result, path+".in", ChangeTypeModified, CategoryParameter,
+				SeverityError, source.In, target.In, fmt.Sprintf("location changed from %q to %q", source.In, target.In))
+		}
+		if parameterKey(source) != parameterKey(&parser.Parameter{Name: target.Name, In: source.In}) {
+			d.addChange(result, path+".name", ChangeTypeModified, CategoryParameter,
+				SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
+		}
+	}
+	d.diffParameterUnified(source, target, path, result)
+}
+
 // diffMediaTypesUnified compares reusable MediaType definitions (OAS 3.2+)
 func (d *Differ) diffMediaTypesUnified(source, target map[string]*parser.MediaType, path string, result *DiffResult) {
-	// Build key sets
-	sourceKeys := make(map[string]bool)
-	targetKeys := make(map[string]bool)
-	for k := range source {
-		sourceKeys[k] = true
-	}
-	for k := range target {
-		targetKeys[k] = true
-	}
-
-	// Check for removed media types
-	for key := range sourceKeys {
-		if !targetKeys[key] {
-			d.addChange(result, path+"."+key, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, source[key], nil, fmt.Sprintf("mediaType %q removed", key))
-		}
-	}
-
-	// Check for added media types
-	for key := range targetKeys {
-		if !sourceKeys[key] {
-			d.addChange(result, path+"."+key, ChangeTypeAdded, CategorySchema,
-				SeverityInfo, nil, target[key], fmt.Sprintf("mediaType %q added", key))
-		}
-	}
-
-	// Compare existing media types
-	for key := range sourceKeys {
-		if targetKeys[key] {
-			d.diffMediaTypeUnified(source[key], target[key], path+"."+key, result)
-		}
-	}
+	diffDefinitionsUnified(d, source, target, path, "mediaType", CategorySchema, d.diffMediaTypeUnified, result)
 }

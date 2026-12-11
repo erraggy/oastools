@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -70,4 +72,25 @@ func TestSetupDiffFlags_UsageSeverities(t *testing.T) {
                 parameters, a raised maximum
     - Info:     Added endpoints, operations or optional parameters
 `)
+}
+
+// Breaking mode lists changes by category, and every category is listed.
+func TestHandleDiff_BreakingListsExtensionChanges(t *testing.T) {
+	spec := func(owner string) string {
+		path := filepath.Join(t.TempDir(), "api.yaml")
+		require.NoError(t, os.WriteFile(path, []byte(`
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths: {}
+x-owner: `+owner+`
+`), 0o600))
+		return path
+	}
+
+	var err error
+	output := captureStdout(t, func() {
+		err = HandleDiff([]string{"--breaking", spec("a"), spec("b")})
+	})
+	require.NoError(t, err)
+	assert.Contains(t, output, "document.x-owner")
 }

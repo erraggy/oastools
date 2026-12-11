@@ -9,6 +9,8 @@ import (
 
 // diffLinkUnified compares individual Link objects
 func (d *Differ) diffLinkUnified(source, target *parser.Link, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	if source.OperationRef != target.OperationRef {
 		d.addChange(result, path+".operationRef", ChangeTypeModified, CategoryResponse,
 			SeverityWarning, source.OperationRef, target.OperationRef, "operationRef changed")
@@ -35,10 +37,10 @@ func (d *Differ) diffResponseLinksUnified(source, target map[string]*parser.Link
 	}
 
 	// Find removed links
-	for name := range source {
+	for name, sourceLink := range source {
 		if _, exists := target[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.links.%s", path, name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response link %q removed", name))
+				SeverityWarning, sourceLink, nil, fmt.Sprintf("response link %q removed", name))
 		}
 	}
 
@@ -47,7 +49,7 @@ func (d *Differ) diffResponseLinksUnified(source, target map[string]*parser.Link
 		sourceLink, exists := source[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.links.%s", path, name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response link %q added", name))
+				SeverityInfo, nil, targetLink, fmt.Sprintf("response link %q added", name))
 			continue
 		}
 
@@ -63,24 +65,26 @@ func (d *Differ) diffResponseExamplesUnified(source, target map[string]any, path
 	}
 
 	// Find removed examples
-	for name := range source {
+	for name, sourceExample := range source {
 		if _, exists := target[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.examples.%s", path, name), ChangeTypeRemoved, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response example %q removed", name))
+				SeverityInfo, sourceExample, nil, fmt.Sprintf("response example %q removed", name))
 		}
 	}
 
 	// Find added examples (we don't deep-compare example values)
-	for name := range target {
+	for name, targetExample := range target {
 		if _, exists := source[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.examples.%s", path, name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response example %q added", name))
+				SeverityInfo, nil, targetExample, fmt.Sprintf("response example %q added", name))
 		}
 	}
 }
 
 // diffHeaderUnified compares individual Header objects
 func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	// Description change (simple only reports it always, breaking only if source had one)
 	if source.Description != target.Description {
 		if d.Mode == ModeSimple || source.Description != "" {
@@ -144,7 +148,7 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response header %q removed", entry.name))
+				SeverityWarning, entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
 		}
 	}
 
@@ -153,7 +157,7 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response header %q added", targetEntry.name))
+				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("response header %q added", targetEntry.name))
 			continue
 		}
 
@@ -162,18 +166,27 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	}
 }
 
+// diffResponseSchemaUnified compares the schema of a response body: a media
+// type's, or in OAS 2.0 the response's own.
+func (d *Differ) diffResponseSchemaUnified(source, target *parser.Schema, path string, result *DiffResult) {
+	switch {
+	case source != nil && target != nil:
+		d.diffSchemaUnified(source, target, path, result)
+	case source != nil:
+		d.addChange(result, path, ChangeTypeRemoved, CategoryResponse,
+			SeverityWarning, source, nil, "schema removed")
+	case target != nil:
+		d.addChange(result, path, ChangeTypeAdded, CategoryResponse,
+			SeverityInfo, nil, target, "schema added")
+	}
+}
+
 // diffMediaTypeUnified compares individual MediaType objects
 func (d *Differ) diffMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	// Compare schemas if present
-	if source.Schema != nil && target.Schema != nil {
-		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
-	} else if source.Schema != nil && target.Schema == nil {
-		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryResponse,
-			SeverityWarning, nil, nil, "schema removed")
-	} else if source.Schema == nil && target.Schema != nil {
-		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryResponse,
-			SeverityInfo, nil, nil, "schema added")
-	}
+	d.diffResponseSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 
 	// Compare MediaType extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
@@ -192,7 +205,7 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response media type %q removed", entry.name))
+				SeverityWarning, entry.value, nil, fmt.Sprintf("response media type %q removed", entry.name))
 		}
 	}
 
@@ -201,7 +214,7 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response media type %q added", targetEntry.name))
+				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("response media type %q added", targetEntry.name))
 			continue
 		}
 
@@ -212,12 +225,20 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 
 // diffResponseUnified compares individual Response objects
 func (d *Differ) diffResponseUnified(source, target *parser.Response, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	// Description change (simple mode always reports, breaking only if source had one)
 	if source.Description != target.Description {
 		if d.Mode == ModeSimple || source.Description != "" {
 			d.addChange(result, path+".description", ChangeTypeModified, CategoryResponse,
 				SeverityInfo, source.Description, target.Description, "response description changed")
 		}
+	}
+
+	// Compare the OAS 2.0 body schema. Against OAS 3.x it is not compared, since
+	// there the schema is under content.
+	if d.bothOAS2 {
+		d.diffResponseSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	}
 
 	// Compare Response headers

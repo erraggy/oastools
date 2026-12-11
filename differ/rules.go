@@ -113,10 +113,12 @@ type OperationRules struct {
 type ParameterRules struct {
 	// Removed configures the rule for when a parameter is removed.
 	// Default: SeverityError (required) / SeverityWarning (optional)
+	// A reusable parameter definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
 	// Added configures the rule for when a parameter is added.
 	// Default: SeverityError (required) / SeverityInfo (optional)
+	// A reusable parameter definition added: SeverityInfo
 	Added *BreakingChangeRule
 
 	// RequiredChanged configures the rule for required field changes.
@@ -148,10 +150,12 @@ type ParameterRules struct {
 type RequestBodyRules struct {
 	// Removed configures the rule for when a request body is removed.
 	// Default: SeverityError (required) / SeverityWarning (optional)
+	// A reusable request body definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
 	// Added configures the rule for when a request body is added.
 	// Default: SeverityError (required) / SeverityInfo (optional)
+	// A reusable request body definition added: SeverityInfo
 	Added *BreakingChangeRule
 
 	// RequiredChanged configures the rule for required field changes.
@@ -175,10 +179,12 @@ type RequestBodyRules struct {
 type ResponseRules struct {
 	// Removed configures the rule for when a response is removed.
 	// Default: SeverityError (success codes) / SeverityWarning (error codes)
+	// A reusable response, header or link definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
 	// Added configures the rule for when a response is added.
 	// Default: SeverityWarning (error codes) / SeverityInfo (others)
+	// A reusable response, header or link definition added: SeverityInfo
 	Added *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.
@@ -331,6 +337,7 @@ type ServerRules struct {
 type EndpointRules struct {
 	// Removed configures the rule for when an endpoint is removed.
 	// Default: SeverityCritical
+	// A webhook removed: SeverityError; a reusable path item definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
 	// Added configures the rule for when an endpoint is added.

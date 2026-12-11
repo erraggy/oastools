@@ -44,11 +44,11 @@ Changes are organized by the specification element that was modified:
 
 | Category | Description |
 |----------|-------------|
-| `CategoryEndpoint` | Path additions and removals |
+| `CategoryEndpoint` | Path and webhook additions and removals, and reusable path item definitions |
 | `CategoryOperation` | Operation additions, removals, `operationId` and deprecation |
-| `CategoryParameter` | Parameter changes, and enum value changes in any schema |
-| `CategoryRequestBody` | Request body additions, removals, `required` and media types |
-| `CategoryResponse` | Status codes, response headers, links and media types |
+| `CategoryParameter` | Parameter changes, reusable definitions included, and enum value changes in any schema |
+| `CategoryRequestBody` | Request body additions, removals, `required` and media types, reusable definitions included |
+| `CategoryResponse` | Status codes, response headers, links, media types and OAS 2.0 response schemas, reusable definitions included |
 | `CategorySchema` | Schema changes, wherever the schema is used |
 | `CategorySecurity` | Security scheme additions, removals and type changes |
 | `CategoryServer` | Server (and OAS 2.0 host and base path) changes |
@@ -63,7 +63,7 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 |----------|--------|----------|
 | `SeverityCritical` | Breaking - immediate client failure | Removed endpoint |
 | `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, schema type changes |
-| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, raised maximum |
+| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, removed reusable definition other than a schema or security scheme, raised maximum |
 | `SeverityInfo` | Non-breaking | Optional additions, entries removed from a schema's `required` list |
 
 [↑ Back to top](#top)
@@ -780,13 +780,15 @@ type Change struct {
     Severity    Severity       // critical, error, warning, info
     Path        string         // JSON path to changed element
     Message     string         // Human-readable description
-    OldValue    any            // Previous value (for modifications)
-    NewValue    any            // New value (for modifications)
+    OldValue    any            // Value in the source document, nil for additions
+    NewValue    any            // Value in the target document, nil for removals
     Line        int            // 1-based source line, 0 when unknown
     Column      int            // 1-based source column, 0 when unknown
     File        string         // Source file, empty when unknown
 }
 ```
+
+JSON has no spelling for `.inf` or `.nan`, so a result whose `OldValue` or `NewValue` holds one cannot be written as JSON. YAML output can.
 
 [↑ Back to top](#top)
 
