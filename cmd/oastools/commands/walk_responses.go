@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -109,7 +110,7 @@ func handleWalkResponses(args []string) error {
 			view := responseDetailView{
 				StatusCode: info.StatusCode,
 				Path:       info.PathTemplate,
-				Method:     strings.ToUpper(info.Method),
+				Method:     httputil.RequestMethod(info.Method),
 				Response:   info.Response,
 			}
 			if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
@@ -126,7 +127,7 @@ func handleWalkResponses(args []string) error {
 			info.StatusCode,
 			info.Response.Description,
 			info.PathTemplate,
-			strings.ToUpper(info.Method),
+			httputil.RequestMethod(info.Method),
 			FormatExtensions(info.Response.Extra),
 		})
 	}

@@ -709,6 +709,10 @@ func WithFormParam(name string, paramType any, opts ...ParamOption) OperationOpt
 // are defined, the resulting spec will fail OAS validation. Use WithResponse()
 // or WithDefaultResponse() to add responses. The builder package does not perform
 // OAS specification validation; use the validator package to validate built documents.
+//
+// An operation added for a method and path that already has one replaces it.
+// Whether each operationId is used once is checked when the document is built,
+// over the operations it then holds.
 func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Builder {
 	// Create operation config with defaults
 	cfg := &operationConfig{
@@ -718,19 +722,6 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 	// Apply all options
 	for _, opt := range opts {
 		opt(cfg)
-	}
-
-	// Check for duplicate operation ID
-	if cfg.operationID != "" {
-		if first, exists := b.operationIDLocations[cfg.operationID]; exists {
-			b.errors = append(b.errors, NewDuplicateOperationIDError(cfg.operationID, method, path, &first))
-		} else {
-			b.operationIDLocations[cfg.operationID] = operationLocation{
-				Method: method,
-				Path:   path,
-			}
-		}
-		b.operationIDs[cfg.operationID] = true
 	}
 
 	// Unwrap and process request body
@@ -906,37 +897,96 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 
 // setOperation assigns an operation to a path item based on HTTP method.
 // The path parameter provides error locality context (API path or webhook name).
+//
+// The lowercase or uppercase spelling of a method with a fixed field sets that
+// field. Any other token is a custom method, which OAS 3.2 holds in
+// additionalOperations under the spelling given, since that is the
+// capitalization sent in the request. A method that is not a token, or that
+// names a fixed field in some other capitalization, is refused.
 func (b *Builder) setOperation(pathItem *parser.PathItem, method, path string, op *parser.Operation) {
-	switch method {
-	case httputil.MethodGet, "GET":
+	fixed, ok := fixedFieldSpelling(method)
+	if !ok {
+		b.setAdditionalOperation(pathItem, method, path, op)
+		return
+	}
+	switch fixed {
+	case httputil.MethodGet:
 		pathItem.Get = op
-	case httputil.MethodPut, "PUT":
+	case httputil.MethodPut:
 		pathItem.Put = op
-	case httputil.MethodPost, "POST":
+	case httputil.MethodPost:
 		pathItem.Post = op
-	case httputil.MethodDelete, "DELETE":
+	case httputil.MethodDelete:
 		pathItem.Delete = op
-	case httputil.MethodOptions, "OPTIONS":
+	case httputil.MethodOptions:
 		pathItem.Options = op
-	case httputil.MethodHead, "HEAD":
+	case httputil.MethodHead:
 		pathItem.Head = op
-	case httputil.MethodPatch, "PATCH":
+	case httputil.MethodPatch:
 		pathItem.Patch = op
-	case httputil.MethodTrace, "TRACE":
+	case httputil.MethodTrace:
 		if b.version >= parser.OASVersion300 {
 			pathItem.Trace = op
 		} else {
 			b.errors = append(b.errors, NewUnsupportedMethodError("TRACE", path, "3.0.0"))
 		}
-	case httputil.MethodQuery, "QUERY":
+	case httputil.MethodQuery:
 		if b.version >= parser.OASVersion320 {
 			pathItem.Query = op
 		} else {
 			b.errors = append(b.errors, NewUnsupportedMethodError("QUERY", path, "3.2.0"))
 		}
-	default:
-		b.errors = append(b.errors, NewInvalidMethodError(method, path))
 	}
+}
+
+// setAdditionalOperation stores op under a custom method in the path item's
+// additionalOperations, which OAS 3.2 introduced.
+func (b *Builder) setAdditionalOperation(pathItem *parser.PathItem, method, path string, op *parser.Operation) {
+	if !isCustomMethod(method) {
+		b.errors = append(b.errors, NewInvalidMethodError(method, path))
+		return
+	}
+	if b.version < parser.OASVersion320 {
+		b.errors = append(b.errors, NewUnsupportedMethodError(method, path, "3.2.0"))
+		return
+	}
+	if pathItem.AdditionalOperations == nil {
+		pathItem.AdditionalOperations = make(map[string]*parser.Operation)
+	}
+	pathItem.AdditionalOperations[method] = op
+}
+
+// isCustomMethod reports whether method can be a key of additionalOperations:
+// a token (RFC 9110 section 9.1) that names no fixed-field method in any
+// capitalization.
+func isCustomMethod(method string) bool {
+	_, fixed := httputil.FixedFieldMethod(method)
+	return !fixed && httputil.IsToken(method)
+}
+
+// fixedFieldSpelling reports whether method is the lowercase or the uppercase
+// spelling of a method a Path Item Object has a fixed field for, and returns the
+// method's lowercase name. Any other capitalization is not a fixed-field
+// spelling.
+func fixedFieldSpelling(method string) (string, bool) {
+	fixed, ok := httputil.FixedFieldMethod(method)
+	if !ok {
+		return "", false
+	}
+	if method == fixed || isUpperASCII(method) {
+		return fixed, true
+	}
+	return "", false
+}
+
+// isUpperASCII reports whether s holds only uppercase ASCII letters.
+func isUpperASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 'A' || s[i] > 'Z' {
+			return false
+		}
+	}
+	return true
 }
 
 // buildFormParamSchema builds a schema for form parameters in OAS 3.x.

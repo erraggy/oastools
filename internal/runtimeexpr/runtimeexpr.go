@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/erraggy/oastools/internal/httputil"
 )
 
 const (
@@ -143,21 +145,11 @@ func checkToken(token string) error {
 		return errors.New("header reference needs a token")
 	}
 	for i := 0; i < len(token); i++ {
-		if !isTokenChar(token[i]) {
+		if !httputil.IsTokenChar(token[i]) {
 			return fmt.Errorf("header token contains %q, which is not a token character", token[i])
 		}
 	}
 	return nil
-}
-
-// isTokenChar is `tchar`: the characters RFC 9110 section 5.6.2 allows in a
-// header field name.
-func isTokenChar(c byte) bool {
-	switch {
-	case c >= '0' && c <= '9', c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
-		return true
-	}
-	return strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
 }
 
 // checkPointer applies `json-pointer` (RFC 6901): empty, or a run of `/` and

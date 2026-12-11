@@ -2,12 +2,15 @@ package builder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"sync"
 
 	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -18,12 +21,15 @@ import (
 // Create separate ServerBuilder instances for concurrent operations.
 type ServerBuilder struct {
 	*Builder
-	mu           sync.RWMutex
-	handlers     map[string]map[string]HandlerFunc // path -> method -> handler
-	middleware   []Middleware
-	router       RouterStrategy
-	errorHandler ErrorHandler
-	config       serverBuilderConfig
+	mu       sync.RWMutex
+	handlers map[string]map[string]HandlerFunc // path -> method -> handler
+	// handlerErrors holds what Handle and HandleFunc refused, one per method
+	// and path. They fail BuildServer and leave the document's own errors alone.
+	handlerErrors []*BuilderError
+	middleware    []Middleware
+	router        RouterStrategy
+	errorHandler  ErrorHandler
+	config        serverBuilderConfig
 }
 
 // NewServerBuilder creates a ServerBuilder for the specified OAS version.
@@ -124,7 +130,8 @@ func (s *ServerBuilder) AddOperation(method, path string, opts ...OperationOptio
 		opt(cfg)
 	}
 
-	// Register handler if provided (keyed by method+path)
+	// Register handler if provided (keyed by method+path). A method no route
+	// can answer is reported by Builder.AddOperation below.
 	if cfg.handler != nil {
 		s.registerHandler(method, path, cfg.handler)
 	}
@@ -134,14 +141,21 @@ func (s *ServerBuilder) AddOperation(method, path string, opts ...OperationOptio
 	return s
 }
 
-// registerHandler stores a handler for the given method and path.
-func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc) {
+// registerHandler stores a handler for the given method and path, keyed by the
+// method its route answers. It reports false, storing nothing, for a method
+// that is not a token, or that names a fixed field in a capitalization other
+// than lowercase or uppercase.
+func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc) bool {
+	if _, fixed := fixedFieldSpelling(method); !fixed && !isCustomMethod(method) {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.handlers[path] == nil {
 		s.handlers[path] = make(map[string]HandlerFunc)
 	}
-	s.handlers[path][method] = handler
+	s.handlers[path][httputil.RequestMethod(method)] = handler
+	return true
 }
 
 // AddTag adds a tag definition. Overrides Builder.AddTag to maintain fluent chaining.
@@ -171,9 +185,30 @@ func (s *ServerBuilder) SetSecurity(requirements ...parser.SecurityRequirement) 
 //	srv.Handle(http.MethodGet, "/pets", func(ctx context.Context, req *builder.Request) builder.Response {
 //		return builder.JSON(http.StatusOK, pets)
 //	})
+//
+// The method is spelled as for AddOperation: a fixed method in lowercase or
+// uppercase, or a custom method exactly as its operation gives it. A method that
+// is not a token, or a fixed method in another capitalization, is an error from
+// BuildServer. A handler for an operation the document does not hold is never
+// called.
 func (s *ServerBuilder) Handle(method, path string, handler HandlerFunc) *ServerBuilder {
-	s.registerHandler(method, path, handler)
+	if !s.registerHandler(method, path, handler) {
+		s.refuseHandler(method, path)
+	}
 	return s
+}
+
+// refuseHandler records that a handler was given a method no operation can
+// have, once per method and path.
+func (s *ServerBuilder) refuseHandler(method, path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.handlerErrors {
+		if e.Method == method && e.Path == path {
+			return
+		}
+	}
+	s.handlerErrors = append(s.handlerErrors, NewInvalidMethodError(method, path))
 }
 
 // HandleFunc registers a handler using a standard http.HandlerFunc signature.
@@ -233,7 +268,15 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 	// Build the OAS document
 	doc, err := s.buildDocument()
 	if err != nil {
-		return nil, fmt.Errorf("builder: failed to build OAS document: %w", err)
+		err = fmt.Errorf("builder: failed to build OAS document: %w", err)
+		if handlerErr := s.handlerError(); handlerErr != nil {
+			err = errors.Join(err, handlerErr)
+		}
+		return nil, err
+	}
+
+	if err := s.handlerError(); err != nil {
+		return nil, err
 	}
 
 	// Create ParseResult for httpvalidator
@@ -282,6 +325,20 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 		ParseResult: parseResult,
 		Validator:   validator,
 	}, nil
+}
+
+// handlerError returns what Handle and HandleFunc refused, or nil.
+func (s *ServerBuilder) handlerError() error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.handlerErrors) == 0 {
+		return nil
+	}
+	errs := make([]error, len(s.handlerErrors))
+	for i, e := range s.handlerErrors {
+		errs[i] = e
+	}
+	return fmt.Errorf("builder: cannot register %d handler(s): %w", len(errs), errors.Join(errs...))
 }
 
 // routerForBuild returns the router to build with. A configured not-found
@@ -342,40 +399,35 @@ func (s *ServerBuilder) buildRoutes() []operationRoute {
 	return routes
 }
 
-// routesFromPathItem extracts routes from a PathItem.
+// routesFromPathItem extracts routes from a PathItem: one per operation the
+// document's version has, sorted by the method's key. A fixed-field operation
+// is routed by its uppercase method and a custom one by its key as written. An
+// additionalOperations key that names a fixed-field method or is not a token
+// gets no route: the specification forbids the first, and no request can carry
+// the second.
 func (s *ServerBuilder) routesFromPathItem(path string, pathItem *parser.PathItem) []operationRoute {
-	routes := make([]operationRoute, 0)
+	ops := parser.GetOperations(pathItem, s.version)
+	routes := make([]operationRoute, 0, len(ops))
 
-	methodOps := []struct {
-		method string
-		op     *parser.Operation
-	}{
-		{http.MethodGet, pathItem.Get},
-		{http.MethodPost, pathItem.Post},
-		{http.MethodPut, pathItem.Put},
-		{http.MethodDelete, pathItem.Delete},
-		{http.MethodPatch, pathItem.Patch},
-		{http.MethodHead, pathItem.Head},
-		{http.MethodOptions, pathItem.Options},
-		{http.MethodTrace, pathItem.Trace},
-	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	methodHandlers := s.handlers[path]
 
-	for _, mo := range methodOps {
-		if mo.op != nil {
-			var handler HandlerFunc
-			s.mu.RLock()
-			if methodHandlers, ok := s.handlers[path]; ok {
-				handler = methodHandlers[mo.method]
-			}
-			s.mu.RUnlock()
-
-			routes = append(routes, operationRoute{
-				Method:      mo.method,
-				Path:        path,
-				OperationID: mo.op.OperationID,
-				Handler:     handler,
-			})
+	for _, key := range maputil.SortedKeys(ops) {
+		op := ops[key]
+		if op == nil {
+			continue
 		}
+		method := httputil.RequestMethod(key)
+		if method == key && !isCustomMethod(key) {
+			continue
+		}
+		routes = append(routes, operationRoute{
+			Method:      method,
+			Path:        path,
+			OperationID: op.OperationID,
+			Handler:     methodHandlers[method],
+		})
 	}
 
 	return routes

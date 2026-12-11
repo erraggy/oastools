@@ -363,16 +363,6 @@ func TestWithParameterRef(t *testing.T) {
 	assert.Equal(t, "#/components/parameters/PageLimit", params[0].Ref)
 }
 
-func TestBuilder_AddOperation_UnsupportedMethod(t *testing.T) {
-	b := New(parser.OASVersion320).
-		SetTitle("Test").
-		SetVersion("1.0.0").
-		AddOperation("INVALID", "/test")
-
-	require.Len(t, b.errors, 1)
-	assert.Contains(t, b.errors[0].Error(), "unsupported HTTP method")
-}
-
 func TestBuilder_AddOperation_QueryMethod_OAS32(t *testing.T) {
 	// QUERY method should work in OAS 3.2.0
 	b := New(parser.OASVersion320).

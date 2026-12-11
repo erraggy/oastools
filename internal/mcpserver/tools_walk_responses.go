@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -85,7 +86,7 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 				if info.Method == "" {
 					return []string{"(component)"}
 				}
-				return []string{strings.ToUpper(info.Method)}
+				return []string{httputil.RequestMethod(info.Method)}
 			default:
 				return nil
 			}
@@ -121,7 +122,7 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 			output.Responses = append(output.Responses, responseDetail{
 				Status:   info.StatusCode,
 				Path:     info.PathTemplate,
-				Method:   strings.ToUpper(info.Method),
+				Method:   httputil.RequestMethod(info.Method),
 				Response: info.Response,
 			})
 		}
@@ -131,7 +132,7 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 			s := responseSummary{
 				Status: info.StatusCode,
 				Path:   info.PathTemplate,
-				Method: strings.ToUpper(info.Method),
+				Method: httputil.RequestMethod(info.Method),
 			}
 			if info.Response != nil {
 				s.Description = info.Response.Description

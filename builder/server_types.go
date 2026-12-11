@@ -16,7 +16,10 @@ type HandlerFunc func(ctx context.Context, req *Request) Response
 
 // Request contains validated request data passed to operation handlers.
 type Request struct {
-	// HTTPRequest is the original HTTP request.
+	// HTTPRequest is the original HTTP request. Its Body is left readable from
+	// the start, whatever the server read of it: the whole body, or the bytes
+	// that arrived and then the read error when the read failed. Closing it
+	// closes the original body.
 	HTTPRequest *http.Request
 
 	// PathParams contains the extracted and validated path parameters.
@@ -35,7 +38,10 @@ type Request struct {
 	// Body is the unmarshaled request body (typically a map or struct).
 	Body any
 
-	// RawBody is the raw request body bytes.
+	// RawBody is the raw request body bytes. It is nil for a multipart body
+	// (read it with HTTPRequest.FormFile), for a body over 10 MiB, and for a
+	// body that failed to read. HTTPRequest.Body reads it in each case (for a
+	// failed read, the bytes that arrived and then the error).
 	RawBody []byte
 
 	// OperationID is the operation ID for this request.

@@ -173,7 +173,7 @@ func pathMethods(pi *parser.PathItem) string {
 	if len(pi.AdditionalOperations) > 0 {
 		extra := make([]string, 0, len(pi.AdditionalOperations))
 		for m := range pi.AdditionalOperations {
-			extra = append(extra, strings.ToUpper(m))
+			extra = append(extra, m)
 		}
 		slices.Sort(extra)
 		methods = append(methods, extra...)

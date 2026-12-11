@@ -15,8 +15,8 @@ package validator
 import (
 	"fmt"
 	"slices"
-	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -99,15 +99,13 @@ func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix st
 // specification only says a key keeps the capitalization sent on the wire.
 func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, prefix string, result *ValidationResult) {
 	for key := range item.AdditionalOperations {
-		for _, entry := range pathItemOperations {
-			if !strings.EqualFold(key, entry.method) {
-				continue
-			}
-			v.addError(result, prefix+".additionalOperations."+key,
-				fmt.Sprintf("additionalOperations key %q names the method of the fixed field %q (compared ignoring case): the map must not contain an entry for a method a Path Item defines with a fixed field", key, entry.method),
-				withSpecRef(refPathItem), withValue(key))
-			break
+		method, fixed := httputil.FixedFieldMethod(key)
+		if !fixed {
+			continue
 		}
+		v.addError(result, prefix+".additionalOperations."+key,
+			fmt.Sprintf("additionalOperations key %q names the method of the fixed field %q (compared ignoring case): the map must not contain an entry for a method a Path Item defines with a fixed field", key, method),
+			withSpecRef(refPathItem), withValue(key))
 	}
 }
 
@@ -117,7 +115,7 @@ func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, 
 // or an empty key can never be sent on the wire.
 func (v *Validator) reportAdditionalOperationsKeyTokens(item *parser.PathItem, prefix string, result *ValidationResult) {
 	for key := range item.AdditionalOperations {
-		if rfc9110Token.MatchString(key) {
+		if httputil.IsToken(key) {
 			continue
 		}
 		v.addError(result, prefix+".additionalOperations."+key,

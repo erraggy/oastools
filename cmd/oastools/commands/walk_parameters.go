@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -125,7 +126,7 @@ func handleWalkParameters(args []string) error {
 		for _, info := range filtered {
 			view := parameterDetailView{
 				Path:      info.PathTemplate,
-				Method:    strings.ToUpper(info.Method),
+				Method:    httputil.RequestMethod(info.Method),
 				Parameter: info.Parameter,
 			}
 			if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
@@ -144,7 +145,7 @@ func handleWalkParameters(args []string) error {
 			info.In,
 			fmt.Sprintf("%v", info.Parameter.Required),
 			info.PathTemplate,
-			strings.ToUpper(info.Method),
+			httputil.RequestMethod(info.Method),
 			FormatExtensions(info.Parameter.Extra),
 		})
 	}

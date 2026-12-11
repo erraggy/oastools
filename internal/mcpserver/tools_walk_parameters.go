@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -122,7 +123,7 @@ func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkP
 			output.Parameters = append(output.Parameters, parameterDetail{
 				Name:      info.Name,
 				Path:      info.PathTemplate,
-				Method:    strings.ToUpper(info.Method),
+				Method:    httputil.RequestMethod(info.Method),
 				Parameter: info.Parameter,
 			})
 		}
@@ -133,7 +134,7 @@ func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkP
 				Name:     info.Name,
 				In:       info.In,
 				Path:     info.PathTemplate,
-				Method:   strings.ToUpper(info.Method),
+				Method:   httputil.RequestMethod(info.Method),
 				Required: info.Parameter.Required,
 				Type:     parameterTypeString(info.Parameter),
 			})

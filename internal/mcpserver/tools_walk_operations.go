@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -88,7 +89,7 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 				}
 				return op.Operation.Tags
 			case groupByMethod:
-				return []string{strings.ToUpper(op.Method)}
+				return []string{httputil.RequestMethod(op.Method)}
 			default:
 				return nil
 			}
@@ -122,7 +123,7 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 		output.Operations = makeSlice[operationDetail](len(returned))
 		for _, op := range returned {
 			output.Operations = append(output.Operations, operationDetail{
-				Method:    strings.ToUpper(op.Method),
+				Method:    httputil.RequestMethod(op.Method),
 				Path:      op.PathTemplate,
 				Operation: op.Operation,
 			})
@@ -131,7 +132,7 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 		output.Summaries = makeSlice[operationSummary](len(returned))
 		for _, op := range returned {
 			output.Summaries = append(output.Summaries, operationSummary{
-				Method:      strings.ToUpper(op.Method),
+				Method:      httputil.RequestMethod(op.Method),
 				Path:        op.PathTemplate,
 				OperationID: op.Operation.OperationID,
 				Summary:     op.Operation.Summary,

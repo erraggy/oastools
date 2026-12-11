@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -159,7 +160,7 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 			output.Headers = append(output.Headers, headerDetail{
 				Name:     info.Name,
 				Path:     info.Path,
-				Method:   strings.ToUpper(info.Method),
+				Method:   httputil.RequestMethod(info.Method),
 				Status:   info.StatusCode,
 				Encoding: info.Encoding,
 				Header:   info.Header,
@@ -171,7 +172,7 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 			s := headerSummary{
 				Name:     info.Name,
 				Path:     info.Path,
-				Method:   strings.ToUpper(info.Method),
+				Method:   httputil.RequestMethod(info.Method),
 				Status:   info.StatusCode,
 				Encoding: info.Encoding,
 			}

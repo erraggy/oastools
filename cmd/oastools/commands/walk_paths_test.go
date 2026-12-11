@@ -174,6 +174,14 @@ func TestPathMethods(t *testing.T) {
 			pi:   &parser.PathItem{Delete: &parser.Operation{}},
 			want: "DELETE",
 		},
+		{
+			name: "custom methods keep their capitalization",
+			pi: &parser.PathItem{
+				Query:                &parser.Operation{},
+				AdditionalOperations: map[string]*parser.Operation{"Purge": {}, "LINK": {}},
+			},
+			want: "QUERY, LINK, Purge",
+		},
 	}
 
 	for _, tt := range tests {
