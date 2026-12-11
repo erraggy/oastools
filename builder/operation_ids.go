@@ -52,8 +52,9 @@ func (b *Builder) duplicateOperationIDErrors() []*BuilderError {
 // share an operationId, which says whether the sorted pass is needed. It reads
 // every operation field of a Path Item whatever the version, in no particular
 // order and without building a map for each, so it may say yes for a document
-// whose repeat is in a field the version lacks, and never says no for one that
-// has a repeat.
+// whose repeat is in a field the version lacks or in an additionalOperations
+// entry keyed by a fixed field's name, and never says no for one that has a
+// repeat.
 func (b *Builder) repeatsAnOperationID() bool {
 	var seen map[string]struct{}
 	repeats := func(op *parser.Operation) bool {
