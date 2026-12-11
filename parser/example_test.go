@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools/parser"
+	"go.yaml.in/yaml/v4"
 )
 
 // Example demonstrates basic usage of the parser to parse an OpenAPI specification file.
@@ -572,6 +573,26 @@ paths: {}
 	// region: default "", has default: true
 	// version: default "", has default: false
 	// built: has default: true
+}
+
+// ExampleOperation_security demonstrates that an empty Security list is written
+// while a nil one is not. An empty list opts the operation out of the document's
+// security requirements, and a nil list inherits them.
+func ExampleOperation_security() {
+	public := &parser.Operation{Summary: "Health check", Security: []parser.SecurityRequirement{}}
+	inherited := &parser.Operation{Summary: "List pets"}
+
+	for _, op := range []*parser.Operation{public, inherited} {
+		out, err := yaml.Marshal(op)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Print(string(out))
+	}
+	// Output:
+	// summary: Health check
+	// security: []
+	// summary: List pets
 }
 
 // ExampleSourceMap_GetPath shows how to find the line and column of a node from

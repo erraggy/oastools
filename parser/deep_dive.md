@@ -520,7 +520,7 @@ target.Extra = parser.DeepCopyExtensions(source.Extra)
 target.Security = parser.DeepCopySecurityRequirements(source.Security)
 ```
 
-Both copy nil to nil, so an object with no extensions does not gain an empty map.
+Both copy nil to nil and empty to empty, so an object with no extensions does not gain an empty map, and an operation's `security: []` (no security) does not turn into a missing `security` (inherit the document's).
 
 [Back to top](#top)
 
