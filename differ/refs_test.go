@@ -952,3 +952,21 @@ func TestDiffComposedExternalRefIsNotAComponent(t *testing.T) {
 	target := respDoc("3.0.3", `{anyOf: [`+ref("Str")+`, {$ref: Str}]}`)
 	assert.Empty(t, diffCaseSpecs(t, source, target).Changes)
 }
+
+// A request body whose $refs only lead back to themselves is not known to be
+// required.
+func TestDiffRequestBodyRefLoop(t *testing.T) {
+	const components = `
+components:
+  requestBodies:
+    Self: {$ref: "#/components/requestBodies/Self"}
+    A: {$ref: "#/components/requestBodies/B"}
+    B: {$ref: "#/components/requestBodies/A"}
+`
+	const head = "openapi: 3.0.3\ninfo: {title: T, version: \"1\"}\npaths:\n  /a:\n    post:\n      responses: {\"204\": {description: ok}}\n"
+	for _, name := range []string{"Self", "A"} {
+		target := head + "      requestBody: {$ref: \"#/components/requestBodies/" + name + "\"}" + components
+		assert.Equal(t, []string{"info added document.paths./a.post.requestBody"},
+			gradedSummaries(diffCaseSpecs(t, head+components, target)), name)
+	}
+}

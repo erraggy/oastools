@@ -128,13 +128,20 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 // through the document's reusable request bodies however long the chain is. One
 // that cannot be followed, or that loops, is not known to be required.
 func requestBodyRequired(bodies map[string]*parser.RequestBody, body *parser.RequestBody) bool {
-	// Following more bodies than there are has passed one of them twice.
-	for range len(bodies) + 1 {
+	var seen map[string]bool
+	for body != nil {
 		if body.Ref == "" {
 			return body.Required
 		}
+		if seen[body.Ref] {
+			break
+		}
+		if seen == nil {
+			seen = make(map[string]bool)
+		}
+		seen[body.Ref] = true
 		var ok bool
-		if _, body, ok = pathutil.LookupComponent(bodies, body.Ref, pathutil.RefPrefixRequestBodies); !ok || body == nil {
+		if _, body, ok = pathutil.LookupComponent(bodies, body.Ref, pathutil.RefPrefixRequestBodies); !ok {
 			break
 		}
 	}
