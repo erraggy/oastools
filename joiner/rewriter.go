@@ -481,11 +481,9 @@ func (r *SchemaRewriter) rewritePathItem(pathItem *parser.PathItem) {
 		return
 	}
 
-	// Rewrite $ref
-	if pathItem.Ref != "" {
-		// Path items have their own reference space
-		return
-	}
+	// A path item's own $ref names another path item, never a schema, and the
+	// fields beside it are still part of the document, so they are rewritten
+	// whether or not it has one.
 
 	// Rewrite parameters
 	for _, param := range pathItem.Parameters {

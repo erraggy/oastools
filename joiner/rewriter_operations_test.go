@@ -186,8 +186,13 @@ func TestJoinRewritesQueryAndAdditionalOperations(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			leftBefore, rightBefore := snapshot(t, tt.left), snapshot(t, tt.right)
+
 			res, err := JoinWithOptions(append([]Option{WithParsed(tt.left, tt.right)}, tt.opts...)...)
 			require.NoError(t, err)
+
+			assert.Equal(t, leftBefore, snapshot(t, tt.left), "the left input was changed")
+			assert.Equal(t, rightBefore, snapshot(t, tt.right), "the right input was changed")
 
 			doc := res.Document.(*parser.OAS3Document)
 			for path, want := range tt.want {
