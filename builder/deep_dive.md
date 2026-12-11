@@ -1054,7 +1054,7 @@ srv.AddOperation("PURGE", "/cache",
 )
 ```
 
-A handler can read the request body from `r.Body` or `r.FormValue` (an `http.HandlerFunc`, or `req.HTTPRequest` in a typed handler), or from `req.RawBody`. `RawBody` is nil for a multipart body (read it with `r.FormFile`), for a body over 10 MiB, and for a body that failed to read; `r.Body` still yields the whole body in those cases, or the read error after the bytes that arrived.
+A handler can read the request body from `r.Body` or `r.FormValue` (an `http.HandlerFunc`, or `req.HTTPRequest` in a typed handler), or from `req.RawBody`. `RawBody` is nil for a multipart body (read it with `r.FormFile`), for a body over 10 MiB, and for a body that failed to read; `r.Body` still yields the whole body in those cases, or the read error after the bytes that arrived. Request validation runs first: it refuses a body over its own 10 MiB limit with 400 when the operation declares a schema for it, so a handler sees such a body only where validation is off or has no schema to apply.
 
 **Testing Utilities:**
 

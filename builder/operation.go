@@ -951,7 +951,7 @@ func (b *Builder) setOperation(pathItem *parser.PathItem, method, path string, o
 // setAdditionalOperation stores op under a custom method in the path item's
 // additionalOperations, which OAS 3.2 introduced.
 func (b *Builder) setAdditionalOperation(pathItem *parser.PathItem, method, path string, op *parser.Operation) {
-	if _, fixed := httputil.FixedFieldMethod(method); fixed || !httputil.IsToken(method) {
+	if !isCustomMethod(method) {
 		b.errors = append(b.errors, NewInvalidMethodError(method, path))
 		return
 	}
@@ -963,6 +963,14 @@ func (b *Builder) setAdditionalOperation(pathItem *parser.PathItem, method, path
 		pathItem.AdditionalOperations = make(map[string]*parser.Operation)
 	}
 	pathItem.AdditionalOperations[method] = op
+}
+
+// isCustomMethod reports whether method can be a key of additionalOperations:
+// a token (RFC 9110 section 9.1) that names no fixed-field method in any
+// capitalization.
+func isCustomMethod(method string) bool {
+	_, fixed := httputil.FixedFieldMethod(method)
+	return !fixed && httputil.IsToken(method)
 }
 
 // fixedFieldSpelling reports whether method is the lowercase or the uppercase

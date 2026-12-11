@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -161,11 +162,12 @@ func (v *Validator) getPathItem(pathTemplate string) *parser.PathItem {
 
 // getOperation returns the Operation for the given path and HTTP method.
 //
-// A fixed-field method matches whatever its capitalization. QUERY and the
-// custom methods of additionalOperations exist from OAS 3.2, and a custom
-// method matches only the key spelled exactly as sent, which is what the
-// specification says the key is. A method naming a fixed field never reaches
-// additionalOperations, so an entry keyed GET or get answers no request.
+// A fixed-field method matches whatever its capitalization, in a document whose
+// version has the field: TRACE from OAS 3.0 and QUERY from 3.2. The custom
+// methods of additionalOperations exist from 3.2 too, and one matches only the
+// key spelled exactly as sent, which is what the specification says the key is.
+// A method naming a fixed field never reaches additionalOperations, so an entry
+// keyed GET or get answers no request.
 func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation {
 	pathItem := v.getPathItem(pathTemplate)
 	if pathItem == nil {
@@ -188,14 +190,17 @@ func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation 
 	case http.MethodOptions:
 		return pathItem.Options
 	case http.MethodTrace:
+		if !v.admits(parser.OASVersion300) {
+			return nil
+		}
 		return pathItem.Trace
 	case methodQuery:
-		if !v.admitsOAS32Methods() {
+		if !v.admits(parser.OASVersion320) {
 			return nil
 		}
 		return pathItem.Query
 	default:
-		if !v.admitsOAS32Methods() {
+		if !v.admits(parser.OASVersion320) {
 			return nil
 		}
 		return pathItem.AdditionalOperations[method]
@@ -205,12 +210,21 @@ func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation 
 // methodQuery is the QUERY method, which net/http names no constant for.
 const methodQuery = "QUERY"
 
-// admitsOAS32Methods reports whether the document holds QUERY and custom
-// methods: from OAS 3.2, or with no version named, as for a document built in
-// Go, where every operation the document holds counts.
-func (v *Validator) admitsOAS32Methods() bool {
+// admits reports whether the document's version has what since introduced. A
+// document that names no version, as one built in Go may, has everything it
+// holds.
+func (v *Validator) admits(since parser.OASVersion) bool {
 	version := v.parsed.OASVersion
-	return version == parser.Unknown || version >= parser.OASVersion320
+	return version == parser.Unknown || version >= since
+}
+
+// operationPath names the operation a request asked for, where the path has
+// none for its method: the fixed field's name, or a custom method as sent.
+func operationPath(matchedPath, method string) string {
+	if fixed, ok := httputil.FixedFieldMethod(method); ok {
+		method = fixed
+	}
+	return matchedPath + "." + method
 }
 
 // matchPath finds the matching path template for the given request path.
@@ -236,7 +250,7 @@ func (v *Validator) findMatchedOperation(req *http.Request, result *ResponseVali
 	operation := v.getOperation(matchedPath, req.Method)
 	if operation == nil {
 		result.addError(
-			fmt.Sprintf("%s.%s", matchedPath, strings.ToLower(req.Method)),
+			operationPath(matchedPath, req.Method),
 			fmt.Sprintf("no operation found for %s %s", req.Method, matchedPath),
 			SeverityError,
 		)
@@ -306,7 +320,7 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 	operation := v.getOperation(matchedPath, req.Method)
 	if operation == nil {
 		result.addError(
-			fmt.Sprintf("%s.%s", matchedPath, strings.ToLower(req.Method)),
+			operationPath(matchedPath, req.Method),
 			fmt.Sprintf("method %s not allowed for path %s", req.Method, matchedPath),
 			SeverityError,
 		)

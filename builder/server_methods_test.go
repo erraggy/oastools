@@ -354,8 +354,9 @@ func TestServerDoesNotRouteACustomKeyNamingAFixedMethod(t *testing.T) {
 	h := serverFromDocument(t, "3.2.0", &parser.PathItem{
 		Post: documentOperation("create"),
 		AdditionalOperations: map[string]*parser.Operation{
-			"GET": documentOperation("upper"),
-			"Get": documentOperation("mixed"),
+			"GET":   documentOperation("upper"),
+			"Get":   documentOperation("mixed"),
+			"bad m": documentOperation("space"),
 		},
 	})
 	for _, method := range []string{"GET", "Get"} {
@@ -364,4 +365,53 @@ func TestServerDoesNotRouteACustomKeyNamingAFixedMethod(t *testing.T) {
 		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, method)
 		assert.Equal(t, "POST", rec.Header().Get("Allow"), method)
 	}
+}
+
+func TestServerRoutesOAS2Document(t *testing.T) {
+	doc := &parser.OAS2Document{
+		Swagger: "2.0",
+		Info:    &parser.Info{Title: "t", Version: "1"},
+		Paths: parser.Paths{"/items": &parser.PathItem{
+			Get:   documentOperation("list"),
+			Trace: documentOperation("trace"),
+			Query: documentOperation("query"),
+		}},
+	}
+	result, err := FromBuilder(FromOAS2Document(doc), WithoutValidation()).BuildServer()
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	result.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodTrace, "/items", nil))
+	require.Equal(t, http.StatusMethodNotAllowed, rec.Code, "OAS 2.0 has no trace field")
+	assert.Equal(t, "GET", rec.Header().Get("Allow"))
+}
+
+func TestServerHandleRefusesAMethodNoRouteAnswers(t *testing.T) {
+	ok := func(_ context.Context, _ *Request) Response { return JSON(http.StatusOK, map[string]string{}) }
+	tests := []struct {
+		name   string
+		method string
+	}{
+		{name: "fixed method in mixed case", method: "Post"},
+		{name: "not a token", method: "BAD METHOD"},
+		{name: "empty", method: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := NewServerBuilder(parser.OASVersion320).SetTitle("t").SetVersion("1")
+			srv.AddOperation(http.MethodPost, "/items", WithOperationID("create"), WithResponse(http.StatusOK, struct{}{}))
+			srv.Handle(tt.method, "/items", ok)
+			_, err := srv.BuildServer()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "unsupported HTTP method: "+tt.method)
+		})
+	}
+
+	t.Run("AddOperation reports the method once", func(t *testing.T) {
+		srv := NewServerBuilder(parser.OASVersion320).SetTitle("t").SetVersion("1")
+		srv.AddOperation("Post", "/items", WithResponse(http.StatusOK, struct{}{}), WithHandler(ok))
+		_, err := srv.BuildServer()
+		require.Error(t, err)
+		assert.Equal(t, 1, strings.Count(err.Error(), "unsupported HTTP method: Post"), err.Error())
+	})
 }

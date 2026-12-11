@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/erraggy/oastools/httpvalidator"
-	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -127,7 +126,8 @@ func (s *ServerBuilder) AddOperation(method, path string, opts ...OperationOptio
 		opt(cfg)
 	}
 
-	// Register handler if provided (keyed by method+path)
+	// Register handler if provided (keyed by method+path). A method no route
+	// can answer is reported by Builder.AddOperation below.
 	if cfg.handler != nil {
 		s.registerHandler(method, path, cfg.handler)
 	}
@@ -138,14 +138,20 @@ func (s *ServerBuilder) AddOperation(method, path string, opts ...OperationOptio
 }
 
 // registerHandler stores a handler for the given method and path, keyed by the
-// method its route answers (see routeMethod).
-func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc) {
+// method its route answers (see routeMethod). It reports false, storing
+// nothing, for a method no route can answer: one that is not a token, or that
+// names a fixed field in a capitalization other than lowercase or uppercase.
+func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc) bool {
+	if _, fixed := fixedFieldSpelling(method); !fixed && !isCustomMethod(method) {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.handlers[path] == nil {
 		s.handlers[path] = make(map[string]HandlerFunc)
 	}
 	s.handlers[path][routeMethod(method)] = handler
+	return true
 }
 
 // routeMethod returns the request method a route answers for an operation
@@ -186,8 +192,13 @@ func (s *ServerBuilder) SetSecurity(requirements ...parser.SecurityRequirement) 
 //	srv.Handle(http.MethodGet, "/pets", func(ctx context.Context, req *builder.Request) builder.Response {
 //		return builder.JSON(http.StatusOK, pets)
 //	})
+//
+// The method is spelled as for AddOperation. One that AddOperation would refuse
+// as invalid is an error from BuildServer.
 func (s *ServerBuilder) Handle(method, path string, handler HandlerFunc) *ServerBuilder {
-	s.registerHandler(method, path, handler)
+	if !s.registerHandler(method, path, handler) {
+		s.errors = append(s.errors, NewInvalidMethodError(method, path))
+	}
 	return s
 }
 
@@ -358,10 +369,11 @@ func (s *ServerBuilder) buildRoutes() []operationRoute {
 }
 
 // routesFromPathItem extracts routes from a PathItem: one per operation the
-// document's version admits, in method order. A fixed-field operation is routed
-// by its uppercase method and a custom one by its key as written. An
-// additionalOperations key naming a fixed-field method gets no route, since the
-// specification forbids such an entry and request validation would not find it.
+// document's version has, sorted by the method's key. A fixed-field operation
+// is routed by its uppercase method and a custom one by its key as written. An
+// additionalOperations key that names a fixed-field method or is not a token
+// gets no route: the specification forbids the first, and no request can carry
+// the second.
 func (s *ServerBuilder) routesFromPathItem(path string, pathItem *parser.PathItem) []operationRoute {
 	ops := parser.GetOperations(pathItem, s.version)
 	routes := make([]operationRoute, 0, len(ops))
@@ -376,10 +388,8 @@ func (s *ServerBuilder) routesFromPathItem(path string, pathItem *parser.PathIte
 			continue
 		}
 		method := routeMethod(key)
-		if method == key {
-			if _, fixed := httputil.FixedFieldMethod(key); fixed {
-				continue
-			}
+		if method == key && !isCustomMethod(key) {
+			continue
 		}
 		routes = append(routes, operationRoute{
 			Method:      method,

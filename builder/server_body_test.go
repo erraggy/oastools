@@ -271,6 +271,7 @@ func TestServerHandlerReadsMultipartFile(t *testing.T) {
 			srv := NewServerBuilder(parser.OASVersion320, mode.opts...).SetTitle("t").SetVersion("1")
 			srv.AddOperation(http.MethodPost, "/upload",
 				WithOperationID("upload"),
+				WithFileParam("file", WithParamRequired(true)),
 				WithResponse(http.StatusOK, struct{}{}),
 			)
 			var content []byte
@@ -309,4 +310,44 @@ func TestServerHandlerReadsMultipartFile(t *testing.T) {
 			assert.Equal(t, "file contents", string(content))
 		})
 	}
+}
+
+// countingReader counts the bytes taken from it.
+type countingReader struct {
+	io.Reader
+	n int64
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.n += int64(n)
+	return n, err
+}
+
+func TestDispatcher_DoesNotReadABodyDeclaredOverTheLimit(t *testing.T) {
+	srv := NewServerBuilder(parser.OASVersion320, WithoutValidation()).SetTitle("t").SetVersion("1")
+	srv.AddOperation(http.MethodPost, "/in", WithOperationID("in"), WithResponse(http.StatusNoContent, nil))
+	src := &countingReader{Reader: strings.NewReader(strings.Repeat("a", maxDispatchBodySize+1))}
+	var raw []byte
+	var taken int64
+	var got int64
+	srv.Handle(http.MethodPost, "/in", func(_ context.Context, req *Request) Response {
+		raw = req.RawBody
+		taken = src.n
+		got, _ = io.Copy(io.Discard, req.HTTPRequest.Body)
+		return NoContent()
+	})
+	result, err := srv.BuildServer()
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/in", src)
+	req.ContentLength = maxDispatchBodySize + 1
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+	result.Handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	assert.Nil(t, raw)
+	assert.Zero(t, taken, "a body that declares a length over the limit must not be read before the handler runs")
+	assert.Equal(t, int64(maxDispatchBodySize+1), got)
 }

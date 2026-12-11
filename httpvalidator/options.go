@@ -289,7 +289,7 @@ func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*R
 	operation := v.getOperation(matchedPath, req.Method)
 	if operation == nil {
 		result.addError(
-			fmt.Sprintf("%s.%s", matchedPath, req.Method),
+			operationPath(matchedPath, req.Method),
 			fmt.Sprintf("method %s not allowed for path %s", req.Method, matchedPath),
 			SeverityError,
 		)

@@ -241,3 +241,74 @@ func TestGetOperation_UnknownVersionCountsEveryOperation(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.Valid, "%v", result.Errors)
 }
+
+func TestValidateRequest_UndeclaredMethodPath(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(methods32Spec)))
+	require.NoError(t, err)
+	v, err := New(parsed)
+	require.NoError(t, err)
+
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{method: "GET", path: "/items.get"},
+		{method: "get", path: "/items.get"},
+		{method: "LINK", path: "/items.LINK"},
+		{method: "purge", path: "/items.purge"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			result, err := v.ValidateRequest(httptest.NewRequest(tt.method, "/items", nil))
+			require.NoError(t, err)
+			require.Len(t, result.Errors, 1)
+			assert.Equal(t, tt.path, result.Errors[0].Path)
+
+			skipped, err := ValidateRequestWithOptions(httptest.NewRequest(tt.method, "/items", nil),
+				WithParsed(parsed), WithSkipBodyValidation(true))
+			require.NoError(t, err)
+			require.Len(t, skipped.Errors, 1)
+			assert.Equal(t, tt.path, skipped.Errors[0].Path)
+		})
+	}
+}
+
+func TestValidateRequest_TraceNeedsOAS3(t *testing.T) {
+	const traceOperation = `
+paths:
+  /items:
+    trace:
+      responses:
+        "200":
+          description: OK
+`
+	tests := []struct {
+		name    string
+		header  string
+		allowed bool
+	}{
+		{name: "2.0", header: `swagger: "2.0"`, allowed: false},
+		{name: "3.0.3", header: `openapi: "3.0.3"`, allowed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := tt.header + `
+info:
+  title: Test
+  version: "1.0"` + traceOperation
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			require.NoError(t, err)
+			v, err := New(parsed)
+			require.NoError(t, err)
+
+			result, err := v.ValidateRequest(httptest.NewRequest(http.MethodTrace, "/items", nil))
+			require.NoError(t, err)
+			if tt.allowed {
+				assert.Empty(t, result.Errors)
+				return
+			}
+			require.Len(t, result.Errors, 1)
+			assert.Contains(t, result.Errors[0].Message, "method TRACE not allowed")
+		})
+	}
+}

@@ -130,7 +130,10 @@ func (d *dispatcher) invoke(route operationRoute) http.HandlerFunc {
 
 // maxDispatchBodySize bounds the request body the dispatcher reads into memory,
 // matching the 10 MiB default of httpvalidator. For a larger body RawBody and
-// Body stay nil, and the handler reads it from HTTPRequest.Body.
+// Body stay nil, and the handler reads it from HTTPRequest.Body. One that
+// declares its length is not read at all; one that does not is read up to the
+// limit to learn its size, and those bytes are held until the handler has read
+// past them or returns.
 const maxDispatchBodySize = 10 << 20
 
 // buildRequest creates a Request from an http.Request and route.
@@ -177,7 +180,7 @@ func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Reques
 	contentType := r.Header.Get("Content-Type")
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	isMultipart := strings.HasPrefix(mediaType, "multipart/")
-	if r.Body != nil && r.ContentLength != 0 && !isMultipart {
+	if r.Body != nil && r.ContentLength != 0 && r.ContentLength <= maxDispatchBodySize && !isMultipart {
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxDispatchBodySize+1))
 		// Put what was read back in front of the rest, so the handler can read
 		// the whole body from r.Body (or r.FormValue). A read that failed is
