@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -271,4 +272,15 @@ paths:
 			}
 		}
 	})
+}
+
+// No decoder yields a nil response, but a document built in Go can hold one.
+func TestDiffNilResponseInABuiltDocument(t *testing.T) {
+	d := New()
+	result := &DiffResult{}
+	d.diffResponsesUnified(
+		&parser.Responses{Codes: map[string]*parser.Response{"200": nil}},
+		&parser.Responses{Codes: map[string]*parser.Response{"200": {Description: "ok"}}},
+		"r", result)
+	assert.Equal(t, []string{"modified r[200].description"}, changeSummaries(result))
 }

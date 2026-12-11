@@ -367,6 +367,14 @@ func (d *Differ) diffComponentsUnified(source, target *parser.Components, path s
 	// Compare security schemes
 	d.diffSecuritySchemesUnified(source.SecuritySchemes, target.SecuritySchemes, path+".securitySchemes", result)
 
+	// Compare the other reusable definitions
+	diffDefinitionsUnified(d, source.Parameters, target.Parameters, path+".parameters", "parameter", CategoryParameter, d.diffParameterDefinitionUnified, result)
+	diffDefinitionsUnified(d, source.RequestBodies, target.RequestBodies, path+".requestBodies", "request body", CategoryRequestBody, d.diffRequestBodyUnified, result)
+	diffDefinitionsUnified(d, source.Responses, target.Responses, path+".responses", "response", CategoryResponse, d.diffResponseUnified, result)
+	diffDefinitionsUnified(d, source.Headers, target.Headers, path+".headers", "header", CategoryResponse, d.diffHeaderUnified, result)
+	diffDefinitionsUnified(d, source.Links, target.Links, path+".links", "link", CategoryResponse, d.diffLinkUnified, result)
+	diffDefinitionsUnified(d, source.PathItems, target.PathItems, path+".pathItems", "path item", CategoryEndpoint, d.diffPathItemUnified, result)
+
 	// Compare mediaTypes (OAS 3.2+)
 	d.diffMediaTypesUnified(source.MediaTypes, target.MediaTypes, path+".mediaTypes", result)
 
@@ -374,38 +382,48 @@ func (d *Differ) diffComponentsUnified(source, target *parser.Components, path s
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
+// diffDefinitionsUnified compares a map of reusable definitions by name. Adding
+// or removing one changes nothing a client sends or receives until something
+// refers to it, so neither is breaking. compare is given an entry written with no
+// value as an empty definition.
+func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path, kind string, category ChangeCategory,
+	compare func(source, target *V, path string, result *DiffResult), result *DiffResult) {
+	for name, sourceValue := range source {
+		targetValue, exists := target[name]
+		if !exists {
+			d.addChange(result, path+"."+name, ChangeTypeRemoved, category,
+				SeverityWarning, sourceValue, nil, fmt.Sprintf("%s %q removed", kind, name))
+			continue
+		}
+		compare(orEmpty(sourceValue), orEmpty(targetValue), path+"."+name, result)
+	}
+
+	for name, targetValue := range target {
+		if _, exists := source[name]; !exists {
+			d.addChange(result, path+"."+name, ChangeTypeAdded, category,
+				SeverityInfo, nil, targetValue, fmt.Sprintf("%s %q added", kind, name))
+		}
+	}
+}
+
+// diffParameterDefinitionUnified compares a reusable parameter. An operation's
+// parameters are matched by name and location, but a definition is matched by
+// the name it is declared under, so either can differ here.
+func (d *Differ) diffParameterDefinitionUnified(source, target *parser.Parameter, path string, result *DiffResult) {
+	if source.Ref == "" && target.Ref == "" {
+		if source.In != target.In {
+			d.addChange(result, path+".in", ChangeTypeModified, CategoryParameter,
+				SeverityError, source.In, target.In, fmt.Sprintf("location changed from %q to %q", source.In, target.In))
+		}
+		if paramutil.Identity(source.Name, source.In) != paramutil.Identity(target.Name, source.In) {
+			d.addChange(result, path+".name", ChangeTypeModified, CategoryParameter,
+				SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
+		}
+	}
+	d.diffParameterUnified(source, target, path, result)
+}
+
 // diffMediaTypesUnified compares reusable MediaType definitions (OAS 3.2+)
 func (d *Differ) diffMediaTypesUnified(source, target map[string]*parser.MediaType, path string, result *DiffResult) {
-	// Build key sets
-	sourceKeys := make(map[string]bool)
-	targetKeys := make(map[string]bool)
-	for k := range source {
-		sourceKeys[k] = true
-	}
-	for k := range target {
-		targetKeys[k] = true
-	}
-
-	// Check for removed media types
-	for key := range sourceKeys {
-		if !targetKeys[key] {
-			d.addChange(result, path+"."+key, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, source[key], nil, fmt.Sprintf("mediaType %q removed", key))
-		}
-	}
-
-	// Check for added media types
-	for key := range targetKeys {
-		if !sourceKeys[key] {
-			d.addChange(result, path+"."+key, ChangeTypeAdded, CategorySchema,
-				SeverityInfo, nil, target[key], fmt.Sprintf("mediaType %q added", key))
-		}
-	}
-
-	// Compare existing media types
-	for key := range sourceKeys {
-		if targetKeys[key] {
-			d.diffMediaTypeUnified(source[key], target[key], path+"."+key, result)
-		}
-	}
+	diffDefinitionsUnified(d, source, target, path, "mediaType", CategorySchema, d.diffMediaTypeUnified, result)
 }
