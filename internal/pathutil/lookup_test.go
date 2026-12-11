@@ -27,3 +27,17 @@ func TestLookupComponent(t *testing.T) {
 		assert.Equal(t, components[tt.want], component, tt.ref)
 	}
 }
+
+func TestLookupComponentEdges(t *testing.T) {
+	for _, components := range []map[string]int{nil, {}} {
+		_, _, ok := LookupComponent(components, "#/components/schemas/Pet", RefPrefixSchemas)
+		assert.False(t, ok)
+	}
+	components := map[string]int{"Zero": 0}
+	_, _, ok := LookupComponent(components, "", RefPrefixSchemas)
+	assert.False(t, ok, "an empty reference")
+	name, component, ok := LookupComponent(components, "#/components/schemas/Zero", RefPrefixSchemas)
+	assert.True(t, ok, "a component holding the zero value is found")
+	assert.Equal(t, "Zero", name)
+	assert.Zero(t, component)
+}

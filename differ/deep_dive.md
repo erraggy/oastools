@@ -515,7 +515,9 @@ Where both sides are references, what is written beside each is compared as writ
 
 The order of `allOf`, `anyOf` and `oneOf` means nothing, so entries naming one component are compared with each other wherever they stand, and the rest in the order they come.
 
-Within one version, a parameter declared under one name in both documents is compared only where it is declared, not again at each operation that takes it. Pairs are followed 32 deep and listing stops after about 100,000 additions, so a small document cannot make an unbounded report.
+Within one version, a parameter declared under one name in both documents is compared only where it is declared, not again at each operation that takes it. Pairs are followed 32 deep, and past about 100,000 additions no further pair is started, so a small document cannot make an unbounded report.
+
+A Media Type `$ref` is followed only in a document read as YAML: the parser does not keep one read from JSON.
 
 ### Tuple-Form items and additionalItems
 

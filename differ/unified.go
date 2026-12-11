@@ -117,16 +117,14 @@ func (d *Differ) diffCrossVersionUnified(source, target parser.ParseResult, resu
 	d.diffPathsUnified(sourcePaths, targetPaths, "document.paths", result)
 
 	// A $ref naming one component in both documents is not read where it stands,
-	// so the schemas and responses both declare under one name are compared here.
-	// A conversion renames and moves definitions, so one declared on a single
-	// side is not reported. A response's body is compared only within a version.
-	schemas, responses := "document.components.schemas", "document.components.responses"
+	// so the schemas both declare under one name are compared here. A conversion
+	// renames and moves definitions, so one declared on a single side is not
+	// reported. A response is written too differently to be compared.
+	schemas := "document.components.schemas"
 	if _, ok := source.OAS2Document(); ok {
-		schemas, responses = "document.definitions", "document.responses"
+		schemas = "document.definitions"
 	}
 	d.diffSchemasUnified(declaredIn(d.sourceRefs.schemas, d.targetRefs.schemas), declaredIn(d.targetRefs.schemas, d.sourceRefs.schemas), schemas, result)
-	diffDefinitionsUnified(d, declaredIn(d.sourceRefs.responses, d.targetRefs.responses), declaredIn(d.targetRefs.responses, d.sourceRefs.responses),
-		responses, "response", CategoryResponse, d.diffResponseUnified, result)
 }
 
 // declaredIn returns the entries of definitions whose names other declares too.

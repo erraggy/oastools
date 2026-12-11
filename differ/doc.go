@@ -318,11 +318,15 @@ reported is the difference between what stands at a place in each document.
   - Only a $ref to a component of the same document is followed. Another document,
     a pointer into a component, an anchor and a name nothing defines are compared
     as strings: a changed one is a WARNING.
-  - Pairs are followed 32 deep, and listing stops after about 100,000 additions.
-    A place past either bound gets a WARNING saying it was not compared.
-  - Between OAS 2.0 and 3.x, the schemas and responses both documents declare
-    under one name are compared, and one declared on a single side is not
-    reported.
+  - Pairs are followed 32 deep. Once comparing them has added about 100,000
+    changes and places, no further pair is started, though one already started is
+    compared in full. A place past either bound gets a WARNING saying it was not
+    compared.
+  - Between OAS 2.0 and 3.x, the schemas both documents declare under one name
+    are compared, and one declared on a single side is not reported. Shared
+    responses are written too differently to be compared.
+  - A Media Type $ref is followed only in a document read as YAML: the parser does
+    not keep one read from JSON.
 
 Two references spelled alike are taken to name the same component without being
 looked up.

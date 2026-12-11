@@ -25,6 +25,8 @@ components:
     Described: {$ref: "#/components/schemas/Str", description: d}
     Base: {type: object, required: [a], properties: {a: {type: string}}}
     a/b: {type: string}
+    ReadOnlyStr: {$ref: "#/components/schemas/Str", readOnly: true}
+    DescribedToo: {$ref: "#/components/schemas/Str", description: d}
     Titled: {type: string, description: t}
     Closed: {type: object, required: [a], properties: {a: {type: string}}, additionalProperties: false}
     BaseTwin: {type: object, required: [a], properties: {a: {type: string}}}
@@ -134,6 +136,13 @@ func TestDiffSchemaRefs(t *testing.T) {
 		{"a property refined beside does not hide the targets", "3.1.0", `{$ref: "#/components/schemas/Base", properties: {a: {description: d}}}`,
 			`{$ref: "#/components/schemas/BaseInt", properties: {a: {description: d}}}`,
 			[]string{"error modified " + refSite + ".$ref", "error modified " + refSite + ".properties.a.type"}},
+		// An annotation on a component that only stands for another is part of what
+		// a $ref to it means, from 3.1.
+		{"retargeted to an alias with an annotation", "3.1.0", ref("Alias"), ref("ReadOnlyStr"),
+			[]string{"warning modified " + refSite + ".$ref", "warning modified " + refSite + ".readOnly"}},
+		{"retargeted to an alias with the same annotation", "3.1.0", ref("Described"), ref("DescribedToo"), nil},
+		{"3.0 ignores an annotation on an alias", "3.0.3", ref("ReadOnlyStr"), `{type: string}`, nil},
+		{"3.0 ignores an annotation on a retargeted alias", "3.0.3", ref("Alias"), ref("ReadOnlyStr"), nil},
 		{"3.0 ignores keywords beside a source ref", "3.0.3", `{$ref: "#/components/schemas/Str", maxLength: 5}`, `{type: string}`, nil},
 		{"3.0 ignores keywords beside a ref", "3.0.3", `{type: string}`, `{$ref: "#/components/schemas/Str", maxLength: 5}`, nil},
 	}
@@ -567,25 +576,6 @@ paths:
 		"error added document.paths./a.get.responses[201].content.application/json.schema.maxLength")
 }
 
-func TestDiffResponseDefinitionsAcrossVersions(t *testing.T) {
-	const oas2 = `
-swagger: "2.0"
-info: {title: T, version: "1"}
-paths: {}
-responses:
-  R: {description: before}
-`
-	const oas3 = `
-openapi: 3.0.3
-info: {title: T, version: "1"}
-paths: {}
-components:
-  responses:
-    R: {description: after}
-`
-	assert.Contains(t, changeSummaries(diffCaseSpecs(t, oas2, oas3)), "modified document.responses.R.description")
-}
-
 // Places with the same keywords beside the same $refs are one pair.
 func TestDiffRefsWithSameSiblingsComparedOnce(t *testing.T) {
 	doc := func(name string) string {
@@ -910,4 +900,55 @@ components:
 	for _, change := range diffCaseSpecs(t, oas2, oas3).Changes {
 		assert.NotContains(t, change.Path, "allOf")
 	}
+	more := strings.Replace(oas3, `{$ref: "#/components/schemas/A"}]`, `{$ref: "#/components/schemas/A"}, {type: object}]`, 1)
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, oas2, more)),
+		"error added document.paths./a.post.parameters[b:body].schema.allOf[2]")
+}
+
+// A response is written differently in 2.0 and 3.x (its schema and examples, and
+// each header's type), so a shared one is not compared between them.
+func TestDiffResponseDefinitionsAcrossVersions(t *testing.T) {
+	const oas2 = `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths: {}
+responses:
+  R: {description: ok, schema: {type: string}, headers: {X-A: {type: integer}}}
+`
+	const oas3 = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths: {}
+components:
+  responses:
+    R: {description: ok, content: {application/json: {schema: {type: string}}}, headers: {X-A: {schema: {type: integer}}}}
+`
+	for _, pair := range [][2]string{{oas2, oas3}, {oas3, oas2}} {
+		for _, change := range diffCaseSpecs(t, pair[0], pair[1]).Changes {
+			assert.NotContains(t, change.Path, "responses")
+		}
+	}
+}
+
+// A request body is required however many names stand between it and the
+// definition.
+func TestDiffRequiredBodyThroughALongChain(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("components:\n  requestBodies:\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "    R%d: {$ref: \"#/components/requestBodies/R%d\"}\n", i, i+1)
+	}
+	b.WriteString("    R40: {required: true, content: {application/json: {schema: {type: string}}}}\n")
+	const head = "openapi: 3.0.3\ninfo: {title: T, version: \"1\"}\npaths:\n  /a:\n    post:\n      responses: {\"204\": {description: ok}}\n"
+	source := head + b.String()
+	target := head + "      requestBody: {$ref: \"#/components/requestBodies/R0\"}\n" + b.String()
+	assert.Equal(t, []string{"error added document.paths./a.post.requestBody"},
+		gradedSummaries(diffCaseSpecs(t, source, target)))
+}
+
+// A relative reference to another document is not the component of that name.
+func TestDiffComposedExternalRefIsNotAComponent(t *testing.T) {
+	source := respDoc("3.0.3", `{anyOf: [{$ref: Str}, `+ref("Str")+`]}`)
+	target := respDoc("3.0.3", `{anyOf: [`+ref("Str")+`, {$ref: Str}]}`)
+	assert.Empty(t, diffCaseSpecs(t, source, target).Changes)
 }

@@ -141,10 +141,8 @@ func (d *Differ) requestBodyRefs() refKind[parser.RequestBody] {
 	return refKind[parser.RequestBody]{label: "request body", category: CategoryRequestBody,
 		source: d.sourceRefs.requestBodies, target: d.targetRefs.requestBodies,
 		sourcePrefix: pathutil.RefPrefixRequestBodies, targetPrefix: pathutil.RefPrefixRequestBodies,
-		ref: requestBodyRef}
+		ref: func(b *parser.RequestBody) string { return b.Ref }}
 }
-
-func requestBodyRef(b *parser.RequestBody) string { return b.Ref }
 
 func (d *Differ) headerRefs() refKind[parser.Header] {
 	return refKind[parser.Header]{label: "header", category: CategoryResponse,
@@ -285,25 +283,37 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	case !beforeOK || !afterOK:
 		notCompared(SeverityWarning, "only a $ref to a "+kind.label+" this document defines is followed")
 		return both
-	case both && beforeName == afterName:
+	case both && sameDirectComponent(kind, from, to):
 		return true
 	}
 
 	// A $ref on one side only is compared with what is written out on the other.
 	// A constraint beside it, or beside one it leads to, cannot be matched so.
-	sourceView, targetView := before, after
 	if !both {
-		applies, place, found, layers, view := kind.sourceApplies, source, before, beforeLayers, &sourceView
+		applies, place, found := kind.sourceApplies, source, before
 		if from == "" {
-			applies, place, found, layers, view = kind.targetApplies, target, after, afterLayers, &targetView
+			applies, place, found = kind.targetApplies, target, after
 		}
 		if applies != nil && (applies(place) || kind.ref(found) != "") {
 			notCompared(SeverityError, "what is written beside a $ref applies along with its target")
 			return false
 		}
-		if kind.annotate != nil {
-			*view = kind.annotate(found, layers)
-		}
+	}
+
+	// With references on both sides, what is written beside the two is compared as
+	// written, so only the annotations of the components passed through are carried.
+	if both {
+		beforeLayers, afterLayers = beforeLayers[1:], afterLayers[1:]
+	}
+	sourceView, targetView := before, after
+	if kind.annotate != nil && kind.sourceApplies != nil {
+		sourceView = kind.annotate(before, beforeLayers)
+	}
+	if kind.annotate != nil && kind.targetApplies != nil {
+		targetView = kind.annotate(after, afterLayers)
+	}
+	if both && beforeName == afterName && sourceView == before && targetView == after {
+		return true
 	}
 
 	// A side with annotations of its own is keyed by its place, and one without by
@@ -312,6 +322,14 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 		pair: refPair{pairKey(source, before, sourceView), pairKey(target, after, targetView), kind.label}, within: d.comparing,
 		compare: func(path string) { compare(sourceView, targetView, path, result) }})
 	return both
+}
+
+// sameDirectComponent reports whether two $refs name one component, which is
+// then compared where it is declared.
+func sameDirectComponent[T any](kind refKind[T], from, to string) bool {
+	sourceName, _, sourceOK := pathutil.LookupComponent(kind.source, from, kind.sourcePrefix)
+	targetName, _, targetOK := pathutil.LookupComponent(kind.target, to, kind.targetPrefix)
+	return sourceOK && targetOK && sourceName == targetName
 }
 
 // pairKey identifies what is compared for one side of a pair.

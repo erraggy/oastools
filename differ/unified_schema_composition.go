@@ -92,7 +92,7 @@ func (d *Differ) composedPairs(source, target []*parser.Schema) []int {
 
 	named := make(map[string][]int)
 	for j, schema := range target {
-		if name := refName(schema, d.targetRefs.schemaPrefix); name != "" {
+		if name := refName(schema, d.targetRefs.schemas, d.targetRefs.schemaPrefix); name != "" {
 			named[name] = append(named[name], j)
 		}
 	}
@@ -100,7 +100,7 @@ func (d *Differ) composedPairs(source, target []*parser.Schema) []int {
 	paired := make([]bool, len(target))
 	for i, schema := range source {
 		pairs[i] = -1
-		name := refName(schema, d.sourceRefs.schemaPrefix)
+		name := refName(schema, d.sourceRefs.schemas, d.sourceRefs.schemaPrefix)
 		if at := named[name]; name != "" && len(at) > 0 {
 			pairs[i], paired[at[0]], named[name] = at[0], true, at[1:]
 		}
@@ -128,14 +128,17 @@ func refOf(schema *parser.Schema) string {
 	return schema.Ref
 }
 
-// refName returns the name a schema's $ref gives its target: the component after
-// prefix however it is spelled, or the whole $ref of one that names no component.
-func refName(schema *parser.Schema, prefix string) string {
+// refName returns what a schema's $ref names: the component, however it is
+// spelled, or the $ref itself, marked so that it matches no component name.
+func refName(schema *parser.Schema, components map[string]*parser.Schema, prefix string) string {
 	ref := refOf(schema)
-	if rest, ok := pathutil.CutRefPrefix(ref, prefix); ok {
-		return pathutil.DecodeRefToken(rest)
+	if ref == "" {
+		return ""
 	}
-	return ref
+	if name, _, ok := pathutil.LookupComponent(components, ref, prefix); ok {
+		return name
+	}
+	return "$ref " + ref
 }
 
 // diffSchemaNotUnified compares not schemas

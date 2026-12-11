@@ -125,11 +125,20 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 }
 
 // requestBodyRequired reports whether a request body is required, reading a $ref
-// through the document's reusable request bodies. One that cannot be followed is
-// not known to be required.
+// through the document's reusable request bodies however long the chain is. One
+// that cannot be followed, or that loops, is not known to be required.
 func requestBodyRequired(bodies map[string]*parser.RequestBody, body *parser.RequestBody) bool {
-	_, found, _, ok := follow(bodies, pathutil.RefPrefixRequestBodies, body, requestBodyRef, nil)
-	return ok && found.Required
+	// Following more bodies than there are has passed one of them twice.
+	for range len(bodies) + 1 {
+		if body.Ref == "" {
+			return body.Required
+		}
+		var ok bool
+		if _, body, ok = pathutil.LookupComponent(bodies, body.Ref, pathutil.RefPrefixRequestBodies); !ok || body == nil {
+			break
+		}
+	}
+	return false
 }
 
 // diffRequestBodyUnified compares RequestBody objects (OAS 3.x)
