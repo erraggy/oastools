@@ -205,3 +205,101 @@ func TestJoinRewritesQueryAndAdditionalOperations(t *testing.T) {
 		})
 	}
 }
+
+// refBesideOperations is an OAS 3.1 document whose path item has a $ref to a
+// component path item and an operation of its own, each answering with Thing.
+func refBesideOperations(t *testing.T, title, property string) parser.ParseResult {
+	t.Helper()
+	spec := strings.NewReplacer("TITLE", title, "PROPERTY", property).Replace(`
+openapi: 3.1.0
+info: {title: TITLE, version: "1"}
+paths:
+  /TITLE:
+    $ref: '#/components/pathItems/TITLEShared'
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Thing'}
+components:
+  pathItems:
+    TITLEShared:
+      post:
+        responses:
+          "200":
+            description: ok
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/Thing'}
+  schemas:
+    Thing:
+      type: object
+      properties:
+        PROPERTY: {type: string}
+`)
+	res, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	require.Empty(t, res.Errors)
+	res.SourcePath = title + ".yaml"
+	return *res
+}
+
+// operationRefs returns the schema each operation of a path item answers with.
+func operationRefs(item *parser.PathItem, version parser.OASVersion) map[string]string {
+	refs := map[string]string{}
+	for method, op := range parser.GetOperations(item, version) {
+		if op != nil {
+			refs[method] = op.Responses.Codes["200"].Content["application/json"].Schema.Ref
+		}
+	}
+	return refs
+}
+
+// A path item's $ref does not keep a rename from the operations beside it.
+func TestJoinRewritesOperationsBesideAPathItemRef(t *testing.T) {
+	left := refBesideOperations(t, "left", "l")
+	right := refBesideOperations(t, "right", "r")
+	leftBefore, rightBefore := snapshot(t, left), snapshot(t, right)
+
+	res, err := JoinWithOptions(WithParsed(left, right), WithSchemaStrategy(StrategyRenameRight))
+	require.NoError(t, err)
+
+	assert.Equal(t, leftBefore, snapshot(t, left), "the left input was changed")
+	assert.Equal(t, rightBefore, snapshot(t, right), "the right input was changed")
+
+	doc := res.Document.(*parser.OAS3Document)
+	for where, want := range map[string]string{
+		"left":  "#/components/schemas/Thing",
+		"right": "#/components/schemas/Thing_right",
+	} {
+		item := doc.Paths["/"+where]
+		require.NotNil(t, item)
+		require.NotEmpty(t, item.Ref)
+		assert.Equal(t, map[string]string{"get": want}, operationRefs(item, doc.OASVersion), where)
+		assert.Equal(t, map[string]string{"post": want},
+			operationRefs(doc.Components.PathItems[where+"Shared"], doc.OASVersion), where)
+	}
+}
+
+// OAS 2.0 allows a path item a $ref as well, and its operations follow a
+// rename the same way.
+func TestSchemaRewriterReachesOperationsBesideAPathItemRefOAS2(t *testing.T) {
+	doc := &parser.OAS2Document{
+		Swagger:    "2.0",
+		OASVersion: parser.OASVersion20,
+		Paths: parser.Paths{"/pets": {
+			Ref: "./shared.yaml#/paths/~1pets",
+			Get: &parser.Operation{Responses: &parser.Responses{Codes: map[string]*parser.Response{
+				"200": {Description: "ok", Schema: &parser.Schema{Ref: "#/definitions/Pet"}},
+			}}},
+		}},
+	}
+
+	rewriter := NewSchemaRewriter()
+	rewriter.RegisterRename("Pet", "Pet_right", parser.OASVersion20)
+	require.NoError(t, rewriter.RewriteDocument(doc))
+
+	assert.Equal(t, "#/definitions/Pet_right", doc.Paths["/pets"].Get.Responses.Codes["200"].Schema.Ref)
+}
