@@ -130,6 +130,8 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 	d.sourceBodies = requestBodies(source)
 	d.targetBodies = requestBodies(target)
 	d.bothOAS2 = sourceIsOAS2 && targetIsOAS2
+	d.sourceVersion = source.OASVersion
+	d.targetVersion = target.OASVersion
 
 	switch {
 	case sourceIsOAS2 && targetIsOAS2:

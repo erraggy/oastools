@@ -14,7 +14,7 @@ func (d *Differ) diffSchemasUnified(source, target map[string]*parser.Schema, pa
 		targetSchema, exists := target[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategorySchema,
-				SeverityError, nil, nil, fmt.Sprintf("schema %q removed", name))
+				SeverityError, sourceSchema, nil, fmt.Sprintf("schema %q removed", name))
 			continue
 		}
 
@@ -23,10 +23,10 @@ func (d *Differ) diffSchemasUnified(source, target map[string]*parser.Schema, pa
 	}
 
 	// Find added schemas
-	for name := range target {
+	for name, targetSchema := range target {
 		if _, exists := source[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeAdded, CategorySchema,
-				SeverityInfo, nil, nil, fmt.Sprintf("schema %q added", name))
+				SeverityInfo, nil, targetSchema, fmt.Sprintf("schema %q added", name))
 		}
 	}
 }
@@ -300,7 +300,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	for req := range sourceRequired {
 		if !targetRequired[req] {
 			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeRemoved, CategorySchema,
-				SeverityInfo, nil, nil, fmt.Sprintf("required field %q removed", req))
+				SeverityInfo, req, nil, fmt.Sprintf("required field %q removed", req))
 		}
 	}
 
@@ -308,7 +308,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	for req := range targetRequired {
 		if !sourceRequired[req] {
 			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeAdded, CategorySchema,
-				SeverityError, nil, nil, fmt.Sprintf("required field %q added", req))
+				SeverityError, nil, req, fmt.Sprintf("required field %q added", req))
 		}
 	}
 }
@@ -355,29 +355,30 @@ func (d *Differ) diffEnumUnified(source, target []any, path string, result *Diff
 		return
 	}
 
-	sourceMap := make(map[string]struct{})
+	// Keyed by the text compared, holding the value as written.
+	sourceMap := make(map[string]any)
 	for _, val := range source {
-		sourceMap[anyToString(val)] = struct{}{}
+		sourceMap[anyToString(val)] = val
 	}
 
-	targetMap := make(map[string]struct{})
+	targetMap := make(map[string]any)
 	for _, val := range target {
-		targetMap[anyToString(val)] = struct{}{}
+		targetMap[anyToString(val)] = val
 	}
 
 	// Removed enum values - restricts valid values
-	for val := range sourceMap {
+	for val, written := range sourceMap {
 		if _, ok := targetMap[val]; !ok {
 			d.addChange(result, path, ChangeTypeRemoved, CategoryParameter,
-				SeverityError, nil, nil, fmt.Sprintf("enum value %q removed", val))
+				SeverityError, written, nil, fmt.Sprintf("enum value %q removed", val))
 		}
 	}
 
 	// Added enum values - expands valid values
-	for val := range targetMap {
+	for val, written := range targetMap {
 		if _, ok := sourceMap[val]; !ok {
 			d.addChange(result, path, ChangeTypeAdded, CategoryParameter,
-				SeverityInfo, nil, nil, fmt.Sprintf("enum value %q added", val))
+				SeverityInfo, nil, written, fmt.Sprintf("enum value %q added", val))
 		}
 	}
 }

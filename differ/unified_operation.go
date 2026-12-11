@@ -209,7 +209,7 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryRequestBody,
-				SeverityError, nil, nil, fmt.Sprintf("request body media type %q removed", entry.name))
+				SeverityError, entry.value, nil, fmt.Sprintf("request body media type %q removed", entry.name))
 		}
 	}
 
@@ -218,7 +218,7 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryRequestBody,
-				SeverityInfo, nil, nil, fmt.Sprintf("request body media type %q added", targetEntry.name))
+				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("request body media type %q added", targetEntry.name))
 			continue
 		}
 
@@ -236,10 +236,10 @@ func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaTyp
 		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	} else if source.Schema != nil && target.Schema == nil {
 		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryRequestBody,
-			SeverityError, nil, nil, "request body schema removed")
+			SeverityError, source.Schema, nil, "request body schema removed")
 	} else if source.Schema == nil && target.Schema != nil {
 		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryRequestBody,
-			SeverityWarning, nil, nil, "request body schema added")
+			SeverityWarning, nil, target.Schema, "request body schema added")
 	}
 
 	// Compare MediaType extensions
@@ -284,44 +284,41 @@ func (d *Differ) diffOperationUnified(source, target *parser.Operation, inherite
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
+// operationsOf returns the operations a path item holds in a document of the
+// given version, keyed by method. A document built in Go may name no version, and
+// every operation it holds then counts.
+func operationsOf(item *parser.PathItem, version parser.OASVersion) map[string]*parser.Operation {
+	if version == parser.Unknown {
+		version = parser.OASVersion320
+	}
+	return parser.GetOperations(item, version)
+}
+
 // diffPathItemUnified compares PathItem objects
 func (d *Differ) diffPathItemUnified(source, target *parser.PathItem, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
-	operations := map[string]struct {
-		source *parser.Operation
-		target *parser.Operation
-	}{
-		"get":     {source.Get, target.Get},
-		"put":     {source.Put, target.Put},
-		"post":    {source.Post, target.Post},
-		"delete":  {source.Delete, target.Delete},
-		"options": {source.Options, target.Options},
-		"head":    {source.Head, target.Head},
-		"patch":   {source.Patch, target.Patch},
-		"trace":   {source.Trace, target.Trace},
+	sourceOps := operationsOf(source, d.sourceVersion)
+	targetOps := operationsOf(target, d.targetVersion)
+	inherited := inheritedParams{source.Parameters, target.Parameters}
+
+	for method, sourceOp := range sourceOps {
+		targetOp := targetOps[method]
+		switch {
+		case sourceOp == nil:
+			// Reported below, if the target has it.
+		case targetOp == nil:
+			d.addChange(result, path+"."+parser.OperationPathSegment(source, method, sourceOp), ChangeTypeRemoved, CategoryOperation,
+				SeverityError, sourceOp, nil, fmt.Sprintf("operation %s removed", method))
+		default:
+			d.diffOperationUnified(sourceOp, targetOp, inherited, path+"."+parser.OperationPathSegment(source, method, sourceOp), result)
+		}
 	}
 
-	for method, ops := range operations {
-		opPath := fmt.Sprintf("%s.%s", path, method)
-
-		if ops.source == nil && ops.target == nil {
-			continue
+	for method, targetOp := range targetOps {
+		if targetOp != nil && sourceOps[method] == nil {
+			d.addChange(result, path+"."+parser.OperationPathSegment(target, method, targetOp), ChangeTypeAdded, CategoryOperation,
+				SeverityInfo, nil, targetOp, fmt.Sprintf("operation %s added", method))
 		}
-
-		if ops.source == nil && ops.target != nil {
-			d.addChange(result, opPath, ChangeTypeAdded, CategoryOperation,
-				SeverityInfo, nil, ops.target, fmt.Sprintf("operation %s added", method))
-			continue
-		}
-
-		if ops.source != nil && ops.target == nil {
-			d.addChange(result, opPath, ChangeTypeRemoved, CategoryOperation,
-				SeverityError, ops.source, nil, fmt.Sprintf("operation %s removed", method))
-			continue
-		}
-
-		// Compare operations
-		d.diffOperationUnified(ops.source, ops.target, inheritedParams{source.Parameters, target.Parameters}, opPath, result)
 	}
 
 	// Compare PathItem extensions

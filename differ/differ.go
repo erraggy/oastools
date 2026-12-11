@@ -236,6 +236,8 @@ type Differ struct {
 	sourceBodies, targetBodies map[string]*parser.RequestBody
 	// bothOAS2 reports that both documents of the run are OAS 2.0.
 	bothOAS2 bool
+	// sourceVersion and targetVersion decide which operations a path item holds.
+	sourceVersion, targetVersion parser.OASVersion
 }
 
 // New creates a new Differ instance with default settings

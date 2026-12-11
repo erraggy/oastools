@@ -99,7 +99,7 @@ func (d *Differ) diffTagsUnified(source, target []*parser.Tag, path string, resu
 		targetTag, exists := targetMap[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, name), ChangeTypeRemoved, CategoryInfo,
-				SeverityInfo, nil, nil, fmt.Sprintf("tag %q removed", name))
+				SeverityInfo, sourceTag, nil, fmt.Sprintf("tag %q removed", name))
 			continue
 		}
 
@@ -108,10 +108,10 @@ func (d *Differ) diffTagsUnified(source, target []*parser.Tag, path string, resu
 	}
 
 	// Find added tags
-	for name := range targetMap {
+	for name, targetTag := range targetMap {
 		if _, exists := sourceMap[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, name), ChangeTypeAdded, CategoryInfo,
-				SeverityInfo, nil, nil, fmt.Sprintf("tag %q added", name))
+				SeverityInfo, nil, targetTag, fmt.Sprintf("tag %q added", name))
 		}
 	}
 }
@@ -235,7 +235,7 @@ func (d *Differ) diffSecuritySchemesUnified(source, target map[string]*parser.Se
 		targetScheme, exists := target[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategorySecurity,
-				SeverityError, nil, nil, fmt.Sprintf("security scheme %q removed", name))
+				SeverityError, sourceScheme, nil, fmt.Sprintf("security scheme %q removed", name))
 			continue
 		}
 
@@ -244,10 +244,10 @@ func (d *Differ) diffSecuritySchemesUnified(source, target map[string]*parser.Se
 	}
 
 	// Find added schemes
-	for name := range target {
+	for name, targetScheme := range target {
 		if _, exists := source[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeAdded, CategorySecurity,
-				SeverityWarning, nil, nil, fmt.Sprintf("security scheme %q added", name))
+				SeverityWarning, nil, targetScheme, fmt.Sprintf("security scheme %q added", name))
 		}
 	}
 }
@@ -263,7 +263,7 @@ func (d *Differ) diffWebhooksUnified(source, target map[string]*parser.PathItem,
 		targetItem, exists := target[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategoryEndpoint,
-				SeverityError, nil, nil, fmt.Sprintf("webhook %q removed", name))
+				SeverityError, sourceItem, nil, fmt.Sprintf("webhook %q removed", name))
 			continue
 		}
 		before, after := orEmpty(sourceItem), orEmpty(targetItem)
@@ -274,10 +274,10 @@ func (d *Differ) diffWebhooksUnified(source, target map[string]*parser.PathItem,
 	}
 
 	// Find added webhooks
-	for name := range target {
+	for name, targetItem := range target {
 		if _, exists := source[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeAdded, CategoryEndpoint,
-				SeverityInfo, nil, nil, fmt.Sprintf("webhook %q added", name))
+				SeverityInfo, nil, targetItem, fmt.Sprintf("webhook %q added", name))
 		}
 	}
 }

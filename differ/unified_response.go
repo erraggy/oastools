@@ -37,10 +37,10 @@ func (d *Differ) diffResponseLinksUnified(source, target map[string]*parser.Link
 	}
 
 	// Find removed links
-	for name := range source {
+	for name, sourceLink := range source {
 		if _, exists := target[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.links.%s", path, name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response link %q removed", name))
+				SeverityWarning, sourceLink, nil, fmt.Sprintf("response link %q removed", name))
 		}
 	}
 
@@ -49,7 +49,7 @@ func (d *Differ) diffResponseLinksUnified(source, target map[string]*parser.Link
 		sourceLink, exists := source[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.links.%s", path, name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response link %q added", name))
+				SeverityInfo, nil, targetLink, fmt.Sprintf("response link %q added", name))
 			continue
 		}
 
@@ -65,18 +65,18 @@ func (d *Differ) diffResponseExamplesUnified(source, target map[string]any, path
 	}
 
 	// Find removed examples
-	for name := range source {
+	for name, sourceExample := range source {
 		if _, exists := target[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.examples.%s", path, name), ChangeTypeRemoved, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response example %q removed", name))
+				SeverityInfo, sourceExample, nil, fmt.Sprintf("response example %q removed", name))
 		}
 	}
 
 	// Find added examples (we don't deep-compare example values)
-	for name := range target {
+	for name, targetExample := range target {
 		if _, exists := source[name]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.examples.%s", path, name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response example %q added", name))
+				SeverityInfo, nil, targetExample, fmt.Sprintf("response example %q added", name))
 		}
 	}
 }
@@ -148,7 +148,7 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response header %q removed", entry.name))
+				SeverityWarning, entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
 		}
 	}
 
@@ -157,7 +157,7 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response header %q added", targetEntry.name))
+				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("response header %q added", targetEntry.name))
 			continue
 		}
 
@@ -174,10 +174,10 @@ func (d *Differ) diffResponseSchemaUnified(source, target *parser.Schema, path s
 		d.diffSchemaUnified(source, target, path, result)
 	case source != nil:
 		d.addChange(result, path, ChangeTypeRemoved, CategoryResponse,
-			SeverityWarning, nil, nil, "schema removed")
+			SeverityWarning, source, nil, "schema removed")
 	case target != nil:
 		d.addChange(result, path, ChangeTypeAdded, CategoryResponse,
-			SeverityInfo, nil, nil, "schema added")
+			SeverityInfo, nil, target, "schema added")
 	}
 }
 
@@ -205,7 +205,7 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, nil, nil, fmt.Sprintf("response media type %q removed", entry.name))
+				SeverityWarning, entry.value, nil, fmt.Sprintf("response media type %q removed", entry.name))
 		}
 	}
 
@@ -214,7 +214,7 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, nil, fmt.Sprintf("response media type %q added", targetEntry.name))
+				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("response media type %q added", targetEntry.name))
 			continue
 		}
 
