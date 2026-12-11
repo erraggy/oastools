@@ -51,3 +51,26 @@ func TestBuildOAS3_PathsWithNoOperations(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildOAS2_PathsWithNoOperations(t *testing.T) {
+	type Pet struct {
+		Name string `json:"name"`
+	}
+	b := New(parser.OASVersion20).SetTitle("Library").SetVersion("1.0.0")
+	b.RegisterType(Pet{})
+
+	asYAML, err := b.MarshalYAML()
+	require.NoError(t, err)
+	asJSON, err := b.MarshalJSON()
+	require.NoError(t, err)
+
+	for format, data := range map[string][]byte{"yaml": asYAML, "json": asJSON} {
+		result, err := parser.New().ParseBytes(data)
+		require.NoError(t, err, format)
+		assert.Empty(t, result.Errors, format)
+		doc, ok := result.OAS2Document()
+		require.True(t, ok, format)
+		assert.NotNil(t, doc.Paths, format)
+		assert.Empty(t, doc.Paths, format)
+	}
+}

@@ -11,8 +11,8 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// Empty values that mean something absent ones do not reach the joined
-// document (#725).
+// An empty value that means something its absence does not is kept in the
+// joined document (#725, #519, #700).
 func TestJoinKeepsMeaningfulEmpties(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -153,7 +153,14 @@ paths:
 // A join of documents that declared no `paths` writes none, and one that any
 // document declared, even empty, is kept.
 func TestJoinPathsPresence(t *testing.T) {
-	withoutPaths := `openapi: 3.1.0
+	tests := []struct {
+		name      string
+		specs     []string
+		wantPaths bool
+	}{
+		{
+			name: "none declared",
+			specs: []string{`openapi: 3.1.0
 info:
   title: A
   version: "1"
@@ -161,8 +168,7 @@ components:
   schemas:
     Pet:
       type: object
-`
-	alsoWithoutPaths := `openapi: 3.1.0
+`, `openapi: 3.1.0
 info:
   title: B
   version: "1"
@@ -172,21 +178,46 @@ webhooks:
       responses:
         "200":
           description: ok
-`
-	withEmptyPaths := `openapi: 3.1.0
+`},
+		},
+		{
+			name: "second declares empty",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+components:
+  schemas:
+    Pet:
+      type: object
+`, `openapi: 3.1.0
 info:
   title: C
   version: "1"
 paths: {}
-`
-	tests := []struct {
-		name      string
-		specs     []string
-		wantPaths bool
-	}{
-		{name: "none declared", specs: []string{withoutPaths, alsoWithoutPaths}},
-		{name: "second declares empty", specs: []string{withoutPaths, withEmptyPaths}, wantPaths: true},
-		{name: "first declares empty", specs: []string{withEmptyPaths, alsoWithoutPaths}, wantPaths: true},
+`},
+			wantPaths: true,
+		},
+		{
+			name: "first declares empty",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: C
+  version: "1"
+paths: {}
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+webhooks:
+  ping:
+    post:
+      responses:
+        "200":
+          description: ok
+`},
+			wantPaths: true,
+		},
 	}
 
 	for _, tt := range tests {

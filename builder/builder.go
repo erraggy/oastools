@@ -425,18 +425,13 @@ func (b *Builder) BuildOAS2() (*parser.OAS2Document, error) {
 		return nil, err
 	}
 
-	// Build paths - only include if non-empty
-	var paths parser.Paths
-	if len(b.paths) > 0 {
-		paths = b.paths
-	}
-
-	// Create document
+	// Create document. OAS 2.0 requires `paths`, so a document with no
+	// operations carries an empty Paths Object.
 	doc := &parser.OAS2Document{
 		Swagger:      "2.0",
 		OASVersion:   b.version,
 		Info:         b.info,
-		Paths:        paths,
+		Paths:        b.paths,
 		Tags:         b.tags,
 		Security:     b.security,
 		ExternalDocs: b.externalDocs,

@@ -42,7 +42,7 @@ type SecurityScheme struct {
 
 // MarshalYAML implements custom YAML marshaling for SecurityScheme, writing a
 // non-nil empty Scopes as `{}`. OAS 2.0 requires `scopes` on an oauth2 scheme
-// and an empty map is how a scheme with no scopes satisfies that (#725), but the
+// and an empty map is how a scheme with no scopes satisfies that, but the
 // omitempty tag drops it.
 func (ss *SecurityScheme) MarshalYAML() (any, error) {
 	type Alias SecurityScheme

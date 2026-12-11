@@ -11,7 +11,7 @@ import (
 )
 
 // meaningfulEmptyCase is one field whose empty value means something its absence
-// does not (#725). spec holds the document in YAML; the JSON input is derived
+// does not (#725, #519, #700). spec holds the document in YAML; the JSON input is derived
 // from it, so the two decoders read the same document.
 type meaningfulEmptyCase struct {
 	name string
@@ -551,6 +551,14 @@ func TestEmptySecurityYAMLKeyPosition(t *testing.T) {
 			order: []string{"security: []", "x-a:"},
 		},
 		{
+			name: "last key",
+			op: &Operation{
+				Responses: &Responses{Codes: map[string]*Response{"200": {Description: "ok"}}},
+				Security:  []SecurityRequirement{},
+			},
+			order: []string{"responses:", "security: []"},
+		},
+		{
 			name: "with callback references",
 			op: &Operation{
 				Responses:    &Responses{Codes: map[string]*Response{"200": {Description: "ok"}}},
@@ -656,4 +664,61 @@ func TestOperationEqualsMeaningfulEmpties(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestEmptyScopesYAMLIsLastKey(t *testing.T) {
+	out, err := yaml.Marshal(&SecurityScheme{Type: "oauth2", Flow: "implicit", Scopes: map[string]string{}})
+	require.NoError(t, err)
+	assert.Equal(t, "type: oauth2\nflow: implicit\nscopes: {}\n", string(out))
+}
+
+func TestComponentsCallbackRefsYAMLKeyPosition(t *testing.T) {
+	components := &Components{
+		Schemas:         map[string]*Schema{"Pet": {Type: "object"}},
+		SecuritySchemes: map[string]*SecurityScheme{"key": {Type: "apiKey", Name: "k", In: "header"}},
+		CallbackRefs:    map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}},
+		Extra:           map[string]any{"x-a": true},
+	}
+
+	out, err := yaml.Marshal(components)
+	require.NoError(t, err)
+	text := string(out)
+	last := -1
+	for _, key := range []string{"schemas:", "securitySchemes:", "callbacks:", "x-a:"} {
+		idx := strings.Index(text, key)
+		require.GreaterOrEqual(t, idx, 0, "%q missing:\n%s", key, text)
+		assert.Greater(t, idx, last, "%q out of order:\n%s", key, text)
+		last = idx
+	}
+}
+
+// With nothing to add, MarshalYAML hands the encoder the value itself and
+// builds no node, so a document without these empty values costs nothing more
+// to write.
+func TestMarshalYAMLBuildsNoNodeWithoutEmptyValues(t *testing.T) {
+	op := &Operation{
+		Responses: &Responses{Codes: map[string]*Response{"200": {Description: "ok"}}},
+		Security:  []SecurityRequirement{{"key": {}}},
+		Consumes:  []string{"application/json"},
+	}
+	out, err := op.MarshalYAML()
+	require.NoError(t, err)
+	_, isNode := out.(*yaml.Node)
+	assert.False(t, isNode)
+
+	for _, scheme := range []*SecurityScheme{
+		{Type: "apiKey", Name: "k", In: "header"},
+		{Type: "oauth2", Flow: "implicit", Scopes: map[string]string{"read": "r"}},
+	} {
+		out, err := scheme.MarshalYAML()
+		require.NoError(t, err)
+		_, isNode := out.(*yaml.Node)
+		assert.False(t, isNode)
+	}
+}
+
+func TestEmptyValueAloneIsWrittenInBlockStyle(t *testing.T) {
+	out, err := yaml.Marshal(map[string]*Operation{"get": {Security: []SecurityRequirement{}}})
+	require.NoError(t, err)
+	assert.Equal(t, "get:\n    security: []\n", string(out))
 }

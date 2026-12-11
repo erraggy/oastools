@@ -75,7 +75,7 @@ func (o *Operation) MarshalJSON() ([]byte, error) {
 
 	// Build map with known fields, agreeing with the struct tags the fast path
 	// uses: see [Operation] for the fields written whenever they are non-nil.
-	m := make(map[string]any, 15+len(o.Extra))
+	m := map[string]any{}
 	if o.Responses != nil {
 		m["responses"] = o.Responses
 	}

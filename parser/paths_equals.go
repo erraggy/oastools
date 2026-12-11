@@ -20,7 +20,8 @@ import (
 // =============================================================================
 
 // equalPaths compares two Paths (map[string]*PathItem) for equality.
-// Nil and empty maps are considered equal.
+// Nil and empty maps are considered equal: both describe an API with no paths,
+// though the writers keep an empty one where the document declared it.
 func equalPaths(a, b Paths) bool {
 	return maps.EqualFunc(a, b, equalPathItem)
 }

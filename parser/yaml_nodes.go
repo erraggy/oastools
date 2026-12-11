@@ -104,15 +104,18 @@ func yamlEncodedMapping(out any) (*yaml.Node, error) {
 	if err := node.Encode(out); err != nil {
 		return nil, err
 	}
+	// A value with nothing to write encodes as a flow mapping, `{}`. It is
+	// about to gain a key, and is written in block style like its siblings.
+	node.Style &^= yaml.FlowStyle
 	return node, nil
 }
 
 // emptyYAMLSequence is a node written as `[]`.
 func emptyYAMLSequence() *yaml.Node {
-	return &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
+	return &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 }
 
 // emptyYAMLMapping is a node written as `{}`.
 func emptyYAMLMapping() *yaml.Node {
-	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}
+	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 }

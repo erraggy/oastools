@@ -46,7 +46,7 @@ type PathItem struct {
 //
 // Security, Consumes and Produces are written whenever they are non-nil, even
 // when empty: an empty list on an operation replaces the document's list, while
-// a nil one inherits it (#725). Their YAML tags say omitempty because a YAML tag
+// a nil one inherits it (#725, #700). Their YAML tags say omitempty because a YAML tag
 // cannot say "omit only when nil"; [Operation.MarshalYAML] writes the empty ones
 // back. Responses is omitted when nil, since OAS 3.1 lets an operation leave it
 // out and null is not a Responses Object.

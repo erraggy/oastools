@@ -34,8 +34,8 @@ func emptyValueAt(t *testing.T, doc any, path ...string) {
 	}
 }
 
-// Empty values that mean something absent ones do not reach the converted
-// document (#725).
+// An empty value that means something its absence does not is kept in the
+// converted document (#725, #519, #700).
 func TestConvertKeepsMeaningfulEmpties(t *testing.T) {
 	tests := []struct {
 		name   string
