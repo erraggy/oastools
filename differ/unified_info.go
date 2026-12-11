@@ -218,13 +218,7 @@ func (d *Differ) diffInfoUnified(source, target *parser.Info, path string, resul
 
 // diffSecuritySchemeUnified compares individual SecurityScheme objects
 func (d *Differ) diffSecuritySchemeUnified(source, target *parser.SecurityScheme, path string, result *DiffResult) {
-	// A null entry compares as a scheme with nothing written.
-	if source == nil {
-		source = &parser.SecurityScheme{}
-	}
-	if target == nil {
-		target = &parser.SecurityScheme{}
-	}
+	source, target = orEmpty(source), orEmpty(target)
 	if source.Type != target.Type {
 		d.addChange(result, path+".type", ChangeTypeModified, CategorySecurity,
 			SeverityError, source.Type, target.Type, fmt.Sprintf("security scheme type changed from %q to %q", source.Type, target.Type))

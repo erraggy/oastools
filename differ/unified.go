@@ -125,6 +125,7 @@ func (d *Differ) diffUnified(source, target parser.ParseResult, result *DiffResu
 	d.targetParams = parameterResolver(target)
 	d.sourceBodies = requestBodies(source)
 	d.targetBodies = requestBodies(target)
+	d.bothOAS2 = sourceIsOAS2 && targetIsOAS2
 
 	switch {
 	case sourceIsOAS2 && targetIsOAS2:

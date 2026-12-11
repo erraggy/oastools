@@ -9,6 +9,8 @@ import (
 
 // diffLinkUnified compares individual Link objects
 func (d *Differ) diffLinkUnified(source, target *parser.Link, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	if source.OperationRef != target.OperationRef {
 		d.addChange(result, path+".operationRef", ChangeTypeModified, CategoryResponse,
 			SeverityWarning, source.OperationRef, target.OperationRef, "operationRef changed")
@@ -81,6 +83,8 @@ func (d *Differ) diffResponseExamplesUnified(source, target map[string]any, path
 
 // diffHeaderUnified compares individual Header objects
 func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	// Description change (simple only reports it always, breaking only if source had one)
 	if source.Description != target.Description {
 		if d.Mode == ModeSimple || source.Description != "" {
@@ -162,18 +166,27 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	}
 }
 
-// diffMediaTypeUnified compares individual MediaType objects
-func (d *Differ) diffMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
-	// Compare schemas if present
-	if source.Schema != nil && target.Schema != nil {
-		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
-	} else if source.Schema != nil && target.Schema == nil {
-		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryResponse,
+// diffResponseSchemaUnified compares the schema of a response body: a media
+// type's, or in OAS 2.0 the response's own.
+func (d *Differ) diffResponseSchemaUnified(source, target *parser.Schema, path string, result *DiffResult) {
+	switch {
+	case source != nil && target != nil:
+		d.diffSchemaUnified(source, target, path, result)
+	case source != nil:
+		d.addChange(result, path, ChangeTypeRemoved, CategoryResponse,
 			SeverityWarning, nil, nil, "schema removed")
-	} else if source.Schema == nil && target.Schema != nil {
-		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryResponse,
+	case target != nil:
+		d.addChange(result, path, ChangeTypeAdded, CategoryResponse,
 			SeverityInfo, nil, nil, "schema added")
 	}
+}
+
+// diffMediaTypeUnified compares individual MediaType objects
+func (d *Differ) diffMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
+	// Compare schemas if present
+	d.diffResponseSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 
 	// Compare MediaType extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
@@ -212,12 +225,20 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 
 // diffResponseUnified compares individual Response objects
 func (d *Differ) diffResponseUnified(source, target *parser.Response, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	// Description change (simple mode always reports, breaking only if source had one)
 	if source.Description != target.Description {
 		if d.Mode == ModeSimple || source.Description != "" {
 			d.addChange(result, path+".description", ChangeTypeModified, CategoryResponse,
 				SeverityInfo, source.Description, target.Description, "response description changed")
 		}
+	}
+
+	// Compare the OAS 2.0 body schema. Against OAS 3.x it is not compared, since
+	// there the schema is under content.
+	if d.bothOAS2 {
+		d.diffResponseSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	}
 
 	// Compare Response headers

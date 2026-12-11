@@ -234,6 +234,8 @@ type Differ struct {
 	// sourceBodies and targetBodies hold each document's reusable request bodies,
 	// keyed by the $ref that names them.
 	sourceBodies, targetBodies map[string]*parser.RequestBody
+	// bothOAS2 reports that both documents of the run are OAS 2.0.
+	bothOAS2 bool
 }
 
 // New creates a new Differ instance with default settings

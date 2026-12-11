@@ -220,6 +220,8 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 
 // diffRequestBodyMediaTypeUnified compares request body MediaType objects
 func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
+
 	// Compare schemas if present
 	if source.Schema != nil && target.Schema != nil {
 		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
@@ -275,6 +277,7 @@ func (d *Differ) diffOperationUnified(source, target *parser.Operation, inherite
 
 // diffPathItemUnified compares PathItem objects
 func (d *Differ) diffPathItemUnified(source, target *parser.PathItem, path string, result *DiffResult) {
+	source, target = orEmpty(source), orEmpty(target)
 	operations := map[string]struct {
 		source *parser.Operation
 		target *parser.Operation

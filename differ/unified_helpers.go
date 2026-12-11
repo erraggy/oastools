@@ -6,6 +6,15 @@ import (
 	"strings"
 )
 
+// orEmpty reads a map entry written with no value, which decodes to nil, as an
+// object with nothing written.
+func orEmpty[T any](v *T) *T {
+	if v == nil {
+		return new(T)
+	}
+	return v
+}
+
 // isCompatibleTypeChange checks if a type change is compatible (widening)
 func isCompatibleTypeChange(oldType, newType string) bool {
 	// integer -> number is a widening conversion (compatible)
