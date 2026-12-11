@@ -53,8 +53,7 @@ type Builder struct {
 	schemaCache *schemaCache
 
 	// Tracking
-	operationIDLocations map[string]operationLocation // Track where each operationID was first defined
-	errors               []error                      // Accumulated errors
+	errors []error // Accumulated errors
 
 	// Schema naming configuration
 	namer       *schemaNamer
@@ -111,7 +110,6 @@ func New(version parser.OASVersion, opts ...BuilderOption) *Builder {
 		requestBodies:        make(map[string]*parser.RequestBody),
 		securitySchemes:      make(map[string]*parser.SecurityScheme),
 		schemaCache:          newSchemaCache(),
-		operationIDLocations: make(map[string]operationLocation),
 		errors:               make([]error, 0),
 		namer:                namer,
 		configError:          cfg.templateError,
@@ -290,8 +288,9 @@ func (b *Builder) SetExternalDocs(externalDocs *parser.ExternalDocs) *Builder {
 // Webhooks are callbacks that are triggered by the API provider.
 // Returns an error during Build if used with OAS versions earlier than 3.1.
 //
-// An operation added for a webhook and method that already has one replaces it,
-// and the replaced operation's operationId can be used again.
+// An operation added for a webhook and method that already has one replaces it.
+// A webhook's operationId shares one namespace with the paths' operations, and
+// is checked when the document is built.
 //
 // Example:
 //
@@ -307,22 +306,6 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 	// Apply all options
 	for _, opt := range opts {
 		opt(cfg)
-	}
-
-	// An operation added where one already is replaces it.
-	b.releaseReplaced(b.webhooks[name], method, name, true)
-
-	// Check for duplicate operation ID (shared namespace with operations)
-	if cfg.operationID != "" {
-		if first, exists := b.operationIDLocations[cfg.operationID]; exists {
-			b.errors = append(b.errors, NewDuplicateWebhookOperationIDError(cfg.operationID, name, method, &first))
-		} else {
-			b.operationIDLocations[cfg.operationID] = operationLocation{
-				Method:    method,
-				Path:      name,
-				IsWebhook: true,
-			}
-		}
 	}
 
 	// Unwrap and process request body
@@ -584,19 +567,24 @@ func (b *Builder) prepareBuild() error {
 
 // checkErrors checks for accumulated errors during building.
 // The builder does not perform full OAS specification validation; it checks
-// only the info object, through infoErrors. Use the validator package to
+// only the info object, through infoErrors, and that each operationId is used
+// once, through duplicateOperationIDErrors. Use the validator package to
 // validate the rest of a built document.
 //
 // Returns a BuilderErrors collection if there are errors, which provides
 // detailed locality information for each error including component type,
 // HTTP method, path, and operationID context.
 func (b *Builder) checkErrors() error {
-	// Info errors are computed here, not stored in b.errors, so a failed build
-	// does not affect a later one.
+	// Info and operationId errors are computed here, not stored in b.errors,
+	// so a failed build does not affect a later one.
 	errs := b.errors
-	if infoErrs := b.infoErrors(); len(infoErrs) > 0 {
-		errs = make([]error, 0, len(b.errors)+len(infoErrs))
+	infoErrs, idErrs := b.infoErrors(), b.duplicateOperationIDErrors()
+	if len(infoErrs)+len(idErrs) > 0 {
+		errs = make([]error, 0, len(b.errors)+len(infoErrs)+len(idErrs))
 		errs = append(errs, b.errors...)
+		for _, e := range idErrs {
+			errs = append(errs, e)
+		}
 		for _, e := range infoErrs {
 			errs = append(errs, e)
 		}
@@ -739,10 +727,12 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 }
 
 // FromDocument creates a builder from an existing OAS3Document.
-// This allows modifying an existing document by adding operations.
+// This allows modifying an existing document by adding operations. The builder
+// works on a copy, so doc is left as given.
 //
 // For OAS 2.0 documents, use FromOAS2Document instead.
 func FromDocument(doc *parser.OAS3Document) *Builder {
+	doc = doc.DeepCopy()
 	version, ok := parser.ParseVersion(doc.OpenAPI)
 	if !ok {
 		version = parser.OASVersion321 // Default to latest
@@ -795,10 +785,12 @@ func FromDocument(doc *parser.OAS3Document) *Builder {
 }
 
 // FromOAS2Document creates a builder from an existing OAS2Document (Swagger 2.0).
-// This allows modifying an existing document by adding operations.
+// This allows modifying an existing document by adding operations. The builder
+// works on a copy, so doc is left as given.
 //
 // For OAS 3.x documents, use FromDocument instead.
 func FromOAS2Document(doc *parser.OAS2Document) *Builder {
+	doc = doc.DeepCopy()
 	b := New(parser.OASVersion20)
 	b.info = doc.Info
 	b.tags = doc.Tags
