@@ -3,9 +3,9 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"github.com/erraggy/oastools/internal/httputil"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"

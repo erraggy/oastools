@@ -711,7 +711,9 @@ func WithFormParam(name string, paramType any, opts ...ParamOption) OperationOpt
 // OAS specification validation; use the validator package to validate built documents.
 //
 // An operation added for a method and path that already has one replaces it,
-// and the replaced operation's operationId can be used again.
+// and the replaced operation's operationId can be used again. An error already
+// recorded stays: a duplicate operationId is reported when the call that
+// repeats it is made, whatever is replaced afterwards.
 func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Builder {
 	// Create operation config with defaults
 	cfg := &operationConfig{
@@ -736,7 +738,6 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 				Path:   path,
 			}
 		}
-		b.operationIDs[cfg.operationID] = true
 	}
 
 	// Unwrap and process request body
@@ -956,8 +957,8 @@ func (b *Builder) setOperation(pathItem *parser.PathItem, method, path string, o
 
 // releaseReplaced frees the operationId of the operation pathItem holds for
 // method, which an operation about to be added there replaces, so the id can be
-// used again. Only an id recorded for that same operation is freed: one that
-// another operation registered stays taken.
+// used again. Only an id recorded at that same method and path is freed: one
+// that another operation registered stays taken.
 func (b *Builder) releaseReplaced(pathItem *parser.PathItem, method, path string, isWebhook bool) {
 	if pathItem == nil {
 		return
@@ -971,7 +972,6 @@ func (b *Builder) releaseReplaced(pathItem *parser.PathItem, method, path string
 		return
 	}
 	delete(b.operationIDLocations, prev.OperationID)
-	delete(b.operationIDs, prev.OperationID)
 }
 
 // operationKey returns the key parser.GetOperations gives the operation that

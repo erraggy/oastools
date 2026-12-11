@@ -591,8 +591,9 @@
 // read; r.Body still yields the whole body in those cases, or the read error
 // after the bytes that arrived. Request validation runs first and refuses a
 // body over its own 10 MiB limit when the operation declares a schema for the
-// request's Content-Type, so a handler sees such a body only where validation
-// is off or has no schema to apply.
+// request's Content-Type (a multipart body excepted, which validation does not
+// read), so a handler sees such a body only where validation is off, has no
+// schema to apply, or the body is multipart.
 //
 // # Response Helpers
 //

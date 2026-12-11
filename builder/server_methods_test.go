@@ -430,6 +430,13 @@ func TestServerHandleErrorStaysOutOfTheDocument(t *testing.T) {
 
 	_, err = b.BuildOAS3()
 	require.NoError(t, err, "a refused handler is no fault of the document")
+
 	_, err = FromBuilder(b).BuildServer()
 	require.NoError(t, err, "another server over the same builder is unaffected")
+
+	b.AddOperation("BAD METHOD", "/items")
+	_, err = refused.BuildServer()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unsupported HTTP method: BAD METHOD")
+	assert.Contains(t, err.Error(), "unsupported HTTP method: Get", "a document error must not hide the refused handler")
 }

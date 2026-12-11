@@ -39,9 +39,16 @@ var fixedFieldMethods = [...]string{
 	MethodHead, MethodPatch, MethodTrace, MethodQuery,
 }
 
-// FixedFieldMethod reports whether name, compared ignoring case, is a method a
-// Path Item Object has a fixed field for in any OAS version, and returns that
-// method's lowercase name.
+// fixedFieldRequestMethods are the methods of fixedFieldMethods as a request
+// carries them, in the same order.
+var fixedFieldRequestMethods = [...]string{
+	"GET", "PUT", "POST", "DELETE", "OPTIONS",
+	"HEAD", "PATCH", "TRACE", "QUERY",
+}
+
+// FixedFieldMethod reports whether name, compared ignoring case as
+// strings.EqualFold does, is a method a Path Item Object has a fixed field for
+// in any OAS version, and returns that method's lowercase name.
 func FixedFieldMethod(name string) (string, bool) {
 	for _, m := range fixedFieldMethods {
 		if strings.EqualFold(name, m) {
@@ -56,9 +63,9 @@ func FixedFieldMethod(name string) (string, bool) {
 // key, and any other key as written, since a custom method is sent with the
 // capitalization the document gives it.
 func RequestMethod(key string) string {
-	for _, m := range fixedFieldMethods {
+	for i, m := range fixedFieldMethods {
 		if key == m {
-			return strings.ToUpper(m)
+			return fixedFieldRequestMethods[i]
 		}
 	}
 	return key

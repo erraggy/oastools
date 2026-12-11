@@ -28,7 +28,6 @@ func TestNew(t *testing.T) {
 	assert.NotNil(t, b.paths)
 	assert.NotNil(t, b.schemas)
 	assert.NotNil(t, b.schemaCache)
-	assert.NotNil(t, b.operationIDs)
 }
 
 func TestNew_OAS20(t *testing.T) {

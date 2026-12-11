@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"strings"
 	"sync"
 
 	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -142,7 +142,7 @@ func (s *ServerBuilder) AddOperation(method, path string, opts ...OperationOptio
 }
 
 // registerHandler stores a handler for the given method and path, keyed by the
-// method its route answers (see routeMethod). It reports false, storing
+// method its route answers. It reports false, storing
 // nothing, for a method that is not a token, or that names a fixed field in a
 // capitalization other than lowercase or uppercase.
 func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc) bool {
@@ -154,19 +154,8 @@ func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc
 	if s.handlers[path] == nil {
 		s.handlers[path] = make(map[string]HandlerFunc)
 	}
-	s.handlers[path][routeMethod(method)] = handler
+	s.handlers[path][httputil.RequestMethod(method)] = handler
 	return true
-}
-
-// routeMethod returns the request method a route answers for an operation
-// method spelled as given: the uppercase name when the spelling names a fixed
-// field (as setOperation reads it), and a custom method unchanged, since a
-// custom method is sent with the capitalization the document gives it.
-func routeMethod(method string) string {
-	if fixed, ok := fixedFieldSpelling(method); ok {
-		return strings.ToUpper(fixed)
-	}
-	return method
 }
 
 // AddTag adds a tag definition. Overrides Builder.AddTag to maintain fluent chaining.
@@ -279,7 +268,7 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 	// Build the OAS document
 	doc, err := s.buildDocument()
 	if err != nil {
-		return nil, fmt.Errorf("builder: failed to build OAS document: %w", err)
+		return nil, errors.Join(fmt.Errorf("builder: failed to build OAS document: %w", err), s.handlerError())
 	}
 
 	if err := s.handlerError(); err != nil {
@@ -425,7 +414,7 @@ func (s *ServerBuilder) routesFromPathItem(path string, pathItem *parser.PathIte
 		if op == nil {
 			continue
 		}
-		method := routeMethod(key)
+		method := httputil.RequestMethod(key)
 		if method == key && !isCustomMethod(key) {
 			continue
 		}

@@ -51,7 +51,7 @@ func TestWalkCommandsKeepACustomMethodsCapitalization(t *testing.T) {
 				output := captureStdout(t, func() {
 					require.NoError(t, cmd.run(args))
 				})
-				assert.Contains(t, output, "Purge")
+				assert.Contains(t, output, `"Purge"`)
 				assert.NotContains(t, output, "PURGE")
 			})
 		}

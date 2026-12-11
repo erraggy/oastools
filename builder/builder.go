@@ -53,7 +53,6 @@ type Builder struct {
 	schemaCache *schemaCache
 
 	// Tracking
-	operationIDs         map[string]bool              // Track used operation IDs for uniqueness
 	operationIDLocations map[string]operationLocation // Track where each operationID was first defined
 	errors               []error                      // Accumulated errors
 
@@ -112,7 +111,6 @@ func New(version parser.OASVersion, opts ...BuilderOption) *Builder {
 		requestBodies:        make(map[string]*parser.RequestBody),
 		securitySchemes:      make(map[string]*parser.SecurityScheme),
 		schemaCache:          newSchemaCache(),
-		operationIDs:         make(map[string]bool),
 		operationIDLocations: make(map[string]operationLocation),
 		errors:               make([]error, 0),
 		namer:                namer,
@@ -325,7 +323,6 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 				IsWebhook: true,
 			}
 		}
-		b.operationIDs[cfg.operationID] = true
 	}
 
 	// Unwrap and process request body

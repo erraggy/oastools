@@ -1605,6 +1605,7 @@ func TestBuilder_ReplacingAnOperationKeepsOtherOperationIDs(t *testing.T) {
 	ok := WithResponse(http.StatusOK, struct{}{})
 	tests := []struct {
 		name  string
+		start func() *Builder
 		build func(b *Builder)
 	}{
 		{
@@ -1626,27 +1627,27 @@ func TestBuilder_ReplacingAnOperationKeepsOtherOperationIDs(t *testing.T) {
 			},
 		},
 		{
-			name: "a document's operation whose id another operation registered",
+			name:  "a document's operation whose id another operation registered",
+			start: builderFromDocumentOperation,
 			build: func(b *Builder) {
-				b.paths["/doc"] = &parser.PathItem{Get: &parser.Operation{OperationID: "a"}}
 				b.AddOperation(http.MethodPost, "/x", WithOperationID("a"), ok)
 				b.AddOperation(http.MethodGet, "/doc", WithOperationID("b"), ok)
 				b.AddOperation(http.MethodPut, "/x", WithOperationID("a"), ok)
 			},
 		},
 		{
-			name: "a document's operation whose id the same method of another path registered",
+			name:  "a document's operation whose id the same method of another path registered",
+			start: builderFromDocumentOperation,
 			build: func(b *Builder) {
-				b.paths["/doc"] = &parser.PathItem{Get: &parser.Operation{OperationID: "a"}}
 				b.AddOperation(http.MethodGet, "/x", WithOperationID("a"), ok)
 				b.AddOperation(http.MethodGet, "/doc", WithOperationID("b"), ok)
 				b.AddOperation(http.MethodPut, "/x", WithOperationID("a"), ok)
 			},
 		},
 		{
-			name: "a document's operation whose id another method of its path registered",
+			name:  "a document's operation whose id another method of its path registered",
+			start: builderFromDocumentOperation,
 			build: func(b *Builder) {
-				b.paths["/doc"] = &parser.PathItem{Get: &parser.Operation{OperationID: "a"}}
 				b.AddOperation(http.MethodPost, "/doc", WithOperationID("a"), ok)
 				b.AddOperation(http.MethodGet, "/doc", WithOperationID("b"), ok)
 				b.AddOperation(http.MethodPut, "/x", WithOperationID("a"), ok)
@@ -1656,9 +1657,22 @@ func TestBuilder_ReplacingAnOperationKeepsOtherOperationIDs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b := New(parser.OASVersion320).SetTitle("t").SetVersion("1")
+			if tt.start != nil {
+				b = tt.start()
+			}
 			tt.build(b)
 			require.Len(t, b.errors, 1)
 			assert.Contains(t, b.errors[0].Error(), "duplicate operationId")
 		})
 	}
+}
+
+// builderFromDocumentOperation returns a builder over a document that holds
+// GET /doc with operationId "a".
+func builderFromDocumentOperation() *Builder {
+	return FromDocument(&parser.OAS3Document{
+		OpenAPI: "3.2.0",
+		Info:    &parser.Info{Title: "t", Version: "1"},
+		Paths:   parser.Paths{"/doc": &parser.PathItem{Get: &parser.Operation{OperationID: "a"}}},
+	})
 }
