@@ -43,7 +43,7 @@ Key features include:
 **Request validation** examines incoming HTTP requests against the specification's path and operation definitions. It verifies that:
 
 - The request path matches a defined path template
-- The HTTP method is supported for that path
+- The HTTP method is supported for that path: the fixed-field methods in any capitalization, and from OAS 3.2 also `QUERY` and the custom methods of `additionalOperations`, each matched by its key exactly as written
 - All required path, query, header, and cookie parameters are present
 - Parameter values match their declared types and constraints
 - A required request body (or an OAS 2.0 required `formData` field) is present, and an empty body counts as missing

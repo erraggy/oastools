@@ -1039,7 +1039,22 @@ srv := builder.NewServerBuilder(parser.OASVersion320,
 
 Invalid requests are rejected before reaching your handlers. Request body schemas given by `$ref` are not yet checked (#591).
 
-Routing runs first: a path that matches no operation gets 404, and a known path with an unsupported method gets 405 with an `Allow` header, whether or not validation is enabled. Validation runs only for a request that matched an operation. The server validates requests only; `ValidationConfig.IncludeResponseValidation` is deprecated and has no effect.
+Routing runs first: a path that matches no operation gets 404, and a known path with an unsupported method gets 405 with an `Allow` header listing the path's methods, whether or not validation is enabled. Validation runs only for a request that matched an operation. The server validates requests only; `ValidationConfig.IncludeResponseValidation` is deprecated and has no effect.
+
+**Methods and Request Bodies:**
+
+`AddOperation`, `Handle` and `HandleFunc` take a method in lowercase or uppercase (`"get"` or `http.MethodGet`). At OAS 3.2, `AddOperation` also takes `"QUERY"` and a custom method such as `"PURGE"`; a custom method is written under the path's `additionalOperations` and matched with exactly the capitalization given, so a `purge` request to it gets 405.
+
+```go
+srv := builder.NewServerBuilder(parser.OASVersion320)
+srv.AddOperation("PURGE", "/cache",
+    builder.WithOperationID("purgeCache"),
+    builder.WithResponse(http.StatusNoContent, nil),
+    builder.WithHandler(purgeHandler),
+)
+```
+
+A handler can read the request body from `r.Body` or `r.FormValue` (an `http.HandlerFunc`, or `req.HTTPRequest` in a typed handler), or from `req.RawBody`. `RawBody` is nil for a multipart body (read it with `r.FormFile`), for a body over 10 MiB, and for a body that failed to read; `r.Body` still yields the whole body in those cases, or the read error after the bytes that arrived.
 
 **Testing Utilities:**
 

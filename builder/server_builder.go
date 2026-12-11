@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -134,14 +137,26 @@ func (s *ServerBuilder) AddOperation(method, path string, opts ...OperationOptio
 	return s
 }
 
-// registerHandler stores a handler for the given method and path.
+// registerHandler stores a handler for the given method and path, keyed by the
+// method its route answers (see routeMethod).
 func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.handlers[path] == nil {
 		s.handlers[path] = make(map[string]HandlerFunc)
 	}
-	s.handlers[path][method] = handler
+	s.handlers[path][routeMethod(method)] = handler
+}
+
+// routeMethod returns the request method a route answers for an operation
+// method spelled as given: the uppercase name when the spelling names a fixed
+// field (as setOperation reads it), and a custom method unchanged, since a
+// custom method is sent with the capitalization the document gives it.
+func routeMethod(method string) string {
+	if fixed, ok := fixedFieldSpelling(method); ok {
+		return strings.ToUpper(fixed)
+	}
+	return method
 }
 
 // AddTag adds a tag definition. Overrides Builder.AddTag to maintain fluent chaining.
@@ -342,40 +357,36 @@ func (s *ServerBuilder) buildRoutes() []operationRoute {
 	return routes
 }
 
-// routesFromPathItem extracts routes from a PathItem.
+// routesFromPathItem extracts routes from a PathItem: one per operation the
+// document's version admits, in method order. A fixed-field operation is routed
+// by its uppercase method and a custom one by its key as written. An
+// additionalOperations key naming a fixed-field method gets no route, since the
+// specification forbids such an entry and request validation would not find it.
 func (s *ServerBuilder) routesFromPathItem(path string, pathItem *parser.PathItem) []operationRoute {
-	routes := make([]operationRoute, 0)
+	ops := parser.GetOperations(pathItem, s.version)
+	routes := make([]operationRoute, 0, len(ops))
 
-	methodOps := []struct {
-		method string
-		op     *parser.Operation
-	}{
-		{http.MethodGet, pathItem.Get},
-		{http.MethodPost, pathItem.Post},
-		{http.MethodPut, pathItem.Put},
-		{http.MethodDelete, pathItem.Delete},
-		{http.MethodPatch, pathItem.Patch},
-		{http.MethodHead, pathItem.Head},
-		{http.MethodOptions, pathItem.Options},
-		{http.MethodTrace, pathItem.Trace},
-	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	methodHandlers := s.handlers[path]
 
-	for _, mo := range methodOps {
-		if mo.op != nil {
-			var handler HandlerFunc
-			s.mu.RLock()
-			if methodHandlers, ok := s.handlers[path]; ok {
-				handler = methodHandlers[mo.method]
-			}
-			s.mu.RUnlock()
-
-			routes = append(routes, operationRoute{
-				Method:      mo.method,
-				Path:        path,
-				OperationID: mo.op.OperationID,
-				Handler:     handler,
-			})
+	for _, key := range maputil.SortedKeys(ops) {
+		op := ops[key]
+		if op == nil {
+			continue
 		}
+		method := routeMethod(key)
+		if method == key {
+			if _, fixed := httputil.FixedFieldMethod(key); fixed {
+				continue
+			}
+		}
+		routes = append(routes, operationRoute{
+			Method:      method,
+			Path:        path,
+			OperationID: op.OperationID,
+			Handler:     methodHandlers[method],
+		})
 	}
 
 	return routes

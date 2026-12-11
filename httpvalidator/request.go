@@ -1,7 +1,6 @@
 package httpvalidator
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -532,19 +531,7 @@ func isEmptyBody(req *http.Request) (bool, error) {
 // handler after validation sees the whole of it. A read that failed is replayed
 // after them, so a partial body never passes for a complete one.
 func unread(req *http.Request, read []byte, readErr error) {
-	req.Body = replayBody(req.Body, read, readErr)
-}
-
-// replayBody returns body with the bytes already read from it back in front.
-func replayBody(body io.ReadCloser, read []byte, readErr error) io.ReadCloser {
-	var rest io.Reader = body
-	if readErr != nil {
-		rest = errorReader{readErr}
-	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(read), rest), body}
+	req.Body = httputil.ReplayBody(req.Body, read, readErr)
 }
 
 // isAllowedEmpty reports whether values is the empty value param permits.
@@ -561,11 +548,6 @@ func allowsEmpty(param *parser.Parameter) bool {
 	}
 	return param.AllowEmptyValue
 }
-
-// errorReader fails every read with err.
-type errorReader struct{ err error }
-
-func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 // getRequestBodySchema returns the schema for the given media type from a request body.
 func (v *Validator) getRequestBodySchema(requestBody *parser.RequestBody, mediaType string) *parser.Schema {

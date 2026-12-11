@@ -59,7 +59,7 @@ func (v *Validator) validateResponse(resp *http.Response, matchedPath string, op
 		var err error
 		body, err = io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 		// Put back what was read, so the caller still receives the response.
-		resp.Body = replayBody(resp.Body, body, err)
+		resp.Body = httputil.ReplayBody(resp.Body, body, err)
 		if err != nil {
 			result.addError(
 				string(LocationResponse),

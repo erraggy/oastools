@@ -160,6 +160,12 @@ func (v *Validator) getPathItem(pathTemplate string) *parser.PathItem {
 }
 
 // getOperation returns the Operation for the given path and HTTP method.
+//
+// A fixed-field method matches whatever its capitalization. QUERY and the
+// custom methods of additionalOperations exist from OAS 3.2, and a custom
+// method matches only the key spelled exactly as sent, which is what the
+// specification says the key is. A method naming a fixed field never reaches
+// additionalOperations, so an entry keyed GET or get answers no request.
 func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation {
 	pathItem := v.getPathItem(pathTemplate)
 	if pathItem == nil {
@@ -183,9 +189,28 @@ func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation 
 		return pathItem.Options
 	case http.MethodTrace:
 		return pathItem.Trace
+	case methodQuery:
+		if !v.admitsOAS32Methods() {
+			return nil
+		}
+		return pathItem.Query
 	default:
-		return nil
+		if !v.admitsOAS32Methods() {
+			return nil
+		}
+		return pathItem.AdditionalOperations[method]
 	}
+}
+
+// methodQuery is the QUERY method, which net/http names no constant for.
+const methodQuery = "QUERY"
+
+// admitsOAS32Methods reports whether the document holds QUERY and custom
+// methods: from OAS 3.2, or with no version named, as for a document built in
+// Go, where every operation the document holds counts.
+func (v *Validator) admitsOAS32Methods() bool {
+	version := v.parsed.OASVersion
+	return version == parser.Unknown || version >= parser.OASVersion320
 }
 
 // matchPath finds the matching path template for the given request path.

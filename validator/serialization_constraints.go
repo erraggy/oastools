@@ -2,18 +2,10 @@ package validator
 
 import (
 	"fmt"
-	"regexp"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
-
-// rfc9110Token matches the `token` production of RFC 9110 §5.6.2, which is what
-// a field name must be. The official OAS 3.2 schema states it as a `$defs/token`
-// referenced from `propertyNames` on every header map and from a header
-// parameter's `name`.
-//
-// https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.2
-var rfc9110Token = regexp.MustCompile(`^[0-9A-Za-z!#$%&'*+.^_` + "`" + `|~-]+$`)
 
 // headerNameRulesApply reports whether the RFC 9110 token constraint on header
 // names is in force.
@@ -42,7 +34,7 @@ func (v *Validator) validateHeaderName(name, path, field string, result *Validat
 	if !headerNameRulesApply(v.oasVersion) {
 		return
 	}
-	if name == "" || rfc9110Token.MatchString(name) {
+	if name == "" || httputil.IsToken(name) {
 		return
 	}
 	v.addError(result, path,

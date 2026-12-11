@@ -2,7 +2,6 @@ package builder
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 )
 
@@ -129,11 +129,9 @@ func (d *dispatcher) invoke(route operationRoute) http.HandlerFunc {
 }
 
 // maxDispatchBodySize bounds the request body the dispatcher reads into memory,
-// matching the 10 MiB default of httpvalidator. A larger body is treated like
-// one that failed to read: RawBody and Body stay nil.
+// matching the 10 MiB default of httpvalidator. For a larger body RawBody and
+// Body stay nil, and the handler reads it from HTTPRequest.Body.
 const maxDispatchBodySize = 10 << 20
-
-var errBodyTooLarge = errors.New("builder: request body too large")
 
 // buildRequest creates a Request from an http.Request and route.
 func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Request {
@@ -180,13 +178,13 @@ func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Reques
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	isMultipart := strings.HasPrefix(mediaType, "multipart/")
 	if r.Body != nil && r.ContentLength != 0 && !isMultipart {
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxDispatchBodySize+1))
-		if err == nil && int64(len(body)) > maxDispatchBodySize {
-			err = errBodyTooLarge
-		}
-		if err != nil {
-			// Store the error for handlers that want to check it
-			// The handler can inspect RawBody == nil to detect read failure
+		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxDispatchBodySize+1))
+		// Put what was read back in front of the rest, so the handler can read
+		// the whole body from r.Body (or r.FormValue). A read that failed is
+		// replayed after the bytes it delivered.
+		r.Body = httputil.ReplayBody(r.Body, body, readErr)
+		if readErr != nil || int64(len(body)) > maxDispatchBodySize {
+			// RawBody == nil tells the handler the body was not read whole.
 			req.RawBody = nil
 			req.Body = nil
 		} else {

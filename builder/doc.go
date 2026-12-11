@@ -580,6 +580,17 @@
 //
 // Operations without registered handlers return 501 Not Implemented at runtime.
 //
+// A method is given in lowercase or uppercase ("get" or "GET"). From OAS 3.2,
+// AddOperation also takes a custom method such as "PURGE", which the document
+// holds under additionalOperations and the server matches with exactly that
+// capitalization.
+//
+// A handler can read the request body from r.Body or r.FormValue, or from
+// Request.RawBody for a typed handler. RawBody is nil for a multipart body (read
+// it with r.FormFile), for a body over 10 MiB, and for a body that failed to
+// read; r.Body still yields the whole body in those cases, or the read error
+// after the bytes that arrived.
+//
 // # Response Helpers
 //
 // The builder provides convenient response constructors:

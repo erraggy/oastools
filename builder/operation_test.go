@@ -364,13 +364,27 @@ func TestWithParameterRef(t *testing.T) {
 }
 
 func TestBuilder_AddOperation_UnsupportedMethod(t *testing.T) {
-	b := New(parser.OASVersion320).
-		SetTitle("Test").
-		SetVersion("1.0.0").
-		AddOperation("INVALID", "/test")
+	tests := []struct {
+		name    string
+		version parser.OASVersion
+		method  string
+		want    string
+	}{
+		{name: "not a token", version: parser.OASVersion320, method: "IN VALID", want: "unsupported HTTP method"},
+		{name: "fixed method in mixed case", version: parser.OASVersion320, method: "Post", want: "unsupported HTTP method"},
+		{name: "custom method below 3.2", version: parser.OASVersion310, method: "INVALID", want: "requires OAS version 3.2.0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := New(tt.version).
+				SetTitle("Test").
+				SetVersion("1.0.0").
+				AddOperation(tt.method, "/test")
 
-	require.Len(t, b.errors, 1)
-	assert.Contains(t, b.errors[0].Error(), "unsupported HTTP method")
+			require.Len(t, b.errors, 1)
+			assert.Contains(t, b.errors[0].Error(), tt.want)
+		})
+	}
 }
 
 func TestBuilder_AddOperation_QueryMethod_OAS32(t *testing.T) {
