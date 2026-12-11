@@ -100,7 +100,7 @@ components:
 			breaking: true,
 		},
 		{
-			name: "component parameter renamed and moved",
+			name: "component parameter renamed",
 			source: oas3 + `
 components:
   parameters:
@@ -109,12 +109,24 @@ components:
 			target: oas3 + `
 components:
   parameters:
-    Q: {name: query, in: header, schema: {type: string}}
+    Q: {name: query, in: query, schema: {type: string}}
 `,
-			want: []string{
-				"modified document.components.parameters.Q.in",
-				"modified document.components.parameters.Q.name",
-			},
+			want:     []string{"modified document.components.parameters.Q.name"},
+			breaking: true,
+		},
+		{
+			name: "component parameter moved",
+			source: oas3 + `
+components:
+  parameters:
+    Q: {name: q, in: query, schema: {type: string}}
+`,
+			target: oas3 + `
+components:
+  parameters:
+    Q: {name: q, in: header, schema: {type: string}}
+`,
+			want:     []string{"modified document.components.parameters.Q.in"},
 			breaking: true,
 		},
 		{
@@ -222,51 +234,262 @@ paths: {}
 		// empty declares the map without the entry, and blank writes the entry
 		// with no value.
 		empty, blank, path string
+		category           ChangeCategory
 	}{
-		{"response", head + "components:\n  responses: {}\n", head + "components:\n  responses:\n    A:\n", "document.components.responses.A"},
-		{"request body", head + "components:\n  requestBodies: {}\n", head + "components:\n  requestBodies:\n    A:\n", "document.components.requestBodies.A"},
-		{"header", head + "components:\n  headers: {}\n", head + "components:\n  headers:\n    A:\n", "document.components.headers.A"},
-		{"link", head + "components:\n  links: {}\n", head + "components:\n  links:\n    A:\n", "document.components.links.A"},
-		{"parameter", head + "components:\n  parameters: {}\n", head + "components:\n  parameters:\n    A:\n", "document.components.parameters.A"},
-		{"path item", head + "components:\n  pathItems: {}\n", head + "components:\n  pathItems:\n    A:\n", "document.components.pathItems.A"},
-		{"OAS 2.0 parameter", oas2, oas2 + "parameters:\n  A:\n", "document.parameters.A"},
-		{"OAS 2.0 response", oas2, oas2 + "responses:\n  A:\n", "document.responses.A"},
+		{"response", head + `
+components:
+  responses: {}
+`, head + `
+components:
+  responses:
+    A:
+`, "document.components.responses.A", CategoryResponse},
+		{"request body", head + `
+components:
+  requestBodies: {}
+`, head + `
+components:
+  requestBodies:
+    A:
+`, "document.components.requestBodies.A", CategoryRequestBody},
+		{"header", head + `
+components:
+  headers: {}
+`, head + `
+components:
+  headers:
+    A:
+`, "document.components.headers.A", CategoryResponse},
+		{"link", head + `
+components:
+  links: {}
+`, head + `
+components:
+  links:
+    A:
+`, "document.components.links.A", CategoryResponse},
+		{"parameter", head + `
+components:
+  parameters: {}
+`, head + `
+components:
+  parameters:
+    A:
+`, "document.components.parameters.A", CategoryParameter},
+		{"path item", head + `
+components:
+  pathItems: {}
+`, head + `
+components:
+  pathItems:
+    A:
+`, "document.components.pathItems.A", CategoryEndpoint},
+		{"OAS 2.0 parameter", oas2, oas2 + `
+parameters:
+  A:
+`, "document.parameters.A", CategoryParameter},
+		{"OAS 2.0 response", oas2, oas2 + `
+responses:
+  A:
+`, "document.responses.A", CategoryResponse},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			added := diffCaseSpecs(t, tt.empty, tt.blank)
-			assert.Equal(t, []string{"added " + tt.path}, changeSummaries(added))
-			assert.False(t, added.HasBreakingChanges)
+			require.Equal(t, []string{"added " + tt.path}, changeSummaries(added))
+			assert.Equal(t, SeverityInfo, added.Changes[0].Severity)
+			assert.Equal(t, tt.category, added.Changes[0].Category)
 
 			removed := diffCaseSpecs(t, tt.blank, tt.empty)
 			require.Equal(t, []string{"removed " + tt.path}, changeSummaries(removed))
 			assert.Equal(t, SeverityWarning, removed.Changes[0].Severity)
+			assert.Equal(t, tt.category, removed.Changes[0].Category)
 
 			assert.Empty(t, diffCaseSpecs(t, tt.blank, tt.blank).Changes)
 		})
 	}
 }
 
-// A parameter definition that is itself a $ref declares no name or location, so
-// neither has changed.
-func TestDiffParameterDefinitionAliasHasNoNameOfItsOwn(t *testing.T) {
+// Moving a definition behind a $ref, with the same content, changes nothing a
+// client sends or receives.
+func TestDiffDefinitionMovedBehindRef(t *testing.T) {
+	const oas3 = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+components:
+`
+	const oas2 = `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths: {}
+`
+	tests := []struct {
+		name          string
+		inline, moved string
+	}{
+		{"parameter", oas3 + `
+  parameters:
+    A: {name: q, in: query, required: true, schema: {type: string}}
+    B: {name: q, in: query, required: true, schema: {type: string}}
+`, oas3 + `
+  parameters:
+    A: {$ref: "#/components/parameters/B"}
+    B: {name: q, in: query, required: true, schema: {type: string}}
+`},
+		{"request body", oas3 + `
+  requestBodies:
+    A: {required: true, content: {application/json: {schema: {type: object}}}}
+    B: {required: true, content: {application/json: {schema: {type: object}}}}
+`, oas3 + `
+  requestBodies:
+    A: {$ref: "#/components/requestBodies/B"}
+    B: {required: true, content: {application/json: {schema: {type: object}}}}
+`},
+		{"response", oas3 + `
+  responses:
+    A: {description: ok, content: {application/json: {schema: {type: object}}}}
+    B: {description: ok, content: {application/json: {schema: {type: object}}}}
+`, oas3 + `
+  responses:
+    A: {$ref: "#/components/responses/B"}
+    B: {description: ok, content: {application/json: {schema: {type: object}}}}
+`},
+		{"header", oas3 + `
+  headers:
+    A: {required: true, schema: {type: string}}
+    B: {required: true, schema: {type: string}}
+`, oas3 + `
+  headers:
+    A: {$ref: "#/components/headers/B"}
+    B: {required: true, schema: {type: string}}
+`},
+		{"link", oas3 + `
+  links:
+    A: {operationId: get}
+    B: {operationId: get}
+`, oas3 + `
+  links:
+    A: {$ref: "#/components/links/B"}
+    B: {operationId: get}
+`},
+		{"path item", oas3 + `
+  pathItems:
+    A: {get: {responses: {"200": {description: ok}}}}
+    B: {get: {responses: {"200": {description: ok}}}}
+`, oas3 + `
+  pathItems:
+    A: {$ref: "#/components/pathItems/B"}
+    B: {get: {responses: {"200": {description: ok}}}}
+`},
+		{"webhook", oas3 + `
+  pathItems:
+    B: {get: {responses: {"200": {description: ok}}}}
+webhooks:
+  A: {get: {responses: {"200": {description: ok}}}}
+`, oas3 + `
+  pathItems:
+    B: {get: {responses: {"200": {description: ok}}}}
+webhooks:
+  A: {$ref: "#/components/pathItems/B"}
+`},
+		{"OAS 2.0 parameter", oas2 + `
+parameters:
+  A: {name: q, in: query, type: string}
+  B: {name: q, in: query, type: string}
+`, oas2 + `
+parameters:
+  A: {$ref: "#/parameters/B"}
+  B: {name: q, in: query, type: string}
+`},
+		{"OAS 2.0 response", oas2 + `
+responses:
+  A: {description: ok, schema: {type: object}}
+  B: {description: ok, schema: {type: object}}
+`, oas2 + `
+responses:
+  A: {$ref: "#/responses/B"}
+  B: {description: ok, schema: {type: object}}
+`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Empty(t, diffCaseSpecs(t, tt.inline, tt.moved).Changes)
+			assert.Empty(t, diffCaseSpecs(t, tt.moved, tt.inline).Changes)
+		})
+	}
+}
+
+// OAS 2.0 gives a body parameter's name no effect, so renaming one is no change
+// and the body is still compared.
+func TestDiffBodyParameterNameHasNoEffect(t *testing.T) {
 	const head = `
+swagger: "2.0"
+info: {title: T, version: "1"}
+`
+	spec := func(name, schemaType string) string {
+		return head + `
+parameters:
+  Pet: {name: ` + name + `, in: body, required: true, schema: {type: object}}
+paths:
+  /pets:
+    post:
+      parameters:
+        - {name: ` + name + `, in: body, required: true, schema: {type: ` + schemaType + `}}
+      responses: {"200": {description: ok}}
+`
+	}
+	assert.Empty(t, diffCaseSpecs(t, spec("pet", "object"), spec("body", "object")).Changes)
+	assert.Equal(t, []string{"modified document.paths./pets.post.parameters[pet:body].schema.type"},
+		changeSummaries(diffCaseSpecs(t, spec("pet", "object"), spec("body", "string"))))
+}
+
+// Dropping or adding the whole Components Object is graded by what it held.
+func TestDiffWholeComponentsObject(t *testing.T) {
+	const bare = `
 openapi: 3.0.3
 info: {title: T, version: "1"}
+paths: {}
+`
+	const parameters = bare + `
 components:
   parameters:
     Q: {name: q, in: query, schema: {type: string}}
 `
-	result := diffCaseSpecs(t, head+`
-    Alias: {name: q, in: query, schema: {type: string}}
-`, head+`
-    Alias: {$ref: "#/components/parameters/Q"}
-`)
-	for _, summary := range changeSummaries(result) {
-		assert.NotContains(t, []string{
-			"modified document.components.parameters.Alias.in",
-			"modified document.components.parameters.Alias.name",
-		}, summary)
-	}
+	const schemas = bare + `
+components:
+  schemas:
+    A: {type: string}
+`
+	removed := diffCaseSpecs(t, parameters, bare)
+	assert.Equal(t, []string{"removed document.components.parameters.Q"}, changeSummaries(removed))
+	assert.False(t, removed.HasBreakingChanges)
+
+	assert.Equal(t, []string{"added document.components.parameters.Q"}, changeSummaries(diffCaseSpecs(t, bare, parameters)))
+
+	schemaRemoved := diffCaseSpecs(t, schemas, bare)
+	assert.Equal(t, []string{"removed document.components.schemas.A"}, changeSummaries(schemaRemoved))
+	assert.True(t, schemaRemoved.HasBreakingChanges)
+}
+
+// Where both documents write a $ref, what stands beside it is still compared.
+func TestDiffBesideARefInBothDocuments(t *testing.T) {
+	const head = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+components:
+  pathItems:
+    B: {summary: b}
+`
+	source := head + `
+    A:
+      $ref: "#/components/pathItems/B"
+      get: {responses: {"200": {description: ok}}}
+`
+	target := head + `
+    A:
+      $ref: "#/components/pathItems/B"
+`
+	assert.Equal(t, []string{"removed document.components.pathItems.A.get"},
+		changeSummaries(diffCaseSpecs(t, source, target)))
 }

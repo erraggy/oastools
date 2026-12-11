@@ -226,13 +226,15 @@ paths:
 	})
 
 	t.Run("added", func(t *testing.T) {
-		assert.Equal(t, []string{"added document.paths./items.get.responses[200].schema"},
-			changeSummaries(diffCaseSpecs(t, head, object)))
+		result := diffCaseSpecs(t, head, object)
+		require.Equal(t, []string{"added document.paths./items.get.responses[200].schema"}, changeSummaries(result))
+		assert.Equal(t, SeverityInfo, result.Changes[0].Severity)
 	})
 
 	t.Run("removed", func(t *testing.T) {
-		assert.Equal(t, []string{"removed document.paths./items.get.responses[200].schema"},
-			changeSummaries(diffCaseSpecs(t, object, head)))
+		result := diffCaseSpecs(t, object, head)
+		require.Equal(t, []string{"removed document.paths./items.get.responses[200].schema"}, changeSummaries(result))
+		assert.Equal(t, SeverityWarning, result.Changes[0].Severity)
 	})
 
 	t.Run("default response", func(t *testing.T) {

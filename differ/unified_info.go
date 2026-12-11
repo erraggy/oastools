@@ -266,7 +266,11 @@ func (d *Differ) diffWebhooksUnified(source, target map[string]*parser.PathItem,
 				SeverityError, nil, nil, fmt.Sprintf("webhook %q removed", name))
 			continue
 		}
-		d.diffPathItemUnified(sourceItem, targetItem, fmt.Sprintf("%s.%s", path, name), result)
+		before, after := orEmpty(sourceItem), orEmpty(targetItem)
+		if isRef(before) != isRef(after) {
+			continue
+		}
+		d.diffPathItemUnified(before, after, fmt.Sprintf("%s.%s", path, name), result)
 	}
 
 	// Find added webhooks

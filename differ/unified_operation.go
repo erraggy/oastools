@@ -68,17 +68,26 @@ func parameterLabel(param *parser.Parameter) string {
 	return param.Name + ":" + param.In
 }
 
+// parameterKey is what matches a parameter of one document with one of the other:
+// its name and location, except that a body parameter's name has no effect.
+func parameterKey(param *parser.Parameter) string {
+	if param.In == parser.ParamInBody {
+		return parser.ParamInBody
+	}
+	return paramutil.Key(param)
+}
+
 // diffParametersUnified compares the parameter lists two operations effectively take.
 func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path string, result *DiffResult) {
 	// Build maps by name+in for easier comparison
 	sourceMap := make(map[string]*parser.Parameter)
 	for _, param := range source {
-		sourceMap[paramutil.Key(param)] = param
+		sourceMap[parameterKey(param)] = param
 	}
 
 	targetMap := make(map[string]*parser.Parameter)
 	for _, param := range target {
-		targetMap[paramutil.Key(param)] = param
+		targetMap[parameterKey(param)] = param
 	}
 
 	// Find removed parameters
@@ -345,21 +354,8 @@ func (d *Differ) diffPathsUnified(source, target parser.Paths, path string, resu
 
 // diffComponentsUnified compares Components objects (OAS 3.x)
 func (d *Differ) diffComponentsUnified(source, target *parser.Components, path string, result *DiffResult) {
-	if source == nil && target == nil {
-		return
-	}
-
-	if source == nil {
-		d.addChange(result, path, ChangeTypeAdded, CategorySchema,
-			SeverityInfo, nil, nil, "components added")
-		return
-	}
-
-	if target == nil {
-		d.addChange(result, path, ChangeTypeRemoved, CategorySchema,
-			SeverityError, nil, nil, "components removed")
-		return
-	}
+	// A document without the Components Object defines nothing.
+	source, target = orEmpty(source), orEmpty(target)
 
 	// Compare schemas
 	d.diffSchemasUnified(source.Schemas, target.Schemas, path+".schemas", result)
@@ -382,6 +378,27 @@ func (d *Differ) diffComponentsUnified(source, target *parser.Components, path s
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
+// isRef reports whether a definition is written as a $ref. Its fields are then
+// elsewhere, so comparing it with one written out would report each of them as
+// removed or added.
+func isRef(definition any) bool {
+	switch v := definition.(type) {
+	case *parser.Parameter:
+		return v.Ref != ""
+	case *parser.RequestBody:
+		return v.Ref != ""
+	case *parser.Response:
+		return v.Ref != ""
+	case *parser.Header:
+		return v.Ref != ""
+	case *parser.Link:
+		return v.Ref != ""
+	case *parser.PathItem:
+		return v.Ref != ""
+	}
+	return false
+}
+
 // diffDefinitionsUnified compares a map of reusable definitions by name. Adding
 // or removing one changes nothing a client sends or receives until something
 // refers to it, so neither is breaking. compare is given an entry written with no
@@ -395,7 +412,11 @@ func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path
 				SeverityWarning, sourceValue, nil, fmt.Sprintf("%s %q removed", kind, name))
 			continue
 		}
-		compare(orEmpty(sourceValue), orEmpty(targetValue), path+"."+name, result)
+		before, after := orEmpty(sourceValue), orEmpty(targetValue)
+		if isRef(before) != isRef(after) {
+			continue
+		}
+		compare(before, after, path+"."+name, result)
 	}
 
 	for name, targetValue := range target {
@@ -410,15 +431,13 @@ func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path
 // parameters are matched by name and location, but a definition is matched by
 // the name it is declared under, so either can differ here.
 func (d *Differ) diffParameterDefinitionUnified(source, target *parser.Parameter, path string, result *DiffResult) {
-	if source.Ref == "" && target.Ref == "" {
-		if source.In != target.In {
-			d.addChange(result, path+".in", ChangeTypeModified, CategoryParameter,
-				SeverityError, source.In, target.In, fmt.Sprintf("location changed from %q to %q", source.In, target.In))
-		}
-		if paramutil.Identity(source.Name, source.In) != paramutil.Identity(target.Name, source.In) {
-			d.addChange(result, path+".name", ChangeTypeModified, CategoryParameter,
-				SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
-		}
+	if source.In != target.In {
+		d.addChange(result, path+".in", ChangeTypeModified, CategoryParameter,
+			SeverityError, source.In, target.In, fmt.Sprintf("location changed from %q to %q", source.In, target.In))
+	}
+	if parameterKey(source) != parameterKey(&parser.Parameter{Name: target.Name, In: source.In, Ref: target.Ref}) {
+		d.addChange(result, path+".name", ChangeTypeModified, CategoryParameter,
+			SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
 	}
 	d.diffParameterUnified(source, target, path, result)
 }

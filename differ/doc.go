@@ -399,7 +399,8 @@ Extensions ARE diffed for these types:
   - Schema objects
   - SecurityScheme objects
   - Tag objects
-  - Components object
+  - Components object, with each reusable definition compared where it is declared
+  - Webhooks
 
 Extensions are NOT currently diffed for these less commonly-used types:
   - Paths object
