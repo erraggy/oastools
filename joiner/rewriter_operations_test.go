@@ -119,23 +119,15 @@ components:
 	return *res
 }
 
-// methodRefs returns the schema each of a path's three operations answers with.
-func methodRefs(t *testing.T, doc *parser.OAS3Document, path string) map[string]string {
-	t.Helper()
-	item := doc.Paths[path]
-	require.NotNil(t, item)
-	require.NotNil(t, item.Get)
-	require.NotNil(t, item.Query)
-	require.NotNil(t, item.AdditionalOperations["PURGE"])
-
-	ref := func(op *parser.Operation) string {
-		return op.Responses.Codes["200"].Content["application/json"].Schema.Ref
+// operationRefs returns the schema each operation of a path item answers with.
+func operationRefs(item *parser.PathItem, version parser.OASVersion) map[string]string {
+	refs := map[string]string{}
+	for method, op := range parser.GetOperations(item, version) {
+		if op != nil {
+			refs[method] = op.Responses.Codes["200"].Content["application/json"].Schema.Ref
+		}
 	}
-	return map[string]string{
-		"get":   ref(item.Get),
-		"query": ref(item.Query),
-		"PURGE": ref(item.AdditionalOperations["PURGE"]),
-	}
+	return refs
 }
 
 func allMethods(ref string) map[string]string {
@@ -196,7 +188,9 @@ func TestJoinRewritesQueryAndAdditionalOperations(t *testing.T) {
 
 			doc := res.Document.(*parser.OAS3Document)
 			for path, want := range tt.want {
-				got := methodRefs(t, doc, path)
+				item := doc.Paths[path]
+				require.NotNil(t, item, path)
+				got := operationRefs(item, doc.OASVersion)
 				assert.Equal(t, want, got, path)
 				for _, ref := range got {
 					assert.Contains(t, doc.Components.Schemas, strings.TrimPrefix(ref, "#/components/schemas/"))
@@ -246,17 +240,6 @@ components:
 	return *res
 }
 
-// operationRefs returns the schema each operation of a path item answers with.
-func operationRefs(item *parser.PathItem, version parser.OASVersion) map[string]string {
-	refs := map[string]string{}
-	for method, op := range parser.GetOperations(item, version) {
-		if op != nil {
-			refs[method] = op.Responses.Codes["200"].Content["application/json"].Schema.Ref
-		}
-	}
-	return refs
-}
-
 // A path item's $ref does not keep a rename from the operations beside it.
 func TestJoinRewritesOperationsBesideAPathItemRef(t *testing.T) {
 	left := refBesideOperations(t, "left", "l")
@@ -278,8 +261,9 @@ func TestJoinRewritesOperationsBesideAPathItemRef(t *testing.T) {
 		require.NotNil(t, item)
 		require.NotEmpty(t, item.Ref)
 		assert.Equal(t, map[string]string{"get": want}, operationRefs(item, doc.OASVersion), where)
-		assert.Equal(t, map[string]string{"post": want},
-			operationRefs(doc.Components.PathItems[where+"Shared"], doc.OASVersion), where)
+		shared := doc.Components.PathItems[where+"Shared"]
+		require.NotNil(t, shared, where)
+		assert.Equal(t, map[string]string{"post": want}, operationRefs(shared, doc.OASVersion), where)
 	}
 }
 
