@@ -2,6 +2,7 @@ package parser
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -827,4 +828,46 @@ func TestSecuredOperationJSONKeyOrder(t *testing.T) {
 	out, err := json.Marshal(op)
 	require.NoError(t, err)
 	assert.Equal(t, `{"operationId":"op","responses":{"200":{"description":"ok"}},"security":[{"key":[]}],"summary":"s"}`, string(out))
+}
+
+// failingYAMLValue is an extension value that cannot be encoded.
+type failingYAMLValue struct{}
+
+var errFailingYAMLValue = errors.New("value cannot be encoded")
+
+func (failingYAMLValue) MarshalYAML() (any, error) {
+	return nil, errFailingYAMLValue
+}
+
+// A value that fails to encode is reported on the paths that build a node, not
+// replaced by a partial object.
+func TestEmptyValueYAMLReportsEncodeError(t *testing.T) {
+	failing := map[string]any{"x-a": failingYAMLValue{}}
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{
+			name:  "security scheme with empty scopes",
+			value: &SecurityScheme{Type: "oauth2", Scopes: map[string]string{}, Extra: failing},
+		},
+		{
+			name:  "operation with empty security",
+			value: &Operation{Security: []SecurityRequirement{}, Extra: failing},
+		},
+		{
+			name: "operation with callback references",
+			value: &Operation{
+				CallbackRefs: map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}},
+				Extra:        failing,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := yaml.Marshal(tt.value)
+			require.ErrorIs(t, err, errFailingYAMLValue)
+			assert.Empty(t, out)
+		})
+	}
 }
