@@ -180,8 +180,8 @@ components:
 			wantPaths: true,
 		},
 		{
-			name: "3.1 without paths to 3.1",
-			spec: `openapi: 3.1.0
+			name: "3.1.1 without paths to 3.1.0",
+			spec: `openapi: 3.1.1
 info:
   title: T
   version: "1"
@@ -190,7 +190,7 @@ components:
     Pet:
       type: object
 `,
-			target: "3.1.1",
+			target: "3.1.0",
 		},
 	}
 	for _, tt := range tests {
@@ -202,10 +202,20 @@ components:
 			result, err := ConvertWithOptions(WithParsed(*pr), WithTargetVersion(tt.target))
 			require.NoError(t, err)
 
+			var added []ConversionIssue
+			for _, issue := range result.Issues {
+				if issue.Path == "paths" {
+					added = append(added, issue)
+				}
+			}
 			if tt.wantPaths {
 				emptyValueAt(t, result.Document, "paths")
+				require.Len(t, added, 1)
+				assert.Equal(t, SeverityInfo, added[0].Severity)
+				assert.Equal(t, "Added an empty paths object", added[0].Message)
 				return
 			}
+			assert.Empty(t, added)
 			out, err := yaml.Marshal(result.Document)
 			require.NoError(t, err)
 			var root map[string]any

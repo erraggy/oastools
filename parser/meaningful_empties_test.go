@@ -669,7 +669,10 @@ func TestOperationEqualsMeaningfulEmpties(t *testing.T) {
 func TestEmptyScopesYAMLIsLastKey(t *testing.T) {
 	out, err := yaml.Marshal(&SecurityScheme{Type: "oauth2", Flow: "implicit", Scopes: map[string]string{}})
 	require.NoError(t, err)
-	assert.Equal(t, "type: oauth2\nflow: implicit\nscopes: {}\n", string(out))
+	assert.Equal(t, `type: oauth2
+flow: implicit
+scopes: {}
+`, string(out))
 }
 
 func TestComponentsCallbackRefsYAMLKeyPosition(t *testing.T) {
@@ -721,10 +724,15 @@ func TestMarshalYAMLBuildsNoNodeWithoutEmptyValues(t *testing.T) {
 func TestEmptyValueAloneIsWrittenInBlockStyle(t *testing.T) {
 	out, err := yaml.Marshal(map[string]*Operation{"get": {Security: []SecurityRequirement{}}})
 	require.NoError(t, err)
-	assert.Equal(t, "get:\n    security: []\n", string(out))
+	assert.Equal(t, `get:
+    security: []
+`, string(out))
 
 	refs := map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}}
-	want := "callbacks:\n    onEvent:\n        $ref: '#/components/callbacks/Ev'\n"
+	want := `callbacks:
+    onEvent:
+        $ref: '#/components/callbacks/Ev'
+`
 	out, err = yaml.Marshal(&Operation{CallbackRefs: refs})
 	require.NoError(t, err)
 	assert.Equal(t, want, string(out))
@@ -761,7 +769,12 @@ func TestEmptySecurityBesideNonEmptyLists(t *testing.T) {
 
 	out, err := yaml.Marshal(op)
 	require.NoError(t, err)
-	assert.Equal(t, "security: []\nconsumes:\n    - application/json\nproduces:\n    - application/xml\n", string(out))
+	assert.Equal(t, `security: []
+consumes:
+    - application/json
+produces:
+    - application/xml
+`, string(out))
 }
 
 func TestOperationMarshalYAMLReportsCallbackConflict(t *testing.T) {
@@ -773,4 +786,45 @@ func TestOperationMarshalYAMLReportsCallbackConflict(t *testing.T) {
 
 	_, err := yaml.Marshal(op)
 	require.ErrorContains(t, err, "onEvent")
+}
+
+func TestNilPathsIsLeftOutOfJSON(t *testing.T) {
+	tests := []struct {
+		name string
+		doc  *OAS3Document
+	}{
+		{name: "struct tags", doc: &OAS3Document{OpenAPI: "3.1.0", Info: &Info{Title: "T", Version: "1"}}},
+		{
+			name: "with a root extension",
+			doc: &OAS3Document{
+				OpenAPI: "3.1.0",
+				Info:    &Info{Title: "T", Version: "1"},
+				Extra:   map[string]any{"x-a": true},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := json.Marshal(tt.doc)
+			require.NoError(t, err)
+			var root map[string]any
+			require.NoError(t, json.Unmarshal(out, &root))
+			assert.NotContains(t, root, "paths")
+		})
+	}
+}
+
+// An operation carrying security is written with its keys sorted, whether or
+// not the list is empty.
+func TestSecuredOperationJSONKeyOrder(t *testing.T) {
+	op := &Operation{
+		Summary:     "s",
+		OperationID: "op",
+		Responses:   &Responses{Codes: map[string]*Response{"200": {Description: "ok"}}},
+		Security:    []SecurityRequirement{{"key": {}}},
+	}
+
+	out, err := json.Marshal(op)
+	require.NoError(t, err)
+	assert.Equal(t, `{"operationId":"op","responses":{"200":{"description":"ok"}},"security":[{"key":[]}],"summary":"s"}`, string(out))
 }

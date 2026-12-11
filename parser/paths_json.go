@@ -57,10 +57,9 @@ func (p *PathItem) UnmarshalJSON(data []byte) error {
 // inline maps like yaml:",inline".
 func (o *Operation) MarshalJSON() ([]byte, error) {
 	// Fast path: no Extra fields and nil security, use standard marshaling.
-	// The omitzero tags would write a non-nil Security correctly, but an
-	// operation carrying one has always taken the map path below, whose keys
-	// come out sorted, and moving it here would reorder the keys of every
-	// secured operation in existing JSON output. CallbackRefs is excluded
+	// An operation carrying security takes the map path below, which writes
+	// its keys sorted; the omitzero tag would write the list correctly here,
+	// but in field order. CallbackRefs is excluded
 	// because the struct tags cannot merge it back into the callbacks object;
 	// see [Callback].
 	if len(o.Extra) == 0 && o.Security == nil && len(o.CallbackRefs) == 0 {
