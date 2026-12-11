@@ -25,10 +25,16 @@ func Document(name func(position string) string) (*parser.OAS3Document, []string
 			},
 			Callbacks: map[string]*parser.Callback{"cb": b.callback("Callback")},
 		},
+		Query: b.operation("QueryOp"),
 		AdditionalOperations: map[string]*parser.Operation{
 			"PURGE": b.operation("AdditionalOp"),
 		},
 	}}
+	// A path item's $ref may sit beside operations of its own.
+	paths["/b"] = &parser.PathItem{
+		Ref: "#/components/pathItems/I",
+		Get: b.operation("RefSiblingOp"),
+	}
 
 	webhooks := map[string]*parser.PathItem{"hook": {
 		Parameters: []*parser.Parameter{b.parameter("WebhookParam")},
