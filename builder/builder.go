@@ -292,6 +292,9 @@ func (b *Builder) SetExternalDocs(externalDocs *parser.ExternalDocs) *Builder {
 // Webhooks are callbacks that are triggered by the API provider.
 // Returns an error during Build if used with OAS versions earlier than 3.1.
 //
+// An operation added for a webhook and method that already has one replaces it,
+// and the replaced operation's operationId can be used again.
+//
 // Example:
 //
 //	spec.AddWebhook("newUser", http.MethodPost,
@@ -307,6 +310,9 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 	for _, opt := range opts {
 		opt(cfg)
 	}
+
+	// An operation added where one already is replaces it.
+	b.releaseReplaced(b.webhooks[name], method, name, true)
 
 	// Check for duplicate operation ID (shared namespace with operations)
 	if cfg.operationID != "" {

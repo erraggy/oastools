@@ -709,6 +709,9 @@ func WithFormParam(name string, paramType any, opts ...ParamOption) OperationOpt
 // are defined, the resulting spec will fail OAS validation. Use WithResponse()
 // or WithDefaultResponse() to add responses. The builder package does not perform
 // OAS specification validation; use the validator package to validate built documents.
+//
+// An operation added for a method and path that already has one replaces it,
+// and the replaced operation's operationId can be used again.
 func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Builder {
 	// Create operation config with defaults
 	cfg := &operationConfig{
@@ -719,6 +722,9 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 	for _, opt := range opts {
 		opt(cfg)
 	}
+
+	// An operation added where one already is replaces it.
+	b.releaseReplaced(b.paths[path], method, path, false)
 
 	// Check for duplicate operation ID
 	if cfg.operationID != "" {
@@ -946,6 +952,36 @@ func (b *Builder) setOperation(pathItem *parser.PathItem, method, path string, o
 			b.errors = append(b.errors, NewUnsupportedMethodError("QUERY", path, "3.2.0"))
 		}
 	}
+}
+
+// releaseReplaced frees the operationId of the operation pathItem holds for
+// method, which an operation about to be added there replaces, so the id can be
+// used again. Only an id recorded for that same operation is freed: one that
+// another operation registered stays taken.
+func (b *Builder) releaseReplaced(pathItem *parser.PathItem, method, path string, isWebhook bool) {
+	if pathItem == nil {
+		return
+	}
+	prev := parser.GetOperations(pathItem, parser.OASVersion320)[operationKey(method)]
+	if prev == nil || prev.OperationID == "" {
+		return
+	}
+	loc, recorded := b.operationIDLocations[prev.OperationID]
+	if !recorded || loc.IsWebhook != isWebhook || loc.Path != path || operationKey(loc.Method) != operationKey(method) {
+		return
+	}
+	delete(b.operationIDLocations, prev.OperationID)
+	delete(b.operationIDs, prev.OperationID)
+}
+
+// operationKey returns the key parser.GetOperations gives the operation that
+// setOperation stores for method: the lowercase name for either spelling of a
+// fixed-field method, and a custom method as written.
+func operationKey(method string) string {
+	if fixed, ok := fixedFieldSpelling(method); ok {
+		return fixed
+	}
+	return method
 }
 
 // setAdditionalOperation stores op under a custom method in the path item's
