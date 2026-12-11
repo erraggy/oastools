@@ -249,6 +249,14 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		}
 	}
 
+	// The merge writes into a non-nil Paths, but an empty Paths Object is still
+	// written out (#519), so a join of documents that declared none keeps none.
+	if len(joined.Paths) == 0 && !slices.ContainsFunc(sources, func(doc *parser.OAS3Document) bool {
+		return doc.Paths != nil
+	}) {
+		joined.Paths = nil
+	}
+
 	result.Stats = parser.GetDocumentStats(joined)
 
 	return result, nil

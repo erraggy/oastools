@@ -25,7 +25,7 @@ type SecurityScheme struct {
 	Flow             string            `yaml:"flow,omitempty" json:"flow,omitempty"`                         // "implicit", "password", "application", "accessCode"
 	AuthorizationURL string            `yaml:"authorizationUrl,omitempty" json:"authorizationUrl,omitempty"` // OAS 2.0
 	TokenURL         string            `yaml:"tokenUrl,omitempty" json:"tokenUrl,omitempty"`                 // OAS 2.0
-	Scopes           map[string]string `yaml:"scopes,omitempty" json:"scopes,omitempty"`                     // OAS 2.0
+	Scopes           map[string]string `yaml:"scopes,omitempty" json:"scopes,omitzero"`                      // OAS 2.0; written when non-nil, see [SecurityScheme.MarshalYAML]
 
 	// Type: openIdConnect (OAS 3.0+)
 	OpenIDConnectURL string `yaml:"openIdConnectUrl,omitempty" json:"openIdConnectUrl,omitempty"`
@@ -39,6 +39,25 @@ type SecurityScheme struct {
 	// Extra captures specification extensions (fields starting with "x-")
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
+
+// MarshalYAML implements custom YAML marshaling for SecurityScheme, writing a
+// non-nil empty Scopes as `{}`. OAS 2.0 requires `scopes` on an oauth2 scheme
+// and an empty map is how a scheme with no scopes satisfies that (#725), but the
+// omitempty tag drops it.
+func (ss *SecurityScheme) MarshalYAML() (any, error) {
+	type Alias SecurityScheme
+	if ss.Scopes == nil || len(ss.Scopes) > 0 {
+		return (*Alias)(ss), nil
+	}
+	node, err := yamlEncodedMapping((*Alias)(ss))
+	if err != nil {
+		return nil, err
+	}
+	insertYAMLKey(node, securitySchemeYAMLOrder(), "scopes", emptyYAMLMapping())
+	return node, nil
+}
+
+var securitySchemeYAMLOrder = yamlFieldOrder[SecurityScheme]()
 
 // OAuthFlows allows configuration of the supported OAuth Flows (OAS 3.0+)
 type OAuthFlows struct {

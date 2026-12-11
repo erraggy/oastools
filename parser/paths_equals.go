@@ -135,10 +135,12 @@ func equalOperation(a, b *Operation) bool {
 	if !equalStringSlice(a.Tags, b.Tags) {
 		return false
 	}
-	if !equalStringSlice(a.Consumes, b.Consumes) {
+	// Security, Consumes and Produces compare nil and empty as different: on an
+	// operation nil inherits the document's list and empty replaces it.
+	if (a.Consumes == nil) != (b.Consumes == nil) || !equalStringSlice(a.Consumes, b.Consumes) {
 		return false
 	}
-	if !equalStringSlice(a.Produces, b.Produces) {
+	if (a.Produces == nil) != (b.Produces == nil) || !equalStringSlice(a.Produces, b.Produces) {
 		return false
 	}
 	if !equalStringSlice(a.Schemes, b.Schemes) {
@@ -160,7 +162,7 @@ func equalOperation(a, b *Operation) bool {
 	if !equalParameterSlice(a.Parameters, b.Parameters) {
 		return false
 	}
-	if !equalSecurityRequirementSlice(a.Security, b.Security) {
+	if (a.Security == nil) != (b.Security == nil) || !equalSecurityRequirementSlice(a.Security, b.Security) {
 		return false
 	}
 	if !equalServerSlice(a.Servers, b.Servers) {

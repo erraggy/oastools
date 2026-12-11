@@ -324,10 +324,12 @@ func TestEqualOperation(t *testing.T) {
 			want: false,
 		},
 		{
+			// An empty list removes the document's security for this operation,
+			// while nil inherits it.
 			name: "Security nil vs empty",
 			a:    &Operation{Security: nil},
 			b:    &Operation{Security: []SecurityRequirement{}},
-			want: true,
+			want: false,
 		},
 		// Servers (OAS 3.0+)
 		{

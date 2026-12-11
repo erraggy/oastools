@@ -12,6 +12,14 @@ import (
 // Paths holds the relative paths to the individual endpoints
 type Paths map[string]*PathItem
 
+// IsZero reports whether the Paths Object is absent. An empty one is not zero:
+// `paths: {}` is how an OAS 3.0 document with no operations satisfies the
+// requirement that `paths` be present, so the writers keep it (#519). Both the
+// YAML `omitempty` and the JSON `omitzero` options consult this method.
+func (p Paths) IsZero() bool {
+	return p == nil
+}
+
 // PathItem describes the operations available on a single path
 type PathItem struct {
 	Ref         string       `yaml:"$ref,omitempty" json:"$ref,omitempty"`
@@ -34,7 +42,14 @@ type PathItem struct {
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
-// Operation describes a single API operation on a path
+// Operation describes a single API operation on a path.
+//
+// Security, Consumes and Produces are written whenever they are non-nil, even
+// when empty: an empty list on an operation replaces the document's list, while
+// a nil one inherits it (#725). Their YAML tags say omitempty because a YAML tag
+// cannot say "omit only when nil"; [Operation.MarshalYAML] writes the empty ones
+// back. Responses is omitted when nil, since OAS 3.1 lets an operation leave it
+// out and null is not a Responses Object.
 type Operation struct {
 	Tags         []string             `yaml:"tags,omitempty" json:"tags,omitempty"`
 	Summary      string               `yaml:"summary,omitempty" json:"summary,omitempty"`
@@ -43,18 +58,18 @@ type Operation struct {
 	OperationID  string               `yaml:"operationId,omitempty" json:"operationId,omitempty"`
 	Parameters   []*Parameter         `yaml:"parameters,omitempty" json:"parameters,omitempty"`
 	RequestBody  *RequestBody         `yaml:"requestBody,omitempty" json:"requestBody,omitempty"` // OAS 3.0+
-	Responses    *Responses           `yaml:"responses" json:"responses"`
+	Responses    *Responses           `yaml:"responses,omitempty" json:"responses,omitempty"`
 	Callbacks    map[string]*Callback `yaml:"callbacks,omitempty" json:"callbacks,omitempty"` // OAS 3.0+
 	// CallbackRefs holds the `callbacks` entries written as Reference Objects.
 	// See [Callback] for why they are carried apart from Callbacks.
 	CallbackRefs map[string]*Reference `yaml:"-" json:"-"` // OAS 3.0+
 	Deprecated   bool                  `yaml:"deprecated,omitempty" json:"deprecated,omitempty"`
-	Security     []SecurityRequirement `yaml:"security,omitempty" json:"security,omitempty"`
+	Security     []SecurityRequirement `yaml:"security,omitempty" json:"security,omitzero"`
 	Servers      []*Server             `yaml:"servers,omitempty" json:"servers,omitempty"` // OAS 3.0+
 	// OAS 2.0 specific
-	Consumes []string `yaml:"consumes,omitempty" json:"consumes,omitempty"` // OAS 2.0
-	Produces []string `yaml:"produces,omitempty" json:"produces,omitempty"` // OAS 2.0
-	Schemes  []string `yaml:"schemes,omitempty" json:"schemes,omitempty"`   // OAS 2.0
+	Consumes []string `yaml:"consumes,omitempty" json:"consumes,omitzero"` // OAS 2.0
+	Produces []string `yaml:"produces,omitempty" json:"produces,omitzero"` // OAS 2.0
+	Schemes  []string `yaml:"schemes,omitempty" json:"schemes,omitempty"`  // OAS 2.0
 	// Extra captures specification extensions (fields starting with "x-")
 	Extra map[string]any `yaml:",inline" json:"-"`
 }

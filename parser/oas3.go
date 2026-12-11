@@ -10,7 +10,7 @@ type OAS3Document struct {
 	OpenAPI      string                `yaml:"openapi" json:"openapi"` // Required: "3.0.x", "3.1.x", or "3.2.x"
 	Info         *Info                 `yaml:"info" json:"info"`       // Required
 	Servers      []*Server             `yaml:"servers,omitempty" json:"servers,omitempty"`
-	Paths        Paths                 `yaml:"paths,omitempty" json:"paths,omitempty"`       // Required in 3.0, optional in 3.1+
+	Paths        Paths                 `yaml:"paths,omitempty" json:"paths,omitzero"`        // Required in 3.0, optional in 3.1+; see [Paths.IsZero]
 	Webhooks     map[string]*PathItem  `yaml:"webhooks,omitempty" json:"webhooks,omitempty"` // OAS 3.1+
 	Components   *Components           `yaml:"components,omitempty" json:"components,omitempty"`
 	Security     []SecurityRequirement `yaml:"security,omitempty" json:"security,omitempty"`

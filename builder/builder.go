@@ -520,9 +520,11 @@ func (b *Builder) BuildOAS3() (*parser.OAS3Document, error) {
 		}
 	}
 
-	// Build paths - only include if non-empty
+	// Build paths. OAS 3.0 requires the field, so a document with no
+	// operations keeps an empty Paths Object there; from 3.1 it is optional and
+	// is left out.
 	var paths parser.Paths
-	if len(b.paths) > 0 {
+	if len(b.paths) > 0 || b.version < parser.OASVersion310 {
 		paths = b.paths
 	}
 

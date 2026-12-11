@@ -53,7 +53,7 @@ func (ss *SecurityScheme) MarshalJSON() ([]byte, error) {
 	if ss.TokenURL != "" {
 		m["tokenUrl"] = ss.TokenURL
 	}
-	if len(ss.Scopes) > 0 {
+	if ss.Scopes != nil {
 		m["scopes"] = ss.Scopes
 	}
 	if ss.OpenIDConnectURL != "" {

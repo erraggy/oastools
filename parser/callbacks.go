@@ -89,11 +89,36 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // MarshalYAML implements custom YAML marshaling for Operation, merging
-// CallbackRefs back into the single `callbacks` object.
+// CallbackRefs back into the single `callbacks` object and writing a non-nil
+// empty Security, Consumes or Produces as `[]`, which the omitempty tags drop.
 func (o *Operation) MarshalYAML() (any, error) {
 	type Alias Operation
-	return marshalYAMLWithCallbackRefs((*Alias)(o), o.Callbacks, o.CallbackRefs)
+	out, err := marshalYAMLWithCallbackRefs((*Alias)(o), o.Callbacks, o.CallbackRefs, operationYAMLOrder)
+	emptySecurity := o.Security != nil && len(o.Security) == 0
+	emptyConsumes := o.Consumes != nil && len(o.Consumes) == 0
+	emptyProduces := o.Produces != nil && len(o.Produces) == 0
+	if err != nil || !emptySecurity && !emptyConsumes && !emptyProduces {
+		return out, err
+	}
+
+	node, err := yamlEncodedMapping(out)
+	if err != nil {
+		return nil, err
+	}
+	order := operationYAMLOrder()
+	if emptySecurity {
+		insertYAMLKey(node, order, "security", emptyYAMLSequence())
+	}
+	if emptyConsumes {
+		insertYAMLKey(node, order, "consumes", emptyYAMLSequence())
+	}
+	if emptyProduces {
+		insertYAMLKey(node, order, "produces", emptyYAMLSequence())
+	}
+	return node, nil
 }
+
+var operationYAMLOrder = yamlFieldOrder[Operation]()
 
 // UnmarshalYAML implements custom YAML unmarshaling for Components, splitting
 // the reference-form `callbacks` entries out the way [Operation.UnmarshalYAML]
@@ -117,8 +142,10 @@ func (c *Components) UnmarshalYAML(node *yaml.Node) error {
 // CallbackRefs back into the single `callbacks` object.
 func (c *Components) MarshalYAML() (any, error) {
 	type Alias Components
-	return marshalYAMLWithCallbackRefs((*Alias)(c), c.Callbacks, c.CallbackRefs)
+	return marshalYAMLWithCallbackRefs((*Alias)(c), c.Callbacks, c.CallbackRefs, componentsYAMLOrder)
 }
+
+var componentsYAMLOrder = yamlFieldOrder[Components]()
 
 // splitYAMLCallbackRefs returns the given mapping with the reference-form
 // entries removed from its `callbacks` value, plus those entries decoded. The
@@ -194,8 +221,9 @@ func replaceChildValue(mapping *yaml.Node, key string, replacement *yaml.Node) *
 }
 
 // marshalYAMLWithCallbackRefs encodes an alias of a callback-carrying type and
-// folds the reference-form entries back into its `callbacks` mapping.
-func marshalYAMLWithCallbackRefs[T any](alias *T, callbacks map[string]*Callback, refs map[string]*Reference) (any, error) {
+// folds the reference-form entries back into its `callbacks` mapping. order is
+// the type's field order, which places a `callbacks` key the alias did not write.
+func marshalYAMLWithCallbackRefs[T any](alias *T, callbacks map[string]*Callback, refs map[string]*Reference, order func() map[string]int) (any, error) {
 	// Nothing to fold in, so the alias goes back untouched. This is the common
 	// case, and the one whose output must not change.
 	if len(refs) == 0 {
@@ -213,9 +241,7 @@ func marshalYAMLWithCallbackRefs[T any](alias *T, callbacks map[string]*Callback
 	if entries == nil {
 		// Every entry is a reference, so the alias emitted no `callbacks` key.
 		entries = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		node.Content = append(node.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: yamlTagStr, Value: yamlKeyCallbacks},
-			entries)
+		insertYAMLKey(&node, order(), yamlKeyCallbacks, entries)
 	}
 	for _, name := range slices.Sorted(maps.Keys(refs)) {
 		var value yaml.Node
