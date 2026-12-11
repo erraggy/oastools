@@ -1281,3 +1281,29 @@ func TestConvertFromOAS3_RefusesNonOAS3Source(t *testing.T) {
 		})
 	}
 }
+
+func TestOAS3OperationServersAreReportedWhenDropped(t *testing.T) {
+	res := convertPathItems(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "https://other.example.com/v2"}]
+      responses: {"200": {description: ok}}
+    post:
+      servers: []
+      responses: {"200": {description: ok}}
+  /b:
+    get:
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc, ok := res.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, "api.example.com", doc.Host)
+	assert.Empty(t, doc.Paths["/a"].Get.Servers)
+	requireIssue(t, res, "paths./a.get.servers", SeverityWarning, "Operation servers are dropped")
+	assert.Empty(t, issuesAt(res, "paths./a.post.servers"))
+	assert.Empty(t, issuesAt(res, "paths./b.get.servers"))
+}
