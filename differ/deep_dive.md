@@ -780,13 +780,15 @@ type Change struct {
     Severity    Severity       // critical, error, warning, info
     Path        string         // JSON path to changed element
     Message     string         // Human-readable description
-    OldValue    any            // Previous value (for modifications)
-    NewValue    any            // New value (for modifications)
+    OldValue    any            // Value in the source document, nil for additions
+    NewValue    any            // Value in the target document, nil for removals
     Line        int            // 1-based source line, 0 when unknown
     Column      int            // 1-based source column, 0 when unknown
     File        string         // Source file, empty when unknown
 }
 ```
+
+JSON has no spelling for `.inf` or `.nan`, so a result whose `OldValue` or `NewValue` holds one cannot be written as JSON. YAML output can.
 
 [↑ Back to top](#top)
 
