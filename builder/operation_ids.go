@@ -48,27 +48,44 @@ func (b *Builder) duplicateOperationIDErrors() []*BuilderError {
 	return errs
 }
 
-// repeatsAnOperationID reports whether two operations of the document share an
-// operationId. It visits them in no particular order, which is enough to say
-// whether the sorted pass is needed.
+// repeatsAnOperationID reports whether two operations of the document may
+// share an operationId, which says whether the sorted pass is needed. It reads
+// every operation field of a Path Item whatever the version, in no particular
+// order and without building a map for each, so it may say yes for a document
+// whose repeat is in a field the version lacks, and never says no for one that
+// has a repeat.
 func (b *Builder) repeatsAnOperationID() bool {
 	var seen map[string]struct{}
-	for _, byName := range []map[string]*parser.PathItem{b.paths, b.webhooks} {
+	repeats := func(op *parser.Operation) bool {
+		if op == nil || op.OperationID == "" {
+			return false
+		}
+		if _, used := seen[op.OperationID]; used {
+			return true
+		}
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		seen[op.OperationID] = struct{}{}
+		return false
+	}
+	for _, byName := range [...]map[string]*parser.PathItem{b.paths, b.webhooks} {
 		for _, item := range byName {
 			if item == nil {
 				continue
 			}
-			for _, op := range parser.GetOperations(item, b.version) {
-				if op == nil || op.OperationID == "" {
-					continue
-				}
-				if _, used := seen[op.OperationID]; used {
+			for _, op := range [...]*parser.Operation{
+				item.Get, item.Put, item.Post, item.Delete, item.Options,
+				item.Head, item.Patch, item.Trace, item.Query,
+			} {
+				if repeats(op) {
 					return true
 				}
-				if seen == nil {
-					seen = make(map[string]struct{})
+			}
+			for _, op := range item.AdditionalOperations {
+				if repeats(op) {
+					return true
 				}
-				seen[op.OperationID] = struct{}{}
 			}
 		}
 	}

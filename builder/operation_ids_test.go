@@ -1,8 +1,8 @@
 package builder
 
 import (
-	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -243,7 +243,48 @@ func TestBuilder_DuplicateOperationIDIsABuilderError(t *testing.T) {
 	require.Error(t, err)
 
 	var be *BuilderError
-	require.True(t, errors.As(err, &be))
+	require.ErrorAs(t, err, &be)
 	assert.Equal(t, ComponentWebhook, be.Component)
 	assert.Equal(t, `builder: webhook POST created [operationId: x]: duplicate operationId "x" (first defined at GET /a)`, err.Error())
+}
+
+// TestBuilder_OperationIDCheckReadsEveryOperationField holds the check to the
+// fields parser.PathItem has: an operationId repeated in any of them is found.
+func TestBuilder_OperationIDCheckReadsEveryOperationField(t *testing.T) {
+	itemType := reflect.TypeFor[parser.PathItem]()
+	checked := 0
+	for i := range itemType.NumField() {
+		field := itemType.Field(i)
+		holds := func() *parser.PathItem {
+			item := &parser.PathItem{}
+			op := &parser.Operation{OperationID: "x"}
+			switch field.Type {
+			case reflect.TypeFor[*parser.Operation]():
+				reflect.ValueOf(item).Elem().Field(i).Set(reflect.ValueOf(op))
+			case reflect.TypeFor[map[string]*parser.Operation]():
+				reflect.ValueOf(item).Elem().Field(i).Set(reflect.ValueOf(map[string]*parser.Operation{"PURGE": op}))
+			default:
+				return nil
+			}
+			return item
+		}
+		if holds() == nil {
+			continue
+		}
+		checked++
+		b := FromDocument(&parser.OAS3Document{
+			OpenAPI: "3.2.0",
+			Info:    &parser.Info{Title: "t", Version: "1"},
+			Paths:   parser.Paths{"/a": holds(), "/b": holds(), "/nil": nil},
+		})
+		assert.Len(t, duplicateOperationIDs(t, b), 1, field.Name)
+	}
+	assert.Equal(t, 10, checked, "operation fields of parser.PathItem")
+}
+
+func TestBuilder_DeduplicationKeepsTheOperationIDCheck(t *testing.T) {
+	b := New(parser.OASVersion320, WithSemanticDeduplication(true)).SetTitle("t").SetVersion("1")
+	b.AddOperation(http.MethodGet, "/a", WithOperationID("x"), WithResponse(http.StatusOK, struct{}{}))
+	b.AddOperation(http.MethodGet, "/b", WithOperationID("x"), WithResponse(http.StatusOK, struct{}{}))
+	assert.Equal(t, []string{"GET /b: x first at GET /a"}, duplicateOperationIDs(t, b))
 }

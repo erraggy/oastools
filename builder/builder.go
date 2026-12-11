@@ -552,15 +552,21 @@ func (b *Builder) applySchemaAliases(doc any) error {
 }
 
 // prepareBuild checks for errors, applies semantic deduplication if enabled,
-// and checks again for errors that deduplication recorded. The first check runs
+// and checks again when deduplication recorded an error. The first check runs
 // before deduplication so a refused build leaves the builder's schemas as they
 // were.
 func (b *Builder) prepareBuild() error {
 	if err := b.checkErrors(); err != nil {
 		return err
 	}
-	if b.dedupeEnabled {
-		b.DeduplicateSchemas()
+	if !b.dedupeEnabled {
+		return nil
+	}
+	b.DeduplicateSchemas()
+	// The first check passed, so b.errors was empty and the document's info
+	// and operationIds, which deduplication does not touch, were in order.
+	if len(b.errors) == 0 {
+		return nil
 	}
 	return b.checkErrors()
 }
