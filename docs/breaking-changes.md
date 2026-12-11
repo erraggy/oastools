@@ -36,6 +36,8 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Changed parameter or property types (`string` → `integer`, single value → array), except as listed under Warning
 - Removed a required property
 - Removed enum values (`["A", "B", "C"]` → `["A", "B"]`)
+- Added or changed `const`
+- Replaced a property or other named schema with `false`, which accepts nothing
 - Tightened constraints (a `minimum`, `maximum`, length or count bound or a `pattern` added, a maximum lowered, a minimum raised)
 - Set `additionalProperties` to `false` where it was `true` or omitted
 - Removed `nullable`
@@ -66,6 +68,8 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Replaced an `additionalProperties` schema with `false`
 - Changed formats or an existing pattern
 - Added `nullable`
+- Added a `patternProperties` entry, or removed one or a `$defs` entry
+- Changed `$id`, `$anchor`, `$dynamicAnchor` or `$dynamicRef`
 - Changed an `operationId`
 - Added security schemes
 - Removed servers
@@ -91,6 +95,7 @@ Changes classified as **Info** are backward compatible and generally improve the
 - Added new content types, response schemas or response headers
 - Added a reusable parameter, request body, response, header, link, path item or media type definition
 - Added enum values
+- Removed `const`, or added a `$defs` entry
 - Changed info, schema, response or response header descriptions, titles or the API version
 
 **Impact:** No negative impact on consumers; may enable new use cases.
@@ -108,7 +113,9 @@ These changes produce no output today:
 - Schema `default` and examples
 - Operation `security` requirements and OAuth scopes
 - Server variables
-- A `$ref` pointed at a different request body, response or schema, and changes to `const`, `patternProperties` or `$defs` ([#580](https://github.com/erraggy/oastools/issues/580))
+- A `$ref` pointed at a different request body, response or schema ([#580](https://github.com/erraggy/oastools/issues/580))
+- `minContains`, `maxContains`, `dependentRequired` and `discriminator`
+- A `const` of `null`: it is read as no `const`, so changing a `const` to `null` reads as removing it
 - Reusable examples and callbacks, and an operation's `callbacks` and `servers` ([#581](https://github.com/erraggy/oastools/issues/581))
 - A media type's `encoding` and `itemSchema` ([#581](https://github.com/erraggy/oastools/issues/581))
 - A reusable definition or webhook that is written out in one document and is a `$ref` in the other ([#580](https://github.com/erraggy/oastools/issues/580))

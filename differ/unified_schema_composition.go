@@ -220,6 +220,9 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, path, fieldNam
 
 	// Shape changed
 	if sourceType != targetType {
+		if acceptsAnything(source) && acceptsAnything(target) {
+			return
+		}
 		d.addChange(result, fieldPath, ChangeTypeModified, CategorySchema,
 			SeverityWarning, source, target, shapeChangeMessage(fieldName, sourceType, targetType))
 		return
@@ -380,36 +383,6 @@ func (d *Differ) diffSchemaPropertyNamesUnified(source, target *parser.Schema, p
 
 // diffSchemaDependentSchemasUnified compares dependentSchemas (JSON Schema 2020-12)
 func (d *Differ) diffSchemaDependentSchemasUnified(source, target map[string]*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	depPath := path + ".dependentSchemas"
-
-	// Build sets for comparison
-	sourceKeys := make(map[string]bool)
-	targetKeys := make(map[string]bool)
-	for k := range source {
-		sourceKeys[k] = true
-	}
-	for k := range target {
-		targetKeys[k] = true
-	}
-
-	// Check for added/removed keys
-	for key := range sourceKeys {
-		if !targetKeys[key] {
-			d.addChange(result, depPath+"."+key, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, source[key], nil, fmt.Sprintf("dependentSchema %q removed", key))
-		}
-	}
-	for key := range targetKeys {
-		if !sourceKeys[key] {
-			d.addChange(result, depPath+"."+key, ChangeTypeAdded, CategorySchema,
-				SeverityError, nil, target[key], fmt.Sprintf("dependentSchema %q added", key))
-		}
-	}
-
-	// Compare existing keys
-	for key := range sourceKeys {
-		if targetKeys[key] {
-			d.diffSchemaRecursiveUnified(source[key], target[key], depPath+"."+key, visited, result)
-		}
-	}
+	d.diffSchemaMapUnified(source, target, path,
+		"dependentSchemas", "dependentSchema", SeverityWarning, SeverityError, visited, result)
 }

@@ -55,6 +55,10 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 		return
 	}
 
+	if d.diffBoolSchemaUnified(source, target, path, result) {
+		return
+	}
+
 	// Cycle detection
 	if visited.enter(source, target, path) {
 		return
@@ -79,14 +83,20 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 	// Compare OAS-specific fields
 	d.diffSchemaOASFieldsUnified(source, target, path, result)
 
-	// Compare enum values
-	d.diffEnumUnified(source.Enum, target.Enum, path+".enum", result)
+	d.diffSchemaValuesUnified(source, target, path, result)
+	d.diffSchemaIdentifiersUnified(source, target, path, result)
 
 	// Compare recursive/complex fields
 	d.diffSchemaPropertiesUnified(source.Properties, target.Properties, source.Required, target.Required, path, visited, result)
 	d.diffSchemaItemsUnified(source.Items, target.Items, path, visited, result)
 	d.diffSchemaAdditionalPropertiesUnified(source.AdditionalProperties, target.AdditionalProperties, path, visited, result)
 	d.diffSchemaAdditionalItemsUnified(source.AdditionalItems, target.AdditionalItems, path, visited, result)
+	d.diffSchemaMapUnified(source.PatternProperties, target.PatternProperties, path,
+		"patternProperties", "patternProperty", SeverityWarning, SeverityWarning, visited, result)
+	// A $defs entry constrains nothing until something refers to it, so it is
+	// graded as a reusable parameter or response is.
+	d.diffSchemaMapUnified(source.Defs, target.Defs, path,
+		"$defs", "$defs entry", SeverityWarning, SeverityInfo, visited, result)
 
 	// Compare composition fields
 	d.diffSchemaAllOfUnified(source.AllOf, target.AllOf, path, visited, result)
@@ -498,6 +508,9 @@ func (d *Differ) diffSchemaItemsUnified(source, target any, path string, visited
 
 	// Shape changed
 	if sourceType != targetType {
+		if acceptsAnything(source) && acceptsAnything(target) {
+			return
+		}
 		severity := SeverityError
 		if sourceType == schemaOrBoolBool && targetType == schemaOrBoolSchema {
 			severity = SeverityWarning
@@ -593,6 +606,9 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, path, fieldName
 
 	// Shape changed
 	if sourceType != targetType {
+		if acceptsAnything(source) && acceptsAnything(target) {
+			return
+		}
 		d.addChange(result, addPropsPath, ChangeTypeModified, CategorySchema,
 			SeverityWarning, source, target, shapeChangeMessage(fieldName, sourceType, targetType))
 		return
