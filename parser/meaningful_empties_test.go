@@ -677,6 +677,7 @@ func TestComponentsCallbackRefsYAMLKeyPosition(t *testing.T) {
 		Schemas:         map[string]*Schema{"Pet": {Type: "object"}},
 		SecuritySchemes: map[string]*SecurityScheme{"key": {Type: "apiKey", Name: "k", In: "header"}},
 		CallbackRefs:    map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}},
+		PathItems:       map[string]*PathItem{"Shared": {Summary: "s"}},
 		Extra:           map[string]any{"x-a": true},
 	}
 
@@ -684,7 +685,7 @@ func TestComponentsCallbackRefsYAMLKeyPosition(t *testing.T) {
 	require.NoError(t, err)
 	text := string(out)
 	last := -1
-	for _, key := range []string{"schemas:", "securitySchemes:", "callbacks:", "x-a:"} {
+	for _, key := range []string{"schemas:", "securitySchemes:", "callbacks:", "pathItems:", "x-a:"} {
 		idx := strings.Index(text, key)
 		require.GreaterOrEqual(t, idx, 0, "%q missing:\n%s", key, text)
 		assert.Greater(t, idx, last, "%q out of order:\n%s", key, text)
@@ -721,4 +722,55 @@ func TestEmptyValueAloneIsWrittenInBlockStyle(t *testing.T) {
 	out, err := yaml.Marshal(map[string]*Operation{"get": {Security: []SecurityRequirement{}}})
 	require.NoError(t, err)
 	assert.Equal(t, "get:\n    security: []\n", string(out))
+
+	refs := map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}}
+	want := "callbacks:\n    onEvent:\n        $ref: '#/components/callbacks/Ev'\n"
+	out, err = yaml.Marshal(&Operation{CallbackRefs: refs})
+	require.NoError(t, err)
+	assert.Equal(t, want, string(out))
+	out, err = yaml.Marshal(&Components{CallbackRefs: refs})
+	require.NoError(t, err)
+	assert.Equal(t, want, string(out))
+}
+
+func TestOperationCallbackRefsYAMLKeyPosition(t *testing.T) {
+	op := &Operation{
+		Tags:         []string{"a"},
+		CallbackRefs: map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}},
+		Deprecated:   true,
+	}
+
+	out, err := yaml.Marshal(op)
+	require.NoError(t, err)
+	text := string(out)
+	last := -1
+	for _, key := range []string{"tags:", "callbacks:", "deprecated:"} {
+		idx := strings.Index(text, key)
+		require.GreaterOrEqual(t, idx, 0, "%q missing:\n%s", key, text)
+		assert.Greater(t, idx, last, "%q out of order:\n%s", key, text)
+		last = idx
+	}
+}
+
+func TestEmptySecurityBesideNonEmptyLists(t *testing.T) {
+	op := &Operation{
+		Security: []SecurityRequirement{},
+		Consumes: []string{"application/json"},
+		Produces: []string{"application/xml"},
+	}
+
+	out, err := yaml.Marshal(op)
+	require.NoError(t, err)
+	assert.Equal(t, "security: []\nconsumes:\n    - application/json\nproduces:\n    - application/xml\n", string(out))
+}
+
+func TestOperationMarshalYAMLReportsCallbackConflict(t *testing.T) {
+	op := &Operation{
+		Callbacks:    map[string]*Callback{"onEvent": {}},
+		CallbackRefs: map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}},
+		Security:     []SecurityRequirement{},
+	}
+
+	_, err := yaml.Marshal(op)
+	require.ErrorContains(t, err, "onEvent")
 }

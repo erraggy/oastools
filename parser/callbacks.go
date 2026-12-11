@@ -237,6 +237,9 @@ func marshalYAMLWithCallbackRefs[T any](alias *T, callbacks map[string]*Callback
 	if err := node.Encode(alias); err != nil {
 		return nil, err
 	}
+	// An alias with nothing else to write encodes as a flow mapping, `{}`. It
+	// gains a `callbacks` key below and is written in block style.
+	node.Style &^= yaml.FlowStyle
 	entries := childValueNode(&node, yamlKeyCallbacks)
 	if entries == nil {
 		// Every entry is a reference, so the alias emitted no `callbacks` key.

@@ -156,3 +156,61 @@ components:
 		})
 	}
 }
+
+// A 3.1 document may leave `paths` out; a 3.0 one may not.
+func TestConvertAddsRequiredPaths(t *testing.T) {
+	tests := []struct {
+		name      string
+		spec      string
+		target    string
+		wantPaths bool
+	}{
+		{
+			name: "3.1 without paths to 3.0",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+components:
+  schemas:
+    Pet:
+      type: object
+`,
+			target:    "3.0.3",
+			wantPaths: true,
+		},
+		{
+			name: "3.1 without paths to 3.1",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+components:
+  schemas:
+    Pet:
+      type: object
+`,
+			target: "3.1.1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pr, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			require.Empty(t, pr.Errors)
+
+			result, err := ConvertWithOptions(WithParsed(*pr), WithTargetVersion(tt.target))
+			require.NoError(t, err)
+
+			if tt.wantPaths {
+				emptyValueAt(t, result.Document, "paths")
+				return
+			}
+			out, err := yaml.Marshal(result.Document)
+			require.NoError(t, err)
+			var root map[string]any
+			require.NoError(t, yaml.Unmarshal(out, &root))
+			assert.NotContains(t, root, "paths")
+		})
+	}
+}
