@@ -492,7 +492,10 @@ func (r *SchemaRewriter) rewritePathItem(pathItem *parser.PathItem) {
 		r.rewriteParameter(param)
 	}
 
-	// Rewrite operations
+	// Rewrite operations. The fields are read directly instead of through
+	// parser.GetOperations, which leaves out what the declared version does not
+	// define: the document is written back with those fields, so a $ref in one
+	// is rewritten like any other.
 	r.rewriteOperation(pathItem.Get)
 	r.rewriteOperation(pathItem.Put)
 	r.rewriteOperation(pathItem.Post)
@@ -501,6 +504,10 @@ func (r *SchemaRewriter) rewritePathItem(pathItem *parser.PathItem) {
 	r.rewriteOperation(pathItem.Head)
 	r.rewriteOperation(pathItem.Patch)
 	r.rewriteOperation(pathItem.Trace)
+	r.rewriteOperation(pathItem.Query)
+	for _, op := range pathItem.AdditionalOperations {
+		r.rewriteOperation(op)
+	}
 }
 
 // rewriteOperation rewrites references in an operation

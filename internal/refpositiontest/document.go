@@ -25,6 +25,7 @@ func Document(name func(position string) string) (*parser.OAS3Document, []string
 			},
 			Callbacks: map[string]*parser.Callback{"cb": b.callback("Callback")},
 		},
+		Query: b.operation("QueryOp"),
 		AdditionalOperations: map[string]*parser.Operation{
 			"PURGE": b.operation("AdditionalOp"),
 		},
