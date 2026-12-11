@@ -286,3 +286,28 @@ func TestDiffNilResponseInABuiltDocument(t *testing.T) {
 		"r", result)
 	assert.Equal(t, []string{"modified r[200].description"}, changeSummaries(result))
 }
+
+func TestDiffBlankAndRemovedWebhooks(t *testing.T) {
+	const none = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+webhooks: {}
+`
+	const full = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+webhooks:
+  added:
+    post: {responses: {"200": {description: ok}}}
+`
+	const blank = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+webhooks:
+  added:
+`
+	assert.Equal(t, []string{"removed document.webhooks.added.post"}, changeSummaries(diffCaseSpecs(t, full, blank)))
+	assert.Equal(t, []string{"added document.webhooks.added.post"}, changeSummaries(diffCaseSpecs(t, blank, full)))
+	assert.Empty(t, diffCaseSpecs(t, blank, blank).Changes)
+	assert.Equal(t, []string{"removed document.webhooks.added"}, changeSummaries(diffCaseSpecs(t, full, none)))
+}

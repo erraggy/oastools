@@ -1042,7 +1042,6 @@ Without `--breaking`, differences do not change the exit code.
 - Cross-version comparison (2.0 vs 3.x) is supported with limitations
 - Breaking change detection helps identify backward compatibility issues
 - Use in CI/CD pipelines to prevent accidental breaking changes
-- The `--breaking` text output counts `x-` extension changes but does not list them; use `--format json` to see them
 - Not every change is detected; see [Not reported](breaking-changes.md#not-reported)
 
 ---

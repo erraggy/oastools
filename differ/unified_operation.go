@@ -395,6 +395,10 @@ func isRef(definition any) bool {
 		return v.Ref != ""
 	case *parser.PathItem:
 		return v.Ref != ""
+	case *parser.MediaType:
+		// MediaType has no Ref field, so one written lands with the extensions.
+		_, ref := v.Extra["$ref"]
+		return ref
 	}
 	return false
 }
@@ -431,13 +435,17 @@ func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path
 // parameters are matched by name and location, but a definition is matched by
 // the name it is declared under, so either can differ here.
 func (d *Differ) diffParameterDefinitionUnified(source, target *parser.Parameter, path string, result *DiffResult) {
-	if source.In != target.In {
-		d.addChange(result, path+".in", ChangeTypeModified, CategoryParameter,
-			SeverityError, source.In, target.In, fmt.Sprintf("location changed from %q to %q", source.In, target.In))
-	}
-	if parameterKey(source) != parameterKey(&parser.Parameter{Name: target.Name, In: source.In, Ref: target.Ref}) {
-		d.addChange(result, path+".name", ChangeTypeModified, CategoryParameter,
-			SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
+	// A $ref declares no name or location of its own, and the caller passes two
+	// definitions only when both are written the same way.
+	if source.Ref == "" {
+		if source.In != target.In {
+			d.addChange(result, path+".in", ChangeTypeModified, CategoryParameter,
+				SeverityError, source.In, target.In, fmt.Sprintf("location changed from %q to %q", source.In, target.In))
+		}
+		if parameterKey(source) != parameterKey(&parser.Parameter{Name: target.Name, In: source.In}) {
+			d.addChange(result, path+".name", ChangeTypeModified, CategoryParameter,
+				SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
+		}
 	}
 	d.diffParameterUnified(source, target, path, result)
 }

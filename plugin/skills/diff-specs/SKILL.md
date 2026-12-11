@@ -53,7 +53,7 @@ Results are paginated (default limit: 100). There are more changes while `offset
    - Enum removals, schema type changes, a lowered maximum
    - Removed security schemes or changed scheme types
 
-2. **Everything else** -- the changes in the full result that are not in the breaking list. To split them into Warning and Info, run `oastools diff --breaking --format json <old> <new>` on the command line and read each change's `Severity` (`0` error, `1` warning, `2` info, `3` critical). Use JSON because the text output counts `x-` extension changes but does not list them.
+2. **Everything else** -- the changes in the full result that are not in the breaking list. To split them into Warning and Info, run `oastools diff --breaking --format json <old> <new>` on the command line and read each change's `Severity` (`0` error, `1` warning, `2` info, `3` critical).
 
 Changes to operation `security` requirements and OAuth scopes are not reported, so compare those by hand.
 

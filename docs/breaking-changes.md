@@ -58,7 +58,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Removed optional parameters or optional properties
 - Removed an optional request body
 - Removed error response codes, response content types, response schemas, response headers or links
-- Removed a reusable parameter, request body, response, header, link or path item definition
+- Removed a reusable parameter, request body, response, header, link, path item or media type definition
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`, or a response header's `type`
 - Relaxed constraints (a maximum raised, a minimum lowered)
@@ -89,7 +89,7 @@ Changes classified as **Info** are backward compatible and generally improve the
 - Added new operations to existing paths
 - Added new success response codes (e.g., adding `201` when `200` already exists)
 - Added new content types, response schemas or response headers
-- Added a reusable parameter, request body, response, header, link or path item definition
+- Added a reusable parameter, request body, response, header, link, path item or media type definition
 - Added enum values
 - Changed info, schema, response or response header descriptions, titles or the API version
 

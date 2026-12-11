@@ -382,6 +382,15 @@ paths: {}
     A: {$ref: "#/components/pathItems/B"}
     B: {get: {responses: {"200": {description: ok}}}}
 `},
+		{"media type", oas3 + `
+  mediaTypes:
+    A: {schema: {type: string}}
+    B: {schema: {type: string}}
+`, oas3 + `
+  mediaTypes:
+    A: {$ref: "#/components/mediaTypes/B"}
+    B: {schema: {type: string}}
+`},
 		{"webhook", oas3 + `
   pathItems:
     B: {get: {responses: {"200": {description: ok}}}}
@@ -492,4 +501,25 @@ components:
 `
 	assert.Equal(t, []string{"removed document.components.pathItems.A.get"},
 		changeSummaries(diffCaseSpecs(t, source, target)))
+}
+
+// A definition that is a $ref names no parameter itself, so pointing it at an
+// identical definition changes nothing.
+func TestDiffRetargetedDefinitionAlias(t *testing.T) {
+	const head = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+components:
+  parameters:
+    V1: {name: limit, in: query, schema: {type: integer}}
+    V2: {name: limit, in: query, schema: {type: integer}}
+`
+	v1 := head + `
+    Limit: {$ref: "#/components/parameters/V1"}
+`
+	v2 := head + `
+    Limit: {$ref: "#/components/parameters/V2"}
+`
+	assert.Empty(t, diffCaseSpecs(t, v1, v2).Changes)
+	assert.Empty(t, diffCaseSpecs(t, v1, v1).Changes)
 }
