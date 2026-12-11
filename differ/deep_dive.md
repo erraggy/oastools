@@ -490,7 +490,15 @@ Schema comparison covers:
 
 **OAS-specific Fields:** nullable, readOnly, writeOnly, deprecated
 
-`const`, `patternProperties`, `$defs` ([#580](https://github.com/erraggy/oastools/issues/580)) and the exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)) are not compared.
+**Boolean schemas:** rewriting `true` as the empty schema `{}` or back reports nothing. A property or other named schema becoming `false`, which accepts nothing, is an ERROR. In `additionalProperties`, `additionalItems`, `unevaluatedProperties` and `unevaluatedItems`, replacing a schema with `false` is still a WARNING ([#682](https://github.com/erraggy/oastools/issues/682)).
+
+**Fixed values:** `const` is an `enum` of one value, so rewriting one as the other reports nothing. A `const` of `null` is not read.
+
+**Subschemas by name:** a `patternProperties` entry added or removed is a WARNING. A `$defs` entry added is INFO and one removed WARNING.
+
+**Identifiers:** `$id`, `$anchor`, `$dynamicAnchor` and `$dynamicRef` are compared as strings. A changed one is a WARNING, and what it reaches is not followed.
+
+The exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)), `minContains`, `maxContains`, `dependentRequired` and `discriminator` are not compared.
 
 ### Tuple-Form items and additionalItems
 

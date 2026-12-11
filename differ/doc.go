@@ -343,14 +343,25 @@ Link comparison includes:
 
 # Schema Comparison
 
-Schema comparison covers the fields below. It does not compare const,
-patternProperties, $defs or the exclusive bounds.
+Schema comparison covers the fields below and the subschemas under them. Among
+those it does not compare are the exclusive bounds, minContains, maxContains,
+dependentRequired and discriminator.
 
 Metadata:
   - title, description
 
 Type information:
   - type, format
+  - enum and const (const is an enum of one value; a const of null is not read)
+  - the boolean schemas: false accepts nothing, and rewriting true as the empty
+    schema or back reports nothing
+
+Subschemas by name:
+  - patternProperties, $defs
+
+Identifiers:
+  - $id, $anchor, $dynamicAnchor and $dynamicRef, as strings (a changed one is a
+    WARNING, and what it reaches is not followed)
 
 Numeric constraints:
   - multipleOf (a changed value), maximum, minimum
@@ -372,6 +383,9 @@ Schema comparison uses smart severity assignment in breaking mode:
   - ERROR: Schema type changes, new required entries, added minimum, maximum, length or count bounds, lowered max values, raised min values
   - WARNING: Changes that might affect consumers (raised max values, lowered min values, format and multipleOf changes)
   - INFO: Removing entries from a schema's required list
+
+A change is graded as if its schema applied to the value directly. Under not, if
+and oneOf the effect can be the reverse.
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are
 compared separately to avoid cyclic comparison issues.
