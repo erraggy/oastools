@@ -72,3 +72,25 @@ func TestFixedFieldMethod(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestMethod(t *testing.T) {
+	tests := []struct {
+		key  string
+		want string
+	}{
+		{key: "get", want: "GET"},
+		{key: "query", want: "QUERY"},
+		{key: "trace", want: "TRACE"},
+		{key: "PURGE", want: "PURGE"},
+		{key: "Purge", want: "Purge"},
+		{key: "purge", want: "purge"},
+		{key: "Get", want: "Get"},
+		{key: "connect", want: "connect"},
+		{key: "", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			assert.Equal(t, tt.want, RequestMethod(tt.key))
+		})
+	}
+}

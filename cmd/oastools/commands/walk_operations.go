@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/erraggy/oastools/internal/httputil"
 	"os"
 	"slices"
 	"strings"
@@ -165,7 +166,7 @@ func renderOperationsSummary(ops []*walker.OperationInfo, flags WalkFlags) error
 
 	for _, op := range ops {
 		rows = append(rows, []string{
-			strings.ToUpper(op.Method),
+			httputil.RequestMethod(op.Method),
 			op.PathTemplate,
 			op.Operation.Summary,
 			strings.Join(op.Operation.Tags, ", "),
@@ -191,7 +192,7 @@ type operationDetailView struct {
 func renderOperationsDetail(ops []*walker.OperationInfo, flags WalkFlags) error {
 	for _, op := range ops {
 		view := operationDetailView{
-			Method:    strings.ToUpper(op.Method),
+			Method:    httputil.RequestMethod(op.Method),
 			Path:      op.PathTemplate,
 			Operation: op.Operation,
 		}

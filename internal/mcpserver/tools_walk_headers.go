@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"github.com/erraggy/oastools/internal/httputil"
 	"strings"
 
 	"github.com/erraggy/oastools/parser"
@@ -159,7 +160,7 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 			output.Headers = append(output.Headers, headerDetail{
 				Name:     info.Name,
 				Path:     info.Path,
-				Method:   strings.ToUpper(info.Method),
+				Method:   httputil.RequestMethod(info.Method),
 				Status:   info.StatusCode,
 				Encoding: info.Encoding,
 				Header:   info.Header,
@@ -171,7 +172,7 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 			s := headerSummary{
 				Name:     info.Name,
 				Path:     info.Path,
-				Method:   strings.ToUpper(info.Method),
+				Method:   httputil.RequestMethod(info.Method),
 				Status:   info.StatusCode,
 				Encoding: info.Encoding,
 			}
