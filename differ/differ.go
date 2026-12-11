@@ -231,9 +231,14 @@ type Differ struct {
 	// sourceParams and targetParams read a parameter $ref in each document, for the
 	// run in progress.
 	sourceParams, targetParams paramutil.Resolver
-	// sourceBodies and targetBodies hold each document's reusable request bodies,
-	// keyed by the $ref that names them.
-	sourceBodies, targetBodies map[string]*parser.RequestBody
+	// sourceRefs and targetRefs hold what each document's $refs can name.
+	sourceRefs, targetRefs refDoc
+	// refChanges are the places found so far where a $ref has to be read, and
+	// comparing is the pair being compared.
+	refChanges []refChange
+	comparing  *pairResult
+	// sharedParams holds the parameters compared where they are declared.
+	sharedParams map[parameterPair]bool
 	// bothOAS2 reports that both documents of the run are OAS 2.0.
 	bothOAS2 bool
 	// sourceVersion and targetVersion decide which operations a path item holds.

@@ -36,6 +36,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Changed parameter or property types (`string` → `integer`, single value → array), except as listed under Warning
 - Removed a required property
 - Removed enum values (`["A", "B", "C"]` → `["A", "B"]`)
+- A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
 - Added or changed `const`
 - Replaced a property or other named schema with `false`, which accepts nothing
 - Tightened constraints (a `minimum`, `maximum`, length or count bound or a `pattern` added, a maximum lowered, a minimum raised)
@@ -70,6 +71,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Added `nullable`
 - Added a `patternProperties` entry, or removed one or a `$defs` entry
 - Changed `$id`, `$anchor`, `$dynamicAnchor` or `$dynamicRef`
+- Changed a `$ref` that cannot be followed, such as one into another document
 - Changed an `operationId`
 - Added security schemes
 - Removed servers
@@ -104,6 +106,12 @@ Changes classified as **Info** are backward compatible and generally improve the
 
 ---
 
+### References
+
+A `$ref` is not a change in itself. When one is pointed at a different component, or swapped with a definition written out, the two are compared, and `<place>.$ref` carries the most severe difference found. A shared component's own change is reported where it is declared. That includes a shared parameter when both documents are the same major version.
+
+---
+
 ### Not reported
 
 These changes produce no output today:
@@ -113,19 +121,17 @@ These changes produce no output today:
 - Schema `default` and examples
 - Operation `security` requirements and OAuth scopes
 - Server variables
-- A `$ref` pointed at a different request body, response or schema ([#580](https://github.com/erraggy/oastools/issues/580))
 - `minContains`, `maxContains`, `dependentRequired` and `discriminator`
 - A `const` of `null`: it is read as no `const`, so changing a `const` to `null` reads as removing it
 - Reusable examples and callbacks, and an operation's `callbacks` and `servers` ([#581](https://github.com/erraggy/oastools/issues/581))
 - A media type's `encoding` and `itemSchema` ([#581](https://github.com/erraggy/oastools/issues/581))
-- A reusable definition or webhook that is written out in one document and is a `$ref` in the other ([#580](https://github.com/erraggy/oastools/issues/580))
 - OAS 2.0 parameter constraints, and `style`, `explode` or `content` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
 - Removing a `minimum`, `maximum`, length or count bound
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`
 - Adding or removing `multipleOf`
 
-A reusable definition is compared where it is declared, whether or not an operation uses it. A change to a reusable parameter is also reported at each operation that uses it.
+A reusable definition is compared where it is declared, whether or not an operation uses it.
 
 ---
 

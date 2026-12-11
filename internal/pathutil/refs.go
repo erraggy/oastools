@@ -149,6 +149,7 @@ const (
 	RefPrefixLinks           = "#/components/links/"
 	RefPrefixCallbacks       = "#/components/callbacks/"
 	RefPrefixPathItems       = "#/components/pathItems/"
+	RefPrefixMediaTypes      = "#/components/mediaTypes/"
 )
 
 // SchemaRef builds "#/components/schemas/{name}" (OAS 3.x).
@@ -216,4 +217,28 @@ func CallbackRef(name string) string {
 // PathItemRef builds "#/components/pathItems/{name}" (OAS 3.1+ only).
 func PathItemRef(name string) string {
 	return RefPrefixPathItems + EscapeRefToken(name)
+}
+
+// TokenSpellings lists the names a reference token may denote, in the order to
+// try them: the token with its "~1" and "~0" escapes undone, which is what RFC
+// 6901 says it means and what [ResolvePointer] reads, then as written, then
+// fully decoded. A name genuinely containing "~" is spelled "~0" in a
+// reference, so unescaping first never loses it.
+func TokenSpellings(token string) [3]string {
+	return [3]string{UnescapeRefToken(token), token, DecodeRefToken(token)}
+}
+
+// LookupComponent finds the component a $ref names under prefix, and the name it
+// is held under.
+func LookupComponent[V any](components map[string]V, ref, prefix string) (name string, component V, ok bool) {
+	token, found := CutRefPrefix(ref, prefix)
+	if !found {
+		return "", component, false
+	}
+	for _, candidate := range TokenSpellings(token) {
+		if component, ok = components[candidate]; ok {
+			return candidate, component, true
+		}
+	}
+	return "", component, false
 }

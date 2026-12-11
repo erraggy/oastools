@@ -286,6 +286,47 @@ Common breaking changes detected in ModeBreaking:
   - Removed schemas (SeverityError)
   - Removed security schemes or changed scheme types (SeverityError)
 
+# References
+
+A $ref is a way of writing, so it is not reported for its own sake. What is
+reported is the difference between what stands at a place in each document.
+
+  - Where both documents name one component, the component is compared once,
+    where it is declared.
+  - Where the names differ, what the two stand for is compared. Where a $ref
+    stands on one side only, what it stands for is compared with what is written
+    on the other. The differences are listed once, at the first such place the
+    documents hold in path order (or else the first found inside another pair),
+    and every such place gets a "<place>.$ref" change carrying the gravest
+    severity found. Alike, nothing is reported.
+  - Schemas, responses, request bodies, headers, links, path items and OAS 3.2
+    media types are read this way. A parameter $ref is read through for each
+    operation. Within one version, a parameter declared under one name in both
+    documents is compared only where it is declared.
+  - Where both sides are references, what is written beside each is compared as
+    written, apart from the targets.
+  - From OAS 3.1 a constraint beside a schema's $ref applies along with its
+    target. Against a schema written in place that cannot be compared, so the
+    change says so and is graded ERROR, even when the two mean the same. The same
+    holds for the fields beside a Path Item $ref, which the specification leaves
+    undefined. A title, description or extension beside a schema's $ref is carried
+    over to its target. Before 3.1 a $ref read through takes nothing from the
+    keywords beside it.
+  - The order of allOf, anyOf and oneOf means nothing, so entries naming one
+    component are compared with each other wherever they stand, and the rest in
+    the order they come.
+  - Only a $ref to a component of the same document is followed. Another document,
+    a pointer into a component, an anchor and a name nothing defines are compared
+    as strings: a changed one is a WARNING.
+  - Pairs are followed 32 deep, and listing stops after about 100,000 additions.
+    A place past either bound gets a WARNING saying it was not compared.
+  - Between OAS 2.0 and 3.x, the schemas and responses both documents declare
+    under one name are compared, and one declared on a single side is not
+    reported.
+
+Two references spelled alike are taken to name the same component without being
+looked up.
+
 # Non-Breaking Change Examples
 
 Common non-breaking changes in ModeBreaking:
@@ -404,7 +445,7 @@ Extensions ARE diffed for these types:
   - Operation objects
   - Parameter objects, as each operation takes them: the path item's parameters with the
     operation's own overriding the one of the same name and location, each $ref read through
-    the document's reusable parameters
+    the document's reusable parameters (a shared one where it is declared)
   - RequestBody objects
   - Responses and Response objects
   - Header objects (response headers)

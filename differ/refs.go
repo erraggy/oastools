@@ -1,0 +1,456 @@
+package differ
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/parser"
+)
+
+// A $ref is a way of writing, so it is never reported for its own sake. Where
+// both documents name one component, the component is compared where it is
+// declared, and only what is written beside the two $refs is compared here.
+// Anywhere else (the name differs, or a reference stands on one side only) what
+// stands there in each document is compared, each such pair once.
+
+const (
+	// maxRefDepth bounds both the $refs read one after another and the pairs
+	// compared one inside another. Without it, two small rings of components
+	// make a report that grows with the square of their sizes.
+	maxRefDepth = 32
+	// maxRefChanges bounds what comparing pairs may add (changes, and places
+	// found inside pairs) before the remaining pairs are left uncompared.
+	maxRefChanges = 100_000
+)
+
+// refDoc holds what the references of one document can name.
+type refDoc struct {
+	// besideSchemaRef reports that the keywords beside a schema's $ref apply
+	// along with it (OAS 3.1+). Before that they are ignored.
+	besideSchemaRef bool
+	schemas         map[string]*parser.Schema
+	responses       map[string]*parser.Response
+	requestBodies   map[string]*parser.RequestBody
+	headers         map[string]*parser.Header
+	links           map[string]*parser.Link
+	pathItems       map[string]*parser.PathItem
+	mediaTypes      map[string]*parser.MediaType
+	// The prefix a reference to each kind begins with in this document's version.
+	schemaPrefix, responsePrefix string
+}
+
+func newRefDoc(pr parser.ParseResult) refDoc {
+	if doc, ok := pr.OAS2Document(); ok && doc != nil {
+		return refDoc{schemas: doc.Definitions, responses: doc.Responses,
+			schemaPrefix: pathutil.RefPrefixDefinitions, responsePrefix: pathutil.RefPrefixResponses}
+	}
+	// A document built in Go may name no version, and is read as the newest.
+	refs := refDoc{schemaPrefix: pathutil.RefPrefixSchemas, responsePrefix: pathutil.RefPrefixResponses3,
+		besideSchemaRef: pr.OASVersion == parser.Unknown || pr.OASVersion >= parser.OASVersion310}
+	if doc, ok := pr.OAS3Document(); ok && doc != nil && doc.Components != nil {
+		c := doc.Components
+		refs.schemas, refs.responses, refs.requestBodies = c.Schemas, c.Responses, c.RequestBodies
+		refs.headers, refs.links, refs.pathItems, refs.mediaTypes = c.Headers, c.Links, c.PathItems, c.MediaTypes
+	}
+	return refs
+}
+
+// refKind is one kind of object a $ref can stand for, as each document of a run
+// holds it.
+type refKind[T any] struct {
+	label                      string
+	category                   ChangeCategory
+	source, target             map[string]*T
+	sourcePrefix, targetPrefix string
+	ref                        func(*T) string
+	// sourceApplies and targetApplies report that an object writes beside its
+	// $ref something that applies with what it names. Nil, nothing there does.
+	sourceApplies, targetApplies func(*T) bool
+	// annotate returns what a $ref names with the annotations written beside the
+	// $refs that led to it. Nil, the kind has none worth carrying.
+	annotate func(target *T, layers []*T) *T
+}
+
+func (d *Differ) schemaRefs() refKind[parser.Schema] {
+	kind := refKind[parser.Schema]{label: "schema", category: CategorySchema,
+		source: d.sourceRefs.schemas, target: d.targetRefs.schemas,
+		sourcePrefix: d.sourceRefs.schemaPrefix, targetPrefix: d.targetRefs.schemaPrefix,
+		ref: schemaRef, annotate: annotatedSchema}
+	if d.sourceRefs.besideSchemaRef {
+		kind.sourceApplies = constrainsBesideRef
+	}
+	if d.targetRefs.besideSchemaRef {
+		kind.targetApplies = constrainsBesideRef
+	}
+	return kind
+}
+
+// constrainsBesideRef reports whether a schema writes beside its $ref anything
+// but annotations and extensions.
+func constrainsBesideRef(schema *parser.Schema) bool {
+	rest := *schema
+	rest.Ref, rest.Title, rest.Description, rest.Comment = "", "", "", ""
+	rest.Default, rest.Example, rest.Examples = nil, nil, nil
+	rest.Deprecated, rest.ReadOnly, rest.WriteOnly = false, false, false
+	rest.ExternalDocs, rest.XML, rest.Extra = nil, nil, nil
+	return !reflect.ValueOf(rest).IsZero()
+}
+
+// annotatedSchema returns target with the annotations and extensions of layers,
+// outermost first, or target itself when they write none.
+func annotatedSchema(target *parser.Schema, layers []*parser.Schema) *parser.Schema {
+	view, annotated := *target, false
+	for _, layer := range slices.Backward(layers) {
+		if layer.Title == "" && layer.Description == "" && !layer.Deprecated && !layer.ReadOnly && !layer.WriteOnly && len(layer.Extra) == 0 {
+			continue
+		}
+		annotated = true
+		view.Title = cmp.Or(layer.Title, view.Title)
+		view.Description = cmp.Or(layer.Description, view.Description)
+		view.Deprecated = view.Deprecated || layer.Deprecated
+		view.ReadOnly = view.ReadOnly || layer.ReadOnly
+		view.WriteOnly = view.WriteOnly || layer.WriteOnly
+		if len(layer.Extra) > 0 {
+			extra := make(map[string]any, len(view.Extra)+len(layer.Extra))
+			maps.Copy(extra, view.Extra)
+			maps.Copy(extra, layer.Extra)
+			view.Extra = extra
+		}
+	}
+	if !annotated {
+		return target
+	}
+	return &view
+}
+
+func schemaRef(s *parser.Schema) string { return s.Ref }
+
+func (d *Differ) responseRefs() refKind[parser.Response] {
+	return refKind[parser.Response]{label: "response", category: CategoryResponse,
+		source: d.sourceRefs.responses, target: d.targetRefs.responses,
+		sourcePrefix: d.sourceRefs.responsePrefix, targetPrefix: d.targetRefs.responsePrefix,
+		ref: func(r *parser.Response) string { return r.Ref }}
+}
+
+func (d *Differ) requestBodyRefs() refKind[parser.RequestBody] {
+	return refKind[parser.RequestBody]{label: "request body", category: CategoryRequestBody,
+		source: d.sourceRefs.requestBodies, target: d.targetRefs.requestBodies,
+		sourcePrefix: pathutil.RefPrefixRequestBodies, targetPrefix: pathutil.RefPrefixRequestBodies,
+		ref: requestBodyRef}
+}
+
+func requestBodyRef(b *parser.RequestBody) string { return b.Ref }
+
+func (d *Differ) headerRefs() refKind[parser.Header] {
+	return refKind[parser.Header]{label: "header", category: CategoryResponse,
+		source: d.sourceRefs.headers, target: d.targetRefs.headers,
+		sourcePrefix: pathutil.RefPrefixHeaders, targetPrefix: pathutil.RefPrefixHeaders,
+		ref: func(h *parser.Header) string { return h.Ref }}
+}
+
+func (d *Differ) linkRefs() refKind[parser.Link] {
+	return refKind[parser.Link]{label: "link", category: CategoryResponse,
+		source: d.sourceRefs.links, target: d.targetRefs.links,
+		sourcePrefix: pathutil.RefPrefixLinks, targetPrefix: pathutil.RefPrefixLinks,
+		ref: func(l *parser.Link) string { return l.Ref }}
+}
+
+// The specification leaves the fields beside a Path Item $ref undefined.
+func (d *Differ) pathItemRefs() refKind[parser.PathItem] {
+	return refKind[parser.PathItem]{label: "path item", category: CategoryEndpoint,
+		source: d.sourceRefs.pathItems, target: d.targetRefs.pathItems,
+		sourcePrefix: pathutil.RefPrefixPathItems, targetPrefix: pathutil.RefPrefixPathItems,
+		ref: func(p *parser.PathItem) string { return p.Ref }, sourceApplies: besidePathItemRef, targetApplies: besidePathItemRef}
+}
+
+// besidePathItemRef reports whether a Path Item writes beside its $ref anything
+// but a summary, a description and extensions.
+func besidePathItemRef(item *parser.PathItem) bool {
+	rest := *item
+	rest.Ref, rest.Summary, rest.Description, rest.Extra = "", "", "", nil
+	return !reflect.ValueOf(rest).IsZero()
+}
+
+func (d *Differ) mediaTypeRefs(label string, category ChangeCategory) refKind[parser.MediaType] {
+	return refKind[parser.MediaType]{label: label, category: category,
+		source: d.sourceRefs.mediaTypes, target: d.targetRefs.mediaTypes,
+		sourcePrefix: pathutil.RefPrefixMediaTypes, targetPrefix: pathutil.RefPrefixMediaTypes,
+		ref: mediaTypeRef}
+}
+
+// mediaTypeRef reads the $ref of a Media Type Object. The parser's type has no
+// field for it, so it lands with the extensions.
+func mediaTypeRef(m *parser.MediaType) string {
+	if m == nil {
+		return ""
+	}
+	ref, _ := m.Extra["$ref"].(string)
+	return ref
+}
+
+// follow reads the $ref at holds, and those it leads to through components that
+// are only another name for the next. It stops at one that applies something
+// beside its own $ref, which is a definition in its own right. layers are at and
+// the components passed through. It reports false for a reference that names no
+// component of this kind (another document, a place inside a component, an
+// anchor, a name that is not defined), or that leads through more than
+// maxRefDepth of them, as one that names itself does.
+func follow[T any](components map[string]*T, prefix string, at *T, ref func(*T) string, applies func(*T) bool) (name string, target *T, layers []*T, ok bool) {
+	target = at
+	for hops := 0; ; hops++ {
+		next := ref(target)
+		if next == "" || (hops > 0 && applies != nil && applies(target)) {
+			return name, target, layers, true
+		}
+		layers = append(layers, target)
+		name, target, ok = pathutil.LookupComponent(components, next, prefix)
+		if !ok || target == nil || hops >= maxRefDepth {
+			return "", nil, nil, false
+		}
+	}
+}
+
+// refPair is what stands at one place in the source document and what stands
+// there in the target, at least one of them reached through a $ref.
+type refPair struct {
+	source, target any
+	// label keeps apart pairs graded by different rules: a request body's media
+	// type is not graded as a response's is.
+	label string
+}
+
+// refChange is one place where a $ref was changed, added or removed.
+type refChange struct {
+	path     string
+	from, to string
+	label    string
+	category ChangeCategory
+	pair     refPair
+	// within is the pair whose comparison found this place, nil for a place the
+	// documents hold.
+	within  *pairResult
+	compare func(path string)
+}
+
+// pairResult is what comparing a pair found.
+type pairResult struct {
+	// at is the first place, in path order, the pair stands. Its differences are
+	// reported there.
+	at string
+	// differs reports a difference in the pair or in a pair it leads to, and
+	// worst is the gravest of them.
+	differs bool
+	worst   Severity
+	// skipped reports that a bound was reached before the pair was compared.
+	skipped bool
+}
+
+// raise records a difference of the given severity.
+func (p *pairResult) raise(severity Severity) {
+	p.differs = true
+	if severityRank(severity) > severityRank(p.worst) {
+		p.worst = severity
+	}
+}
+
+// diffRefs is called where source and target hold a $ref that is not spelled
+// alike, or only one holds one. What they stand for is queued to be compared by
+// [Differ.diffRefChanges], unless both name one component, which is compared
+// where it is declared. It reports whether source and target are also to be
+// compared as written, which is when both are references: what is written beside
+// each applies with its target, and is compared apart from it.
+func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string, result *DiffResult, compare func(source, target *T, path string, result *DiffResult)) bool {
+	from, to := kind.ref(source), kind.ref(target)
+	both := from != "" && to != ""
+	if both {
+		sourceRest, sourceCut := pathutil.CutRefPrefix(from, kind.sourcePrefix)
+		targetRest, targetCut := pathutil.CutRefPrefix(to, kind.targetPrefix)
+		if sourceCut && targetCut && sourceRest == targetRest {
+			return true
+		}
+	}
+
+	beforeName, before, beforeLayers, beforeOK := follow(kind.source, kind.sourcePrefix, source, kind.ref, kind.sourceApplies)
+	afterName, after, afterLayers, afterOK := follow(kind.target, kind.targetPrefix, target, kind.ref, kind.targetApplies)
+	notCompared := func(severity Severity, why string) {
+		d.addChange(result, path+".$ref", refChangeType(from, to), kind.category, severity, orNil(from), orNil(to),
+			refChangeMessage(kind.label, from, to)+"; not compared, because "+why)
+	}
+	switch {
+	case !beforeOK || !afterOK:
+		notCompared(SeverityWarning, "only a $ref to a "+kind.label+" this document defines is followed")
+		return both
+	case both && beforeName == afterName:
+		return true
+	}
+
+	// A $ref on one side only is compared with what is written out on the other.
+	// A constraint beside it, or beside one it leads to, cannot be matched so.
+	sourceView, targetView := before, after
+	if !both {
+		applies, place, found, layers, view := kind.sourceApplies, source, before, beforeLayers, &sourceView
+		if from == "" {
+			applies, place, found, layers, view = kind.targetApplies, target, after, afterLayers, &targetView
+		}
+		if applies != nil && (applies(place) || kind.ref(found) != "") {
+			notCompared(SeverityError, "what is written beside a $ref applies along with its target")
+			return false
+		}
+		if kind.annotate != nil {
+			*view = kind.annotate(found, layers)
+		}
+	}
+
+	// A side with annotations of its own is keyed by its place, and one without by
+	// its component, so that a pair of components is compared once.
+	d.refChanges = append(d.refChanges, refChange{path: path, from: from, to: to, label: kind.label, category: kind.category,
+		pair: refPair{pairKey(source, before, sourceView), pairKey(target, after, targetView), kind.label}, within: d.comparing,
+		compare: func(path string) { compare(sourceView, targetView, path, result) }})
+	return both
+}
+
+// pairKey identifies what is compared for one side of a pair.
+func pairKey[T any](place, found, view *T) any {
+	if view == found {
+		return found
+	}
+	return place
+}
+
+func orNil(ref string) any {
+	if ref == "" {
+		return nil
+	}
+	return ref
+}
+
+func refChangeType(from, to string) ChangeType {
+	switch {
+	case from == "":
+		return ChangeTypeAdded
+	case to == "":
+		return ChangeTypeRemoved
+	}
+	return ChangeTypeModified
+}
+
+func refChangeMessage(label, from, to string) string {
+	switch {
+	case from == "":
+		return fmt.Sprintf("%s written in place replaced by $ref %q", label, to)
+	case to == "":
+		return fmt.Sprintf("$ref %q replaced by a %s written in place", from, label)
+	}
+	return fmt.Sprintf("$ref changed from %q to %q", from, to)
+}
+
+// severityRank orders severities from least to gravest.
+func severityRank(s Severity) int {
+	switch s {
+	case SeverityInfo:
+		return 0
+	case SeverityWarning:
+		return 1
+	case SeverityError:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// diffRefChanges compares each pair a changed $ref brought together, once, and
+// reports the change at every place it was made, with the gravest severity the
+// pair leads to. A pair that is alike is not reported.
+//
+// The places are taken a level at a time, in path order within each: those the
+// documents hold, then those found while comparing the pairs of the level
+// before. That makes the place a pair is compared at the same on every run,
+// whatever order the maps were ranged in, and makes every pair cost one
+// comparison, however the components refer to each other.
+func (d *Differ) diffRefChanges(result *DiffResult) {
+	if len(d.refChanges) == 0 {
+		return
+	}
+	pairs := make(map[refPair]*pairResult)
+	var all []refChange
+	first, inside := len(result.Changes), 0
+	for depth := 0; len(d.refChanges) > 0; depth++ {
+		level := d.refChanges
+		d.refChanges = nil
+		slices.SortFunc(level, func(a, b refChange) int {
+			return cmp.Or(strings.Compare(a.path, b.path), strings.Compare(a.from, b.from), strings.Compare(a.to, b.to))
+		})
+		for _, site := range level {
+			if pairs[site.pair] != nil {
+				continue
+			}
+			found := &pairResult{at: site.path, worst: SeverityInfo}
+			pairs[site.pair] = found
+			if depth >= maxRefDepth || len(result.Changes)-first+inside+len(d.refChanges) > maxRefChanges {
+				found.skipped = true
+				found.raise(SeverityWarning)
+				continue
+			}
+			start := len(result.Changes)
+			d.comparing = found
+			site.compare(site.path)
+			d.comparing = nil
+			for _, change := range result.Changes[start:] {
+				found.raise(change.Severity)
+			}
+		}
+		all = append(all, level...)
+		if depth > 0 {
+			inside += len(level)
+		}
+	}
+
+	raisePairs(pairs, all)
+
+	for _, site := range all {
+		found := pairs[site.pair]
+		if !found.differs {
+			continue
+		}
+		message := refChangeMessage(site.label, site.from, site.to)
+		switch {
+		case found.skipped:
+			message += "; not compared, because the references lead further than diff follows them"
+		case found.at != site.path:
+			message += "; the differences are listed at " + found.at
+		}
+		d.addChange(result, site.path+".$ref", refChangeType(site.from, site.to), site.category, found.worst, orNil(site.from), orNil(site.to), message)
+	}
+}
+
+// raisePairs makes every pair as grave as the gravest pair it leads to. A pair is
+// taken up again only when it grows graver, so this is linear in the places.
+func raisePairs(pairs map[refPair]*pairResult, places []refChange) {
+	leading := make(map[*pairResult][]*pairResult)
+	var raised []*pairResult
+	for _, site := range places {
+		if site.within == nil {
+			continue
+		}
+		inner := pairs[site.pair]
+		if leading[inner] == nil && inner.differs {
+			raised = append(raised, inner)
+		}
+		leading[inner] = append(leading[inner], site.within)
+	}
+	for len(raised) > 0 {
+		inner := raised[len(raised)-1]
+		raised = raised[:len(raised)-1]
+		for _, outer := range leading[inner] {
+			if !outer.differs || severityRank(inner.worst) > severityRank(outer.worst) {
+				outer.raise(inner.worst)
+				raised = append(raised, outer)
+			}
+		}
+	}
+}

@@ -115,44 +115,21 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 			continue
 		}
 
+		if d.sharedParams[parameterPair{sourceParam, targetParam}] {
+			continue
+		}
+
 		// Compare parameter details
 		d.diffParameterUnified(sourceParam, targetParam, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), result)
 	}
 }
 
 // requestBodyRequired reports whether a request body is required, reading a $ref
-// through the document's reusable request bodies however long the chain is. One
-// that cannot be followed, or that loops, is not known to be required.
+// through the document's reusable request bodies. One that cannot be followed is
+// not known to be required.
 func requestBodyRequired(bodies map[string]*parser.RequestBody, body *parser.RequestBody) bool {
-	var seen map[string]bool
-	for body != nil {
-		if body.Ref == "" {
-			return body.Required
-		}
-		if seen[body.Ref] {
-			return false
-		}
-		if seen == nil {
-			seen = make(map[string]bool)
-		}
-		seen[body.Ref] = true
-		body = lookupRequestBody(bodies, body.Ref)
-	}
-	return false
-}
-
-// lookupRequestBody finds the reusable request body a $ref names: as spelled
-// first, then with the name's percent-encoding and RFC 6901 escapes undone, the
-// order the parser and validator read a local reference in.
-func lookupRequestBody(bodies map[string]*parser.RequestBody, ref string) *parser.RequestBody {
-	token, ok := pathutil.CutRefPrefix(ref, pathutil.RefPrefixRequestBodies)
-	if !ok {
-		return nil
-	}
-	if body, ok := bodies[pathutil.RefPrefixRequestBodies+token]; ok {
-		return body
-	}
-	return bodies[pathutil.RefPrefixRequestBodies+pathutil.EscapeRefToken(pathutil.DecodeRefToken(token))]
+	_, found, _, ok := follow(bodies, pathutil.RefPrefixRequestBodies, body, requestBodyRef, nil)
+	return ok && found.Required
 }
 
 // diffRequestBodyUnified compares RequestBody objects (OAS 3.x)
@@ -163,7 +140,7 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	if source == nil {
 		severity := SeverityInfo
-		if d.Mode == ModeBreaking && requestBodyRequired(d.targetBodies, target) {
+		if d.Mode == ModeBreaking && requestBodyRequired(d.targetRefs.requestBodies, target) {
 			severity = SeverityError
 		}
 		d.addChange(result, path, ChangeTypeAdded, CategoryRequestBody,
@@ -173,11 +150,15 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	if target == nil {
 		severity := SeverityWarning
-		if d.Mode == ModeBreaking && requestBodyRequired(d.sourceBodies, source) {
+		if d.Mode == ModeBreaking && requestBodyRequired(d.sourceRefs.requestBodies, source) {
 			severity = SeverityError
 		}
 		d.addChange(result, path, ChangeTypeRemoved, CategoryRequestBody,
 			severity, source, nil, "request body removed")
+		return
+	}
+
+	if source.Ref != target.Ref && !diffRefs(d, d.requestBodyRefs(), source, target, path, result, d.diffRequestBodyUnified) {
 		return
 	}
 
@@ -230,6 +211,11 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 // diffRequestBodyMediaTypeUnified compares request body MediaType objects
 func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
+	// A Media Type $ref has nothing beside it to compare.
+	if mediaTypeRef(source) != mediaTypeRef(target) {
+		diffRefs(d, d.mediaTypeRefs("request media type", CategoryRequestBody), source, target, path, result, d.diffRequestBodyMediaTypeUnified)
+		return
+	}
 
 	// Compare schemas if present
 	if source.Schema != nil && target.Schema != nil {
@@ -297,6 +283,9 @@ func operationsOf(item *parser.PathItem, version parser.OASVersion) map[string]*
 // diffPathItemUnified compares PathItem objects
 func (d *Differ) diffPathItemUnified(source, target *parser.PathItem, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
+	if source.Ref != target.Ref && !diffRefs(d, d.pathItemRefs(), source, target, path, result, d.diffPathItemUnified) {
+		return
+	}
 	sourceOps := operationsOf(source, d.sourceVersion)
 	targetOps := operationsOf(target, d.targetVersion)
 	inherited := inheritedParams{source.Parameters, target.Parameters}
@@ -375,31 +364,6 @@ func (d *Differ) diffComponentsUnified(source, target *parser.Components, path s
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
-// isRef reports whether a definition is written as a $ref. Its fields are then
-// elsewhere, so comparing it with one written out would report each of them as
-// removed or added.
-func isRef(definition any) bool {
-	switch v := definition.(type) {
-	case *parser.Parameter:
-		return v.Ref != ""
-	case *parser.RequestBody:
-		return v.Ref != ""
-	case *parser.Response:
-		return v.Ref != ""
-	case *parser.Header:
-		return v.Ref != ""
-	case *parser.Link:
-		return v.Ref != ""
-	case *parser.PathItem:
-		return v.Ref != ""
-	case *parser.MediaType:
-		// MediaType has no Ref field, so one written lands with the extensions.
-		_, ref := v.Extra["$ref"]
-		return ref
-	}
-	return false
-}
-
 // diffDefinitionsUnified compares a map of reusable definitions by name. Adding
 // or removing one changes nothing a client sends or receives until something
 // refers to it, so neither is breaking. compare is given an entry written with no
@@ -414,9 +378,6 @@ func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path
 			continue
 		}
 		before, after := orEmpty(sourceValue), orEmpty(targetValue)
-		if isRef(before) != isRef(after) {
-			continue
-		}
 		compare(before, after, path+"."+name, result)
 	}
 
@@ -432,8 +393,12 @@ func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path
 // parameters are matched by name and location, but a definition is matched by
 // the name it is declared under, so either can differ here.
 func (d *Differ) diffParameterDefinitionUnified(source, target *parser.Parameter, path string, result *DiffResult) {
-	// A $ref declares no name or location of its own, and the caller passes two
-	// definitions only when both are written the same way.
+	// A $ref declares nothing of its own. Compared with a definition written out,
+	// each field would read as removed or added, and the operations that take
+	// either one compare what it stands for.
+	if (source.Ref == "") != (target.Ref == "") {
+		return
+	}
 	if source.Ref == "" {
 		if source.In != target.In {
 			d.addChange(result, path+".in", ChangeTypeModified, CategoryParameter,

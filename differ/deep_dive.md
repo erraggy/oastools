@@ -500,6 +500,23 @@ Schema comparison covers:
 
 The exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)), `minContains`, `maxContains`, `dependentRequired` and `discriminator` are not compared.
 
+### References
+
+A `$ref` is a way of writing, so it is not reported for its own sake. Moving a definition behind a `$ref`, or writing one out, reports nothing when the content is the same.
+
+| Edit | Reported |
+|---|---|
+| A component changes | once, where it is declared |
+| A `$ref` is pointed at a different component, or swapped with a definition written in place, and the two differ | the differences once, at one of those places, and a `<place>.$ref` change at every place with the gravest severity found |
+| The same, and the two are alike | nothing at the place |
+| A `$ref` that cannot be followed changes (another document, a pointer into a component, an anchor, an undefined name) | a WARNING at `<place>.$ref` |
+
+Where both sides are references, what is written beside each is compared as written, apart from the targets. From OAS 3.1 a constraint beside a schema's `$ref` applies along with its target, so a `$ref` with one cannot be compared with a schema written in place: that change says so and is an ERROR. A description beside a schema's `$ref` is carried over to its target.
+
+The order of `allOf`, `anyOf` and `oneOf` means nothing, so entries naming one component are compared with each other wherever they stand, and the rest in the order they come.
+
+Within one version, a parameter declared under one name in both documents is compared only where it is declared, not again at each operation that takes it. Pairs are followed 32 deep and listing stops after about 100,000 additions, so a small document cannot make an unbounded report.
+
 ### Tuple-Form items and additionalItems
 
 `items`, `additionalItems`, `additionalProperties`, `unevaluatedItems` and `unevaluatedProperties`

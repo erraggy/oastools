@@ -10,6 +10,9 @@ import (
 // diffLinkUnified compares individual Link objects
 func (d *Differ) diffLinkUnified(source, target *parser.Link, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
+	if source.Ref != target.Ref && !diffRefs(d, d.linkRefs(), source, target, path, result, d.diffLinkUnified) {
+		return
+	}
 
 	if source.OperationRef != target.OperationRef {
 		d.addChange(result, path+".operationRef", ChangeTypeModified, CategoryResponse,
@@ -84,6 +87,9 @@ func (d *Differ) diffResponseExamplesUnified(source, target map[string]any, path
 // diffHeaderUnified compares individual Header objects
 func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
+	if source.Ref != target.Ref && !diffRefs(d, d.headerRefs(), source, target, path, result, d.diffHeaderUnified) {
+		return
+	}
 
 	// Description change (simple only reports it always, breaking only if source had one)
 	if source.Description != target.Description {
@@ -184,6 +190,11 @@ func (d *Differ) diffResponseSchemaUnified(source, target *parser.Schema, path s
 // diffMediaTypeUnified compares individual MediaType objects
 func (d *Differ) diffMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
+	// A Media Type $ref has nothing beside it to compare.
+	if mediaTypeRef(source) != mediaTypeRef(target) {
+		diffRefs(d, d.mediaTypeRefs("media type", CategoryResponse), source, target, path, result, d.diffMediaTypeUnified)
+		return
+	}
 
 	// Compare schemas if present
 	d.diffResponseSchemaUnified(source.Schema, target.Schema, path+".schema", result)
@@ -226,6 +237,9 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 // diffResponseUnified compares individual Response objects
 func (d *Differ) diffResponseUnified(source, target *parser.Response, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
+	if source.Ref != target.Ref && !diffRefs(d, d.responseRefs(), source, target, path, result, d.diffResponseUnified) {
+		return
+	}
 
 	// Description change (simple mode always reports, breaking only if source had one)
 	if source.Description != target.Description {

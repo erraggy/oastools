@@ -468,7 +468,7 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 // through components and deep $refs alike.
 func followRequestBody(ends chainEnds[parser.RequestBody], bodies map[string]*parser.RequestBody, deep *deepTargets, body *parser.RequestBody) chainEnd[parser.RequestBody] {
 	return ends.follow(body, requestBodyLink, func(ref string) (*parser.RequestBody, bool) {
-		if _, next, found := lookupComponent(bodies, ref, pathutil.RefPrefixRequestBodies); found {
+		if _, next, found := pathutil.LookupComponent(bodies, ref, pathutil.RefPrefixRequestBodies); found {
 			return next, true
 		}
 		next := deep.body(ref)
@@ -478,20 +478,6 @@ func followRequestBody(ends chainEnds[parser.RequestBody], bodies map[string]*pa
 
 func requestBodyLink(body *parser.RequestBody) (ref, description string) {
 	return body.Ref, body.Description
-}
-
-// lookupComponent finds the component a $ref names under prefix.
-func lookupComponent[V any](components map[string]V, ref, prefix string) (name string, component V, ok bool) {
-	token, found := pathutil.CutRefPrefix(ref, prefix)
-	if !found {
-		return "", component, false
-	}
-	for _, candidate := range tokenSpellings(token) {
-		if component, ok = components[candidate]; ok {
-			return candidate, component, true
-		}
-	}
-	return "", component, false
 }
 
 // reportDroppedRefDescription reports a description beside a $ref that stays a
@@ -538,7 +524,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 		}
 	} else {
 		var def requestBodyDef
-		name, _, found := lookupComponent(c.sourceRequestBodies, src.Ref, pathutil.RefPrefixRequestBodies)
+		name, _, found := pathutil.LookupComponent(c.sourceRequestBodies, src.Ref, pathutil.RefPrefixRequestBodies)
 		if found {
 			def, found = c.bodyDefs[name]
 		}

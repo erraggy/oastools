@@ -55,6 +55,11 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 		return
 	}
 
+	// The string comparison is all that references spelled alike cost.
+	if source.Ref != target.Ref && !diffRefs(d, d.schemaRefs(), source, target, path, result, d.diffSchemaUnified) {
+		return
+	}
+
 	if d.diffBoolSchemaUnified(source, target, path, result) {
 		return
 	}

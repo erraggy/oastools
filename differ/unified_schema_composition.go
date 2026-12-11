@@ -3,94 +3,139 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // diffSchemaAllOfUnified compares allOf composition schemas
 func (d *Differ) diffSchemaAllOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	allOfPath := path + ".allOf"
-
-	if len(source) == 0 && len(target) == 0 {
-		return
-	}
-
-	// Compare by index
-	for i, sourceSchema := range source {
-		schemaPath := fmt.Sprintf("%s[%d]", allOfPath, i)
-		if i < len(target) {
-			d.diffSchemaRecursiveUnified(sourceSchema, target[i], schemaPath, visited, result)
-		} else {
-			// Schema removed - relaxes validation
-			d.addChange(result, schemaPath, ChangeTypeRemoved, CategorySchema,
-				SeverityInfo, sourceSchema, nil, fmt.Sprintf("allOf schema at index %d removed", i))
-		}
-	}
-
-	// Find added schemas
-	for i := len(source); i < len(target); i++ {
-		schemaPath := fmt.Sprintf("%s[%d]", allOfPath, i)
-		// Adding makes validation stricter
-		d.addChange(result, schemaPath, ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, target[i], fmt.Sprintf("allOf schema at index %d added", i))
-	}
+	// Removing one relaxes validation, and adding one makes it stricter.
+	d.diffSchemaComposedUnified(source, target, path, "allOf", SeverityInfo, SeverityError, visited, result)
 }
 
 // diffSchemaAnyOfUnified compares anyOf composition schemas
 func (d *Differ) diffSchemaAnyOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	anyOfPath := path + ".anyOf"
-
-	if len(source) == 0 && len(target) == 0 {
-		return
-	}
-
-	// Compare by index
-	for i, sourceSchema := range source {
-		schemaPath := fmt.Sprintf("%s[%d]", anyOfPath, i)
-		if i < len(target) {
-			d.diffSchemaRecursiveUnified(sourceSchema, target[i], schemaPath, visited, result)
-		} else {
-			// Removing reduces choices
-			d.addChange(result, schemaPath, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, sourceSchema, nil, fmt.Sprintf("anyOf schema at index %d removed", i))
-		}
-	}
-
-	// Find added schemas
-	for i := len(source); i < len(target); i++ {
-		schemaPath := fmt.Sprintf("%s[%d]", anyOfPath, i)
-		// Adding provides more choices
-		d.addChange(result, schemaPath, ChangeTypeAdded, CategorySchema,
-			SeverityInfo, nil, target[i], fmt.Sprintf("anyOf schema at index %d added", i))
-	}
+	// Removing one reduces the choices, and adding one provides more.
+	d.diffSchemaComposedUnified(source, target, path, "anyOf", SeverityWarning, SeverityInfo, visited, result)
 }
 
 // diffSchemaOneOfUnified compares oneOf composition schemas
 func (d *Differ) diffSchemaOneOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	oneOfPath := path + ".oneOf"
+	// Either way changes which values match exactly one.
+	d.diffSchemaComposedUnified(source, target, path, "oneOf", SeverityWarning, SeverityWarning, visited, result)
+}
 
+// diffSchemaComposedUnified compares the schemas of allOf, anyOf or oneOf, each
+// with the one [Differ.composedPairs] gives it. removed and added grade one that
+// has none.
+func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path, keyword string, removed, added Severity, visited *schemaVisited, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
 		return
 	}
+	path += "." + keyword
 
-	// Compare by index
+	pairs := d.composedPairs(source, target)
+	// partner returns the index in target for source[i], or -1.
+	partner := func(i int) int {
+		switch {
+		case pairs != nil:
+			return pairs[i]
+		case i < len(target):
+			return i
+		}
+		return -1
+	}
+	compared := 0
 	for i, sourceSchema := range source {
-		schemaPath := fmt.Sprintf("%s[%d]", oneOfPath, i)
-		if i < len(target) {
-			d.diffSchemaRecursiveUnified(sourceSchema, target[i], schemaPath, visited, result)
-		} else {
-			// Changes exclusive validation
-			d.addChange(result, schemaPath, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, sourceSchema, nil, fmt.Sprintf("oneOf schema at index %d removed", i))
+		if j := partner(i); j >= 0 {
+			compared++
+			d.diffSchemaRecursiveUnified(sourceSchema, target[j], fmt.Sprintf("%s[%d]", path, i), visited, result)
+			continue
+		}
+		d.addChange(result, fmt.Sprintf("%s[%d]", path, i), ChangeTypeRemoved, CategorySchema,
+			removed, sourceSchema, nil, fmt.Sprintf("%s schema at index %d removed", keyword, i))
+	}
+	if compared == len(target) {
+		return
+	}
+
+	paired := make([]bool, len(target))
+	for i := range source {
+		if j := partner(i); j >= 0 {
+			paired[j] = true
 		}
 	}
-
-	// Find added schemas
-	for i := len(source); i < len(target); i++ {
-		schemaPath := fmt.Sprintf("%s[%d]", oneOfPath, i)
-		// Changes exclusive validation
-		d.addChange(result, schemaPath, ChangeTypeAdded, CategorySchema,
-			SeverityWarning, nil, target[i], fmt.Sprintf("oneOf schema at index %d added", i))
+	for j, targetSchema := range target {
+		if !paired[j] {
+			d.addChange(result, fmt.Sprintf("%s[%d]", path, j), ChangeTypeAdded, CategorySchema,
+				added, nil, targetSchema, fmt.Sprintf("%s schema at index %d added", keyword, j))
+		}
 	}
+}
+
+// composedPairs returns, for each schema of source, the index of the one in
+// target to compare it with, or -1. The order of allOf, anyOf and oneOf means
+// nothing, so two naming one component are paired wherever they stand, and the
+// rest in the order they come. nil means each pairs with the one at its index,
+// which is so when the two lists name the same components in the same places.
+func (d *Differ) composedPairs(source, target []*parser.Schema) []int {
+	aligned := true
+	for i := range min(len(source), len(target)) {
+		if refOf(source[i]) != refOf(target[i]) {
+			aligned = false
+			break
+		}
+	}
+	if aligned {
+		return nil
+	}
+
+	named := make(map[string][]int)
+	for j, schema := range target {
+		if name := refName(schema, d.targetRefs.schemaPrefix); name != "" {
+			named[name] = append(named[name], j)
+		}
+	}
+	pairs := make([]int, len(source))
+	paired := make([]bool, len(target))
+	for i, schema := range source {
+		pairs[i] = -1
+		name := refName(schema, d.sourceRefs.schemaPrefix)
+		if at := named[name]; name != "" && len(at) > 0 {
+			pairs[i], paired[at[0]], named[name] = at[0], true, at[1:]
+		}
+	}
+	next := 0
+	for i := range pairs {
+		if pairs[i] >= 0 {
+			continue
+		}
+		for next < len(target) && paired[next] {
+			next++
+		}
+		if next < len(target) {
+			pairs[i], paired[next] = next, true
+		}
+	}
+	return pairs
+}
+
+// refOf returns the $ref a schema holds, if any.
+func refOf(schema *parser.Schema) string {
+	if schema == nil {
+		return ""
+	}
+	return schema.Ref
+}
+
+// refName returns the name a schema's $ref gives its target: the component after
+// prefix however it is spelled, or the whole $ref of one that names no component.
+func refName(schema *parser.Schema, prefix string) string {
+	ref := refOf(schema)
+	if rest, ok := pathutil.CutRefPrefix(ref, prefix); ok {
+		return pathutil.DecodeRefToken(rest)
+	}
+	return ref
 }
 
 // diffSchemaNotUnified compares not schemas
