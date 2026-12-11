@@ -61,7 +61,8 @@ func FixedFieldMethod(name string) (string, bool) {
 // RequestMethod returns the method a request carries for an operation keyed as
 // parser.GetOperations keys it: the uppercase name for a fixed field's lowercase
 // key, and any other key as written, since a custom method is sent with the
-// capitalization the document gives it.
+// capitalization the document gives it. A fixed method already in uppercase is
+// returned as it is.
 func RequestMethod(key string) string {
 	for i, m := range fixedFieldMethods {
 		if key == m {

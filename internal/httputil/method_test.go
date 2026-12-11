@@ -2,9 +2,11 @@ package httputil
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIsToken(t *testing.T) {
@@ -92,5 +94,13 @@ func TestRequestMethod(t *testing.T) {
 		t.Run(tt.key, func(t *testing.T) {
 			assert.Equal(t, tt.want, RequestMethod(tt.key))
 		})
+	}
+}
+
+func TestRequestMethodCoversEveryFixedField(t *testing.T) {
+	require.Len(t, fixedFieldRequestMethods, len(fixedFieldMethods))
+	for _, m := range fixedFieldMethods {
+		assert.Equal(t, strings.ToUpper(m), RequestMethod(m))
+		assert.Equal(t, strings.ToUpper(m), RequestMethod(strings.ToUpper(m)))
 	}
 }

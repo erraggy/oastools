@@ -142,9 +142,9 @@ func (s *ServerBuilder) AddOperation(method, path string, opts ...OperationOptio
 }
 
 // registerHandler stores a handler for the given method and path, keyed by the
-// method its route answers. It reports false, storing
-// nothing, for a method that is not a token, or that names a fixed field in a
-// capitalization other than lowercase or uppercase.
+// method its route answers. It reports false, storing nothing, for a method
+// that is not a token, or that names a fixed field in a capitalization other
+// than lowercase or uppercase.
 func (s *ServerBuilder) registerHandler(method, path string, handler HandlerFunc) bool {
 	if _, fixed := fixedFieldSpelling(method); !fixed && !isCustomMethod(method) {
 		return false
@@ -268,7 +268,11 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 	// Build the OAS document
 	doc, err := s.buildDocument()
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("builder: failed to build OAS document: %w", err), s.handlerError())
+		err = fmt.Errorf("builder: failed to build OAS document: %w", err)
+		if handlerErr := s.handlerError(); handlerErr != nil {
+			err = errors.Join(err, handlerErr)
+		}
+		return nil, err
 	}
 
 	if err := s.handlerError(); err != nil {
