@@ -131,9 +131,9 @@ func (d *dispatcher) invoke(route operationRoute) http.HandlerFunc {
 // maxDispatchBodySize bounds the request body the dispatcher reads into memory,
 // matching the 10 MiB default of httpvalidator. For a larger body RawBody and
 // Body stay nil, and the handler reads it from HTTPRequest.Body. One that
-// declares its length is not read at all; one that does not is read up to the
-// limit to learn its size, and those bytes are held until the handler has read
-// past them or returns.
+// declares its length is not read at all; one that does not is read to one byte
+// past the limit to learn its size, and those bytes are held until the handler
+// has read past them or returns.
 const maxDispatchBodySize = 10 << 20
 
 // buildRequest creates a Request from an http.Request and route.

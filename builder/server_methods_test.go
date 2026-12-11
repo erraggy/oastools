@@ -415,3 +415,21 @@ func TestServerHandleRefusesAMethodNoRouteAnswers(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(err.Error(), "unsupported HTTP method: Post"), err.Error())
 	})
 }
+
+func TestServerHandleErrorStaysOutOfTheDocument(t *testing.T) {
+	ok := func(_ context.Context, _ *Request) Response { return JSON(http.StatusOK, map[string]string{}) }
+	b := New(parser.OASVersion320).SetTitle("t").SetVersion("1")
+	b.AddOperation(http.MethodGet, "/items", WithResponse(http.StatusOK, struct{}{}))
+
+	refused := FromBuilder(b)
+	refused.Handle("Get", "/items", ok)
+	refused.Handle("Get", "/items", ok)
+	_, err := refused.BuildServer()
+	require.Error(t, err)
+	assert.Equal(t, 1, strings.Count(err.Error(), "unsupported HTTP method: Get"), err.Error())
+
+	_, err = b.BuildOAS3()
+	require.NoError(t, err, "a refused handler is no fault of the document")
+	_, err = FromBuilder(b).BuildServer()
+	require.NoError(t, err, "another server over the same builder is unaffected")
+}

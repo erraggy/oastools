@@ -8,7 +8,7 @@ import (
 // ReplayBody returns body with the bytes already read from it back in front.
 // When readErr is nil the rest of body follows them; otherwise every read after
 // them fails with readErr, so a partial body never passes for a complete one.
-// Closing the result closes body.
+// Closing the result closes body, which must not be nil.
 func ReplayBody(body io.ReadCloser, read []byte, readErr error) io.ReadCloser {
 	var rest io.Reader = body
 	if readErr != nil {

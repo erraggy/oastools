@@ -210,9 +210,9 @@ func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation 
 // methodQuery is the QUERY method, which net/http names no constant for.
 const methodQuery = "QUERY"
 
-// admits reports whether the document's version has what since introduced. A
-// document that names no version, as one built in Go may, has everything it
-// holds.
+// admits reports whether the document's version is at least since, the version
+// that introduced a field. A document that names no version, as one built in
+// Go may, has every field it holds.
 func (v *Validator) admits(since parser.OASVersion) bool {
 	version := v.parsed.OASVersion
 	return version == parser.Unknown || version >= since

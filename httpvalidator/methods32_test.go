@@ -274,29 +274,47 @@ func TestValidateRequest_UndeclaredMethodPath(t *testing.T) {
 }
 
 func TestValidateRequest_TraceNeedsOAS3(t *testing.T) {
-	const traceOperation = `
+	tests := []struct {
+		name    string
+		spec    string
+		allowed bool
+	}{
+		{
+			name: "2.0",
+			spec: `
+swagger: "2.0"
+info:
+  title: Test
+  version: "1.0"
 paths:
   /items:
     trace:
       responses:
         "200":
           description: OK
-`
-	tests := []struct {
-		name    string
-		header  string
-		allowed bool
-	}{
-		{name: "2.0", header: `swagger: "2.0"`, allowed: false},
-		{name: "3.0.3", header: `openapi: "3.0.3"`, allowed: true},
+`,
+			allowed: false,
+		},
+		{
+			name: "3.0.3",
+			spec: `
+openapi: "3.0.3"
+info:
+  title: Test
+  version: "1.0"
+paths:
+  /items:
+    trace:
+      responses:
+        "200":
+          description: OK
+`,
+			allowed: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spec := tt.header + `
-info:
-  title: Test
-  version: "1.0"` + traceOperation
-			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
 			require.NoError(t, err)
 			v, err := New(parsed)
 			require.NoError(t, err)
