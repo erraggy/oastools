@@ -77,14 +77,14 @@ func (d *Differ) diffSchemaValuesUnified(source, target *parser.Schema, path str
 	default:
 		// One side holds at most the const, so this is one pass over the other.
 		// Values are compared as JSON, which tells "1" from 1.
-		for i, value := range before {
-			if !containsValue(after, value) && !containsValue(before[:i], value) {
+		for _, value := range distinctValues(before) {
+			if !containsValue(after, value) {
 				d.addChange(result, path+".enum", ChangeTypeRemoved, CategoryParameter,
 					SeverityError, value, nil, fmt.Sprintf("enum value %s removed", valueText(value)))
 			}
 		}
-		for i, value := range after {
-			if !containsValue(before, value) && !containsValue(after[:i], value) {
+		for _, value := range distinctValues(after) {
+			if !containsValue(before, value) {
 				d.addChange(result, path+".enum", ChangeTypeAdded, CategoryParameter,
 					SeverityInfo, nil, value, fmt.Sprintf("enum value %s added", valueText(value)))
 			}
@@ -94,12 +94,12 @@ func (d *Differ) diffSchemaValuesUnified(source, target *parser.Schema, path str
 
 // allowedValues returns the values const and enum together limit a schema to. A
 // value has to satisfy both, so there are none when enum leaves the const out.
-// limited is false when neither is written.
+// limited is false when neither is written, which an empty enum is not.
 func allowedValues(schema *parser.Schema) (values []any, limited bool) {
 	switch {
 	case schema.Const == nil:
-		return schema.Enum, len(schema.Enum) > 0
-	case len(schema.Enum) == 0 || containsValue(schema.Enum, schema.Const):
+		return schema.Enum, schema.Enum != nil
+	case schema.Enum == nil || containsValue(schema.Enum, schema.Const):
 		return []any{schema.Const}, true
 	}
 	return nil, true
@@ -108,6 +108,26 @@ func allowedValues(schema *parser.Schema) (values []any, limited bool) {
 // containsValue reports whether values holds one equal to value as JSON.
 func containsValue(values []any, value any) bool {
 	return slices.ContainsFunc(values, func(other any) bool { return equalutil.JSONEqual(other, value) })
+}
+
+// distinctValues returns values without those equal as JSON to an earlier one.
+func distinctValues(values []any) []any {
+	distinct := make([]any, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	var key []byte
+	for _, value := range values {
+		var ok bool
+		if key, ok = equalutil.AppendJSONKey(key[:0], value); ok {
+			if seen[string(key)] {
+				continue
+			}
+			seen[string(key)] = true
+		} else if containsValue(distinct, value) {
+			continue
+		}
+		distinct = append(distinct, value)
+	}
+	return distinct
 }
 
 // valueText writes a value for a message, quoting a string.

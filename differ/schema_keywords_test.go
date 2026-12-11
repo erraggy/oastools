@@ -91,6 +91,10 @@ components:
 			[]string{"info added" + at + ".enum"}},
 		{"a value listed twice is removed once", `{enum: [a, b, b]}`, `{const: a}`,
 			[]string{"error removed" + at + ".enum"}},
+		// An enum of nothing allows nothing, with or without a const.
+		{"a const added to an enum of nothing", `{enum: []}`, `{enum: [], const: a}`, nil},
+		{"const replaced by an enum of nothing", `{const: a}`, `{enum: []}`,
+			[]string{"error removed" + at + ".enum"}},
 		{"const written as the same number", `{const: 1}`, `{const: 1.0}`, nil},
 
 		{"patternProperties changed", `{patternProperties: {"^x": {type: string}}}`, `{patternProperties: {"^x": {type: integer}}}`,
@@ -188,4 +192,23 @@ func TestDiffBoolSchemaBuiltInGo(t *testing.T) {
 	d.Mode = ModeBreaking
 	d.diffSchemaUnified(&parser.Schema{Items: parser.NewBoolSchema(true)}, &parser.Schema{Items: true}, "s", result)
 	assert.Empty(t, result.Changes)
+}
+
+// A const against a long enum costs one pass over the enum.
+func TestDiffConstAgainstLongEnumIsLinear(t *testing.T) {
+	values := make([]any, 4000)
+	for i := range values {
+		values[i] = i
+	}
+	one, many := &parser.Schema{Const: 0}, &parser.Schema{Enum: values}
+	d := New()
+	d.Mode = ModeBreaking
+	for name, pair := range map[string][2]*parser.Schema{"widened": {one, many}, "narrowed": {many, one}} {
+		allocs := testing.AllocsPerRun(1, func() {
+			result := &DiffResult{}
+			d.diffSchemaUnified(pair[0], pair[1], "s", result)
+			require.Len(t, result.Changes, len(values)-1)
+		})
+		assert.Less(t, allocs, 200_000.0, name)
+	}
 }
