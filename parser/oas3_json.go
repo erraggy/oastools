@@ -28,7 +28,7 @@ func (d *OAS3Document) MarshalJSON() ([]byte, error) {
 	if len(d.Servers) > 0 {
 		m["servers"] = d.Servers
 	}
-	if len(d.Paths) > 0 {
+	if d.Paths != nil {
 		m["paths"] = d.Paths
 	}
 	if len(d.Webhooks) > 0 {

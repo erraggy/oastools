@@ -588,6 +588,13 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 
 	c.dropOAS31InfoFields(converted.Info, targetVersion, result)
 
+	// OAS 3.0 requires `paths`, which 3.1 made optional, so a source that
+	// leaves it out gains an empty Paths Object (#519).
+	if targetVersion < parser.OASVersion310 && converted.Paths == nil {
+		converted.Paths = parser.Paths{}
+		c.addInfoWithContext(result, "paths", "Added an empty paths object", "OAS 3.0 requires the paths field, which the source leaves out")
+	}
+
 	// Report the 3.2 fixed fields when the target predates them. Gated on the
 	// target rather than on the source being 3.2, because a document may carry a
 	// 3.2 field whatever version string it declares.

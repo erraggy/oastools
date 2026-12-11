@@ -57,10 +57,11 @@ func (p *PathItem) UnmarshalJSON(data []byte) error {
 // inline maps like yaml:",inline".
 func (o *Operation) MarshalJSON() ([]byte, error) {
 	// Fast path: no Extra fields and nil security, use standard marshaling.
-	// Security is excluded from the fast path because a non-nil empty slice
-	// must serialize as [] (disable inherited security), not be omitted.
-	// CallbackRefs is excluded because the struct tags cannot merge it back
-	// into the callbacks object; see [Callback].
+	// An operation carrying security takes the map path below, which writes
+	// its keys sorted; the omitzero tag would write the list correctly here,
+	// but in field order. CallbackRefs is excluded
+	// because the struct tags cannot merge it back into the callbacks object;
+	// see [Callback].
 	if len(o.Extra) == 0 && o.Security == nil && len(o.CallbackRefs) == 0 {
 		type Alias Operation
 		return marshalToJSON((*Alias)(o))
@@ -71,9 +72,11 @@ func (o *Operation) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 
-	// Build map with known fields
-	m := map[string]any{
-		"responses": o.Responses, // Required field, always include
+	// Build map with known fields, agreeing with the struct tags the fast path
+	// uses: see [Operation] for the fields written whenever they are non-nil.
+	m := map[string]any{}
+	if o.Responses != nil {
+		m["responses"] = o.Responses
 	}
 	jsonhelpers.SetIfSliceNotEmpty(m, "tags", o.Tags)
 	jsonhelpers.SetIfNotEmpty(m, "summary", o.Summary)
@@ -86,8 +89,8 @@ func (o *Operation) MarshalJSON() ([]byte, error) {
 	jsonhelpers.SetIfTrue(m, "deprecated", o.Deprecated)
 	jsonhelpers.SetIfSliceNotNil(m, "security", o.Security)
 	jsonhelpers.SetIfSliceNotEmpty(m, "servers", o.Servers)
-	jsonhelpers.SetIfSliceNotEmpty(m, "consumes", o.Consumes)
-	jsonhelpers.SetIfSliceNotEmpty(m, "produces", o.Produces)
+	jsonhelpers.SetIfSliceNotNil(m, "consumes", o.Consumes)
+	jsonhelpers.SetIfSliceNotNil(m, "produces", o.Produces)
 	jsonhelpers.SetIfSliceNotEmpty(m, "schemes", o.Schemes)
 
 	// Merge in Extra fields and marshal
