@@ -143,8 +143,10 @@
 // This ensures uniqueness and matches Go developers' expectations for type identification.
 // If multiple packages have the same base name (e.g., github.com/foo/models and
 // github.com/bar/models), the full package path is used to disambiguate
-// (e.g., "github.com_foo_models.User").
-// Anonymous types are named "AnonymousType".
+// (e.g., "github.com_foo_models_User"). Two types that still share a name fail
+// the build.
+// An anonymous struct is written inline where it is used, unless
+// WithSchemaTypeNameFunc names it.
 //
 // # Extensible Schema Naming
 //
@@ -190,7 +192,20 @@
 //	    }),
 //	)
 //
-// Note: RegisterTypeAs always takes precedence over any naming strategy.
+// Naming a type from the reflect.Type itself, which can also name anonymous
+// structs:
+//
+//	spec := builder.New(parser.OASVersion320,
+//	    builder.WithSchemaTypeNameFunc(func(t reflect.Type) (string, bool) {
+//	        if t.Name() != "" {
+//	            return "", false // use the strategy, template or function
+//	        }
+//	        return fmt.Sprintf("Anonymous_%08x", crc32.ChecksumIEEE([]byte(t.String()))), true
+//	    }),
+//	)
+//
+// Precedence, highest first: the name given to RegisterTypeAs, the type name
+// function, the name function, the template, the strategy.
 //
 // # Generic Types
 //

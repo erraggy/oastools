@@ -109,6 +109,7 @@ func New(version parser.OASVersion, opts ...BuilderOption) *Builder {
 	namer.genericConfig = cfg.genericConfig
 	namer.template = cfg.namingTemplate
 	namer.fn = cfg.namingFunc
+	namer.typeFn = cfg.typeNameFunc
 
 	return &Builder{
 		version:              version,
@@ -794,13 +795,19 @@ func (b *Builder) getOrCreatePathItem(path string) *parser.PathItem {
 	return pathItem
 }
 
-// RegisterType registers a Go type and returns a $ref to it.
-// The schema is automatically generated via reflection and added to components.schemas.
+// RegisterType generates the schema for v's type via reflection. A named struct
+// type is added to the schemas (components.schemas in OAS 3.x, definitions in
+// OAS 2.0) and a $ref to it is returned. An anonymous struct is returned inline
+// and nothing is added, unless WithSchemaTypeNameFunc names it.
 func (b *Builder) RegisterType(v any) *parser.Schema {
 	return b.generateSchema(v)
 }
 
-// RegisterTypeAs registers a Go type with a custom schema name.
+// RegisterTypeAs registers a Go struct type, named or anonymous, under name and
+// returns a $ref to it. A type already registered keeps its name and a $ref to
+// that name is returned. The build fails if a different type already has name,
+// unless DeduplicateSchemas folded that name into another, in which case name
+// is registered again for v's type.
 func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 	schema := b.generateSchemaInternal(v, name)
 	return schema

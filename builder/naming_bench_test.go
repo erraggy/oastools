@@ -414,9 +414,6 @@ func BenchmarkBuilderWithNamingOptions(b *testing.B) {
 
 	b.Run("with_custom_func", func(b *testing.B) {
 		nameFn := func(ctx SchemaNameContext) string {
-			if ctx.IsAnonymous {
-				return "AnonymousType"
-			}
 			return toPascalCase(ctx.Package) + toPascalCase(ctx.TypeSanitized)
 		}
 		for b.Loop() {
@@ -472,9 +469,6 @@ func BenchmarkSchemaNameFunc(b *testing.B) {
 
 	// Complex custom function with conditionals
 	complexFn := func(ctx SchemaNameContext) string {
-		if ctx.IsAnonymous {
-			return "AnonymousType"
-		}
 		if ctx.IsGeneric {
 			return ctx.TypeBase + "Generic"
 		}

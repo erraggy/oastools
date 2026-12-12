@@ -519,6 +519,29 @@ spec := builder.New(parser.OASVersion320,
 )
 ```
 
+**Naming From the `reflect.Type`:**
+
+`WithSchemaTypeNameFunc` is asked before the options above and receives the struct type itself, so an existing `func(reflect.Type) (string, bool)` name mapper can be passed as it is. Returning `false` leaves a named type to the function, template or strategy, and an anonymous struct inline:
+
+```go
+spec := builder.New(parser.OASVersion320,
+    builder.WithSchemaTypeNameFunc(func(t reflect.Type) (string, bool) {
+        if t.Name() != "" {
+            return "", false
+        }
+        return fmt.Sprintf("Anonymous_%08x", crc32.ChecksumIEEE([]byte(t.String()))), true
+    }),
+)
+```
+
+**Anonymous Structs:**
+
+An anonymous struct has no name to share, so its schema is written inline at each use and it gets no entry in `components.schemas` or `definitions`. `WithSchemaTypeNameFunc` (as above) or `RegisterTypeAs` gives one a name and makes it a component.
+
+**Name Conflicts:**
+
+Two different types never share a schema name. When a name from the strategy, template or function is already taken by another type, the package path qualified name (`github.com_org_models_User`) is used instead. The build returns an error naming both types when that name is taken too, or when the name came from `WithSchemaTypeNameFunc` or `RegisterTypeAs`, which are used exactly as given. The one name `RegisterTypeAs` may reuse is one `DeduplicateSchemas` folded into another.
+
 [↑ Back to top](#top)
 
 ### Modifying Existing Documents
@@ -1151,6 +1174,7 @@ result := srv.MustBuildServer()
 | `WithSchemaNaming(strategy)` | Set built-in naming strategy |
 | `WithSchemaNameTemplate(string)` | Custom Go template for naming |
 | `WithSchemaNameFunc(func)` | Custom naming function |
+| `WithSchemaTypeNameFunc(func)` | Name a struct type from its `reflect.Type`, asked first |
 | `WithSemanticDeduplication(bool)` | Enable schema consolidation |
 
 ### Operation Options

@@ -2,64 +2,44 @@ package builder
 
 import (
 	"reflect"
-
-	"github.com/erraggy/oastools/parser"
 )
 
-// schemaCache manages reflection-based schema generation caching.
-// It prevents duplicate generation and handles circular references.
+// schemaCache records the schema name decided for each struct type. A name is
+// reserved before the type's fields are generated, so a type reaching itself
+// through its fields refers to the name it will be registered under.
 type schemaCache struct {
-	byType     map[reflect.Type]*parser.Schema // Type → Schema
-	byName     map[string]reflect.Type         // Name → Type (for conflict detection)
-	nameByType map[reflect.Type]string         // Type → Name (for O(1) reverse lookup)
-	inProgress map[reflect.Type]bool           // Circular reference detection
+	byName     map[string]reflect.Type // Name → the type holding it
+	nameByType map[reflect.Type]string // Type → the name its $refs point at
 }
 
 // newSchemaCache creates a new schema cache.
 func newSchemaCache() *schemaCache {
 	return &schemaCache{
-		byType:     make(map[reflect.Type]*parser.Schema),
 		byName:     make(map[string]reflect.Type),
 		nameByType: make(map[reflect.Type]string),
-		inProgress: make(map[reflect.Type]bool),
 	}
 }
 
-// get returns a cached schema for the given type, or nil if not cached.
-func (c *schemaCache) get(t reflect.Type) *parser.Schema {
-	return c.byType[t]
+// nameOf returns the name decided for t, and whether one was.
+func (c *schemaCache) nameOf(t reflect.Type) (string, bool) {
+	name, ok := c.nameByType[t]
+	return name, ok
 }
 
-// set caches a schema for the given type and name.
-func (c *schemaCache) set(t reflect.Type, name string, schema *parser.Schema) {
-	c.byType[t] = schema
+// holder returns the type holding name, or nil if none does.
+func (c *schemaCache) holder(name string) reflect.Type {
+	return c.byName[name]
+}
+
+// reserve gives name to t.
+func (c *schemaCache) reserve(t reflect.Type, name string) {
 	c.byName[name] = t
 	c.nameByType[t] = name
 }
 
-// isInProgress returns true if the type is currently being processed.
-// This is used for circular reference detection.
-func (c *schemaCache) isInProgress(t reflect.Type) bool {
-	return c.inProgress[t]
-}
-
-// markInProgress marks a type as being processed.
-func (c *schemaCache) markInProgress(t reflect.Type) {
-	c.inProgress[t] = true
-}
-
-// clearInProgress removes the in-progress mark for a type.
-func (c *schemaCache) clearInProgress(t reflect.Type) {
-	delete(c.inProgress, t)
-}
-
-// getNameForType returns the cached name for a type, or empty string if not cached.
-// Uses O(1) reverse mapping for performance.
-func (c *schemaCache) getNameForType(t reflect.Type) string {
-	return c.nameByType[t]
-}
-
-// getTypeForName returns the type registered for a name, or nil if not found.
-func (c *schemaCache) getTypeForName(name string) reflect.Type {
-	return c.byName[name]
+// pointAt records that t's $refs point at name without t holding it: a name
+// t was refused, so later uses do not report the conflict again, or the name
+// t's schema was folded into. An empty name records that t was given none.
+func (c *schemaCache) pointAt(t reflect.Type, name string) {
+	c.nameByType[t] = name
 }

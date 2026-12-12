@@ -48,9 +48,6 @@ const (
 	SchemaNamingFullPath
 )
 
-// anonymousTypeName is the schema name used for anonymous struct types.
-const anonymousTypeName = "AnonymousType"
-
 // GenericNamingStrategy defines how generic type parameters are formatted
 // in schema names.
 type GenericNamingStrategy int
@@ -129,7 +126,8 @@ type SchemaNameContext struct {
 	// TypeBase is the base type name without generic parameters (e.g., "Response").
 	TypeBase string
 
-	// Package is the package base name (e.g., "models").
+	// Package is the package base name (e.g., "models"), or "" for a type
+	// with no package path.
 	Package string
 
 	// PackagePath is the full import path (e.g., "github.com/org/models").
@@ -152,10 +150,13 @@ type SchemaNameContext struct {
 	// Varies based on GenericNamingStrategy (e.g., "_User_", "OfUser", "<User>").
 	GenericSuffix string
 
-	// IsAnonymous indicates if this is an anonymous struct type.
+	// IsAnonymous indicates an anonymous struct type. An anonymous struct is
+	// written inline, or named by a SchemaTypeNameFunc, and is never passed
+	// to a naming function or template, so they always see false.
 	IsAnonymous bool
 
-	// IsPointer indicates if the original type was a pointer.
+	// IsPointer is always false in what the builder passes to a naming
+	// function or template: pointers are removed before a type is named.
 	IsPointer bool
 
 	// Kind is the reflect.Kind as a string (e.g., "struct", "slice", "map").
@@ -167,12 +168,23 @@ type SchemaNameContext struct {
 // and should return the desired schema name.
 type SchemaNameFunc func(ctx SchemaNameContext) string
 
+// SchemaTypeNameFunc names the schema for a Go struct type. t is the struct
+// type itself, with any pointers removed, and may be named or anonymous.
+//
+// Returning ok=true uses name, which is never rewritten: if a different type
+// already has it, the build fails. For an anonymous struct, ok=true makes it a
+// named schema where it would otherwise be written inline. Returning ok=false
+// leaves a named type to the SchemaNameFunc, template or strategy, and an
+// anonymous struct inline.
+type SchemaTypeNameFunc func(t reflect.Type) (name string, ok bool)
+
 // schemaNamer handles schema name generation with configurable strategies.
 type schemaNamer struct {
 	strategy      SchemaNamingStrategy
 	genericConfig GenericNamingConfig
 	template      *template.Template
 	fn            SchemaNameFunc
+	typeFn        SchemaTypeNameFunc
 }
 
 // newSchemaNamer creates a namer with the default strategy.
@@ -185,12 +197,9 @@ func newSchemaNamer() *schemaNamer {
 	}
 }
 
-// name generates a schema name for the given type.
-// The name is generated according to the configured strategy, template, or function.
+// nameFor derives a schema name from ctx.
 // Priority: custom function > template > built-in strategy.
-func (n *schemaNamer) name(t reflect.Type) string {
-	ctx := n.buildContext(t)
-
+func (n *schemaNamer) nameFor(ctx SchemaNameContext) string {
 	// Custom function takes highest priority
 	if n.fn != nil {
 		return n.fn(ctx)
@@ -210,24 +219,6 @@ func (n *schemaNamer) name(t reflect.Type) string {
 	return n.applyStrategy(ctx)
 }
 
-// nameWithConflictCheck generates a schema name with conflict detection.
-// If the initial name causes a conflict (as determined by checkConflict),
-// a disambiguated name using the full package path is returned.
-func (n *schemaNamer) nameWithConflictCheck(t reflect.Type, checkConflict func(name string) bool) string {
-	name := n.name(t)
-
-	// Check for conflicts
-	if checkConflict(name) {
-		// Use full package path to disambiguate
-		ctx := n.buildContext(t)
-		if ctx.PackagePathSanitized != "" {
-			name = ctx.PackagePathSanitized + "_" + ctx.TypeSanitized
-		}
-	}
-
-	return name
-}
-
 // buildContext creates SchemaNameContext from a reflect.Type.
 // This populates all fields needed for naming strategies, templates, and custom functions.
 func (n *schemaNamer) buildContext(t reflect.Type) SchemaNameContext {
@@ -240,22 +231,19 @@ func (n *schemaNamer) buildContext(t reflect.Type) SchemaNameContext {
 
 	typeName := t.Name()
 	pkgPath := t.PkgPath()
+	pkg := ""
+	if pkgPath != "" {
+		pkg = path.Base(pkgPath)
+	}
 
 	ctx := SchemaNameContext{
 		Type:                 typeName,
-		Package:              path.Base(pkgPath),
+		Package:              pkg,
 		PackagePath:          pkgPath,
 		PackagePathSanitized: sanitizePath(pkgPath),
 		IsAnonymous:          typeName == "",
 		IsPointer:            isPointer,
 		Kind:                 t.Kind().String(),
-	}
-
-	// Handle anonymous types
-	if ctx.IsAnonymous {
-		ctx.TypeBase = ""
-		ctx.TypeSanitized = ""
-		return ctx
 	}
 
 	// Handle generic types
@@ -355,10 +343,6 @@ func (n *schemaNamer) applyCasing(s string) string {
 
 // applyStrategy applies a built-in naming strategy to generate the schema name.
 func (n *schemaNamer) applyStrategy(ctx SchemaNameContext) string {
-	if ctx.IsAnonymous {
-		return anonymousTypeName
-	}
-
 	switch n.strategy {
 	case SchemaNamingPascalCase:
 		return toPascalCase(ctx.Package) + toPascalCase(ctx.TypeSanitized)
@@ -399,9 +383,6 @@ func (n *schemaNamer) applyStrategy(ctx SchemaNameContext) string {
 // defaultName generates the default package.TypeName format.
 // This matches the original schemaName() behavior for backward compatibility.
 func (n *schemaNamer) defaultName(ctx SchemaNameContext) string {
-	if ctx.IsAnonymous {
-		return anonymousTypeName
-	}
 	if ctx.Package == "" {
 		return ctx.TypeSanitized
 	}

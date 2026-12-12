@@ -49,8 +49,7 @@ func (b *Builder) generateSchemaFromTypeWithName(t reflect.Type, nameOverride st
 		isPointer = true
 	}
 
-	// Check for special types first (before cache check)
-	// This handles time.Time and similar special types
+	// Special types such as time.Time have fixed schemas and are never named.
 	if specialSchema := b.generateSpecialTypeSchema(t); specialSchema != nil {
 		if isPointer {
 			specialSchema.Nullable = true
@@ -58,49 +57,15 @@ func (b *Builder) generateSchemaFromTypeWithName(t reflect.Type, nameOverride st
 		return specialSchema
 	}
 
-	// Check cache first
-	if schema := b.schemaCache.get(t); schema != nil {
-		// Return a reference to the cached schema
-		if name := b.schemaCache.getNameForType(t); name != "" {
-			return b.refToSchema(name)
-		}
-		return schema
-	}
-
-	// Check for circular reference
-	if b.schemaCache.isInProgress(t) {
-		// Return a reference - the schema will be completed later
-		name := b.namer.nameWithConflictCheck(t, func(n string) bool {
-			existing := b.schemaCache.getTypeForName(n)
-			return existing != nil && existing != t
-		})
-		if nameOverride != "" {
-			name = nameOverride
-		}
-		return b.refToSchema(name)
-	}
-
 	// Generate schema based on kind
 	var schema *parser.Schema
 	switch t.Kind() {
 	case reflect.Struct:
-		// Mark as in-progress for circular reference detection
-		b.schemaCache.markInProgress(t)
-		defer b.schemaCache.clearInProgress(t)
-
-		schema = b.generateStructSchema(t)
-
-		// Register named types in components.schemas
-		name := b.namer.nameWithConflictCheck(t, func(n string) bool {
-			existing := b.schemaCache.getTypeForName(n)
-			return existing != nil && existing != t
-		})
-		if nameOverride != "" {
-			name = nameOverride
+		if ref := b.structComponentRef(t, nameOverride); ref != nil {
+			return ref
 		}
-		b.schemas[name] = schema
-		b.schemaCache.set(t, name, schema)
-		return b.refToSchema(name)
+		// An anonymous struct with no name is written inline at each use.
+		schema = b.generateStructSchema(t)
 
 	case reflect.Slice, reflect.Array:
 		schema = b.generateArraySchema(t)
@@ -118,6 +83,99 @@ func (b *Builder) generateSchemaFromTypeWithName(t reflect.Type, nameOverride st
 	}
 
 	return schema
+}
+
+// structComponentRef returns a $ref to the named schema for struct type t,
+// generating and registering the schema the first time t is met. It returns
+// nil for an anonymous struct nothing names, which is written inline.
+//
+// The name is decided once, from the first of: nameOverride, the type name
+// function,
+// then (for a named type) the naming function, template or strategy. It is
+// reserved before t's fields are generated, so a field reaching t refers to it.
+func (b *Builder) structComponentRef(t reflect.Type, nameOverride string) *parser.Schema {
+	cache := b.schemaCache
+	if name, ok := cache.nameOf(t); ok {
+		if name == "" {
+			return &parser.Schema{}
+		}
+		return b.refToSchema(name)
+	}
+
+	name, explicit := nameOverride, nameOverride != ""
+	if !explicit && b.namer.typeFn != nil {
+		name, explicit = b.namer.typeFn(t)
+	}
+	var ctx SchemaNameContext
+	if !explicit {
+		if t.Name() == "" {
+			return nil
+		}
+		ctx = b.namer.buildContext(t)
+		name = b.namer.nameFor(ctx)
+	}
+
+	if name == "" {
+		cache.pointAt(t, "")
+		b.errors = append(b.errors, &BuilderError{
+			Component: ComponentSchema,
+			Message:   "empty schema name for type " + describeType(t),
+		})
+		return &parser.Schema{}
+	}
+	if holder := b.schemaNameHolder(name, nameOverride != ""); holder != nil {
+		// A derived name falls back to one qualified by the package path.
+		if explicit {
+			return b.refuseSchemaName(t, name, holder)
+		}
+		name = ctx.PackagePathSanitized + "_" + ctx.TypeSanitized
+		if holder := b.schemaNameHolder(name, false); holder != nil {
+			return b.refuseSchemaName(t, name, holder)
+		}
+	}
+
+	cache.reserve(t, name)
+	b.schemas[name] = b.generateStructSchema(t)
+	return b.refToSchema(name)
+}
+
+// schemaNameHolder returns the type holding name, or nil if none does. A name
+// deduplication folded into another stays held, except that RegisterTypeAs
+// (registeredAs) may take it: its holder then refers to the name it was folded
+// into.
+func (b *Builder) schemaNameHolder(name string, registeredAs bool) reflect.Type {
+	holder := b.schemaCache.holder(name)
+	if holder == nil || !registeredAs {
+		return holder
+	}
+	if target, folded := b.schemaAliases[name]; folded {
+		if _, kept := b.schemas[name]; !kept {
+			b.schemaCache.pointAt(holder, target)
+			return nil
+		}
+	}
+	return holder
+}
+
+// refuseSchemaName records that t cannot have name because holder has it, and
+// returns a $ref to name so generation can continue. The build then fails.
+func (b *Builder) refuseSchemaName(t reflect.Type, name string, holder reflect.Type) *parser.Schema {
+	b.schemaCache.pointAt(t, name)
+	b.errors = append(b.errors, &BuilderError{
+		Component: ComponentSchema,
+		Path:      name,
+		Message:   "name used by both " + describeType(holder) + " and " + describeType(t),
+	})
+	return b.refToSchema(name)
+}
+
+// describeType names t in an error, with its full package path so two types
+// from packages with the same base name read differently.
+func describeType(t reflect.Type) string {
+	if pkg := t.PkgPath(); pkg != "" {
+		return pkg + "." + t.Name()
+	}
+	return t.String()
 }
 
 // generateSpecialTypeSchema handles special types like time.Time
