@@ -63,9 +63,6 @@ func foldPaths(paths parser.Paths, prefix string, place func(key string, item *p
 // recordFolded remembers, for the document at docIndex, the key each folded
 // path was written under, which is the one its source locations know.
 func (r *JoinResult) recordFolded(docIndex, docCount int, renames map[string]string) {
-	if len(renames) == 0 {
-		return
-	}
 	if r.writtenKeys == nil {
 		r.writtenKeys = make([]map[string]string, docCount)
 	}
@@ -203,7 +200,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 			}
 			mounted := *source
 			paths, renames := foldPaths(source.Paths, prefix, place)
-			if namesFoldedPath(source, renames) {
+			if len(renames) > 0 && namesFoldedPath(source, renames) {
 				// The references are rewritten in a copy, whose own path items are
 				// the ones placed, so the two stay one document.
 				mounted = *source.DeepCopy()
@@ -234,20 +231,19 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 	if base.Host == host && base.BasePath == basePath && slices.Equal(base.Schemes, schemes) {
 		return nil
 	}
-	if served[0] != 0 {
-		var lost []string
-		if base.Host != "" && !strings.EqualFold(base.Host, lead.Host) {
-			lost = append(lost, "host")
-		}
-		if base.BasePath != "" && basePathPrefix(base.BasePath) != basePathPrefix(lead.BasePath) {
-			lost = append(lost, "basePath")
-		}
-		if len(base.Schemes) > 0 && !sameSchemes(base.Schemes, lead.Schemes) {
-			lost = append(lost, "schemes")
-		}
-		if len(lost) > 0 {
-			result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, strings.Join(lost, ", ")))
-		}
+	// Only a first document with no paths can name what the lead does not.
+	var lost []string
+	if base.Host != "" && !strings.EqualFold(base.Host, lead.Host) {
+		lost = append(lost, "host")
+	}
+	if base.BasePath != "" && basePathPrefix(base.BasePath) != basePathPrefix(lead.BasePath) {
+		lost = append(lost, "basePath")
+	}
+	if len(base.Schemes) > 0 && !sameSchemes(base.Schemes, lead.Schemes) {
+		lost = append(lost, "schemes")
+	}
+	if len(lost) > 0 {
+		result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, strings.Join(lost, ", ")))
 	}
 	stated := *base
 	stated.Host, stated.BasePath, stated.Schemes = host, basePath, schemes
@@ -295,10 +291,10 @@ func sameServers(a, b []*parser.Server) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-// serverMount is where the servers of a document mount its paths.
+// serverMount is where the servers of a document mount its paths, when every
+// server shares one path that no variable reaches. It is the zero value for
+// servers that do not, which mount at no prefix a key can take.
 type serverMount struct {
-	// fixed says every server shares one path, which no variable reaches.
-	fixed bool
 	// prefix is that path, as the text put before a path key.
 	prefix string
 	// bases holds each server's url up to its path.
@@ -306,7 +302,7 @@ type serverMount struct {
 }
 
 func readServerMount(servers []*parser.Server) serverMount {
-	mount := serverMount{fixed: true, bases: make([]string, 0, len(servers))}
+	mount := serverMount{bases: make([]string, 0, len(servers))}
 	for i, server := range servers {
 		if server == nil {
 			return serverMount{}
@@ -408,19 +404,19 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 	onePrefix := true
 	for _, i := range served {
 		mounts[i] = readServerMount(sources[i].Servers)
-		onePrefix = onePrefix && mounts[i].fixed && mounts[i].prefix == mounts[served[0]].prefix
+		onePrefix = onePrefix && mounts[i].prefix == mounts[served[0]].prefix
 	}
 
 	for _, i := range served {
 		source, mount := sources[i], mounts[i]
 		prefix := ""
-		if !onePrefix && mount.fixed {
+		if !onePrefix {
 			prefix = mount.prefix
 		}
 
 		mounted := *source
 		paths, renames := foldPaths(source.Paths, prefix, placeUnderServers(source, prefix, mount.bases))
-		if namesFoldedPath(source, renames) {
+		if len(renames) > 0 && namesFoldedPath(source, renames) {
 			// The references are rewritten in a copy, whose own path items are the
 			// ones placed, so the two stay one document.
 			mounted = *source.DeepCopy()
@@ -430,7 +426,6 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		} else {
 			mounted.Paths = paths
 		}
-		mounted.Servers = nil
 		sources[i] = &mounted
 
 		result.recordFolded(i, len(sources), renames)
@@ -439,7 +434,8 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		}
 	}
 	if base := sources[0]; len(base.Servers) > 0 {
-		// The first document has no paths, and its servers are no path's.
+		// The joined document states no servers, whether the first document has
+		// paths, which now state them, or none.
 		stated := *base
 		stated.Servers = nil
 		sources[0] = &stated

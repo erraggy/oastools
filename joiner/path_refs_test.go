@@ -19,6 +19,7 @@ func TestFoldedRef(t *testing.T) {
 		"/pets/{id}": "/v1/pets/{id}",
 		"/a~b":       "/v1/a~b",
 		"/100%":      "/v1/100%",
+		"/a%20b":     "/v1/a%20b",
 	}
 	tests := []struct {
 		name string
@@ -31,6 +32,7 @@ func TestFoldedRef(t *testing.T) {
 		{name: "a percent-encoded token", ref: "#/paths/~1pets~1%7Bid%7D/get", want: "#/paths/~1v1~1pets~1{id}/get"},
 		{name: "a tilde in the key", ref: "#/paths/~1a~0b", want: "#/paths/~1v1~1a~0b"},
 		{name: "a key that decoding would change is read as written", ref: "#/paths/~1100%", want: "#/paths/~1v1~1100%"},
+		{name: "a key holding an escape is read as written first", ref: "#/paths/~1a%20b", want: "#/paths/~1v1~1a%20b"},
 		{name: "a percent-encoded pointer", ref: "#%2Fpaths%2F~1pets%2Fget", want: "#/paths/~1v1~1pets/get"},
 		{name: "a key that kept its name", ref: "#/paths/~1other"},
 		{name: "a longer key", ref: "#/paths/~1pets~1all"},
@@ -171,4 +173,43 @@ func TestWalkRefsKnowsEveryReferenceField(t *testing.T) {
 	check(reflect.TypeFor[parser.OAS2Document]())
 	require.True(t, seen[reflect.TypeFor[parser.Link]()], "the check reached the types that hold references")
 	require.True(t, seen[reflect.TypeFor[parser.Schema]()])
+}
+
+func TestHoldsObjects(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  reflect.Type
+		want bool
+	}{
+		{name: "a pointer", typ: reflect.TypeFor[*parser.Schema](), want: true},
+		{name: "a struct", typ: reflect.TypeFor[parser.Discriminator](), want: true},
+		{name: "a schema or a boolean", typ: reflect.TypeFor[any](), want: true},
+		{name: "a list of pointers", typ: reflect.TypeFor[[]*parser.Schema](), want: true},
+		{name: "a map of pointers", typ: reflect.TypeFor[map[string]*parser.Schema](), want: true},
+		{name: "a list of structs", typ: reflect.TypeFor[[]parser.Discriminator](), want: true},
+		{name: "a map of maps", typ: reflect.TypeFor[map[string]map[string]*parser.PathItem](), want: true},
+		{name: "a map of lists", typ: reflect.TypeFor[map[string][]*parser.Schema](), want: true},
+		{name: "a map of structs, which cannot be changed in place", typ: reflect.TypeFor[map[string]parser.ServerVariable]()},
+		{name: "a map of any value", typ: reflect.TypeFor[map[string]any]()},
+		{name: "a list of any value", typ: reflect.TypeFor[[]any]()},
+		{name: "a list of strings", typ: reflect.TypeFor[[]string]()},
+		{name: "a string", typ: reflect.TypeFor[string]()},
+		{name: "a number", typ: reflect.TypeFor[*float64](), want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, holdsObjects(tt.typ))
+		})
+	}
+}
+
+// A list of values held where a schema may be is data, however it is nested.
+func TestWalkRefsLeavesDataAlone(t *testing.T) {
+	type holder struct {
+		Ref string
+	}
+	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+		"A": {Items: []any{&holder{Ref: "#/paths/~1a"}}, Ref: "#/components/schemas/B"},
+	}}}
+	assert.Equal(t, []string{"#/components/schemas/B"}, walkedRefs(doc))
 }

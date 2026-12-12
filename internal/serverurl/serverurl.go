@@ -121,11 +121,7 @@ func asURI(url string) string {
 // a location, and a url relative to where the document is served.
 func CutPath(server *parser.Server) (base, path string, ok bool) {
 	url := server.URL
-	masked := maskVariables(url)
-	start := pathStart(masked)
-	if strings.ContainsRune(url[start:], '{') {
-		return "", "", false
-	}
+	start := pathStart(maskVariables(url))
 	path = url[start:]
 	if path != "" && path[0] != '/' {
 		return "", "", false
@@ -134,15 +130,14 @@ func CutPath(server *parser.Server) (base, path string, ok bool) {
 		return "", "", false
 	}
 
-	expanded, missing := Expand(server)
-	if len(missing) > 0 {
-		return "", "", false
-	}
+	// A name left with no default is no url, so Split refuses it.
+	expanded, _ := Expand(server)
 	prefix, err := Split(expanded)
 	if err != nil || prefix.Other {
 		return "", "", false
 	}
-	// A default may hold a slash, which moves where the path begins.
+	// The path read with every default in place is the path written, unless a
+	// variable is part of it or a default reaches into it.
 	if prefix.Path != asURI(path) {
 		return "", "", false
 	}
@@ -173,7 +168,8 @@ func maskVariables(url string) string {
 }
 
 // pathStart returns where the path of a url begins: after the scheme and the
-// authority, either of which a url may leave out (RFC 3986 section 3).
+// authority, either of which a url may leave out (RFC 3986 section 3). It reads
+// a url that holds no query and no fragment.
 func pathStart(url string) int {
 	start := 0
 	if colon := strings.IndexByte(url, ':'); colon > 0 && !strings.ContainsAny(url[:colon], "/?#") {
@@ -183,7 +179,7 @@ func pathStart(url string) int {
 		return start
 	}
 	start += 2
-	if slash := strings.IndexAny(url[start:], "/?#"); slash >= 0 {
+	if slash := strings.IndexByte(url[start:], '/'); slash >= 0 {
 		return start + slash
 	}
 	return len(url)

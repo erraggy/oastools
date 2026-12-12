@@ -111,6 +111,17 @@ func TestJoinFoldsDifferingBasePathIntoKeys(t *testing.T) {
 		assert.Equal(t, []string{"/v1/pets", "/v2/pets"}, maputil.SortedKeys(joined.Paths))
 		assert.Equal(t, "listPetsV1", joined.Paths["/v1/pets"].Get.OperationID)
 		assert.Equal(t, "listPetsV2", joined.Paths["/v2/pets"].Get.OperationID)
+		assert.Contains(t, []*parser.PathItem{
+			first.Document.(*parser.OAS2Document).Paths["/pets"], second.Document.(*parser.OAS2Document).Paths["/pets"],
+		}, joined.Paths["/v1/pets"])
+		assert.Same(t, joined.Paths["/v1/pets"], func() *parser.PathItem {
+			for _, doc := range []parser.ParseResult{first, second} {
+				if source := doc.Document.(*parser.OAS2Document); source.BasePath == "/v1" {
+					return source.Paths["/pets"]
+				}
+			}
+			return nil
+		}(), "a path item that only takes a new key is not copied")
 		assert.Empty(t, joined.BasePath)
 		assert.Equal(t, "api.example.com", joined.Host)
 
@@ -266,6 +277,8 @@ func TestDifferingSchemesGoOntoOperations(t *testing.T) {
 
 	assert.Nil(t, first.Paths["/pets"].Get.Schemes, "the input is left as it was")
 	assert.Nil(t, second.Paths["/cats"].Get.Schemes, "the input is left as it was")
+	joined.Paths["/cats"].Get.Schemes[0] = "changed"
+	assert.Equal(t, []string{"http", "https"}, second.Schemes, "the schemes are copied, not shared")
 }
 
 func TestEqualSchemesStayAtTheRoot(t *testing.T) {
@@ -484,13 +497,15 @@ func TestVariableInHostStillFolds(t *testing.T) {
 }
 
 func TestRelativeServerPathFolds(t *testing.T) {
-	joined, _ := joinOAS3(t, DefaultConfig(),
-		openAPIAt(servers("/v1"), "/pets", "a"),
-		openAPIAt(nil, "/pets", "b"),
-	)
+	second := openAPIAt(nil, "/pets", "b")
+	joined, result := joinOAS3(t, DefaultConfig(), openAPIAt(servers("/v1"), "/pets", "a"), second)
 	assert.Equal(t, []string{"/pets", "/v1/pets"}, maputil.SortedKeys(joined.Paths))
 	assert.Equal(t, []string{"/"}, serverURLs(joined.Paths["/v1/pets"].Servers))
 	assert.Nil(t, joined.Paths["/pets"].Servers)
+	assert.Same(t, second.Paths["/pets"], joined.Paths["/pets"], "an item with no servers to state is not copied")
+	folded := warningsOf(result, WarnPathPrefixFolded)
+	require.Len(t, folded, 1, "a document served at the root has nothing folded")
+	assert.Equal(t, "first.yaml", folded[0].SourceFile)
 }
 
 // A path item that names its own servers is not served under the document's, so
@@ -549,6 +564,8 @@ func TestReferencedPathItemTakesServersBesideTheRef(t *testing.T) {
 		"Shared":    {Get: &parser.Operation{OperationID: "shared"}},
 		"Elsewhere": {Servers: servers("https://else.example.com"), Get: &parser.Operation{OperationID: "else"}},
 	}}
+	first.Paths["/own"] = &parser.PathItem{Servers: servers("https://own.example.com"), Get: &parser.Operation{OperationID: "own"}}
+	first.Paths["/alias"] = &parser.PathItem{Ref: "#/paths/~1own"}
 	second := openAPIAt(servers("https://b.example.com/v2"), "/pets", "b")
 	second.OpenAPI, second.OASVersion = "3.1.0", parser.OASVersion310
 
@@ -565,6 +582,25 @@ func TestReferencedPathItemTakesServersBesideTheRef(t *testing.T) {
 	assert.Equal(t, []string{"https://a.example.com"}, serverURLs(joined.Paths["/v1/shared"].Servers))
 	require.Contains(t, joined.Paths, "/elsewhere")
 	assert.Same(t, first.Paths["/elsewhere"], joined.Paths["/elsewhere"])
+	require.Contains(t, joined.Paths, "/alias", "a path item naming another path's is read the same way")
+	assert.Same(t, first.Paths["/alias"], joined.Paths["/alias"])
+}
+
+// Two documents may each write null for a path, which is still a collision.
+func TestNullPathItemsCollideWithoutServers(t *testing.T) {
+	doc := func(id string) parser.ParseResult {
+		d := openAPIAt(nil, "/pets", id)
+		d.Paths["/nothing"] = nil
+		d.Paths["/pets"] = nil
+		return parsedAs(d, id+".yaml")
+	}
+	_, err := joinDefault(doc("first"), doc("second"))
+	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
+		"  '/nothing'\n"+
+		"  '/pets'\n"+
+		"  First defined in:  first.yaml\n"+
+		"  Also defined in:   second.yaml\n"+
+		"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
 }
 
 const openAPIWithPathRefs = `openapi: 3.0.3
@@ -1029,4 +1065,45 @@ func TestResolvedPathCollisionReportsItsLine(t *testing.T) {
 	failed := warningsOf(result, WarnHandlerError)
 	require.Len(t, failed, 1)
 	assert.Equal(t, 9, failed[0].Line)
+}
+
+// A document served at the root has no prefix to fold, whatever else it states.
+func TestRootDocumentIsNotReportedAsFolded(t *testing.T) {
+	first := swaggerAt("api.example.com", []string{"https"}, "/pets", "a")
+	first.BasePath = "/v1"
+	second := swaggerAt("api.example.com", []string{"http"}, "/pets", "b")
+
+	result, err := joinDefault(parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml"))
+	require.NoError(t, err)
+	joined := result.Document.(*parser.OAS2Document)
+	assert.Equal(t, []string{"/pets", "/v1/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Equal(t, []string{"http"}, joined.Paths["/pets"].Get.Schemes)
+	assert.Equal(t, []string{"https"}, joined.Paths["/v1/pets"].Get.Schemes)
+	folded := warningsOf(result, WarnPathPrefixFolded)
+	require.Len(t, folded, 1)
+	assert.Equal(t, "first.yaml", folded[0].SourceFile)
+}
+
+// A document that already says what the joined document says is used as it is.
+func TestMountLeavesASettledDocumentAlone(t *testing.T) {
+	t.Run("the documents agree", func(t *testing.T) {
+		first := swaggerAt("api.example.com", []string{"https"}, "/pets", "a")
+		second := swaggerAt("api.example.com", []string{"https"}, "/cats", "b")
+		sources := []*parser.OAS2Document{first, second}
+		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
+		require.NoError(t, New(DefaultConfig()).mountOAS2(sources, docs, &JoinResult{}))
+		assert.Same(t, first, sources[0])
+		assert.Same(t, second, sources[1])
+	})
+
+	t.Run("a document at the root beside one under a prefix", func(t *testing.T) {
+		first := swaggerAt("api.example.com", nil, "/pets", "a")
+		first.BasePath = "/v1"
+		second := swaggerAt("api.example.com", nil, "/pets", "b")
+		sources := []*parser.OAS2Document{first, second}
+		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
+		require.NoError(t, New(DefaultConfig()).mountOAS2(sources, docs, &JoinResult{}))
+		assert.NotSame(t, first, sources[0])
+		assert.Same(t, second, sources[1])
+	})
 }

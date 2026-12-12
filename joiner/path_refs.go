@@ -56,7 +56,8 @@ type refField struct {
 var refFields sync.Map // reflect.Type -> []refField
 
 // refFieldsOf lists the fields of a struct type worth looking at. Extensions are
-// left out: nothing says which of their values names a path.
+// data, like any other map of values, and are left out with them: nothing says
+// which of their values names a path.
 func refFieldsOf(t reflect.Type) []refField {
 	if cached, ok := refFields.Load(t); ok {
 		return cached.([]refField)
@@ -64,7 +65,7 @@ func refFieldsOf(t reflect.Type) []refField {
 	var fields []refField
 	for i := range t.NumField() {
 		field := t.Field(i)
-		if !field.IsExported() || field.Name == "Extra" {
+		if !field.IsExported() {
 			continue
 		}
 		if field.Type.Kind() == reflect.String {
@@ -122,10 +123,12 @@ func (w *refWalk) value(v reflect.Value) {
 		if v.IsNil() {
 			return
 		}
-		if _, again := w.seen[v.UnsafePointer()]; again {
+		// One write says whether the object was already there.
+		known := len(w.seen)
+		w.seen[v.UnsafePointer()] = struct{}{}
+		if len(w.seen) == known {
 			return
 		}
-		w.seen[v.UnsafePointer()] = struct{}{}
 		w.value(v.Elem())
 	case reflect.Interface:
 		// A schema-or-boolean field holds a schema, a list of them or a boolean.
