@@ -249,7 +249,7 @@ gh api /repos/erraggy/oastools/code-scanning/alerts/ALERT_ID
 ### Core Targets
 
 ```bash
-make check          # All checks: tidy, fmt, lint, test + git status
+make check          # All checks: tidy, fmt, lint, lint-md, vuln, build-examples, test, integration scenarios + git status
 make build          # Build binary to bin/oastools
 make install        # Install to $GOPATH/bin
 make test           # Tests with coverage (parallel)
