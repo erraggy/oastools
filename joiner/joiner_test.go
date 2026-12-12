@@ -76,10 +76,10 @@ func TestJoinOAS3_SuccessfulJoins(t *testing.T) {
 					t.Error("expected apiKey security scheme from extension document")
 				}
 
-				// Check that servers are merged
-				if len(doc.Servers) != 2 {
-					t.Errorf("expected 2 servers, got %d", len(doc.Servers))
-				}
+				// The documents name different servers, so each path states its own
+				assert.Empty(t, doc.Servers)
+				assert.Equal(t, []string{"https://api.example.com/v1"}, serverURLs(doc.Paths["/users"].Servers))
+				assert.Equal(t, []string{"https://staging.example.com/v1"}, serverURLs(doc.Paths["/products"].Servers))
 			},
 		},
 		{
@@ -132,10 +132,11 @@ func TestJoinOAS3_SuccessfulJoins(t *testing.T) {
 					t.Error("expected oauth2 security scheme")
 				}
 
-				// Check that servers are merged (3 servers total)
-				if len(doc.Servers) != 3 {
-					t.Errorf("expected 3 servers (one from each document), got %d", len(doc.Servers))
-				}
+				// The documents name different servers, so each path states its own
+				assert.Empty(t, doc.Servers)
+				assert.Equal(t, []string{"https://api.example.com/v1"}, serverURLs(doc.Paths["/users"].Servers))
+				assert.Equal(t, []string{"https://staging.example.com/v1"}, serverURLs(doc.Paths["/products"].Servers))
+				assert.Equal(t, []string{"https://additional.example.com/v1"}, serverURLs(doc.Paths["/orders"].Servers))
 			},
 		},
 	}
@@ -345,10 +346,10 @@ func TestJoinOAS2Documents(t *testing.T) {
 					t.Error("expected Product definition from extension document")
 				}
 
-				// Check that schemes are merged
-				if len(doc.Schemes) != 2 {
-					t.Errorf("expected 2 schemes (https, http), got %d", len(doc.Schemes))
-				}
+				// The documents name different schemes, so each operation states its own
+				assert.Empty(t, doc.Schemes)
+				assert.Equal(t, []string{"https"}, doc.Paths["/users"].Get.Schemes)
+				assert.Equal(t, []string{"https", "http"}, doc.Paths["/products"].Get.Schemes)
 			},
 		},
 	}
@@ -1526,34 +1527,38 @@ func TestJoinWithOptions_FunctionalOptions(t *testing.T) {
 		assert.NotNil(t, doc)
 	})
 
+	secured := func(operationID, scheme string) parser.ParseResult {
+		doc := openAPIAt(nil, "/"+operationID, operationID)
+		doc.Security = []parser.SecurityRequirement{{scheme: {}}}
+		return parsedAs(doc, operationID+".yaml")
+	}
+
 	t.Run("WithMergeArrays false", func(t *testing.T) {
 		result, err := JoinWithOptions(
-			WithFilePaths(basePath, extPath),
+			WithParsed(secured("a", "first"), secured("b", "second")),
 			WithMergeArrays(false),
 		)
 		require.NoError(t, err)
-		assert.NotNil(t, result)
 
 		doc, ok := result.Document.(*parser.OAS3Document)
 		require.True(t, ok)
 
-		// Without array merging, should only have servers from first document
-		assert.Equal(t, 1, len(doc.Servers))
+		// Without array merging, only the first document's security is kept
+		assert.Equal(t, []parser.SecurityRequirement{{"first": {}}}, doc.Security)
 	})
 
 	t.Run("WithMergeArrays true", func(t *testing.T) {
 		result, err := JoinWithOptions(
-			WithFilePaths(basePath, extPath),
+			WithParsed(secured("a", "first"), secured("b", "second")),
 			WithMergeArrays(true),
 		)
 		require.NoError(t, err)
-		assert.NotNil(t, result)
 
 		doc, ok := result.Document.(*parser.OAS3Document)
 		require.True(t, ok)
 
-		// With array merging, should have servers from both documents
-		assert.Equal(t, 2, len(doc.Servers))
+		// With array merging, both documents' security is kept
+		assert.Equal(t, []parser.SecurityRequirement{{"first": {}}, {"second": {}}}, doc.Security)
 	})
 
 	t.Run("WithCollisionReport enabled", func(t *testing.T) {

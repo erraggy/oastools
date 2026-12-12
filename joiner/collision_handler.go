@@ -165,6 +165,14 @@ type SourceLocation struct {
 	Column int
 }
 
+// position returns the line and column, which are zero for an unknown location.
+func (l *SourceLocation) position() (line, col int) {
+	if l == nil {
+		return 0, 0
+	}
+	return l.Line, l.Column
+}
+
 // CollisionResolution is returned by the handler to indicate desired action.
 type CollisionResolution struct {
 	// Action specifies what the joiner should do.

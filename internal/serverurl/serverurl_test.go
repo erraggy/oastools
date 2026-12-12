@@ -145,3 +145,87 @@ func TestSplitRefusesWhatIsNotAURL(t *testing.T) {
 		})
 	}
 }
+
+func TestCutPath(t *testing.T) {
+	region := map[string]parser.ServerVariable{"region": {Default: "eu"}}
+	tests := []struct {
+		name     string
+		server   *parser.Server
+		wantBase string
+		wantPath string
+		wantOK   bool
+	}{
+		{name: "a path", server: &parser.Server{URL: "https://api.example.com/v1"}, wantBase: "https://api.example.com", wantPath: "/v1", wantOK: true},
+		{name: "a trailing slash is kept", server: &parser.Server{URL: "https://api.example.com/v1/"}, wantBase: "https://api.example.com", wantPath: "/v1/", wantOK: true},
+		{name: "no path", server: &parser.Server{URL: "https://api.example.com"}, wantBase: "https://api.example.com", wantOK: true},
+		{name: "a port", server: &parser.Server{URL: "https://api.example.com:8443/a/b"}, wantBase: "https://api.example.com:8443", wantPath: "/a/b", wantOK: true},
+		{name: "no scheme", server: &parser.Server{URL: "//api.example.com/v1"}, wantBase: "//api.example.com", wantPath: "/v1", wantOK: true},
+		{name: "a path alone", server: &parser.Server{URL: "/v1"}, wantPath: "/v1", wantOK: true},
+		{name: "the root", server: &parser.Server{URL: "/"}, wantPath: "/", wantOK: true},
+		{name: "a colon in the path", server: &parser.Server{URL: "/v1:beta"}, wantPath: "/v1:beta", wantOK: true},
+		{name: "outside ASCII, as written", server: &parser.Server{URL: "https://api.example.com/café"}, wantBase: "https://api.example.com", wantPath: "/café", wantOK: true},
+		{
+			name:     "a variable before the path stays",
+			server:   &parser.Server{URL: "https://{region}.example.com/v1", Variables: region},
+			wantBase: "https://{region}.example.com", wantPath: "/v1", wantOK: true,
+		},
+		{
+			name: "a variable for the scheme",
+			server: &parser.Server{
+				URL:       "{scheme}://api.example.com/v1",
+				Variables: map[string]parser.ServerVariable{"scheme": {Default: "https"}},
+			},
+			wantBase: "{scheme}://api.example.com", wantPath: "/v1", wantOK: true,
+		},
+		{
+			name: "a name holding a slash is no path",
+			server: &parser.Server{
+				URL:       "https://{a/b}.example.com/v1",
+				Variables: map[string]parser.ServerVariable{"a/b": {Default: "eu"}},
+			},
+			wantBase: "https://{a/b}.example.com", wantPath: "/v1", wantOK: true,
+		},
+		{
+			name: "a variable in the path",
+			server: &parser.Server{
+				URL:       "https://api.example.com/{version}",
+				Variables: map[string]parser.ServerVariable{"version": {Default: "v1"}},
+			},
+		},
+		{
+			name: "a default that reaches into the path",
+			server: &parser.Server{
+				URL:       "https://{host}/v1",
+				Variables: map[string]parser.ServerVariable{"host": {Default: "api.example.com/base"}},
+			},
+		},
+		{
+			name: "a variable that is the whole url",
+			server: &parser.Server{
+				URL:       "{base}",
+				Variables: map[string]parser.ServerVariable{"base": {Default: "https://api.example.com/v1"}},
+			},
+		},
+		{name: "a variable with no default", server: &parser.Server{URL: "https://{region}.example.com/v1"}},
+		{name: "relative to the document", server: &parser.Server{URL: "v1"}},
+		{name: "relative to the document, with a dot", server: &parser.Server{URL: "./v1"}},
+		{name: "empty", server: &parser.Server{}},
+		{name: "a query", server: &parser.Server{URL: "https://api.example.com/v1?tenant=a"}},
+		{name: "a query and no path", server: &parser.Server{URL: "https://api.example.com?tenant=a"}},
+		{name: "a fragment", server: &parser.Server{URL: "https://api.example.com/v1#top"}},
+		{name: "userinfo", server: &parser.Server{URL: "https://user@api.example.com/v1"}},
+		{name: "not a url", server: &parser.Server{URL: "https://api.example.com:port/v1"}},
+		{name: "an unclosed variable", server: &parser.Server{URL: "https://api.example.com/{v1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base, path, ok := CutPath(tt.server)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantBase, base)
+			assert.Equal(t, tt.wantPath, path)
+			if ok {
+				assert.Equal(t, tt.server.URL, base+path, "the two parts are the url")
+			}
+		})
+	}
+}

@@ -111,3 +111,80 @@ func asURI(url string) string {
 	}
 	return b.String()
 }
+
+// CutPath cuts a Server Object's url, as written, where its path begins: base
+// is what comes before the path and path is the rest, so base+path is the url.
+//
+// ok is false for a url whose path is not one fixed text beginning with a
+// slash: a variable in the path, a variable whose default reaches into the
+// path or has none, a url [Split] cannot read or reports as holding more than
+// a location, and a url relative to where the document is served.
+func CutPath(server *parser.Server) (base, path string, ok bool) {
+	url := server.URL
+	masked := maskVariables(url)
+	start := pathStart(masked)
+	if strings.ContainsRune(url[start:], '{') {
+		return "", "", false
+	}
+	path = url[start:]
+	if path != "" && path[0] != '/' {
+		return "", "", false
+	}
+	if start == 0 && path == "" {
+		return "", "", false
+	}
+
+	expanded, missing := Expand(server)
+	if len(missing) > 0 {
+		return "", "", false
+	}
+	prefix, err := Split(expanded)
+	if err != nil || prefix.Other {
+		return "", "", false
+	}
+	// A default may hold a slash, which moves where the path begins.
+	if prefix.Path != asURI(path) {
+		return "", "", false
+	}
+	return url[:start], path, true
+}
+
+// maskVariables returns url with each {name} replaced by as many x, so that
+// every other byte keeps its place and no name is read as part of the url.
+func maskVariables(url string) string {
+	if !strings.Contains(url, "{") {
+		return url
+	}
+	masked := []byte(url)
+	for i := 0; i < len(masked); i++ {
+		if masked[i] != '{' {
+			continue
+		}
+		length := strings.IndexByte(url[i:], '}')
+		if length < 0 {
+			break
+		}
+		for j := i; j <= i+length; j++ {
+			masked[j] = 'x'
+		}
+		i += length
+	}
+	return string(masked)
+}
+
+// pathStart returns where the path of a url begins: after the scheme and the
+// authority, either of which a url may leave out (RFC 3986 section 3).
+func pathStart(url string) int {
+	start := 0
+	if colon := strings.IndexByte(url, ':'); colon > 0 && !strings.ContainsAny(url[:colon], "/?#") {
+		start = colon + 1
+	}
+	if !strings.HasPrefix(url[start:], "//") {
+		return start
+	}
+	start += 2
+	if slash := strings.IndexAny(url[start:], "/?#"); slash >= 0 {
+		return start + slash
+	}
+	return len(url)
+}

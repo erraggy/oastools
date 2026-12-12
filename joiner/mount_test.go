@@ -1,0 +1,1032 @@
+package joiner
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/parser"
+)
+
+// parseMounted parses spec and names it, so a message can be checked for the
+// document it blames.
+func parseMounted(t *testing.T, name, spec string) parser.ParseResult {
+	t.Helper()
+	res, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	require.Empty(t, res.Errors)
+	res.SourcePath = name
+	return *res
+}
+
+// joinDefault joins with the default configuration, whose path strategy fails
+// on a collision.
+func joinDefault(docs ...parser.ParseResult) (*JoinResult, error) {
+	return New(DefaultConfig()).JoinParsed(docs)
+}
+
+func warningsOf(result *JoinResult, category WarningCategory) []*JoinWarning {
+	var found []*JoinWarning
+	for _, w := range result.StructuredWarnings {
+		if w.Category == category {
+			found = append(found, w)
+		}
+	}
+	return found
+}
+
+func serverURLs(servers []*parser.Server) []string {
+	urls := make([]string, 0, len(servers))
+	for _, server := range servers {
+		urls = append(urls, server.URL)
+	}
+	return urls
+}
+
+const swaggerV1Pets = `swagger: "2.0"
+info:
+  title: First
+  version: 1.0.0
+host: api.example.com
+basePath: /v1
+schemes:
+  - https
+paths:
+  /pets:
+    get:
+      operationId: listPetsV1
+      responses:
+        "200":
+          description: ok
+`
+
+const swaggerV2Pets = `swagger: "2.0"
+info:
+  title: Second
+  version: 1.0.0
+host: api.example.com
+basePath: /v2
+schemes:
+  - https
+paths:
+  /pets:
+    get:
+      operationId: listPetsV2
+      responses:
+        "200":
+          description: ok
+`
+
+const swaggerRootV1Pets = `swagger: "2.0"
+info:
+  title: Third
+  version: 1.0.0
+host: api.example.com
+schemes:
+  - https
+paths:
+  /v1/pets:
+    get:
+      operationId: listPetsRoot
+      responses:
+        "200":
+          description: ok
+`
+
+// Two documents served under different base paths keep every operation at the
+// URL its own document gives it, in either order.
+func TestJoinFoldsDifferingBasePathIntoKeys(t *testing.T) {
+	for _, order := range [][2]string{{swaggerV1Pets, swaggerV2Pets}, {swaggerV2Pets, swaggerV1Pets}} {
+		first, second := parseMounted(t, "first.yaml", order[0]), parseMounted(t, "second.yaml", order[1])
+		before := first.Document.(*parser.OAS2Document).DeepCopy()
+
+		result, err := joinDefault(first, second)
+		require.NoError(t, err)
+
+		joined := result.Document.(*parser.OAS2Document)
+		assert.Equal(t, []string{"/v1/pets", "/v2/pets"}, maputil.SortedKeys(joined.Paths))
+		assert.Equal(t, "listPetsV1", joined.Paths["/v1/pets"].Get.OperationID)
+		assert.Equal(t, "listPetsV2", joined.Paths["/v2/pets"].Get.OperationID)
+		assert.Empty(t, joined.BasePath)
+		assert.Equal(t, "api.example.com", joined.Host)
+
+		folded := warningsOf(result, WarnPathPrefixFolded)
+		require.Len(t, folded, 2)
+		assert.Equal(t, "first.yaml", folded[0].SourceFile)
+		assert.Equal(t, "second.yaml", folded[1].SourceFile)
+
+		assert.True(t, before.Equals(first.Document.(*parser.OAS2Document)), "the input is left as it was")
+	}
+}
+
+func TestFoldWarningSaysWhichPrefixWentWhere(t *testing.T) {
+	result, err := joinDefault(parseMounted(t, "first.yaml", swaggerV1Pets), parseMounted(t, "second.yaml", swaggerV2Pets))
+	require.NoError(t, err)
+	folded := warningsOf(result, WarnPathPrefixFolded)
+	require.Len(t, folded, 2)
+	assert.Equal(t, "second.yaml: basePath '/v2' is now part of each of its path keys, since the documents are served under different prefixes", folded[1].Message)
+}
+
+// A path written out in full and one reached through a base path are the same
+// URL, which is a collision.
+func TestJoinFindsCollisionAcrossBasePath(t *testing.T) {
+	for _, order := range [][2]string{{swaggerV1Pets, swaggerRootV1Pets}, {swaggerRootV1Pets, swaggerV1Pets}} {
+		_, err := joinDefault(parseMounted(t, "first.yaml", order[0]), parseMounted(t, "second.yaml", order[1]))
+		var collision *CollisionError
+		require.ErrorAs(t, err, &collision)
+		assert.Equal(t, "/v1/pets", collision.Key)
+		assert.Equal(t, "first.yaml", collision.FirstFile)
+		assert.Equal(t, "second.yaml", collision.SecondFile)
+	}
+}
+
+// The other strategies see the folded keys too, so accept-left no longer drops
+// an operation that never overlapped.
+func TestAcceptLeftKeepsBothBasePaths(t *testing.T) {
+	config := DefaultConfig()
+	config.PathStrategy = StrategyAcceptLeft
+	result, err := New(config).JoinParsed([]parser.ParseResult{
+		parseMounted(t, "first.yaml", swaggerV1Pets), parseMounted(t, "second.yaml", swaggerV2Pets),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/v1/pets", "/v2/pets"}, maputil.SortedKeys(result.Document.(*parser.OAS2Document).Paths))
+	assert.Empty(t, warningsOf(result, WarnPathCollision))
+}
+
+func TestEqualBasePathsJoinUnchanged(t *testing.T) {
+	tests := []struct {
+		name          string
+		first, second string
+		wantBasePath  string
+	}{
+		{name: "the same", first: "/v1", second: "/v1", wantBasePath: "/v1"},
+		{name: "a trailing slash", first: "/v1", second: "/v1/", wantBasePath: "/v1"},
+		{name: "root and none", first: "/", second: "", wantBasePath: "/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			first := &parser.OAS2Document{
+				Swagger: "2.0", OASVersion: parser.OASVersion20, Info: &parser.Info{Title: "a", Version: "1"},
+				BasePath: tt.first,
+				Paths:    parser.Paths{"/pets": &parser.PathItem{Get: &parser.Operation{OperationID: "a"}}},
+			}
+			second := &parser.OAS2Document{
+				Swagger: "2.0", OASVersion: parser.OASVersion20, Info: &parser.Info{Title: "b", Version: "1"},
+				BasePath: tt.second,
+				Paths:    parser.Paths{"/cats": &parser.PathItem{Get: &parser.Operation{OperationID: "b"}}},
+			}
+			result, err := joinDefault(parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml"))
+			require.NoError(t, err)
+
+			joined := result.Document.(*parser.OAS2Document)
+			assert.Equal(t, []string{"/cats", "/pets"}, maputil.SortedKeys(joined.Paths))
+			assert.Equal(t, tt.wantBasePath, joined.BasePath)
+			assert.Empty(t, warningsOf(result, WarnPathPrefixFolded))
+			assert.Same(t, first.Paths["/pets"], joined.Paths["/pets"], "nothing is copied when nothing moves")
+		})
+	}
+}
+
+func parsedAsOAS2(doc *parser.OAS2Document, sourcePath string) parser.ParseResult {
+	return parser.ParseResult{
+		Document:     doc,
+		Version:      "2.0",
+		OASVersion:   parser.OASVersion20,
+		SourcePath:   sourcePath,
+		SourceFormat: parser.SourceFormatYAML,
+	}
+}
+
+func swaggerAt(host string, schemes []string, path, operationID string) *parser.OAS2Document {
+	return &parser.OAS2Document{
+		Swagger: "2.0", OASVersion: parser.OASVersion20, Info: &parser.Info{Title: operationID, Version: "1"},
+		Host: host, Schemes: schemes,
+		Paths: parser.Paths{path: &parser.PathItem{Get: &parser.Operation{OperationID: operationID}}},
+	}
+}
+
+// OAS 2.0 names one host for the whole document, so two cannot both be kept.
+func TestDifferingHostIsRefused(t *testing.T) {
+	tests := []struct {
+		name          string
+		first, second string
+		wantErr       string
+	}{
+		{
+			name: "two hosts", first: "a.example.com", second: "b.example.com",
+			wantErr: `joiner: first.yaml is served at host "a.example.com" and second.yaml at host "b.example.com": OAS 2.0 has one host for every path, so the two cannot be joined`,
+		},
+		{
+			name: "one names none", first: "a.example.com", second: "",
+			wantErr: `joiner: first.yaml is served at host "a.example.com" and second.yaml names no host: OAS 2.0 has one host for every path, so the two cannot be joined`,
+		},
+		{
+			name: "the first names none", first: "", second: "b.example.com",
+			wantErr: `joiner: first.yaml names no host and second.yaml is served at host "b.example.com": OAS 2.0 has one host for every path, so the two cannot be joined`,
+		},
+		{name: "case alone", first: "API.example.com", second: "api.example.com"},
+		{name: "neither names one"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := joinDefault(
+				parsedAsOAS2(swaggerAt(tt.first, nil, "/pets", "a"), "first.yaml"),
+				parsedAsOAS2(swaggerAt(tt.second, nil, "/cats", "b"), "second.yaml"),
+			)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tt.wantErr)
+		})
+	}
+}
+
+// Schemes that differ go onto each operation, which OAS 2.0 lets state its own.
+func TestDifferingSchemesGoOntoOperations(t *testing.T) {
+	first := swaggerAt("api.example.com", []string{"https"}, "/pets", "a")
+	second := swaggerAt("api.example.com", []string{"http", "https"}, "/cats", "b")
+	second.Paths["/cats"].Post = &parser.Operation{OperationID: "own", Schemes: []string{"wss"}}
+	third := swaggerAt("api.example.com", nil, "/dogs", "c")
+
+	result, err := joinDefault(parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml"), parsedAsOAS2(third, "third.yaml"))
+	require.NoError(t, err)
+
+	joined := result.Document.(*parser.OAS2Document)
+	assert.Nil(t, joined.Schemes)
+	assert.Equal(t, []string{"https"}, joined.Paths["/pets"].Get.Schemes)
+	assert.Equal(t, []string{"http", "https"}, joined.Paths["/cats"].Get.Schemes)
+	assert.Equal(t, []string{"wss"}, joined.Paths["/cats"].Post.Schemes)
+	assert.Nil(t, joined.Paths["/dogs"].Get.Schemes, "a document naming no scheme is served by the one it was read over")
+	assert.Len(t, warningsOf(result, WarnSchemesPerOperation), 1)
+
+	assert.Nil(t, first.Paths["/pets"].Get.Schemes, "the input is left as it was")
+	assert.Nil(t, second.Paths["/cats"].Get.Schemes, "the input is left as it was")
+}
+
+func TestEqualSchemesStayAtTheRoot(t *testing.T) {
+	first := swaggerAt("", []string{"https", "http"}, "/pets", "a")
+	second := swaggerAt("", []string{"HTTP", "https"}, "/cats", "b")
+
+	result, err := joinDefault(parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml"))
+	require.NoError(t, err)
+
+	joined := result.Document.(*parser.OAS2Document)
+	assert.Equal(t, []string{"https", "http"}, joined.Schemes)
+	assert.Nil(t, joined.Paths["/cats"].Get.Schemes)
+	assert.Empty(t, warningsOf(result, WarnSchemesPerOperation))
+}
+
+const swaggerWithPathRefs = `swagger: "2.0"
+info:
+  title: Refs
+  version: 1.0.0
+host: api.example.com
+basePath: /v2
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        "200":
+          description: ok
+          schema:
+            type: object
+  /animals:
+    $ref: '#/paths/~1pets'
+  /pets/{id}:
+    get:
+      operationId: getPet
+      responses:
+        "200":
+          description: ok
+          schema:
+            $ref: '#/paths/~1pets/get/responses/200/schema'
+definitions:
+  Listing:
+    $ref: '#/paths/~1pets/get/responses/200/schema'
+  Encoded:
+    $ref: '#/paths/~1pets~1%7Bid%7D/get/responses/200/schema'
+`
+
+// A reference into paths names a key, so it follows the key.
+func TestReferencesIntoPathsFollowAFoldedKey(t *testing.T) {
+	first := parseMounted(t, "first.yaml", swaggerV1Pets)
+	second := parseMounted(t, "second.yaml", swaggerWithPathRefs)
+	before := second.Document.(*parser.OAS2Document).DeepCopy()
+
+	result, err := joinDefault(first, second)
+	require.NoError(t, err)
+
+	joined := result.Document.(*parser.OAS2Document)
+	require.Contains(t, joined.Paths, "/v2/animals")
+	assert.Equal(t, "#/paths/~1v2~1pets", joined.Paths["/v2/animals"].Ref)
+	assert.Equal(t, "#/paths/~1v2~1pets/get/responses/200/schema", joined.Paths["/v2/pets/{id}"].Get.Responses.Codes["200"].Schema.Ref)
+	assert.Equal(t, "#/paths/~1v2~1pets/get/responses/200/schema", joined.Definitions["Listing"].Ref)
+	assert.Equal(t, "#/paths/~1v2~1pets~1{id}/get/responses/200/schema", joined.Definitions["Encoded"].Ref)
+
+	assert.True(t, before.Equals(second.Document.(*parser.OAS2Document)), "the input is left as it was")
+}
+
+func openAPIAt(servers []*parser.Server, path, operationID string) *parser.OAS3Document {
+	return &parser.OAS3Document{
+		OpenAPI: "3.0.3", OASVersion: parser.OASVersion303, Info: &parser.Info{Title: operationID, Version: "1"},
+		Servers: servers,
+		Paths:   parser.Paths{path: &parser.PathItem{Get: &parser.Operation{OperationID: operationID}}},
+	}
+}
+
+func servers(urls ...string) []*parser.Server {
+	list := make([]*parser.Server, 0, len(urls))
+	for _, url := range urls {
+		list = append(list, &parser.Server{URL: url})
+	}
+	return list
+}
+
+func joinOAS3(t *testing.T, config JoinerConfig, docs ...*parser.OAS3Document) (*parser.OAS3Document, *JoinResult) {
+	t.Helper()
+	parsed := make([]parser.ParseResult, 0, len(docs))
+	names := []string{"first.yaml", "second.yaml", "third.yaml"}
+	for i, doc := range docs {
+		parsed = append(parsed, parsedAs(doc, names[i]))
+	}
+	result, err := New(config).JoinParsed(parsed)
+	require.NoError(t, err)
+	return result.Document.(*parser.OAS3Document), result
+}
+
+// Documents served under different prefixes keep each operation at its URL: the
+// path part joins the key and the rest of the server stays on the path item.
+func TestJoinFoldsDifferingServerPathIntoKeys(t *testing.T) {
+	for _, mergeArrays := range []bool{true, false} {
+		first := openAPIAt(servers("https://a.example.com/v1", "https://staging.a.example.com/v1/"), "/pets", "a")
+		second := openAPIAt(servers("https://b.example.com/v2"), "/pets", "b")
+		before := first.DeepCopy()
+
+		config := DefaultConfig()
+		config.MergeArrays = mergeArrays
+		joined, result := joinOAS3(t, config, first, second)
+
+		assert.Equal(t, []string{"/v1/pets", "/v2/pets"}, maputil.SortedKeys(joined.Paths))
+		assert.Nil(t, joined.Servers)
+		assert.Equal(t, []string{"https://a.example.com", "https://staging.a.example.com"}, serverURLs(joined.Paths["/v1/pets"].Servers))
+		assert.Equal(t, []string{"https://b.example.com"}, serverURLs(joined.Paths["/v2/pets"].Servers))
+		assert.Equal(t, "a", joined.Paths["/v1/pets"].Get.OperationID)
+
+		assert.Len(t, warningsOf(result, WarnPathPrefixFolded), 2)
+		assert.Len(t, warningsOf(result, WarnServersPerPath), 1)
+		assert.True(t, before.Equals(first), "the input is left as it was")
+		assert.Nil(t, first.Paths["/pets"].Servers, "the input is left as it was")
+	}
+}
+
+func TestServersPerPathWarningText(t *testing.T) {
+	_, result := joinOAS3(t, DefaultConfig(),
+		openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+		openAPIAt(servers("https://b.example.com/v2"), "/pets", "b"),
+	)
+	moved := warningsOf(result, WarnServersPerPath)
+	require.Len(t, moved, 1)
+	assert.Equal(t, "the documents name different servers, so each path item states the servers of its own document and the joined document has no servers of its own", moved[0].Message)
+	folded := warningsOf(result, WarnPathPrefixFolded)
+	require.Len(t, folded, 2)
+	assert.Equal(t, "second.yaml: server path '/v2' is now part of each of its path keys, since the documents are served under different prefixes", folded[1].Message)
+}
+
+// Hosts that differ under one prefix need no new keys: the servers alone say it.
+func TestSamePrefixOnDifferentHostsKeepsKeys(t *testing.T) {
+	joined, result := joinOAS3(t, DefaultConfig(),
+		openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+		openAPIAt(servers("https://b.example.com/v1"), "/cats", "b"),
+	)
+	assert.Equal(t, []string{"/cats", "/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Nil(t, joined.Servers)
+	assert.Equal(t, []string{"https://a.example.com/v1"}, serverURLs(joined.Paths["/pets"].Servers))
+	assert.Equal(t, []string{"https://b.example.com/v1"}, serverURLs(joined.Paths["/cats"].Servers))
+	assert.Empty(t, warningsOf(result, WarnPathPrefixFolded))
+}
+
+// Equal server lists are one list, stated once at the root.
+func TestEqualServersStayAtTheRoot(t *testing.T) {
+	first := openAPIAt(servers("https://a.example.com/v1", "https://a.example.com/beta"), "/pets", "a")
+	second := openAPIAt(servers("https://a.example.com/v1", "https://a.example.com/beta"), "/cats", "b")
+
+	joined, result := joinOAS3(t, DefaultConfig(), first, second)
+
+	assert.Equal(t, []string{"/cats", "/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Equal(t, []string{"https://a.example.com/v1", "https://a.example.com/beta"}, serverURLs(joined.Servers))
+	assert.Same(t, first.Paths["/pets"], joined.Paths["/pets"], "nothing is copied when nothing moves")
+	assert.Empty(t, warningsOf(result, WarnServersPerPath))
+}
+
+func TestNoServersAndRootServerAreEqual(t *testing.T) {
+	joined, result := joinOAS3(t, DefaultConfig(),
+		openAPIAt(nil, "/pets", "a"),
+		openAPIAt([]*parser.Server{}, "/cats", "b"),
+	)
+	assert.Empty(t, joined.Servers)
+	assert.Nil(t, joined.Paths["/cats"].Servers)
+	assert.Empty(t, warningsOf(result, WarnServersPerPath))
+}
+
+// A document with no single fixed prefix keeps its keys and its servers whole.
+func TestUnfoldableServersKeepKeysAndServers(t *testing.T) {
+	versioned := &parser.Server{
+		URL:       "https://c.example.com/{version}",
+		Variables: map[string]parser.ServerVariable{"version": {Default: "v1", Enum: []string{"v1", "v2"}}},
+	}
+	tests := []struct {
+		name    string
+		servers []*parser.Server
+	}{
+		{name: "several path parts", servers: servers("https://c.example.com/v1", "https://c.example.com/beta")},
+		{name: "a variable in the path", servers: []*parser.Server{versioned}},
+		{name: "relative to the document", servers: servers("v1")},
+		{name: "a query", servers: servers("https://c.example.com/v1?tenant=a")},
+		{name: "unreadable", servers: servers("https://c.example.com:port/v1")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			joined, result := joinOAS3(t, DefaultConfig(),
+				openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+				openAPIAt(tt.servers, "/orders", "c"),
+			)
+			assert.Equal(t, []string{"/orders", "/v1/pets"}, maputil.SortedKeys(joined.Paths))
+			assert.Equal(t, tt.servers, joined.Paths["/orders"].Servers)
+			assert.NotSame(t, tt.servers[0], joined.Paths["/orders"].Servers[0], "a server is copied, not shared")
+			assert.Equal(t, []string{"https://a.example.com"}, serverURLs(joined.Paths["/v1/pets"].Servers))
+			require.Len(t, warningsOf(result, WarnPathPrefixFolded), 1)
+		})
+	}
+}
+
+// A variable outside the path part leaves the prefix fixed, and stays with the
+// server.
+func TestVariableInHostStillFolds(t *testing.T) {
+	regional := &parser.Server{
+		URL:       "https://{region}.b.example.com/v2/",
+		Variables: map[string]parser.ServerVariable{"region": {Default: "eu"}},
+	}
+	joined, _ := joinOAS3(t, DefaultConfig(),
+		openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+		openAPIAt([]*parser.Server{regional}, "/pets", "b"),
+	)
+	require.Contains(t, joined.Paths, "/v2/pets")
+	kept := joined.Paths["/v2/pets"].Servers
+	require.Len(t, kept, 1)
+	assert.Equal(t, "https://{region}.b.example.com", kept[0].URL)
+	assert.Equal(t, regional.Variables, kept[0].Variables)
+}
+
+func TestRelativeServerPathFolds(t *testing.T) {
+	joined, _ := joinOAS3(t, DefaultConfig(),
+		openAPIAt(servers("/v1"), "/pets", "a"),
+		openAPIAt(nil, "/pets", "b"),
+	)
+	assert.Equal(t, []string{"/pets", "/v1/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Equal(t, []string{"/"}, serverURLs(joined.Paths["/v1/pets"].Servers))
+	assert.Nil(t, joined.Paths["/pets"].Servers)
+}
+
+// A path item that names its own servers is not served under the document's, so
+// neither its key nor its servers change.
+func TestPathItemWithOwnServersIsLeftAlone(t *testing.T) {
+	first := openAPIAt(servers("https://a.example.com/v1"), "/pets", "a")
+	first.Paths["/files"] = &parser.PathItem{
+		Servers: servers("https://files.example.com"),
+		Get:     &parser.Operation{OperationID: "files"},
+	}
+	first.Paths["/mixed"] = &parser.PathItem{
+		Get:  &parser.Operation{OperationID: "plain"},
+		Post: &parser.Operation{OperationID: "own", Servers: servers("https://upload.example.com")},
+	}
+	first.Paths["/custom"] = &parser.PathItem{
+		AdditionalOperations: map[string]*parser.Operation{"PURGE": {Servers: servers("https://purge.example.com")}},
+	}
+
+	joined, _ := joinOAS3(t, DefaultConfig(), first, openAPIAt(servers("https://b.example.com/v2"), "/pets", "b"))
+
+	assert.Equal(t, []string{"/custom", "/files", "/mixed", "/v1/pets", "/v2/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Same(t, first.Paths["/files"], joined.Paths["/files"])
+	assert.Equal(t, []string{"https://a.example.com/v1"}, serverURLs(joined.Paths["/mixed"].Servers),
+		"the operation with no servers of its own is still served under the document's")
+	assert.Equal(t, []string{"https://upload.example.com"}, serverURLs(joined.Paths["/mixed"].Post.Servers))
+	assert.Equal(t, []string{"https://a.example.com/v1"}, serverURLs(joined.Paths["/custom"].Servers))
+	assert.Nil(t, first.Paths["/mixed"].Servers, "the input is left as it was")
+}
+
+// A key that could not be folded can still meet another document's key. One key
+// cannot hold both, so the strategy decides, and the error says why they differ.
+func TestCollisionOfPathsServedAtDifferentURLs(t *testing.T) {
+	first := parsedAs(openAPIAt(servers("https://a.example.com/v1", "https://a.example.com/beta"), "/pets", "a"), "first.yaml")
+	second := parsedAs(openAPIAt(servers("https://b.example.com/v1", "https://b.example.com/beta"), "/pets", "b"), "second.yaml")
+
+	_, err := joinDefault(first, second)
+
+	var collision *CollisionError
+	require.ErrorAs(t, err, &collision)
+	assert.Equal(t, "/pets", collision.Key)
+	assert.EqualError(t, err, "joiner: collision in paths: '/pets'\n"+
+		"  First defined in:  first.yaml at paths./pets\n"+
+		"  Also defined in:   second.yaml at paths./pets\n"+
+		"  The two are served at different URLs, which one path key cannot say\n"+
+		"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
+}
+
+// A path item written as a $ref takes its servers beside the $ref, unless the
+// item it names states its own.
+func TestReferencedPathItemTakesServersBesideTheRef(t *testing.T) {
+	first := openAPIAt(servers("https://a.example.com/v1"), "/pets", "a")
+	first.OpenAPI, first.OASVersion = "3.1.0", parser.OASVersion310
+	first.Paths["/shared"] = &parser.PathItem{Ref: "#/components/pathItems/Shared"}
+	first.Paths["/elsewhere"] = &parser.PathItem{Ref: "#/components/pathItems/Elsewhere"}
+	first.Components = &parser.Components{PathItems: map[string]*parser.PathItem{
+		"Shared":    {Get: &parser.Operation{OperationID: "shared"}},
+		"Elsewhere": {Servers: servers("https://else.example.com"), Get: &parser.Operation{OperationID: "else"}},
+	}}
+	second := openAPIAt(servers("https://b.example.com/v2"), "/pets", "b")
+	second.OpenAPI, second.OASVersion = "3.1.0", parser.OASVersion310
+
+	parsed := []parser.ParseResult{parsedAs(first, "first.yaml"), parsedAs(second, "second.yaml")}
+	for i := range parsed {
+		parsed[i].Version, parsed[i].OASVersion = "3.1.0", parser.OASVersion310
+	}
+	result, err := New(DefaultConfig()).JoinParsed(parsed)
+	require.NoError(t, err)
+	joined := result.Document.(*parser.OAS3Document)
+
+	require.Contains(t, joined.Paths, "/v1/shared")
+	assert.Equal(t, "#/components/pathItems/Shared", joined.Paths["/v1/shared"].Ref)
+	assert.Equal(t, []string{"https://a.example.com"}, serverURLs(joined.Paths["/v1/shared"].Servers))
+	require.Contains(t, joined.Paths, "/elsewhere")
+	assert.Same(t, first.Paths["/elsewhere"], joined.Paths["/elsewhere"])
+}
+
+const openAPIWithPathRefs = `openapi: 3.0.3
+info:
+  title: Refs
+  version: 1.0.0
+servers:
+  - url: https://b.example.com/v2
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: ok
+          links:
+            next:
+              operationRef: '#/paths/~1pets~1{id}/get'
+            byId:
+              operationId: getPet
+            elsewhere:
+              operationRef: 'https://other.example.com/openapi.yaml#/paths/~1pets/get'
+  /pets/{id}:
+    get:
+      operationId: getPet
+      parameters:
+        - $ref: '#/paths/~1pets/get/parameters/0'
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+components:
+  schemas:
+    Pet:
+      type: object
+  links:
+    First:
+      operationRef: '#/paths/~1pets/get'
+`
+
+func TestOperationRefAndReferencesFollowAFoldedKeyOAS3(t *testing.T) {
+	first := parsedAs(openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"), "first.yaml")
+	second := parseMounted(t, "second.yaml", openAPIWithPathRefs)
+	before := second.Document.(*parser.OAS3Document).DeepCopy()
+
+	result, err := joinDefault(first, second)
+	require.NoError(t, err)
+	joined := result.Document.(*parser.OAS3Document)
+
+	links := joined.Paths["/v2/pets"].Get.Responses.Codes["200"].Links
+	assert.Equal(t, "#/paths/~1v2~1pets~1{id}/get", links["next"].OperationRef)
+	assert.Empty(t, links["byId"].OperationRef)
+	assert.Equal(t, "https://other.example.com/openapi.yaml#/paths/~1pets/get", links["elsewhere"].OperationRef,
+		"a reference into another document names that document's keys")
+	assert.Equal(t, "#/paths/~1v2~1pets/get/parameters/0", joined.Paths["/v2/pets/{id}"].Get.Parameters[0].Ref)
+	assert.Equal(t, "#/components/schemas/Pet",
+		joined.Paths["/v2/pets/{id}"].Get.Responses.Codes["200"].Content["application/json"].Schema.Ref)
+	assert.Equal(t, "#/paths/~1v2~1pets/get", joined.Components.Links["First"].OperationRef)
+
+	assert.True(t, before.Equals(second.Document.(*parser.OAS3Document)), "the input is left as it was")
+}
+
+// A join that collides on several paths says so for all of them, in order, the
+// same way on every run.
+func TestEveryCollidingPathIsReported(t *testing.T) {
+	doc := func(operationSuffix string) *parser.OAS3Document {
+		d := openAPIAt(nil, "/b", "b"+operationSuffix)
+		for _, path := range []string{"/a", "/c", "/d", "/e", "/f", "/g", "/h"} {
+			d.Paths[path] = &parser.PathItem{Get: &parser.Operation{OperationID: path + operationSuffix}}
+		}
+		return d
+	}
+	const want = "joiner: 8 collisions in paths:\n" +
+		"  '/a'\n  '/b'\n  '/c'\n  '/d'\n  '/e'\n  '/f'\n  '/g'\n  '/h'\n" +
+		"  First defined in:  first.yaml\n" +
+		"  Also defined in:   second.yaml\n" +
+		"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)"
+
+	for range 20 {
+		_, err := joinDefault(parsedAs(doc("1"), "first.yaml"), parsedAs(doc("2"), "second.yaml"))
+		require.EqualError(t, err, want)
+
+		var collisions *CollisionsError
+		require.ErrorAs(t, err, &collisions)
+		assert.Len(t, collisions.Collisions, 8)
+		var first *CollisionError
+		require.ErrorAs(t, err, &first)
+		assert.Equal(t, "/a", first.Key)
+	}
+}
+
+// Paths first defined by different documents are grouped by the pair that
+// collides.
+func TestCollidingPathsNameTheDocumentEachCameFrom(t *testing.T) {
+	_, err := joinDefault(
+		parsedAs(openAPIAt(nil, "/a", "a1"), "first.yaml"),
+		parsedAs(openAPIAt(nil, "/b", "b1"), "second.yaml"),
+		parsedAs(func() *parser.OAS3Document {
+			d := openAPIAt(nil, "/a", "a3")
+			d.Paths["/b"] = &parser.PathItem{Get: &parser.Operation{OperationID: "b3"}}
+			return d
+		}(), "third.yaml"),
+	)
+	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
+		"  '/a'\n"+
+		"  First defined in:  first.yaml\n"+
+		"  Also defined in:   third.yaml\n"+
+		"  '/b'\n"+
+		"  First defined in:  second.yaml\n"+
+		"  Also defined in:   third.yaml\n"+
+		"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
+}
+
+func TestOneCollidingPathKeepsItsMessage(t *testing.T) {
+	_, err := joinDefault(
+		parsedAs(openAPIAt(nil, "/a", "a1"), "first.yaml"),
+		parsedAs(openAPIAt(nil, "/a", "a2"), "second.yaml"),
+	)
+	require.EqualError(t, err, "joiner: collision in paths: '/a'\n"+
+		"  First defined in:  first.yaml at paths./a\n"+
+		"  Also defined in:   second.yaml at paths./a\n"+
+		"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
+	var collisions *CollisionsError
+	assert.False(t, errors.As(err, &collisions), "one collision is reported as itself")
+}
+
+// The webhook named by a collision is the first by name on every run.
+func TestWebhookCollisionNamesTheFirstByName(t *testing.T) {
+	doc := func() *parser.OAS3Document {
+		d := openAPIAt(nil, "/a", "a")
+		d.OpenAPI, d.OASVersion = "3.1.0", parser.OASVersion310
+		d.Paths = nil
+		d.Webhooks = map[string]*parser.PathItem{}
+		for _, name := range []string{"h", "g", "f", "e", "d", "c", "b", "a"} {
+			d.Webhooks[name] = &parser.PathItem{Post: &parser.Operation{}}
+		}
+		return d
+	}
+	for range 20 {
+		_, err := joinDefault(parsedAs(doc(), "first.yaml"), parsedAs(doc(), "second.yaml"))
+		var collision *CollisionError
+		require.ErrorAs(t, err, &collision)
+		assert.Equal(t, "a", collision.Key)
+	}
+}
+
+// A document with no paths serves nothing, so what it says about where paths are
+// served takes no part in the comparison.
+func TestDocumentWithoutPathsIsNotCompared(t *testing.T) {
+	components := func(serverURLs ...string) *parser.OAS3Document {
+		return &parser.OAS3Document{
+			OpenAPI: "3.0.3", OASVersion: parser.OASVersion303, Info: &parser.Info{Title: "shared", Version: "1"},
+			Servers:    servers(serverURLs...),
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{"Shared": {Type: "object"}}},
+		}
+	}
+
+	t.Run("between documents that agree", func(t *testing.T) {
+		joined, result := joinOAS3(t, DefaultConfig(),
+			openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+			components("https://other.example.com"),
+			openAPIAt(servers("https://a.example.com/v1"), "/cats", "b"),
+		)
+		assert.Equal(t, []string{"https://a.example.com/v1"}, serverURLs(joined.Servers))
+		assert.Equal(t, []string{"/cats", "/pets"}, maputil.SortedKeys(joined.Paths))
+		assert.Nil(t, joined.Paths["/pets"].Servers)
+		assert.Empty(t, result.StructuredWarnings)
+	})
+
+	t.Run("first, naming servers the others do not", func(t *testing.T) {
+		joined, result := joinOAS3(t, DefaultConfig(),
+			components("https://base.example.com/v1"),
+			openAPIAt(nil, "/pets", "a"),
+			openAPIAt(nil, "/cats", "b"),
+		)
+		assert.Empty(t, joined.Servers, "a document naming no servers is served at the root of where it is read")
+		assert.Equal(t, []string{"/cats", "/pets"}, maputil.SortedKeys(joined.Paths))
+		overridden := warningsOf(result, WarnMetadataOverride)
+		require.Len(t, overridden, 1)
+		assert.Equal(t, "first.yaml has no paths, so its servers is not kept: the joined document is served where the documents with paths are", overridden[0].Message)
+	})
+
+	t.Run("first, naming none", func(t *testing.T) {
+		joined, result := joinOAS3(t, DefaultConfig(),
+			components(),
+			openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+			openAPIAt(servers("https://a.example.com/v1"), "/cats", "b"),
+		)
+		assert.Equal(t, []string{"https://a.example.com/v1"}, serverURLs(joined.Servers))
+		assert.Empty(t, result.StructuredWarnings)
+	})
+
+	t.Run("first, when the others differ", func(t *testing.T) {
+		joined, _ := joinOAS3(t, DefaultConfig(),
+			components("https://base.example.com/v1"),
+			openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+			openAPIAt(servers("https://b.example.com/v2"), "/pets", "b"),
+		)
+		assert.Empty(t, joined.Servers)
+		assert.Equal(t, []string{"/v1/pets", "/v2/pets"}, maputil.SortedKeys(joined.Paths))
+	})
+
+	t.Run("no document has paths", func(t *testing.T) {
+		joined, result := joinOAS3(t, DefaultConfig(), components("https://base.example.com/v1"), components("https://other.example.com"))
+		assert.Equal(t, []string{"https://base.example.com/v1"}, serverURLs(joined.Servers))
+		assert.Empty(t, warningsOf(result, WarnMetadataOverride))
+		assert.Empty(t, warningsOf(result, WarnServersPerPath))
+	})
+}
+
+func TestDocumentWithoutPathsIsNotComparedOAS2(t *testing.T) {
+	definitions := func(host, basePath string, schemes []string) *parser.OAS2Document {
+		return &parser.OAS2Document{
+			Swagger: "2.0", OASVersion: parser.OASVersion20, Info: &parser.Info{Title: "shared", Version: "1"},
+			Host: host, BasePath: basePath, Schemes: schemes,
+			Definitions: map[string]*parser.Schema{"Shared": {Type: "object"}},
+		}
+	}
+	served := func(path, operationID string) *parser.OAS2Document {
+		doc := swaggerAt("api.example.com", []string{"https"}, path, operationID)
+		doc.BasePath = "/v1"
+		return doc
+	}
+
+	t.Run("a host it alone names is no refusal", func(t *testing.T) {
+		result, err := joinDefault(
+			parsedAsOAS2(served("/pets", "a"), "first.yaml"),
+			parsedAsOAS2(definitions("other.example.com", "/v9", []string{"http"}), "second.yaml"),
+			parsedAsOAS2(served("/cats", "b"), "third.yaml"),
+		)
+		require.NoError(t, err)
+		joined := result.Document.(*parser.OAS2Document)
+		assert.Equal(t, "api.example.com", joined.Host)
+		assert.Equal(t, "/v1", joined.BasePath)
+		assert.Equal(t, []string{"https"}, joined.Schemes)
+		assert.Equal(t, []string{"/cats", "/pets"}, maputil.SortedKeys(joined.Paths))
+		assert.Empty(t, result.StructuredWarnings)
+	})
+
+	t.Run("first, naming what the others do not", func(t *testing.T) {
+		result, err := joinDefault(
+			parsedAsOAS2(definitions("base.example.com", "/v9", []string{"http"}), "first.yaml"),
+			parsedAsOAS2(served("/pets", "a"), "second.yaml"),
+		)
+		require.NoError(t, err)
+		joined := result.Document.(*parser.OAS2Document)
+		assert.Equal(t, "api.example.com", joined.Host)
+		assert.Equal(t, "/v1", joined.BasePath)
+		assert.Equal(t, []string{"https"}, joined.Schemes)
+		overridden := warningsOf(result, WarnMetadataOverride)
+		require.Len(t, overridden, 1)
+		assert.Equal(t, "first.yaml has no paths, so its host, basePath, schemes is not kept: the joined document is served where the documents with paths are", overridden[0].Message)
+	})
+
+	t.Run("first, naming nothing", func(t *testing.T) {
+		result, err := joinDefault(
+			parsedAsOAS2(definitions("", "", nil), "first.yaml"),
+			parsedAsOAS2(served("/pets", "a"), "second.yaml"),
+		)
+		require.NoError(t, err)
+		joined := result.Document.(*parser.OAS2Document)
+		assert.Equal(t, "api.example.com", joined.Host)
+		assert.Equal(t, "/v1", joined.BasePath)
+		assert.Empty(t, result.StructuredWarnings)
+	})
+
+	t.Run("no document has paths", func(t *testing.T) {
+		result, err := joinDefault(
+			parsedAsOAS2(definitions("base.example.com", "/v9", nil), "first.yaml"),
+			parsedAsOAS2(definitions("other.example.com", "", nil), "second.yaml"),
+		)
+		require.NoError(t, err)
+		assert.Equal(t, "base.example.com", result.Document.(*parser.OAS2Document).Host)
+	})
+}
+
+// Three documents, two of which agree: every one that names a prefix has it
+// folded, since a key says nothing about which document it came from.
+func TestFoldAppliesToEveryDocumentOnceAnyDiffers(t *testing.T) {
+	doc := func(basePath, path, id string) parser.ParseResult {
+		d := swaggerAt("api.example.com", nil, path, id)
+		d.BasePath = basePath
+		return parsedAsOAS2(d, id+".yaml")
+	}
+	result, err := joinDefault(doc("/v1", "/pets", "a"), doc("/v1", "/cats", "b"), doc("", "/dogs", "c"))
+	require.NoError(t, err)
+	joined := result.Document.(*parser.OAS2Document)
+	assert.Equal(t, []string{"/dogs", "/v1/cats", "/v1/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Empty(t, joined.BasePath)
+	assert.Len(t, warningsOf(result, WarnPathPrefixFolded), 2)
+}
+
+// A basePath written without its slash is still a prefix of the key.
+func TestBasePathWithoutLeadingSlashFolds(t *testing.T) {
+	first := swaggerAt("", nil, "/pets", "a")
+	first.BasePath = "v1/"
+	result, err := joinDefault(parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(swaggerAt("", nil, "/pets", "b"), "second.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/pets", "/v1/pets"}, maputil.SortedKeys(result.Document.(*parser.OAS2Document).Paths))
+}
+
+// An operation that wrote an empty schemes list wrote it, and keeps it.
+func TestOperationWithWrittenSchemesKeepsThem(t *testing.T) {
+	first := swaggerAt("", []string{"https"}, "/pets", "a")
+	first.Paths["/pets"].Get.Schemes = []string{}
+	first.Paths["/nothing"] = nil
+	result, err := joinDefault(parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(swaggerAt("", []string{"http"}, "/cats", "b"), "second.yaml"))
+	require.NoError(t, err)
+	joined := result.Document.(*parser.OAS2Document)
+	assert.Equal(t, []string{}, joined.Paths["/pets"].Get.Schemes)
+	assert.Same(t, first.Paths["/pets"], joined.Paths["/pets"], "an item with nothing to state is not copied")
+	assert.Nil(t, joined.Paths["/nothing"])
+}
+
+func TestNilEntriesSurviveMounting(t *testing.T) {
+	first := openAPIAt(servers("https://a.example.com/v1"), "/pets", "a")
+	first.Paths["/nothing"] = nil
+	first.Paths["/empty"] = &parser.PathItem{AdditionalOperations: map[string]*parser.Operation{"PURGE": nil}}
+	second := openAPIAt([]*parser.Server{nil}, "/pets", "b")
+
+	joined, _ := joinOAS3(t, DefaultConfig(), first, second)
+
+	assert.Equal(t, []string{"/pets", "/v1/empty", "/v1/nothing", "/v1/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Nil(t, joined.Paths["/v1/nothing"])
+	assert.Equal(t, []*parser.Server{nil}, joined.Paths["/pets"].Servers)
+}
+
+const swaggerLocated = `swagger: "2.0"
+info:
+  title: Located
+  version: 1.0.0
+host: api.example.com
+basePath: %s
+paths:
+%s  %s:
+    get:
+      responses:
+        "200":
+          description: ok
+`
+
+// A folded path is looked up in its document under the key written there, so a
+// collision still says where each side is. A location is the line the path
+// item's value begins on.
+func TestFoldedCollisionKeepsItsLocations(t *testing.T) {
+	parse := func(name, basePath, pad, key string) parser.ParseResult {
+		res, err := parser.ParseWithOptions(
+			parser.WithBytes(fmt.Appendf(nil, swaggerLocated, basePath, pad, key)),
+			parser.WithSourceMap(true),
+		)
+		require.NoError(t, err)
+		res.SourcePath = name
+		return *res
+	}
+	first := parse("first.yaml", "/v1", "", "/pets")
+	second := parse("second.yaml", "/", "  /other: {}\n", "/v1/pets")
+
+	var seen CollisionContext
+	for _, withHandler := range []bool{false, true} {
+		options := []Option{
+			WithParsed(first, second),
+			WithSourceMaps(map[string]*parser.SourceMap{"first.yaml": first.SourceMap, "second.yaml": second.SourceMap}),
+		}
+		if withHandler {
+			options = append(options, WithCollisionHandlerFor(func(collision CollisionContext) (CollisionResolution, error) {
+				seen = collision
+				return ContinueWithStrategy(), nil
+			}, CollisionTypePath))
+		}
+		_, err := JoinWithOptions(options...)
+
+		require.EqualError(t, err, "joiner: collision in paths: '/v1/pets'\n"+
+			"  First defined in:  first.yaml (line 9) at paths./pets\n"+
+			"  Also defined in:   second.yaml (line 10) at paths./v1/pets\n"+
+			"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
+	}
+	assert.Equal(t, "/v1/pets", seen.Name)
+	require.NotNil(t, seen.LeftLocation)
+	assert.Equal(t, 9, seen.LeftLocation.Line)
+	require.NotNil(t, seen.RightLocation)
+	assert.Equal(t, 10, seen.RightLocation.Line)
+}
+
+func TestSeveralCollisionsSayWhichAreServedApart(t *testing.T) {
+	doc := func(host string) *parser.OAS3Document {
+		d := openAPIAt(nil, "/a", "a")
+		d.Paths["/b"] = &parser.PathItem{Servers: servers(host), Get: &parser.Operation{}}
+		return d
+	}
+	_, err := joinDefault(parsedAs(doc("https://a.example.com"), "first.yaml"), parsedAs(doc("https://b.example.com"), "second.yaml"))
+	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
+		"  '/a'\n"+
+		"  '/b' (served at different URLs)\n"+
+		"  First defined in:  first.yaml\n"+
+		"  Also defined in:   second.yaml\n"+
+		"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
+}
+
+// accept-right replaces a path with the later document's, under the folded key.
+func TestAcceptRightOnAFoldedKey(t *testing.T) {
+	config := DefaultConfig()
+	config.PathStrategy = StrategyAcceptRight
+	result, err := New(config).JoinParsed([]parser.ParseResult{
+		parseMounted(t, "first.yaml", swaggerV1Pets), parseMounted(t, "second.yaml", swaggerRootV1Pets),
+	})
+	require.NoError(t, err)
+	joined := result.Document.(*parser.OAS2Document)
+	assert.Equal(t, []string{"/v1/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Equal(t, "listPetsRoot", joined.Paths["/v1/pets"].Get.OperationID)
+	require.Len(t, warningsOf(result, WarnPathCollision), 1)
+}
+
+// A path collision that is resolved, by the strategy or by a handler, reports
+// the line of the later document's path.
+func TestResolvedPathCollisionReportsItsLine(t *testing.T) {
+	parse := func(name string) parser.ParseResult {
+		res, err := parser.ParseWithOptions(
+			parser.WithBytes(fmt.Appendf(nil, swaggerLocated, "/v1", "", "/pets")),
+			parser.WithSourceMap(true),
+		)
+		require.NoError(t, err)
+		res.SourcePath = name
+		return *res
+	}
+	first, second := parse("first.yaml"), parse("second.yaml")
+	sourceMaps := WithSourceMaps(map[string]*parser.SourceMap{"first.yaml": first.SourceMap, "second.yaml": second.SourceMap})
+
+	for _, strategy := range []CollisionStrategy{StrategyAcceptLeft, StrategyAcceptRight} {
+		result, err := JoinWithOptions(WithParsed(first, second), sourceMaps, WithPathStrategy(strategy))
+		require.NoError(t, err)
+		collided := warningsOf(result, WarnPathCollision)
+		require.Len(t, collided, 1)
+		assert.Equal(t, 9, collided[0].Line, "strategy %s", strategy)
+	}
+
+	for name, resolution := range map[string]CollisionResolution{
+		"left": AcceptLeftWithMessage("mine"), "right": AcceptRightWithMessage("mine"), "continue": ContinueWithStrategyWithMessage("mine"),
+	} {
+		result, err := JoinWithOptions(WithParsed(first, second), sourceMaps, WithPathStrategy(StrategyAcceptLeft),
+			WithCollisionHandlerFor(func(CollisionContext) (CollisionResolution, error) { return resolution, nil }, CollisionTypePath))
+		require.NoError(t, err)
+		for _, w := range result.StructuredWarnings {
+			if w.SourceFile == "second.yaml" {
+				assert.Equal(t, 9, w.Line, "%s: %s", name, w.Message)
+			}
+		}
+		assert.NotEmpty(t, warningsOf(result, WarnHandlerResolution), name)
+	}
+
+	failing := func(CollisionContext) (CollisionResolution, error) { return CollisionResolution{}, errors.New("no") }
+	result, err := JoinWithOptions(WithParsed(first, second), sourceMaps, WithPathStrategy(StrategyAcceptLeft),
+		WithCollisionHandlerFor(failing, CollisionTypePath))
+	require.NoError(t, err)
+	failed := warningsOf(result, WarnHandlerError)
+	require.Len(t, failed, 1)
+	assert.Equal(t, 9, failed[0].Line)
+}

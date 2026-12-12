@@ -1,0 +1,174 @@
+package joiner
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/internal/refpositiontest"
+	"github.com/erraggy/oastools/parser"
+)
+
+func TestFoldedRef(t *testing.T) {
+	renames := map[string]string{
+		"/pets":      "/v1/pets",
+		"/pets/{id}": "/v1/pets/{id}",
+		"/a~b":       "/v1/a~b",
+		"/100%":      "/v1/100%",
+	}
+	tests := []struct {
+		name string
+		ref  string
+		want string
+	}{
+		{name: "a path item", ref: "#/paths/~1pets", want: "#/paths/~1v1~1pets"},
+		{name: "deeper than the item", ref: "#/paths/~1pets/get/responses/200", want: "#/paths/~1v1~1pets/get/responses/200"},
+		{name: "a template", ref: "#/paths/~1pets~1{id}/get", want: "#/paths/~1v1~1pets~1{id}/get"},
+		{name: "a percent-encoded token", ref: "#/paths/~1pets~1%7Bid%7D/get", want: "#/paths/~1v1~1pets~1{id}/get"},
+		{name: "a tilde in the key", ref: "#/paths/~1a~0b", want: "#/paths/~1v1~1a~0b"},
+		{name: "a key that decoding would change is read as written", ref: "#/paths/~1100%", want: "#/paths/~1v1~1100%"},
+		{name: "a percent-encoded pointer", ref: "#%2Fpaths%2F~1pets%2Fget", want: "#/paths/~1v1~1pets/get"},
+		{name: "a key that kept its name", ref: "#/paths/~1other"},
+		{name: "a longer key", ref: "#/paths/~1pets~1all"},
+		{name: "a component", ref: "#/components/schemas/Pet"},
+		{name: "the whole Paths Object", ref: "#/paths"},
+		{name: "another document", ref: "other.yaml#/paths/~1pets"},
+		{name: "a url", ref: "https://example.com/api.yaml#/paths/~1pets"},
+		{name: "an escaped hash is a file name", ref: "%23/paths/~1pets"},
+		{name: "a bad escape", ref: "#%2Fpaths%2F~1pets%ZZ"},
+		{name: "empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := foldedRef(tt.ref, renames)
+			assert.Equal(t, tt.want != "", ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// walkedRefs returns every reference a walk of doc reaches.
+func walkedRefs(doc any) []string {
+	var refs []string
+	walkRefs(doc, func(ref *string) bool {
+		refs = append(refs, *ref)
+		return true
+	})
+	return refs
+}
+
+// The walk reaches a $ref wherever the document writes one: the count is taken
+// from the JSON the document marshals to, which shares no traversal with it.
+func TestWalkRefsReachesEveryWrittenRef(t *testing.T) {
+	doc, names := refpositiontest.Document(func(position string) string { return position })
+	require.NotEmpty(t, names)
+	doc.Components.Links = map[string]*parser.Link{"L": {OperationRef: "#/paths/~1a/get"}, "M": {Ref: "#/components/links/L"}}
+	doc.Components.Examples = map[string]*parser.Example{"E": {Ref: "#/components/examples/F"}}
+	doc.Components.SecuritySchemes = map[string]*parser.SecurityScheme{"S": {Ref: "#/components/securitySchemes/T"}}
+	doc.Components.CallbackRefs = map[string]*parser.Reference{"ByRef": {Ref: "#/components/callbacks/D"}}
+	doc.Paths["/ref"] = &parser.PathItem{Ref: "#/paths/~1a"}
+	doc.Components.Schemas["Tuple"] = &parser.Schema{
+		Items:                []*parser.Schema{{Ref: "#/components/schemas/TupleItem"}},
+		AdditionalProperties: &parser.Schema{Ref: "#/components/schemas/Additional"},
+		AdditionalItems:      true,
+		Default:              map[string]any{"$ref": "data, not a reference"},
+		Extra:                map[string]any{"x-ref": map[string]any{"$ref": "#/paths/~1a"}},
+	}
+
+	out, err := json.Marshal(doc)
+	require.NoError(t, err)
+	written := strings.Count(string(out), `"$ref":`) + strings.Count(string(out), `"operationRef":`)
+	const inData = 2 // the default and the extension above
+
+	refs := walkedRefs(doc)
+	assert.Len(t, refs, written-inData)
+	assert.NotContains(t, refs, "data, not a reference")
+	assert.Contains(t, refs, "#/paths/~1a/get")
+}
+
+func TestWalkRefsOAS2(t *testing.T) {
+	doc := &parser.OAS2Document{
+		Paths: parser.Paths{"/a": {
+			Ref:        "#/paths/~1b",
+			Parameters: []*parser.Parameter{{Ref: "#/parameters/P"}},
+			Get: &parser.Operation{Responses: &parser.Responses{
+				Default: &parser.Response{Ref: "#/responses/R"},
+				Codes:   map[string]*parser.Response{"200": {Schema: &parser.Schema{Ref: "#/definitions/D"}}},
+			}},
+		}},
+		Definitions: map[string]*parser.Schema{"D": {Properties: map[string]*parser.Schema{"p": {Ref: "#/definitions/E"}}}},
+		Parameters:  map[string]*parser.Parameter{"P": {Schema: &parser.Schema{Ref: "#/definitions/F"}}},
+		Responses:   map[string]*parser.Response{"R": {Schema: &parser.Schema{Ref: "#/definitions/G"}}},
+	}
+	assert.ElementsMatch(t, []string{
+		"#/paths/~1b", "#/parameters/P", "#/responses/R", "#/definitions/D", "#/definitions/E", "#/definitions/F", "#/definitions/G",
+	}, walkedRefs(doc))
+}
+
+// An object reached twice, or through itself, is visited once: a second visit
+// would fold a reference that was already folded.
+func TestWalkRefsVisitsASharedObjectOnce(t *testing.T) {
+	shared := &parser.Schema{Ref: "#/paths/~1a/get/responses/200/schema"}
+	loop := &parser.Schema{Ref: "#/paths/~1a"}
+	loop.Not = loop
+	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+		"A": shared, "B": shared, "Loop": loop,
+	}}}
+
+	assert.Len(t, walkedRefs(doc), 2)
+
+	followFoldedPaths(doc, map[string]string{"/a": "/a/a"})
+	assert.Equal(t, "#/paths/~1a~1a/get/responses/200/schema", shared.Ref)
+	assert.Equal(t, "#/paths/~1a~1a", loop.Ref)
+}
+
+func TestWalkRefsStopsWhenTold(t *testing.T) {
+	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+		"A": {Ref: "#/a"}, "B": {Ref: "#/b"}, "C": {Ref: "#/c"},
+	}}}
+	visits := 0
+	walkRefs(doc, func(*string) bool {
+		visits++
+		return false
+	})
+	assert.Equal(t, 1, visits)
+}
+
+// Every field a document type writes as $ref or operationRef is one the walk
+// treats as a reference, so a new one is not missed for having another name.
+func TestWalkRefsKnowsEveryReferenceField(t *testing.T) {
+	seen := map[reflect.Type]bool{}
+	var check func(typ reflect.Type)
+	check = func(typ reflect.Type) {
+		for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
+			typ = typ.Elem()
+		}
+		if typ.Kind() != reflect.Struct || seen[typ] {
+			return
+		}
+		seen[typ] = true
+
+		known := map[int]bool{}
+		for _, field := range refFieldsOf(typ) {
+			known[field.index] = field.ref
+		}
+		for i := range typ.NumField() {
+			field := typ.Field(i)
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if name == "$ref" || name == "operationRef" {
+				assert.True(t, known[i], "%s.%s is written as %s", typ.Name(), field.Name, name)
+			}
+			if field.IsExported() {
+				check(field.Type)
+			}
+		}
+	}
+	check(reflect.TypeFor[parser.OAS3Document]())
+	check(reflect.TypeFor[parser.OAS2Document]())
+	require.True(t, seen[reflect.TypeFor[parser.Link]()], "the check reached the types that hold references")
+	require.True(t, seen[reflect.TypeFor[parser.Schema]()])
+}

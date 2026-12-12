@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"text/template"
 
@@ -85,7 +86,9 @@ type JoinerConfig struct {
 	ComponentStrategy CollisionStrategy
 	// DeduplicateTags removes duplicate tags by name
 	DeduplicateTags bool
-	// MergeArrays determines whether to merge array fields (servers, security, etc.)
+	// MergeArrays determines whether to merge array fields: security, and the
+	// consumes and produces of OAS 2.0. Servers and schemes are not merged: see
+	// "Where Paths Are Served" in the package documentation.
 	MergeArrays bool
 
 	// Advanced collision strategies configuration
@@ -252,6 +255,9 @@ type JoinResult struct {
 	Consolidations []Consolidation
 	// firstFilePath stores the path of the first document for error reporting
 	firstFilePath string
+	// writtenKeys holds, per document, the key each of its folded paths was
+	// written under. It is nil for a join that folded none.
+	writtenKeys []map[string]string
 	// scope accumulates schema renames per source document for reference rewriting
 	scope *renameScope
 	// origins records which document contributed the value under each name, per
@@ -611,6 +617,9 @@ type CollisionError struct {
 	SecondLine   int // 1-based line number in second file (0 if unknown)
 	SecondColumn int // 1-based column number in second file (0 if unknown)
 	Strategy     CollisionStrategy
+	// Note is a further line of the message, for what the two sides cannot
+	// say together. It is empty when there is nothing to add.
+	Note string
 }
 
 func (e *CollisionError) Error() string {
@@ -622,14 +631,67 @@ func (e *CollisionError) Error() string {
 	if e.SecondLine > 0 {
 		secondLoc = fmt.Sprintf(" (line %d)", e.SecondLine)
 	}
+	note := ""
+	if e.Note != "" {
+		note = "  " + e.Note + "\n"
+	}
 	return fmt.Sprintf("joiner: collision in %s: '%s'\n"+
 		"  First defined in:  %s%s at %s\n"+
 		"  Also defined in:   %s%s at %s\n"+
-		"  Strategy: %s (set --%s-strategy to 'accept-left' or 'accept-right' to resolve)",
+		"%s"+
+		"  Strategy: %s",
 		e.Section, e.Key,
 		e.FirstFile, firstLoc, e.FirstPath,
 		e.SecondFile, secondLoc, e.SecondPath,
+		note, e.strategyHint())
+}
+
+// strategyHint names the strategy that refused the collision and the flag that
+// chooses another.
+func (e *CollisionError) strategyHint() string {
+	return fmt.Sprintf("%s (set --%s-strategy to 'accept-left' or 'accept-right' to resolve)",
 		e.Strategy, getSectionStrategyFlag(e.Section))
+}
+
+// differentURLsNote is the CollisionError.Note for two path items under one key
+// that name different servers.
+const differentURLsNote = "The two are served at different URLs, which one path key cannot say"
+
+// CollisionsError reports every path of one document that collides with a path
+// already joined, in path order. It holds at least two; a single collision is a
+// *CollisionError.
+type CollisionsError struct {
+	Collisions []*CollisionError
+}
+
+func (e *CollisionsError) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "joiner: %d collisions in %s:\n", len(e.Collisions), e.Collisions[0].Section)
+	for i, collision := range e.Collisions {
+		fmt.Fprintf(&b, "  '%s'", collision.Key)
+		if collision.Note != "" {
+			b.WriteString(" (served at different URLs)")
+		}
+		b.WriteByte('\n')
+		// The documents are named once for each run of paths they share.
+		if next := i + 1; next < len(e.Collisions) &&
+			e.Collisions[next].FirstFile == collision.FirstFile && e.Collisions[next].SecondFile == collision.SecondFile {
+			continue
+		}
+		fmt.Fprintf(&b, "  First defined in:  %s\n  Also defined in:   %s\n", collision.FirstFile, collision.SecondFile)
+	}
+	b.WriteString("  Strategy: " + e.Collisions[0].strategyHint())
+	return b.String()
+}
+
+// Unwrap returns each collision, so errors.As finds the first as a
+// *CollisionError.
+func (e *CollisionsError) Unwrap() []error {
+	errs := make([]error, len(e.Collisions))
+	for i, collision := range e.Collisions {
+		errs[i] = collision
+	}
+	return errs
 }
 
 // getSectionStrategyFlag returns the CLI flag name for a given section

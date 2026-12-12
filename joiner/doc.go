@@ -392,8 +392,50 @@
 //
 // The joiner validates all input documents, prevents output file overwrites with
 // restrictive 0600 permissions, deduplicates tags, and optionally merges arrays
-// (servers, security, tags). It uses the info object from the first document;
-// subsequent info sections are ignored.
+// (security, and the consumes and produces of OAS 2.0). It uses the info object
+// from the first document; subsequent info sections are ignored.
+//
+// # Where Paths Are Served
+//
+// A path key is the end of a URL. The start is the host, basePath and schemes of
+// an OAS 2.0 document, and the servers of an OAS 3.x one. A join keeps every
+// operation at the URL its own document serves it at, and decides a path
+// collision on that URL and not on the key alone. Only documents that have paths
+// are compared: a document without any serves nothing.
+//
+// While the documents agree, the joined document states what they state and no
+// key changes. Where they differ:
+//
+//   - OAS 2.0 basePath: each document's basePath becomes part of its path keys
+//     ("/pets" under "/v1" is joined as "/v1/pets") and the joined document has
+//     none. A document with no basePath is served at the root, as OAS 2.0 says.
+//   - OAS 2.0 host: the join is refused, since OAS 2.0 has one host for every
+//     path. A document naming no host is served wherever it was read from, which
+//     is no host another document names.
+//   - OAS 2.0 schemes: each operation that names none takes its document's, and
+//     the joined document has none.
+//   - OAS 3.x servers: each path item states its own document's servers, and the
+//     joined document has none. A document whose servers share one fixed path
+//     has that path folded into its keys when the documents differ in it, and
+//     its path items keep the rest of each server url. A document whose servers
+//     have several paths, a variable in the path, or a url that cannot be read
+//     as a location keeps its keys and its servers whole. A document with no
+//     servers is served at "/", as OAS 3.x says.
+//
+// A path item that names its own servers, or holds an operation that does, is
+// not served under its document's servers alone, so its key is left as written.
+//
+// A $ref into "#/paths" and a Link's operationRef follow a key that was folded.
+// A specification extension is left as written, since nothing says which of its
+// values names a path: that includes an "x-servers" list.
+//
+// Each of these is reported: WarnPathPrefixFolded for a document whose keys
+// changed, WarnServersPerPath and WarnSchemesPerOperation once per join.
+//
+// Two paths that are still under one key after this collide, and the path
+// strategy decides. With a strategy that fails, every colliding path of a
+// document is reported in one [CollisionsError], in path order; a single one is
+// a [CollisionError].
 //
 // # External References
 //
@@ -462,7 +504,11 @@
 //   - WarnSchemaRenamed: Schema was renamed due to collision
 //   - WarnSchemaDeduplicated: Schema was deduplicated (structurally equivalent)
 //   - WarnNamespacePrefixed: Namespace prefix was applied
-//   - WarnMetadataOverride: Metadata was overridden (host, basePath)
+//   - WarnMetadataOverride: The first document has no paths, and what it says
+//     about where paths are served was replaced
+//   - WarnPathPrefixFolded: A basePath or server path became part of the path keys
+//   - WarnServersPerPath: Each path item states its own document's servers
+//   - WarnSchemesPerOperation: Each operation states its own document's schemes
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.

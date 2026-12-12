@@ -46,6 +46,13 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		result.CollisionDetails = NewCollisionReport()
 	}
 
+	// Before anything reads a source, since this replaces the ones whose paths
+	// the joined document's host, basePath and schemes would misstate.
+	if err := j.mountOAS2(sources, docs, result); err != nil {
+		return nil, err
+	}
+	baseDoc = sources[0]
+
 	// Create the joined document starting with the base
 	joined := &parser.OAS2Document{
 		Swagger:             baseDoc.Swagger,
@@ -153,7 +160,7 @@ func (j *Joiner) mergeOAS2Document(joined *parser.OAS2Document, oas2Doc *parser.
 	}
 
 	// Merge arrays and metadata
-	j.mergeOAS2Arrays(joined, oas2Doc, ctx, result)
+	j.mergeOAS2Arrays(joined, oas2Doc, ctx)
 
 	return nil
 }
@@ -382,9 +389,8 @@ func (j *Joiner) mergeOAS2Components(joined, source *parser.OAS2Document, ctx do
 }
 
 // mergeOAS2Arrays merges array fields and handles metadata
-func (j *Joiner) mergeOAS2Arrays(joined, source *parser.OAS2Document, ctx documentContext, result *JoinResult) {
+func (j *Joiner) mergeOAS2Arrays(joined, source *parser.OAS2Document, ctx documentContext) {
 	if j.config.MergeArrays && ctx.docIndex > 0 {
-		joined.Schemes = j.mergeUniqueStrings(joined.Schemes, source.Schemes)
 		joined.Consumes = j.mergeUniqueStrings(joined.Consumes, source.Consumes)
 		joined.Produces = j.mergeUniqueStrings(joined.Produces, source.Produces)
 		joined.Security = append(joined.Security, copySecurityRequirements(source.Security)...)
@@ -393,12 +399,7 @@ func (j *Joiner) mergeOAS2Arrays(joined, source *parser.OAS2Document, ctx docume
 	if ctx.docIndex > 0 {
 		joined.Tags = j.mergeTags(joined.Tags, source.Tags)
 
-		if source.Host != "" && source.Host != joined.Host {
-			result.AddWarning(NewMetadataOverrideWarning("host", joined.Host, source.Host, ctx.filePath))
-		}
-		if source.BasePath != "" && source.BasePath != joined.BasePath {
-			result.AddWarning(NewMetadataOverrideWarning("basePath", joined.BasePath, source.BasePath, ctx.filePath))
-		}
+		// host, basePath and schemes are settled by mountOAS2 before the merge.
 
 		// Info object is always taken from the first document
 		// Additional info sections from subsequent documents are ignored

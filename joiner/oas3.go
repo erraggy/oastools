@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -44,6 +45,11 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	if j.config.CollisionReport {
 		result.CollisionDetails = NewCollisionReport()
 	}
+
+	// Before anything reads a source, since this replaces every one when the
+	// joined document's servers would misstate where a path is served.
+	j.mountOAS3(sources, docs, result)
+	baseDoc = sources[0]
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
@@ -109,7 +115,9 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		}
 
 		// Merge webhooks (OAS 3.1+)
-		for name, webhook := range oas3Doc.Webhooks {
+		// In name order, so the collision reported is the same on every run.
+		for _, name := range maputil.SortedKeys(oas3Doc.Webhooks) {
+			webhook := oas3Doc.Webhooks[name]
 			existingWebhook, exists := joined.Webhooks[name]
 			if exists {
 				jsonPath := fmt.Sprintf("$.webhooks.%s", name)
@@ -189,10 +197,8 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 			}
 		}
 
-		// Merge servers (if configured)
-		if j.config.MergeArrays && i > 0 {
-			joined.Servers = append(joined.Servers, copyServers(oas3Doc.Servers)...)
-		}
+		// servers are settled by mountOAS3 before the merge: the documents either
+		// name the same ones, which the base states, or each path item its own.
 
 		// Merge security requirements (if configured)
 		if j.config.MergeArrays && i > 0 {

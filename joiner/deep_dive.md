@@ -53,6 +53,31 @@ When merging multiple documents, name collisions are inevitable—two documents 
 
 Strategies can be set globally or per-component type (paths, schemas, other components), giving fine-grained control over merge behavior.
 
+### Where Paths Are Served
+
+A path key is only the end of a URL. The joiner keeps every operation at the URL its own document serves it at, and decides a path collision on that URL. The rules are stated once, in the [package documentation](https://pkg.go.dev/github.com/erraggy/oastools/joiner#hdr-Where_Paths_Are_Served). In short, when the documents that have paths disagree:
+
+| What differs | What the join does |
+|--------------|--------------------|
+| OAS 2.0 `basePath` | Each document's `basePath` becomes part of its path keys; the joined document has none |
+| OAS 2.0 `host` | The join is refused: OAS 2.0 has one host for every path |
+| OAS 2.0 `schemes` | Each operation that names none takes its document's |
+| OAS 3.x `servers` | Each path item states its own document's servers. A path shared by all of a document's servers is folded into its keys when the documents differ in it |
+
+```yaml
+# first.yaml:  servers: [{url: https://a.example.com/v1}], paths: {/pets: ...}
+# second.yaml: servers: [{url: https://b.example.com/v2}], paths: {/pets: ...}
+paths:
+  /v1/pets:
+    servers:
+      - url: https://a.example.com
+  /v2/pets:
+    servers:
+      - url: https://b.example.com
+```
+
+Each change is reported as a warning (`WarnPathPrefixFolded`, `WarnServersPerPath`, `WarnSchemesPerOperation`).
+
 ### Collision Handlers
 
 For advanced collision handling beyond the built-in strategies, you can register a **collision handler** callback. The handler is invoked when a collision is detected, receiving full context about both values and their sources. Handlers can:
@@ -1829,7 +1854,7 @@ func main() {
         // For other components (parameters, responses), keep left
         ComponentStrategy: joiner.StrategyAcceptLeft,
         
-        // Merge arrays (servers, security requirements)
+        // Merge arrays (security requirements)
         MergeArrays: true,
         
         // Remove duplicate tags by name
@@ -1866,7 +1891,7 @@ type JoinerConfig struct {
     
     // Tag and array handling
     DeduplicateTags bool  // Remove duplicate tags by name
-    MergeArrays     bool  // Merge servers, security, tags arrays
+    MergeArrays     bool  // Merge security, and OAS 2.0 consumes and produces
     
     // Rename strategy configuration
     RenameTemplate string              // Go template: "{{.Name}}_{{.Source}}"
