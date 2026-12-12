@@ -236,8 +236,10 @@ func WithGenericParamSeparator(sep string) BuilderOption {
 	}
 }
 
-// WithGenericIncludePackage includes package names in generic type parameters.
-// When true, Response[models.User] becomes Response_models_User_.
+// WithGenericIncludePackage includes the import path of each type in generic
+// type parameters.
+// When true, Response[models.User], with models imported from
+// github.com/org/models, becomes Response_github_com_org_models_User_.
 // Default is false.
 func WithGenericIncludePackage(include bool) BuilderOption {
 	return func(cfg *builderConfig) {

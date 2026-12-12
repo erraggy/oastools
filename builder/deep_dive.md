@@ -1336,7 +1336,7 @@ These `BuilderOption` values configure how Go generic types are represented in s
 | `WithGenericNamingConfig(config)` | Fine-grained control over generic naming |
 | `WithGenericSeparator(sep)` | Separator for generic type parameters (default: `_`) |
 | `WithGenericParamSeparator(sep)` | Separator between multiple type parameters |
-| `WithGenericIncludePackage(bool)` | Include package names in generic type parameters |
+| `WithGenericIncludePackage(bool)` | Include the import path of each type in generic type parameters |
 | `WithGenericApplyBaseCasing(bool)` | Apply base naming strategy to type parameters |
 
 [↑ Back to top](#top)

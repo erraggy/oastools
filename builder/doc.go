@@ -210,14 +210,23 @@
 // # Generic Types
 //
 // Go 1.18+ generic types are fully supported. The type parameters are included in the
-// schema name but sanitized for URI safety by replacing brackets with underscores:
+// schema name without their import paths, and the characters a schema name
+// cannot hold, such as brackets, are written as underscores:
 //
-//	Response[User] → "builder.Response_User"
-//	Map[string,int] → "builder.Map_string_int"
-//	Response[List[User]] → "builder.Response_List_User"
+//	Response[User] → "builder.Response_User_"
+//	Map[string,int] → "builder.Map_string_int_"
+//	Response[List[User]] → "builder.Response_List_User_"
+//	Response[[]User] → "builder.Response__User_"
 //
 // This ensures $ref URIs are valid and compatible with all OpenAPI tools, which may
 // not handle square brackets properly in schema references.
+//
+// Before the naming strategy is applied, a run of underscores within one type
+// parameter is written as one and a trailing one is dropped, so type
+// parameters that differ only in such characters, such as []User and *User,
+// derive the same name. The build fails for a type it cannot name
+// apart from another (see the name conflict rules); WithSchemaTypeNameFunc or
+// RegisterTypeAs gives such types names of their own.
 //
 // Generic type naming strategies control how generic types are formatted:
 //

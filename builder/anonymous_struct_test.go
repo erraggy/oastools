@@ -6,7 +6,6 @@ import (
 	"hash/crc32"
 	"net/http"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -224,10 +223,10 @@ func TestAnonymousStructInlineUses(t *testing.T) {
 				ref := b.RegisterType(anonResp[struct {
 					X int `json:"x"`
 				}]{})
+				const name = "builder.anonResp_struct_X_int_json_x_"
+				assert.Equal(t, b.SchemaRef(name), ref.Ref)
 				schemas := builtSchemas(t, b)
 				require.Len(t, schemas, 1)
-				name := extractRefName(ref.Ref)
-				assert.True(t, strings.HasPrefix(name, "builder.anonResp"), name)
 				require.Contains(t, schemas, name)
 				assertInlineObject(t, schemas[name].Properties["data"], "x")
 			})
