@@ -36,7 +36,46 @@ type oas2Address struct {
 // same reports whether two addresses name the same place. An absent basePath is
 // the root, and a host name means the same in any case.
 func (a oas2Address) same(b oas2Address) bool {
-	return strings.EqualFold(a.host, b.host) && cmp.Or(a.basePath, "/") == cmp.Or(b.basePath, "/") && slices.Equal(a.schemes, b.schemes)
+	return strings.EqualFold(a.host, b.host) && cmp.Or(a.basePath, "/") == cmp.Or(b.basePath, "/") && sameSchemes(a.schemes, b.schemes)
+}
+
+// sameSchemes reports whether two lists offer the same schemes, in any order.
+func sameSchemes(a, b []string) bool {
+	for _, scheme := range a {
+		if !slices.Contains(b, scheme) {
+			return false
+		}
+	}
+	for _, scheme := range b {
+		if !slices.Contains(a, scheme) {
+			return false
+		}
+	}
+	return true
+}
+
+// lossMessages joins what each loss says.
+func lossMessages(lost []serverLoss) string {
+	messages := make([]string, len(lost))
+	for i, loss := range lost {
+		messages[i] = loss.message
+	}
+	return strings.Join(messages, "; ")
+}
+
+// elsewhereReason says why other, at index in its list, is not at the address
+// first gives.
+func elsewhereReason(first, other *parser.Server, index int) string {
+	host, basePath, _, _ := oas2ServerParts(first)
+	h, b, _, lost := oas2ServerParts(other)
+	switch {
+	case len(lost) > 0:
+		return "servers[" + strconv.Itoa(index) + "]: " + lossMessages(lost)
+	case !strings.EqualFold(h, host) || b != basePath:
+		return "The servers name more than one address"
+	default:
+		return "The servers name a scheme in one entry and none in another, which a list of schemes cannot say"
+	}
 }
 
 // serverLoss is something about one server that OAS 2.0 cannot say.
@@ -238,7 +277,7 @@ func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *pars
 	addr, wanted := oas2Address{host: addr.host, basePath: addr.basePath}, addr.schemes
 	if len(lost) == 0 && len(elsewhere) == 0 && addr.same(root) {
 		// An operation with no scheme of its own would take the document's.
-		inherits := slices.Equal(wanted, doc.Schemes)
+		inherits := sameSchemes(wanted, doc.Schemes)
 		if inherits || (schemes != nil && len(wanted) > 0) {
 			if !inherits {
 				*schemes = wanted
@@ -251,13 +290,9 @@ func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *pars
 	var reason string
 	switch {
 	case len(lost) > 0:
-		messages := make([]string, len(lost))
-		for i, loss := range lost {
-			messages[i] = loss.message
-		}
-		reason = strings.Join(messages, "; ")
+		reason = lossMessages(lost)
 	case len(elsewhere) > 0:
-		reason = "The servers name more than one address"
+		reason = elsewhereReason(servers[first], servers[elsewhere[0]], elsewhere[0])
 	case !addr.same(root):
 		reason = "The servers name another host or basePath than the document's"
 	case schemes == nil:

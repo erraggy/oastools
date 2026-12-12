@@ -1619,9 +1619,11 @@ func TestServerThatWritesOnePartIsWritten(t *testing.T) {
 	tests := []struct {
 		name string
 		spec string
+		want oas2Address
 	}{
 		{
 			name: "only the scheme",
+			want: oas2Address{schemes: []string{"https"}},
 			spec: `
 openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -1631,6 +1633,7 @@ paths: {}
 		},
 		{
 			name: "the host and basePath",
+			want: oas2Address{host: "a.example.com", basePath: "/v1"},
 			spec: `
 openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -1640,6 +1643,7 @@ paths: {}
 		},
 		{
 			name: "only the basePath",
+			want: oas2Address{basePath: "/v1"},
 			spec: `
 openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -1650,9 +1654,12 @@ paths: {}
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			issues := issuesAt(convertSpec(t, tt.spec, "2.0"), "servers")
+			result := convertSpec(t, tt.spec, "2.0")
+			issues := issuesAt(result, "servers")
 			require.Len(t, issues, 1)
 			assert.Contains(t, issues[0].Context, "taken from servers[0]")
+			doc := oas2Of(t, result)
+			assert.Equal(t, tt.want, oas2Address{host: doc.Host, basePath: doc.BasePath, schemes: doc.Schemes})
 		})
 	}
 }
@@ -1675,6 +1682,9 @@ paths: {}
 	require.Len(t, issues, 1)
 	assert.Contains(t, issues[0].Message, "replaced by its default '8080'")
 	assert.NotContains(t, issues[0].Message, "written")
+	issues = issuesAt(result, "servers[0].variables.h")
+	require.Len(t, issues, 1)
+	assert.Contains(t, issues[0].Message, "replaced by its default ''")
 }
 
 // The report for servers below the document says what about them cannot be said.
@@ -1685,6 +1695,8 @@ func TestOverridingServersReportSaysWhy(t *testing.T) {
 		path    string
 		context string
 		absent  string
+		// whole is the reason in full, for a case that checks how it is put together.
+		whole string
 	}{
 		{
 			name: "path item at the document's address under another scheme",
@@ -1749,6 +1761,7 @@ paths:
 			path:    "paths./p.get.servers",
 			context: "a query or a fragment; Server URL uses the scheme 'grpc'",
 			absent:  "name no scheme",
+			whole:   `Server URL "grpc://a.example.com/v1?x=1" holds userinfo, a query or a fragment; Server URL uses the scheme 'grpc', which OAS 2.0 does not define`,
 		},
 		{
 			name: "operation at several addresses",
@@ -1765,6 +1778,70 @@ paths:
 			path:    "paths./p.get.servers",
 			context: "more than one address",
 			absent:  "another host or basePath",
+		},
+		{
+			name: "operation whose second server loses a part at the first's address",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1"}, {url: "https://a.example.com/v1?k=1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[1]: Server URL \"https://a.example.com/v1?k=1\" holds userinfo, a query or a fragment",
+			absent:  "more than one address",
+		},
+		{
+			name: "operation whose second server names no scheme at the first's address",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1"}, {url: "//A.example.com/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "a scheme in one entry and none in another",
+			absent:  "more than one address",
+		},
+		{
+			name: "operation at the document's host under a basePath in another case",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/V1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "another host or basePath",
+			absent:  "scheme",
+		},
+		{
+			name: "operation at one host under two basePaths",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1"}, {url: "https://a.example.com/v2"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "more than one address",
+			absent:  "none in another",
 		},
 		{
 			name: "operation at another host",
@@ -1790,6 +1867,9 @@ paths:
 			reason, _, _ := strings.Cut(issues[0].Context, ". OAS 2.0")
 			assert.Contains(t, reason, tt.context)
 			assert.NotContains(t, reason, tt.absent)
+			if tt.whole != "" {
+				assert.Equal(t, tt.whole, reason)
+			}
 		})
 	}
 }
@@ -1871,4 +1951,57 @@ schemes: [https]
 paths: {}
 `, "3.0.3")
 	assert.Empty(t, issuesAt(named, "servers"))
+}
+
+// A list of schemes says which are offered, not an order, so two lists naming
+// the same schemes say the same.
+func TestSchemesAreComparedAsASet(t *testing.T) {
+	down := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com"}, {url: "http://a.example.com"}]
+paths:
+  /p:
+    servers: [{url: "http://a.example.com"}, {url: "https://a.example.com"}]
+    get:
+      servers: [{url: "http://a.example.com"}, {url: "https://a.example.com"}]
+      responses: {"200": {description: ok}}
+  /q:
+    get:
+      servers: [{url: "http://a.example.com"}]
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc := oas2Of(t, down)
+	assert.Empty(t, issuesAt(down, "paths./p.servers"))
+	assert.Empty(t, issuesAt(down, "paths./p.get.servers"))
+	assert.Nil(t, doc.Paths["/p"].Get.Schemes)
+	assert.Equal(t, []string{"http"}, doc.Paths["/q"].Get.Schemes, "a narrower list is still written")
+
+	up := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: A.example.com
+schemes: [http, https]
+x-servers: [{url: "https://a.example.com"}, {url: "http://a.example.com"}]
+paths:
+  /p:
+    get:
+      schemes: [http, https]
+      x-servers: [{url: "https://a.example.com"}, {url: "http://a.example.com"}]
+      responses: {"200": {description: ok}}
+  /q:
+    get:
+      schemes: [http]
+      x-servers: [{url: "https://a.example.com"}, {url: "http://a.example.com"}]
+      responses: {"200": {description: ok}}
+  /r:
+    get:
+      schemes: [http, https, ws]
+      x-servers: [{url: "https://a.example.com"}, {url: "http://a.example.com"}]
+      responses: {"200": {description: ok}}
+`, "3.0.3")
+	requireIssue(t, up, "x-servers", SeverityInfo, "Servers are read from x-servers")
+	assert.Empty(t, issuesAt(up, "paths./p.get.x-servers"))
+	requireIssue(t, up, "paths./q.get.x-servers", SeverityWarning, "disagree")
+	requireIssue(t, up, "paths./r.get.x-servers", SeverityWarning, "disagree")
 }

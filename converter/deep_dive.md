@@ -459,7 +459,7 @@ servers:
   - url: http://api.example.com/v1
 ```
 
-A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath`. An operation's own `schemes` become that operation's servers at the document's `host`, and are reported and dropped when the document names none. A `host` with no `schemes` is given `https`, with an info message, since a server URL at a host is written with a scheme. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
+A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath`. An operation's own `schemes` become that operation's servers at the document's `host`, and are reported and dropped when the document names none. A `host` with no `schemes` is given `https`, with an info message. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
 
 **Request Body Extraction:**
 
@@ -615,7 +615,7 @@ x-servers:  # the list as written
   - url: https://staging.example.com/v2
 ```
 
-The servers of a path item or an operation are kept under `x-servers` on that object and reported, since OAS 2.0 describes every operation at the document's address. Two cases lose nothing but their variables' other values, which are reported as the document's are: servers that say what the document's say, and an operation whose servers name the document's host and basePath under schemes of their own, which are written as its `schemes`. Any other list is reported with what about it cannot be said, which includes a path item's servers under another scheme, since a path item has no `schemes`, and an operation's servers naming no scheme. A conversion back to OAS 3.x reads each `x-servers` as the servers list.
+The servers of a path item or an operation are kept under `x-servers` on that object and reported, since OAS 2.0 describes every operation at the document's address. Two cases lose nothing but their variables' other values, which are reported as the document's are: servers that say what the document's say (the same host, basePath and schemes, the schemes in any order), and an operation whose servers name the document's host and basePath under schemes of their own, which are written as its `schemes`. Any other list is reported with what about it cannot be said, which includes a path item's servers under another scheme, since a path item has no `schemes`, and an operation's servers naming no scheme. A conversion back to OAS 3.x reads each `x-servers` as the servers list.
 
 ### OAS 3.0 -> OAS 3.1
 
