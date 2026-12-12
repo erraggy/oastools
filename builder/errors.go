@@ -29,9 +29,17 @@ const (
 	ComponentServer ComponentType = "server"
 	// ComponentInfo indicates an error in the document's info object.
 	ComponentInfo ComponentType = "info"
+	// ComponentPathItem indicates an error in an operation of a
+	// components.pathItems entry.
+	ComponentPathItem ComponentType = "path_item"
 )
 
+// componentPathItemsPrefix begins the location of a components.pathItems entry.
+const componentPathItemsPrefix = "components.pathItems."
+
 // operationLocation tracks where an operationID was first defined.
+// Path is the API path, the webhook name, or for a components.pathItems
+// entry its location ("components.pathItems.<name>").
 type operationLocation struct {
 	Method    string
 	Path      string
@@ -54,7 +62,8 @@ type BuilderError struct {
 	Component ComponentType
 	// Method is the HTTP method (for operation/webhook errors).
 	Method string
-	// Path is the API path (for operation errors) or webhook name.
+	// Path is the API path (for operation errors), the webhook name, or
+	// "components.pathItems.<name>" (for path item errors).
 	Path string
 	// OperationID is the operation identifier (if applicable).
 	OperationID string
@@ -181,6 +190,33 @@ func NewDuplicateWebhookOperationIDError(operationID, webhookName, method string
 		OperationID:     operationID,
 		Message:         fmt.Sprintf("duplicate operationId %q", operationID),
 		FirstOccurrence: first,
+	}
+}
+
+// NewDuplicateComponentPathItemOperationIDError creates an error for a
+// duplicate operation ID in an operation of the components.pathItems entry
+// named pathItemName.
+func NewDuplicateComponentPathItemOperationIDError(operationID, pathItemName, method string, first *operationLocation) *BuilderError {
+	return &BuilderError{
+		Component:       ComponentPathItem,
+		Method:          method,
+		Path:            componentPathItemsPrefix + pathItemName,
+		OperationID:     operationID,
+		Message:         fmt.Sprintf("duplicate operationId %q", operationID),
+		FirstOccurrence: first,
+	}
+}
+
+// NewUnsupportedWebhookError creates an error for a webhook added to a document
+// whose OAS version, named by version, has no webhooks.
+func NewUnsupportedWebhookError(webhookName, version string) *BuilderError {
+	return &BuilderError{
+		Component: ComponentWebhook,
+		Path:      webhookName,
+		Message:   fmt.Sprintf("webhooks require OAS version 3.1.0 or later (version is %s)", version),
+		Context: map[string]any{
+			"min_version": "3.1.0",
+		},
 	}
 }
 

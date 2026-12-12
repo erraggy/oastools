@@ -71,7 +71,13 @@
 //
 // # Modifying Existing Documents
 //
-// Use FromDocument or FromOAS2Document to create a builder from an existing document:
+// Use FromDocument or FromOAS2Document to create a builder from an existing
+// document. A build writes every field of that document back, with what the
+// builder added merged in. A few are derived: openapi is kept as written when
+// it is a 3.x version string and is the builder's version otherwise (swagger
+// is always "2.0"), a 3.0 document with no paths gets an empty Paths Object
+// (and an OAS 2.0 document always has paths), and OASVersion is the builder's
+// version:
 //
 //	// For OAS 3.x documents
 //	b := builder.FromDocument(existingOAS3Doc)
@@ -85,7 +91,9 @@
 //
 // # Webhooks (OAS 3.1+)
 //
-// For OAS 3.1+ specifications, webhooks can be added using AddWebhook:
+// For OAS 3.1+ specifications, webhooks can be added using AddWebhook. A build
+// fails if AddWebhook was called on a builder whose version is earlier than
+// 3.1:
 //
 //	spec := builder.New(parser.OASVersion310).
 //		SetTitle("Webhook API").

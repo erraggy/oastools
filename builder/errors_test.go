@@ -48,6 +48,12 @@ func TestBuilderError_Error(t *testing.T) {
 			contains: []string{strBuilder, "webhook", "myWebhook", "duplicate", "createUser", "POST /users"},
 		},
 		{
+			name: "component path item duplicate operationID",
+			err: NewDuplicateComponentPathItemOperationIDError("x", "shared", "GET",
+				&operationLocation{Method: "GET", Path: "/b"}),
+			contains: []string{strBuilder, "path_item", "GET components.pathItems.shared", "duplicate", "x", "GET /b"},
+		},
+		{
 			name:     "schema error with cause",
 			err:      NewSchemaError("UserSchema", "deduplication failed", errors.New("hash collision")),
 			contains: []string{strBuilder, "schema", "UserSchema", "deduplication failed", "hash collision"},
@@ -208,6 +214,11 @@ func TestOperationLocation_String(t *testing.T) {
 			loc:      operationLocation{Method: "POST", Path: "userCreated", IsWebhook: true},
 			expected: "webhook userCreated (POST)",
 		},
+		{
+			name:     "component path item",
+			loc:      operationLocation{Method: "GET", Path: "components.pathItems.shared"},
+			expected: "GET components.pathItems.shared",
+		},
 	}
 
 	for _, tt := range tests {
@@ -332,6 +343,7 @@ func TestComponentType_Values(t *testing.T) {
 	assert.Equal(t, ComponentType("response"), ComponentResponse)
 	assert.Equal(t, ComponentType("security_scheme"), ComponentSecurityScheme)
 	assert.Equal(t, ComponentType("server"), ComponentServer)
+	assert.Equal(t, ComponentType("path_item"), ComponentPathItem)
 }
 
 func TestConstraintError_Is(t *testing.T) {

@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemarefs"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/joiner"
@@ -41,13 +43,21 @@ type Builder struct {
 	security     []parser.SecurityRequirement
 	externalDocs *parser.ExternalDocs
 	webhooks     map[string]*parser.PathItem // OAS 3.1+ only
+	// webhooksAdded holds the names AddWebhook was called with on a builder
+	// whose version has no webhooks (below 3.1); nil otherwise.
+	webhooksAdded map[string]struct{}
 
 	// Components (tracked separately for deduplication)
 	schemas         map[string]*parser.Schema
 	responses       map[string]*parser.Response
 	parameters      map[string]*parser.Parameter
-	requestBodies   map[string]*parser.RequestBody
 	securitySchemes map[string]*parser.SecurityScheme
+
+	// The copy FromDocument or FromOAS2Document made of its document, nil for
+	// a builder made with New. A build starts from it, so every field the
+	// builder does not own is written as the document gave it (#729).
+	source3 *parser.OAS3Document
+	source2 *parser.OAS2Document
 
 	// Reflection cache for schema generation
 	schemaCache *schemaCache
@@ -107,7 +117,6 @@ func New(version parser.OASVersion, opts ...BuilderOption) *Builder {
 		schemas:              make(map[string]*parser.Schema),
 		responses:            make(map[string]*parser.Response),
 		parameters:           make(map[string]*parser.Parameter),
-		requestBodies:        make(map[string]*parser.RequestBody),
 		securitySchemes:      make(map[string]*parser.SecurityScheme),
 		schemaCache:          newSchemaCache(),
 		errors:               make([]error, 0),
@@ -203,15 +212,19 @@ func (b *Builder) referenceSnapshot() any {
 			OASVersion:  b.version,
 		}
 	}
+	// A given document's other components (request bodies, headers, callbacks,
+	// path items and the rest) can hold schemas that reference components too.
+	components := &parser.Components{}
+	if b.source3 != nil && b.source3.Components != nil {
+		*components = *b.source3.Components
+	}
+	components.Schemas = b.schemas
+	components.Parameters = b.parameters
+	components.Responses = b.responses
 	return &parser.OAS3Document{
-		Paths:    b.paths,
-		Webhooks: b.webhooks,
-		Components: &parser.Components{
-			Schemas:       b.schemas,
-			Parameters:    b.parameters,
-			Responses:     b.responses,
-			RequestBodies: b.requestBodies,
-		},
+		Paths:      b.paths,
+		Webhooks:   b.webhooks,
+		Components: components,
 		OASVersion: b.version,
 	}
 }
@@ -286,7 +299,8 @@ func (b *Builder) SetExternalDocs(externalDocs *parser.ExternalDocs) *Builder {
 
 // AddWebhook adds a webhook to the specification (OAS 3.1+ only).
 // Webhooks are callbacks that are triggered by the API provider.
-// Returns an error during Build if used with OAS versions earlier than 3.1.
+// A build fails if AddWebhook was called on a builder whose version is
+// earlier than 3.1.
 //
 // An operation added for a webhook and method that already has one replaces it.
 // A webhook's operationId shares one namespace with the paths' operations, and
@@ -370,6 +384,13 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 		Deprecated:  cfg.deprecated,
 	}
 
+	if b.version < parser.OASVersion310 {
+		if b.webhooksAdded == nil {
+			b.webhooksAdded = make(map[string]struct{})
+		}
+		b.webhooksAdded[name] = struct{}{}
+	}
+
 	// Get or create PathItem for webhook
 	pathItem, exists := b.webhooks[name]
 	if !exists {
@@ -387,6 +408,9 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 // Returns an error if the builder was created with an OAS 3.x version,
 // or if the info object is missing or invalid (it needs a title and version; see the
 // package documentation for the full list of rules checked).
+//
+// The built document shares its maps and objects with the builder, so a
+// caller that builds again should not modify an earlier result.
 //
 // Beyond that the builder does not perform OAS specification validation. Use
 // the validator package to validate built documents.
@@ -411,34 +435,32 @@ func (b *Builder) BuildOAS2() (*parser.OAS2Document, error) {
 		return nil, err
 	}
 
-	// Create document. OAS 2.0 requires `paths`, so a document with no
-	// operations carries an empty Paths Object.
-	doc := &parser.OAS2Document{
-		Swagger:      "2.0",
-		OASVersion:   b.version,
-		Info:         b.info,
-		Paths:        b.paths,
-		Tags:         b.tags,
-		Security:     b.security,
-		ExternalDocs: b.externalDocs,
+	// Start from the given document, if any, and set the fields the builder
+	// owns. OAS 2.0 requires `paths`, so a document with no operations carries
+	// an empty Paths Object.
+	doc := &parser.OAS2Document{}
+	if b.source2 != nil {
+		*doc = *b.source2
 	}
+	doc.Swagger = "2.0"
+	doc.OASVersion = b.version
+	doc.Info = b.info
+	doc.Paths = b.paths
+	doc.Tags = b.tags
+	doc.Security = b.security
+	doc.ExternalDocs = b.externalDocs
 
-	// Add definitions (schemas)
+	// A map the builder holds nothing in keeps the given value, so nil stays
+	// nil and a non-nil empty map stays non-nil empty.
 	if len(b.schemas) > 0 {
 		doc.Definitions = b.schemas
 	}
-
-	// Add parameters
 	if len(b.parameters) > 0 {
 		doc.Parameters = b.parameters
 	}
-
-	// Add responses
 	if len(b.responses) > 0 {
 		doc.Responses = b.responses
 	}
-
-	// Add security definitions
 	if len(b.securitySchemes) > 0 {
 		doc.SecurityDefinitions = b.securitySchemes
 	}
@@ -455,6 +477,9 @@ func (b *Builder) BuildOAS2() (*parser.OAS2Document, error) {
 // Returns an error if the builder was created with OAS 2.0 version,
 // or if the info object is missing or invalid (it needs a title and version; see the
 // package documentation for the full list of rules checked).
+//
+// The built document shares its maps and objects with the builder, so a
+// caller that builds again should not modify an earlier result.
 //
 // Beyond that the builder does not perform OAS specification validation. Use
 // the validator package to validate built documents.
@@ -479,11 +504,45 @@ func (b *Builder) BuildOAS3() (*parser.OAS3Document, error) {
 		return nil, err
 	}
 
-	// Build components
-	var components *parser.Components
-	if len(b.schemas) > 0 || len(b.responses) > 0 || len(b.parameters) > 0 ||
-		len(b.requestBodies) > 0 || len(b.securitySchemes) > 0 {
-		components = &parser.Components{}
+	// Start from the given document, if any, and set the fields the builder
+	// owns.
+	doc := &parser.OAS3Document{}
+	if b.source3 != nil {
+		*doc = *b.source3
+	}
+	// FromDocument keeps the given openapi string only when it names the
+	// builder's version.
+	if doc.OpenAPI == "" {
+		doc.OpenAPI = b.version.String()
+	}
+	doc.OASVersion = b.version
+	doc.Info = b.info
+	doc.Servers = b.servers
+	doc.Tags = b.tags
+	doc.Security = b.security
+	doc.ExternalDocs = b.externalDocs
+
+	// A map the builder holds nothing in keeps the given value, so nil stays
+	// nil and a non-nil empty map stays non-nil empty. OAS 3.0 requires
+	// `paths`, so a 3.0 document with no operations has an empty Paths Object.
+	if len(b.paths) > 0 || b.version < parser.OASVersion310 {
+		doc.Paths = b.paths
+	}
+	if len(b.webhooks) > 0 {
+		doc.Webhooks = b.webhooks
+	}
+
+	// The given Components is copied before it is filled in, since the
+	// builder keeps it for the next build. A map the builder holds nothing in
+	// keeps the given value, as above.
+	if doc.Components != nil {
+		components := *doc.Components
+		doc.Components = &components
+	} else if len(b.schemas) > 0 || len(b.responses) > 0 || len(b.parameters) > 0 ||
+		len(b.securitySchemes) > 0 {
+		doc.Components = &parser.Components{}
+	}
+	if components := doc.Components; components != nil {
 		if len(b.schemas) > 0 {
 			components.Schemas = b.schemas
 		}
@@ -493,38 +552,9 @@ func (b *Builder) BuildOAS3() (*parser.OAS3Document, error) {
 		if len(b.parameters) > 0 {
 			components.Parameters = b.parameters
 		}
-		if len(b.requestBodies) > 0 {
-			components.RequestBodies = b.requestBodies
-		}
 		if len(b.securitySchemes) > 0 {
 			components.SecuritySchemes = b.securitySchemes
 		}
-	}
-
-	// Build paths. OAS 3.0 requires the field, so a document with no
-	// operations keeps an empty Paths Object there; from 3.1 it is optional and
-	// is left out.
-	var paths parser.Paths
-	if len(b.paths) > 0 || b.version < parser.OASVersion310 {
-		paths = b.paths
-	}
-
-	// Create document
-	doc := &parser.OAS3Document{
-		OpenAPI:      b.version.String(),
-		OASVersion:   b.version,
-		Info:         b.info,
-		Servers:      b.servers,
-		Paths:        paths,
-		Components:   components,
-		Tags:         b.tags,
-		Security:     b.security,
-		ExternalDocs: b.externalDocs,
-	}
-
-	// Add webhooks (OAS 3.1+ only)
-	if len(b.webhooks) > 0 {
-		doc.Webhooks = b.webhooks
 	}
 
 	// Rewrite references if schema aliases exist
@@ -533,6 +563,20 @@ func (b *Builder) BuildOAS3() (*parser.OAS3Document, error) {
 	}
 
 	return doc, nil
+}
+
+// webhookVersionErrors returns an error for each webhook name AddWebhook was
+// called with on a builder whose version has no webhooks (below 3.1), in
+// sorted name order.
+func (b *Builder) webhookVersionErrors() []*BuilderError {
+	if len(b.webhooksAdded) == 0 {
+		return nil
+	}
+	errs := make([]*BuilderError, 0, len(b.webhooksAdded))
+	for _, name := range maputil.SortedKeys(b.webhooksAdded) {
+		errs = append(errs, NewUnsupportedWebhookError(name, b.version.String()))
+	}
+	return errs
 }
 
 // applySchemaAliases rewrites schema references using the deduplicated alias map.
@@ -563,8 +607,9 @@ func (b *Builder) prepareBuild() error {
 		return nil
 	}
 	b.DeduplicateSchemas()
-	// The first check passed, so b.errors was empty and the document's info
-	// and operationIds, which deduplication does not touch, were in order.
+	// The first check passed, so b.errors was empty and the document's info,
+	// operationIds and webhooks, which deduplication does not touch, were in
+	// order.
 	if len(b.errors) == 0 {
 		return nil
 	}
@@ -573,22 +618,26 @@ func (b *Builder) prepareBuild() error {
 
 // checkErrors checks for accumulated errors during building.
 // The builder does not perform full OAS specification validation; it checks
-// only the info object, through infoErrors, and that each operationId is used
-// once, through duplicateOperationIDErrors. Use the validator package to
-// validate the rest of a built document.
+// only the info object, through infoErrors, that each operationId is used
+// once, through duplicateOperationIDErrors, and that no webhook is added below
+// OAS 3.1, through webhookVersionErrors. Use the validator package to validate
+// the rest of a built document.
 //
 // Returns a BuilderErrors collection if there are errors, which provides
 // detailed locality information for each error including component type,
 // HTTP method, path, and operationID context.
 func (b *Builder) checkErrors() error {
-	// Info and operationId errors are computed here, not stored in b.errors,
-	// so a failed build does not affect a later one.
+	// Info, operationId and webhook version errors are computed here, not
+	// stored in b.errors, so a failed build does not affect a later one.
 	errs := b.errors
-	infoErrs, idErrs := b.infoErrors(), b.duplicateOperationIDErrors()
-	if len(infoErrs)+len(idErrs) > 0 {
-		errs = make([]error, 0, len(b.errors)+len(infoErrs)+len(idErrs))
+	infoErrs, idErrs, webhookErrs := b.infoErrors(), b.duplicateOperationIDErrors(), b.webhookVersionErrors()
+	if len(infoErrs)+len(idErrs)+len(webhookErrs) > 0 {
+		errs = make([]error, 0, len(b.errors)+len(infoErrs)+len(idErrs)+len(webhookErrs))
 		errs = append(errs, b.errors...)
 		for _, e := range idErrs {
+			errs = append(errs, e)
+		}
+		for _, e := range webhookErrs {
 			errs = append(errs, e)
 		}
 		for _, e := range infoErrs {
@@ -642,12 +691,24 @@ func (b *Builder) BuildResult() (*parser.ParseResult, error) {
 	return &parser.ParseResult{
 		SourcePath:   strBuilder,
 		SourceFormat: parser.SourceFormatYAML,
-		Version:      b.version.String(),
+		Version:      documentVersion(doc),
 		OASVersion:   b.version,
 		Document:     doc,
 		Errors:       make([]error, 0),
 		Warnings:     make([]string, 0),
 	}, nil
+}
+
+// documentVersion returns the version string a built document declares, as
+// the parser reports it in ParseResult.Version.
+func documentVersion(doc any) string {
+	switch d := doc.(type) {
+	case *parser.OAS3Document:
+		return d.OpenAPI
+	case *parser.OAS2Document:
+		return d.Swagger
+	}
+	return ""
 }
 
 // MarshalYAML returns the document as YAML bytes.
@@ -733,111 +794,84 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 }
 
 // FromDocument creates a builder from an existing OAS3Document.
-// This allows modifying an existing document by adding operations. The builder
-// works on a copy, so doc is left as given.
+// This allows modifying an existing document by adding operations, webhooks
+// and components. The builder works on a copy, so doc is left as given.
+//
+// A build writes every field of doc back: what the builder adds is merged into
+// the paths, webhooks and the components it manages (schemas, responses,
+// parameters and security schemes), and every other field, such as $self,
+// jsonSchemaDialect, the other component maps and specification extensions,
+// is carried as given. Three are derived: openapi is kept as written when it
+// is a 3.x version string and is the builder's version otherwise, a 3.0
+// document with no paths is built with an empty Paths Object, and OASVersion
+// is the builder's version. Any other nil field stays nil and a non-nil empty
+// one stays non-nil empty, so `paths: {}` and `components: {}` are written as
+// given.
+//
+// The builder's version is the one doc.OpenAPI names when that is a 3.x
+// version, else doc.OASVersion when that is a 3.x version, else the latest.
 //
 // For OAS 2.0 documents, use FromOAS2Document instead.
 func FromDocument(doc *parser.OAS3Document) *Builder {
 	doc = doc.DeepCopy()
-	version, ok := parser.ParseVersion(doc.OpenAPI)
-	if !ok {
+	parsed, ok := parser.ParseVersion(doc.OpenAPI)
+	version := parsed
+	if !ok || version == parser.OASVersion20 {
 		version = parser.OASVersion321 // Default to latest
+		if doc.OASVersion.IsValid() && doc.OASVersion != parser.OASVersion20 {
+			version = doc.OASVersion
+		}
+	}
+	// A string naming the version the builder builds is written back as
+	// given (a later patch such as 3.0.5 included); any other is replaced.
+	if version != parsed {
+		doc.OpenAPI = ""
 	}
 
 	b := New(version)
+	b.source3 = doc
 	b.info = doc.Info
 	b.servers = doc.Servers
 	b.tags = doc.Tags
 	b.security = doc.Security
 	b.externalDocs = doc.ExternalDocs
-
-	// Copy paths
-	if doc.Paths != nil {
-		for path, item := range doc.Paths {
-			b.paths[path] = item
-		}
-	}
-
-	// Copy components
+	maps.Copy(b.paths, doc.Paths)
+	maps.Copy(b.webhooks, doc.Webhooks)
 	if doc.Components != nil {
-		if doc.Components.Schemas != nil {
-			for name, schema := range doc.Components.Schemas {
-				b.schemas[name] = schema
-			}
-		}
-		if doc.Components.Responses != nil {
-			for name, resp := range doc.Components.Responses {
-				b.responses[name] = resp
-			}
-		}
-		if doc.Components.Parameters != nil {
-			for name, param := range doc.Components.Parameters {
-				b.parameters[name] = param
-			}
-		}
-		if doc.Components.RequestBodies != nil {
-			for name, rb := range doc.Components.RequestBodies {
-				b.requestBodies[name] = rb
-			}
-		}
-		if doc.Components.SecuritySchemes != nil {
-			for name, ss := range doc.Components.SecuritySchemes {
-				b.securitySchemes[name] = ss
-			}
-		}
+		maps.Copy(b.schemas, doc.Components.Schemas)
+		maps.Copy(b.responses, doc.Components.Responses)
+		maps.Copy(b.parameters, doc.Components.Parameters)
+		maps.Copy(b.securitySchemes, doc.Components.SecuritySchemes)
 	}
-
 	return b
 }
 
 // FromOAS2Document creates a builder from an existing OAS2Document (Swagger 2.0).
-// This allows modifying an existing document by adding operations. The builder
-// works on a copy, so doc is left as given.
+// This allows modifying an existing document by adding operations and
+// definitions. The builder works on a copy, so doc is left as given.
+//
+// A build writes every field of doc back: what the builder adds is merged into
+// the paths, definitions, parameters, responses and security definitions, and
+// every other field, such as host, basePath, schemes, consumes, produces and
+// specification extensions, is carried as given. Three are derived: swagger
+// is "2.0", OASVersion is the builder's version, and paths is always written,
+// as an empty Paths Object when doc has none. Any other nil field stays nil
+// and a non-nil empty one stays non-nil empty.
 //
 // For OAS 3.x documents, use FromDocument instead.
 func FromOAS2Document(doc *parser.OAS2Document) *Builder {
 	doc = doc.DeepCopy()
 	b := New(parser.OASVersion20)
+	b.source2 = doc
 	b.info = doc.Info
 	b.tags = doc.Tags
 	b.security = doc.Security
 	b.externalDocs = doc.ExternalDocs
-
-	// Copy paths
-	if doc.Paths != nil {
-		for path, item := range doc.Paths {
-			b.paths[path] = item
-		}
-	}
-
-	// Copy definitions (schemas)
-	if doc.Definitions != nil {
-		for name, schema := range doc.Definitions {
-			b.schemas[name] = schema
-		}
-	}
-
-	// Copy parameters
-	if doc.Parameters != nil {
-		for name, param := range doc.Parameters {
-			b.parameters[name] = param
-		}
-	}
-
-	// Copy responses
-	if doc.Responses != nil {
-		for name, resp := range doc.Responses {
-			b.responses[name] = resp
-		}
-	}
-
-	// Copy security definitions
-	if doc.SecurityDefinitions != nil {
-		for name, ss := range doc.SecurityDefinitions {
-			b.securitySchemes[name] = ss
-		}
-	}
-
+	maps.Copy(b.paths, doc.Paths)
+	maps.Copy(b.schemas, doc.Definitions)
+	maps.Copy(b.parameters, doc.Parameters)
+	maps.Copy(b.responses, doc.Responses)
+	maps.Copy(b.securitySchemes, doc.SecurityDefinitions)
 	return b
 }
 
