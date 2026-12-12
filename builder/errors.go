@@ -29,17 +29,9 @@ const (
 	ComponentServer ComponentType = "server"
 	// ComponentInfo indicates an error in the document's info object.
 	ComponentInfo ComponentType = "info"
-	// ComponentPathItem indicates an error in an operation of a
-	// components.pathItems entry.
-	ComponentPathItem ComponentType = "path_item"
 )
 
-// componentPathItemsPrefix begins the location of a components.pathItems entry.
-const componentPathItemsPrefix = "components.pathItems."
-
 // operationLocation tracks where an operationID was first defined.
-// Path is the API path, the webhook name, or for a components.pathItems
-// entry its location ("components.pathItems.<name>").
 type operationLocation struct {
 	Method    string
 	Path      string
@@ -62,8 +54,7 @@ type BuilderError struct {
 	Component ComponentType
 	// Method is the HTTP method (for operation/webhook errors).
 	Method string
-	// Path is the API path (for operation errors), the webhook name, or
-	// "components.pathItems.<name>" (for path item errors).
+	// Path is the API path (for operation errors) or webhook name.
 	Path string
 	// OperationID is the operation identifier (if applicable).
 	OperationID string
@@ -187,20 +178,6 @@ func NewDuplicateWebhookOperationIDError(operationID, webhookName, method string
 		Component:       ComponentWebhook,
 		Method:          method,
 		Path:            webhookName,
-		OperationID:     operationID,
-		Message:         fmt.Sprintf("duplicate operationId %q", operationID),
-		FirstOccurrence: first,
-	}
-}
-
-// NewDuplicateComponentPathItemOperationIDError creates an error for a
-// duplicate operation ID in an operation of the components.pathItems entry
-// named pathItemName.
-func NewDuplicateComponentPathItemOperationIDError(operationID, pathItemName, method string, first *operationLocation) *BuilderError {
-	return &BuilderError{
-		Component:       ComponentPathItem,
-		Method:          method,
-		Path:            componentPathItemsPrefix + pathItemName,
 		OperationID:     operationID,
 		Message:         fmt.Sprintf("duplicate operationId %q", operationID),
 		FirstOccurrence: first,

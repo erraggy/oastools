@@ -342,9 +342,30 @@ func ResolveName(token string, keys map[string]struct{}) string {
 // The per-tree walk is EachRef, which reads every keyword a subschema can
 // hide under. Its reference locations go unused here.
 func Collect(doc any) (*Distinct, error) {
+	return CollectAliased(doc, nil)
+}
+
+// CollectAliased is Collect for a document whose references can still name
+// schemas an earlier deduplication folded away. aliases maps each such name to
+// the name it was folded into, and a reference to it counts as a reference to
+// that name. An alias doc's components declare is a schema of its own and is
+// not followed.
+func CollectAliased(doc any, aliases map[string]string) (*Distinct, error) {
 	// Deduplication is handed the component map's own keys, so a reference has
-	// to be resolved to one of those before it can be counted against them.
+	// to be resolved to one of those before it can be counted against them. An
+	// alias is a key too, so an escaped reference to one resolves to it.
 	keys := ComponentSchemaNames(doc)
+	var follow map[string]string
+	for alias, target := range aliases {
+		if _, declared := keys[alias]; declared {
+			continue
+		}
+		if follow == nil {
+			follow = make(map[string]string, len(aliases))
+		}
+		follow[alias] = target
+		keys[alias] = struct{}{}
+	}
 
 	d := &Distinct{trees: make(map[string]map[string]struct{})}
 	trees := 0
@@ -355,6 +376,9 @@ func Collect(doc any) (*Distinct, error) {
 			tree := strconv.Itoa(trees)
 			EachRef(schema, "", func(token, _ string) {
 				name := ResolveName(token, keys)
+				if target, ok := follow[name]; ok {
+					name = target
+				}
 				holders := d.trees[name]
 				if holders == nil {
 					holders = make(map[string]struct{}, 1)

@@ -74,10 +74,13 @@
 // Use FromDocument or FromOAS2Document to create a builder from an existing
 // document. A build writes every field of that document back, with what the
 // builder added merged in. A few are derived: openapi is kept as written when
-// it is a 3.x version string and is the builder's version otherwise (swagger
-// is always "2.0"), a 3.0 document with no paths gets an empty Paths Object
-// (and an OAS 2.0 document always has paths), and OASVersion is the builder's
-// version:
+// it is a 3.x version with no prerelease suffix and is the builder's version
+// otherwise (swagger is always "2.0"), a 3.0 document with no paths gets an
+// empty Paths Object (and an OAS 2.0 document always has paths), and
+// OASVersion is the builder's version. An empty map inside components (such
+// as `schemas: {}`) or an empty OAS 2.0 definitions, parameters, responses or
+// securityDefinitions map stays in the built document but the writers leave it
+// out, as for a parsed document:
 //
 //	// For OAS 3.x documents
 //	b := builder.FromDocument(existingOAS3Doc)

@@ -557,10 +557,26 @@ info:
   version: "1"
 webhooks: {}
 `,
-			check: func(t *testing.T, doc any, _, _ string) {
+			check: func(t *testing.T, doc any, asYAML, asJSON string) {
 				webhooks := doc.(*parser.OAS3Document).Webhooks
 				assert.NotNil(t, webhooks)
 				assert.Empty(t, webhooks)
+				wantYAML, wantJSON := parserText(t, `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+webhooks: {}
+`)
+				assert.Contains(t, wantYAML, "webhooks: {}", "the parser writes webhooks: {}")
+				assert.Equal(t, wantYAML, asYAML)
+				assert.Equal(t, wantJSON, asJSON)
+				// With no paths or components, 3.1 accepts the document only
+				// because it holds webhooks.
+				for _, out := range []string{asYAML, asJSON} {
+					reparsed, err := parser.New().ParseBytes([]byte(out))
+					require.NoError(t, err)
+					assert.Empty(t, reparsed.Errors)
+				}
 			},
 		},
 		{
@@ -629,6 +645,181 @@ func TestFromDocumentChecksWebhookOperationIDs(t *testing.T) {
 		})
 		assert.Equal(t, []string{"POST created: x first at GET /a"}, duplicateOperationIDs(t, b))
 	})
+}
+
+// TestFromDocumentBuildsAResolvedPathItemReference builds documents parsed with
+// their references resolved, where a path or webhook holds a copy of the
+// component path item it references.
+func TestFromDocumentBuildsAResolvedPathItemReference(t *testing.T) {
+	tests := []struct {
+		name      string
+		spec      string
+		path      string
+		webhook   string
+		pathItems []string
+	}{
+		{
+			name: "a path referencing a component path item",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths:
+  /pets:
+    $ref: '#/components/pathItems/Pets'
+components:
+  pathItems:
+    Pets:
+      get:
+        operationId: listPets
+        responses:
+          "200":
+            description: ok
+`,
+			path:      "/pets",
+			pathItems: []string{"Pets"},
+		},
+		{
+			name: "an operation with a recursive response schema",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths:
+  /pets:
+    $ref: '#/components/pathItems/Pets'
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        next:
+          $ref: '#/components/schemas/Node'
+  pathItems:
+    Pets:
+      get:
+        operationId: listPets
+        responses:
+          "200":
+            description: ok
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/Node'
+`,
+			path:      "/pets",
+			pathItems: []string{"Pets"},
+		},
+		{
+			name: "a chain of component path items",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths:
+  /pets:
+    $ref: '#/components/pathItems/A'
+components:
+  pathItems:
+    A:
+      $ref: '#/components/pathItems/B'
+    B:
+      get:
+        operationId: listPets
+        responses:
+          "200":
+            description: ok
+`,
+			path:      "/pets",
+			pathItems: []string{"A", "B"},
+		},
+		{
+			name: "a webhook referencing a component path item",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+webhooks:
+  petAdded:
+    $ref: '#/components/pathItems/PetAdded'
+components:
+  pathItems:
+    PetAdded:
+      post:
+        operationId: petAdded
+        responses:
+          "200":
+            description: ok
+`,
+			webhook:   "petAdded",
+			pathItems: []string{"PetAdded"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)), parser.WithResolveRefs(true))
+			require.NoError(t, err)
+			require.Empty(t, result.Errors)
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+
+			b := FromDocument(doc)
+			assert.False(t, b.repeatsAnOperationID(), "no repeat to sort out")
+			built, err := b.BuildOAS3()
+			require.NoError(t, err)
+			if tt.path != "" {
+				assert.NotNil(t, built.Paths[tt.path])
+			}
+			if tt.webhook != "" {
+				assert.NotNil(t, built.Webhooks[tt.webhook])
+			}
+			require.NotNil(t, built.Components)
+			for _, name := range tt.pathItems {
+				assert.Contains(t, built.Components.PathItems, name)
+			}
+		})
+	}
+}
+
+// TestFromDocumentLeavesComponentPathItemsOutOfTheOperationIDCheck builds a
+// document, parsed with its references resolved, where /a and /b repeat an
+// operationId and /pets references a component path item: only the repeat is
+// reported, and the component's operation is not counted a second time.
+func TestFromDocumentLeavesComponentPathItemsOutOfTheOperationIDCheck(t *testing.T) {
+	spec := `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths:
+  /a:
+    get:
+      operationId: dup
+      responses:
+        "200":
+          description: ok
+  /b:
+    get:
+      operationId: dup
+      responses:
+        "200":
+          description: ok
+  /pets:
+    $ref: '#/components/pathItems/Pets'
+components:
+  pathItems:
+    Pets:
+      get:
+        operationId: listPets
+        responses:
+          "200":
+            description: ok
+`
+	result, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)), parser.WithResolveRefs(true))
+	require.NoError(t, err)
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+
+	assert.Equal(t, []string{"GET /b: dup first at GET /a"}, duplicateOperationIDs(t, FromDocument(doc)))
 }
 
 func TestFromDocumentAddsBuilderStateToTheDocument(t *testing.T) {
@@ -779,65 +970,15 @@ func validatorDuplicateOperationIDs(t *testing.T, doc *parser.OAS3Document) []st
 	return found
 }
 
-func TestFromDocumentChecksComponentPathItemOperationIDs(t *testing.T) {
-	ok := WithResponse(http.StatusOK, struct{}{})
+// TestFromDocumentOperationIDCheckAgreesWithTheValidator holds the build-time
+// duplicate operationId check over paths and webhooks to what the validator
+// reports for the same document.
+func TestFromDocumentOperationIDCheckAgreesWithTheValidator(t *testing.T) {
 	get := func(id string) *parser.PathItem {
 		return &parser.PathItem{Get: &parser.Operation{OperationID: id}}
 	}
 	info := &parser.Info{Title: "t", Version: "1"}
-	withSharedItem := func() *parser.OAS3Document {
-		return &parser.OAS3Document{
-			OpenAPI:    "3.2.0",
-			Info:       info,
-			Components: &parser.Components{PathItems: map[string]*parser.PathItem{"shared": get("x")}},
-		}
-	}
 
-	t.Run("a path operation the builder adds", func(t *testing.T) {
-		b := FromDocument(withSharedItem())
-		b.AddOperation(http.MethodGet, "/b", WithOperationID("x"), ok)
-		_, err := b.BuildOAS3()
-		require.EqualError(t, err, `builder: path_item GET components.pathItems.shared [operationId: x]: duplicate operationId "x" (first defined at GET /b)`)
-		var be *BuilderError
-		require.ErrorAs(t, err, &be)
-		assert.Equal(t, ComponentPathItem, be.Component)
-		assert.Equal(t, "GET", be.Method)
-		assert.Equal(t, "components.pathItems.shared", be.Path)
-		assert.Equal(t, "x", be.OperationID)
-		require.NotNil(t, be.FirstOccurrence)
-		assert.Equal(t, operationLocation{Method: "GET", Path: "/b"}, *be.FirstOccurrence)
-	})
-
-	t.Run("a webhook operation the builder adds", func(t *testing.T) {
-		b := FromDocument(withSharedItem())
-		b.AddWebhook("hook", http.MethodPost, WithOperationID("x"), ok)
-		assert.Equal(t, []string{"GET components.pathItems.shared: x first at webhook hook (POST)"}, duplicateOperationIDs(t, b))
-	})
-
-	t.Run("a component path item named first", func(t *testing.T) {
-		b := FromDocument(&parser.OAS3Document{
-			OpenAPI: "3.2.0",
-			Info:    info,
-			Components: &parser.Components{PathItems: map[string]*parser.PathItem{
-				"a": get("x"), "b": get("x"),
-			}},
-		})
-		_, err := b.BuildOAS3()
-		var be *BuilderError
-		require.ErrorAs(t, err, &be)
-		require.NotNil(t, be.FirstOccurrence)
-		assert.False(t, be.FirstOccurrence.IsWebhook)
-		assert.Equal(t, "GET components.pathItems.a", be.FirstOccurrence.String())
-	})
-
-	t.Run("a New builder is unaffected", func(t *testing.T) {
-		b := New(parser.OASVersion320).SetTitle("t").SetVersion("1")
-		b.AddOperation(http.MethodGet, "/a", WithOperationID("x"), ok)
-		b.AddWebhook("hook", http.MethodPost, WithOperationID("y"), ok)
-		assert.Empty(t, duplicateOperationIDs(t, b))
-	})
-
-	// Each document is complete as given, so the validator can judge it too.
 	tests := []struct {
 		name          string
 		doc           func() *parser.OAS3Document
@@ -845,87 +986,31 @@ func TestFromDocumentChecksComponentPathItemOperationIDs(t *testing.T) {
 		wantValidator []string
 	}{
 		{
-			name: "a path and a component path item",
+			name: "two paths among many",
 			doc: func() *parser.OAS3Document {
-				return &parser.OAS3Document{
-					OpenAPI:    "3.2.0",
-					Info:       info,
-					Paths:      parser.Paths{"/a": get("x")},
-					Components: &parser.Components{PathItems: map[string]*parser.PathItem{"shared": get("x")}},
+				paths := parser.Paths{}
+				for _, name := range []string{"/a", "/b", "/c", "/d", "/e", "/f", "/g", "/h", "/i", "/j"} {
+					paths[name] = get("id" + name)
 				}
+				paths["/c"] = get("x")
+				paths["/h"] = get("x")
+				return &parser.OAS3Document{OpenAPI: "3.2.0", Info: info, Paths: paths}
 			},
-			want:          []string{"GET components.pathItems.shared: x first at GET /a"},
-			wantValidator: []string{"components.pathItems.shared.get"},
+			want:          []string{"GET /h: x first at GET /c"},
+			wantValidator: []string{"paths./h.get"},
 		},
 		{
-			name: "a webhook and a component path item",
+			name: "a path and a webhook",
 			doc: func() *parser.OAS3Document {
 				return &parser.OAS3Document{
-					OpenAPI:    "3.2.0",
-					Info:       info,
-					Webhooks:   map[string]*parser.PathItem{"hook": {Post: &parser.Operation{OperationID: "x"}}},
-					Components: &parser.Components{PathItems: map[string]*parser.PathItem{"shared": get("x")}},
+					OpenAPI:  "3.2.0",
+					Info:     info,
+					Paths:    parser.Paths{"/a": get("x")},
+					Webhooks: map[string]*parser.PathItem{"hook": {Post: &parser.Operation{OperationID: "x"}}},
 				}
 			},
-			want:          []string{"GET components.pathItems.shared: x first at webhook hook (POST)"},
-			wantValidator: []string{"components.pathItems.shared.get"},
-		},
-		{
-			name: "two component path items among many",
-			doc: func() *parser.OAS3Document {
-				items := map[string]*parser.PathItem{}
-				for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
-					items[name] = get("id-" + name)
-				}
-				items["c"] = get("x")
-				items["h"] = get("x")
-				return &parser.OAS3Document{
-					OpenAPI:    "3.2.0",
-					Info:       info,
-					Components: &parser.Components{PathItems: items},
-				}
-			},
-			want:          []string{"GET components.pathItems.h: x first at GET components.pathItems.c"},
-			wantValidator: []string{"components.pathItems.h.get"},
-		},
-		{
-			name: "a custom method of a component path item at 3.2",
-			doc: func() *parser.OAS3Document {
-				return &parser.OAS3Document{
-					OpenAPI: "3.2.0",
-					Info:    info,
-					Paths:   parser.Paths{"/a": get("x")},
-					Components: &parser.Components{PathItems: map[string]*parser.PathItem{
-						"shared": {AdditionalOperations: map[string]*parser.Operation{"PURGE": {OperationID: "x"}}},
-					}},
-				}
-			},
-			want:          []string{"PURGE components.pathItems.shared: x first at GET /a"},
-			wantValidator: []string{"components.pathItems.shared.additionalOperations.PURGE"},
-		},
-		{
-			name: "a custom method of a component path item at 3.1",
-			doc: func() *parser.OAS3Document {
-				return &parser.OAS3Document{
-					OpenAPI: "3.1.0",
-					Info:    info,
-					Paths:   parser.Paths{"/a": get("x")},
-					Components: &parser.Components{PathItems: map[string]*parser.PathItem{
-						"shared": {AdditionalOperations: map[string]*parser.Operation{"PURGE": {OperationID: "x"}}},
-					}},
-				}
-			},
-		},
-		{
-			name: "a nil component path item",
-			doc: func() *parser.OAS3Document {
-				return &parser.OAS3Document{
-					OpenAPI:    "3.2.0",
-					Info:       info,
-					Paths:      parser.Paths{"/a": get("x")},
-					Components: &parser.Components{PathItems: map[string]*parser.PathItem{"empty": nil, "other": get("y")}},
-				}
-			},
+			want:          []string{"POST hook: x first at GET /a"},
+			wantValidator: []string{"webhooks.hook.post"},
 		},
 		{
 			name: "distinct ids everywhere",
@@ -1037,6 +1122,19 @@ func TestFromDocumentChoosesTheVersion(t *testing.T) {
 			wantVersion: parser.OASVersion312,
 		},
 		{
+			name:        "a 3.1 prerelease is replaced by its release",
+			doc:         &parser.OAS3Document{OpenAPI: "3.1.0-rc1", Info: info},
+			wantOpenAPI: "3.1.0",
+			wantVersion: parser.OASVersion310,
+		},
+		{
+			name:        "a 3.0 prerelease is replaced by its release",
+			doc:         &parser.OAS3Document{OpenAPI: "3.0.0-rc2", Info: info},
+			wantOpenAPI: "3.0.0",
+			wantVersion: parser.OASVersion300,
+			wantPaths:   true,
+		},
+		{
 			name:        "an unreadable string is replaced",
 			doc:         &parser.OAS3Document{OpenAPI: "invalid", Info: info},
 			wantOpenAPI: "3.2.1",
@@ -1104,6 +1202,29 @@ paths: {}
 		require.NoError(t, err)
 		assert.Equal(t, result.Version, server.ParseResult.Version)
 		assert.Equal(t, result.OASVersion, server.ParseResult.OASVersion)
+	})
+
+	t.Run("a prerelease with an added webhook reparses", func(t *testing.T) {
+		result, err := parser.New().ParseBytes([]byte(`openapi: 3.1.0-rc1
+info:
+  title: t
+  version: "1"
+paths: {}
+`))
+		require.NoError(t, err)
+		parsed, ok := result.OAS3Document()
+		require.True(t, ok)
+		b := FromDocument(parsed).AddWebhook("hook", http.MethodPost, WithResponse(http.StatusOK, nil))
+		asYAML, err := b.MarshalYAML()
+		require.NoError(t, err)
+		asJSON, err := b.MarshalJSON()
+		require.NoError(t, err)
+		for _, out := range [][]byte{asYAML, asJSON} {
+			reparsed, err := parser.New().ParseBytes(out)
+			require.NoError(t, err)
+			assert.Empty(t, reparsed.Errors)
+			assert.Equal(t, parser.OASVersion310, reparsed.OASVersion)
+		}
 	})
 }
 

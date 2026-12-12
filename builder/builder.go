@@ -151,6 +151,8 @@ func NewWithInfo(version parser.OASVersion, info *parser.Info) *Builder {
 // The canonical schema name is selected alphabetically. For example, if
 // "Address" and "Location" schemas are identical, "Address" becomes canonical
 // and all references to "Location" are rewritten to point to "Address".
+// Registering a different schema under a name an earlier pass kept does not
+// undo that pass.
 //
 // Returns the Builder for method chaining.
 //
@@ -173,8 +175,9 @@ func (b *Builder) DeduplicateSchemas() *Builder {
 
 	// Two schemas a single schema references are two things however alike
 	// their shapes are, so consolidating them would lose what only their names
-	// carried.
-	split, err := schemarefs.Collect(b.referenceSnapshot())
+	// carried. References are rewritten at build, so one can still name an
+	// alias from an earlier pass, and it counts as naming the alias's target.
+	split, err := schemarefs.CollectAliased(b.referenceSnapshot(), b.schemaAliases)
 	if err != nil {
 		b.errors = append(b.errors, fmt.Errorf("builder: reading schema references for deduplication failed: %w", err))
 		return b
@@ -189,7 +192,19 @@ func (b *Builder) DeduplicateSchemas() *Builder {
 		return b
 	}
 
-	// Apply results
+	// An alias from an earlier pass is kept, following its target into
+	// whatever this pass folded the target into. One whose name was added
+	// again took part in this pass as a schema, so this pass's result alone
+	// decides it.
+	for alias, target := range b.schemaAliases {
+		if _, readded := b.schemas[alias]; readded {
+			continue
+		}
+		if folded, ok := result.Aliases[target]; ok {
+			target = folded
+		}
+		result.Aliases[alias] = target
+	}
 	b.schemas = result.CanonicalSchemas
 	b.schemaAliases = result.Aliases
 
@@ -511,7 +526,7 @@ func (b *Builder) BuildOAS3() (*parser.OAS3Document, error) {
 		*doc = *b.source3
 	}
 	// FromDocument keeps the given openapi string only when it names the
-	// builder's version.
+	// builder's version with no prerelease suffix.
 	if doc.OpenAPI == "" {
 		doc.OpenAPI = b.version.String()
 	}
@@ -618,10 +633,10 @@ func (b *Builder) prepareBuild() error {
 
 // checkErrors checks for accumulated errors during building.
 // The builder does not perform full OAS specification validation; it checks
-// only the info object, through infoErrors, that each operationId is used
-// once, through duplicateOperationIDErrors, and that no webhook is added below
-// OAS 3.1, through webhookVersionErrors. Use the validator package to validate
-// the rest of a built document.
+// only the info object, through infoErrors, that each operationId under paths
+// and webhooks is used once, through duplicateOperationIDErrors, and that no
+// webhook is added below OAS 3.1, through webhookVersionErrors. Use the
+// validator package to validate the rest of a built document.
 //
 // Returns a BuilderErrors collection if there are errors, which provides
 // detailed locality information for each error including component type,
@@ -702,13 +717,11 @@ func (b *Builder) BuildResult() (*parser.ParseResult, error) {
 // documentVersion returns the version string a built document declares, as
 // the parser reports it in ParseResult.Version.
 func documentVersion(doc any) string {
-	switch d := doc.(type) {
-	case *parser.OAS3Document:
-		return d.OpenAPI
-	case *parser.OAS2Document:
-		return d.Swagger
+	if oas2, ok := doc.(*parser.OAS2Document); ok {
+		return oas2.Swagger
 	}
-	return ""
+	oas3, _ := doc.(*parser.OAS3Document)
+	return oas3.GetVersionString()
 }
 
 // MarshalYAML returns the document as YAML bytes.
@@ -802,14 +815,17 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 // parameters and security schemes), and every other field, such as $self,
 // jsonSchemaDialect, the other component maps and specification extensions,
 // is carried as given. Three are derived: openapi is kept as written when it
-// is a 3.x version string and is the builder's version otherwise, a 3.0
-// document with no paths is built with an empty Paths Object, and OASVersion
-// is the builder's version. Any other nil field stays nil and a non-nil empty
+// is a 3.x version with no prerelease suffix and is the builder's version
+// otherwise, a 3.0 document with no paths is built with an empty Paths Object,
+// and OASVersion is the builder's version. Any other nil field stays nil and a non-nil empty
 // one stays non-nil empty, so `paths: {}` and `components: {}` are written as
-// given.
+// given. An empty map inside Components stays in the built document but is
+// left out by the writers, as for a parsed document, so `components:
+// {schemas: {}}` is written as `components: {}`.
 //
 // The builder's version is the one doc.OpenAPI names when that is a 3.x
-// version, else doc.OASVersion when that is a 3.x version, else the latest.
+// version (a prerelease such as 3.1.0-rc1 names its release), else
+// doc.OASVersion when that is a 3.x version, else the latest.
 //
 // For OAS 2.0 documents, use FromOAS2Document instead.
 func FromDocument(doc *parser.OAS3Document) *Builder {
@@ -822,9 +838,12 @@ func FromDocument(doc *parser.OAS3Document) *Builder {
 			version = doc.OASVersion
 		}
 	}
-	// A string naming the version the builder builds is written back as
-	// given (a later patch such as 3.0.5 included); any other is replaced.
-	if version != parsed {
+	// A version string with no prerelease suffix naming the version the
+	// builder builds is written back as given (3.1 and a later patch such as
+	// 3.0.5 included); any other, a prerelease such as 3.1.0-rc1 included, is
+	// replaced. ParseVersion reads past a suffix only at a '-' and refuses a
+	// '+' build suffix alone.
+	if version != parsed || strings.IndexByte(doc.OpenAPI, '-') >= 0 {
 		doc.OpenAPI = ""
 	}
 
@@ -856,7 +875,9 @@ func FromDocument(doc *parser.OAS3Document) *Builder {
 // specification extensions, is carried as given. Three are derived: swagger
 // is "2.0", OASVersion is the builder's version, and paths is always written,
 // as an empty Paths Object when doc has none. Any other nil field stays nil
-// and a non-nil empty one stays non-nil empty.
+// and a non-nil empty one stays non-nil empty in the built document. The
+// writers leave out an empty definitions, parameters, responses or
+// securityDefinitions map, as for a parsed document.
 //
 // For OAS 3.x documents, use FromDocument instead.
 func FromOAS2Document(doc *parser.OAS2Document) *Builder {
