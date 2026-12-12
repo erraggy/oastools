@@ -422,48 +422,86 @@
 //     as a location keeps its keys and its servers whole. A document with no
 //     servers is served at "/", as OAS 3.x says.
 //
-// A path item that names its own servers, or holds an operation that does, is
-// not served under its document's servers alone, so its key is left as written.
-// So is one whose folded key the document already keeps for another path.
+// Three kinds of path item keep the key they were written under:
 //
-// A path item written as a $ref is placed as the item it references is, to the
-// end of a chain of references, and servers written beside the $ref are its
-// own. One that references another path of its document is placed as that
-// path is, and where the join states servers on that path it states the same
-// ones beside the $ref, since a reader may take either side's. In the rare case
-// where the two cannot be placed alike (the referencing item's folded key is
-// taken while the referenced path folds), the two sides state different
-// servers, and the specification does not say which a reader takes.
-// A $ref into paths that names no path of its document is left as written,
-// so it may come to name a key another path was folded onto.
+//   - one that names its own servers, or holds an operation that does, since it
+//     is not served under its document's servers alone
+//   - one whose folded key the document already keeps for another path
+//   - one written as a $ref to an item that keeps its key: a path item is
+//     placed as the end of its chain of references is
+//
+// A $ref into "#/paths" and a Link's operationRef follow a key that was folded.
 //
 // A server url with no host ("/v1", "./v1") is read against wherever a document
 // is retrieved from, which a join is not told. It is compared and kept as
 // written, so in the joined document it is read against wherever that document
 // is retrieved from.
 //
-// Paths are compared by key once each document's keys say as much as they can.
-// A path whose key was left as written, for any of the reasons above, is
-// therefore not found to collide with a path of another document that is
-// served at the same URL under a different key: both are kept. Two paths left
-// under one key at different URLs do collide, since one key cannot hold both,
-// and the error (in [CollisionError.Note]) or the warning says that the URLs
-// differ. That is said when every method both paths define is served at
-// different servers, or for OAS 2.0 under different schemes, and never of a
-// path item written as a $ref.
-//
-// A $ref into "#/paths" and a Link's operationRef follow a key that was folded.
-// A specification extension is left as written, since nothing says which of its
-// values names a path: that includes an "x-servers" list.
-//
-// Each of these is reported: WarnPathPrefixFolded for a document whose keys
+// Each change is reported: WarnPathPrefixFolded for a document whose keys
 // changed, WarnServersPerPath and WarnSchemesPerOperation once per join.
 //
-// Two paths that are still under one key after this collide, and the path
-// strategy decides. With a strategy that fails, every path the strategy
-// refuses, in every document, is reported in one [CollisionsError], document by
-// document and in path order within each; a single one is a [CollisionError]. An error from a collision handler is
-// returned as it is.
+// # Path Collisions
+//
+// Two paths under one key after this collide, and the path strategy decides.
+// With a strategy that fails, every path the strategy refuses, in every
+// document, is reported in one [CollisionsError], document by document and in
+// path order within each; a single one is a [CollisionError]. An error from a
+// collision handler is returned as it is.
+//
+// Two paths can share a key and still be different URLs, when one of them kept
+// its key. They collide, since one key cannot hold both, and the error (in
+// [CollisionError.Note]) or the warning says that the URLs differ. That is said
+// when every method both paths define is served at different servers, or for
+// OAS 2.0 under different schemes, and never of a path item written as a $ref.
+//
+// # What a Join Does Not Handle
+//
+// Each of these needs unusual input.
+//
+// One URL under two keys is not found when a path keeps its key:
+//
+//	# a.yaml                                  # b.yaml
+//	paths:                                    servers: [{url: https://api.example.com}]
+//	  /pets:                                  paths:
+//	    servers:                                /v1/pets: {get: ...}
+//	      - url: https://api.example.com/v1
+//	    get: ...
+//
+// Both are GET https://api.example.com/v1/pets. "/pets" has its own servers, so
+// its key is left alone, and the joined document keeps "/pets" and "/v1/pets"
+// with no collision reported.
+//
+// A $ref to a sibling path whose own key cannot move:
+//
+//	servers: [{url: https://a.example.com/v1}]
+//	paths:
+//	  /pets: {get: ...}
+//	  /copy: {$ref: '#/paths/~1pets'}
+//	  /v1/copy: {servers: [...], get: ...}   # holds the key /copy would move to
+//
+// Joined with a document under another prefix, "/pets" moves to "/v1/pets" and
+// "/copy" has to stay:
+//
+//	/copy:
+//	  $ref: '#/paths/~1v1~1pets'
+//	  servers: [{url: https://a.example.com/v1}]   # right for /copy
+//	/v1/pets:
+//	  servers: [{url: https://a.example.com}]      # right for /v1/pets
+//
+// The two sides of the $ref state different servers, and the specification
+// does not say which a reader takes.
+//
+// A $ref to a path that does not exist can start to resolve:
+//
+//	servers: [{url: https://a.example.com/v1}]
+//	paths:
+//	  /pets: {get: ...}
+//	  /alias: {$ref: '#/paths/~1v1~1pets'}   # no /v1/pets here
+//
+// The $ref is left as written. Once "/pets" moves to "/v1/pets", it names that.
+//
+// A specification extension is left as written when a key moves, an "x-servers"
+// list included, since nothing says which of its values names a path.
 //
 // # External References
 //
