@@ -50,6 +50,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	// joined document's servers would misstate where a path is served.
 	j.mountOAS3(sources, docs, result)
 	baseDoc = sources[0]
+	result.root.servers = baseDoc.Servers
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
@@ -330,7 +331,8 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 	// Get namespace prefix for this source (if configured)
 	sourcePrefix := j.getNamespacePrefix(ctx.filePath)
 
-	for name, schema := range source {
+	for _, name := range maputil.SortedKeys(source) {
+		schema := source[name]
 		// Determine the effective name for this schema
 		effectiveName := name
 
@@ -616,7 +618,8 @@ func (j *Joiner) mergePathItems(target, source map[string]*parser.PathItem, stra
 
 // mergeMap is a generic helper function to merge component maps with collision handler support.
 func mergeMap[T any](j *Joiner, target, source map[string]T, section string, collisionType CollisionType, strategy CollisionStrategy, ctx documentContext, result *JoinResult) error {
-	for name, item := range source {
+	for _, name := range maputil.SortedKeys(source) {
+		item := source[name]
 		existing, exists := target[name]
 		if exists {
 			jsonPath := fmt.Sprintf("$.%s.%s", section, name)

@@ -43,7 +43,7 @@ Inputs:
 
 [3/4] Warnings (2):
       - the documents name different servers, so each document's servers are stated on its own path items and the joined document has none of its own
-      - components.schemas 'Error' kept existing value: source specs/orders-api.yaml
+      - components.schemas 'Error' kept existing value: source /path/to/specs/orders-api.yaml
 
 [4/4] Writing merged specification...
       Output: /tmp/merged-api.yaml
@@ -67,10 +67,10 @@ Paths: 4
       served at https://users.example.com/v1
 
 Schemas: 4
-  - User
+  - CreateOrderRequest
   - Error
   - Order
-  - CreateOrderRequest
+  - User
 
 ---
 Merge completed successfully

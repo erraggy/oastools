@@ -125,7 +125,7 @@ func main() {
 	schemas := accessor.GetSchemas()
 	if schemas != nil {
 		fmt.Printf("Schemas: %d\n", len(schemas))
-		for name := range schemas {
+		for _, name := range slices.Sorted(maps.Keys(schemas)) {
 			fmt.Printf("  - %s\n", name)
 		}
 	} else {

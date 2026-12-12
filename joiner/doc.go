@@ -428,11 +428,14 @@
 //
 // A path item written as a $ref is placed as the item it references is, to the
 // end of a chain of references, and servers written beside the $ref are its
-// own. One that references another path of its document states the servers
-// that path states, since a reader may take either side's. In the rare case
+// own. One that references another path of its document is placed as that
+// path is, and where the join states servers on that path it states the same
+// ones beside the $ref, since a reader may take either side's. In the rare case
 // where the two cannot be placed alike (the referencing item's folded key is
 // taken while the referenced path folds), the two sides state different
 // servers, and the specification does not say which a reader takes.
+// A $ref into paths that names no path of its document is left as written,
+// so it may come to name a key another path was folded onto.
 //
 // Paths are compared by key once each document's keys say as much as they can.
 // A path whose key was left as written, for any of the reasons above, is

@@ -198,13 +198,13 @@ func (j *Joiner) mergePathsMap(
 				collision.FirstPath, collision.SecondPath = "paths."+leftKey, "paths."+rightKey
 				collision.FirstLine, collision.FirstColumn = j.getLocation(leftSource, leftAt)
 				collision.SecondLine, collision.SecondColumn = j.getLocation(ctx.filePath, rightAt)
-				if servedApart(target[path], pathItem, result.sharedSchemes) {
+				if servedApart(target[path], pathItem, result.root) {
 					collision.Note = differentURLsNote
 				}
 				refused = append(refused, collision)
 				continue
 			}
-			apart := servedApart(target[path], pathItem, result.sharedSchemes)
+			apart := servedApart(target[path], pathItem, result.root)
 			if j.shouldOverwrite(strategy) {
 				target[path] = pathItem
 				result.recordOrigin(sectionPaths, path, ctx)
@@ -230,38 +230,81 @@ func (j *Joiner) mergePathsMap(
 	}
 }
 
-// servedApart reports whether two path items under one key are different URLs:
-// they name different servers, or every method both define is offered under
-// different schemes on each side. shared holds the schemes an OAS 2.0 operation
-// takes when it names none.
-func servedApart(left, right *parser.PathItem, shared []string) bool {
-	if left == nil || right == nil {
-		return false
+// rootLocation is what a joined document states at its root about where its
+// paths are served, which a path item or an operation that states none takes.
+type rootLocation struct {
+	// servers is the servers list of an OAS 3.x document.
+	servers []*parser.Server
+	// schemes is the schemes list of an OAS 2.0 document.
+	schemes []string
+	// oas2 says the document is OAS 2.0, where an operation states schemes and
+	// nothing states servers.
+	oas2 bool
+}
+
+// serversOf returns the servers an operation of item is served at.
+func (root rootLocation) serversOf(item *parser.PathItem, op *parser.Operation) []*parser.Server {
+	switch {
+	case op != nil && len(op.Servers) > 0:
+		return op.Servers
+	case len(item.Servers) > 0:
+		return item.Servers
+	default:
+		return root.servers
 	}
-	if !sameServers(left.Servers, right.Servers) {
-		return true
+}
+
+// operationsApart reports whether two operations of one method, under one key,
+// are served at different URLs.
+func (root rootLocation) operationsApart(left *parser.PathItem, l *parser.Operation, right *parser.PathItem, r *parser.Operation) bool {
+	if !root.oas2 {
+		return !sameServers(root.serversOf(left, l), root.serversOf(right, r))
 	}
 	offered := func(op *parser.Operation) []string {
 		if op.Schemes == nil {
-			return shared
+			return root.schemes
 		}
 		return op.Schemes
 	}
-	apart := false
+	// An operation offered under no scheme that is written is served by
+	// whichever the document was read with, which is not known here.
+	return len(offered(l)) > 0 && len(offered(r)) > 0 && !serverurl.SameSchemes(offered(l), offered(r))
+}
+
+// servedApart reports whether two path items under one key are different URLs:
+// every method both define is served at different servers, or for OAS 2.0
+// under different schemes, on each side. Two items that share no method are
+// apart when the items themselves are served at different servers.
+func servedApart(left, right *parser.PathItem, root rootLocation) bool {
+	if left == nil || right == nil {
+		return false
+	}
+	shared := false
 	rightOps := operationFields(right)
 	for i, field := range operationFields(left) {
 		l, r := *field, *rightOps[i]
 		if l == nil || r == nil {
 			continue
 		}
-		// An operation offered under no scheme that is written is served by
-		// whichever the document was read with, which is not known here.
-		if len(offered(l)) == 0 || len(offered(r)) == 0 || serverurl.SameSchemes(offered(l), offered(r)) {
+		if !root.operationsApart(left, l, right, r) {
 			return false
 		}
-		apart = true
+		shared = true
 	}
-	return apart
+	for method, l := range left.AdditionalOperations {
+		r := right.AdditionalOperations[method]
+		if l == nil || r == nil {
+			continue
+		}
+		if !root.operationsApart(left, l, right, r) {
+			return false
+		}
+		shared = true
+	}
+	if shared {
+		return true
+	}
+	return !sameServers(root.serversOf(left, nil), root.serversOf(right, nil))
 }
 
 // pathCollisionWarning reports a path collision that was resolved, and says so
@@ -294,7 +337,7 @@ func (j *Joiner) applyPathResolution(
 	if !ok {
 		return false, fmt.Errorf("collision handler: RightValue is %T, expected *parser.PathItem", collision.RightValue)
 	}
-	apart := servedApart(target[collision.Name], pathItem, result.sharedSchemes)
+	apart := servedApart(target[collision.Name], pathItem, result.root)
 
 	switch resolution.Action {
 	case ResolutionContinue:

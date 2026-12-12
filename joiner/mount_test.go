@@ -1456,3 +1456,169 @@ func TestOperationBesideARefKeepsTheKey(t *testing.T) {
 	assert.Equal(t, []string{"/mixed", "/v1/pets", "/v2/pets"}, maputil.SortedKeys(joined.Paths))
 	assert.Equal(t, []string{"https://a.example.com/v1"}, serverURLs(joined.Paths["/mixed"].Servers))
 }
+
+// Whether two colliding paths are different URLs is asked of each method both
+// define, at the servers that method is served at.
+func TestServedApartReadsWhereEachOperationIsServed(t *testing.T) {
+	const note = "The two are served at different URLs"
+	collide := func(first, second *parser.OAS3Document) string {
+		_, err := joinDefault(parsedAs(first, "first.yaml"), parsedAs(second, "second.yaml"))
+		require.Error(t, err)
+		return err.Error()
+	}
+	at := func(root, operation []*parser.Server) *parser.OAS3Document {
+		doc := openAPIAt(root, "/x", "get")
+		doc.Paths["/x"].Get.Servers = operation
+		return doc
+	}
+
+	t.Run("operations naming different servers", func(t *testing.T) {
+		assert.Contains(t, collide(at(servers("https://a.example.com"), servers("https://one.example.com")),
+			at(servers("https://a.example.com"), servers("https://two.example.com"))), note)
+	})
+
+	t.Run("operations naming the same servers under different documents", func(t *testing.T) {
+		assert.NotContains(t, collide(at(servers("https://a.example.com"), servers("https://ops.example.com")),
+			at(servers("https://b.example.com"), servers("https://ops.example.com"))), note)
+	})
+
+	t.Run("a path item that restates its document's servers", func(t *testing.T) {
+		restated := at(servers("https://a.example.com"), nil)
+		restated.Paths["/x"].Servers = servers("https://a.example.com")
+		assert.NotContains(t, collide(restated, at(servers("https://a.example.com"), nil)), note)
+		assert.NotContains(t, collide(at(servers("https://a.example.com"), nil), restated), note)
+	})
+
+	t.Run("schemes mean nothing in OAS 3", func(t *testing.T) {
+		first, second := at(nil, nil), at(nil, nil)
+		first.Paths["/x"].Get.Schemes, second.Paths["/x"].Get.Schemes = []string{"https"}, []string{"http"}
+		assert.NotContains(t, collide(first, second), note)
+	})
+
+	t.Run("one method at one URL is a collision of one URL", func(t *testing.T) {
+		first := at(servers("https://a.example.com"), nil)
+		first.Paths["/x"].Post = &parser.Operation{OperationID: "post", Servers: servers("https://one.example.com")}
+		second := at(servers("https://a.example.com"), nil)
+		second.Paths["/x"].Post = &parser.Operation{OperationID: "post2", Servers: servers("https://two.example.com")}
+		assert.NotContains(t, collide(first, second), note)
+	})
+
+	t.Run("a method of OAS 3.2 written by name", func(t *testing.T) {
+		custom := func(url string) *parser.OAS3Document {
+			doc := &parser.OAS3Document{OpenAPI: "3.2.0", OASVersion: parser.OASVersion320, Info: &parser.Info{Title: "t", Version: "1"},
+				Servers: servers("https://a.example.com"),
+				Paths: parser.Paths{"/x": &parser.PathItem{AdditionalOperations: map[string]*parser.Operation{
+					"PURGE": {OperationID: "purge", Servers: servers(url)}, "NOTHING": nil,
+				}}}}
+			return doc
+		}
+		join := func(a, b *parser.OAS3Document) string {
+			first, second := parsedAs(a, "first.yaml"), parsedAs(b, "second.yaml")
+			for _, doc := range []*parser.ParseResult{&first, &second} {
+				doc.Version, doc.OASVersion = "3.2.0", parser.OASVersion320
+			}
+			_, err := joinDefault(first, second)
+			require.Error(t, err)
+			return err.Error()
+		}
+		assert.Contains(t, join(custom("https://one.example.com"), custom("https://two.example.com")), note)
+		assert.NotContains(t, join(custom("https://one.example.com"), custom("https://one.example.com")), note)
+	})
+
+	t.Run("no method in common", func(t *testing.T) {
+		posts := func(root []*parser.Server) *parser.OAS3Document {
+			doc := at(root, nil)
+			doc.Paths["/x"].Post, doc.Paths["/x"].Get = doc.Paths["/x"].Get, nil
+			return doc
+		}
+		assert.Contains(t, collide(at(servers("https://a.example.com/v1"), nil), posts(servers("https://b.example.com/v1"))), note)
+		assert.NotContains(t, collide(at(servers("https://a.example.com"), nil), posts(servers("https://a.example.com"))), note)
+	})
+}
+
+// Several collisions each say where the two sides are written: the line when it
+// is known, and the key a document wrote when the joined key is another.
+func TestSeveralCollisionsKeepTheirLocations(t *testing.T) {
+	parse := func(name, basePath, pad, key string) parser.ParseResult {
+		res, err := parser.ParseWithOptions(
+			parser.WithBytes(fmt.Appendf(nil, swaggerLocated, basePath, pad, key)),
+			parser.WithSourceMap(true),
+		)
+		require.NoError(t, err)
+		res.SourcePath = name
+		return *res
+	}
+	first := parse("first.yaml", "/v1", `  /cats: {}
+`, "/pets")
+	second := parse("second.yaml", "/", `  /v1/cats: {}
+`, "/v1/pets")
+	const strategy = "  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)"
+
+	_, err := JoinWithOptions(
+		WithParsed(first, second),
+		WithSourceMaps(map[string]*parser.SourceMap{"first.yaml": first.SourceMap, "second.yaml": second.SourceMap}),
+	)
+	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
+		"  '/v1/cats': first at paths./cats (line 8), also at paths./v1/cats (line 8)\n"+
+		"  '/v1/pets': first at paths./pets (line 10), also at paths./v1/pets (line 10)\n"+
+		"  First defined in:  first.yaml\n"+
+		"  Also defined in:   second.yaml\n"+strategy)
+
+	_, err = JoinWithOptions(WithParsed(first, second))
+	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
+		"  '/v1/cats': first at paths./cats, also at paths./v1/cats\n"+
+		"  '/v1/pets': first at paths./pets, also at paths./v1/pets\n"+
+		"  First defined in:  first.yaml\n"+
+		"  Also defined in:   second.yaml\n"+strategy)
+
+	_, err = JoinWithOptions(WithParsed(second, first))
+	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
+		"  '/v1/cats': first at paths./v1/cats, also at paths./cats\n"+
+		"  '/v1/pets': first at paths./v1/pets, also at paths./pets\n"+
+		"  First defined in:  second.yaml\n"+
+		"  Also defined in:   first.yaml\n"+strategy)
+
+	third := parse("third.yaml", "/v1", `  /cats: {}
+`, "/pets")
+	_, err = JoinWithOptions(
+		WithParsed(first, third),
+		WithSourceMaps(map[string]*parser.SourceMap{"first.yaml": first.SourceMap, "third.yaml": third.SourceMap}),
+	)
+	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
+		"  '/cats': first at paths./cats (line 8), also at paths./cats (line 8)\n"+
+		"  '/pets': first at paths./pets (line 10), also at paths./pets (line 10)\n"+
+		"  First defined in:  first.yaml\n"+
+		"  Also defined in:   third.yaml\n"+strategy)
+}
+
+// A refused schema collision names the same schema on every run.
+func TestRefusedSchemaCollisionNamesTheFirstByName(t *testing.T) {
+	names := []string{"Zebra", "Mango", "Alpha", "Quince", "Delta", "Kiwi", "Banana", "Yam"}
+	oas3 := func(id string) parser.ParseResult {
+		doc := openAPIAt(nil, "/"+id, id)
+		doc.Components = &parser.Components{Schemas: map[string]*parser.Schema{}, PathItems: map[string]*parser.PathItem{}}
+		for _, name := range names {
+			doc.Components.Schemas[name] = &parser.Schema{Type: "string", Description: id}
+			doc.Components.PathItems[name] = &parser.PathItem{Description: id}
+		}
+		return parsedAs(doc, id+".yaml")
+	}
+	oas2 := func(id string) parser.ParseResult {
+		doc := swaggerAt("api.example.com", nil, "/"+id, id)
+		doc.Definitions = map[string]*parser.Schema{}
+		for _, name := range names {
+			doc.Definitions[name] = &parser.Schema{Type: "string", Description: id}
+		}
+		return parsedAsOAS2(doc, id+".yaml")
+	}
+	for range 20 {
+		_, err := JoinWithOptions(WithParsed(oas3("a"), oas3("b")), WithSchemaStrategy(StrategyFailOnCollision))
+		require.ErrorContains(t, err, "collision in components.schemas: 'Alpha'")
+
+		_, err = JoinWithOptions(WithParsed(oas2("a"), oas2("b")), WithSchemaStrategy(StrategyFailOnCollision))
+		require.ErrorContains(t, err, "collision in definitions: 'Alpha'")
+
+		_, err = JoinWithOptions(WithParsed(oas3("a"), oas3("b")), WithSchemaStrategy(StrategyAcceptLeft), WithComponentStrategy(StrategyFailOnCollision))
+		require.ErrorContains(t, err, "collision in components.pathItems: 'Alpha'")
+	}
+}

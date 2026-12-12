@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -48,6 +49,7 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 	// Before anything reads a source, since this replaces the ones whose paths
 	// the joined document's host, basePath and schemes would misstate.
+	result.root.oas2 = true
 	if err := j.mountOAS2(sources, docs, result); err != nil {
 		return nil, err
 	}
@@ -179,7 +181,8 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 	// Get namespace prefix for this source (if configured)
 	sourcePrefix := j.getNamespacePrefix(ctx.filePath)
 
-	for name, schema := range source.Definitions {
+	for _, name := range maputil.SortedKeys(source.Definitions) {
+		schema := source.Definitions[name]
 		// Determine the effective name for this definition
 		effectiveName := name
 

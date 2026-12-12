@@ -213,7 +213,9 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 		})
 	}
 
-	result.sharedSchemes = schemes
+	// An operation naming no schemes takes these, which are none when the
+	// documents differ and each operation was given its own.
+	result.root.schemes = schemes
 
 	base := sources[0]
 	if base.Host == host && base.BasePath == basePath && slices.Equal(base.Schemes, schemes) {
@@ -551,8 +553,8 @@ func (p *placements) item(item *parser.PathItem, depth int) placement {
 
 // placeUnderServers returns how foldPaths places each path item of doc: as its
 // placement says. bases cuts each server to what comes before prefix. An item
-// that references another path of the document states the servers that path
-// states, since a reader may take either side's.
+// that references another path of the document has the same placement as that
+// path, and so states the same servers, since a reader may take either side's.
 func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string) func(string, *parser.PathItem) (*parser.PathItem, bool) {
 	decide := newPlacements(doc, prefix)
 	return func(key string, item *parser.PathItem) (*parser.PathItem, bool) {

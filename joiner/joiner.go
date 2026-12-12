@@ -258,10 +258,9 @@ type JoinResult struct {
 	// writtenKeys holds, per document, the key each of its folded paths was
 	// written under. A document that folded none has no entries.
 	writtenKeys []map[string]string
-	// sharedSchemes holds the schemes every OAS 2.0 document with paths names,
-	// which an operation naming none takes. It is nil when they differ, since
-	// each operation then names its own.
-	sharedSchemes []string
+	// root is what the joined document states at its root about where paths
+	// are served.
+	root rootLocation
 	// scope accumulates schema renames per source document for reference rewriting
 	scope *renameScope
 	// origins records which document contributed the value under each name, per
@@ -654,6 +653,23 @@ func (e *CollisionError) Error() string {
 		note, e.strategyHint())
 }
 
+// where says where each side of the collision is written, when that is more
+// than the section and the key say: a line is known, or a document wrote the
+// path under another key.
+func (e *CollisionError) where() string {
+	joined := e.Section + "." + e.Key
+	if e.FirstLine <= 0 && e.SecondLine <= 0 && e.FirstPath == joined && e.SecondPath == joined {
+		return ""
+	}
+	side := func(path string, line int) string {
+		if line > 0 {
+			return fmt.Sprintf("%s (line %d)", path, line)
+		}
+		return path
+	}
+	return fmt.Sprintf(": first at %s, also at %s", side(e.FirstPath, e.FirstLine), side(e.SecondPath, e.SecondLine))
+}
+
 // strategyHint names the strategy that refused the collision and the flag that
 // chooses another.
 func (e *CollisionError) strategyHint() string {
@@ -683,7 +699,7 @@ func (e *CollisionsError) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "joiner: %d collisions in %s:\n", len(e.Collisions), e.Collisions[0].Section)
 	for i, collision := range e.Collisions {
-		fmt.Fprintf(&b, "  '%s'", collision.Key)
+		fmt.Fprintf(&b, "  '%s'%s", collision.Key, collision.where())
 		if collision.Note != "" {
 			b.WriteString(" (served at different URLs)")
 		}
