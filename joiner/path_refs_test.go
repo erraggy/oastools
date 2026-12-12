@@ -17,6 +17,7 @@ func TestFoldedRef(t *testing.T) {
 	renames := map[string]string{
 		"/pets":      "/v1/pets",
 		"/pets/{id}": "/v1/pets/{id}",
+		"/pets/get":  "/v1/pets/get",
 		"/a~b":       "/v1/a~b",
 		"/100%":      "/v1/100%",
 		"/a%20b":     "/v1/a%20b",
@@ -40,6 +41,8 @@ func TestFoldedRef(t *testing.T) {
 		{name: "a key holding an escape is read as written first", ref: "#/paths/~1a%20b", want: "#/paths/~1v1~1a%20b"},
 		{name: "a percent-encoded pointer", ref: "#%2Fpaths%2F~1pets%2Fget", want: "#/paths/~1v1~1pets/get"},
 		{name: "an encoded separator after the prefix", ref: "#/paths/~1pets%2Fget", want: "#/paths/~1v1~1pets/get"},
+		{name: "a written separator inside the key", ref: "#/paths/~1pets~1get", want: "#/paths/~1v1~1pets~1get"},
+		{name: "an escape that cannot be decoded", ref: "#/paths/~1nothing%zz"},
 		{name: "an encoded separator and an encoded key", ref: "#/paths/~1pets~1%7Bid%7D%2Fget", want: "#/paths/~1v1~1pets~1{id}/get"},
 		{name: "decoded as a whole, it names the folded key and not the kept one", ref: "#/paths/~1x%20y%2Fget", want: "#/paths/~1v1~1x y/get"},
 		{name: "a key that kept its name", ref: "#/paths/~1other"},

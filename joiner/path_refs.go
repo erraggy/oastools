@@ -20,10 +20,11 @@ const pathsRefPrefix = "#/paths/"
 // document, into another document, or to a key that kept its name.
 //
 // A pointer is read as [pathutil.ResolvePointer] reads it: as written first,
-// and percent-decoded as a whole when that names nothing. A key is looked up
-// as written before it is looked up decoded, among every key of the document,
-// so a reference to a kept key that only resembles a folded one stays where it
-// is.
+// and percent-decoded as a whole when that names no key, so an encoded "/"
+// ends the key as a written one does. The written key is looked up among every
+// key of the document, so a reference to a kept key that only resembles a
+// folded one stays where it is. Whether the rest of a written pointer resolves
+// inside a kept path item is not asked.
 func foldedRef(ref string, paths parser.Paths, renames map[string]string) (folded string, ok bool) {
 	pointer, written := strings.CutPrefix(ref, pathsRefPrefix)
 	if written {
@@ -34,9 +35,6 @@ func foldedRef(ref string, paths parser.Paths, renames map[string]string) (folde
 		}
 		if _, kept := paths[exact]; kept {
 			return "", false
-		}
-		if name, found := renames[pathutil.DecodeRefToken(token)]; found {
-			return pathsRefPrefix + pathutil.EscapeRefToken(name) + tail, true
 		}
 	} else if _, found := pathutil.CutRefPrefix(ref, pathsRefPrefix); !found {
 		return "", false
