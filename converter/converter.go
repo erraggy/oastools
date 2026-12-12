@@ -41,6 +41,8 @@ const (
 	mediaTypeMultipartForm = "multipart/form-data"
 	securityTypeOAuth2     = "oauth2"
 	securityTypeHTTP       = "http"
+	securityTypeAPIKey     = "apiKey"
+	securityTypeMutualTLS  = "mutualTLS"
 )
 
 // OAuth flow names. The two versions agree on implicit and password and rename

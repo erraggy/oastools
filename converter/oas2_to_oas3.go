@@ -23,11 +23,11 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 		OpenAPI:    result.TargetVersion,
 		OASVersion: targetVersion,
 		Info:       src.Info.DeepCopy(),
-		Servers:    c.convertServers(src, result),
 		Paths:      make(map[string]*parser.PathItem),
 		Tags:       deepCopyTags(src.Tags),
 		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
+	dst.Servers = c.convertServers(src, dst.Extra, result)
 	c.dropOAS31InfoFields(dst.Info, targetVersion, result)
 	c.dropFreeTextTermsOfService(dst.Info, result)
 
@@ -101,47 +101,6 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	return nil
 }
 
-// convertServers converts OAS 2.0 host/basePath/schemes to OAS 3.x servers
-func (c *Converter) convertServers(src *parser.OAS2Document, result *ConversionResult) []*parser.Server {
-	// Pre-allocate based on number of schemes (or 1 for default)
-	schemeCount := len(src.Schemes)
-	if schemeCount == 0 {
-		schemeCount = 1
-	}
-	servers := make([]*parser.Server, 0, schemeCount)
-
-	// If no host is specified, create a default server
-	if src.Host == "" {
-		servers = append(servers, &parser.Server{
-			URL:         "/",
-			Description: "Default server",
-		})
-		c.addIssue(result, "servers", "No host specified in OAS 2.0 document, using default server", SeverityInfo)
-		return servers
-	}
-
-	schemes := src.Schemes
-	if len(schemes) == 0 {
-		schemes = []string{schemeHTTPS}
-	}
-
-	basePath := src.BasePath
-	if basePath == "" {
-		basePath = "/"
-	}
-
-	// Create a server for each scheme
-	for _, scheme := range schemes {
-		serverURL := fmt.Sprintf("%s://%s%s", scheme, src.Host, basePath)
-		servers = append(servers, &parser.Server{
-			URL:         serverURL,
-			Description: fmt.Sprintf("Server with %s scheme", scheme),
-		})
-	}
-
-	return servers
-}
-
 // convertOAS2PathItemToOAS3 converts an OAS 2.0 path item to OAS 3.x
 func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.OAS2Document, result *ConversionResult, pathPrefix string) *parser.PathItem {
 	// nil in, nil out...
@@ -174,6 +133,7 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 		Parameters:  c.convertNonBodyParameters(params, result, fmt.Sprintf("%s.parameters", pathPrefix)),
 		Extra:       parser.DeepCopyExtensions(src.Extra),
 	}
+	dst.Servers = c.restoreServers(dst.Extra, result, pathPrefix)
 
 	// Convert each standard operation using the shared helper
 	convertStandardOperations(src, dst, pathPrefix, func(op *parser.Operation, path string) *parser.Operation {
@@ -200,6 +160,9 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 		Deprecated:   src.Deprecated,
 		Security:     parser.DeepCopySecurityRequirements(src.Security),
 		Extra:        parser.DeepCopyExtensions(src.Extra),
+	}
+	if dst.Servers = c.restoreServers(dst.Extra, result, opPath); dst.Servers == nil {
+		dst.Servers = c.convertOperationSchemes(src, doc, result, opPath)
 	}
 
 	// Convert responses

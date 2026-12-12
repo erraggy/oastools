@@ -224,6 +224,7 @@ func TestOAS3ToOAS2Conversion(t *testing.T) {
 	}
 	host := u.Host
 	oas3Doc.Servers[0].URL = serverURL + "/{foo}/bar"
+	oas3Doc.Servers[0].Variables = map[string]parser.ServerVariable{"foo": {Default: "v1"}}
 	parseResult := parser.ParseResult{
 		Document:   oas3Doc,
 		Version:    "3.0.3",
@@ -246,6 +247,7 @@ func TestOAS3ToOAS2Conversion(t *testing.T) {
 	if doc.Host != host {
 		t.Errorf("Expected host to be set to %q, got %q", host, doc.Host)
 	}
+	assert.Equal(t, u.Path+"/v1/bar", doc.BasePath)
 
 	// Verify definitions were created from schemas
 	if oas3Doc.Components != nil && len(oas3Doc.Components.Schemas) > 0 {
@@ -1665,5 +1667,5 @@ paths: {}
 		assert.NotContains(t, issue.Message, "Multiple servers")
 		paths = append(paths, issue.Path)
 	}
-	assert.Contains(t, paths, "servers[1].variables")
+	assert.Contains(t, paths, "servers[1].variables.v")
 }

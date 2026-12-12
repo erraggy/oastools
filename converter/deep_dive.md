@@ -70,7 +70,7 @@ The converter follows these principles:
 - Links
 - TRACE HTTP method
 - Cookie parameters
-- Multiple servers (only first is used)
+- Servers at more than one host or basePath, and server variables (written at their defaults; the list is kept under `x-servers`)
 - Content negotiation complexity
 - Schema keywords: `writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
 
@@ -459,6 +459,8 @@ servers:
   - url: http://api.example.com/v1
 ```
 
+A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath`. An operation's own `schemes` become that operation's servers. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` that disagrees with it is reported.
+
 **Request Body Extraction:**
 
 Body parameters are extracted and converted to requestBody. A body or `formData` parameter declared on a path item belongs to every operation under it, so each operation takes it into its own request body, and the operation's own parameter of the same name overrides it (an operation's body parameter overrides the path item's whatever its name):
@@ -557,7 +559,7 @@ OAS 2.0 has no place for `components.pathItems`, `webhooks` or callbacks, so a p
 - An `operationId` must be unique, so of several paths taking the same operation only the first, by path, keeps it.
 - A chain of aliases that names a missing component, or only itself, is dropped and reported as critical.
 
-The OAS 2.0 Path Item Object has no `summary`, `description` or `servers`, which are dropped and reported.
+The OAS 2.0 Path Item Object has no `summary`, `description` or `servers`. The first two are dropped and reported; `servers` are reported and kept under `x-servers`.
 
 ### `$ref`s That Point Past a Component
 
@@ -569,7 +571,9 @@ A target the output does not hold (a dropped tuple position, a media type that w
 
 | OAS 3.0 | OAS 2.0 | Notes |
 |---------|---------|-------|
-| `servers[0]` | `host`, `basePath`, `schemes` | Only first server used |
+| `servers` | `host`, `basePath`, `schemes`, `x-servers` | See Server URL Decomposition below |
+| `http` security scheme other than `basic` | `apiKey` in the `Authorization` header | Warning issued; OAS 2.0 defines no other HTTP scheme, so the scheme name and `bearerFormat` are not kept |
+| `openIdConnect`, `mutualTLS` security schemes | Dropped | Critical issue logged |
 | `components.schemas` | `definitions` | Reference paths updated |
 | `requestBody` | `consumes` + body parameter | One schema kept, chosen by rank rather than by map order; every media type is listed in `consumes`, with a warning |
 | `webhooks` | Dropped | Critical issue logged |
@@ -587,18 +591,32 @@ A target the output does not hold (a dropped tuple position, a media type that w
 
 **Server URL Decomposition:**
 
+OAS 2.0 names one host and one basePath for the whole document, with a list of schemes. They are read from the first server, with each variable at its default, and every other server at the same host and basePath adds its scheme. What that cannot say is reported: a variable's other values, a server elsewhere, a URL relative to the document, a scheme other than `http`, `https`, `ws` and `wss`. A document with no servers gets no `host`, `basePath` or `schemes`.
+
 ```yaml
 # OAS 3.0
 servers:
-  - url: https://api.example.com/v1
-  - url: http://staging.example.com/v2  # Ignored with warning
+  - url: https://{region}.example.com/v1
+    variables:
+      region: {default: eu, enum: [eu, us]}
+  - url: http://eu.example.com/v1
+  - url: https://staging.example.com/v2  # Reported: not at the first server's host and basePath
 
 # Converts to OAS 2.0
-host: api.example.com
+host: eu.example.com
 basePath: /v1
 schemes:
   - https
+  - http
+x-servers:  # the list as written
+  - url: https://{region}.example.com/v1
+    variables:
+      region: {default: eu, enum: [eu, us]}
+  - url: http://eu.example.com/v1
+  - url: https://staging.example.com/v2
 ```
+
+The servers of a path item or an operation are kept under `x-servers` on that object and reported, since OAS 2.0 describes every operation at the document's address. An operation whose servers differ from the document's only by scheme is written with `schemes` and nothing is reported. A conversion back to OAS 3.x reads each `x-servers` as the servers list.
 
 ### OAS 3.0 -> OAS 3.1
 
@@ -922,7 +940,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Callbacks | Complete loss | Document externally |
 | Links | Complete loss | Document relationships externally |
 | Cookie params | Complete loss | Use header params if possible |
-| Multiple servers | Only first used | Document others externally |
+| Multiple servers, server variables | First server at its defaults | The list is kept under `x-servers`, which a conversion back to 3.x restores |
 | Multiple content types | Deterministic selection | `application/json` wins, then any `+json` suffix type, then the alphabetically first of the rest |
 | TRACE method | Dropped | Use custom extension if needed |
 | Schema keywords (`writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
