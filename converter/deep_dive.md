@@ -459,7 +459,7 @@ servers:
   - url: http://api.example.com/v1
 ```
 
-A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath`. An operation's own `schemes` become that operation's servers at the document's `host`, and are reported and dropped when the document names none. A `host` with no `schemes` is given `https`, with an info message. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
+A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath` (written after `/.` when it begins with two slashes, which would otherwise read as a host). An operation's own `schemes` become that operation's servers at the document's `host`, and are reported and dropped when the document names none. A `host` with no `schemes` is given `https`, with an info message. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
 
 **Request Body Extraction:**
 
@@ -590,7 +590,7 @@ A target the output does not hold (a dropped tuple position, a media type that w
 
 **Server URL Decomposition:**
 
-OAS 2.0 names one host and one basePath for the whole document, with a list of schemes. They are read from the first server, with each variable replaced by its default, and every other server at the same host and basePath adds its scheme. A server that loses a part does not add one, and neither does a server naming no scheme beside a first server that names one, or the reverse. Host names are compared ignoring case. What that cannot say is reported: a variable's other values, a server elsewhere, a URL relative to the document, a scheme other than `http`, `https`, `ws` and `wss`, a port with no host, userinfo, a query or a fragment. A document with no servers gets no `host`, `basePath` or `schemes`.
+OAS 2.0 names one host and one basePath for the whole document, with a list of schemes. They are read from the first server, with each variable replaced by its default, and every other server at the same host and basePath adds its scheme. A server that loses a part does not add one, and neither does a server naming no scheme beside a first server that names one, or the reverse. Host names are compared ignoring case, and a character outside ASCII is written as its percent-encoding. What that cannot say is reported, without repeating the URL, which may hold a credential: a variable's other values, a server elsewhere, a URL relative to the document, a scheme other than `http`, `https`, `ws` and `wss`, a port with no host, userinfo, a query or a fragment. A document with no servers gets no `host`, `basePath` or `schemes`.
 
 ```yaml
 # OAS 3.0

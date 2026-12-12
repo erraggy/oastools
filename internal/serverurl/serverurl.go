@@ -9,6 +9,7 @@ package serverurl
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/uriref"
 	"github.com/erraggy/oastools/parser"
@@ -54,7 +55,8 @@ func Expand(server *parser.Server) (expanded string, missing []string) {
 }
 
 // Prefix is what a server url says about where an API is served. Each part is
-// kept as written, percent-encoding included.
+// kept as written, percent-encoding included, but for a character outside
+// ASCII, which is given as its percent-encoding.
 type Prefix struct {
 	// Scheme is empty for a url that names none.
 	Scheme string
@@ -71,7 +73,7 @@ type Prefix struct {
 
 // Split reads a server url with no variables left in it.
 func Split(url string) (Prefix, error) {
-	ref, err := uriref.Parse(url)
+	ref, err := uriref.Parse(asURI(url))
 	if err != nil {
 		return Prefix{}, err
 	}
@@ -81,4 +83,31 @@ func Split(url string) (Prefix, error) {
 	}
 	other := ref.Userinfo != "" || ref.Query != "" || ref.Fragment != ""
 	return Prefix{Scheme: ref.Scheme, Host: host, Path: ref.Path, Other: other}, nil
+}
+
+// asURI returns url with each byte outside ASCII percent-encoded, which is how
+// RFC 3987 section 3.1 maps an IRI to the URI naming the same resource.
+func asURI(url string) string {
+	plain := 0
+	for plain < len(url) && url[plain] < utf8.RuneSelf {
+		plain++
+	}
+	if plain == len(url) {
+		return url
+	}
+
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	b.Grow(len(url) + 2*(len(url)-plain))
+	b.WriteString(url[:plain])
+	for i := plain; i < len(url); i++ {
+		if c := url[i]; c < utf8.RuneSelf {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&0x0F])
+		}
+	}
+	return b.String()
 }

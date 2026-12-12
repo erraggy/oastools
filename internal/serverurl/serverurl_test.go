@@ -114,6 +114,12 @@ func TestSplit(t *testing.T) {
 		{"https://example.com/v1?a=b", Prefix{Scheme: "https", Host: "example.com", Path: "/v1", Other: true}},
 		{"https://example.com/v1#c", Prefix{Scheme: "https", Host: "example.com", Path: "/v1", Other: true}},
 		{"https://:8080/v1", Prefix{Scheme: "https", Host: ":8080", Path: "/v1"}},
+		// A character outside ASCII is read as its percent-encoding, which names the same resource.
+		{"https://api.example.com/café", Prefix{Scheme: "https", Host: "api.example.com", Path: "/caf%C3%A9"}},
+		{"/日本", Prefix{Path: "/%E6%97%A5%E6%9C%AC"}},
+		{"https://api.example.com/café/v1?x", Prefix{Scheme: "https", Host: "api.example.com", Path: "/caf%C3%A9/v1", Other: true}},
+		{"/\x80", Prefix{Path: "/%80"}},
+		{"/.//v1/api", Prefix{Path: "/.//v1/api"}},
 	}
 
 	for _, tt := range tests {

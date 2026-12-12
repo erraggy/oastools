@@ -64,22 +64,34 @@ func lossMessages(lost []serverLoss) string {
 	return strings.Join(messages, "; ")
 }
 
-// elsewhereReason says why each of the servers elsewhere is not at the address
-// the first one gives, each reason once.
-func elsewhereReason(servers []*parser.Server, first int, elsewhere []int) string {
-	host, basePath, _, _ := oas2ServerParts(servers[first])
+// overridingReason says what about a path item's or an operation's servers
+// OAS 2.0 cannot say: what the first one loses, and why each of those elsewhere
+// is not at the address it gives. Each reason is given once.
+func overridingReason(servers []*parser.Server, first int, elsewhere []int) string {
 	var reasons []string
-	for _, index := range elsewhere {
-		h, b, _, lost := oas2ServerParts(servers[index])
-		reason := "The servers name a scheme in one entry and none in another, which a list of schemes cannot say"
-		switch {
-		case len(lost) > 0:
-			reason = "servers[" + strconv.Itoa(index) + "]: " + lossMessages(lost)
-		case !strings.EqualFold(h, host) || b != basePath:
-			reason = "The servers name more than one address"
-		}
+	add := func(reason string) {
 		if !slices.Contains(reasons, reason) {
 			reasons = append(reasons, reason)
+		}
+	}
+
+	host, basePath, scheme, lost := oas2ServerParts(servers[first])
+	if len(lost) > 0 {
+		add("servers[" + strconv.Itoa(first) + "]: " + lossMessages(lost))
+	}
+	for _, index := range elsewhere {
+		h, b, s, l := oas2ServerParts(servers[index])
+		if len(l) > 0 {
+			add("servers[" + strconv.Itoa(index) + "]: " + lossMessages(l))
+			continue
+		}
+		if !strings.EqualFold(h, host) || b != basePath {
+			add("The servers name more than one address")
+		}
+		// A first server that lost a part may have lost its scheme, so only one
+		// that lost nothing says whether it named one.
+		if len(lost) == 0 && (s == "") != (scheme == "") {
+			add("The servers name a scheme in one entry and none in another, which a list of schemes cannot say")
 		}
 	}
 	return strings.Join(reasons, "; ")
@@ -111,14 +123,14 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 	host, basePath = prefix.Host, prefix.Path
 	if strings.HasPrefix(host, ":") {
 		lost = append(lost, serverLoss{
-			fmt.Sprintf("Server URL %q names a port and no host", expanded),
+			"Server URL names a port and no host",
 			"An OAS 2.0 host is a name or an address, so host is not written",
 		})
 		host = ""
 	}
 	if prefix.Other {
 		lost = append(lost, serverLoss{
-			fmt.Sprintf("Server URL %q holds userinfo, a query or a fragment", expanded),
+			"Server URL holds userinfo, a query or a fragment",
 			"OAS 2.0 names only a host, a basePath and schemes, so the userinfo, query and fragment are not written",
 		})
 	}
@@ -127,7 +139,7 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 		basePath = "/"
 	case !strings.HasPrefix(basePath, "/"):
 		lost = append(lost, serverLoss{
-			fmt.Sprintf("Server URL %q is relative to where the document is served", expanded),
+			"Server URL is relative to where the document is served",
 			"An OAS 2.0 basePath starts at the root of the host, so basePath is not written",
 		})
 		basePath = ""
@@ -296,10 +308,8 @@ func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *pars
 
 	var reason string
 	switch {
-	case len(lost) > 0:
-		reason = lossMessages(lost)
-	case len(elsewhere) > 0:
-		reason = elsewhereReason(servers, first, elsewhere)
+	case len(lost) > 0 || len(elsewhere) > 0:
+		reason = overridingReason(servers, first, elsewhere)
 	case !addr.same(root):
 		reason = "The servers name another host or basePath than the document's"
 	case schemes == nil:
@@ -533,7 +543,13 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 				"An OAS 3.x server URL names a scheme only together with a host")
 		}
 		c.addIssue(result, "servers", "No host specified in OAS 2.0 document, using default server", SeverityInfo)
-		return []*parser.Server{{URL: cmp.Or(src.BasePath, "/"), Description: "Default server"}}
+		url := cmp.Or(src.BasePath, "/")
+		if strings.HasPrefix(url, "//") {
+			// A reference that begins with two slashes names a host, so the path
+			// follows a dot segment, which resolving the reference removes.
+			url = "/." + url
+		}
+		return []*parser.Server{{URL: url, Description: "Default server"}}
 	}
 	schemes := src.Schemes
 	if len(schemes) == 0 {

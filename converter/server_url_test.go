@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
 
+	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -1761,7 +1762,7 @@ paths:
 			path:    "paths./p.get.servers",
 			context: "a query or a fragment; Server URL uses the scheme 'grpc'",
 			absent:  "name no scheme",
-			whole:   `Server URL "grpc://a.example.com/v1?x=1" holds userinfo, a query or a fragment; Server URL uses the scheme 'grpc', which OAS 2.0 does not define`,
+			whole:   `servers[0]: Server URL holds userinfo, a query or a fragment; Server URL uses the scheme 'grpc', which OAS 2.0 does not define`,
 		},
 		{
 			name: "operation at several addresses",
@@ -1792,7 +1793,7 @@ paths:
       responses: {"200": {description: ok}}
 `,
 			path:    "paths./p.get.servers",
-			context: "servers[1]: Server URL \"https://a.example.com/v1?k=1\" holds userinfo, a query or a fragment",
+			context: "servers[1]: Server URL holds userinfo, a query or a fragment",
 			absent:  "more than one address",
 		},
 		{
@@ -1848,7 +1849,82 @@ paths:
 			path:    "paths./p.get.servers",
 			context: "servers[4]",
 			absent:  "servers[3]",
-			whole:   `The servers name a scheme in one entry and none in another, which a list of schemes cannot say; The servers name more than one address; servers[4]: Server URL "https://a.example.com/v1?q=1" holds userinfo, a query or a fragment`,
+			whole:   `The servers name a scheme in one entry and none in another, which a list of schemes cannot say; The servers name more than one address; servers[4]: Server URL holds userinfo, a query or a fragment`,
+		},
+		{
+			name: "operation whose later server is at another host and names no scheme",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1"}, {url: "//b.example.com/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "more than one address",
+			absent:  "servers[1]",
+			whole:   `The servers name more than one address; The servers name a scheme in one entry and none in another, which a list of schemes cannot say`,
+		},
+		{
+			name: "operation whose first server loses a part and whose later ones are elsewhere",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers:
+        - url: "grpc://a.example.com/v1"
+        - url: "https://b.example.com/v1"
+        - url: "https://a.example.com/v1"
+        - url: "ftp://a.example.com/v1"
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[0]",
+			absent:  "none in another",
+			whole:   `servers[0]: Server URL uses the scheme 'grpc', which OAS 2.0 does not define; The servers name more than one address; servers[3]: Server URL uses the scheme 'ftp', which OAS 2.0 does not define`,
+		},
+		{
+			name: "operation whose first server follows a null and whose later one loses a part at another host",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers:
+        - null
+        - url: "grpc://a.example.com/v1"
+        - url: "ftp://b.example.com/v2"
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[1]",
+			absent:  "more than one address",
+			whole:   `servers[1]: Server URL uses the scheme 'grpc', which OAS 2.0 does not define; servers[2]: Server URL uses the scheme 'ftp', which OAS 2.0 does not define`,
+		},
+		{
+			name: "operation whose later server loses a part at another host",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1"}, {url: "ftp://b.example.com/v2"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[1]",
+			absent:  "more than one address",
+			whole:   `servers[1]: Server URL uses the scheme 'ftp', which OAS 2.0 does not define`,
 		},
 		{
 			name: "operation at one host under two basePaths",
@@ -2047,4 +2123,104 @@ paths:
 
 	requireIssue(t, result, "x-servers", SeverityInfo, "Servers are read from x-servers")
 	assert.Empty(t, issuesAt(result, "paths./p.get.x-servers"))
+}
+
+// A server URL may hold a credential, in its userinfo or its query, so no report
+// repeats the URL.
+func TestServerReportsDoNotRepeatTheURL(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://user:secret@a.example.com/v1?token=secret"}]
+paths:
+  /a:
+    servers: [{url: "https://user:secret@:8080/v1"}]
+    get:
+      servers: [{url: "v1?token=secret"}]
+      responses: {"200": {description: ok}}
+    put:
+      servers: [{url: "https://a.example.com/v1"}, {url: "https://user:secret@a.example.com/v1"}]
+      responses: {"200": {description: ok}}
+`, "2.0")
+
+	require.Len(t, issuesAt(result, "servers[0]"), 1)
+	for _, path := range []string{"paths./a.servers", "paths./a.get.servers", "paths./a.put.servers"} {
+		require.Len(t, issuesAt(result, path), 1, "at %s", path)
+	}
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "secret", "at %s", issue.Path)
+		assert.NotContains(t, issue.Context, "secret", "at %s", issue.Path)
+	}
+}
+
+// A character outside ASCII in a server URL is written as its percent-encoding,
+// which is the same path.
+func TestServerURLOutsideASCIIKeepsItsAddress(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com/café"}]
+paths: {}
+`, "2.0")
+	doc := oas2Of(t, result)
+
+	assert.Equal(t, "api.example.com", doc.Host)
+	assert.Equal(t, "/caf%C3%A9", doc.BasePath)
+	assert.Equal(t, []string{"https"}, doc.Schemes)
+	assert.Empty(t, issuesAt(result, "servers[0]"))
+}
+
+// A reference that begins with two slashes names a host, so a basePath that
+// does is written after a dot segment, which leaves it the path it was.
+func TestHostlessBasePathIsNotReadAsAHost(t *testing.T) {
+	tests := []struct {
+		name     string
+		spec     string
+		want     string
+		wantHost string
+	}{
+		{
+			name: "two leading slashes",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+basePath: //v1/api
+paths: {}
+`,
+			want: "/.//v1/api",
+		},
+		{
+			name: "one leading slash",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+basePath: /v1/api
+paths: {}
+`,
+			want: "/v1/api",
+		},
+		{
+			name: "two leading slashes after a host",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: a.example.com
+schemes: [https]
+basePath: //v1/api
+paths: {}
+`,
+			want:     "https://a.example.com//v1/api",
+			wantHost: "a.example.com",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			servers := oas3Of(t, convertSpec(t, tt.spec, "3.0.3")).Servers
+			require.Len(t, servers, 1)
+			assert.Equal(t, tt.want, servers[0].URL)
+			prefix, err := serverurl.Split(servers[0].URL)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHost, prefix.Host)
+		})
+	}
 }
