@@ -10,7 +10,8 @@ import (
 // operationId an earlier operation of the document already uses. Paths come
 // before webhooks, each in sorted order with its methods sorted, so the
 // operation an error names as first does not depend on the order of the calls
-// that built the document.
+// that built the document. Operations under components.pathItems and callbacks
+// are not counted.
 func (b *Builder) duplicateOperationIDErrors() []*BuilderError {
 	if !b.repeatsAnOperationID() {
 		return nil

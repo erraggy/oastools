@@ -224,3 +224,152 @@ components:
 		})
 	}
 }
+
+// OAS 3.0 has no webhooks field, so an empty Webhooks is cleared when the target
+// is below 3.1 and kept otherwise. Nothing is lost, so nothing is reported.
+func TestConvertEmptyWebhooksForTarget(t *testing.T) {
+	tests := []struct {
+		name   string
+		spec   string
+		target string
+		// want is the webhooks written, or nil when none is.
+		want map[string]any
+	}{
+		{
+			name: "3.1 with paths to 3.0",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+webhooks: {}
+`,
+			target: "3.0.3",
+		},
+		{
+			name: "3.1 with only webhooks to 3.0",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+`,
+			target: "3.0.3",
+		},
+		{
+			name: "3.2 to 3.0",
+			spec: `openapi: 3.2.0
+info:
+  title: T
+  version: "1"
+paths: {}
+webhooks: {}
+`,
+			target: "3.0.0",
+		},
+		{
+			name: "3.1 to 3.2",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+`,
+			target: "3.2.0",
+			want:   map[string]any{},
+		},
+		{
+			name: "3.2 to 3.1",
+			spec: `openapi: 3.2.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+`,
+			target: "3.1.0",
+			want:   map[string]any{},
+		},
+		{
+			name: "3.0 to 3.1 gains none",
+			spec: `openapi: 3.0.3
+info:
+  title: T
+  version: "1"
+paths: {}
+`,
+			target: "3.1.0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pr, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			require.Empty(t, pr.Errors)
+
+			result, err := ConvertWithOptions(WithParsed(*pr), WithTargetVersion(tt.target))
+			require.NoError(t, err)
+			assert.True(t, result.Success)
+			for _, issue := range result.Issues {
+				assert.NotEqual(t, "webhooks", issue.Path, "unexpected issue: %s", issue.Message)
+			}
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok, "document is %T", result.Document)
+			if tt.want == nil {
+				assert.Nil(t, doc.Webhooks)
+			} else {
+				assert.NotNil(t, doc.Webhooks)
+				assert.Empty(t, doc.Webhooks)
+			}
+
+			yamlOut, err := yaml.Marshal(result.Document)
+			require.NoError(t, err)
+			jsonOut, err := json.Marshal(result.Document)
+			require.NoError(t, err)
+			for format, written := range map[string][]byte{"yaml": yamlOut, "json": jsonOut} {
+				var root map[string]any
+				require.NoError(t, yaml.Unmarshal(written, &root))
+				webhooks, ok := root["webhooks"]
+				require.Equal(t, tt.want != nil, ok, "%s: webhooks presence:\n%s", format, written)
+				if ok {
+					assert.Equal(t, tt.want, webhooks, "%s:\n%s", format, written)
+				}
+
+				again, err := parser.ParseWithOptions(parser.WithBytes(written))
+				require.NoError(t, err)
+				assert.Empty(t, again.Errors, "%s:\n%s", format, written)
+			}
+		})
+	}
+}
+
+// OAS 2.0 has no webhooks field, so an empty one is not written to a 2.0
+// target, and is not reported as lost.
+func TestConvertEmptyWebhooksToOAS2(t *testing.T) {
+	pr, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+paths: {}
+webhooks: {}
+`)))
+	require.NoError(t, err)
+	require.Empty(t, pr.Errors)
+
+	result, err := ConvertWithOptions(WithParsed(*pr), WithTargetVersion("2.0"))
+	require.NoError(t, err)
+	assert.Zero(t, result.CriticalCount)
+	for _, issue := range result.Issues {
+		assert.NotEqual(t, "webhooks", issue.Path, "unexpected issue: %s", issue.Message)
+	}
+	yamlOut, err := yaml.Marshal(result.Document)
+	require.NoError(t, err)
+	assert.NotContains(t, string(yamlOut), "webhooks")
+	jsonOut, err := json.Marshal(result.Document)
+	require.NoError(t, err)
+	assert.NotContains(t, string(jsonOut), "webhooks")
+}

@@ -595,7 +595,7 @@ func TestEqualSecurityScheme(t *testing.T) {
 			name: "Scopes nil vs empty",
 			a:    &SecurityScheme{Type: "oauth2", Scopes: nil},
 			b:    &SecurityScheme{Type: "oauth2", Scopes: map[string]string{}},
-			want: true,
+			want: false,
 		},
 		// Extra field (extensions)
 		{

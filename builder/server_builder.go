@@ -379,7 +379,7 @@ func (s *ServerBuilder) createParseResult(doc any) *parser.ParseResult {
 	return &parser.ParseResult{
 		SourcePath:   strBuilder,
 		SourceFormat: parser.SourceFormatYAML,
-		Version:      s.version.String(),
+		Version:      documentVersion(doc),
 		OASVersion:   s.version,
 		Document:     doc,
 		Errors:       make([]error, 0),

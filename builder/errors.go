@@ -184,6 +184,19 @@ func NewDuplicateWebhookOperationIDError(operationID, webhookName, method string
 	}
 }
 
+// NewUnsupportedWebhookError creates an error for a webhook added to a document
+// whose OAS version, named by version, has no webhooks.
+func NewUnsupportedWebhookError(webhookName, version string) *BuilderError {
+	return &BuilderError{
+		Component: ComponentWebhook,
+		Path:      webhookName,
+		Message:   fmt.Sprintf("webhooks require OAS version 3.1.0 or later (version is %s)", version),
+		Context: map[string]any{
+			"min_version": "3.1.0",
+		},
+	}
+}
+
 // NewUnsupportedMethodError creates an error for unsupported HTTP methods.
 func NewUnsupportedMethodError(method, path, minVersion string) *BuilderError {
 	return &BuilderError{

@@ -249,12 +249,22 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		}
 	}
 
-	// The merge writes into a non-nil Paths, but an empty Paths Object is still
-	// written out (#519), so a join of documents that declared none keeps none.
+	// The merge writes into a non-nil Paths and Webhooks, but an empty one is
+	// still written out (#519), so a join of documents that declared none keeps
+	// none.
 	if !slices.ContainsFunc(sources, func(doc *parser.OAS3Document) bool {
 		return doc.Paths != nil
 	}) {
 		joined.Paths = nil
+	}
+	// OAS 3.0 has no webhooks field, so an empty one is cleared from a result
+	// that takes a 3.0 version from its first document. The version is the parse
+	// result's, since a document built in Go carries none of its own.
+	if (len(joined.Webhooks) == 0 && result.OASVersion < parser.OASVersion310) ||
+		!slices.ContainsFunc(sources, func(doc *parser.OAS3Document) bool {
+			return doc.Webhooks != nil
+		}) {
+		joined.Webhooks = nil
 	}
 
 	result.Stats = parser.GetDocumentStats(joined)

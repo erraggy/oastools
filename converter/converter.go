@@ -595,6 +595,12 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 		c.addInfoWithContext(result, "paths", "Added an empty paths object", "OAS 3.0 requires the paths field, which the source leaves out")
 	}
 
+	// OAS 3.0 has no webhooks field. An empty one holds nothing, so it is cleared
+	// without an issue; a populated one is carried across (#565).
+	if targetVersion < parser.OASVersion310 && len(converted.Webhooks) == 0 {
+		converted.Webhooks = nil
+	}
+
 	// Report the 3.2 fixed fields when the target predates them. Gated on the
 	// target rather than on the source being 3.2, because a document may carry a
 	// 3.2 field whatever version string it declares.

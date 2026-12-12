@@ -250,3 +250,218 @@ webhooks:
 		})
 	}
 }
+
+// A join of documents that declared no `webhooks` writes none, one that any
+// document declared, even empty, is kept, and declared webhooks are merged.
+func TestJoinWebhooksPresence(t *testing.T) {
+	tests := []struct {
+		name  string
+		specs []string
+		// want is the joined webhooks as written, or nil when none is.
+		want map[string]any
+	}{
+		{
+			name: "3.0 documents",
+			specs: []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `openapi: 3.0.3
+info:
+  title: B
+  version: "1"
+paths: {}
+`},
+		},
+		{
+			name: "3.1 documents declaring none",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+components:
+  schemas:
+    Pet:
+      type: object
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+paths: {}
+`},
+		},
+		{
+			name: "second declares empty",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+paths: {}
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+webhooks: {}
+`},
+			want: map[string]any{},
+		},
+		{
+			name: "first declares empty",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+webhooks: {}
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+components:
+  schemas:
+    Pet:
+      type: object
+`},
+			want: map[string]any{},
+		},
+		{
+			name: "3.0 base and a 3.1 document declaring empty",
+			specs: []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+webhooks: {}
+`},
+		},
+		{
+			name: "3.1 base, a 3.0 document and a 3.1 document declaring empty",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+paths: {}
+`, `openapi: 3.0.3
+info:
+  title: B
+  version: "1"
+paths:
+  /b:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `openapi: 3.1.0
+info:
+  title: C
+  version: "1"
+webhooks: {}
+`},
+			want: map[string]any{},
+		},
+		{
+			name: "declared webhooks are merged",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+webhooks:
+  ping:
+    post:
+      summary: p
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+webhooks:
+  pong:
+    post:
+      summary: q
+`},
+			want: map[string]any{
+				"ping": map[string]any{"post": map[string]any{"summary": "p"}},
+				"pong": map[string]any{"post": map[string]any{"summary": "q"}},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docs := make([]parser.ParseResult, 0, len(tt.specs))
+			for _, spec := range tt.specs {
+				pr, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+				require.NoError(t, err)
+				require.Empty(t, pr.Errors)
+				docs = append(docs, *pr)
+			}
+
+			result, err := JoinWithOptions(WithParsed(docs...))
+			require.NoError(t, err)
+			joined, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok, "document is %T", result.Document)
+			if tt.want == nil {
+				assert.Nil(t, joined.Webhooks)
+			} else {
+				assert.NotNil(t, joined.Webhooks)
+				assert.Len(t, joined.Webhooks, len(tt.want))
+			}
+
+			yamlOut, err := yaml.Marshal(result.Document)
+			require.NoError(t, err)
+			jsonOut, err := json.Marshal(result.Document)
+			require.NoError(t, err)
+			for format, written := range map[string][]byte{"yaml": yamlOut, "json": jsonOut} {
+				var root map[string]any
+				require.NoError(t, yaml.Unmarshal(written, &root))
+				webhooks, ok := root["webhooks"]
+				require.Equal(t, tt.want != nil, ok, "%s: webhooks presence:\n%s", format, written)
+				if ok {
+					assert.Equal(t, tt.want, webhooks, "%s:\n%s", format, written)
+				}
+
+				again, err := parser.ParseWithOptions(parser.WithBytes(written))
+				require.NoError(t, err)
+				assert.Empty(t, again.Errors, "%s:\n%s", format, written)
+			}
+		})
+	}
+}
+
+// A document built in Go carries no version of its own, so whether the result
+// is 3.0 is read from the parse result.
+func TestJoinEmptyWebhooksVersionFromParseResult(t *testing.T) {
+	newDoc := func(title string, webhooks map[string]*parser.PathItem) parser.ParseResult {
+		return parser.ParseResult{
+			Version:    "3.1.0",
+			OASVersion: parser.OASVersion310,
+			Document: &parser.OAS3Document{
+				OpenAPI:  "3.1.0",
+				Info:     &parser.Info{Title: title, Version: "1"},
+				Webhooks: webhooks,
+			},
+		}
+	}
+	result, err := JoinWithOptions(WithParsed(
+		newDoc("A", map[string]*parser.PathItem{}),
+		newDoc("B", nil),
+	))
+	require.NoError(t, err)
+	joined, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok, "document is %T", result.Document)
+	assert.NotNil(t, joined.Webhooks)
+	assert.Empty(t, joined.Webhooks)
+}

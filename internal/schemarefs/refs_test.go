@@ -510,3 +510,46 @@ func TestCollectReadsItemSchema(t *testing.T) {
 
 	assert.Len(t, distinct.Split([]string{"Destination", "Origin"}), 2)
 }
+
+// A reference to a name an earlier pass folded counts as a reference to the
+// name it was folded into, escaped or not, so a later pass holds that name
+// apart from the other one the same tree references.
+func TestCollectAliasedFollowsAFoldedName(t *testing.T) {
+	doc := &parser.OAS2Document{
+		Swagger: "2.0",
+		Definitions: map[string]*parser.Schema{
+			"Shipment": {Properties: map[string]*parser.Schema{
+				"from": {Ref: "#/definitions/Z"},
+				"to":   {Ref: "#/definitions/addr~1U"},
+			}},
+			"A": {Type: "object"},
+			"Z": {Type: "object"},
+		},
+		OASVersion: parser.OASVersion20,
+	}
+
+	d, err := CollectAliased(doc, map[string]string{"addr/U": "A"})
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"A"}, {"Z"}}, d.Split([]string{"A", "Z"}))
+}
+
+// A name the components declare is a schema of its own, whatever alias an
+// earlier pass recorded for it.
+func TestCollectAliasedLeavesADeclaredNameItself(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"Shipment": {Properties: map[string]*parser.Schema{
+				"from": {Ref: "#/components/schemas/A"},
+				"to":   {Ref: "#/components/schemas/Z"},
+			}},
+			"A": {Type: "object"},
+			"Z": {Type: "object"},
+		}},
+		OASVersion: parser.OASVersion303,
+	}
+
+	d, err := CollectAliased(doc, map[string]string{"Z": "A"})
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"A"}, {"Z"}}, d.Split([]string{"A", "Z"}))
+}

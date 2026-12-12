@@ -3,6 +3,8 @@ package parser
 import (
 	"encoding/json"
 	"testing"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // Note on b.Fatalf usage in benchmarks:
@@ -188,6 +190,80 @@ func BenchmarkMarshalOAS3Document(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkMarshalOAS3DocumentYAML benchmarks writing OAS3 documents of various
+// sizes as YAML.
+func BenchmarkMarshalOAS3DocumentYAML(b *testing.B) {
+	tests := []struct {
+		name string
+		path string
+	}{
+		{"Small", smallOAS3Path},
+		{"Medium", mediumOAS3Path},
+		{"Large", largeOAS3Path},
+	}
+
+	for _, tt := range tests {
+		b.Run(tt.name, func(b *testing.B) {
+			result, err := ParseWithOptions(WithFilePath(tt.path))
+			if err != nil {
+				b.Fatalf("Failed to parse: %v", err)
+			}
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := yaml.Marshal(result.Document); err != nil {
+					b.Fatalf("Failed to marshal: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkMarshalOAS3DocumentWebhooks benchmarks writing a small document whose
+// webhooks are absent, empty or populated, through the YAML writer and both
+// JSON paths.
+func BenchmarkMarshalOAS3DocumentWebhooks(b *testing.B) {
+	webhooks := []struct {
+		name  string
+		value map[string]*PathItem
+	}{
+		{"Nil", nil},
+		{"Empty", map[string]*PathItem{}},
+		{"One", map[string]*PathItem{"event": {Post: &Operation{
+			Responses: &Responses{Codes: map[string]*Response{"200": {Description: "ok"}}},
+		}}}},
+	}
+	writers := []struct {
+		name  string
+		extra map[string]any
+		write func(v any) ([]byte, error)
+	}{
+		{"YAML", nil, yaml.Marshal},
+		{"JSON", nil, json.Marshal},
+		{"JSONExtensions", map[string]any{"x-a": true}, json.Marshal},
+	}
+
+	for _, wh := range webhooks {
+		for _, w := range writers {
+			b.Run(wh.name+"/"+w.name, func(b *testing.B) {
+				doc := &OAS3Document{
+					OpenAPI:    "3.1.0",
+					Info:       &Info{Title: "T", Version: "1"},
+					Webhooks:   wh.value,
+					Components: &Components{Schemas: map[string]*Schema{"Pet": {Type: "object"}}},
+					Extra:      w.extra,
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := w.write(doc); err != nil {
+						b.Fatalf("Failed to marshal: %v", err)
+					}
+				}
+			})
+		}
 	}
 }
 

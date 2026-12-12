@@ -275,7 +275,7 @@ func TestOAS3Document_Equals(t *testing.T) {
 			name: "Paths nil vs empty",
 			a:    &OAS3Document{Paths: nil},
 			b:    &OAS3Document{Paths: Paths{}},
-			want: true,
+			want: false,
 		},
 		// Webhooks field (OAS 3.1+)
 		{
@@ -302,7 +302,7 @@ func TestOAS3Document_Equals(t *testing.T) {
 			name: "Webhooks nil vs empty",
 			a:    &OAS3Document{Webhooks: nil},
 			b:    &OAS3Document{Webhooks: map[string]*PathItem{}},
-			want: true,
+			want: false,
 		},
 		// Extra field
 		{
@@ -715,7 +715,7 @@ func TestOAS2Document_Equals(t *testing.T) {
 			name: "Paths nil vs empty",
 			a:    &OAS2Document{Paths: nil},
 			b:    &OAS2Document{Paths: Paths{}},
-			want: true,
+			want: false,
 		},
 		// Definitions field
 		{

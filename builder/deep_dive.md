@@ -581,6 +581,8 @@ func main() {
 }
 ```
 
+The built document keeps the fields of the one given, including the parts the builder has no methods for (such as `$self`, `jsonSchemaDialect`, `host`, `basePath`, component headers, links and callbacks, and `x-` extensions), and a `paths: {}` it wrote is written back. See `FromDocument` and `FromOAS2Document` for the few values a build derives.
+
 ### Building OAS 2.0 (Swagger) Documents
 
 The same API works for Swagger 2.0 with automatic schema placement:
@@ -694,7 +696,7 @@ func main() {
 
 ### Webhooks (OAS 3.1+)
 
-For OAS 3.1 and later, add webhook definitions:
+For OAS 3.1 and later, add webhook definitions. A build fails if `AddWebhook` was called on a builder whose version is earlier than 3.1:
 
 ```go
 package main

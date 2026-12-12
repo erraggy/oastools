@@ -10,8 +10,8 @@ type OAS3Document struct {
 	OpenAPI      string                `yaml:"openapi" json:"openapi"` // Required: "3.0.x", "3.1.x", or "3.2.x"
 	Info         *Info                 `yaml:"info" json:"info"`       // Required
 	Servers      []*Server             `yaml:"servers,omitempty" json:"servers,omitempty"`
-	Paths        Paths                 `yaml:"paths,omitempty" json:"paths,omitzero"`        // Required in 3.0, optional in 3.1+; see [Paths.IsZero]
-	Webhooks     map[string]*PathItem  `yaml:"webhooks,omitempty" json:"webhooks,omitempty"` // OAS 3.1+
+	Paths        Paths                 `yaml:"paths,omitempty" json:"paths,omitzero"`       // Required in 3.0, optional in 3.1+; see [Paths.IsZero]
+	Webhooks     map[string]*PathItem  `yaml:"webhooks,omitempty" json:"webhooks,omitzero"` // OAS 3.1+; written when non-nil, see [OAS3Document.MarshalYAML]
 	Components   *Components           `yaml:"components,omitempty" json:"components,omitempty"`
 	Security     []SecurityRequirement `yaml:"security,omitempty" json:"security,omitempty"`
 	Tags         []*Tag                `yaml:"tags,omitempty" json:"tags,omitempty"`
@@ -27,6 +27,25 @@ type OAS3Document struct {
 	// Extra captures specification extensions (fields starting with "x-")
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
+
+// MarshalYAML implements custom YAML marshaling for OAS3Document, writing a
+// non-nil empty Webhooks as `{}`. OAS 3.1 and 3.2 require one of `paths`,
+// `components` or `webhooks`, and an empty map is how a document holding only
+// webhooks satisfies that, but the omitempty tag drops it.
+func (d *OAS3Document) MarshalYAML() (any, error) {
+	type Alias OAS3Document
+	if d.Webhooks == nil || len(d.Webhooks) > 0 {
+		return (*Alias)(d), nil
+	}
+	node, err := yamlEncodedMapping((*Alias)(d))
+	if err != nil {
+		return nil, err
+	}
+	insertYAMLKey(node, oas3DocumentYAMLOrder(), "webhooks", emptyYAMLMapping())
+	return node, nil
+}
+
+var oas3DocumentYAMLOrder = yamlFieldOrder[OAS3Document]()
 
 // Components holds reusable objects for different aspects of the OAS (OAS 3.0+)
 type Components struct {
