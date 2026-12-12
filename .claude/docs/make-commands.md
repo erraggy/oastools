@@ -5,7 +5,7 @@
 After making changes to Go source files:
 
 ```bash
-make check  # Runs all quality checks (tidy, fmt, lint, lint-md, vuln, build-examples, test) and shows git status
+make check  # Runs all quality checks (`check-ci`, which is tidy, fmt, lint, lint-md, vuln, build-examples and test, then integration-test-scenarios: every job CI runs on a pull request) and shows git status
 ```
 
 ## Building

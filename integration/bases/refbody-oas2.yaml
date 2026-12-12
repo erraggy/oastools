@@ -8,6 +8,9 @@ host: api.example.com
 basePath: /v1
 schemes:
   - https
+x-servers:
+  - url: https://api.example.com/v1
+    description: Server with https scheme
 consumes:
   - application/json
 

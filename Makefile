@@ -18,7 +18,7 @@ GOVULNCHECK_VERSION=v1.10.0
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
-QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check
+QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
 $(QUALITY_TARGETS): export GOTOOLCHAIN = auto
 
 # Default target
@@ -254,11 +254,20 @@ vuln:
 	@echo "Running govulncheck $(GOVULNCHECK_VERSION)..."
 	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
-## check: Run tidy, fmt, lint, lint-md, vuln, build-examples, test, and git status
+## check: Run everything CI runs on a pull request (check-ci and integration-test-scenarios), and git status
+##
+## The race detector and the docs build run on main only.
 .PHONY: check
-check: tidy fmt lint lint-md vuln build-examples test
+check: check-ci integration-test-scenarios
 	@echo "Running git status..."
 	@git status
+
+## check-ci: Run tidy, fmt, lint, lint-md, vuln, build-examples, and test
+##
+## The build job of CI runs this. The integration scenarios are a job of their
+## own there, so they are left to check.
+.PHONY: check-ci
+check-ci: tidy fmt lint lint-md vuln build-examples test
 
 # =============================================================================
 # Dependency Targets

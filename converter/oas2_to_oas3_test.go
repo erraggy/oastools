@@ -444,7 +444,7 @@ func TestConvertServers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := New()
 			result := &ConversionResult{}
-			servers := c.convertServers(tt.src, result)
+			servers := c.convertServers(tt.src, nil, result)
 
 			require.Len(t, servers, tt.wantServers, "Expected %d servers", tt.wantServers)
 

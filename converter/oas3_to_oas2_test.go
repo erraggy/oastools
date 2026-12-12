@@ -151,10 +151,8 @@ func TestConvertSecuritySchemes(t *testing.T) {
 					},
 				},
 			},
-			wantSchemes:  1,
-			checkIssues:  true,
-			expectedType: "basic", // Converted to basic
-			schemeName:   "bearerAuth",
+			wantSchemes: 0,
+			checkIssues: true,
 		},
 		{
 			name: "oauth2 implicit flow",
@@ -457,102 +455,6 @@ func TestConvertOAS3OperationToOAS2_EdgeCases(t *testing.T) {
 			converted := c.convertOAS3OperationToOAS2(tt.operation, tt.doc, result, "paths./test.get")
 
 			tt.checkResult(t, converted, result)
-		})
-	}
-}
-
-// TestConvertServersToHostBasePath tests the convertServersToHostBasePath method.
-func TestConvertServersToHostBasePath(t *testing.T) {
-	tests := []struct {
-		name           string
-		src            *parser.OAS3Document
-		expectedHost   string
-		expectedBase   string
-		expectedScheme []string
-		checkIssues    bool
-	}{
-		{
-			name: "no servers",
-			src: &parser.OAS3Document{
-				Servers: []*parser.Server{},
-			},
-			expectedHost:   "localhost",
-			expectedBase:   "/",
-			expectedScheme: []string{"https"},
-			checkIssues:    true,
-		},
-		{
-			name: "single server",
-			src: &parser.OAS3Document{
-				Servers: []*parser.Server{
-					{URL: "https://api.example.com/v1"},
-				},
-			},
-			expectedHost:   "api.example.com",
-			expectedBase:   "/v1",
-			expectedScheme: []string{"https"},
-		},
-		{
-			name: "multiple servers",
-			src: &parser.OAS3Document{
-				Servers: []*parser.Server{
-					{URL: "https://api.example.com/v1"},
-					{URL: "http://staging.example.com/v1"},
-				},
-			},
-			expectedHost:   "api.example.com",
-			expectedBase:   "/v1",
-			expectedScheme: []string{"https"},
-			checkIssues:    true, // Should warn about multiple servers
-		},
-		{
-			name: "server with variables",
-			src: &parser.OAS3Document{
-				Servers: []*parser.Server{
-					{
-						URL: "https://api.example.com/v1",
-						Variables: map[string]parser.ServerVariable{
-							"version": {
-								Default: "v1",
-							},
-						},
-					},
-				},
-			},
-			expectedHost:   "api.example.com",
-			expectedBase:   "/v1",
-			expectedScheme: []string{"https"},
-			checkIssues:    true, // Should warn about variables
-		},
-		{
-			name: "invalid server URL",
-			src: &parser.OAS3Document{
-				Servers: []*parser.Server{
-					{URL: "://invalid-url"},
-				},
-			},
-			expectedHost:   "localhost",
-			expectedBase:   "/",
-			expectedScheme: []string{"https"},
-			checkIssues:    true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := New()
-			dst := &parser.OAS2Document{}
-			result := &ConversionResult{}
-
-			c.convertServersToHostBasePath(tt.src, dst, result)
-
-			assert.Equal(t, tt.expectedHost, dst.Host, "Expected host %s", tt.expectedHost)
-			assert.Equal(t, tt.expectedBase, dst.BasePath, "Expected basePath %s", tt.expectedBase)
-			assert.Equal(t, tt.expectedScheme, dst.Schemes, "Expected schemes %v", tt.expectedScheme)
-
-			if tt.checkIssues {
-				assert.NotEmpty(t, result.Issues, "Expected conversion issues")
-			}
 		})
 	}
 }

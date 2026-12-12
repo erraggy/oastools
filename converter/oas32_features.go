@@ -47,9 +47,13 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		report("$self", "$self")
 	}
 
-	for i, server := range doc.Servers {
-		if server != nil && server.Name != "" {
-			report("servers["+strconv.Itoa(i)+"]", "name")
+	// An OAS 2.0 document holds its source's servers under x-servers alone, where
+	// a name is as valid as any other extension value.
+	if result.TargetOASVersion != parser.OASVersion20 {
+		for i, server := range doc.Servers {
+			if server != nil && server.Name != "" {
+				report("servers["+strconv.Itoa(i)+"]", "name")
+			}
 		}
 	}
 

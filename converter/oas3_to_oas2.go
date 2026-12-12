@@ -2,7 +2,6 @@ package converter
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -152,59 +151,6 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	return nil
 }
 
-// convertServersToHostBasePath converts OAS 3.x servers to OAS 2.0 host/basePath/schemes
-func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
-	first := slices.IndexFunc(src.Servers, func(s *parser.Server) bool { return s != nil })
-	if first < 0 {
-		// No servers defined, use defaults
-		dst.Host = "localhost"
-		dst.BasePath = "/"
-		dst.Schemes = []string{schemeHTTPS}
-		c.addIssue(result, "servers", "No servers defined in OAS 3.x document, using defaults", SeverityInfo)
-		return
-	}
-
-	// Use the first server, past any null entry
-	firstServer := src.Servers[first]
-	firstPath := fmt.Sprintf("servers[%d]", first)
-	declared := 0
-	for _, server := range src.Servers {
-		if server != nil {
-			declared++
-		}
-	}
-
-	// Parse the server URL
-	host, basePath, schemes, err := parseServerURL(firstServer.URL)
-	if err != nil {
-		c.addIssueWithContext(result, firstPath,
-			fmt.Sprintf("Failed to parse server URL: %v", err),
-			"Using default values")
-		dst.Host = "localhost"
-		dst.BasePath = "/"
-		dst.Schemes = []string{schemeHTTPS}
-		return
-	}
-
-	dst.Host = host
-	dst.BasePath = basePath
-	dst.Schemes = schemes
-
-	// Warn about multiple servers
-	if declared > 1 {
-		c.addIssueWithContext(result, "servers",
-			fmt.Sprintf("Multiple servers defined (%d), using only the first one", declared),
-			"OAS 2.0 supports only a single host/basePath combination")
-	}
-
-	// Warn about server variables
-	if len(firstServer.Variables) > 0 {
-		c.addIssueWithContext(result, firstPath+".variables",
-			"Server variables are not supported in OAS 2.0",
-			"Variables have been removed from the server URL")
-	}
-}
-
 // convertOAS3PathItemToOAS2 converts an OAS 3.x path item to OAS 2.0
 func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.OAS2Document, result *ConversionResult, pathPrefix string) *parser.PathItem {
 	c.reportExternalPathItemRef(src.Ref, result, pathPrefix)
@@ -214,6 +160,7 @@ func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.
 		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
 	c.reportDroppedPathItemFields(src, result, pathPrefix)
+	c.convertOverridingServers(src.Servers, doc, nil, &dst.Extra, result, pathPrefix, "Path item")
 
 	// Convert each standard operation using the shared helper
 	convertStandardOperations(src, dst, pathPrefix, func(op *parser.Operation, path string) *parser.Operation {
@@ -251,9 +198,6 @@ func (c *Converter) reportDroppedPathItemFields(src *parser.PathItem, result *Co
 	if src.Description != "" {
 		c.addInfoWithContext(result, pathPrefix+".description", "Path item description is dropped", context)
 	}
-	if len(src.Servers) > 0 {
-		c.addIssueWithContext(result, pathPrefix+".servers", "Path item servers are dropped", context)
-	}
 }
 
 // convertOAS3OperationToOAS2 converts an OAS 3.x operation to OAS 2.0
@@ -269,6 +213,7 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 		Security:     parser.DeepCopySecurityRequirements(src.Security),
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
+	c.convertOverridingServers(src.Servers, doc, &dst.Schemes, &dst.Extra, result, opPath, "Operation")
 
 	// Convert requestBody to body parameter and consumes
 	if src.RequestBody != nil {
@@ -428,7 +373,8 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 
 	dst.SecurityDefinitions = make(map[string]*parser.SecurityScheme)
 
-	for name, scheme := range src.Components.SecuritySchemes {
+	for _, name := range maputil.SortedKeys(src.Components.SecuritySchemes) {
+		scheme := src.Components.SecuritySchemes[name]
 		if scheme == nil {
 			continue
 		}
@@ -442,16 +388,15 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 			Extra:       parser.DeepCopyExtensions(scheme.Extra),
 		}
 
-		// Convert HTTP to basic
+		// OAS 2.0 defines one HTTP scheme, basic.
 		if scheme.Type == securityTypeHTTP {
-			if httputil.EqualScheme(scheme.Scheme, "basic") {
-				secDef.Type = "basic"
-			} else {
-				c.addIssueWithContext(result, path,
-					fmt.Sprintf("HTTP scheme '%s' may not be fully compatible with OAS 2.0", scheme.Scheme),
-					"OAS 2.0 only supports 'basic' HTTP authentication natively")
-				secDef.Type = "basic"
+			if !httputil.EqualScheme(scheme.Scheme, "basic") {
+				c.addIssue(result, path,
+					fmt.Sprintf("HTTP scheme '%s' cannot be converted to OAS 2.0, which defines only 'basic'", scheme.Scheme),
+					SeverityCritical)
+				continue
 			}
+			secDef.Type = "basic"
 		}
 
 		// Convert OAuth2 flows
@@ -494,9 +439,18 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 			}
 		}
 
-		// OpenID Connect is OAS 3.x only
+		// OpenID Connect and mutual TLS are OAS 3.x only
 		if scheme.Type == "openIdConnect" {
 			c.addIssue(result, path, "OpenID Connect is OAS 3.x only and cannot be converted to OAS 2.0", SeverityCritical)
+			continue
+		}
+		if scheme.Type == securityTypeMutualTLS {
+			c.addIssue(result, path, "Mutual TLS is OAS 3.1+ only and cannot be converted to OAS 2.0", SeverityCritical)
+			continue
+		}
+		// An OAS 2.0 apiKey is sent in a query parameter or a header.
+		if scheme.Type == securityTypeAPIKey && scheme.In == parser.ParamInCookie {
+			c.addIssue(result, path, "An apiKey in a cookie is OAS 3.x only and cannot be converted to OAS 2.0", SeverityCritical)
 			continue
 		}
 

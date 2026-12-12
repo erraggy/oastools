@@ -179,3 +179,10 @@ func TestIPv6LiteralForms(t *testing.T) {
 		assert.Error(t, checkIPLiteral(s), s)
 	}
 }
+
+// A character the grammar refuses is named whole, not by its first byte.
+func TestParseNamesTheCharacterItRefuses(t *testing.T) {
+	_, err := Parse("https://b\u00fccher.example/v1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "'\u00fc'")
+}
