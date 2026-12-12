@@ -254,9 +254,12 @@ vuln:
 	@echo "Running govulncheck $(GOVULNCHECK_VERSION)..."
 	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
-## check: Run tidy, fmt, lint, lint-md, vuln, build-examples, test, and git status
+## check: Run tidy, fmt, lint, lint-md, vuln, build-examples, test, integration-test-scenarios, and git status
+##
+## This is every job CI runs on a pull request. The race detector and the docs
+## build run on main only.
 .PHONY: check
-check: tidy fmt lint lint-md vuln build-examples test
+check: tidy fmt lint lint-md vuln build-examples test integration-test-scenarios
 	@echo "Running git status..."
 	@git status
 
