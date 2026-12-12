@@ -25,8 +25,20 @@ const (
 	WarnSchemaDeduplicated WarningCategory = "schema_deduplicated"
 	// WarnNamespacePrefixed indicates a namespace prefix was applied.
 	WarnNamespacePrefixed WarningCategory = "namespace_prefixed"
-	// WarnMetadataOverride indicates metadata was overridden (host, basePath).
+	// WarnMetadataOverride indicates the first document has no paths, so what it
+	// says about where paths are served was replaced by what the documents with
+	// paths say.
 	WarnMetadataOverride WarningCategory = "metadata_override"
+	// WarnPathPrefixFolded indicates a document's basePath or server path became
+	// part of its path keys, because the documents are served under different
+	// prefixes.
+	WarnPathPrefixFolded WarningCategory = "path_prefix_folded"
+	// WarnServersPerPath indicates the documents name different servers, so each
+	// path item states its own document's.
+	WarnServersPerPath WarningCategory = "servers_per_path"
+	// WarnSchemesPerOperation indicates the documents name different schemes, so
+	// each operation states its own document's (OAS 2.0).
+	WarnSchemesPerOperation WarningCategory = "schemes_per_operation"
 	// WarnSemanticDedup indicates semantic deduplication summary.
 	WarnSemanticDedup WarningCategory = "semantic_dedup"
 	// WarnGenericSourceName indicates a document has a generic or empty source name.
@@ -220,22 +232,6 @@ func NewVersionMismatchWarning(file1, version1, file2, version2, targetVersion s
 			"file2":          file2,
 			"version2":       version2,
 			"target_version": targetVersion,
-		},
-	}
-}
-
-// NewMetadataOverrideWarning creates a warning when metadata is overridden.
-func NewMetadataOverrideWarning(field, firstValue, secondValue, secondFile string) *JoinWarning {
-	return &JoinWarning{
-		Category:   WarnMetadataOverride,
-		Path:       field,
-		Message:    fmt.Sprintf("%s '%s' ignored (kept '%s' from first document)", field, secondValue, firstValue),
-		SourceFile: secondFile,
-		Severity:   severity.SeverityInfo,
-		Context: map[string]any{
-			"field":        field,
-			"first_value":  firstValue,
-			"second_value": secondValue,
 		},
 	}
 }

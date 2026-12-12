@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"text/template"
 
@@ -85,7 +86,9 @@ type JoinerConfig struct {
 	ComponentStrategy CollisionStrategy
 	// DeduplicateTags removes duplicate tags by name
 	DeduplicateTags bool
-	// MergeArrays determines whether to merge array fields (servers, security, etc.)
+	// MergeArrays determines whether to merge array fields: security, and the
+	// consumes and produces of OAS 2.0. Servers and schemes are not merged: see
+	// "Where Paths Are Served" in the package documentation.
 	MergeArrays bool
 
 	// Advanced collision strategies configuration
@@ -252,6 +255,16 @@ type JoinResult struct {
 	Consolidations []Consolidation
 	// firstFilePath stores the path of the first document for error reporting
 	firstFilePath string
+	// writtenKeys holds, per document, the key each of its folded paths was
+	// written under. A document that folded none has no entries.
+	writtenKeys []map[string]string
+	// root is what the joined document states at its root about where paths
+	// are served.
+	root rootLocation
+
+	// refusedPaths holds each path collision the strategy refused, in document
+	// order and then path order.
+	refusedPaths []*CollisionError
 	// scope accumulates schema renames per source document for reference rewriting
 	scope *renameScope
 	// origins records which document contributed the value under each name, per
@@ -600,9 +613,13 @@ func (j *Joiner) getEffectiveStrategy(specificStrategy CollisionStrategy) Collis
 
 // CollisionError provides detailed information about a collision
 type CollisionError struct {
-	Section      string
-	Key          string
-	FirstFile    string
+	Section string
+	// Key is the name the two sides share in the joined document. For a path
+	// it is the key after any basePath or server path became part of it.
+	Key       string
+	FirstFile string
+	// FirstPath and SecondPath say where each side is in its own document,
+	// under the key written there.
 	FirstPath    string
 	FirstLine    int // 1-based line number in first file (0 if unknown)
 	FirstColumn  int // 1-based column number in first file (0 if unknown)
@@ -611,6 +628,9 @@ type CollisionError struct {
 	SecondLine   int // 1-based line number in second file (0 if unknown)
 	SecondColumn int // 1-based column number in second file (0 if unknown)
 	Strategy     CollisionStrategy
+	// Note is a further line of the message. It is set for two paths under one
+	// key that are served at different URLs, and is empty otherwise.
+	Note string
 }
 
 func (e *CollisionError) Error() string {
@@ -622,14 +642,92 @@ func (e *CollisionError) Error() string {
 	if e.SecondLine > 0 {
 		secondLoc = fmt.Sprintf(" (line %d)", e.SecondLine)
 	}
+	note := ""
+	if e.Note != "" {
+		note = "  " + e.Note + "\n"
+	}
 	return fmt.Sprintf("joiner: collision in %s: '%s'\n"+
 		"  First defined in:  %s%s at %s\n"+
 		"  Also defined in:   %s%s at %s\n"+
-		"  Strategy: %s (set --%s-strategy to 'accept-left' or 'accept-right' to resolve)",
+		"%s"+
+		"  Strategy: %s",
 		e.Section, e.Key,
 		e.FirstFile, firstLoc, e.FirstPath,
 		e.SecondFile, secondLoc, e.SecondPath,
+		note, e.strategyHint())
+}
+
+// where says where each side of the collision is written, when that is more
+// than the section and the key say: a line is known, or a document wrote the
+// path under another key.
+func (e *CollisionError) where() string {
+	joined := e.Section + "." + e.Key
+	if e.FirstLine <= 0 && e.SecondLine <= 0 && e.FirstPath == joined && e.SecondPath == joined {
+		return ""
+	}
+	side := func(path string, line int) string {
+		if line > 0 {
+			return fmt.Sprintf("%s (line %d)", path, line)
+		}
+		return path
+	}
+	return fmt.Sprintf(": first at %s, also at %s", side(e.FirstPath, e.FirstLine), side(e.SecondPath, e.SecondLine))
+}
+
+// strategyHint names the strategy that refused the collision and the flag that
+// chooses another.
+func (e *CollisionError) strategyHint() string {
+	return fmt.Sprintf("%s (set --%s-strategy to 'accept-left' or 'accept-right' to resolve)",
 		e.Strategy, getSectionStrategyFlag(e.Section))
+}
+
+// differentURLsNote is the CollisionError.Note for two path items under one key
+// that name different servers.
+const differentURLsNote = "The two are served at different URLs, which one path key cannot say"
+
+// differentURLsClause says the same inside another sentence.
+const differentURLsClause = "the two are served at different URLs, which one path key cannot say"
+
+// CollisionsError reports every path that the path strategy refused because it
+// collides with a path already joined, document by document and in path order
+// within each. A join returns it for two or more; a single collision is a
+// *CollisionError.
+type CollisionsError struct {
+	// Collisions holds one entry per refused path, in that order.
+	Collisions []*CollisionError
+}
+
+func (e *CollisionsError) Error() string {
+	if len(e.Collisions) == 0 {
+		return "joiner: collisions"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "joiner: %d collisions in %s:\n", len(e.Collisions), e.Collisions[0].Section)
+	for i, collision := range e.Collisions {
+		fmt.Fprintf(&b, "  '%s'%s", collision.Key, collision.where())
+		if collision.Note != "" {
+			b.WriteString(" (served at different URLs)")
+		}
+		b.WriteByte('\n')
+		// The documents are named once for each run of paths they share.
+		if next := i + 1; next < len(e.Collisions) &&
+			e.Collisions[next].FirstFile == collision.FirstFile && e.Collisions[next].SecondFile == collision.SecondFile {
+			continue
+		}
+		fmt.Fprintf(&b, "  First defined in:  %s\n  Also defined in:   %s\n", collision.FirstFile, collision.SecondFile)
+	}
+	b.WriteString("  Strategy: " + e.Collisions[0].strategyHint())
+	return b.String()
+}
+
+// Unwrap returns each collision, so errors.As finds the first as a
+// *CollisionError.
+func (e *CollisionsError) Unwrap() []error {
+	errs := make([]error, len(e.Collisions))
+	for i, collision := range e.Collisions {
+		errs[i] = collision
+	}
+	return errs
 }
 
 // getSectionStrategyFlag returns the CLI flag name for a given section
@@ -824,19 +922,16 @@ func (j *Joiner) recordCollisionEvent(result *JoinResult, schemaName, leftSource
 	})
 }
 
-// recordCollisionEventWithPath records a collision event using explicit JSON paths for location lookup.
-// This is used for non-schema collisions (paths, webhooks, etc.) where the JSON path format differs.
-// Note: NewName is always empty for these collisions since paths/webhooks don't support renaming.
-func (j *Joiner) recordCollisionEventWithPath(result *JoinResult, name, jsonPath, leftSource, rightSource string, strategy CollisionStrategy, resolution string) {
+// recordPathCollisionEvent records a path collision a handler resolved, at the
+// locations the handler was given: each side under the key its document wrote.
+// NewName is always empty, since a path cannot be renamed.
+func (j *Joiner) recordPathCollisionEvent(result *JoinResult, collision CollisionContext, resolution string) {
 	if result.CollisionDetails == nil {
 		return
 	}
-
-	var leftLine, leftCol, rightLine, rightCol int
-	if j.SourceMaps != nil {
-		leftLine, leftCol = j.getLocation(leftSource, jsonPath)
-		rightLine, rightCol = j.getLocation(rightSource, jsonPath)
-	}
+	name, leftSource, rightSource, strategy := collision.Name, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy
+	leftLine, leftCol := collision.LeftLocation.position()
+	rightLine, rightCol := collision.RightLocation.position()
 
 	result.CollisionDetails.AddEvent(CollisionEvent{
 		SchemaName:  name, // Reusing SchemaName field for the collision item name

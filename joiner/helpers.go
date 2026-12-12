@@ -1,8 +1,11 @@
 package joiner
 
 import (
+	"errors"
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -23,40 +26,14 @@ func copyInfo(info *parser.Info) *parser.Info {
 	return &copied
 }
 
-// copyServers creates a copy of a servers slice
+// copyServers returns a deep copy of a servers list.
 func copyServers(servers []*parser.Server) []*parser.Server {
 	if servers == nil {
 		return nil
 	}
 	result := make([]*parser.Server, len(servers))
 	for i, server := range servers {
-		if server != nil {
-			copied := *server
-			// Deep copy variables map
-			if server.Variables != nil {
-				copied.Variables = make(map[string]parser.ServerVariable)
-				for k, v := range server.Variables {
-					// Deep copy ServerVariable fields (Enum slice and Extra map)
-					varCopy := parser.ServerVariable{
-						Default:       v.Default,
-						DefaultAbsent: v.DefaultAbsent,
-						Description:   v.Description,
-					}
-					if v.Enum != nil {
-						varCopy.Enum = make([]string, len(v.Enum))
-						copy(varCopy.Enum, v.Enum)
-					}
-					if v.Extra != nil {
-						varCopy.Extra = make(map[string]any)
-						for ek, ev := range v.Extra {
-							varCopy.Extra[ek] = ev
-						}
-					}
-					copied.Variables[k] = varCopy
-				}
-			}
-			result[i] = &copied
-		}
+		result[i] = server.DeepCopy()
 	}
 	return result
 }
@@ -153,13 +130,23 @@ func (j *Joiner) mergePathsMap(
 	ctx documentContext,
 	result *JoinResult,
 ) error {
-	for path, pathItem := range source {
+	// A collision the strategy refuses is kept for one error that reports them
+	// all. In path order, so the report is the same on every run.
+	for _, path := range maputil.SortedKeys(source) {
+		pathItem := source[path]
 		if _, exists := target[path]; exists {
 			result.CollisionCount++
 
 			// The left side is whichever document contributed the path now under
 			// this name, which is the first only until something replaces it (#490).
-			leftSource := result.originOf(sectionPaths, path).filePath
+			left := result.originOf(sectionPaths, path)
+			leftSource := left.filePath
+
+			// A folded path is found in its document under the key written there.
+			leftKey, rightKey := result.writtenKey(left.docIndex, path), result.writtenKey(ctx.docIndex, path)
+			// The source map reads a dot-joined path, not the bracket form the
+			// collision context shows.
+			leftAt, rightAt := "$.paths."+leftKey, "$.paths."+rightKey
 
 			// Invoke collision handler if configured for paths
 			if j.shouldInvokeHandler(CollisionTypePath) {
@@ -169,10 +156,10 @@ func (j *Joiner) mergePathsMap(
 					Name:               path,
 					JSONPath:           jsonPath,
 					LeftSource:         leftSource,
-					LeftLocation:       j.getLocationPtr(leftSource, jsonPath),
+					LeftLocation:       j.getLocationPtr(leftSource, leftAt),
 					LeftValue:          target[path],
 					RightSource:        ctx.filePath,
-					RightLocation:      j.getLocationPtr(ctx.filePath, jsonPath),
+					RightLocation:      j.getLocationPtr(ctx.filePath, rightAt),
 					RightValue:         pathItem,
 					ConfiguredStrategy: strategy,
 				}
@@ -180,7 +167,7 @@ func (j *Joiner) mergePathsMap(
 				resolution, handlerErr := j.collisionHandler(collision)
 				if handlerErr != nil {
 					// Log warning and fall back to configured strategy
-					line, col := j.getLocation(ctx.filePath, jsonPath)
+					line, col := j.getLocation(ctx.filePath, rightAt)
 					result.AddWarning(NewHandlerErrorWarning(
 						jsonPath,
 						fmt.Sprintf("collision handler error: %v; using %s strategy", handlerErr, strategy),
@@ -202,16 +189,28 @@ func (j *Joiner) mergePathsMap(
 
 			// Apply configured strategy
 			if err := j.handleCollision(path, "paths", strategy, leftSource, ctx.filePath); err != nil {
-				return err
+				var collision *CollisionError
+				if !errors.As(err, &collision) {
+					return err
+				}
+				collision.FirstPath, collision.SecondPath = "paths."+leftKey, "paths."+rightKey
+				collision.FirstLine, collision.FirstColumn = j.getLocation(leftSource, leftAt)
+				collision.SecondLine, collision.SecondColumn = j.getLocation(ctx.filePath, rightAt)
+				if servedApart(target[path], pathItem, result.root) {
+					collision.Note = differentURLsNote
+				}
+				result.refusedPaths = append(result.refusedPaths, collision)
+				continue
 			}
+			apart := servedApart(target[path], pathItem, result.root)
 			if j.shouldOverwrite(strategy) {
 				target[path] = pathItem
 				result.recordOrigin(sectionPaths, path, ctx)
-				line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.paths['%s']", path))
-				result.AddWarning(NewPathCollisionWarning(path, "overwritten", leftSource, ctx.filePath, line, col))
+				line, col := j.getLocation(ctx.filePath, rightAt)
+				result.AddWarning(pathCollisionWarning(path, "overwritten", leftSource, ctx.filePath, line, col, apart))
 			} else {
-				line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.paths['%s']", path))
-				result.AddWarning(NewPathCollisionWarning(path, "kept existing value", leftSource, ctx.filePath, line, col))
+				line, col := j.getLocation(ctx.filePath, rightAt)
+				result.AddWarning(pathCollisionWarning(path, "kept existing value", leftSource, ctx.filePath, line, col, apart))
 			}
 		} else {
 			target[path] = pathItem
@@ -219,6 +218,109 @@ func (j *Joiner) mergePathsMap(
 		}
 	}
 	return nil
+}
+
+// refusedPathsError returns the error for the path collisions the strategy
+// refused, which is nil when there are none.
+func (r *JoinResult) refusedPathsError() error {
+	switch len(r.refusedPaths) {
+	case 0:
+		return nil
+	case 1:
+		return r.refusedPaths[0]
+	default:
+		return &CollisionsError{Collisions: r.refusedPaths}
+	}
+}
+
+// rootLocation is what a joined document states at its root about where its
+// paths are served, which a path item or an operation that states none takes.
+type rootLocation struct {
+	// servers is the servers list of an OAS 3.x document.
+	servers []*parser.Server
+	// schemes is the schemes list of an OAS 2.0 document.
+	schemes []string
+	// oas2 says the document is OAS 2.0, where an operation states schemes and
+	// nothing states servers.
+	oas2 bool
+}
+
+// serversOf returns the servers an operation of item is served at.
+func (root rootLocation) serversOf(item *parser.PathItem, op *parser.Operation) []*parser.Server {
+	switch {
+	case op != nil && len(op.Servers) > 0:
+		return op.Servers
+	case len(item.Servers) > 0:
+		return item.Servers
+	default:
+		return root.servers
+	}
+}
+
+// operationsApart reports whether two operations of one method, under one key,
+// are served at different URLs.
+func (root rootLocation) operationsApart(left *parser.PathItem, l *parser.Operation, right *parser.PathItem, r *parser.Operation) bool {
+	if !root.oas2 {
+		return !sameServers(root.serversOf(left, l), root.serversOf(right, r))
+	}
+	offered := func(op *parser.Operation) []string {
+		if op.Schemes == nil {
+			return root.schemes
+		}
+		return op.Schemes
+	}
+	// An operation offered under no scheme that is written is served by
+	// whichever the document was read with, which is not known here.
+	return len(offered(l)) > 0 && len(offered(r)) > 0 && !serverurl.SameSchemes(offered(l), offered(r))
+}
+
+// servedApart reports whether two path items under one key are different URLs:
+// every method both define is served at different servers, or for OAS 2.0
+// under different schemes, on each side. Two items that share no method are
+// apart when the items themselves are served at different servers. Nothing is
+// said of an item written as a $ref, whose operations and servers are those of
+// what it references.
+func servedApart(left, right *parser.PathItem, root rootLocation) bool {
+	if left == nil || right == nil || left.Ref != "" || right.Ref != "" {
+		return false
+	}
+	shared := false
+	rightOps := operationFields(right)
+	for i, field := range operationFields(left) {
+		l, r := *field, *rightOps[i]
+		if l == nil || r == nil {
+			continue
+		}
+		if !root.operationsApart(left, l, right, r) {
+			return false
+		}
+		shared = true
+	}
+	for method, l := range left.AdditionalOperations {
+		r := right.AdditionalOperations[method]
+		if l == nil || r == nil {
+			continue
+		}
+		if !root.operationsApart(left, l, right, r) {
+			return false
+		}
+		shared = true
+	}
+	if shared {
+		return true
+	}
+	return !sameServers(root.serversOf(left, nil), root.serversOf(right, nil))
+}
+
+// pathCollisionWarning reports a path collision that was resolved, and says so
+// when the path dropped was served at a different URL from the one kept.
+func pathCollisionWarning(path, resolution, firstFile, secondFile string, line, col int, apart bool) *JoinWarning {
+	w := NewPathCollisionWarning(path, resolution, firstFile, secondFile, line, col)
+	if apart {
+		w.Message += " (" + differentURLsClause + ")"
+		w.Context["served_apart"] = true
+	}
+	return w
 }
 
 // applyPathResolution applies a CollisionResolution to a path collision.
@@ -232,7 +334,7 @@ func (j *Joiner) applyPathResolution(
 ) (bool, error) {
 	// Record message as warning if provided
 	if resolution.Message != "" {
-		line, col := j.getLocation(ctx.filePath, collision.JSONPath)
+		line, col := collision.RightLocation.position()
 		result.AddWarning(NewHandlerResolutionWarning(collision.JSONPath, resolution.Message, ctx.filePath, line, col))
 	}
 
@@ -240,6 +342,7 @@ func (j *Joiner) applyPathResolution(
 	if !ok {
 		return false, fmt.Errorf("collision handler: RightValue is %T, expected *parser.PathItem", collision.RightValue)
 	}
+	apart := servedApart(target[collision.Name], pathItem, result.root)
 
 	switch resolution.Action {
 	case ResolutionContinue:
@@ -248,18 +351,18 @@ func (j *Joiner) applyPathResolution(
 
 	case ResolutionAcceptLeft:
 		// Keep existing (left), discard incoming (right) - no action needed
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionKeptLeft)
-		line, col := j.getLocation(ctx.filePath, collision.JSONPath)
-		result.AddWarning(NewPathCollisionWarning(collision.Name, "kept existing value", collision.LeftSource, ctx.filePath, line, col))
+		j.recordPathCollisionEvent(result, collision, resolutionKeptLeft)
+		line, col := collision.RightLocation.position()
+		result.AddWarning(pathCollisionWarning(collision.Name, "kept existing value", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
 
 	case ResolutionAcceptRight:
 		// Replace with incoming (right)
 		target[collision.Name] = pathItem
 		result.recordOrigin(sectionPaths, collision.Name, ctx)
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionKeptRight)
-		line, col := j.getLocation(ctx.filePath, collision.JSONPath)
-		result.AddWarning(NewPathCollisionWarning(collision.Name, "overwritten", collision.LeftSource, ctx.filePath, line, col))
+		j.recordPathCollisionEvent(result, collision, resolutionKeptRight)
+		line, col := collision.RightLocation.position()
+		result.AddWarning(pathCollisionWarning(collision.Name, "overwritten", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
 
 	case ResolutionRename:
@@ -268,9 +371,9 @@ func (j *Joiner) applyPathResolution(
 
 	case ResolutionDeduplicate:
 		// Keep left, discard right (treat as equivalent)
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionDeduplicated)
-		line, col := j.getLocation(ctx.filePath, collision.JSONPath)
-		result.AddWarning(NewPathCollisionWarning(collision.Name, "deduplicated (kept existing value)", collision.LeftSource, ctx.filePath, line, col))
+		j.recordPathCollisionEvent(result, collision, resolutionDeduplicated)
+		line, col := collision.RightLocation.position()
+		result.AddWarning(pathCollisionWarning(collision.Name, "deduplicated (kept existing value)", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
 
 	case ResolutionFail:
@@ -292,7 +395,7 @@ func (j *Joiner) applyPathResolution(
 		}
 		target[collision.Name] = customPathItem
 		result.recordOrigin(sectionPaths, collision.Name, ctx)
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, "custom")
+		j.recordPathCollisionEvent(result, collision, "custom")
 		return true, nil
 
 	default:

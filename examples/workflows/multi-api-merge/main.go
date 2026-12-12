@@ -10,9 +10,11 @@ package main
 import (
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/erraggy/oastools/joiner"
 )
@@ -38,7 +40,7 @@ func main() {
 	config.SchemaStrategy = joiner.StrategyAcceptLeft // Keep first schema on collision
 	config.SemanticDeduplication = true               // Merge identical schemas
 	config.DeduplicateTags = true                     // Merge duplicate tags
-	config.MergeArrays = true                         // Merge servers, security, tags
+	config.MergeArrays = true                         // Merge security requirements
 
 	fmt.Printf("      Path Strategy: %s\n", config.PathStrategy)
 	fmt.Printf("      Schema Strategy: %s\n", config.SchemaStrategy)
@@ -97,15 +99,6 @@ func main() {
 	}
 	fmt.Println()
 
-	// Servers are OAS3-specific, use OAS3Document() for this
-	if doc, ok := parseResult.OAS3Document(); ok {
-		fmt.Printf("Servers: %d\n", len(doc.Servers))
-		for _, srv := range doc.Servers {
-			fmt.Printf("  - %s\n", srv.URL)
-		}
-		fmt.Println()
-	}
-
 	// Display Tags using accessor
 	tags := accessor.GetTags()
 	fmt.Printf("Tags: %d\n", len(tags))
@@ -114,11 +107,17 @@ func main() {
 	}
 	fmt.Println()
 
-	// Display Paths using accessor
+	// Display Paths using accessor. The two APIs name different servers, so
+	// each path states the servers of the document it came from.
 	paths := accessor.GetPaths()
 	fmt.Printf("Paths: %d\n", len(paths))
-	for path := range paths {
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		fmt.Printf("  - %s\n", path)
+		if item := paths[path]; item != nil {
+			for _, srv := range item.Servers {
+				fmt.Printf("      served at %s\n", srv.URL)
+			}
+		}
 	}
 	fmt.Println()
 
@@ -126,7 +125,7 @@ func main() {
 	schemas := accessor.GetSchemas()
 	if schemas != nil {
 		fmt.Printf("Schemas: %d\n", len(schemas))
-		for name := range schemas {
+		for _, name := range slices.Sorted(maps.Keys(schemas)) {
 			fmt.Printf("  - %s\n", name)
 		}
 	} else {

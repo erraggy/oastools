@@ -30,10 +30,12 @@ func Example() {
 		log.Fatalf("failed to write result: %v", err)
 	}
 	fmt.Printf("Version: %s\n", result.Version)
-	fmt.Printf("Warnings: %d\n", len(result.Warnings))
+	for _, warning := range result.Warnings {
+		fmt.Println("Warning:", warning)
+	}
 	// Output:
 	// Version: 3.0.3
-	// Warnings: 0
+	// Warning: the documents name different servers, so each document's servers are stated on its own path items and the joined document has none of its own
 }
 
 // Example_customStrategies demonstrates using custom collision strategies for different component types.

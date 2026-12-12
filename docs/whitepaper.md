@@ -770,11 +770,11 @@ When schemas are renamed (via `StrategyRenameLeft` or `StrategyRenameRight`), th
 
 ### 8.4 Array Merging
 
-Arrays like `servers`, `security`, and `tags` are merged according to configurable strategies.
+Root `security` requirements (and the `consumes` and `produces` of OAS 2.0) are merged when `MergeArrays` is set, and tags are combined with optional deduplication. `servers` are not merged: a list at the root applies to every path, so documents served at different places keep their servers on their own path items.
 
 ```go
 config := joiner.DefaultConfig()
-config.MergeArrays = true    // Combine server, security, and tag arrays
+config.MergeArrays = true    // Combine security requirements
 ```
 
 ### 8.5 Overlay Integration

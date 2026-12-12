@@ -439,7 +439,8 @@ func WithDeduplicateTags(enabled bool) Option {
 	}
 }
 
-// WithMergeArrays enables or disables array merging (servers, security, etc.)
+// WithMergeArrays enables or disables array merging: security, and the consumes
+// and produces of OAS 2.0.
 // Default: true
 func WithMergeArrays(enabled bool) Option {
 	return func(cfg *joinConfig) error {

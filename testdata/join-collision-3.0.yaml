@@ -2,6 +2,9 @@ openapi: 3.0.3
 info:
   title: Collision API
   version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+    description: Production server
 paths:
   /users:
     post:

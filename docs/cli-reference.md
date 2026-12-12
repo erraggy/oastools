@@ -643,7 +643,7 @@ oastools join [flags] <file1> <file2> [file3...]
 | `--collision-report` | | Generate detailed collision analysis report |
 | `--namespace-prefix` | | Namespace prefix for source file (format: source=prefix, can be repeated) |
 | `--always-prefix` | | Apply namespace prefix to all schemas, not just on collision |
-| `--no-merge-arrays` | | Don't merge arrays (servers, security, etc.) |
+| `--no-merge-arrays` | | Don't merge arrays (security, and OAS 2.0 `consumes` and `produces`) |
 | `--no-dedup-tags` | | Don't deduplicate tags by name |
 | `--pre-overlay` | | Overlay file to apply before joining (can be repeated) |
 | `--post-overlay` | | Overlay file to apply to merged result |
@@ -777,6 +777,11 @@ oastools join \
 
 # Don't merge arrays
 oastools join --no-merge-arrays -o merged.yaml base.yaml ext.yaml
+
+# Documents served under different prefixes keep each operation at its own URL:
+# /pets under basePath /v1 and /pets under basePath /v2 are joined as /v1/pets
+# and /v2/pets, with a warning for each document whose keys changed
+oastools join -o merged.yaml v1.yaml v2.yaml
 
 # Don't deduplicate tags
 oastools join --no-dedup-tags -o merged.yaml base.yaml ext.yaml

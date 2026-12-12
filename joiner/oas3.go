@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -44,6 +45,12 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	if j.config.CollisionReport {
 		result.CollisionDetails = NewCollisionReport()
 	}
+
+	// Before anything reads a source, since this replaces every one when the
+	// joined document's servers would misstate where a path is served.
+	j.mountOAS3(sources, docs, result)
+	baseDoc = sources[0]
+	result.root.servers = baseDoc.Servers
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
@@ -107,9 +114,16 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		if err := j.mergePathsMap(joined.Paths, oas3Doc.Paths, pathStrategy, ctx, result); err != nil {
 			return nil, err
 		}
+		// The join has failed, and only the paths of the remaining documents
+		// are still read, for the collisions the error reports.
+		if len(result.refusedPaths) > 0 {
+			continue
+		}
 
 		// Merge webhooks (OAS 3.1+)
-		for name, webhook := range oas3Doc.Webhooks {
+		// In name order, so the collision reported is the same on every run.
+		for _, name := range maputil.SortedKeys(oas3Doc.Webhooks) {
+			webhook := oas3Doc.Webhooks[name]
 			existingWebhook, exists := joined.Webhooks[name]
 			if exists {
 				jsonPath := fmt.Sprintf("$.webhooks.%s", name)
@@ -189,10 +203,8 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 			}
 		}
 
-		// Merge servers (if configured)
-		if j.config.MergeArrays && i > 0 {
-			joined.Servers = append(joined.Servers, copyServers(oas3Doc.Servers)...)
-		}
+		// servers are settled by mountOAS3 before the merge: the documents either
+		// name the same ones, which the base states, or each path item its own.
 
 		// Merge security requirements (if configured)
 		if j.config.MergeArrays && i > 0 {
@@ -206,6 +218,10 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 		// Info object is always taken from the first document
 		// Additional info sections from subsequent documents are ignored
+	}
+
+	if err := result.refusedPathsError(); err != nil {
+		return nil, err
 	}
 
 	result.Document = joined
@@ -324,7 +340,8 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 	// Get namespace prefix for this source (if configured)
 	sourcePrefix := j.getNamespacePrefix(ctx.filePath)
 
-	for name, schema := range source {
+	for _, name := range maputil.SortedKeys(source) {
+		schema := source[name]
 		// Determine the effective name for this schema
 		effectiveName := name
 
@@ -610,7 +627,8 @@ func (j *Joiner) mergePathItems(target, source map[string]*parser.PathItem, stra
 
 // mergeMap is a generic helper function to merge component maps with collision handler support.
 func mergeMap[T any](j *Joiner, target, source map[string]T, section string, collisionType CollisionType, strategy CollisionStrategy, ctx documentContext, result *JoinResult) error {
-	for name, item := range source {
+	for _, name := range maputil.SortedKeys(source) {
+		item := source[name]
 		existing, exists := target[name]
 		if exists {
 			jsonPath := fmt.Sprintf("$.%s.%s", section, name)
