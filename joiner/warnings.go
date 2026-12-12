@@ -236,22 +236,6 @@ func NewVersionMismatchWarning(file1, version1, file2, version2, targetVersion s
 	}
 }
 
-// NewMetadataOverrideWarning creates a warning when metadata is overridden.
-func NewMetadataOverrideWarning(field, firstValue, secondValue, secondFile string) *JoinWarning {
-	return &JoinWarning{
-		Category:   WarnMetadataOverride,
-		Path:       field,
-		Message:    fmt.Sprintf("%s '%s' ignored (kept '%s' from first document)", field, secondValue, firstValue),
-		SourceFile: secondFile,
-		Severity:   severity.SeverityInfo,
-		Context: map[string]any{
-			"field":        field,
-			"first_value":  firstValue,
-			"second_value": secondValue,
-		},
-	}
-}
-
 const (
 	// sectionSchema and sectionDefinition name the schema container a warning
 	// concerns, spelled the way the document's OAS version does.

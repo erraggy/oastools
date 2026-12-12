@@ -41,7 +41,9 @@ Inputs:
       Result Version: 3.0.3
       Collisions Resolved: 1
 
-[3/4] No warnings
+[3/4] Warnings (2):
+      - the documents name different servers, so each path item states the servers of its own document and the joined document has no servers of its own
+      - components.schemas 'Error' kept existing value: source specs/orders-api.yaml
 
 [4/4] Writing merged specification...
       Output: /tmp/merged-api.yaml
@@ -50,19 +52,19 @@ Inputs:
 Title: Users API
 Version: 1.0.0
 
-Servers: 2
-  - https://users.example.com/v1
-  - https://orders.example.com/v1
-
 Tags: 2
   - users
   - orders
 
 Paths: 4
-  - /users
-  - /users/{userId}
   - /orders
+      served at https://orders.example.com/v1
   - /orders/{orderId}
+      served at https://orders.example.com/v1
+  - /users
+      served at https://users.example.com/v1
+  - /users/{userId}
+      served at https://users.example.com/v1
 
 Schemas: 4
   - User
@@ -102,11 +104,11 @@ When `SemanticDeduplication: true`, the joiner identifies structurally identical
 
 ### Merge Arrays
 
-When `MergeArrays: true`:
+When `MergeArrays: true`, root `security` requirements are merged. Tags are combined either way (with deduplication if enabled).
 
-- `servers` arrays are concatenated
-- `tags` are combined (with deduplication if enabled)
-- `security` requirements are merged
+### Servers
+
+The two APIs are served at different hosts, and a `servers` list at the root of a document applies to every path. The joiner therefore states each document's servers on its own path items and leaves the root without any, so every operation stays at the URL its own document gave it. See "Where Paths Are Served" in the [joiner package documentation](https://pkg.go.dev/github.com/erraggy/oastools/joiner#hdr-Where_Paths_Are_Served).
 
 ## Use Cases
 

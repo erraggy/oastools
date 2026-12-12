@@ -424,6 +424,14 @@
 //
 // A path item that names its own servers, or holds an operation that does, is
 // not served under its document's servers alone, so its key is left as written.
+// So is one whose folded key the document already keeps for another path.
+//
+// Paths are compared by key once each document's keys say as much as they can.
+// A path whose key was left as written, for any of the reasons above, is
+// therefore not found to collide with a path of another document that is
+// served at the same URL under a different key: both are kept. Two paths left
+// under one key at different URLs do collide, since one key cannot hold both,
+// and the error or the warning says that the URLs differ.
 //
 // A $ref into "#/paths" and a Link's operationRef follow a key that was folded.
 // A specification extension is left as written, since nothing says which of its
@@ -433,9 +441,10 @@
 // changed, WarnServersPerPath and WarnSchemesPerOperation once per join.
 //
 // Two paths that are still under one key after this collide, and the path
-// strategy decides. With a strategy that fails, every colliding path of a
-// document is reported in one [CollisionsError], in path order; a single one is
-// a [CollisionError].
+// strategy decides. With a strategy that fails, every path of a document that
+// the strategy refuses is reported in one [CollisionsError], in path order; a
+// single one is a [CollisionError]. An error from a collision handler is
+// returned as it is.
 //
 // # External References
 //

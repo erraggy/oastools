@@ -179,14 +179,6 @@ func TestNewVersionMismatchWarning(t *testing.T) {
 	assert.Equal(t, "3.0.3", w.Context["target_version"])
 }
 
-func TestNewMetadataOverrideWarning(t *testing.T) {
-	w := NewMetadataOverrideWarning("host", "api.example.com", "other.example.com", "second.yaml")
-
-	assert.Equal(t, WarnMetadataOverride, w.Category)
-	assert.Equal(t, "host", w.Path)
-	assert.Equal(t, "api.example.com", w.Context["first_value"])
-}
-
 func TestNewSemanticDedupSummaryWarning(t *testing.T) {
 	w := NewSemanticDedupSummaryWarning(5, "schema")
 

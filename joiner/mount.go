@@ -94,20 +94,6 @@ func basePathPrefix(basePath string) string {
 	return prefix
 }
 
-// sameSchemes reports whether two schemes lists name the same schemes, in any
-// order and any case.
-func sameSchemes(a, b []string) bool {
-	covers := func(list, other []string) bool {
-		for _, scheme := range list {
-			if !slices.ContainsFunc(other, func(candidate string) bool { return strings.EqualFold(scheme, candidate) }) {
-				return false
-			}
-		}
-		return true
-	}
-	return covers(a, b) && covers(b, a)
-}
-
 // hostMismatch is the refusal of two OAS 2.0 documents served at different
 // hosts, which one document cannot say. A document naming no host is served
 // wherever it was read from, which is no host another document names.
@@ -141,13 +127,14 @@ func servedDocs(count int, paths func(i int) parser.Paths) []int {
 // newUnservedBaseWarning reports that the first document has no paths, so what
 // it says about where paths are served was replaced by what the documents with
 // paths say.
-func newUnservedBaseWarning(sourceFile, fields string) *JoinWarning {
+func newUnservedBaseWarning(sourceFile string, fields ...string) *JoinWarning {
 	return &JoinWarning{
-		Category:   WarnMetadataOverride,
-		Path:       fields,
-		Message:    fmt.Sprintf("%s has no paths, so its %s is not kept: the joined document is served where the documents with paths are", sourceFile, fields),
+		Category: WarnMetadataOverride,
+		Message: fmt.Sprintf("%s has no paths, so what it says about where paths are served is not kept (%s): the joined document is served where the documents with paths are",
+			sourceFile, strings.Join(fields, ", ")),
 		SourceFile: sourceFile,
 		Severity:   severity.SeverityWarning,
+		Context:    map[string]any{"fields": fields},
 	}
 }
 
@@ -169,7 +156,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 			return hostMismatch(docs[served[0]], docs[i], lead.Host, source.Host)
 		}
 		fold = fold || basePathPrefix(source.BasePath) != basePathPrefix(lead.BasePath)
-		schemesDiffer = schemesDiffer || !sameSchemes(lead.Schemes, source.Schemes)
+		schemesDiffer = schemesDiffer || !serverurl.SameSchemes(lead.Schemes, source.Schemes)
 	}
 
 	host, basePath, schemes := lead.Host, lead.BasePath, lead.Schemes
@@ -200,13 +187,13 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 			}
 			mounted := *source
 			paths, renames := foldPaths(source.Paths, prefix, place)
-			if len(renames) > 0 && namesFoldedPath(source, renames) {
+			if len(renames) > 0 && namesFoldedPath(source, source.Paths, renames) {
 				// The references are rewritten in a copy, whose own path items are
 				// the ones placed, so the two stay one document.
 				mounted = *source.DeepCopy()
 				paths, _ = foldPaths(mounted.Paths, prefix, place)
 				mounted.Paths = paths
-				followFoldedPaths(&mounted, renames)
+				followFoldedPaths(&mounted, source.Paths, renames)
 			} else {
 				mounted.Paths = paths
 			}
@@ -239,11 +226,11 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 	if base.BasePath != "" && basePathPrefix(base.BasePath) != basePathPrefix(lead.BasePath) {
 		lost = append(lost, "basePath")
 	}
-	if len(base.Schemes) > 0 && !sameSchemes(base.Schemes, lead.Schemes) {
+	if len(base.Schemes) > 0 && !serverurl.SameSchemes(base.Schemes, lead.Schemes) {
 		lost = append(lost, "schemes")
 	}
 	if len(lost) > 0 {
-		result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, strings.Join(lost, ", ")))
+		result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, lost...))
 	}
 	stated := *base
 	stated.Host, stated.BasePath, stated.Schemes = host, basePath, schemes
@@ -281,14 +268,37 @@ func withSchemes(item *parser.PathItem, schemes []string) *parser.PathItem {
 	return &stated
 }
 
-// sameServers reports whether two servers lists say the same thing. No servers
-// is one server at the root, so two empty lists are equal however each is
-// spelled.
+// rootServers is what a document with no servers is served at.
+var rootServers = []*parser.Server{{URL: "/"}}
+
+// sameServers reports whether two servers lists name the same locations, in
+// any order. A description or an extension locates nothing, a trailing slash
+// is the same place, and no servers is one server at the root.
 func sameServers(a, b []*parser.Server) bool {
-	if len(a) == 0 && len(b) == 0 {
-		return true
+	if len(a) == 0 {
+		a = rootServers
 	}
-	return reflect.DeepEqual(a, b)
+	if len(b) == 0 {
+		b = rootServers
+	}
+	return holdsServers(a, b) && holdsServers(b, a)
+}
+
+// holdsServers reports whether list holds the location of each of servers.
+func holdsServers(list, servers []*parser.Server) bool {
+	for _, server := range servers {
+		if !slices.ContainsFunc(list, func(s *parser.Server) bool { return sameServer(s, server) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameServer(a, b *parser.Server) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return strings.TrimRight(a.URL, "/") == strings.TrimRight(b.URL, "/") && reflect.DeepEqual(a.Variables, b.Variables)
 }
 
 // serverMount is where the servers of a document mount its paths, when every
@@ -416,13 +426,13 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 
 		mounted := *source
 		paths, renames := foldPaths(source.Paths, prefix, placeUnderServers(source, prefix, mount.bases))
-		if len(renames) > 0 && namesFoldedPath(source, renames) {
+		if len(renames) > 0 && namesFoldedPath(source, source.Paths, renames) {
 			// The references are rewritten in a copy, whose own path items are the
 			// ones placed, so the two stay one document.
 			mounted = *source.DeepCopy()
 			paths, _ = foldPaths(mounted.Paths, prefix, placeUnderServers(&mounted, prefix, mount.bases))
 			mounted.Paths = paths
-			followFoldedPaths(&mounted, renames)
+			followFoldedPaths(&mounted, source.Paths, renames)
 		} else {
 			mounted.Paths = paths
 		}
@@ -434,8 +444,11 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		}
 	}
 	if base := sources[0]; len(base.Servers) > 0 {
-		// The joined document states no servers, whether the first document has
-		// paths, which now state them, or none.
+		// The joined document states no servers: the path items of a first
+		// document with paths state them, and those of one without serve nothing.
+		if served[0] != 0 {
+			result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, "servers"))
+		}
 		stated := *base
 		stated.Servers = nil
 		sources[0] = &stated
@@ -449,26 +462,48 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 	})
 }
 
+// ownServers reports whether a path item of doc, or the one it references, or
+// an operation of either, names its own servers.
+func ownServers(doc *parser.OAS3Document, item *parser.PathItem) (itemLevel, operationLevel bool) {
+	if item.Ref != "" {
+		if target := referencedPathItem(doc, item.Ref); target != nil {
+			item = target
+		}
+	}
+	return statesOwnServers(item)
+}
+
+// landsOnKeptKey reports whether key, with prefix before it, is a key of doc
+// that stays where it is, which the folded key would replace.
+func landsOnKeptKey(doc *parser.OAS3Document, prefix, key string) bool {
+	target := prefix + key
+	item, taken := doc.Paths[target]
+	if !taken {
+		return false
+	}
+	if item != nil {
+		if itemLevel, operationLevel := ownServers(doc, item); itemLevel || operationLevel {
+			return true
+		}
+	}
+	// The item there moves on, unless it lands on a kept key in its turn.
+	return landsOnKeptKey(doc, prefix, target)
+}
+
 // placeUnderServers returns how foldPaths places each path item of doc: with the
 // document's servers stated on it, and under a key that takes prefix unless the
-// item, or an operation of it, names servers of its own. bases cuts each server
-// to what comes before prefix.
+// item, or an operation of it, names servers of its own, or the new key is one
+// the document keeps. bases cuts each server to what comes before prefix.
 func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string) func(string, *parser.PathItem) (*parser.PathItem, bool) {
-	return func(_ string, item *parser.PathItem) (*parser.PathItem, bool) {
+	return func(key string, item *parser.PathItem) (*parser.PathItem, bool) {
 		if item == nil {
-			return nil, true
+			return nil, prefix == "" || !landsOnKeptKey(doc, prefix, key)
 		}
-		read := item
-		if item.Ref != "" {
-			if target := referencedPathItem(doc, item.Ref); target != nil {
-				read = target
-			}
-		}
-		itemLevel, operationLevel := statesOwnServers(read)
+		itemLevel, operationLevel := ownServers(doc, item)
 		if itemLevel {
 			return item, false
 		}
-		fold := prefix != "" && !operationLevel
+		fold := prefix != "" && !operationLevel && !landsOnKeptKey(doc, prefix, key)
 		var stated []*parser.Server
 		if fold {
 			stated = mountedServers(doc.Servers, bases)

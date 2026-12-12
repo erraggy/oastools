@@ -38,23 +38,7 @@ type oas2Address struct {
 // same reports whether two addresses name the same place. An absent basePath is
 // the root, and a host name means the same in any case.
 func (a oas2Address) same(b oas2Address) bool {
-	return strings.EqualFold(a.host, b.host) && cmp.Or(a.basePath, "/") == cmp.Or(b.basePath, "/") && sameSchemes(a.schemes, b.schemes)
-}
-
-// sameSchemes reports whether two lists offer the same schemes, in any order
-// and in any case.
-func sameSchemes(a, b []string) bool {
-	return holdsSchemes(a, b) && holdsSchemes(b, a)
-}
-
-// holdsSchemes reports whether list holds each of schemes.
-func holdsSchemes(list, schemes []string) bool {
-	for _, scheme := range schemes {
-		if !slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, scheme) }) {
-			return false
-		}
-	}
-	return true
+	return strings.EqualFold(a.host, b.host) && cmp.Or(a.basePath, "/") == cmp.Or(b.basePath, "/") && serverurl.SameSchemes(a.schemes, b.schemes)
 }
 
 // lossMessages joins what each loss says.
@@ -334,7 +318,7 @@ func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *pars
 	addr, wanted := oas2Address{host: addr.host, basePath: addr.basePath}, addr.schemes
 	if len(lost) == 0 && len(elsewhere) == 0 && addr.same(root) {
 		// An operation with no scheme of its own would take the document's.
-		inherits := sameSchemes(wanted, doc.Schemes)
+		inherits := serverurl.SameSchemes(wanted, doc.Schemes)
 		if inherits || (schemes != nil && len(wanted) > 0) {
 			if !inherits {
 				*schemes = wanted

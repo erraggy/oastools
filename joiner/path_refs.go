@@ -8,35 +8,46 @@ import (
 	"unsafe"
 
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/parser"
 )
 
 // pathsRefPrefix opens a local reference into the Paths Object.
 const pathsRefPrefix = "#/paths/"
 
-// foldedRef returns ref naming the key its path was folded to. ok is false for
-// a reference that names no folded path: one into another part of the document,
-// into another document, or to a key that kept its name.
-func foldedRef(ref string, renames map[string]string) (folded string, ok bool) {
-	pointer := ref
-	if !strings.HasPrefix(ref, pathsRefPrefix) {
-		// The separators of the whole pointer may be percent-encoded.
+// foldedRef returns ref naming the key its path was folded to. paths holds the
+// keys the document wrote and renames the ones that were folded. ok is false
+// for a reference that names no folded path: one into another part of the
+// document, into another document, or to a key that kept its name.
+//
+// A pointer is read as [pathutil.ResolvePointer] reads it: as written first,
+// and percent-decoded as a whole only when that is what makes it one into
+// paths. A key is looked up as written before it is looked up decoded, among
+// every key of the document, so a reference to a kept key that only resembles
+// a folded one stays where it is.
+func foldedRef(ref string, paths parser.Paths, renames map[string]string) (folded string, ok bool) {
+	pointer, written := strings.CutPrefix(ref, pathsRefPrefix)
+	if !written {
 		if _, found := pathutil.CutRefPrefix(ref, pathsRefPrefix); !found {
 			return "", false
 		}
-		decoded, err := url.PathUnescape(ref[1:])
+		decoded, err := url.PathUnescape(ref)
 		if err != nil {
 			return "", false
 		}
-		pointer = "#" + decoded
+		pointer = decoded[len(pathsRefPrefix):]
 	}
 
-	token, tail := pointer[len(pathsRefPrefix):], ""
-	if slash := strings.IndexByte(token, '/'); slash >= 0 {
-		token, tail = token[:slash], token[slash:]
+	token, tail, _ := strings.Cut(pointer, "/")
+	if tail != "" || strings.HasSuffix(pointer, "/") {
+		tail = pointer[len(token):]
 	}
-	name, found := renames[pathutil.UnescapeRefToken(token)]
-	if !found {
-		name, found = renames[pathutil.DecodeRefToken(token)]
+	exact := pathutil.UnescapeRefToken(token)
+	name, found := renames[exact]
+	if !found && written {
+		// A pointer decoded as a whole has had its one decoding.
+		if _, kept := paths[exact]; !kept {
+			name, found = renames[pathutil.DecodeRefToken(token)]
+		}
 	}
 	if !found {
 		return "", false
@@ -168,20 +179,20 @@ func (w *refWalk) value(v reflect.Value) {
 
 // namesFoldedPath reports whether doc holds a reference that has to follow a
 // folded key.
-func namesFoldedPath(doc any, renames map[string]string) bool {
+func namesFoldedPath(doc any, paths parser.Paths, renames map[string]string) bool {
 	found := false
 	walkRefs(doc, func(ref *string) bool {
-		_, found = foldedRef(*ref, renames)
+		_, found = foldedRef(*ref, paths, renames)
 		return !found
 	})
 	return found
 }
 
 // followFoldedPaths rewrites, in place, every reference of doc that names a
-// folded key.
-func followFoldedPaths(doc any, renames map[string]string) {
+// folded key. paths holds the keys the document wrote.
+func followFoldedPaths(doc any, paths parser.Paths, renames map[string]string) {
 	walkRefs(doc, func(ref *string) bool {
-		if folded, ok := foldedRef(*ref, renames); ok {
+		if folded, ok := foldedRef(*ref, paths, renames); ok {
 			*ref = folded
 		}
 		return true

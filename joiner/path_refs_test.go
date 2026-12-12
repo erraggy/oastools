@@ -20,6 +20,11 @@ func TestFoldedRef(t *testing.T) {
 		"/a~b":       "/v1/a~b",
 		"/100%":      "/v1/100%",
 		"/a%20b":     "/v1/a%20b",
+		"/x y":       "/v1/x y",
+	}
+	paths := parser.Paths{"/other": nil, "/x%20y": nil}
+	for key := range renames {
+		paths[key] = nil
 	}
 	tests := []struct {
 		name string
@@ -35,6 +40,11 @@ func TestFoldedRef(t *testing.T) {
 		{name: "a key holding an escape is read as written first", ref: "#/paths/~1a%20b", want: "#/paths/~1v1~1a%20b"},
 		{name: "a percent-encoded pointer", ref: "#%2Fpaths%2F~1pets%2Fget", want: "#/paths/~1v1~1pets/get"},
 		{name: "a key that kept its name", ref: "#/paths/~1other"},
+		{name: "a key found only once decoded", ref: "#/paths/~1x%20y~1z"},
+		{name: "a kept key that decodes to a folded one", ref: "#/paths/~1x%20y/get"},
+		{name: "a folded key beside a kept one that decodes to it", ref: "#/paths/~1x y/get", want: "#/paths/~1v1~1x y/get"},
+		{name: "a pointer decoded as a whole is not decoded again", ref: "#%2Fpaths%2F~1100%2525"},
+		{name: "a trailing slash", ref: "#/paths/~1pets/", want: "#/paths/~1v1~1pets/"},
 		{name: "a longer key", ref: "#/paths/~1pets~1all"},
 		{name: "a component", ref: "#/components/schemas/Pet"},
 		{name: "the whole Paths Object", ref: "#/paths"},
@@ -46,7 +56,7 @@ func TestFoldedRef(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := foldedRef(tt.ref, renames)
+			got, ok := foldedRef(tt.ref, paths, renames)
 			assert.Equal(t, tt.want != "", ok)
 			assert.Equal(t, tt.want, got)
 		})
@@ -123,7 +133,7 @@ func TestWalkRefsVisitsASharedObjectOnce(t *testing.T) {
 
 	assert.Len(t, walkedRefs(doc), 2)
 
-	followFoldedPaths(doc, map[string]string{"/a": "/a/a"})
+	followFoldedPaths(doc, parser.Paths{"/a": nil}, map[string]string{"/a": "/a/a"})
 	assert.Equal(t, "#/paths/~1a~1a/get/responses/200/schema", shared.Ref)
 	assert.Equal(t, "#/paths/~1a~1a", loop.Ref)
 }

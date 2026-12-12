@@ -229,3 +229,25 @@ func TestCutPath(t *testing.T) {
 		})
 	}
 }
+
+func TestSameSchemes(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b []string
+		want bool
+	}{
+		{name: "both absent", want: true},
+		{name: "absent and written empty", b: []string{}, want: true},
+		{name: "another order", a: []string{"http", "https"}, b: []string{"https", "http"}, want: true},
+		{name: "another case", a: []string{"HTTPS"}, b: []string{"https"}, want: true},
+		{name: "one repeated", a: []string{"https", "https"}, b: []string{"https"}, want: true},
+		{name: "one more on the left", a: []string{"http", "https"}, b: []string{"https"}},
+		{name: "one more on the right", a: []string{"https"}, b: []string{"https", "wss"}},
+		{name: "none against one", b: []string{"https"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, SameSchemes(tt.a, tt.b))
+		})
+	}
+}

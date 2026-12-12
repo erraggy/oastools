@@ -184,3 +184,19 @@ func pathStart(url string) int {
 	}
 	return len(url)
 }
+
+// SameSchemes reports whether two lists offer the same schemes, in any order
+// and in any case.
+func SameSchemes(a, b []string) bool {
+	return holdsSchemes(a, b) && holdsSchemes(b, a)
+}
+
+// holdsSchemes reports whether list holds each of schemes.
+func holdsSchemes(list, schemes []string) bool {
+	for _, scheme := range schemes {
+		if !slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, scheme) }) {
+			return false
+		}
+	}
+	return true
+}

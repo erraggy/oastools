@@ -657,14 +657,17 @@ func (e *CollisionError) strategyHint() string {
 // that name different servers.
 const differentURLsNote = "The two are served at different URLs, which one path key cannot say"
 
-// CollisionsError reports every path of one document that collides with a path
-// already joined, in path order. It holds at least two; a single collision is a
+// CollisionsError reports every path of one document that the path strategy
+// refused because it collides with a path already joined, in path order. It holds at least two; a single collision is a
 // *CollisionError.
 type CollisionsError struct {
 	Collisions []*CollisionError
 }
 
 func (e *CollisionsError) Error() string {
+	if len(e.Collisions) == 0 {
+		return "joiner: collisions"
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "joiner: %d collisions in %s:\n", len(e.Collisions), e.Collisions[0].Section)
 	for i, collision := range e.Collisions {

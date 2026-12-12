@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -228,14 +229,15 @@ func (j *Joiner) mergePathsMap(
 				refused = append(refused, collision)
 				continue
 			}
+			apart := servedApart(target[path], pathItem)
 			if j.shouldOverwrite(strategy) {
 				target[path] = pathItem
 				result.recordOrigin(sectionPaths, path, ctx)
 				line, col := j.getLocation(ctx.filePath, rightAt)
-				result.AddWarning(NewPathCollisionWarning(path, "overwritten", leftSource, ctx.filePath, line, col))
+				result.AddWarning(pathCollisionWarning(path, "overwritten", leftSource, ctx.filePath, line, col, apart))
 			} else {
 				line, col := j.getLocation(ctx.filePath, rightAt)
-				result.AddWarning(NewPathCollisionWarning(path, "kept existing value", leftSource, ctx.filePath, line, col))
+				result.AddWarning(pathCollisionWarning(path, "kept existing value", leftSource, ctx.filePath, line, col, apart))
 			}
 		} else {
 			target[path] = pathItem
@@ -253,10 +255,42 @@ func (j *Joiner) mergePathsMap(
 	}
 }
 
-// servedApart reports whether two path items under one key name different
-// servers, so the two are different URLs.
+// servedApart reports whether two path items under one key are different URLs:
+// they name different servers, or every method both define names different
+// schemes on each side.
 func servedApart(left, right *parser.PathItem) bool {
-	return left != nil && right != nil && !sameServers(left.Servers, right.Servers)
+	if left == nil || right == nil {
+		return false
+	}
+	if !sameServers(left.Servers, right.Servers) {
+		return true
+	}
+	shared := false
+	rightOps := operationFields(right)
+	for i, field := range operationFields(left) {
+		l, r := *field, *rightOps[i]
+		if l == nil || r == nil {
+			continue
+		}
+		// An operation that names no schemes takes its document's, which are
+		// not known here.
+		if l.Schemes == nil || r.Schemes == nil || serverurl.SameSchemes(l.Schemes, r.Schemes) {
+			return false
+		}
+		shared = true
+	}
+	return shared
+}
+
+// pathCollisionWarning reports a path collision that was resolved, and says so
+// when the path dropped was served at a different URL from the one kept.
+func pathCollisionWarning(path, resolution, firstFile, secondFile string, line, col int, apart bool) *JoinWarning {
+	w := NewPathCollisionWarning(path, resolution, firstFile, secondFile, line, col)
+	if apart {
+		w.Message += ". " + differentURLsNote
+		w.Context["served_apart"] = true
+	}
+	return w
 }
 
 // applyPathResolution applies a CollisionResolution to a path collision.
@@ -278,6 +312,7 @@ func (j *Joiner) applyPathResolution(
 	if !ok {
 		return false, fmt.Errorf("collision handler: RightValue is %T, expected *parser.PathItem", collision.RightValue)
 	}
+	apart := servedApart(target[collision.Name], pathItem)
 
 	switch resolution.Action {
 	case ResolutionContinue:
@@ -288,7 +323,7 @@ func (j *Joiner) applyPathResolution(
 		// Keep existing (left), discard incoming (right) - no action needed
 		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionKeptLeft)
 		line, col := collision.RightLocation.position()
-		result.AddWarning(NewPathCollisionWarning(collision.Name, "kept existing value", collision.LeftSource, ctx.filePath, line, col))
+		result.AddWarning(pathCollisionWarning(collision.Name, "kept existing value", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
 
 	case ResolutionAcceptRight:
@@ -297,7 +332,7 @@ func (j *Joiner) applyPathResolution(
 		result.recordOrigin(sectionPaths, collision.Name, ctx)
 		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionKeptRight)
 		line, col := collision.RightLocation.position()
-		result.AddWarning(NewPathCollisionWarning(collision.Name, "overwritten", collision.LeftSource, ctx.filePath, line, col))
+		result.AddWarning(pathCollisionWarning(collision.Name, "overwritten", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
 
 	case ResolutionRename:
@@ -308,7 +343,7 @@ func (j *Joiner) applyPathResolution(
 		// Keep left, discard right (treat as equivalent)
 		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionDeduplicated)
 		line, col := collision.RightLocation.position()
-		result.AddWarning(NewPathCollisionWarning(collision.Name, "deduplicated (kept existing value)", collision.LeftSource, ctx.filePath, line, col))
+		result.AddWarning(pathCollisionWarning(collision.Name, "deduplicated (kept existing value)", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
 
 	case ResolutionFail:

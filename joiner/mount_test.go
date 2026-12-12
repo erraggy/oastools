@@ -155,8 +155,8 @@ func TestJoinFindsCollisionAcrossBasePath(t *testing.T) {
 	}
 }
 
-// The other strategies see the folded keys too, so accept-left no longer drops
-// an operation that never overlapped.
+// The other strategies see the folded keys too, so accept-left keeps an
+// operation that overlaps no other.
 func TestAcceptLeftKeepsBothBasePaths(t *testing.T) {
 	config := DefaultConfig()
 	config.PathStrategy = StrategyAcceptLeft
@@ -788,7 +788,7 @@ func TestDocumentWithoutPathsIsNotCompared(t *testing.T) {
 		assert.Equal(t, []string{"/cats", "/pets"}, maputil.SortedKeys(joined.Paths))
 		overridden := warningsOf(result, WarnMetadataOverride)
 		require.Len(t, overridden, 1)
-		assert.Equal(t, "first.yaml has no paths, so its servers is not kept: the joined document is served where the documents with paths are", overridden[0].Message)
+		assert.Equal(t, "first.yaml has no paths, so what it says about where paths are served is not kept (servers): the joined document is served where the documents with paths are", overridden[0].Message)
 	})
 
 	t.Run("first, naming none", func(t *testing.T) {
@@ -860,7 +860,7 @@ func TestDocumentWithoutPathsIsNotComparedOAS2(t *testing.T) {
 		assert.Equal(t, []string{"https"}, joined.Schemes)
 		overridden := warningsOf(result, WarnMetadataOverride)
 		require.Len(t, overridden, 1)
-		assert.Equal(t, "first.yaml has no paths, so its host, basePath, schemes is not kept: the joined document is served where the documents with paths are", overridden[0].Message)
+		assert.Equal(t, "first.yaml has no paths, so what it says about where paths are served is not kept (host, basePath, schemes): the joined document is served where the documents with paths are", overridden[0].Message)
 	})
 
 	t.Run("first, naming nothing", func(t *testing.T) {
@@ -933,7 +933,6 @@ func TestNilEntriesSurviveMounting(t *testing.T) {
 
 	assert.Equal(t, []string{"/pets", "/v1/empty", "/v1/nothing", "/v1/pets"}, maputil.SortedKeys(joined.Paths))
 	assert.Nil(t, joined.Paths["/v1/nothing"])
-	assert.Equal(t, []*parser.Server{nil}, joined.Paths["/pets"].Servers)
 }
 
 const swaggerLocated = `swagger: "2.0"
@@ -964,7 +963,8 @@ func TestFoldedCollisionKeepsItsLocations(t *testing.T) {
 		return *res
 	}
 	first := parse("first.yaml", "/v1", "", "/pets")
-	second := parse("second.yaml", "/", "  /other: {}\n", "/v1/pets")
+	second := parse("second.yaml", "/", `  /other: {}
+`, "/v1/pets")
 
 	var seen CollisionContext
 	for _, withHandler := range []bool{false, true} {
@@ -1106,4 +1106,206 @@ func TestMountLeavesASettledDocumentAlone(t *testing.T) {
 		assert.NotSame(t, first, sources[0])
 		assert.Same(t, second, sources[1])
 	})
+}
+
+// A folded key that is already a key the document keeps would replace it, so
+// the item stays under its own key with its servers whole.
+func TestFoldedKeyDoesNotReplaceAKeptKey(t *testing.T) {
+	build := func() *parser.OAS3Document {
+		first := openAPIAt(servers("https://x.example.com/v1"), "/pets", "plain")
+		first.Paths["/v1/pets"] = &parser.PathItem{Servers: servers("https://other.example.com"), Get: &parser.Operation{OperationID: "own"}}
+		first.Paths["/cats"] = &parser.PathItem{Get: &parser.Operation{OperationID: "cats"}}
+		// Each of these would land on the one after it, and the last stays.
+		first.Paths["/a"] = &parser.PathItem{Get: &parser.Operation{OperationID: "a"}}
+		first.Paths["/v1/a"] = &parser.PathItem{Get: &parser.Operation{OperationID: "v1a"}}
+		first.Paths["/v1/v1/a"] = &parser.PathItem{Get: &parser.Operation{OperationID: "kept", Servers: servers("https://op.example.com")}}
+		first.Paths["/v1/nothing"] = &parser.PathItem{Servers: servers("https://other.example.com")}
+		first.Paths["/nothing"] = nil
+		return first
+	}
+	for range 20 {
+		joined, _ := joinOAS3(t, DefaultConfig(), build(), openAPIAt(servers("https://y.example.com/v2"), "/dogs", "dogs"))
+
+		assert.Equal(t, []string{"/a", "/nothing", "/pets", "/v1/a", "/v1/cats", "/v1/nothing", "/v1/pets", "/v1/v1/a", "/v2/dogs"},
+			maputil.SortedKeys(joined.Paths))
+		assert.Equal(t, "plain", joined.Paths["/pets"].Get.OperationID)
+		assert.Equal(t, []string{"https://x.example.com/v1"}, serverURLs(joined.Paths["/pets"].Servers))
+		assert.Equal(t, "own", joined.Paths["/v1/pets"].Get.OperationID)
+		assert.Equal(t, []string{"https://other.example.com"}, serverURLs(joined.Paths["/v1/pets"].Servers))
+		assert.Equal(t, []string{"https://x.example.com"}, serverURLs(joined.Paths["/v1/cats"].Servers))
+		assert.Equal(t, "a", joined.Paths["/a"].Get.OperationID)
+		assert.Equal(t, "v1a", joined.Paths["/v1/a"].Get.OperationID)
+		assert.Equal(t, []string{"https://x.example.com/v1"}, serverURLs(joined.Paths["/v1/a"].Servers))
+		assert.Nil(t, joined.Paths["/nothing"])
+	}
+}
+
+// Servers are the same when they locate the same places: a description, the
+// order and a trailing slash locate nothing.
+func TestServersThatLocateTheSamePlacesAreEqual(t *testing.T) {
+	described := servers("https://x.example.com/v1/", "https://y.example.com")
+	described[0].Description = "production"
+	joined, result := joinOAS3(t, DefaultConfig(),
+		openAPIAt(described, "/pets", "a"),
+		openAPIAt(servers("https://y.example.com", "https://x.example.com/v1"), "/cats", "b"),
+		openAPIAt(servers("https://y.example.com/", "https://x.example.com/v1"), "/dogs", "c"),
+	)
+	assert.Equal(t, []string{"https://x.example.com/v1/", "https://y.example.com"}, serverURLs(joined.Servers))
+	assert.Equal(t, []string{"/cats", "/dogs", "/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Nil(t, joined.Paths["/cats"].Servers)
+	assert.Empty(t, warningsOf(result, WarnServersPerPath))
+
+	t.Run("a root server and no servers", func(t *testing.T) {
+		joined, result := joinOAS3(t, DefaultConfig(), openAPIAt(servers("/"), "/pets", "a"), openAPIAt(nil, "/cats", "b"))
+		assert.Equal(t, []string{"/"}, serverURLs(joined.Servers))
+		assert.Empty(t, warningsOf(result, WarnServersPerPath))
+	})
+
+	t.Run("a variable with another default is another place", func(t *testing.T) {
+		at := func(region string) []*parser.Server {
+			return []*parser.Server{{URL: "https://{region}.example.com", Variables: map[string]parser.ServerVariable{"region": {Default: region}}}}
+		}
+		_, result := joinOAS3(t, DefaultConfig(), openAPIAt(at("eu"), "/pets", "a"), openAPIAt(at("us"), "/cats", "b"))
+		assert.Len(t, warningsOf(result, WarnServersPerPath), 1)
+	})
+
+	t.Run("one server more is another list", func(t *testing.T) {
+		_, result := joinOAS3(t, DefaultConfig(),
+			openAPIAt(servers("https://x.example.com"), "/pets", "a"),
+			openAPIAt(servers("https://x.example.com", "https://y.example.com"), "/cats", "b"))
+		assert.Len(t, warningsOf(result, WarnServersPerPath), 1)
+
+		_, result = joinOAS3(t, DefaultConfig(),
+			openAPIAt(servers("https://x.example.com", "https://y.example.com"), "/pets", "a"),
+			openAPIAt(servers("https://x.example.com"), "/cats", "b"))
+		assert.Len(t, warningsOf(result, WarnServersPerPath), 1)
+	})
+}
+
+// A strategy or a handler that resolves a collision between two URLs under one
+// key drops an operation no other serves, and the warning says so.
+func TestResolvedCollisionSaysTheURLsDiffer(t *testing.T) {
+	const note = ". The two are served at different URLs, which one path key cannot say"
+	docs := func() []parser.ParseResult {
+		return []parser.ParseResult{
+			parsedAs(openAPIAt(servers("https://x.example.com/v1"), "/pets", "a"), "first.yaml"),
+			parsedAs(openAPIAt(servers("https://y.example.com/v1"), "/pets", "b"), "second.yaml"),
+		}
+	}
+	same := func() []parser.ParseResult {
+		return []parser.ParseResult{
+			parsedAs(openAPIAt(servers("https://x.example.com/v1"), "/pets", "a"), "first.yaml"),
+			parsedAs(openAPIAt(servers("https://x.example.com/v1"), "/pets", "b"), "second.yaml"),
+		}
+	}
+	messages := func(result *JoinResult) []string {
+		collided := warningsOf(result, WarnPathCollision)
+		found := make([]string, 0, len(collided))
+		for _, w := range collided {
+			found = append(found, w.Message)
+		}
+		return found
+	}
+
+	for strategy, resolution := range map[CollisionStrategy]string{StrategyAcceptLeft: "kept existing value", StrategyAcceptRight: "overwritten"} {
+		result, err := JoinWithOptions(WithParsed(docs()...), WithPathStrategy(strategy))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"path '/pets' " + resolution + ": first.yaml -> second.yaml" + note}, messages(result))
+
+		result, err = JoinWithOptions(WithParsed(same()...), WithPathStrategy(strategy))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"path '/pets' " + resolution + ": first.yaml -> second.yaml"}, messages(result))
+	}
+
+	for resolution, text := range map[string]string{"left": "kept existing value", "right": "overwritten", "deduplicate": "deduplicated (kept existing value)"} {
+		handler := func(CollisionContext) (CollisionResolution, error) {
+			switch resolution {
+			case "left":
+				return AcceptLeft(), nil
+			case "right":
+				return AcceptRight(), nil
+			default:
+				return CollisionResolution{Action: ResolutionDeduplicate}, nil
+			}
+		}
+		result, err := JoinWithOptions(WithParsed(docs()...), WithCollisionHandlerFor(handler, CollisionTypePath))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"path '/pets' " + text + ": first.yaml -> second.yaml" + note}, messages(result), resolution)
+	}
+}
+
+// OAS 2.0 says a scheme per operation, so two documents under one key and one
+// host may still be two URLs.
+func TestSchemesApartAreDifferentURLs(t *testing.T) {
+	join := func(first, second *parser.OAS2Document) error {
+		_, err := joinDefault(parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml"))
+		return err
+	}
+	const note = "The two are served at different URLs"
+
+	err := join(swaggerAt("x.example.com", []string{"https"}, "/pets", "a"), swaggerAt("x.example.com", []string{"http"}, "/pets", "b"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), note)
+
+	err = join(swaggerAt("x.example.com", []string{"https"}, "/pets", "a"), swaggerAt("x.example.com", []string{"HTTPS"}, "/pets", "b"))
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), note)
+
+	t.Run("one shared method at one scheme is one URL", func(t *testing.T) {
+		first := swaggerAt("x.example.com", []string{"https"}, "/pets", "a")
+		first.Paths["/pets"].Post = &parser.Operation{OperationID: "post", Schemes: []string{"http"}}
+		second := swaggerAt("x.example.com", []string{"http"}, "/pets", "b")
+		second.Paths["/pets"].Post = &parser.Operation{OperationID: "post2"}
+		err := join(first, second)
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), note)
+	})
+
+	t.Run("an operation that takes its document's schemes is no claim", func(t *testing.T) {
+		first := swaggerAt("x.example.com", []string{"https"}, "/pets", "a")
+		second := swaggerAt("x.example.com", []string{"https"}, "/pets", "b")
+		second.Paths["/pets"].Get.Schemes = []string{"http"}
+		err := join(first, second)
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), note)
+	})
+
+	t.Run("no shared method is no claim", func(t *testing.T) {
+		first := swaggerAt("x.example.com", []string{"https"}, "/pets", "a")
+		second := swaggerAt("x.example.com", []string{"http"}, "/pets", "b")
+		second.Paths["/pets"].Post, second.Paths["/pets"].Get = second.Paths["/pets"].Get, nil
+		err := join(first, second)
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), note)
+	})
+}
+
+// The servers of a first document with no paths are dropped with a warning,
+// whether the documents with paths agree or not.
+func TestUnservedFirstDocumentIsReportedWhenTheOthersDiffer(t *testing.T) {
+	first := &parser.OAS3Document{OpenAPI: "3.0.3", OASVersion: parser.OASVersion303, Info: &parser.Info{Title: "base", Version: "1"},
+		Servers: servers("https://base.example.com")}
+	joined, result := joinOAS3(t, DefaultConfig(), first,
+		openAPIAt(servers("https://a.example.com/v1"), "/pets", "a"),
+		openAPIAt(servers("https://b.example.com/v2"), "/pets", "b"))
+	assert.Nil(t, joined.Servers)
+	overridden := warningsOf(result, WarnMetadataOverride)
+	require.Len(t, overridden, 1)
+	assert.Equal(t, "first.yaml", overridden[0].SourceFile)
+	assert.Equal(t, []string{"servers"}, overridden[0].Context["fields"])
+}
+
+// A path item whose $ref names nothing in the document is placed as any other.
+func TestDanglingPathItemRefIsPlaced(t *testing.T) {
+	first := openAPIAt(servers("https://a.example.com/v1"), "/pets", "a")
+	first.Paths["/gone"] = &parser.PathItem{Ref: "#/components/pathItems/Gone"}
+	first.Paths["/elsewhere"] = &parser.PathItem{Ref: "other.yaml#/paths/~1x"}
+	joined, _ := joinOAS3(t, DefaultConfig(), first, openAPIAt(servers("https://b.example.com/v2"), "/pets", "b"))
+	assert.Equal(t, []string{"/v1/elsewhere", "/v1/gone", "/v1/pets", "/v2/pets"}, maputil.SortedKeys(joined.Paths))
+	assert.Equal(t, []string{"https://a.example.com"}, serverURLs(joined.Paths["/v1/gone"].Servers))
+}
+
+func TestCollisionsErrorWithNothingToSay(t *testing.T) {
+	assert.Equal(t, "joiner: collisions", (&CollisionsError{}).Error())
+	assert.Empty(t, (&CollisionsError{}).Unwrap())
 }
