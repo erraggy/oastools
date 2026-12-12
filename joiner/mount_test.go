@@ -1055,7 +1055,10 @@ func TestResolvedPathCollisionReportsItsLine(t *testing.T) {
 		require.Len(t, collided, 1, name)
 		assert.Equal(t, "second.yaml", collided[0].SourceFile, name)
 		assert.Equal(t, 9, collided[0].Line, name)
-		assert.NotEmpty(t, warningsOf(result, WarnHandlerResolution), name)
+		handled := warningsOf(result, WarnHandlerResolution)
+		require.Len(t, handled, 1, name)
+		assert.Equal(t, "second.yaml", handled[0].SourceFile, name)
+		assert.Equal(t, 9, handled[0].Line, name)
 	}
 
 	failing := func(CollisionContext) (CollisionResolution, error) { return CollisionResolution{}, errors.New("no") }
