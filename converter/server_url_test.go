@@ -1906,8 +1906,8 @@ paths:
 `,
 			path:    "paths./p.get.servers",
 			context: "servers[1]",
-			absent:  "more than one address",
-			whole:   `servers[1]: Server URL uses the scheme 'grpc', which OAS 2.0 does not define; servers[2]: Server URL uses the scheme 'ftp', which OAS 2.0 does not define`,
+			absent:  "none in another",
+			whole:   `servers[1]: Server URL uses the scheme 'grpc', which OAS 2.0 does not define; servers[2]: Server URL uses the scheme 'ftp', which OAS 2.0 does not define; The servers name more than one address`,
 		},
 		{
 			name: "operation whose later server loses a part at another host",
@@ -1923,8 +1923,92 @@ paths:
 `,
 			path:    "paths./p.get.servers",
 			context: "servers[1]",
+			absent:  "none in another",
+			whole:   `servers[1]: Server URL uses the scheme 'ftp', which OAS 2.0 does not define; The servers name more than one address`,
+		},
+		{
+			name: "path item whose first server names a port and no host, beside one at the default port",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /p:
+    servers: [{url: "//:8080/v1"}, {url: "/v1"}]
+    get:
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.servers",
+			context: "servers[0]",
+			absent:  "none in another",
+			whole:   `servers[0]: Server URL names a port and no host; The servers name more than one address`,
+		},
+		{
+			name: "operation whose first server loses a query and names a scheme the second does not",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1?x=1"}, {url: "//a.example.com"}, {url: "https://{h}/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[0]",
+			absent:  "servers[1]",
+			whole:   `servers[0]: Server URL holds userinfo, a query or a fragment; The servers name more than one address; The servers name a scheme in one entry and none in another, which a list of schemes cannot say; servers[2]: Server URL names a variable with no default ({h})`,
+		},
+		{
+			name: "operation whose servers spell the root basePath two ways",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com?x=1"}, {url: "https://a.example.com/"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[0]",
 			absent:  "more than one address",
-			whole:   `servers[1]: Server URL uses the scheme 'ftp', which OAS 2.0 does not define`,
+			whole:   `servers[0]: Server URL holds userinfo, a query or a fragment`,
+		},
+		{
+			name: "operation whose later server cannot be read",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1"}, {url: "https://exa mple.com/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[1]",
+			absent:  "more than one address",
+			whole:   `servers[1]: Server URL cannot be read: its host is not valid`,
+		},
+		{
+			name: "path item whose first server names a variable with no default",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    servers: [{url: "https://{h}/v1"}, {url: "//a.example.com/v1"}]
+    get:
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.servers",
+			context: "servers[0]",
+			absent:  "more than one address",
+			whole:   `servers[0]: Server URL names a variable with no default ({h})`,
 		},
 		{
 			name: "operation at one host under two basePaths",
@@ -2141,7 +2225,15 @@ paths:
     put:
       servers: [{url: "https://a.example.com/v1"}, {url: "https://user:secret@a.example.com/v1"}]
       responses: {"200": {description: ok}}
+  /b:
+    servers: [{url: "my_user:secret@a.example.com/v1"}]
+    get:
+      servers: [{url: "https://apikey:secret"}]
+      responses: {"200": {description: ok}}
 `, "2.0")
+	requireIssue(t, result, "paths./b.servers", SeverityWarning, "kept under x-servers")
+	assert.Contains(t, issuesAt(result, "paths./b.servers")[0].Context, "its path is not valid")
+	assert.Contains(t, issuesAt(result, "paths./b.get.servers")[0].Context, "its port is not valid")
 
 	require.Len(t, issuesAt(result, "servers[0]"), 1)
 	for _, path := range []string{"paths./a.servers", "paths./a.get.servers", "paths./a.put.servers"} {
@@ -2221,6 +2313,102 @@ paths: {}
 			prefix, err := serverurl.Split(servers[0].URL)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantHost, prefix.Host)
+		})
+	}
+}
+
+// A variable may supply the userinfo or the query, so its values are not
+// repeated for a URL holding either.
+func TestVariableValuesAreNotRepeatedBesideUserinfoOrAQuery(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://{auth}a.example.com/{v}{q}"
+    variables:
+      auth: {default: "user:secret@", enum: ["user:secret@", "other:secret@"]}
+      v: {default: v1}
+      q: {default: "?token=secret"}
+paths: {}
+`, "2.0")
+
+	for _, name := range []string{"auth", "v", "q"} {
+		issues := issuesAt(result, "servers[0].variables."+name)
+		require.Len(t, issues, 1, "for %s", name)
+		assert.Equal(t, "Server variable '"+name+"' is replaced by its default", issues[0].Message)
+	}
+	assert.Contains(t, issuesAt(result, "servers[0].variables.auth")[0].Context, "other values are no longer offered")
+	assert.NotContains(t, issuesAt(result, "servers[0].variables.v")[0].Context, "other values")
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "secret", "at %s", issue.Path)
+		assert.NotContains(t, issue.Context, "secret", "at %s", issue.Path)
+	}
+
+	// A URL holding neither still says which values.
+	plainResult := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://a.example.com/{v}/{w}"
+    variables:
+      v: {default: v1, enum: [v1, v2]}
+      w: {default: x}
+paths: {}
+`, "2.0")
+	only := issuesAt(plainResult, "servers[0].variables.w")
+	require.Len(t, only, 1)
+	assert.Equal(t, "OAS 2.0 has no server variables, so no other value can be chosen", only[0].Context)
+	plain := issuesAt(plainResult, "servers[0].variables.v")
+	require.Len(t, plain, 1)
+	assert.Contains(t, plain[0].Message, "default 'v1'")
+	assert.Contains(t, plain[0].Context, "v2")
+}
+
+// The dot segment that keeps a hostless path from reading as a host is not part
+// of the path, so it is not written into basePath.
+func TestDotSegmentBeforeADoubleSlashIsNotInTheBasePath(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+		want oas2Address
+	}{
+		{
+			name: "hostless path after a dot segment",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "/.//v1/api"}]
+paths: {}
+`,
+			want: oas2Address{basePath: "//v1/api"},
+		},
+		{
+			name: "dot segment before one slash",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "/./v1/api"}]
+paths: {}
+`,
+			want: oas2Address{basePath: "/./v1/api"},
+		},
+		{
+			name: "dot segment after a host",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/.//v1/api"}]
+paths: {}
+`,
+			want: oas2Address{host: "a.example.com", basePath: "/.//v1/api", schemes: []string{"https"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			doc := oas2Of(t, result)
+			assert.Equal(t, tt.want, oas2Address{host: doc.Host, basePath: doc.BasePath, schemes: doc.Schemes})
+			assert.Empty(t, issuesAt(result, "servers[0]"))
 		})
 	}
 }

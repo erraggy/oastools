@@ -56,11 +56,12 @@ func Expand(server *parser.Server) (expanded string, missing []string) {
 
 // Prefix is what a server url says about where an API is served. Each part is
 // kept as written, percent-encoding included, but for a character outside
-// ASCII, which is given as its percent-encoding.
+// ASCII in the path, which is given as its percent-encoding.
 type Prefix struct {
 	// Scheme is empty for a url that names none.
 	Scheme string
-	// Host is the host with its port, and is empty for a url that is a path.
+	// Host is the host with its port, and is empty for a url that is a path. A
+	// name holding a character outside ASCII is given as the url writes it.
 	Host string
 	// Path is the path every path of the document is appended to. It may be
 	// empty, and it does not begin with a slash when the url is relative to
@@ -73,11 +74,15 @@ type Prefix struct {
 
 // Split reads a server url with no variables left in it.
 func Split(url string) (Prefix, error) {
-	ref, err := uriref.Parse(asURI(url))
+	uri := asURI(url)
+	ref, err := uriref.Parse(uri)
 	if err != nil {
 		return Prefix{}, err
 	}
 	host := ref.Host
+	if len(uri) != len(url) {
+		host = unescapeOutsideASCII(host)
+	}
 	if ref.Port != "" {
 		host += ":" + ref.Port
 	}
@@ -110,4 +115,39 @@ func asURI(url string) string {
 		}
 	}
 	return b.String()
+}
+
+// unescapeOutsideASCII returns the text of a parsed component with each
+// percent-encoded byte outside ASCII decoded, and every other escape as written.
+// The parser has checked that two hexadecimal digits follow each percent sign.
+func unescapeOutsideASCII(text string) string {
+	if !strings.Contains(text, "%") {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	for i := 0; i < len(text); i++ {
+		if text[i] == '%' {
+			if high := unhex(text[i+1]); high >= 8 {
+				b.WriteByte(high<<4 | unhex(text[i+2]))
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(text[i])
+	}
+	return b.String()
+}
+
+// unhex returns the value of a hexadecimal digit, or 0 for any other byte.
+func unhex(c byte) byte {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0'
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10
+	case c >= 'A' && c <= 'F':
+		return c - 'A' + 10
+	}
+	return 0
 }

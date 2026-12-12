@@ -10,6 +10,7 @@ package converter
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/serverurl"
+	"github.com/erraggy/oastools/internal/uriref"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -65,8 +67,8 @@ func lossMessages(lost []serverLoss) string {
 }
 
 // overridingReason says what about a path item's or an operation's servers
-// OAS 2.0 cannot say: what the first one loses, and why each of those elsewhere
-// is not at the address it gives. Each reason is given once.
+// OAS 2.0 cannot say: what each one loses, and how those elsewhere differ from
+// the first as their URLs write them. Each reason is given once.
 func overridingReason(servers []*parser.Server, first int, elsewhere []int) string {
 	var reasons []string
 	add := func(reason string) {
@@ -74,27 +76,37 @@ func overridingReason(servers []*parser.Server, first int, elsewhere []int) stri
 			reasons = append(reasons, reason)
 		}
 	}
-
-	host, basePath, scheme, lost := oas2ServerParts(servers[first])
-	if len(lost) > 0 {
-		add("servers[" + strconv.Itoa(first) + "]: " + lossMessages(lost))
+	addLosses := func(index int) {
+		if _, _, _, lost := oas2ServerParts(servers[index]); len(lost) > 0 {
+			add("servers[" + strconv.Itoa(index) + "]: " + lossMessages(lost))
+		}
 	}
+
+	addLosses(first)
+	base, baseRead := readServerURL(servers[first])
 	for _, index := range elsewhere {
-		h, b, s, l := oas2ServerParts(servers[index])
-		if len(l) > 0 {
-			add("servers[" + strconv.Itoa(index) + "]: " + lossMessages(l))
+		addLosses(index)
+		prefix, read := readServerURL(servers[index])
+		if !baseRead || !read {
 			continue
 		}
-		if !strings.EqualFold(h, host) || b != basePath {
+		if !strings.EqualFold(prefix.Host, base.Host) || cmp.Or(prefix.Path, "/") != cmp.Or(base.Path, "/") {
 			add("The servers name more than one address")
 		}
-		// A first server that lost a part may have lost its scheme, so only one
-		// that lost nothing says whether it named one.
-		if len(lost) == 0 && (s == "") != (scheme == "") {
+		if (prefix.Scheme == "") != (base.Scheme == "") {
 			add("The servers name a scheme in one entry and none in another, which a list of schemes cannot say")
 		}
 	}
 	return strings.Join(reasons, "; ")
+}
+
+// readServerURL returns what a server's URL writes, with its variables at their
+// defaults. ok is false for a URL that cannot be read, which one naming a
+// variable with no default cannot, since the name is left in it.
+func readServerURL(server *parser.Server) (prefix serverurl.Prefix, ok bool) {
+	expanded, _ := serverurl.Expand(server)
+	prefix, err := serverurl.Split(expanded)
+	return prefix, err == nil
 }
 
 // serverLoss is something about one server that OAS 2.0 cannot say.
@@ -117,10 +129,22 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 	}
 	prefix, err := serverurl.Split(expanded)
 	if err != nil {
-		return "", "", "", []serverLoss{{fmt.Sprintf("Server URL cannot be read: %v", err), unwritten}}
+		// The reason quotes the URL, which may hold a credential, so only the
+		// component is named.
+		message := "Server URL cannot be read"
+		var syntax *uriref.SyntaxError
+		if errors.As(err, &syntax) {
+			message += ": its " + syntax.Component + " is not valid"
+		}
+		return "", "", "", []serverLoss{{message, unwritten}}
 	}
 
 	host, basePath = prefix.Host, prefix.Path
+	if host == "" && strings.HasPrefix(basePath, "/.//") {
+		// The dot segment keeps the two slashes after it from naming a host, and
+		// is no part of the path.
+		basePath = basePath[len("/."):]
+	}
 	if strings.HasPrefix(host, ":") {
 		lost = append(lost, serverLoss{
 			"Server URL names a port and no host",
@@ -259,20 +283,29 @@ func (c *Converter) reportUnkeptServers(extra map[string]any, result *Conversion
 }
 
 // reportServerVariables reports each variable the URL of a written server uses,
-// which is read with its default in the variable's place.
+// which is read with its default in the variable's place. The values are left
+// out for a URL holding userinfo, a query or a fragment, since a variable may
+// supply a credential there.
 func (c *Converter) reportServerVariables(server *parser.Server, result *ConversionResult, path string) {
+	prefix, _ := readServerURL(server)
 	for _, name := range maputil.SortedKeys(server.Variables) {
 		variable := server.Variables[name]
 		if !strings.Contains(server.URL, "{"+name+"}") {
 			continue
 		}
+		message := fmt.Sprintf("Server variable '%s' is replaced by its default", name)
 		context := "OAS 2.0 has no server variables, so no other value can be chosen"
 		others := slices.DeleteFunc(slices.Clone(variable.Enum), func(v string) bool { return v == variable.Default })
 		if len(others) > 0 {
-			context = "OAS 2.0 has no server variables, so the other values are no longer offered: " + strings.Join(others, ", ")
+			context = "OAS 2.0 has no server variables, so the other values are no longer offered"
 		}
-		c.addIssueWithContext(result, path+".variables."+name,
-			fmt.Sprintf("Server variable '%s' is replaced by its default '%s'", name, variable.Default), context)
+		if !prefix.Other {
+			message += " '" + variable.Default + "'"
+			if len(others) > 0 {
+				context += ": " + strings.Join(others, ", ")
+			}
+		}
+		c.addIssueWithContext(result, path+".variables."+name, message, context)
 	}
 }
 

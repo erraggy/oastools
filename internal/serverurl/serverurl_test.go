@@ -119,6 +119,13 @@ func TestSplit(t *testing.T) {
 		{"/日本", Prefix{Path: "/%E6%97%A5%E6%9C%AC"}},
 		{"https://api.example.com/café/v1?x", Prefix{Scheme: "https", Host: "api.example.com", Path: "/caf%C3%A9/v1", Other: true}},
 		{"/\x80", Prefix{Path: "/%80"}},
+		// A host name is kept as written, since it is a name and not a path.
+		{"https://bücher.example:8443/café", Prefix{Scheme: "https", Host: "bücher.example:8443", Path: "/caf%C3%A9"}},
+		{"//bücher.example", Prefix{Host: "bücher.example"}},
+		{"https://b%C3%BCcher.example/x", Prefix{Scheme: "https", Host: "b%C3%BCcher.example", Path: "/x"}},
+		{"https://a%41%2Fb%7eü%C3%BC.example/x", Prefix{Scheme: "https", Host: "a%41%2Fb%7eüü.example", Path: "/x"}},
+		{"https://%e6%97%A5ü/x", Prefix{Scheme: "https", Host: "日ü", Path: "/x"}},
+		{"https://%ea%aa%aa%c2%85ü/x", Prefix{Scheme: "https", Host: "\uaaaa\u0085ü", Path: "/x"}},
 		{"/.//v1/api", Prefix{Path: "/.//v1/api"}},
 	}
 
