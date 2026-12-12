@@ -522,6 +522,17 @@ target.Security = parser.DeepCopySecurityRequirements(source.Security)
 
 Both copy nil to nil and empty to empty, so an object with no extensions does not gain an empty map, and an operation's `security: []` (no security) does not turn into a missing `security` (inherit the document's).
 
+To carry one key of an `Extra` map rather than the whole map, copy its value:
+
+```go
+if target.Extra == nil {
+    target.Extra = make(map[string]any)
+}
+target.Extra["x-owner"] = parser.DeepCopyExtensionValue(source.Extra["x-owner"])
+```
+
+Both extension copies copy the values the parsers decode (maps, slices and scalars) deeply; a value of another Go type, set from code, is carried as it is.
+
 [Back to top](#top)
 
 ---

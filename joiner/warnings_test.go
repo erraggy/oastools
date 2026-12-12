@@ -378,3 +378,57 @@ func TestNewHandlerResolutionWarning(t *testing.T) {
 	assert.Equal(t, 5, warn.Column)
 	assert.Equal(t, severity.SeverityInfo, warn.Severity)
 }
+
+func TestNewExtensionCollisionWarning(t *testing.T) {
+	w := NewExtensionCollisionWarning("x-owner", "components", "components.x-owner", "overwritten", "base.yaml", "second.yaml", 12, 3)
+
+	assert.Equal(t, WarnExtensionCollision, w.Category)
+	assert.Equal(t, "components.x-owner", w.Path)
+	assert.Equal(t, "extension 'x-owner' on components overwritten: base.yaml -> second.yaml", w.Message)
+	assert.Equal(t, "second.yaml", w.SourceFile)
+	assert.Equal(t, 12, w.Line)
+	assert.Equal(t, 3, w.Column)
+	assert.Equal(t, severity.SeverityWarning, w.Severity)
+	assert.Equal(t, map[string]any{
+		"object":      "components",
+		"key":         "x-owner",
+		"first_file":  "base.yaml",
+		"second_file": "second.yaml",
+		"resolution":  "overwritten",
+	}, w.Context)
+
+	unrecognized := NewExtensionCollisionWarning("foo", "the document root", "foo", "kept existing value", "base.yaml", "second.yaml", 0, 0)
+	assert.Equal(t, "unrecognized key 'foo' on the document root kept existing value: base.yaml -> second.yaml", unrecognized.Message)
+}
+
+func TestNewSelfDroppedWarning(t *testing.T) {
+	w := NewSelfDroppedWarning("https://b.example.com/api", "https://a.example.com/api", "base.yaml", "second.yaml", 2, 1)
+
+	assert.Equal(t, WarnSelfDropped, w.Category)
+	assert.Equal(t, "$self", w.Path)
+	assert.Equal(t, "$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps "+
+		"'https://a.example.com/api' from base.yaml, and relative references in second.yaml were written against the one dropped", w.Message)
+	assert.Equal(t, "second.yaml", w.SourceFile)
+	assert.Equal(t, 2, w.Line)
+	assert.Equal(t, 1, w.Column)
+	assert.Equal(t, severity.SeverityWarning, w.Severity)
+	assert.Equal(t, map[string]any{
+		"dropped":     "https://b.example.com/api",
+		"kept":        "https://a.example.com/api",
+		"first_file":  "base.yaml",
+		"second_file": "second.yaml",
+	}, w.Context)
+}
+
+func TestNewServersExtensionDroppedWarning(t *testing.T) {
+	w := newServersExtensionDroppedWarning([]string{"first.yaml", "second.yaml"})
+
+	assert.Equal(t, WarnServersExtensionDropped, w.Category)
+	assert.Equal(t, "x-servers", w.Path)
+	assert.Equal(t, "x-servers on the document root of first.yaml, second.yaml is not kept: "+
+		"the joined document keeps x-servers only from the documents with paths, and only when every one of them "+
+		"states the same list and the join leaves where they are served as written", w.Message)
+	assert.Equal(t, "first.yaml", w.SourceFile)
+	assert.Equal(t, severity.SeverityWarning, w.Severity)
+	assert.Equal(t, map[string]any{"documents": []string{"first.yaml", "second.yaml"}}, w.Context)
+}

@@ -726,3 +726,28 @@ func TestDeepCopySchemaOrBoolTupleEdgeCases(t *testing.T) {
 	assert.Empty(t, deepCopySchemaOrBool([]*Schema{}))
 	assert.Equal(t, true, deepCopySchemaOrBool(true))
 }
+
+// TestDeepCopyExtensionValueIsDeep covers copying one value of an Extra map, as
+// the parsers decode it, without the rest of the map.
+func TestDeepCopyExtensionValueIsDeep(t *testing.T) {
+	src := map[string]any{
+		"inner": "original",
+		"list":  []any{"original", map[string]any{"leaf": "original"}},
+	}
+
+	clone, ok := DeepCopyExtensionValue(src).(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, src, clone, "the clone should start out equal")
+
+	clone["inner"] = "rewritten"
+	clone["list"].([]any)[0] = "rewritten"
+	clone["list"].([]any)[1].(map[string]any)["leaf"] = "rewritten"
+
+	assert.Equal(t, "original", src["inner"])
+	assert.Equal(t, "original", src["list"].([]any)[0])
+	assert.Equal(t, "original", src["list"].([]any)[1].(map[string]any)["leaf"])
+
+	assert.Equal(t, "scalar", DeepCopyExtensionValue("scalar"))
+	assert.Equal(t, 3, DeepCopyExtensionValue(3))
+	assert.Nil(t, DeepCopyExtensionValue(nil))
+}

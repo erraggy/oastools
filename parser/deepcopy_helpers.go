@@ -141,12 +141,23 @@ func deepCopyExtensions(v map[string]any) map[string]any {
 // DeepCopyExtensions deep copies an Extra map, the field every OAS object uses
 // to carry specification extensions and any other field the struct does not
 // name. A nil map copies to nil, so an object with no extensions does not gain
-// an empty one.
+// an empty one. The values the parsers decode (maps, slices and scalars) are
+// copied deeply; a value of another Go type, set from code, is placed in the
+// copy as it is.
 //
 // Use it when building an object field by field from an existing one: assigning
 // the map directly leaves both objects sharing it.
 func DeepCopyExtensions(v map[string]any) map[string]any {
 	return deepCopyExtensions(v)
+}
+
+// DeepCopyExtensionValue copies one value of an Extra map, as
+// DeepCopyExtensions copies each: a value the parsers decode (a map, a slice or
+// a scalar) is copied deeply, and a value of another Go type, set from code, is
+// returned as it is. Use it to place a single key from one object's Extra into
+// another's without copying the rest of the map.
+func DeepCopyExtensionValue(v any) any {
+	return deepCopyJSONValue(v)
 }
 
 // DeepCopySecurityRequirements deep copies a slice of SecurityRequirement, both

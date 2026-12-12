@@ -1094,7 +1094,9 @@ func TestMountLeavesASettledDocumentAlone(t *testing.T) {
 		second := swaggerAt("api.example.com", []string{"https"}, "/cats", "b")
 		sources := []*parser.OAS2Document{first, second}
 		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
-		require.NoError(t, New(DefaultConfig()).mountOAS2(sources, docs, &JoinResult{}))
+		moved, err := New(DefaultConfig()).mountOAS2(sources, docs, &JoinResult{})
+		require.NoError(t, err)
+		assert.False(t, moved)
 		assert.Same(t, first, sources[0])
 		assert.Same(t, second, sources[1])
 	})
@@ -1105,7 +1107,9 @@ func TestMountLeavesASettledDocumentAlone(t *testing.T) {
 		second := swaggerAt("api.example.com", nil, "/pets", "b")
 		sources := []*parser.OAS2Document{first, second}
 		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
-		require.NoError(t, New(DefaultConfig()).mountOAS2(sources, docs, &JoinResult{}))
+		moved, err := New(DefaultConfig()).mountOAS2(sources, docs, &JoinResult{})
+		require.NoError(t, err)
+		assert.True(t, moved)
 		assert.NotSame(t, first, sources[0])
 		assert.Same(t, second, sources[1])
 	})

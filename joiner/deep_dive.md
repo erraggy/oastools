@@ -51,7 +51,43 @@ When merging multiple documents, name collisions are inevitable—two documents 
 | `StrategyDeduplicateEquivalent` | Merge structurally identical schemas, fail on any colliding pair that differs. Needs `EquivalenceMode` set to `shallow` or `deep`: under the default `none` every collision fails, identical or not |
 | `StrategyDeduplicateOrRename` | Merge schemas that are interchangeable, rename the rest; never fails |
 
-Strategies can be set globally or per-component type (paths, schemas, other components), giving fine-grained control over merge behavior.
+Strategies can be set globally or per-component type (paths, schemas, other components, extensions), giving fine-grained control over merge behavior.
+
+### Extensions on the Root and Components
+
+The joiner builds the document root and `components` itself, so it merges the specification extensions written on those two objects, key by key, in document order. `ExtensionStrategy` (`WithExtensionStrategy`, `--extension-strategy`) covers the document root and components only; no other node. An extension on any other object (`info`, a tag, a path item, a schema) travels with that object, and is lost with it when the join keeps another document's: a later document's `info`, or a tag that tag deduplication drops because an earlier document has one of that name. A key the specification does not define and that does not begin with `x-`, written on the root or on `components`, is carried and merged the same way: without a warning, and called an unrecognized key in a collision warning or error.
+
+```yaml
+# first.yaml                  # second.yaml
+x-audience: internal          x-audience: public
+x-logo: {url: logo.png}       x-logo: {url: logo.png}
+components:                   components:
+  x-owner: platform             x-team: payments
+```
+
+- `x-audience` differs, so it is a collision: `StrategyAcceptLeft` (the default of `DefaultConfig`, `JoinWithOptions` and the CLI) keeps `internal` and adds a `WarnExtensionCollision` warning, `StrategyAcceptRight` keeps `public` and warns, and `StrategyFailOnCollision` fails the join.
+- `x-logo` has equal values, so it is kept once with no warning under every strategy. Two NaN values (`.nan`) never compare equal, so the same key holding NaN in two documents is a collision.
+- `components` ends up with both `x-owner` and `x-team`, since a later document adds the keys the earlier ones lack.
+
+No other strategy is accepted, and the collision handler is not consulted for extensions.
+
+An OAS 2.0 document converted from OAS 3.x keeps its servers in a root `x-servers` list, which a conversion back to OAS 3.x reads. The joined root keeps it, or drops it, as one decision for the whole join, and `ExtensionStrategy` does not apply to it:
+
+```yaml
+# first.yaml                  # second.yaml
+basePath: /v1                 basePath: /v1
+x-servers:                    x-servers:
+  - url: https://a.com/v1       - url: https://a.com/v1
+paths: {/pets: ...}           paths: {/stores: ...}
+```
+
+- Every document with paths states the same list and the join leaves where they are served as written, so the joined document keeps the list.
+- Had the lists differed, had one document written none, or had `second.yaml`'s `basePath` been `/v2` (which makes each `basePath` part of the path keys), no document's list would be kept, and one `WarnServersExtensionDropped` warning would name every document that wrote one.
+- A document without paths serves nothing, so its list is neither kept nor compared, and the warning names it unless its list is the one kept.
+
+An `x-servers` inside a path item or an operation is left as written.
+
+An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. `$self` means nothing before OAS 3.2, so an earlier document's is dropped without one.
 
 ### Where Paths Are Served
 
@@ -311,7 +347,7 @@ Semantic deduplication rewrites every reference to a removed name, because the s
 
 `components.mediaTypes` (OAS 3.2) is merged and rewritten like any other component map, and its entries reach a schema through `schema`, `itemSchema` and the headers an `encoding` describes.
 
-Joining does not modify the documents it was given. The merged document holds the schemas and path items its inputs contributed, so anything whose references change is copied first. Entries that are not rewritten are still shared with the input they came from, which means the result is safe to read but should not be edited in place if the inputs are still in use.
+Joining does not modify the documents it was given. The merged document holds the schemas and path items its inputs contributed, so anything whose references change is copied first. Entries that are not rewritten are still shared with the input they came from, which means the result is safe to read but should not be edited in place if the inputs are still in use. What the joiner assembles at the root is copied: `info`, `tags`, `externalDocs`, `servers`, `security` and the extensions on the root and on `components` can be edited without reaching an input.
 
 [↑ Back to top](#top)
 
@@ -1888,6 +1924,11 @@ type JoinerConfig struct {
     PathStrategy      CollisionStrategy
     SchemaStrategy    CollisionStrategy
     ComponentStrategy CollisionStrategy
+    // Extensions on the document root and components only; no other node.
+    // accept-left, accept-right or fail. DefaultConfig, JoinWithOptions and
+    // the CLI use accept-left; left empty, it is DefaultStrategy when that is
+    // one of the three, else accept-left
+    ExtensionStrategy CollisionStrategy
     
     // Tag and array handling
     DeduplicateTags bool  // Remove duplicate tags by name
@@ -1922,6 +1963,7 @@ type JoinerConfig struct {
 | `WithPathStrategy(CollisionStrategy)` | Strategy for path collisions |
 | `WithSchemaStrategy(CollisionStrategy)` | Strategy for schema collisions |
 | `WithComponentStrategy(CollisionStrategy)` | Strategy for other components |
+| `WithExtensionStrategy(CollisionStrategy)` | Strategy for extensions that differ; covers the document root and components only, no other node |
 | `WithSemanticDeduplication(bool)` | Enable cross-document deduplication |
 | `WithDeduplicationScope(DeduplicationScope)` | Which names deduplication may fold: `all`, `generated-only` |
 | `WithDeduplicationMode(DeduplicationMode)` | What becomes of the names folded into the survivor: `remove`, `pointer` |

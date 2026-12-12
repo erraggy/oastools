@@ -173,8 +173,8 @@ var stepConfigKeys = map[string]map[string]func(any) bool{
 	stepFixAll:      {"enabled": isEnabledFixes},
 	stepJoin: {
 		"strategy": isStrategy, "path-strategy": isStrategy, "schema-strategy": isStrategy,
-		"component-strategy": isStrategy, "equivalence-mode": isEquivalenceMode,
-		"semantic-deduplication": isBool, "collision-report": isBool,
+		"component-strategy": isStrategy, "extension-strategy": isExtensionStrategy,
+		"equivalence-mode": isEquivalenceMode, "semantic-deduplication": isBool, "collision-report": isBool,
 	},
 	stepConvert:    {targetVersionKey: isString, "strict": isBool, "include-info": isBool},
 	stepConvertAll: {targetVersionKey: isString, "strict": isBool, "include-info": isBool},
@@ -196,6 +196,13 @@ func isString(v any) bool {
 func isStrategy(v any) bool {
 	s, ok := v.(string)
 	return ok && joiner.IsValidStrategy(s)
+}
+
+// isExtensionStrategy accepts the strategies the extension strategy takes,
+// which are fewer than the other sections take.
+func isExtensionStrategy(v any) bool {
+	s, ok := v.(string)
+	return ok && joiner.IsValidExtensionStrategy(s)
 }
 
 func isEquivalenceMode(v any) bool {

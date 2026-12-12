@@ -786,6 +786,7 @@ config.DefaultStrategy = joiner.StrategyFailOnCollision
 config.PathStrategy = joiner.StrategyFailOnPaths      // Fail on path collisions
 config.SchemaStrategy = joiner.StrategyAcceptLeft     // Keep first schema
 config.ComponentStrategy = joiner.StrategyAcceptRight // Keep last component
+config.ExtensionStrategy = joiner.StrategyAcceptLeft  // Keep first x- value on the root and components
 // Or, for joining many documents that mostly agree: merge schemas that are
 // interchangeable and rename the rest, never failing on a collision.
 // config.SchemaStrategy = joiner.StrategyDeduplicateOrRename

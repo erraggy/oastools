@@ -48,6 +48,17 @@ const (
 	WarnHandlerError WarningCategory = "handler_error"
 	// WarnHandlerResolution indicates a collision handler resolved with a message.
 	WarnHandlerResolution WarningCategory = "handler_resolution"
+	// WarnExtensionCollision indicates two documents gave a specification
+	// extension on the document root or on components different values.
+	WarnExtensionCollision WarningCategory = "extension_collision"
+	// WarnSelfDropped indicates a later document's OAS 3.2 $self differs from
+	// the joined document's and was dropped.
+	WarnSelfDropped WarningCategory = "self_dropped"
+	// WarnServersExtensionDropped indicates the root x-servers of an OAS 2.0
+	// document was not kept: the joined root keeps it only from the documents
+	// with paths, when they all state one list and the join moved neither a
+	// path key nor schemes.
+	WarnServersExtensionDropped WarningCategory = "servers_extension_dropped"
 )
 
 // JoinWarning represents a structured warning from the joiner package.
@@ -135,6 +146,85 @@ func NewWebhookCollisionWarning(webhookName, resolution, firstFile, secondFile s
 			"first_file":  firstFile,
 			"second_file": secondFile,
 			"resolution":  resolution,
+		},
+	}
+}
+
+// NewExtensionCollisionWarning creates a warning for a key two documents gave
+// different values on an object whose Extra the join merges. object names where
+// the key is written: "the document root" or "components". path is the key's
+// dot-joined path.
+func NewExtensionCollisionWarning(key, object, path, resolution, firstFile, secondFile string, line, col int) *JoinWarning {
+	return &JoinWarning{
+		Category:   WarnExtensionCollision,
+		Path:       path,
+		Message:    fmt.Sprintf("%s '%s' on %s %s: %s -> %s", extraKeyKind(key), key, object, resolution, firstFile, secondFile),
+		SourceFile: secondFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"object":      object,
+			"key":         key,
+			"first_file":  firstFile,
+			"second_file": secondFile,
+			"resolution":  resolution,
+		},
+	}
+}
+
+// serversExtension is the root extension in which an OAS 2.0 document converted
+// from OAS 3.x keeps its servers list.
+const serversExtension = "x-servers"
+
+// newServersExtensionDroppedWarning reports that the joined root does not hold
+// the root x-servers the named documents wrote.
+func newServersExtensionDroppedWarning(documents []string) *JoinWarning {
+	return &JoinWarning{
+		Category: WarnServersExtensionDropped,
+		Path:     serversExtension,
+		Message: fmt.Sprintf("%s on the document root of %s is not kept: the joined document keeps %s only from the "+
+			"documents with paths, and only when every one of them states the same list and the join leaves where "+
+			"they are served as written", serversExtension, strings.Join(documents, ", "), serversExtension),
+		SourceFile: documents[0],
+		Severity:   severity.SeverityWarning,
+		Context:    map[string]any{"documents": documents},
+	}
+}
+
+// extraKeyKind names a key an Extra map holds: a specification extension when it
+// begins "x-", and otherwise a key the specification does not define, which the
+// parser keeps beside the extensions.
+func extraKeyKind(key string) string {
+	if strings.HasPrefix(key, "x-") {
+		return "extension"
+	}
+	return "unrecognized key"
+}
+
+// NewSelfDroppedWarning creates a warning for a later document's $self that
+// differs from the one the joined document keeps, which is kept and is the
+// first document's (empty when it declares none).
+func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
+	keptText := "no $self"
+	if kept != "" {
+		keptText = "'" + kept + "'"
+	}
+	return &JoinWarning{
+		Category: WarnSelfDropped,
+		Path:     "$self",
+		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document keeps %s from %s, "+
+			"and relative references in %s were written against the one dropped",
+			dropped, secondFile, keptText, firstFile, secondFile),
+		SourceFile: secondFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"dropped":     dropped,
+			"kept":        kept,
+			"first_file":  firstFile,
+			"second_file": secondFile,
 		},
 	}
 }

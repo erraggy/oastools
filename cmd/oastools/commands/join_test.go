@@ -480,3 +480,71 @@ func TestHandleJoin_DedupReportNamesAGeneratedFold(t *testing.T) {
 	assert.Contains(t, stderr, "Inventory (declared)", "the declared name survives")
 	assert.Contains(t, stderr, "(generated)", "and the rename that folded into it is named as generated")
 }
+
+// writeExtensionSpecs writes two documents that give one root extension
+// different values.
+func writeExtensionSpecs(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.yaml")
+	require.NoError(t, os.WriteFile(first, []byte(`openapi: 3.1.0
+info:
+  title: First
+  version: 1.0.0
+x-audience: internal
+paths: {}
+`), 0o600))
+	second := filepath.Join(dir, "second.yaml")
+	require.NoError(t, os.WriteFile(second, []byte(`openapi: 3.1.0
+info:
+  title: Second
+  version: 1.0.0
+x-audience: public
+paths: {}
+`), 0o600))
+	return first, second
+}
+
+func TestHandleJoin_ExtensionStrategy(t *testing.T) {
+	tests := []struct {
+		strategy string
+		want     string
+	}{
+		{strategy: "", want: "x-audience: internal"},
+		{strategy: "accept-left", want: "x-audience: internal"},
+		{strategy: "accept-right", want: "x-audience: public"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.strategy, func(t *testing.T) {
+			first, second := writeExtensionSpecs(t)
+			output := filepath.Join(t.TempDir(), "joined.yaml")
+			args := []string{"-q", "-o", output}
+			if tt.strategy != "" {
+				args = append(args, "--extension-strategy", tt.strategy)
+			}
+			require.NoError(t, HandleJoin(append(args, first, second)))
+
+			joined, err := os.ReadFile(output) //nolint:gosec // path is built by the test
+			require.NoError(t, err)
+			assert.Contains(t, string(joined), tt.want)
+		})
+	}
+
+	t.Run("fail", func(t *testing.T) {
+		first, second := writeExtensionSpecs(t)
+		err := HandleJoin([]string{"-q", "--extension-strategy", "fail", "-o", filepath.Join(t.TempDir(), "joined.yaml"), first, second})
+		require.EqualError(t, err, "joining specifications: joiner: collision in document root: 'x-audience'\n"+
+			"  First defined in:  "+first+" at x-audience\n"+
+			"  Also defined in:   "+second+" at x-audience\n"+
+			"  Strategy: fail (set --extension-strategy to 'accept-left' or 'accept-right' to resolve)")
+	})
+}
+
+func TestHandleJoin_InvalidExtensionStrategy(t *testing.T) {
+	for _, value := range []string{"rename-left", "deduplicate", "fail-on-paths", "garbage"} {
+		t.Run(value, func(t *testing.T) {
+			err := HandleJoin([]string{"--extension-strategy", value, "f1.yaml", "f2.yaml"})
+			require.EqualError(t, err, "invalid extension-strategy '"+value+"'. Valid strategies: [accept-left accept-right fail]")
+		})
+	}
+}

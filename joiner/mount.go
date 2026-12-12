@@ -141,18 +141,19 @@ func newUnservedBaseWarning(sourceFile string, fields ...string) *JoinWarning {
 // and schemes would misstate. A host cannot be stated twice, so documents that
 // differ in it are refused. A basePath that differs becomes part of each path
 // key, and schemes that differ go onto each operation. The first document's
-// view carries what the joined document then states.
-func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseResult, result *JoinResult) error {
+// view carries what the joined document then states. moved reports that a
+// basePath became part of the path keys or schemes went onto the operations.
+func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseResult, result *JoinResult) (moved bool, err error) {
 	served := servedDocs(len(sources), func(i int) parser.Paths { return sources[i].Paths })
 	if len(served) == 0 {
-		return nil
+		return false, nil
 	}
 	lead := sources[served[0]]
 	fold, schemesDiffer := false, false
 	for _, i := range served[1:] {
 		source := sources[i]
 		if !strings.EqualFold(lead.Host, source.Host) {
-			return hostMismatch(docs[served[0]], docs[i], lead.Host, source.Host)
+			return false, hostMismatch(docs[served[0]], docs[i], lead.Host, source.Host)
 		}
 		fold = fold || basePathPrefix(source.BasePath) != basePathPrefix(lead.BasePath)
 		schemesDiffer = schemesDiffer || !serverurl.SameSchemes(lead.Schemes, source.Schemes)
@@ -218,8 +219,9 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 	result.root.schemes = schemes
 
 	base := sources[0]
+	moved = fold || schemesDiffer
 	if base.Host == host && base.BasePath == basePath && slices.Equal(base.Schemes, schemes) {
-		return nil
+		return moved, nil
 	}
 	// lead is the first document that has paths. Only a first document with
 	// none can name what lead does not.
@@ -239,7 +241,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 	stated := *base
 	stated.Host, stated.BasePath, stated.Schemes = host, basePath, schemes
 	sources[0] = &stated
-	return nil
+	return moved, nil
 }
 
 // operationFields lists where a Path Item holds its fixed-field operations.

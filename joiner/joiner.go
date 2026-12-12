@@ -74,6 +74,27 @@ func IsValidStrategy(strategy string) bool {
 	}
 }
 
+// ValidExtensionStrategies returns the collision strategies
+// JoinerConfig.ExtensionStrategy accepts.
+func ValidExtensionStrategies() []string {
+	return []string{
+		string(StrategyAcceptLeft),
+		string(StrategyAcceptRight),
+		string(StrategyFailOnCollision),
+	}
+}
+
+// IsValidExtensionStrategy reports whether strategy is one
+// JoinerConfig.ExtensionStrategy accepts.
+func IsValidExtensionStrategy(strategy string) bool {
+	switch CollisionStrategy(strategy) {
+	case StrategyAcceptLeft, StrategyAcceptRight, StrategyFailOnCollision:
+		return true
+	default:
+		return false
+	}
+}
+
 // JoinerConfig configures how documents are joined
 type JoinerConfig struct {
 	// DefaultStrategy is the global strategy for all collisions
@@ -84,6 +105,17 @@ type JoinerConfig struct {
 	SchemaStrategy CollisionStrategy
 	// ComponentStrategy defines strategy for other component collisions (parameters, responses, etc.)
 	ComponentStrategy CollisionStrategy
+	// ExtensionStrategy defines strategy for a specification extension ("x-"
+	// key) that two documents give different values, and for any other key
+	// the specification does not define that the parser kept beside them. It
+	// covers the document root and components only; no other node. An
+	// extension anywhere else travels with the object that holds it, and is
+	// lost with that object when the join keeps another document's. Equal
+	// values are not a collision. Valid values are StrategyAcceptLeft,
+	// StrategyAcceptRight and StrategyFailOnCollision. Left empty, it is
+	// DefaultStrategy when that is one of the three, and StrategyAcceptLeft
+	// otherwise.
+	ExtensionStrategy CollisionStrategy
 	// DeduplicateTags removes duplicate tags by name
 	DeduplicateTags bool
 	// MergeArrays determines whether to merge array fields: security, and the
@@ -160,6 +192,7 @@ func DefaultConfig() JoinerConfig {
 		PathStrategy:      StrategyFailOnCollision,
 		SchemaStrategy:    StrategyAcceptLeft,
 		ComponentStrategy: StrategyAcceptLeft,
+		ExtensionStrategy: StrategyAcceptLeft,
 		DeduplicateTags:   true,
 		MergeArrays:       true,
 		RenameTemplate:    "{{.Name}}_{{.Source}}",
@@ -322,6 +355,12 @@ const (
 	sectionSchemas     = "components.schemas"
 	sectionPaths       = "paths"
 	sectionWebhooks    = "webhooks"
+
+	// sectionRootExtensions and sectionComponentsExtensions hold the keys of the
+	// Extra maps on the document root and on components: the extensions, and
+	// any other key the specification does not define.
+	sectionRootExtensions       = "document root"
+	sectionComponentsExtensions = "components object"
 )
 
 // originKey names a merged value. Sections share a namespace of names, so the
@@ -418,6 +457,12 @@ type documentContext struct {
 func (j *Joiner) JoinParsed(parsedDocs []parser.ParseResult) (*JoinResult, error) {
 	if len(parsedDocs) < 2 {
 		return nil, fmt.Errorf("joiner: at least 2 specification documents are required for joining, got %d", len(parsedDocs))
+	}
+	// Every way of joining arrives here, so this is where the configuration is
+	// refused.
+	if s := j.config.ExtensionStrategy; s != "" && !IsValidExtensionStrategy(string(s)) {
+		return nil, fmt.Errorf("joiner: invalid extension strategy %q: valid values are %s",
+			s, strings.Join(ValidExtensionStrategies(), ", "))
 	}
 	// Validate inputs and check for generic source names
 	var genericNameWarnings JoinWarnings
@@ -603,12 +648,29 @@ func (j *Joiner) hasMinorVersionMismatch(v1, v2 parser.OASVersion) bool {
 	return getMinorVersion(v1) != getMinorVersion(v2)
 }
 
-// getEffectiveStrategy determines which strategy to use for a specific type
+// getEffectiveStrategy determines which strategy to use for a specific type:
+// the type's own, else DefaultStrategy, else StrategyFailOnCollision.
 func (j *Joiner) getEffectiveStrategy(specificStrategy CollisionStrategy) CollisionStrategy {
 	if specificStrategy != "" {
 		return specificStrategy
 	}
-	return j.config.DefaultStrategy
+	if j.config.DefaultStrategy != "" {
+		return j.config.DefaultStrategy
+	}
+	return StrategyFailOnCollision
+}
+
+// extensionStrategy is the strategy for the extensions on the document root
+// and components: ExtensionStrategy, else DefaultStrategy when it is one
+// ExtensionStrategy accepts, else StrategyAcceptLeft.
+func (j *Joiner) extensionStrategy() CollisionStrategy {
+	if j.config.ExtensionStrategy != "" {
+		return j.config.ExtensionStrategy
+	}
+	if IsValidExtensionStrategy(string(j.config.DefaultStrategy)) {
+		return j.config.DefaultStrategy
+	}
+	return StrategyAcceptLeft
 }
 
 // CollisionError provides detailed information about a collision
@@ -737,6 +799,8 @@ func getSectionStrategyFlag(section string) string {
 		return "path"
 	case "definitions", "components.schemas":
 		return "schema"
+	case sectionRootExtensions, sectionComponentsExtensions:
+		return "extension"
 	default:
 		return "component"
 	}

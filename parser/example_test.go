@@ -185,6 +185,30 @@ func ExampleDeepCopyExtensions() {
 	// Nil stays nil: true
 }
 
+// ExampleDeepCopyExtensionValue demonstrates copying one value of an Extra map
+// into another object, leaving the rest of the map behind.
+func ExampleDeepCopyExtensionValue() {
+	original := &parser.Schema{
+		Extra: map[string]any{
+			"x-owner": map[string]any{"team": "platform"},
+			"x-large": []any{"not", "needed"},
+		},
+	}
+
+	derived := &parser.Schema{Extra: map[string]any{
+		"x-owner": parser.DeepCopyExtensionValue(original.Extra["x-owner"]),
+	}}
+	derived.Extra["x-owner"].(map[string]any)["team"] = "billing"
+
+	fmt.Printf("Original team: %v\n", original.Extra["x-owner"].(map[string]any)["team"])
+	fmt.Printf("Derived team: %v\n", derived.Extra["x-owner"].(map[string]any)["team"])
+	fmt.Printf("Derived keys: %d\n", len(derived.Extra))
+	// Output:
+	// Original team: platform
+	// Derived team: billing
+	// Derived keys: 1
+}
+
 // Example_documentAccessor demonstrates using the DocumentAccessor interface
 // for version-agnostic access to OpenAPI documents. This allows writing code
 // that works identically for both OAS 2.0 and OAS 3.x without type switches.

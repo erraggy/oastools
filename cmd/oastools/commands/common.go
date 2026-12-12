@@ -90,6 +90,15 @@ func ValidateCollisionStrategy(strategyName, value string) error {
 	return nil
 }
 
+// ValidateExtensionStrategy validates the extension-strategy flag, which takes
+// fewer strategies than the other collision flags.
+func ValidateExtensionStrategy(value string) error {
+	if value != "" && !joiner.IsValidExtensionStrategy(value) {
+		return fmt.Errorf("invalid extension-strategy '%s'. Valid strategies: %v", value, joiner.ValidExtensionStrategies())
+	}
+	return nil
+}
+
 // ValidateEquivalenceMode validates an equivalence mode and returns an error if invalid.
 func ValidateEquivalenceMode(value string) error {
 	if value != "" && !joiner.IsValidEquivalenceMode(value) {

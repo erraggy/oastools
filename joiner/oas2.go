@@ -50,10 +50,17 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 	// Before anything reads a source, since this replaces the ones whose paths
 	// the joined document's host, basePath and schemes would misstate.
 	result.root.oas2 = true
-	if err := j.mountOAS2(sources, docs, result); err != nil {
+	moved, err := j.mountOAS2(sources, docs, result)
+	if err != nil {
 		return nil, err
 	}
 	baseDoc = sources[0]
+
+	// The root x-servers is decided once, for every document, and the merge
+	// leaves it out.
+	servers := decideRootServers(sources, docs, moved)
+	root := rootExtensions
+	root.withhold = serversExtension
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS2Document{
@@ -95,13 +102,14 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 			result:   &doc,
 		}
 
-		if err := j.mergeOAS2Document(joined, sources[i], ctx, result, graphs); err != nil {
+		if err := j.mergeOAS2Document(joined, sources[i], root, ctx, result, graphs); err != nil {
 			return nil, err
 		}
 	}
 	if err := result.refusedPathsError(); err != nil {
 		return nil, err
 	}
+	servers.apply(joined, result)
 
 	result.Document = joined
 
@@ -148,7 +156,7 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 }
 
 // mergeOAS2Document merges a single OAS2 document into the joined document
-func (j *Joiner) mergeOAS2Document(joined *parser.OAS2Document, oas2Doc *parser.OAS2Document, ctx documentContext, result *JoinResult, graphs *refGraphs) error {
+func (j *Joiner) mergeOAS2Document(joined *parser.OAS2Document, oas2Doc *parser.OAS2Document, root extensionObject, ctx documentContext, result *JoinResult, graphs *refGraphs) error {
 	// Merge paths
 	if err := j.mergeOAS2Paths(joined, oas2Doc, ctx, result); err != nil {
 		return err
@@ -157,6 +165,10 @@ func (j *Joiner) mergeOAS2Document(joined *parser.OAS2Document, oas2Doc *parser.
 	// still read, for the collisions the error reports.
 	if len(result.refusedPaths) > 0 {
 		return nil
+	}
+
+	if err := j.mergeExtensions(&joined.Extra, oas2Doc.Extra, root, ctx, result); err != nil {
+		return err
 	}
 
 	// Merge definitions (schemas)
