@@ -1828,6 +1828,29 @@ paths:
 			absent:  "scheme",
 		},
 		{
+			name: "operation whose later servers are elsewhere for several reasons",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers:
+        - url: "https://a.example.com/v1"
+        - null
+        - url: "//a.example.com/v1"
+        - url: "https://b.example.com/v1"
+        - url: "https://a.example.com/v1?q=1"
+        - url: "https://c.example.com/v1"
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "servers[4]",
+			absent:  "servers[3]",
+			whole:   `The servers name a scheme in one entry and none in another, which a list of schemes cannot say; The servers name more than one address; servers[4]: Server URL "https://a.example.com/v1?q=1" holds userinfo, a query or a fragment`,
+		},
+		{
 			name: "operation at one host under two basePaths",
 			spec: `
 openapi: 3.0.3
@@ -2004,4 +2027,24 @@ paths:
 	assert.Empty(t, issuesAt(up, "paths./p.get.x-servers"))
 	requireIssue(t, up, "paths./q.get.x-servers", SeverityWarning, "disagree")
 	requireIssue(t, up, "paths./r.get.x-servers", SeverityWarning, "disagree")
+}
+
+// A scheme means the same in any case, as a server URL's does.
+func TestOAS2SchemesAreComparedIgnoringCase(t *testing.T) {
+	result := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: a.example.com
+schemes: [HTTP]
+x-servers: [{url: "http://a.example.com"}]
+paths:
+  /p:
+    get:
+      schemes: [HTTPS]
+      x-servers: [{url: "HTTPS://a.example.com"}]
+      responses: {"200": {description: ok}}
+`, "3.0.3")
+
+	requireIssue(t, result, "x-servers", SeverityInfo, "Servers are read from x-servers")
+	assert.Empty(t, issuesAt(result, "paths./p.get.x-servers"))
 }

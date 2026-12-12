@@ -39,15 +39,16 @@ func (a oas2Address) same(b oas2Address) bool {
 	return strings.EqualFold(a.host, b.host) && cmp.Or(a.basePath, "/") == cmp.Or(b.basePath, "/") && sameSchemes(a.schemes, b.schemes)
 }
 
-// sameSchemes reports whether two lists offer the same schemes, in any order.
+// sameSchemes reports whether two lists offer the same schemes, in any order
+// and in any case.
 func sameSchemes(a, b []string) bool {
-	for _, scheme := range a {
-		if !slices.Contains(b, scheme) {
-			return false
-		}
-	}
-	for _, scheme := range b {
-		if !slices.Contains(a, scheme) {
+	return holdsSchemes(a, b) && holdsSchemes(b, a)
+}
+
+// holdsSchemes reports whether list holds each of schemes.
+func holdsSchemes(list, schemes []string) bool {
+	for _, scheme := range schemes {
+		if !slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, scheme) }) {
 			return false
 		}
 	}
@@ -63,19 +64,25 @@ func lossMessages(lost []serverLoss) string {
 	return strings.Join(messages, "; ")
 }
 
-// elsewhereReason says why other, at index in its list, is not at the address
-// first gives.
-func elsewhereReason(first, other *parser.Server, index int) string {
-	host, basePath, _, _ := oas2ServerParts(first)
-	h, b, _, lost := oas2ServerParts(other)
-	switch {
-	case len(lost) > 0:
-		return "servers[" + strconv.Itoa(index) + "]: " + lossMessages(lost)
-	case !strings.EqualFold(h, host) || b != basePath:
-		return "The servers name more than one address"
-	default:
-		return "The servers name a scheme in one entry and none in another, which a list of schemes cannot say"
+// elsewhereReason says why each of the servers elsewhere is not at the address
+// the first one gives, each reason once.
+func elsewhereReason(servers []*parser.Server, first int, elsewhere []int) string {
+	host, basePath, _, _ := oas2ServerParts(servers[first])
+	var reasons []string
+	for _, index := range elsewhere {
+		h, b, _, lost := oas2ServerParts(servers[index])
+		reason := "The servers name a scheme in one entry and none in another, which a list of schemes cannot say"
+		switch {
+		case len(lost) > 0:
+			reason = "servers[" + strconv.Itoa(index) + "]: " + lossMessages(lost)
+		case !strings.EqualFold(h, host) || b != basePath:
+			reason = "The servers name more than one address"
+		}
+		if !slices.Contains(reasons, reason) {
+			reasons = append(reasons, reason)
+		}
 	}
+	return strings.Join(reasons, "; ")
 }
 
 // serverLoss is something about one server that OAS 2.0 cannot say.
@@ -292,7 +299,7 @@ func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *pars
 	case len(lost) > 0:
 		reason = lossMessages(lost)
 	case len(elsewhere) > 0:
-		reason = elsewhereReason(servers[first], servers[elsewhere[0]], elsewhere[0])
+		reason = elsewhereReason(servers, first, elsewhere)
 	case !addr.same(root):
 		reason = "The servers name another host or basePath than the document's"
 	case schemes == nil:
