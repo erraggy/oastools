@@ -252,6 +252,7 @@ func TestSchemaNamerBuildContext(t *testing.T) {
 
 		assert.True(t, ctx.IsAnonymous)
 		assert.Equal(t, "", ctx.Type)
+		assert.Equal(t, "", ctx.Package)
 	})
 }
 
@@ -263,11 +264,6 @@ func TestSchemaNamerDefaultName(t *testing.T) {
 		name := namer.name(reflect.TypeOf(testUser{}))
 		// Should be package.TypeName format
 		assert.Equal(t, "builder.testUser", name)
-	})
-
-	t.Run("anonymous type", func(t *testing.T) {
-		name := namer.name(reflect.TypeOf(struct{ X int }{}))
-		assert.Equal(t, "AnonymousType", name)
 	})
 }
 
@@ -478,26 +474,6 @@ func TestParseSchemaNameTemplate(t *testing.T) {
 	})
 }
 
-// TestSchemaNamerNameWithConflictCheck tests conflict detection.
-func TestSchemaNamerNameWithConflictCheck(t *testing.T) {
-	namer := newSchemaNamer()
-
-	t.Run("no conflict", func(t *testing.T) {
-		got := namer.nameWithConflictCheck(reflect.TypeOf(testUser{}), func(name string) bool {
-			return false // No conflict
-		})
-		assert.Equal(t, "builder.testUser", got)
-	})
-
-	t.Run("with conflict", func(t *testing.T) {
-		got := namer.nameWithConflictCheck(reflect.TypeOf(testUser{}), func(name string) bool {
-			return name == "builder.testUser" // Conflict on initial name
-		})
-		// Should include full package path
-		assert.NotEqual(t, "builder.testUser", got)
-	})
-}
-
 // TestSchemaNamerApplyCasing tests casing application to strings.
 func TestSchemaNamerApplyCasing(t *testing.T) {
 	tests := []struct {
@@ -579,13 +555,6 @@ func TestSchemaNameContextFields(t *testing.T) {
 
 // TestSchemaNamerDefaultNameEdgeCases tests edge cases for defaultName.
 func TestSchemaNamerDefaultNameEdgeCases(t *testing.T) {
-	t.Run("anonymous type", func(t *testing.T) {
-		namer := newSchemaNamer()
-		ctx := namer.buildContext(reflect.TypeOf(struct{ X int }{}))
-		name := namer.defaultName(ctx)
-		assert.Equal(t, "AnonymousType", name)
-	})
-
 	t.Run("builtin type without package", func(t *testing.T) {
 		namer := newSchemaNamer()
 		// Create a context simulating a built-in type (no package)

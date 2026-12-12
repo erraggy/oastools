@@ -109,6 +109,7 @@ func New(version parser.OASVersion, opts ...BuilderOption) *Builder {
 	namer.genericConfig = cfg.genericConfig
 	namer.template = cfg.namingTemplate
 	namer.fn = cfg.namingFunc
+	namer.typeFn = cfg.typeNameFunc
 
 	return &Builder{
 		version:              version,
@@ -794,13 +795,19 @@ func (b *Builder) getOrCreatePathItem(path string) *parser.PathItem {
 	return pathItem
 }
 
-// RegisterType registers a Go type and returns a $ref to it.
-// The schema is automatically generated via reflection and added to components.schemas.
+// RegisterType generates the schema for v's type via reflection. A named struct
+// type is added to the schemas (components.schemas in OAS 3.x, definitions in
+// OAS 2.0) and a $ref to it is returned. An anonymous struct is returned inline
+// and nothing is added, unless WithSchemaTypeNameFunc names it.
 func (b *Builder) RegisterType(v any) *parser.Schema {
 	return b.generateSchema(v)
 }
 
-// RegisterTypeAs registers a Go type with a custom schema name.
+// RegisterTypeAs registers a Go struct type, named or anonymous, under name and
+// returns a $ref to it. A type already registered keeps its name and a $ref to
+// that name is returned. The build fails if a different type already has name,
+// unless DeduplicateSchemas folded that name into another, in which case name
+// is registered again for v's type.
 func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 	schema := b.generateSchemaInternal(v, name)
 	return schema
@@ -826,6 +833,10 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 // The builder's version is the one doc.OpenAPI names when that is a 3.x
 // version (a prerelease such as 3.1.0-rc1 names its release), else
 // doc.OASVersion when that is a 3.x version, else the latest.
+//
+// A Go type registered under the name of a schema the document holds replaces
+// that schema: the builder checks a name against the Go types it has named,
+// not against the document's schemas.
 //
 // For OAS 2.0 documents, use FromOAS2Document instead.
 func FromDocument(doc *parser.OAS3Document) *Builder {
@@ -878,6 +889,9 @@ func FromDocument(doc *parser.OAS3Document) *Builder {
 // and a non-nil empty one stays non-nil empty in the built document. The
 // writers leave out an empty definitions, parameters, responses or
 // securityDefinitions map, as for a parsed document.
+//
+// A Go type registered under the name of a definition the document holds
+// replaces that definition, as for FromDocument.
 //
 // For OAS 3.x documents, use FromDocument instead.
 func FromOAS2Document(doc *parser.OAS2Document) *Builder {

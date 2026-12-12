@@ -117,7 +117,7 @@ drift out of date the moment the pin moves.
 After making changes to Go source files:
 
 ```bash
-make check  # Runs all quality checks (tidy, fmt, lint, test) and shows git status
+make check  # Runs all quality checks (tidy, fmt, lint, lint-md, vuln, build-examples, test, the integration scenarios) and shows git status
 ```
 
 ### Common Commands

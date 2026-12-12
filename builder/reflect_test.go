@@ -345,32 +345,27 @@ func TestSchemaCache(t *testing.T) {
 		assert.Contains(t, schema.Ref, "TestType")
 	})
 
-	t.Run("getNameForType", func(t *testing.T) {
+	t.Run("reserve and pointAt", func(t *testing.T) {
 		type TestType struct{}
+		type OtherType struct{}
+		typ, other := reflect.TypeOf(TestType{}), reflect.TypeOf(OtherType{})
 		cache := newSchemaCache()
 
-		// Not found case
-		name := cache.getNameForType(reflect.TypeOf(TestType{}))
-		assert.Empty(t, name)
+		_, ok := cache.nameOf(typ)
+		assert.False(t, ok)
+		assert.Nil(t, cache.holder("TestType"))
 
-		// Found case
-		cache.set(reflect.TypeOf(TestType{}), "TestType", &parser.Schema{})
-		name = cache.getNameForType(reflect.TypeOf(TestType{}))
+		cache.reserve(typ, "TestType")
+		name, ok := cache.nameOf(typ)
+		assert.True(t, ok)
 		assert.Equal(t, "TestType", name)
-	})
+		assert.Equal(t, typ, cache.holder("TestType"))
 
-	t.Run("getTypeForName", func(t *testing.T) {
-		type TestType struct{}
-		cache := newSchemaCache()
-
-		// Not found case
-		t1 := cache.getTypeForName("TestType")
-		assert.Nil(t, t1)
-
-		// Found case
-		cache.set(reflect.TypeOf(TestType{}), "TestType", &parser.Schema{})
-		t2 := cache.getTypeForName("TestType")
-		assert.Equal(t, reflect.TypeOf(TestType{}), t2)
+		cache.pointAt(other, "TestType")
+		name, ok = cache.nameOf(other)
+		assert.True(t, ok)
+		assert.Equal(t, "TestType", name)
+		assert.Equal(t, typ, cache.holder("TestType"))
 	})
 }
 
@@ -409,9 +404,12 @@ func TestBuilder_generateSchema_AnonymousStruct(t *testing.T) {
 		Field string `json:"field"`
 	}{})
 
-	// Anonymous struct should return a ref to the generated schema
-	// or be inline depending on implementation
-	assert.NotNil(t, schema)
+	// An anonymous struct is written inline and registers nothing
+	require.NotNil(t, schema)
+	assert.Empty(t, schema.Ref)
+	assert.Equal(t, "object", schema.Type)
+	assert.Contains(t, schema.Properties, "field")
+	assert.Empty(t, b.schemas)
 }
 
 func TestBuilder_generateSchema_UnknownKind(t *testing.T) {
@@ -447,32 +445,6 @@ func TestBuilder_slicesContains(t *testing.T) {
 	assert.True(t, slices.Contains(slice, "c"))
 	assert.False(t, slices.Contains(slice, "d"))
 	assert.False(t, slices.Contains([]string(nil), "a"))
-}
-
-func TestBuilder_schemaName_ConflictDetection(t *testing.T) {
-	// This test verifies that when two types have the same base name
-	// (e.g., models.User from different packages), the conflict is detected
-	// and the second type gets a full package path name.
-
-	// Create a builder and simulate a conflict scenario
-	b := New(parser.OASVersion320)
-
-	// Simulate registering a type with name "models.User" from package "github.com/foo/models"
-	// by directly manipulating the cache
-	type FakeType1 struct{ A string }
-	type FakeType2 struct{ B string }
-
-	// Register the first type with a name that would conflict
-	b.schemaCache.set(reflect.TypeOf(FakeType1{}), "models.User", &parser.Schema{Type: "object"})
-
-	// Now when we try to get a name for a different type that would have the same base name,
-	// the conflict detection should kick in
-	existingType := b.schemaCache.getTypeForName("models.User")
-	assert.NotNil(t, existingType, "Expected to find existing type in cache")
-	assert.NotEqual(t, reflect.TypeOf(FakeType2{}), existingType, "Types should be different")
-
-	// Verify the getTypeForName function works correctly for conflict detection
-	assert.Equal(t, reflect.TypeOf(FakeType1{}), existingType)
 }
 
 // Note: TestSanitizeSchemaName has been moved to naming_test.go since

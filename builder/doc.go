@@ -143,8 +143,10 @@
 // This ensures uniqueness and matches Go developers' expectations for type identification.
 // If multiple packages have the same base name (e.g., github.com/foo/models and
 // github.com/bar/models), the full package path is used to disambiguate
-// (e.g., "github.com_foo_models.User").
-// Anonymous types are named "AnonymousType".
+// (e.g., "github.com_foo_models_User"). Two types that still share a name fail
+// the build.
+// An anonymous struct is written inline where it is used, unless
+// WithSchemaTypeNameFunc names it.
 //
 // # Extensible Schema Naming
 //
@@ -190,19 +192,45 @@
 //	    }),
 //	)
 //
-// Note: RegisterTypeAs always takes precedence over any naming strategy.
+// Naming a type from the reflect.Type itself, which can also name anonymous
+// structs:
+//
+//	spec := builder.New(parser.OASVersion320,
+//	    builder.WithSchemaTypeNameFunc(func(t reflect.Type) (string, bool) {
+//	        if t.Name() != "" {
+//	            return "", false // use the strategy, template or function
+//	        }
+//	        return fmt.Sprintf("Anonymous_%08x", crc32.ChecksumIEEE([]byte(t.String()))), true
+//	    }),
+//	)
+//
+// Precedence, highest first: the name given to RegisterTypeAs, the type name
+// function, the name function, the template, the strategy.
 //
 // # Generic Types
 //
 // Go 1.18+ generic types are fully supported. The type parameters are included in the
-// schema name but sanitized for URI safety by replacing brackets with underscores:
+// schema name without their import paths, and the characters a schema name
+// cannot hold, such as brackets, are written as underscores:
 //
-//	Response[User] → "builder.Response_User"
-//	Map[string,int] → "builder.Map_string_int"
-//	Response[List[User]] → "builder.Response_List_User"
+//	Response[User] → "builder.Response_User_"
+//	Map[string,int] → "builder.Map_string_int_"
+//	Response[List[User]] → "builder.Response_List_User_"
+//	Response[*User] → "builder.Response__User_"
+//	Response[[]User] → "builder.Response___User_"
 //
 // This ensures $ref URIs are valid and compatible with all OpenAPI tools, which may
 // not handle square brackets properly in schema references.
+//
+// Each such character is one underscore, and the underscores at the end of a
+// type parameter are dropped. Type parameters that differ only in which of
+// these characters they hold, such as []User and **User, derive the same name.
+// The PascalCase and camelCase strategies and a name template remove the
+// underscores or collapse a run of them, so under those []User and *User
+// derive the same name too.
+// The build fails for a type it cannot name apart from another (see the name
+// conflict rules); WithSchemaTypeNameFunc or RegisterTypeAs gives such types
+// names of their own.
 //
 // Generic type naming strategies control how generic types are formatted:
 //

@@ -3,6 +3,7 @@ package builder_test
 import (
 	"context"
 	"fmt"
+	"hash/crc32"
 	"log"
 	"maps"
 	"net/http"
@@ -734,6 +735,56 @@ func Example_schemaNamingCustomFunc() {
 	}
 	// Output:
 	// Schema: V2_Order
+}
+
+// Example_withSchemaTypeNameFunc demonstrates naming schemas from the Go type.
+// An anonymous struct is written inline unless the function names it; here each
+// one becomes a named schema called after a checksum of its type, and a named
+// type is left to the naming strategy.
+func Example_withSchemaTypeNameFunc() {
+	type Pet struct {
+		Name  string `json:"name"`
+		Owner struct {
+			Name  string `json:"name"`
+			Email string `json:"email"`
+		} `json:"owner"`
+		Vaccination struct {
+			Vaccine string `json:"vaccine"`
+			Date    string `json:"date"`
+		} `json:"vaccination"`
+	}
+
+	spec := builder.New(parser.OASVersion320,
+		builder.WithSchemaTypeNameFunc(func(t reflect.Type) (string, bool) {
+			if t.Name() != "" {
+				return "", false
+			}
+			return fmt.Sprintf("Anonymous_%08x", crc32.ChecksumIEEE([]byte(t.String()))), true
+		}),
+	).
+		SetTitle("Pet API").
+		SetVersion("1.0.0").
+		AddOperation(http.MethodGet, "/pets",
+			builder.WithResponse(http.StatusOK, Pet{}),
+		)
+
+	doc, err := spec.BuildOAS3()
+	if err != nil {
+		fmt.Println("Error:", err)
+		return
+	}
+
+	schemas := doc.Components.Schemas
+	for _, name := range slices.Sorted(maps.Keys(schemas)) {
+		fmt.Println("Schema:", name, slices.Sorted(maps.Keys(schemas[name].Properties)))
+	}
+	pet := schemas["builder_test.Pet"]
+	fmt.Println("owner:", pet.Properties["owner"].Ref)
+	// Output:
+	// Schema: Anonymous_1c09cf3c [email name]
+	// Schema: Anonymous_edb67f72 [date vaccine]
+	// Schema: builder_test.Pet [name owner vaccination]
+	// owner: #/components/schemas/Anonymous_1c09cf3c
 }
 
 // Example_genericNamingConfig demonstrates fine-grained generic type naming configuration.

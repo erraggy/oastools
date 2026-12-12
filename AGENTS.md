@@ -28,7 +28,7 @@ findings would not match CI.
 
 ```bash
 # Build and test workflow (run after every code change)
-make check          # Runs tidy, fmt, lint, test, and git status
+make check          # Runs tidy, fmt, lint, lint-md, vuln, build-examples, test, the integration scenarios, and git status
 
 # Individual commands
 make build          # Build binary to bin/oastools

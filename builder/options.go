@@ -37,6 +37,7 @@ type builderConfig struct {
 	namingStrategy        SchemaNamingStrategy
 	namingTemplate        *template.Template
 	namingFunc            SchemaNameFunc
+	typeNameFunc          SchemaTypeNameFunc
 	genericConfig         GenericNamingConfig
 	templateError         error // Stores template parse errors for Build() to return
 	semanticDeduplication bool  // Enable semantic schema deduplication
@@ -96,8 +97,8 @@ func WithSchemaNaming(strategy SchemaNamingStrategy) BuilderOption {
 //   - .GenericParams: Type parameter names if IsGeneric is true
 //   - .GenericParamsSanitized: Sanitized type parameter names
 //   - .GenericSuffix: Formatted generic parameters portion
-//   - .IsAnonymous: Whether this is an anonymous struct type
-//   - .IsPointer: Whether the original type was a pointer
+//   - .IsAnonymous: Always false; an anonymous struct never reaches a template
+//   - .IsPointer: Always false; pointers are removed before a type is named
 //   - .Kind: The reflect.Kind as a string
 //
 // Example:
@@ -128,13 +129,14 @@ func WithSchemaNameTemplate(tmpl string) BuilderOption {
 // WithSchemaNameFunc sets a custom function for schema naming.
 // Provides maximum flexibility for programmatic naming logic.
 // The function receives SchemaNameContext and returns the schema name.
+// It is asked about named struct types only; an anonymous struct is written
+// inline unless WithSchemaTypeNameFunc names it. A name already held by a
+// different type falls back to the package path qualified name, and the build
+// fails if that is held too or the name is empty.
 //
 // Example:
 //
 //	WithSchemaNameFunc(func(ctx builder.SchemaNameContext) string {
-//	    if ctx.IsAnonymous {
-//	        return "AnonymousType"
-//	    }
 //	    return strings.ToUpper(ctx.Package) + "_" + ctx.Type
 //	})
 //
@@ -144,6 +146,35 @@ func WithSchemaNameFunc(fn SchemaNameFunc) BuilderOption {
 		cfg.namingFunc = fn
 		cfg.namingTemplate = nil
 		cfg.templateError = nil
+	}
+}
+
+// WithSchemaTypeNameFunc sets a function that names a struct type's schema
+// from the type itself. It is asked first about each struct type the builder
+// reaches, named or anonymous, with pointers removed; a name given to
+// RegisterTypeAs takes precedence, and time.Time is never passed to it. A type
+// it names is asked about once, and an anonymous struct it leaves inline is
+// asked about at each use, so fn must give the same answer for a type every
+// time. fn must not call the Builder.
+//
+// Returning ok=false falls back: a named type to the function, template or
+// strategy, an anonymous struct to being written inline at each use. Returning
+// ok=true uses name as given, and for an anonymous struct makes it a named
+// schema. A name given to two different types fails the build, as does an
+// empty one. A nil fn sets no function. Setting it does not clear the function
+// or template, nor is it cleared by them.
+//
+// Example, naming each anonymous struct by a checksum of its type:
+//
+//	WithSchemaTypeNameFunc(func(t reflect.Type) (string, bool) {
+//	    if t.Name() != "" {
+//	        return "", false
+//	    }
+//	    return fmt.Sprintf("Anonymous_%08x", crc32.ChecksumIEEE([]byte(t.String()))), true
+//	})
+func WithSchemaTypeNameFunc(fn SchemaTypeNameFunc) BuilderOption {
+	return func(cfg *builderConfig) {
+		cfg.typeNameFunc = fn
 	}
 }
 
@@ -205,8 +236,10 @@ func WithGenericParamSeparator(sep string) BuilderOption {
 	}
 }
 
-// WithGenericIncludePackage includes package names in generic type parameters.
-// When true, Response[models.User] becomes Response_models_User_.
+// WithGenericIncludePackage includes the import path of each type in generic
+// type parameters.
+// When true, Response[models.User], with models imported from
+// github.com/org/models, becomes Response_github_com_org_models_User_.
 // Default is false.
 func WithGenericIncludePackage(include bool) BuilderOption {
 	return func(cfg *builderConfig) {

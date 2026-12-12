@@ -519,6 +519,29 @@ spec := builder.New(parser.OASVersion320,
 )
 ```
 
+**Naming From the `reflect.Type`:**
+
+`WithSchemaTypeNameFunc` is asked before the options above and receives the struct type itself, so an existing `func(reflect.Type) (string, bool)` name mapper can be passed as it is. Returning `false` leaves a named type to the function, template or strategy, and an anonymous struct inline:
+
+```go
+spec := builder.New(parser.OASVersion320,
+    builder.WithSchemaTypeNameFunc(func(t reflect.Type) (string, bool) {
+        if t.Name() != "" {
+            return "", false
+        }
+        return fmt.Sprintf("Anonymous_%08x", crc32.ChecksumIEEE([]byte(t.String()))), true
+    }),
+)
+```
+
+**Anonymous Structs:**
+
+An anonymous struct has no name to share, so its schema is written inline at each use and it gets no entry in `components.schemas` or `definitions`. `WithSchemaTypeNameFunc` (as above) or `RegisterTypeAs` gives one a name and makes it a component.
+
+**Name Conflicts:**
+
+Two different types never share a schema name. When a name from the strategy, template or function is already taken by another type, the package path qualified name (`github.com_org_models_User`) is used instead. The build returns an error naming both types when that name is taken too, or when the name came from `WithSchemaTypeNameFunc` or `RegisterTypeAs`, which are used exactly as given. The one name `RegisterTypeAs` may reuse is one `DeduplicateSchemas` folded into another.
+
 [↑ Back to top](#top)
 
 ### Modifying Existing Documents
@@ -581,7 +604,7 @@ func main() {
 }
 ```
 
-The built document keeps the fields of the one given, including the parts the builder has no methods for (such as `$self`, `jsonSchemaDialect`, `host`, `basePath`, component headers, links and callbacks, and `x-` extensions), and a `paths: {}` it wrote is written back. See `FromDocument` and `FromOAS2Document` for the few values a build derives.
+The built document keeps the fields of the one given, including the parts the builder has no methods for (such as `$self`, `jsonSchemaDialect`, `host`, `basePath`, component headers, links and callbacks, and `x-` extensions), and a `paths: {}` it wrote is written back. See `FromDocument` and `FromOAS2Document` for the few values a build derives. A Go type registered under the name of a schema the document holds replaces that schema, since a name is checked against the Go types the builder has named and not against the document's schemas.
 
 ### Building OAS 2.0 (Swagger) Documents
 
@@ -1151,6 +1174,7 @@ result := srv.MustBuildServer()
 | `WithSchemaNaming(strategy)` | Set built-in naming strategy |
 | `WithSchemaNameTemplate(string)` | Custom Go template for naming |
 | `WithSchemaNameFunc(func)` | Custom naming function |
+| `WithSchemaTypeNameFunc(func)` | Name a struct type from its `reflect.Type`, asked first |
 | `WithSemanticDeduplication(bool)` | Enable schema consolidation |
 
 ### Operation Options
@@ -1312,7 +1336,7 @@ These `BuilderOption` values configure how Go generic types are represented in s
 | `WithGenericNamingConfig(config)` | Fine-grained control over generic naming |
 | `WithGenericSeparator(sep)` | Separator for generic type parameters (default: `_`) |
 | `WithGenericParamSeparator(sep)` | Separator between multiple type parameters |
-| `WithGenericIncludePackage(bool)` | Include package names in generic type parameters |
+| `WithGenericIncludePackage(bool)` | Include the import path of each type in generic type parameters |
 | `WithGenericApplyBaseCasing(bool)` | Apply base naming strategy to type parameters |
 
 [↑ Back to top](#top)

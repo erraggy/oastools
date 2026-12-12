@@ -73,7 +73,7 @@ Before committing code changes, ensure:
 1. **All tests pass:**
 
    ```bash
-   make check  # Runs tidy, fmt, lint, test, and shows git status
+   make check  # Runs tidy, fmt, lint, lint-md, vuln, build-examples, test, the integration scenarios, and shows git status
    ```
 
 2. **Code coverage is adequate:**

@@ -93,7 +93,7 @@ For each file, check:
 ### Step 4: Verify
 
 ```bash
-make check  # Runs tidy, fmt, lint, test
+make check  # Runs tidy, fmt, lint, lint-md, vuln, build-examples, test, and the integration scenarios
 ```
 
 ### Step 5: Produce Report

@@ -2,10 +2,12 @@ package builder
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"reflect"
 	"strings"
 	"text/template"
+	"unicode"
 
 	"github.com/erraggy/oastools/internal/naming"
 	"golang.org/x/text/cases"
@@ -47,9 +49,6 @@ const (
 	// Example: models.User -> github.com_org_models_User
 	SchemaNamingFullPath
 )
-
-// anonymousTypeName is the schema name used for anonymous struct types.
-const anonymousTypeName = "AnonymousType"
 
 // GenericNamingStrategy defines how generic type parameters are formatted
 // in schema names.
@@ -94,9 +93,10 @@ type GenericNamingConfig struct {
 	// Default: "_"
 	ParamSeparator string
 
-	// IncludePackage includes the type parameter's package in the name.
-	// Example: Response[models.User] -> Response_models_User (true)
-	// Example: Response[models.User] -> Response_User (false, default)
+	// IncludePackage includes the import path of each type in a type
+	// parameter, with its separators written as underscores.
+	// Example: Response[github.com/org/models.User] -> Response_github_com_org_models_User_ (true)
+	// Example: Response[github.com/org/models.User] -> Response_User_ (false, default)
 	IncludePackage bool
 
 	// ApplyBaseCasing applies the base naming strategy to type parameters.
@@ -129,7 +129,8 @@ type SchemaNameContext struct {
 	// TypeBase is the base type name without generic parameters (e.g., "Response").
 	TypeBase string
 
-	// Package is the package base name (e.g., "models").
+	// Package is the package base name (e.g., "models"), or "" for a type
+	// with no package path.
 	Package string
 
 	// PackagePath is the full import path (e.g., "github.com/org/models").
@@ -152,10 +153,13 @@ type SchemaNameContext struct {
 	// Varies based on GenericNamingStrategy (e.g., "_User_", "OfUser", "<User>").
 	GenericSuffix string
 
-	// IsAnonymous indicates if this is an anonymous struct type.
+	// IsAnonymous indicates an anonymous struct type. An anonymous struct is
+	// written inline, or named by a SchemaTypeNameFunc, and is never passed
+	// to a naming function or template, so they always see false.
 	IsAnonymous bool
 
-	// IsPointer indicates if the original type was a pointer.
+	// IsPointer is always false in what the builder passes to a naming
+	// function or template: pointers are removed before a type is named.
 	IsPointer bool
 
 	// Kind is the reflect.Kind as a string (e.g., "struct", "slice", "map").
@@ -167,12 +171,23 @@ type SchemaNameContext struct {
 // and should return the desired schema name.
 type SchemaNameFunc func(ctx SchemaNameContext) string
 
+// SchemaTypeNameFunc names the schema for a Go struct type. t is the struct
+// type itself, with any pointers removed, and may be named or anonymous.
+//
+// Returning ok=true uses name, which is never rewritten: if a different type
+// already has it, the build fails. For an anonymous struct, ok=true makes it a
+// named schema where it would otherwise be written inline. Returning ok=false
+// leaves a named type to the SchemaNameFunc, template or strategy, and an
+// anonymous struct inline.
+type SchemaTypeNameFunc func(t reflect.Type) (name string, ok bool)
+
 // schemaNamer handles schema name generation with configurable strategies.
 type schemaNamer struct {
 	strategy      SchemaNamingStrategy
 	genericConfig GenericNamingConfig
 	template      *template.Template
 	fn            SchemaNameFunc
+	typeFn        SchemaTypeNameFunc
 }
 
 // newSchemaNamer creates a namer with the default strategy.
@@ -185,12 +200,9 @@ func newSchemaNamer() *schemaNamer {
 	}
 }
 
-// name generates a schema name for the given type.
-// The name is generated according to the configured strategy, template, or function.
+// nameFor derives a schema name from ctx.
 // Priority: custom function > template > built-in strategy.
-func (n *schemaNamer) name(t reflect.Type) string {
-	ctx := n.buildContext(t)
-
+func (n *schemaNamer) nameFor(ctx SchemaNameContext) string {
 	// Custom function takes highest priority
 	if n.fn != nil {
 		return n.fn(ctx)
@@ -210,24 +222,6 @@ func (n *schemaNamer) name(t reflect.Type) string {
 	return n.applyStrategy(ctx)
 }
 
-// nameWithConflictCheck generates a schema name with conflict detection.
-// If the initial name causes a conflict (as determined by checkConflict),
-// a disambiguated name using the full package path is returned.
-func (n *schemaNamer) nameWithConflictCheck(t reflect.Type, checkConflict func(name string) bool) string {
-	name := n.name(t)
-
-	// Check for conflicts
-	if checkConflict(name) {
-		// Use full package path to disambiguate
-		ctx := n.buildContext(t)
-		if ctx.PackagePathSanitized != "" {
-			name = ctx.PackagePathSanitized + "_" + ctx.TypeSanitized
-		}
-	}
-
-	return name
-}
-
 // buildContext creates SchemaNameContext from a reflect.Type.
 // This populates all fields needed for naming strategies, templates, and custom functions.
 func (n *schemaNamer) buildContext(t reflect.Type) SchemaNameContext {
@@ -240,22 +234,19 @@ func (n *schemaNamer) buildContext(t reflect.Type) SchemaNameContext {
 
 	typeName := t.Name()
 	pkgPath := t.PkgPath()
+	pkg := ""
+	if pkgPath != "" {
+		pkg = path.Base(pkgPath)
+	}
 
 	ctx := SchemaNameContext{
 		Type:                 typeName,
-		Package:              path.Base(pkgPath),
+		Package:              pkg,
 		PackagePath:          pkgPath,
 		PackagePathSanitized: sanitizePath(pkgPath),
 		IsAnonymous:          typeName == "",
 		IsPointer:            isPointer,
 		Kind:                 t.Kind().String(),
-	}
-
-	// Handle anonymous types
-	if ctx.IsAnonymous {
-		ctx.TypeBase = ""
-		ctx.TypeSanitized = ""
-		return ctx
 	}
 
 	// Handle generic types
@@ -274,24 +265,17 @@ func (n *schemaNamer) buildContext(t reflect.Type) SchemaNameContext {
 	return ctx
 }
 
-// sanitizeGenericParams processes generic parameters according to configuration.
-// It removes package prefixes (unless IncludePackage is true), applies
-// base casing if configured, and sanitizes any nested brackets.
+// sanitizeGenericParams turns the text of each type argument into part of a
+// schema name. The import path of each type name in it is removed, or kept
+// when IncludePackage is set, the characters a schema name cannot hold become
+// underscores, one for each, so "[]User" gives "__User" and "*User" gives
+// "_User"; underscores at the end are dropped (List[User] gives List_User),
+// and base casing is applied if configured.
 func (n *schemaNamer) sanitizeGenericParams(params []string) []string {
 	result := make([]string, len(params))
 	for i, param := range params {
-		// Remove package prefix if not including package
-		if !n.genericConfig.IncludePackage {
-			if idx := strings.LastIndex(param, "."); idx != -1 {
-				param = param[idx+1:]
-			}
-		} else {
-			// Sanitize package path in parameter (replace dots with underscores)
-			param = strings.ReplaceAll(param, ".", "_")
-		}
-
-		// Sanitize any nested brackets in the parameter (e.g., List[User] -> List_User)
-		param = sanitizeSchemaName(param)
+		param = rewriteTypeNames(param, n.genericConfig.IncludePackage)
+		param = strings.TrimRight(typeArgumentNamePart(param), "_")
 
 		// Apply base casing if configured
 		if n.genericConfig.ApplyBaseCasing {
@@ -301,6 +285,106 @@ func (n *schemaNamer) sanitizeGenericParams(params []string) []string {
 		result[i] = param
 	}
 	return result
+}
+
+// typeTextDelimiters are the characters that separate the type names in the
+// text of a type argument, such as "map[string]models.User".
+const typeTextDelimiters = "[],* (){};\""
+
+// rewriteTypeNames returns the text of a type argument with each type name in
+// it written by typeNameInArgument: "map[string]github.com/org/models.User"
+// gives "map[string]User", or "map[string]github_com/org/models_User" with
+// keepPath. Quoted text, which is a struct tag, holds no type name and is
+// written by writeTagText.
+func rewriteTypeNames(s string, keepPath bool) string {
+	if !strings.ContainsAny(s, typeTextDelimiters) {
+		return typeNameInArgument(s, keepPath)
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	start := 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) && strings.IndexByte(typeTextDelimiters, s[i]) < 0 {
+			continue
+		}
+		b.WriteString(typeNameInArgument(s[start:i], keepPath))
+		if i == len(s) {
+			break
+		}
+		b.WriteByte(s[i])
+		if s[i] == '"' {
+			end := quotedTextEnd(s, i+1)
+			writeTagText(&b, s[i+1:end])
+			i = end
+		}
+		start = i + 1
+	}
+	return b.String()
+}
+
+// quotedTextEnd returns the index of the quote that closes the quoted text
+// starting at from, or len(s) when there is none.
+func quotedTextEnd(s string, from int) int {
+	for i := from; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+	return len(s)
+}
+
+// writeTagText writes the text of a struct tag with every character an OAS 3
+// component name cannot hold as an underscore.
+func writeTagText(b *strings.Builder, text string) {
+	for _, r := range text {
+		if !naming.IsComponentNameChar(r) {
+			r = '_'
+		}
+		b.WriteRune(r)
+	}
+}
+
+// typeNameInArgument returns one type name without its import path, or with
+// keepPath the path with its dots as underscores, joined to the name by an
+// underscore. reflect escapes a dot in the last element of an import path, so
+// "gopkg.in/yaml%2ev3.Node" gives "gopkg_in/yaml_v3_Node".
+func typeNameInArgument(name string, keepPath bool) string {
+	dot := strings.LastIndexByte(name, '.')
+	if dot < 0 || !keepPath {
+		return name[dot+1:]
+	}
+	importPath := name[:dot]
+	if strings.Contains(importPath, "%") {
+		if unescaped, err := url.PathUnescape(importPath); err == nil {
+			importPath = unescaped
+		}
+	}
+	return strings.ReplaceAll(importPath, ".", "_") + "_" + name[dot+1:]
+}
+
+// typeArgumentNamePart rewrites the text of a type argument so it can be part
+// of a schema name: every character that is neither a letter, a digit nor
+// allowed in an OAS 3 component name becomes an underscore, so "[]User" gives
+// "__User".
+func typeArgumentNamePart(s string) string {
+	for _, r := range s {
+		if !isTypeArgumentNameChar(r) {
+			return strings.Map(func(r rune) rune {
+				if isTypeArgumentNameChar(r) {
+					return r
+				}
+				return '_'
+			}, s)
+		}
+	}
+	return s
+}
+
+func isTypeArgumentNameChar(r rune) bool {
+	return naming.IsComponentNameChar(r) || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // formatGenericSuffix creates the generic portion of the name based on
@@ -355,10 +439,6 @@ func (n *schemaNamer) applyCasing(s string) string {
 
 // applyStrategy applies a built-in naming strategy to generate the schema name.
 func (n *schemaNamer) applyStrategy(ctx SchemaNameContext) string {
-	if ctx.IsAnonymous {
-		return anonymousTypeName
-	}
-
 	switch n.strategy {
 	case SchemaNamingPascalCase:
 		return toPascalCase(ctx.Package) + toPascalCase(ctx.TypeSanitized)
@@ -399,9 +479,6 @@ func (n *schemaNamer) applyStrategy(ctx SchemaNameContext) string {
 // defaultName generates the default package.TypeName format.
 // This matches the original schemaName() behavior for backward compatibility.
 func (n *schemaNamer) defaultName(ctx SchemaNameContext) string {
-	if ctx.IsAnonymous {
-		return anonymousTypeName
-	}
 	if ctx.Package == "" {
 		return ctx.TypeSanitized
 	}
@@ -418,7 +495,8 @@ func extractBaseTypeName(name string) string {
 }
 
 // extractGenericParams extracts type parameters from a generic type name.
-// It handles nested generics by counting bracket depth.
+// A comma separates two parameters only outside brackets, parentheses and
+// the quoted text of a struct tag.
 // Example: "Response[User]" -> ["User"]
 // Example: "Map[string,int]" -> ["string", "int"]
 // Example: "Response[List[User]]" -> ["List[User]"]
@@ -431,36 +509,25 @@ func extractGenericParams(name string) []string {
 
 	paramStr := name[start+1 : end]
 
-	// Handle nested generics by counting bracket depth
 	var params []string
-	var current strings.Builder
-	depth := 0
-
-	for _, r := range paramStr {
-		switch r {
-		case '[':
+	depth, from := 0, 0
+	for i := 0; i < len(paramStr); i++ {
+		switch paramStr[i] {
+		case '[', '(':
 			depth++
-			current.WriteRune(r)
-		case ']':
+		case ']', ')':
 			depth--
-			current.WriteRune(r)
+		case '"':
+			i = quotedTextEnd(paramStr, i+1)
 		case ',':
 			if depth == 0 {
-				// Top-level comma - end of parameter
-				params = append(params, strings.TrimSpace(current.String()))
-				current.Reset()
-			} else {
-				// Nested comma - part of parameter
-				current.WriteRune(r)
+				params = append(params, strings.TrimSpace(paramStr[from:i]))
+				from = i + 1
 			}
-		default:
-			current.WriteRune(r)
 		}
 	}
-
-	// Add final parameter
-	if current.Len() > 0 {
-		params = append(params, strings.TrimSpace(current.String()))
+	if from < len(paramStr) {
+		params = append(params, strings.TrimSpace(paramStr[from:]))
 	}
 
 	return params
