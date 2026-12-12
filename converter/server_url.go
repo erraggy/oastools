@@ -82,19 +82,23 @@ func overridingReason(servers []*parser.Server, first int, elsewhere []int) stri
 		}
 	}
 
-	addLosses(first)
-	base, baseRead := readServerURL(servers[first])
-	for _, index := range elsewhere {
+	// Each server is compared with the first one that can be read.
+	var base serverurl.Prefix
+	haveBase := false
+	for _, index := range append([]int{first}, elsewhere...) {
 		addLosses(index)
 		prefix, read := readServerURL(servers[index])
-		if !baseRead || !read {
-			continue
-		}
-		if !strings.EqualFold(prefix.Host, base.Host) || cmp.Or(prefix.Path, "/") != cmp.Or(base.Path, "/") {
-			add("The servers name more than one address")
-		}
-		if (prefix.Scheme == "") != (base.Scheme == "") {
-			add("The servers name a scheme in one entry and none in another, which a list of schemes cannot say")
+		switch {
+		case !read:
+		case !haveBase:
+			base, haveBase = prefix, true
+		default:
+			if !strings.EqualFold(prefix.Host, base.Host) || cmp.Or(prefix.Path, "/") != cmp.Or(base.Path, "/") {
+				add("The servers name more than one address")
+			}
+			if (prefix.Scheme == "") != (base.Scheme == "") {
+				add("The servers name a scheme in one entry and none in another, which a list of schemes cannot say")
+			}
 		}
 	}
 	return strings.Join(reasons, "; ")
@@ -283,9 +287,10 @@ func (c *Converter) reportUnkeptServers(extra map[string]any, result *Conversion
 }
 
 // reportServerVariables reports each variable the URL of a written server uses,
-// which is read with its default in the variable's place. The values are left
-// out for a URL holding userinfo, a query or a fragment, since a variable may
-// supply a credential there.
+// which is read with its default in the variable's place. A variable may supply
+// a credential in the userinfo, the query or the fragment, so the default is
+// left out for a URL holding one of them, and the other values are when a value
+// could begin or end one.
 func (c *Converter) reportServerVariables(server *parser.Server, result *ConversionResult, path string) {
 	prefix, _ := readServerURL(server)
 	for _, name := range maputil.SortedKeys(server.Variables) {
@@ -301,8 +306,8 @@ func (c *Converter) reportServerVariables(server *parser.Server, result *Convers
 		}
 		if !prefix.Other {
 			message += " '" + variable.Default + "'"
-			if len(others) > 0 {
-				context += ": " + strings.Join(others, ", ")
+			if list := strings.Join(others, ", "); list != "" && !strings.ContainsAny(list, "@?#") {
+				context += ": " + list
 			}
 		}
 		c.addIssueWithContext(result, path+".variables."+name, message, context)

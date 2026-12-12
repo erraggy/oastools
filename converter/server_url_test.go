@@ -2011,6 +2011,23 @@ paths:
 			whole:   `servers[0]: Server URL names a variable with no default ({h})`,
 		},
 		{
+			name: "path item whose first server cannot be read and whose later ones differ",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    servers: [{url: "https://a^.example.com/v1"}, {url: "https://b.example.com/v2"}, {url: "https://b.example.com/v2"}, {url: "https://c.example.com/v3"}]
+    get:
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.servers",
+			context: "servers[0]",
+			absent:  "none in another",
+			whole:   `servers[0]: Server URL cannot be read: its host is not valid; The servers name more than one address`,
+		},
+		{
 			name: "operation at one host under two basePaths",
 			spec: `
 openapi: 3.0.3
@@ -2409,6 +2426,60 @@ paths: {}
 			doc := oas2Of(t, result)
 			assert.Equal(t, tt.want, oas2Address{host: doc.Host, basePath: doc.BasePath, schemes: doc.Schemes})
 			assert.Empty(t, issuesAt(result, "servers[0]"))
+		})
+	}
+}
+
+// A value a variable offers may hold a credential where its default does not,
+// so values that would supply userinfo, a query or a fragment are not repeated.
+func TestVariableValuesThatCouldHoldACredentialAreNotRepeated(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "query",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://a.example.com/v1{p}"
+    variables:
+      p: {default: "", enum: ["", "?key=secret"]}
+paths: {}
+`,
+		},
+		{
+			name: "userinfo",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://{p}a.example.com/v1"
+    variables:
+      p: {default: "", enum: ["", "user:secret@"]}
+paths: {}
+`,
+		},
+		{
+			name: "fragment",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://a.example.com/v1{p}"
+    variables:
+      p: {default: "", enum: ["", "#secret"]}
+paths: {}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := issuesAt(convertSpec(t, tt.spec, "2.0"), "servers[0].variables.p")
+			require.Len(t, issues, 1)
+			assert.Equal(t, "Server variable 'p' is replaced by its default ''", issues[0].Message)
+			assert.Equal(t, "OAS 2.0 has no server variables, so the other values are no longer offered", issues[0].Context)
 		})
 	}
 }
