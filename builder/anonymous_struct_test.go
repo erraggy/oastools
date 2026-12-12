@@ -223,7 +223,7 @@ func TestAnonymousStructInlineUses(t *testing.T) {
 				ref := b.RegisterType(anonResp[struct {
 					X int `json:"x"`
 				}]{})
-				const name = "builder.anonResp_struct_X_int_json_x_"
+				const name = "builder.anonResp_struct___X_int__json___x_"
 				assert.Equal(t, b.SchemaRef(name), ref.Ref)
 				schemas := builtSchemas(t, b)
 				require.Len(t, schemas, 1)

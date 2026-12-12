@@ -268,15 +268,14 @@ func (n *schemaNamer) buildContext(t reflect.Type) SchemaNameContext {
 // sanitizeGenericParams turns the text of each type argument into part of a
 // schema name. The import path of each type name in it is removed, or kept
 // when IncludePackage is set, the characters a schema name cannot hold become
-// underscores, a run of underscores is written as one and a trailing one is
-// dropped (List[User] gives List_User), and base casing is applied if
-// configured. Arguments that differ only in such characters get the same
-// part.
+// underscores, one for each, so "[]User" gives "__User" and "*User" gives
+// "_User"; underscores at the end are dropped (List[User] gives List_User),
+// and base casing is applied if configured.
 func (n *schemaNamer) sanitizeGenericParams(params []string) []string {
 	result := make([]string, len(params))
 	for i, param := range params {
 		param = rewriteTypeNames(param, n.genericConfig.IncludePackage)
-		param = sanitizeSchemaName(typeArgumentNamePart(param))
+		param = strings.TrimRight(typeArgumentNamePart(param), "_")
 
 		// Apply base casing if configured
 		if n.genericConfig.ApplyBaseCasing {
@@ -368,9 +367,8 @@ func typeNameInArgument(name string, keepPath bool) string {
 
 // typeArgumentNamePart rewrites the text of a type argument so it can be part
 // of a schema name: every character that is neither a letter, a digit nor
-// allowed in an OAS 3 component name becomes an underscore. The caller then
-// collapses each run of underscores, so "[]User" and "*User" both end as
-// "_User".
+// allowed in an OAS 3 component name becomes an underscore, so "[]User" gives
+// "__User".
 func typeArgumentNamePart(s string) string {
 	for _, r := range s {
 		if !isTypeArgumentNameChar(r) {

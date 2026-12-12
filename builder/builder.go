@@ -834,6 +834,10 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 // version (a prerelease such as 3.1.0-rc1 names its release), else
 // doc.OASVersion when that is a 3.x version, else the latest.
 //
+// A Go type registered under the name of a schema the document holds replaces
+// that schema: the builder checks a name against the Go types it has named,
+// not against the document's schemas.
+//
 // For OAS 2.0 documents, use FromOAS2Document instead.
 func FromDocument(doc *parser.OAS3Document) *Builder {
 	doc = doc.DeepCopy()
@@ -885,6 +889,9 @@ func FromDocument(doc *parser.OAS3Document) *Builder {
 // and a non-nil empty one stays non-nil empty in the built document. The
 // writers leave out an empty definitions, parameters, responses or
 // securityDefinitions map, as for a parsed document.
+//
+// A Go type registered under the name of a definition the document holds
+// replaces that definition, as for FromDocument.
 //
 // For OAS 3.x documents, use FromDocument instead.
 func FromOAS2Document(doc *parser.OAS2Document) *Builder {

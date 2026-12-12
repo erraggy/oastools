@@ -216,17 +216,21 @@
 //	Response[User] → "builder.Response_User_"
 //	Map[string,int] → "builder.Map_string_int_"
 //	Response[List[User]] → "builder.Response_List_User_"
-//	Response[[]User] → "builder.Response__User_"
+//	Response[*User] → "builder.Response__User_"
+//	Response[[]User] → "builder.Response___User_"
 //
 // This ensures $ref URIs are valid and compatible with all OpenAPI tools, which may
 // not handle square brackets properly in schema references.
 //
-// Before the naming strategy is applied, a run of underscores within one type
-// parameter is written as one and a trailing one is dropped, so type
-// parameters that differ only in such characters, such as []User and *User,
-// derive the same name. The build fails for a type it cannot name
-// apart from another (see the name conflict rules); WithSchemaTypeNameFunc or
-// RegisterTypeAs gives such types names of their own.
+// Each such character is one underscore, and the underscores at the end of a
+// type parameter are dropped. Type parameters that differ only in which of
+// these characters they hold, such as []User and **User, derive the same name.
+// The PascalCase and camelCase strategies and a name template remove the
+// underscores or collapse a run of them, so under those []User and *User
+// derive the same name too.
+// The build fails for a type it cannot name apart from another (see the name
+// conflict rules); WithSchemaTypeNameFunc or RegisterTypeAs gives such types
+// names of their own.
 //
 // Generic type naming strategies control how generic types are formatted:
 //
