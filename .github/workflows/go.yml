@@ -52,7 +52,7 @@ jobs:
 
     - name: Run Check (Tidy, Format, Lint, Test)
       timeout-minutes: 10
-      run: make check
+      run: make check-ci
 
     - name: Verify no uncommitted changes
       run: |
