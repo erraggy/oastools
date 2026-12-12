@@ -35,7 +35,7 @@ func Example() {
 	}
 	// Output:
 	// Version: 3.0.3
-	// Warning: the documents name different servers, so each path item states the servers of its own document and the joined document has no servers of its own
+	// Warning: the documents name different servers, so each document's servers are stated on its own path items and the joined document has none of its own
 }
 
 // Example_customStrategies demonstrates using custom collision strategies for different component types.

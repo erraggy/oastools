@@ -94,8 +94,8 @@ func refFieldsOf(t reflect.Type) []refField {
 }
 
 // holdsObjects reports whether a value of the type can hold a document object:
-// a struct, a pointer to one, a list or a map of either, or a field that takes
-// a schema or a boolean. A list or a map of any value is data, not objects.
+// a struct, a pointer, a list or a map of either, or a field that takes a
+// schema or a boolean. A list or a map of any value is data, not objects.
 func holdsObjects(t reflect.Type) bool {
 	switch t.Kind() {
 	case reflect.Pointer, reflect.Struct, reflect.Interface:

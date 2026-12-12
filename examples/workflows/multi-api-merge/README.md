@@ -42,7 +42,7 @@ Inputs:
       Collisions Resolved: 1
 
 [3/4] Warnings (2):
-      - the documents name different servers, so each path item states the servers of its own document and the joined document has no servers of its own
+      - the documents name different servers, so each document's servers are stated on its own path items and the joined document has none of its own
       - components.schemas 'Error' kept existing value: source specs/orders-api.yaml
 
 [4/4] Writing merged specification...

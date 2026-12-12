@@ -26,40 +26,14 @@ func copyInfo(info *parser.Info) *parser.Info {
 	return &copied
 }
 
-// copyServers creates a copy of a servers slice
+// copyServers returns a deep copy of a servers list.
 func copyServers(servers []*parser.Server) []*parser.Server {
 	if servers == nil {
 		return nil
 	}
 	result := make([]*parser.Server, len(servers))
 	for i, server := range servers {
-		if server != nil {
-			copied := *server
-			// Deep copy variables map
-			if server.Variables != nil {
-				copied.Variables = make(map[string]parser.ServerVariable)
-				for k, v := range server.Variables {
-					// Deep copy ServerVariable fields (Enum slice and Extra map)
-					varCopy := parser.ServerVariable{
-						Default:       v.Default,
-						DefaultAbsent: v.DefaultAbsent,
-						Description:   v.Description,
-					}
-					if v.Enum != nil {
-						varCopy.Enum = make([]string, len(v.Enum))
-						copy(varCopy.Enum, v.Enum)
-					}
-					if v.Extra != nil {
-						varCopy.Extra = make(map[string]any)
-						for ek, ev := range v.Extra {
-							varCopy.Extra[ek] = ev
-						}
-					}
-					copied.Variables[k] = varCopy
-				}
-			}
-			result[i] = &copied
-		}
+		result[i] = server.DeepCopy()
 	}
 	return result
 }
@@ -156,8 +130,9 @@ func (j *Joiner) mergePathsMap(
 	ctx documentContext,
 	result *JoinResult,
 ) error {
-	// Every collision the strategy refuses is collected, so one run reports them
-	// all. In path order, so the report is the same on every run.
+	// Every collision of this document that the strategy refuses is collected,
+	// so one error reports them all. In path order, so the report is the same
+	// on every run.
 	var refused []*CollisionError
 	for _, path := range maputil.SortedKeys(source) {
 		pathItem := source[path]
@@ -223,13 +198,13 @@ func (j *Joiner) mergePathsMap(
 				collision.FirstPath, collision.SecondPath = "paths."+leftKey, "paths."+rightKey
 				collision.FirstLine, collision.FirstColumn = j.getLocation(leftSource, leftAt)
 				collision.SecondLine, collision.SecondColumn = j.getLocation(ctx.filePath, rightAt)
-				if servedApart(target[path], pathItem) {
+				if servedApart(target[path], pathItem, result.sharedSchemes) {
 					collision.Note = differentURLsNote
 				}
 				refused = append(refused, collision)
 				continue
 			}
-			apart := servedApart(target[path], pathItem)
+			apart := servedApart(target[path], pathItem, result.sharedSchemes)
 			if j.shouldOverwrite(strategy) {
 				target[path] = pathItem
 				result.recordOrigin(sectionPaths, path, ctx)
@@ -256,30 +231,37 @@ func (j *Joiner) mergePathsMap(
 }
 
 // servedApart reports whether two path items under one key are different URLs:
-// they name different servers, or every method both define names different
-// schemes on each side.
-func servedApart(left, right *parser.PathItem) bool {
+// they name different servers, or every method both define is offered under
+// different schemes on each side. shared holds the schemes an OAS 2.0 operation
+// takes when it names none.
+func servedApart(left, right *parser.PathItem, shared []string) bool {
 	if left == nil || right == nil {
 		return false
 	}
 	if !sameServers(left.Servers, right.Servers) {
 		return true
 	}
-	shared := false
+	offered := func(op *parser.Operation) []string {
+		if op.Schemes == nil {
+			return shared
+		}
+		return op.Schemes
+	}
+	apart := false
 	rightOps := operationFields(right)
 	for i, field := range operationFields(left) {
 		l, r := *field, *rightOps[i]
 		if l == nil || r == nil {
 			continue
 		}
-		// An operation that names no schemes takes its document's, which are
-		// not known here.
-		if l.Schemes == nil || r.Schemes == nil || serverurl.SameSchemes(l.Schemes, r.Schemes) {
+		// An operation offered under no scheme that is written is served by
+		// whichever the document was read with, which is not known here.
+		if len(offered(l)) == 0 || len(offered(r)) == 0 || serverurl.SameSchemes(offered(l), offered(r)) {
 			return false
 		}
-		shared = true
+		apart = true
 	}
-	return shared
+	return apart
 }
 
 // pathCollisionWarning reports a path collision that was resolved, and says so
@@ -287,7 +269,7 @@ func servedApart(left, right *parser.PathItem) bool {
 func pathCollisionWarning(path, resolution, firstFile, secondFile string, line, col int, apart bool) *JoinWarning {
 	w := NewPathCollisionWarning(path, resolution, firstFile, secondFile, line, col)
 	if apart {
-		w.Message += ". " + differentURLsNote
+		w.Message += " (" + differentURLsClause + ")"
 		w.Context["served_apart"] = true
 	}
 	return w
@@ -312,7 +294,7 @@ func (j *Joiner) applyPathResolution(
 	if !ok {
 		return false, fmt.Errorf("collision handler: RightValue is %T, expected *parser.PathItem", collision.RightValue)
 	}
-	apart := servedApart(target[collision.Name], pathItem)
+	apart := servedApart(target[collision.Name], pathItem, result.sharedSchemes)
 
 	switch resolution.Action {
 	case ResolutionContinue:

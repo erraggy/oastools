@@ -256,8 +256,12 @@ type JoinResult struct {
 	// firstFilePath stores the path of the first document for error reporting
 	firstFilePath string
 	// writtenKeys holds, per document, the key each of its folded paths was
-	// written under. It is nil for a join that folded none.
+	// written under. A document that folded none has no entries.
 	writtenKeys []map[string]string
+	// sharedSchemes holds the schemes every OAS 2.0 document with paths names,
+	// which an operation naming none takes. It is nil when they differ, since
+	// each operation then names its own.
+	sharedSchemes []string
 	// scope accumulates schema renames per source document for reference rewriting
 	scope *renameScope
 	// origins records which document contributed the value under each name, per
@@ -606,9 +610,13 @@ func (j *Joiner) getEffectiveStrategy(specificStrategy CollisionStrategy) Collis
 
 // CollisionError provides detailed information about a collision
 type CollisionError struct {
-	Section      string
-	Key          string
-	FirstFile    string
+	Section string
+	// Key is the name the two sides share in the joined document. For a path
+	// it is the key after any basePath or server path became part of it.
+	Key       string
+	FirstFile string
+	// FirstPath and SecondPath say where each side is in its own document,
+	// under the key written there.
 	FirstPath    string
 	FirstLine    int // 1-based line number in first file (0 if unknown)
 	FirstColumn  int // 1-based column number in first file (0 if unknown)
@@ -617,8 +625,8 @@ type CollisionError struct {
 	SecondLine   int // 1-based line number in second file (0 if unknown)
 	SecondColumn int // 1-based column number in second file (0 if unknown)
 	Strategy     CollisionStrategy
-	// Note is a further line of the message, for what the two sides cannot
-	// say together. It is empty when there is nothing to add.
+	// Note is a further line of the message. It is set for two paths under one
+	// key that are served at different URLs, and is empty otherwise.
 	Note string
 }
 
@@ -657,10 +665,14 @@ func (e *CollisionError) strategyHint() string {
 // that name different servers.
 const differentURLsNote = "The two are served at different URLs, which one path key cannot say"
 
+// differentURLsClause says the same inside another sentence.
+const differentURLsClause = "the two are served at different URLs, which one path key cannot say"
+
 // CollisionsError reports every path of one document that the path strategy
-// refused because it collides with a path already joined, in path order. It holds at least two; a single collision is a
-// *CollisionError.
+// refused because it collides with a path already joined, in path order. A
+// join returns it for two or more; a single collision is a *CollisionError.
 type CollisionsError struct {
+	// Collisions holds one entry per refused path, in path order.
 	Collisions []*CollisionError
 }
 

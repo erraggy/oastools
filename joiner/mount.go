@@ -2,7 +2,6 @@ package joiner
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -27,7 +26,7 @@ func newPrefixFoldedWarning(sourceFile, field, prefix string) *JoinWarning {
 	return &JoinWarning{
 		Category:   WarnPathPrefixFolded,
 		Path:       "paths",
-		Message:    fmt.Sprintf("%s: %s '%s' is now part of each of its path keys, %s", sourceFile, field, prefix, foldReason),
+		Message:    fmt.Sprintf("%s: %s '%s' is part of its path keys in the joined document, %s", sourceFile, field, prefix, foldReason),
 		SourceFile: sourceFile,
 		Severity:   severity.SeverityWarning,
 		Context:    map[string]any{"field": field, "prefix": prefix},
@@ -40,7 +39,7 @@ func trimPrefix(path string) string {
 	return strings.TrimRight(path, "/")
 }
 
-// foldPaths returns paths with prefix before each key that fold accepts, and
+// foldPaths returns paths with prefix before each key that place accepts, and
 // each item as place returns it. renames maps each key that changed to its new
 // one, and is nil when none did.
 func foldPaths(paths parser.Paths, prefix string, place func(key string, item *parser.PathItem) (*parser.PathItem, bool)) (folded parser.Paths, renames map[string]string) {
@@ -98,14 +97,14 @@ func basePathPrefix(basePath string) string {
 // hosts, which one document cannot say. A document naming no host is served
 // wherever it was read from, which is no host another document names.
 func hostMismatch(first, second parser.ParseResult, firstHost, secondHost string) error {
-	describe := func(path, host string, lead bool) string {
+	describe := func(path, host string, opens bool) string {
 		switch {
 		case host == "":
 			return path + " names no host"
-		case lead:
-			return fmt.Sprintf("%s is served at host %q", path, host)
+		case opens:
+			return fmt.Sprintf("%s is served at host '%s'", path, host)
 		default:
-			return fmt.Sprintf("%s at host %q", path, host)
+			return fmt.Sprintf("%s at host '%s'", path, host)
 		}
 	}
 	return fmt.Errorf("joiner: %s and %s: OAS 2.0 has one host for every path, so the two cannot be joined",
@@ -209,16 +208,19 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 		result.AddWarning(&JoinWarning{
 			Category: WarnSchemesPerOperation,
 			Path:     "schemes",
-			Message:  "the documents name different schemes, so each operation states the schemes of its own document and the joined document has no schemes of its own",
+			Message:  "the documents name different schemes, so each document's schemes are stated on its own operations and the joined document has none of its own",
 			Severity: severity.SeverityWarning,
 		})
 	}
+
+	result.sharedSchemes = schemes
 
 	base := sources[0]
 	if base.Host == host && base.BasePath == basePath && slices.Equal(base.Schemes, schemes) {
 		return nil
 	}
-	// Only a first document with no paths can name what the lead does not.
+	// lead is the first document that has paths. Only a first document with
+	// none can name what lead does not.
 	var lost []string
 	if base.Host != "" && !strings.EqualFold(base.Host, lead.Host) {
 		lost = append(lost, "host")
@@ -272,8 +274,9 @@ func withSchemes(item *parser.PathItem, schemes []string) *parser.PathItem {
 var rootServers = []*parser.Server{{URL: "/"}}
 
 // sameServers reports whether two servers lists name the same locations, in
-// any order. A description or an extension locates nothing, a trailing slash
-// is the same place, and no servers is one server at the root.
+// any order. A description or an extension locates nothing, on a server or on
+// a variable, a trailing slash is the same place, and no servers is one server
+// at the root.
 func sameServers(a, b []*parser.Server) bool {
 	if len(a) == 0 {
 		a = rootServers
@@ -298,7 +301,16 @@ func sameServer(a, b *parser.Server) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return strings.TrimRight(a.URL, "/") == strings.TrimRight(b.URL, "/") && reflect.DeepEqual(a.Variables, b.Variables)
+	if strings.TrimRight(a.URL, "/") != strings.TrimRight(b.URL, "/") || len(a.Variables) != len(b.Variables) {
+		return false
+	}
+	for name, variable := range a.Variables {
+		other, held := b.Variables[name]
+		if !held || variable.Default != other.Default || variable.HasDefault() != other.HasDefault() || !slices.Equal(variable.Enum, other.Enum) {
+			return false
+		}
+	}
+	return true
 }
 
 // serverMount is where the servers of a document mount its paths, when every
@@ -349,19 +361,6 @@ func statesOwnServers(item *parser.PathItem) (itemLevel, operationLevel bool) {
 		}
 	}
 	return false, false
-}
-
-// referencedPathItem returns the path item a local $ref names, or nil.
-func referencedPathItem(doc *parser.OAS3Document, ref string) *parser.PathItem {
-	if doc.Components != nil {
-		if _, item, ok := pathutil.LookupComponent(doc.Components.PathItems, ref, pathutil.RefPrefixPathItems); ok {
-			return item
-		}
-	}
-	if _, item, ok := pathutil.LookupComponent(doc.Paths, ref, pathsRefPrefix); ok {
-		return item
-	}
-	return nil
 }
 
 // mountedServers returns a document's servers as a path item states them: whole,
@@ -457,64 +456,121 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 	result.AddWarning(&JoinWarning{
 		Category: WarnServersPerPath,
 		Path:     "servers",
-		Message:  "the documents name different servers, so each path item states the servers of its own document and the joined document has no servers of its own",
+		Message:  "the documents name different servers, so each document's servers are stated on its own path items and the joined document has none of its own",
 		Severity: severity.SeverityWarning,
 	})
 }
 
-// ownServers reports whether a path item of doc, or the one it references, or
-// an operation of either, names its own servers.
-func ownServers(doc *parser.OAS3Document, item *parser.PathItem) (itemLevel, operationLevel bool) {
-	if item.Ref != "" {
-		if target := referencedPathItem(doc, item.Ref); target != nil {
-			item = target
-		}
-	}
-	return statesOwnServers(item)
+// placement is where a path item of a document whose servers go onto its path
+// items is put.
+type placement uint8
+
+const (
+	// placeUnknown marks a key not decided yet.
+	placeUnknown placement = iota
+	// placeDeciding marks a key whose decision is under way, which a cycle of
+	// references reaches again.
+	placeDeciding
+	// placeAsWritten leaves the item and its key alone: it names its own
+	// servers, itself or through the path item it references.
+	placeAsWritten
+	// placeWhole keeps the key and states the document's servers whole.
+	placeWhole
+	// placeFolded puts the servers' path before the key and states each
+	// server up to that path.
+	placeFolded
+)
+
+// placements decides, for each path of one document, how it is placed. A
+// decision follows a path item's $ref, and a folded key must not be a key the
+// document keeps, so one decision may need another: each is made once.
+type placements struct {
+	doc     *parser.OAS3Document
+	prefix  string
+	decided map[string]placement
 }
 
-// landsOnKeptKey reports whether key, with prefix before it, is a key of doc
-// that stays where it is, which the folded key would replace.
-func landsOnKeptKey(doc *parser.OAS3Document, prefix, key string) bool {
-	target := prefix + key
-	item, taken := doc.Paths[target]
-	if !taken {
-		return false
-	}
-	if item != nil {
-		if itemLevel, operationLevel := ownServers(doc, item); itemLevel || operationLevel {
-			return true
-		}
-	}
-	// The item there moves on, unless it lands on a kept key in its turn.
-	return landsOnKeptKey(doc, prefix, target)
+func newPlacements(doc *parser.OAS3Document, prefix string) *placements {
+	return &placements{doc: doc, prefix: prefix, decided: make(map[string]placement, len(doc.Paths))}
 }
 
-// placeUnderServers returns how foldPaths places each path item of doc: with the
-// document's servers stated on it, and under a key that takes prefix unless the
-// item, or an operation of it, names servers of its own, or the new key is one
-// the document keeps. bases cuts each server to what comes before prefix.
+// of returns the placement of the path item under key.
+func (p *placements) of(key string) placement {
+	switch known := p.decided[key]; known {
+	case placeUnknown:
+	case placeDeciding:
+		// A cycle has no end to ask, and whole servers under the written key
+		// are right for any item that names none.
+		return placeWhole
+	default:
+		return known
+	}
+	p.decided[key] = placeDeciding
+	placed := p.item(p.doc.Paths[key], 0)
+	if placed == placeFolded {
+		// The folded key may be one the document keeps for another path, which
+		// it would replace.
+		if p.prefix == "" {
+			placed = placeWhole
+		} else if _, taken := p.doc.Paths[p.prefix+key]; taken && p.of(p.prefix+key) != placeFolded {
+			placed = placeWhole
+		}
+	}
+	p.decided[key] = placed
+	return placed
+}
+
+// item returns the placement an item asks for, before its folded key is looked
+// at. depth counts the component path items a chain of references has passed.
+func (p *placements) item(item *parser.PathItem, depth int) placement {
+	if item == nil {
+		return placeFolded
+	}
+	itemLevel, operationLevel := statesOwnServers(item)
+	if itemLevel {
+		return placeAsWritten
+	}
+	placed := placeFolded
+	if operationLevel {
+		placed = placeWhole
+	}
+	if item.Ref == "" {
+		return placed
+	}
+	// The item is served as what it references is, unless it asks for more.
+	referenced := placeFolded
+	if key, _, ok := pathutil.LookupComponent(p.doc.Paths, item.Ref, pathsRefPrefix); ok {
+		referenced = p.of(key)
+	} else if p.doc.Components != nil && depth <= len(p.doc.Components.PathItems) {
+		if _, target, ok := pathutil.LookupComponent(p.doc.Components.PathItems, item.Ref, pathutil.RefPrefixPathItems); ok {
+			referenced = p.item(target, depth+1)
+		}
+	}
+	return min(placed, referenced)
+}
+
+// placeUnderServers returns how foldPaths places each path item of doc: as its
+// placement says. bases cuts each server to what comes before prefix. An item
+// that references another path of the document states the servers that path
+// states, since a reader may take either side's.
 func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string) func(string, *parser.PathItem) (*parser.PathItem, bool) {
+	decide := newPlacements(doc, prefix)
 	return func(key string, item *parser.PathItem) (*parser.PathItem, bool) {
-		if item == nil {
-			return nil, prefix == "" || !landsOnKeptKey(doc, prefix, key)
+		placed := decide.of(key)
+		if item == nil || placed == placeAsWritten {
+			return item, placed == placeFolded
 		}
-		itemLevel, operationLevel := ownServers(doc, item)
-		if itemLevel {
-			return item, false
-		}
-		fold := prefix != "" && !operationLevel && !landsOnKeptKey(doc, prefix, key)
 		var stated []*parser.Server
-		if fold {
+		if placed == placeFolded {
 			stated = mountedServers(doc.Servers, bases)
 		} else {
 			stated = mountedServers(doc.Servers, nil)
 		}
 		if stated == nil {
-			return item, fold
+			return item, placed == placeFolded
 		}
-		placed := *item
-		placed.Servers = stated
-		return &placed, fold
+		under := *item
+		under.Servers = stated
+		return &under, placed == placeFolded
 	}
 }

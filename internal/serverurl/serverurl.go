@@ -115,10 +115,11 @@ func asURI(url string) string {
 // CutPath cuts a Server Object's url, as written, where its path begins: base
 // is what comes before the path and path is the rest, so base+path is the url.
 //
-// ok is false for a url whose path is not one fixed text beginning with a
-// slash: a variable in the path, a variable whose default reaches into the
-// path or has none, a url [Split] cannot read or reports as holding more than
-// a location, and a url relative to where the document is served.
+// ok is false for a url whose path is not one fixed text, which is empty or
+// begins with a slash: a variable in the path, a variable whose default reaches
+// into the path or has none, a url [Split] cannot read or reports as holding
+// more than a location, an empty url, and a url that begins with a path segment
+// ("v1"), which is read against the path the document was served under.
 func CutPath(server *parser.Server) (base, path string, ok bool) {
 	url := server.URL
 	start := pathStart(maskVariables(url))
