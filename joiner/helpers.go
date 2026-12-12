@@ -274,9 +274,11 @@ func (root rootLocation) operationsApart(left *parser.PathItem, l *parser.Operat
 // servedApart reports whether two path items under one key are different URLs:
 // every method both define is served at different servers, or for OAS 2.0
 // under different schemes, on each side. Two items that share no method are
-// apart when the items themselves are served at different servers.
+// apart when the items themselves are served at different servers. Nothing is
+// said of an item written as a $ref, whose operations and servers are those of
+// what it references.
 func servedApart(left, right *parser.PathItem, root rootLocation) bool {
-	if left == nil || right == nil {
+	if left == nil || right == nil || left.Ref != "" || right.Ref != "" {
 		return false
 	}
 	shared := false

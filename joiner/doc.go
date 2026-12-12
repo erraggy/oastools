@@ -442,7 +442,10 @@
 // therefore not found to collide with a path of another document that is
 // served at the same URL under a different key: both are kept. Two paths left
 // under one key at different URLs do collide, since one key cannot hold both,
-// and the error or the warning says that the URLs differ.
+// and the error (in [CollisionError.Note]) or the warning says that the URLs
+// differ. That is said when every method both paths define is served at
+// different servers, or for OAS 2.0 under different schemes, and never of a
+// path item written as a $ref.
 //
 // A $ref into "#/paths" and a Link's operationRef follow a key that was folded.
 // A specification extension is left as written, since nothing says which of its

@@ -1525,6 +1525,19 @@ func TestServedApartReadsWhereEachOperationIsServed(t *testing.T) {
 		assert.NotContains(t, join(custom("https://one.example.com"), custom("https://one.example.com")), note)
 	})
 
+	t.Run("nothing is said of a path item written as a $ref", func(t *testing.T) {
+		referencing := func() *parser.OAS3Document {
+			doc := at(servers("https://one.example.com"), nil)
+			doc.Paths["/x"] = &parser.PathItem{Ref: "#/components/pathItems/X"}
+			doc.Components = &parser.Components{PathItems: map[string]*parser.PathItem{
+				"X": {Servers: servers("https://two.example.com"), Get: &parser.Operation{OperationID: "x"}},
+			}}
+			return doc
+		}
+		assert.NotContains(t, collide(referencing(), at(servers("https://two.example.com"), nil)), note)
+		assert.NotContains(t, collide(at(servers("https://two.example.com"), nil), referencing()), note)
+	})
+
 	t.Run("no method in common", func(t *testing.T) {
 		posts := func(root []*parser.Server) *parser.OAS3Document {
 			doc := at(root, nil)
