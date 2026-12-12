@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"unicode/utf8"
 )
 
 // Reference is a URI reference split into the components of RFC 3986 section 3.
@@ -240,7 +241,8 @@ func checkEncoded(component, text string, allowed func(byte) bool) error {
 			}
 			i += 2
 		case !allowed(c):
-			return syntaxError(component, "holds the character %q, which it may not hold unencoded", c)
+			r, _ := utf8.DecodeRuneInString(text[i:])
+			return syntaxError(component, "holds the character %q, which it may not hold unencoded", r)
 		}
 	}
 	return nil

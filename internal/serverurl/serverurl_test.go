@@ -110,7 +110,10 @@ func TestSplit(t *testing.T) {
 		{"https://example.com/a%20b", Prefix{Scheme: "https", Host: "example.com", Path: "/a%20b"}},
 		{"https://[::1]:8080/v1", Prefix{Scheme: "https", Host: "[::1]:8080", Path: "/v1"}},
 		// Userinfo, a query and a fragment say nothing about where the API is served.
-		{"https://user@example.com/v1?a=b#c", Prefix{Scheme: "https", Host: "example.com", Path: "/v1"}},
+		{"https://user@example.com/v1", Prefix{Scheme: "https", Host: "example.com", Path: "/v1", Other: true}},
+		{"https://example.com/v1?a=b", Prefix{Scheme: "https", Host: "example.com", Path: "/v1", Other: true}},
+		{"https://example.com/v1#c", Prefix{Scheme: "https", Host: "example.com", Path: "/v1", Other: true}},
+		{"https://:8080/v1", Prefix{Scheme: "https", Host: ":8080", Path: "/v1"}},
 	}
 
 	for _, tt := range tests {

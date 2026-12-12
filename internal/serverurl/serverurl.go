@@ -64,10 +64,12 @@ type Prefix struct {
 	// empty, and it does not begin with a slash when the url is relative to
 	// where the document is served.
 	Path string
+	// Other reports that the url also holds userinfo, a query or a fragment,
+	// none of which says where an API is served.
+	Other bool
 }
 
-// Split reads a server url with no variables left in it. Userinfo, a query and
-// a fragment are not part of a prefix.
+// Split reads a server url with no variables left in it.
 func Split(url string) (Prefix, error) {
 	ref, err := uriref.Parse(url)
 	if err != nil {
@@ -77,5 +79,6 @@ func Split(url string) (Prefix, error) {
 	if ref.Port != "" {
 		host += ":" + ref.Port
 	}
-	return Prefix{Scheme: ref.Scheme, Host: host, Path: ref.Path}, nil
+	other := ref.Userinfo != "" || ref.Query != "" || ref.Fragment != ""
+	return Prefix{Scheme: ref.Scheme, Host: host, Path: ref.Path, Other: other}, nil
 }

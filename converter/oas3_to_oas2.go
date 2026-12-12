@@ -373,7 +373,8 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 
 	dst.SecurityDefinitions = make(map[string]*parser.SecurityScheme)
 
-	for name, scheme := range src.Components.SecuritySchemes {
+	for _, name := range maputil.SortedKeys(src.Components.SecuritySchemes) {
+		scheme := src.Components.SecuritySchemes[name]
 		if scheme == nil {
 			continue
 		}
@@ -451,6 +452,11 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 		}
 		if scheme.Type == securityTypeMutualTLS {
 			c.addIssue(result, path, "Mutual TLS is OAS 3.1+ only and cannot be converted to OAS 2.0", SeverityCritical)
+			continue
+		}
+		// An OAS 2.0 apiKey is sent in a query parameter or a header.
+		if scheme.Type == securityTypeAPIKey && scheme.In == parser.ParamInCookie {
+			c.addIssue(result, path, "An apiKey in a cookie is OAS 3.x only and cannot be converted to OAS 2.0", SeverityCritical)
 			continue
 		}
 

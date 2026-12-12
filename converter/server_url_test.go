@@ -29,7 +29,7 @@ func oas3Of(t *testing.T, result *ConversionResult) *parser.OAS3Document {
 func TestOAS3ServersToOAS2(t *testing.T) {
 	tests := []struct {
 		name        string
-		servers     string
+		spec        string
 		wantHost    string
 		wantBase    string
 		wantSchemes []string
@@ -39,8 +39,13 @@ func TestOAS3ServersToOAS2(t *testing.T) {
 		quiet []string
 	}{
 		{
-			name:        "one server",
-			servers:     `servers: [{url: "https://api.example.com/v1"}]`,
+			name: "one server",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com/v1"}]
+paths: {}
+`,
 			wantHost:    "api.example.com",
 			wantBase:    "/v1",
 			wantSchemes: []string{"https"},
@@ -48,14 +53,18 @@ func TestOAS3ServersToOAS2(t *testing.T) {
 		},
 		{
 			name: "a variable takes its default",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "https://{region}.example.com:{port}/{version}"
     variables:
       region: {default: eu, enum: [eu, us, ap]}
       port: {default: "8443"}
       version: {default: v2}
-      unused: {default: x, enum: [x, y]}`,
+      unused: {default: x, enum: [x, y]}
+paths: {}
+`,
 			wantHost:    "eu.example.com:8443",
 			wantBase:    "/v2",
 			wantSchemes: []string{"https"},
@@ -68,81 +77,193 @@ servers:
 		},
 		{
 			name: "a variable may hold the scheme",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "{scheme}://api.example.com"
     variables:
-      scheme: {default: https, enum: [https, http]}`,
+      scheme: {default: https, enum: [https, http]}
+paths: {}
+`,
 			wantHost:    "api.example.com",
 			wantBase:    "/",
 			wantSchemes: []string{"https"},
 		},
 		{
 			name: "a variable with no default leaves the address out",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "https://{region}.example.com/{version}"
     variables:
-      version: {default: v1}`,
+      version: {default: v1}
+paths: {}
+`,
 			wantIssues: map[string]string{"servers[0]": "region"},
 			quiet:      []string{"servers[0].variables.version"},
 		},
 		{
 			name: "a server after one that gave no address is not at it",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "https://{region}.example.com"
-  - url: "https://api.example.com"`,
+  - url: "https://api.example.com"
+paths: {}
+`,
 			wantIssues: map[string]string{"servers": "servers[1]"},
 		},
 		{
-			name:    "no servers",
-			servers: ``,
-			quiet:   []string{"servers"},
+			name: "no servers",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+`,
+			quiet: []string{"servers"},
 		},
 		{
-			name:     "a path alone",
-			servers:  `servers: [{url: "/v1"}]`,
+			name: "a path alone",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "/v1"}]
+paths: {}
+`,
 			wantBase: "/v1",
 		},
 		{
-			name:       "a path relative to the document",
-			servers:    `servers: [{url: "v1"}]`,
+			name: "a path relative to the document",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "v1"}]
+paths: {}
+`,
 			wantIssues: map[string]string{"servers[0]": "relative"},
 		},
 		{
-			name:       "a scheme OAS 2.0 does not define",
-			servers:    `servers: [{url: "grpc://api.example.com/v1"}]`,
+			name: "a scheme OAS 2.0 does not define",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "grpc://api.example.com/v1"}]
+paths: {}
+`,
 			wantHost:   "api.example.com",
 			wantBase:   "/v1",
 			wantIssues: map[string]string{"servers[0]": "grpc"},
 		},
 		{
-			name:        "a scheme in capitals",
-			servers:     `servers: [{url: "HTTPS://api.example.com/v1"}]`,
+			name: "a scheme in capitals",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "HTTPS://api.example.com/v1"}]
+paths: {}
+`,
 			wantHost:    "api.example.com",
 			wantBase:    "/v1",
 			wantSchemes: []string{"https"},
 		},
 		{
-			name:       "a URL that cannot be read",
-			servers:    `servers: [{url: "https://exa mple.com/v1"}]`,
+			name: "a URL that cannot be read",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://exa mple.com/v1"}]
+paths: {}
+`,
 			wantIssues: map[string]string{"servers[0]": "cannot be read"},
 		},
 		{
-			name:        "the path keeps its encoding",
-			servers:     `servers: [{url: "https://api.example.com/a%20b"}]`,
+			name: "a port and no host",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://:8080/v1"}]
+paths: {}
+`,
+			wantBase:    "/v1",
+			wantSchemes: []string{"https"},
+			wantIssues:  map[string]string{"servers[0]": "names a port and no host"},
+		},
+		{
+			name: "userinfo, a query and a fragment",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://user@api.example.com/v1?a=b#c"}]
+paths: {}
+`,
+			wantHost:    "api.example.com",
+			wantBase:    "/v1",
+			wantSchemes: []string{"https"},
+			wantIssues:  map[string]string{"servers[0]": "userinfo, a query or a fragment"},
+		},
+		{
+			name: "a default that holds a query",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://api.example.com/{v}"
+    variables:
+      v: {default: "v1?a=b"}
+paths: {}
+`,
+			wantHost:    "api.example.com",
+			wantBase:    "/v1",
+			wantSchemes: []string{"https"},
+			wantIssues:  map[string]string{"servers[0]": "userinfo, a query or a fragment"},
+		},
+		{
+			name: "the variables of a server that adds a scheme",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://api.example.com/v1"
+  - url: "http://{name}.example.com/v1"
+    variables:
+      name: {default: api, enum: [api, staging]}
+  - url: "https://{name}.example.com/v2"
+    variables:
+      name: {default: api, enum: [api, staging]}
+paths: {}
+`,
+			wantHost:    "api.example.com",
+			wantBase:    "/v1",
+			wantSchemes: []string{"https", "http"},
+			wantIssues:  map[string]string{"servers[1].variables.name": "default 'api'", "servers": "servers[2]"},
+			quiet:       []string{"servers[2].variables.name"},
+		},
+		{
+			name: "the path keeps its encoding",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com/a%20b"}]
+paths: {}
+`,
 			wantHost:    "api.example.com",
 			wantBase:    "/a%20b",
 			wantSchemes: []string{"https"},
 		},
 		{
 			name: "servers that differ by scheme are the schemes",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "https://api.example.com/v1"
   - url: "http://api.example.com/v1"
-  - url: "https://api.example.com/v1"`,
+  - url: "https://api.example.com/v1"
+paths: {}
+`,
 			wantHost:    "api.example.com",
 			wantBase:    "/v1",
 			wantSchemes: []string{"https", "http"},
@@ -150,39 +271,55 @@ servers:
 		},
 		{
 			name: "a server with no scheme is not one more scheme",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "//api.example.com/v1"
-  - url: "https://api.example.com/v1"`,
+  - url: "https://api.example.com/v1"
+paths: {}
+`,
 			wantHost:   "api.example.com",
 			wantBase:   "/v1",
 			wantIssues: map[string]string{"servers": "servers[1]"},
 		},
 		{
 			name: "two paths relative to the document",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "v1"
-  - url: "v2"`,
+  - url: "v2"
+paths: {}
+`,
 			wantIssues: map[string]string{"servers[0]": "relative", "servers": "servers[1]"},
 		},
 		{
 			name: "the same path twice",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "/v1"
-  - url: "/v1"`,
+  - url: "/v1"
+paths: {}
+`,
 			wantBase: "/v1",
 			quiet:    []string{"servers"},
 		},
 		{
 			name: "a server elsewhere is reported",
-			servers: `
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
 servers:
   - url: "https://api.example.com/v1"
   - url: "http://api.example.com/v1"
   - url: "https://staging.example.com/v1"
-  - url: "https://api.example.com/v2"`,
+  - url: "https://api.example.com/v2"
+paths: {}
+`,
 			wantHost:    "api.example.com",
 			wantBase:    "/v1",
 			wantSchemes: []string{"https", "http"},
@@ -192,19 +329,16 @@ servers:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := convertSpec(t, `
-openapi: 3.0.3
-info: {title: t, version: "1"}
-`+strings.TrimPrefix(tt.servers, "\n")+`
-paths: {}
-`, "2.0")
+			result := convertSpec(t, tt.spec, "2.0")
 			doc := oas2Of(t, result)
 
 			assert.Equal(t, tt.wantHost, doc.Host)
 			assert.Equal(t, tt.wantBase, doc.BasePath)
 			assert.Equal(t, tt.wantSchemes, doc.Schemes)
+			_, kept := doc.Extra[extServers]
+			assert.Equal(t, strings.Contains(tt.spec, "\nservers:"), kept, "the list is kept when there is one")
 			for path, fragment := range tt.wantIssues {
-				assert.Contains(t, strings.Join(messagesAt(result, path), "\n"), fragment, "at %s", path)
+				requireIssue(t, result, path, SeverityWarning, fragment)
 			}
 			for _, path := range tt.quiet {
 				assert.Empty(t, issuesAt(result, path), "at %s", path)
@@ -384,41 +518,185 @@ func TestKeptServersCarryEveryField(t *testing.T) {
 	assert.Equal(t, []*parser.Server{server}, restored)
 }
 
+// Only a list of Server Objects is read as the servers. Anything else under the
+// name is left where it is and reported, but for an empty list, which says
+// nothing to report.
 func TestServersAreNotRestoredFromSomethingElse(t *testing.T) {
-	for name, value := range map[string]string{
-		"not a list":             `{url: "https://a.example.com"}`,
-		"an empty list":          `[]`,
-		"an entry not an object": `["https://a.example.com"]`,
-		"no url":                 `[{description: d}]`,
-		"a url not a string":     `[{url: 5}]`,
-		"a wrong description":    `[{url: "https://a.example.com", description: [d]}]`,
-		"a wrong name":           `[{url: "https://a.example.com", name: 5}]`,
-		"a wrong variable text":  `[{url: "https://a.example.com", variables: {a: {default: b, description: 5}}}]`,
-		"an enum not a list":     `[{url: "https://a.example.com", variables: {a: {default: b, enum: c}}}]`,
-		"wrong variables":        `[{url: "https://a.example.com", variables: [a]}]`,
-		"a wrong variable":       `[{url: "https://a.example.com", variables: {a: b}}]`,
-		"a wrong enum":           `[{url: "https://a.example.com", variables: {a: {default: b, enum: [1]}}}]`,
-		"a wrong default":        `[{url: "https://a.example.com", variables: {a: {default: 1}}}]`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			result := convertSpec(t, `
+	tests := []struct {
+		name  string
+		spec  string
+		quiet bool
+	}{
+		{
+			name: "not a list",
+			spec: `
 swagger: "2.0"
 info: {title: t, version: "1"}
 host: api.example.com
 basePath: /v1
 schemes: [https]
-x-servers: `+value+`
+x-servers: {url: "https://a.example.com"}
 paths: {}
-`, "3.0.3")
+`,
+		},
+		{
+			name: "an empty list",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: []
+paths: {}
+`,
+			quiet: true,
+		},
+		{
+			name: "an entry not an object",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: ["https://a.example.com"]
+paths: {}
+`,
+		},
+		{
+			name: "no url",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{description: d}]
+paths: {}
+`,
+		},
+		{
+			name: "a url not a string",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: 5}]
+paths: {}
+`,
+		},
+		{
+			name: "a wrong description",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", description: [d]}]
+paths: {}
+`,
+		},
+		{
+			name: "a wrong name",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", name: 5}]
+paths: {}
+`,
+		},
+		{
+			name: "wrong variables",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", variables: [a]}]
+paths: {}
+`,
+		},
+		{
+			name: "a wrong variable",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", variables: {a: b}}]
+paths: {}
+`,
+		},
+		{
+			name: "a wrong variable text",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", variables: {a: {default: b, description: 5}}}]
+paths: {}
+`,
+		},
+		{
+			name: "a wrong enum",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", variables: {a: {default: b, enum: [1]}}}]
+paths: {}
+`,
+		},
+		{
+			name: "an enum not a list",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", variables: {a: {default: b, enum: c}}}]
+paths: {}
+`,
+		},
+		{
+			name: "a wrong default",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://a.example.com", variables: {a: {default: 1}}}]
+paths: {}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "3.0.3")
 			doc := oas3Of(t, result)
 
 			require.Len(t, doc.Servers, 1)
 			assert.Equal(t, "https://api.example.com/v1", doc.Servers[0].URL)
 			assert.Contains(t, doc.Extra, "x-servers", "what was not read stays where it was")
-			if name == "an empty list" {
+			if tt.quiet {
 				assert.Empty(t, issuesAt(result, "x-servers"))
 			} else {
-				assert.Contains(t, strings.Join(messagesAt(result, "x-servers"), "\n"), "not a list of Server Objects")
+				requireIssue(t, result, "x-servers", SeverityWarning, "not a list of Server Objects")
 			}
 		})
 	}
@@ -438,45 +716,124 @@ paths: {}
 	assert.False(t, servers[0].Variables["a"].HasDefault())
 }
 
-// A document whose host was edited after its servers were kept says two things,
-// and the report names both.
+// A document whose host was edited after its servers were kept says two things.
+// The list is what is read, and the report says so with a severity that tells
+// the two cases apart.
 func TestKeptServersThatDisagreeWithTheHostAreReported(t *testing.T) {
-	const kept = `x-servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]`
-	const rooted = `x-servers: [{url: "https://api.example.com"}, {url: "http://api.example.com"}]`
 	tests := []struct {
 		name     string
-		address  string
-		kept     string
+		spec     string
 		severity Severity
 	}{
-		{"the same address", "host: api.example.com\nbasePath: /v1\nschemes: [https, http]", kept, SeverityInfo},
-		{"an absent basePath is the root", "host: api.example.com\nschemes: [https, http]", rooted, SeverityInfo},
-		{"another host", "host: other.example.com\nbasePath: /v1\nschemes: [https, http]", kept, SeverityWarning},
-		{"another basePath", "host: api.example.com\nbasePath: /v2\nschemes: [https, http]", kept, SeverityWarning},
-		{"other schemes", "host: api.example.com\nbasePath: /v1\nschemes: [https]", kept, SeverityWarning},
-		{"no address", "", kept, SeverityWarning},
+		{
+			name: "the same address",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https, http]
+x-servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+paths: {}
+`,
+			severity: SeverityInfo,
+		},
+		{
+			name: "an absent basePath is the root",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+schemes: [https, http]
+x-servers: [{url: "https://api.example.com"}, {url: "http://api.example.com"}]
+paths: {}
+`,
+			severity: SeverityInfo,
+		},
+		{
+			name: "another host",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: other.example.com
+basePath: /v1
+schemes: [https, http]
+x-servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+paths: {}
+`,
+			severity: SeverityWarning,
+		},
+		{
+			name: "another basePath",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v2
+schemes: [https, http]
+x-servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+paths: {}
+`,
+			severity: SeverityWarning,
+		},
+		{
+			name: "other schemes",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+paths: {}
+`,
+			severity: SeverityWarning,
+		},
+		{
+			name: "no address",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+x-servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+paths: {}
+`,
+			severity: SeverityWarning,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := convertSpec(t, `
-swagger: "2.0"
-info: {title: t, version: "1"}
-`+tt.address+`
-`+tt.kept+`
-paths: {}
-`, "3.0.3")
+			result := convertSpec(t, tt.spec, "3.0.3")
 
 			servers := oas3Of(t, result).Servers
 			require.Len(t, servers, 2)
 			assert.True(t, strings.HasPrefix(servers[0].URL, "https://api.example.com"))
 
-			var found []Severity
+			found := make([]Severity, 0, 1)
 			for _, issue := range issuesAt(result, "x-servers") {
 				found = append(found, issue.Severity)
 			}
 			assert.Equal(t, []Severity{tt.severity}, found)
 		})
 	}
+}
+
+// The report of a disagreement names what the list amounts to and what the
+// document says, each as what it is.
+func TestKeptServersDisagreementNamesBothSides(t *testing.T) {
+	result := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: document.example.com
+basePath: /written
+schemes: [http]
+x-servers: [{url: "wss://list.example.com/kept"}]
+paths: {}
+`, "3.0.3")
+
+	issues := issuesAt(result, "x-servers")
+	require.Len(t, issues, 1)
+	assert.Contains(t, issues[0].Context, `amounts to host "list.example.com", basePath "/kept" and schemes [wss]`)
+	assert.Contains(t, issues[0].Context, `says host "document.example.com", basePath "/written" and schemes [http]`)
 }
 
 // A server name is an OAS 3.2 field, so a list read into an earlier version
@@ -529,43 +886,178 @@ paths:
 }
 
 // An operation's schemes are the one part of the address OAS 2.0 lets it set, so
-// its servers are written there only when they say nothing else.
+// its servers are written there only when they say nothing else, and reported
+// otherwise. Servers that say what the document's do need neither.
 func TestOperationServersBecomeSchemesOnlyWhenThatIsAllOfIt(t *testing.T) {
-	const root = `servers: [{url: "https://api.example.com"}]`
 	tests := []struct {
 		name        string
-		root        string
-		servers     string
+		spec        string
 		wantSchemes []string
+		wantIssues  int
 	}{
-		{"another scheme", root, `[{url: "http://api.example.com"}]`, []string{"http"}},
-		{"two schemes", root, `[{url: "wss://api.example.com/"}, {url: "ws://api.example.com"}]`, []string{"wss", "ws"}},
-		{"another host", root, `[{url: "http://other.example.com"}]`, nil},
-		{"another path", root, `[{url: "http://api.example.com/v2"}]`, nil},
-		{"one of them elsewhere", root, `[{url: "http://api.example.com"}, {url: "http://other.example.com"}]`, nil},
-		{"a scheme OAS 2.0 lacks", root, `[{url: "grpc://api.example.com"}]`, nil},
-		{"no address, beside a document with none", ``, `[{url: "https://{region}.example.com"}]`, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := convertSpec(t, `
+		{
+			name: "another scheme",
+			spec: `
 openapi: 3.0.3
 info: {title: t, version: "1"}
-`+tt.root+`
+servers: [{url: "https://api.example.com"}]
 paths:
   /a:
     get:
-      servers: `+tt.servers+`
+      servers: [{url: "http://api.example.com"}]
       responses: {"200": {description: ok}}
-`, "2.0")
+`,
+			wantSchemes: []string{"http"},
+			wantIssues:  0,
+		},
+		{
+			name: "two schemes",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "wss://api.example.com/"}, {url: "ws://api.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: []string{"wss", "ws"},
+			wantIssues:  0,
+		},
+		{
+			name: "the document's own address",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "https://api.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: nil,
+			wantIssues:  0,
+		},
+		{
+			name: "no scheme, beside a document with one",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "//api.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: nil,
+			wantIssues:  1,
+		},
+		{
+			name: "a scheme, beside a document with none",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "//api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "https://api.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: []string{"https"},
+			wantIssues:  0,
+		},
+		{
+			name: "another host",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "http://other.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: nil,
+			wantIssues:  1,
+		},
+		{
+			name: "another path",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "http://api.example.com/v2"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: nil,
+			wantIssues:  1,
+		},
+		{
+			name: "one of them elsewhere",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "http://api.example.com"}, {url: "http://other.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: nil,
+			wantIssues:  1,
+		},
+		{
+			name: "a scheme OAS 2.0 lacks",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers: [{url: "grpc://api.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: nil,
+			wantIssues:  1,
+		},
+		{
+			name: "no address, beside a document with none",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      servers: [{url: "https://{region}.example.com"}]
+      responses: {"200": {description: ok}}
+`,
+			wantSchemes: nil,
+			wantIssues:  1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
 			op := oas2Of(t, result).Paths["/a"].Get
 
 			assert.Equal(t, tt.wantSchemes, op.Schemes)
 			assert.Contains(t, op.Extra, "x-servers")
-			if tt.wantSchemes == nil {
-				assert.Len(t, issuesAt(result, "paths./a.get.servers"), 1)
-			} else {
-				assert.Empty(t, issuesAt(result, "paths./a.get.servers"))
+			issues := issuesAt(result, "paths./a.get.servers")
+			require.Len(t, issues, tt.wantIssues)
+			for _, issue := range issues {
+				assert.Equal(t, SeverityWarning, issue.Severity)
+				assert.Contains(t, issue.Message, "Operation servers")
+				assert.Contains(t, issue.Context, "the operation is described")
 			}
 		})
 	}
@@ -596,8 +1088,11 @@ paths:
 		issues := issuesAt(result, path)
 		require.Len(t, issues, 1, "at %s", path)
 		assert.Contains(t, issues[0].Message, "x-servers")
+		assert.Equal(t, SeverityWarning, issues[0].Severity)
 		assert.Contains(t, extra, "x-servers")
 	}
+	assert.Contains(t, issuesAt(result, "paths./a.servers")[0].Message, "Path item servers")
+	assert.Contains(t, issuesAt(result, "paths./a.servers")[0].Context, "the path item is described")
 	assert.Empty(t, issuesAt(result, "paths./a.post.servers"))
 	assert.NotContains(t, doc.Paths["/a"].Post.Extra, "x-servers")
 	assert.Equal(t, "api.example.com", doc.Host)
@@ -606,41 +1101,58 @@ paths:
 func TestOAS2AddressToServers(t *testing.T) {
 	tests := []struct {
 		name     string
-		address  string
+		spec     string
 		wantURLs []string
-		// wantIssue is a fragment of a message reported at "servers".
+		// wantIssue is a fragment of a warning reported at "servers".
 		wantIssue string
 	}{
 		{
-			name:     "a basePath with no host",
-			address:  "basePath: /v1",
+			name: "a basePath with no host",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+basePath: /v1
+paths: {}
+`,
 			wantURLs: []string{"/v1"},
 		},
 		{
-			name:      "schemes with no host",
-			address:   "basePath: /v1\nschemes: [https]",
+			name: "schemes with no host",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+basePath: /v1
+schemes: [https]
+paths: {}
+`,
 			wantURLs:  []string{"/v1"},
 			wantIssue: "schemes",
 		},
 		{
-			name:     "nothing",
-			address:  "",
+			name: "nothing",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+`,
 			wantURLs: []string{"/"},
 		},
 		{
-			name:     "one server for each scheme",
-			address:  "host: api.example.com\nbasePath: /v1\nschemes: [https, http]",
+			name: "one server for each scheme",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https, http]
+paths: {}
+`,
 			wantURLs: []string{"https://api.example.com/v1", "http://api.example.com/v1"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := convertSpec(t, `
-swagger: "2.0"
-info: {title: t, version: "1"}
-`+tt.address+`
-paths: {}
-`, "3.0.3")
+			result := convertSpec(t, tt.spec, "3.0.3")
 
 			servers := oas3Of(t, result).Servers
 			urls := make([]string, 0, len(servers))
@@ -649,7 +1161,7 @@ paths: {}
 			}
 			assert.Equal(t, tt.wantURLs, urls)
 			if tt.wantIssue != "" {
-				assert.Contains(t, strings.Join(messagesAt(result, "servers"), "\n"), tt.wantIssue)
+				requireIssue(t, result, "servers", SeverityWarning, tt.wantIssue)
 			} else {
 				assert.NotContains(t, strings.Join(messagesAt(result, "servers"), "\n"), "schemes")
 			}
@@ -660,7 +1172,13 @@ paths: {}
 // An OAS 2.0 operation may name schemes of its own, which OAS 3.x says with the
 // operation's servers.
 func TestOAS2OperationSchemesBecomeItsServers(t *testing.T) {
-	const paths = `
+	t.Run("with a host", func(t *testing.T) {
+		result := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
 paths:
   /a:
     get:
@@ -668,14 +1186,7 @@ paths:
       responses: {"200": {description: ok}}
     post:
       responses: {"200": {description: ok}}
-`
-	t.Run("with a host", func(t *testing.T) {
-		result := convertSpec(t, `
-swagger: "2.0"
-info: {title: t, version: "1"}
-host: api.example.com
-basePath: /v1
-schemes: [https]`+paths, "3.0.3")
+`, "3.0.3")
 		item := oas3Of(t, result).Paths["/a"]
 
 		urls := make([]string, 0, len(item.Get.Servers))
@@ -690,10 +1201,16 @@ schemes: [https]`+paths, "3.0.3")
 		result := convertSpec(t, `
 swagger: "2.0"
 info: {title: t, version: "1"}
-basePath: /v1`+paths, "3.0.3")
+basePath: /v1
+paths:
+  /a:
+    get:
+      schemes: [wss, ws]
+      responses: {"200": {description: ok}}
+`, "3.0.3")
 
 		assert.Empty(t, oas3Of(t, result).Paths["/a"].Get.Servers)
-		assert.Contains(t, strings.Join(messagesAt(result, "paths./a.get.schemes"), "\n"), "host")
+		requireIssue(t, result, "paths./a.get.schemes", SeverityWarning, "host")
 	})
 }
 
@@ -765,4 +1282,319 @@ components:
 		assert.NotContains(t, definitions, name)
 		requireIssue(t, result, "components.securitySchemes."+name, SeverityCritical, "cannot be converted to OAS 2.0")
 	}
+}
+
+// Servers that say what the document's own say lose nothing, on a path item as
+// on an operation, so nothing is reported and no schemes are written.
+func TestOverridingServersThatSayWhatTheDocumentSays(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+paths:
+  /a:
+    servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+    get:
+      servers: [{url: "https://api.example.com/v1"}, {url: "http://api.example.com/v1"}]
+      responses: {"200": {description: ok}}
+  /b:
+    servers: [{url: "http://api.example.com/v1"}]
+    get:
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc := oas2Of(t, result)
+
+	assert.Empty(t, issuesAt(result, "paths./a.servers"))
+	assert.Empty(t, issuesAt(result, "paths./a.get.servers"))
+	assert.Nil(t, doc.Paths["/a"].Get.Schemes)
+	assert.Contains(t, doc.Paths["/a"].Extra, "x-servers")
+	assert.Contains(t, doc.Paths["/a"].Get.Extra, "x-servers")
+	// A path item has no schemes to say a narrower list with.
+	assert.Len(t, issuesAt(result, "paths./b.servers"), 1)
+}
+
+// An operation's variables are written at their defaults like the document's.
+func TestOperationServerVariablesAreReported(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /a:
+    get:
+      servers:
+        - url: "http://{name}.example.com"
+          variables:
+            name: {default: api, enum: [api, staging]}
+      responses: {"200": {description: ok}}
+`, "2.0")
+
+	assert.Equal(t, []string{"http"}, oas2Of(t, result).Paths["/a"].Get.Schemes)
+	requireIssue(t, result, "paths./a.get.servers[0].variables.name", SeverityWarning, "default 'api'")
+}
+
+// A first server that gives no address is not said to be where one was taken from.
+func TestServersAfterOneWithNoAddress(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://{region}.example.com"}, {url: "https://api.example.com"}]
+paths: {}
+`, "2.0")
+
+	issues := issuesAt(result, "servers")
+	require.Len(t, issues, 1)
+	assert.Contains(t, issues[0].Context, "gives none")
+
+	written := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}, {url: "https://other.example.com"}]
+paths: {}
+`, "2.0")
+	issues = issuesAt(written, "servers")
+	require.Len(t, issues, 1)
+	assert.NotContains(t, issues[0].Context, "gives none")
+}
+
+// An x-servers extension on an object with no servers is carried like any other,
+// and since a conversion back reads it as the servers, that is reported.
+func TestOwnXServersWithNoServersIsReported(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+x-servers: [{url: "https://mine.example.com"}]
+paths:
+  /a:
+    x-servers: [{url: "https://mine.example.com"}]
+    get:
+      x-servers: [{url: "https://mine.example.com"}]
+      responses: {"200": {description: ok}}
+    post:
+      x-other: true
+      responses: {"200": {description: ok}}
+`, "2.0")
+
+	for _, path := range []string{"x-servers", "paths./a.x-servers", "paths./a.get.x-servers"} {
+		requireIssue(t, result, path, SeverityWarning, "reads it as the servers")
+	}
+	assert.Empty(t, issuesAt(result, "paths./a.post.x-servers"))
+	assert.Contains(t, oas2Of(t, result).Extra, "x-servers")
+}
+
+// An operation's schemes and the list kept beside them are written together, so
+// schemes that say something else were edited, and the report says so.
+func TestOperationSchemesThatDisagreeWithKeptServers(t *testing.T) {
+	tests := []struct {
+		name      string
+		spec      string
+		wantURL   string
+		wantIssue bool
+	}{
+		{
+			name: "the same",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+paths:
+  /a:
+    get:
+      x-servers: [{url: "http://api.example.com/v1"}]
+      schemes: [http]
+      responses: {"200": {description: ok}}
+`,
+			wantURL:   "http://api.example.com/v1",
+			wantIssue: false,
+		},
+		{
+			name: "another scheme",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+paths:
+  /a:
+    get:
+      x-servers: [{url: "https://api.example.com/v1"}]
+      schemes: [http]
+      responses: {"200": {description: ok}}
+`,
+			wantURL:   "https://api.example.com/v1",
+			wantIssue: true,
+		},
+		{
+			name: "another host",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+paths:
+  /a:
+    get:
+      x-servers: [{url: "http://other.example.com/v1"}]
+      schemes: [http]
+      responses: {"200": {description: ok}}
+`,
+			wantURL:   "http://other.example.com/v1",
+			wantIssue: true,
+		},
+		{
+			name: "no schemes",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+paths:
+  /a:
+    get:
+      x-servers: [{url: "http://other.example.com/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			wantURL:   "http://other.example.com/v1",
+			wantIssue: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "3.0.3")
+			op := oas3Of(t, result).Paths["/a"].Get
+
+			require.Len(t, op.Servers, 1)
+			assert.Equal(t, tt.wantURL, op.Servers[0].URL)
+			if tt.wantIssue {
+				requireIssue(t, result, "paths./a.get.x-servers", SeverityWarning, "schemes disagree")
+			} else {
+				assert.Empty(t, issuesAt(result, "paths./a.get.x-servers"))
+			}
+		})
+	}
+}
+
+// A server name is kept in x-servers, where it is as valid as any extension
+// value, so a conversion to OAS 2.0 does not report it as invalid output.
+func TestServerNameIsNotReportedForOAS2(t *testing.T) {
+	const spec = `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com", name: production}]
+paths: {}
+`
+	assert.Empty(t, issuesAt(convertSpec(t, spec, "2.0"), "servers[0]"))
+	assert.NotEmpty(t, issuesAt(convertSpec(t, spec, "3.1.0"), "servers[0]"))
+}
+
+// The security schemes are converted in the order of their names, so the issues
+// they report come in the same order on every run.
+func TestSecuritySchemeIssuesAreInNameOrder(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  securitySchemes:
+    e: {type: http, scheme: bearer}
+    d: {type: mutualTLS}
+    c: {type: apiKey, name: sid, in: cookie}
+    b: {type: http, scheme: digest}
+    a: {type: openIdConnect, openIdConnectUrl: "https://a.example.com/.well-known/openid-configuration"}
+`, "2.0")
+
+	var paths []string
+	for _, issue := range result.Issues {
+		if strings.HasPrefix(issue.Path, "components.securitySchemes.") {
+			paths = append(paths, strings.TrimPrefix(issue.Path, "components.securitySchemes."))
+		}
+	}
+	assert.Equal(t, []string{"a", "b", "c", "d", "e"}, paths)
+}
+
+// OAS 2.0 sends an apiKey in a query parameter or a header only.
+func TestCookieAPIKeyCannotBeConvertedToOAS2(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  securitySchemes:
+    cookie: {type: apiKey, name: sid, in: cookie}
+    header: {type: apiKey, name: X-Key, in: header}
+    basic: {type: http, scheme: basic, in: cookie}
+`, "2.0")
+	definitions := oas2Of(t, result).SecurityDefinitions
+
+	// Only an apiKey has an 'in' to read.
+	assert.Contains(t, definitions, "basic")
+
+	assert.NotContains(t, definitions, "cookie")
+	requireIssue(t, result, "components.securitySchemes.cookie", SeverityCritical, "cannot be converted to OAS 2.0")
+	assert.Contains(t, definitions, "header")
+	assert.Empty(t, issuesAt(result, "components.securitySchemes.header"))
+}
+
+// What a kept list reports on a path item or an operation is reported there.
+func TestKeptServersBelowTheDocumentReportWhereTheyAre(t *testing.T) {
+	result := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+schemes: [https]
+paths:
+  /a:
+    x-servers: not a list
+    get:
+      x-servers: [{url: "https://a.example.com", name: production}]
+      responses: {"200": {description: ok}}
+    put:
+      x-servers: not a list
+      schemes: [http]
+      responses: {"200": {description: ok}}
+`, "3.1.0")
+	item := oas3Of(t, result).Paths["/a"]
+
+	requireIssue(t, result, "paths./a.x-servers", SeverityWarning, "not a list of Server Objects")
+	assert.Nil(t, item.Servers)
+
+	names := issuesAt(result, "paths./a.get.x-servers[0].name")
+	require.Len(t, names, 1)
+	assert.Equal(t, SeverityWarning, names[0].Severity)
+	assert.Contains(t, names[0].Context, "OAS 3.1.0 does not define it")
+	assert.Empty(t, item.Get.Servers[0].Name)
+
+	// A list that cannot be read leaves the operation's schemes to say it.
+	requireIssue(t, result, "paths./a.put.x-servers", SeverityWarning, "not a list of Server Objects")
+	require.Len(t, item.Put.Servers, 1)
+	assert.Equal(t, "http://api.example.com/", item.Put.Servers[0].URL)
+}
+
+// A first server that loses something is not at an address a later one can share.
+func TestNothingSharesTheAddressOfAServerThatLostSomething(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "grpc://api.example.com/v1"}, {url: "//api.example.com/v1"}]
+paths: {}
+`, "2.0")
+
+	requireIssue(t, result, "servers", SeverityWarning, "servers[1]")
+}
+
+// A variable the URL names is named in the report as the URL writes it.
+func TestMissingVariablesAreNamedAsWritten(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://{region}.example.com/{}"}]
+paths: {}
+`, "2.0")
+
+	requireIssue(t, result, "servers[0]", SeverityWarning, "({region}, {})")
 }

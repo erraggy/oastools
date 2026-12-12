@@ -53,7 +53,7 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 	expanded, missing := serverurl.Expand(server)
 	if len(missing) > 0 {
 		return "", "", "", []serverLoss{{
-			fmt.Sprintf("Server URL names a variable with no default (%s)", strings.Join(missing, ", ")),
+			fmt.Sprintf("Server URL names a variable with no default ({%s})", strings.Join(missing, "}, {")),
 			"OAS 2.0 has no server variables, and there is no value to write in its place; " + unwritten,
 		}}, false
 	}
@@ -63,6 +63,19 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 	}
 
 	host, basePath = prefix.Host, prefix.Path
+	if strings.HasPrefix(host, ":") {
+		lost = append(lost, serverLoss{
+			fmt.Sprintf("Server URL %q names a port and no host", expanded),
+			"An OAS 2.0 host is a name or an address, so host is not written",
+		})
+		host = ""
+	}
+	if prefix.Other {
+		lost = append(lost, serverLoss{
+			fmt.Sprintf("Server URL %q holds userinfo, a query or a fragment", expanded),
+			"OAS 2.0 names a host, a basePath and schemes, so these are not written",
+		})
+	}
 	switch {
 	case basePath == "":
 		basePath = "/"
@@ -111,9 +124,10 @@ func oas2AddressOf(servers []*parser.Server) (addr oas2Address, first int, lost 
 		}
 		h, b, s, l, _ := oas2ServerParts(servers[i])
 		// A server that loses anything is not at the address, and one that gives
-		// none always loses something. A server with no scheme is served under any,
+		// none always loses something, so nothing shares the address of a first
+		// server that lost a part. A server with no scheme is served under any,
 		// which a list of schemes cannot say beside one that names its own.
-		if len(l) > 0 || h != host || b != basePath || (s == "") != (scheme == "") {
+		if len(lost) > 0 || len(l) > 0 || h != host || b != basePath || (s == "") != (scheme == "") {
 			elsewhere = append(elsewhere, i)
 			continue
 		}
@@ -131,6 +145,7 @@ func oas2AddressOf(servers []*parser.Server) (addr oas2Address, first int, lost 
 func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
 	addr, first, lost, written, elsewhere := oas2AddressOf(src.Servers)
 	if first < 0 {
+		c.reportUnkeptServers(dst.Extra, result, extServers)
 		return
 	}
 	c.keepServersReporting(&dst.Extra, src.Servers, result, extServers)
@@ -141,7 +156,7 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 		c.addIssueWithContext(result, firstPath, loss.message, loss.context)
 	}
 	if written {
-		c.reportServerVariables(src.Servers[first], result, firstPath)
+		c.reportWrittenVariables(src.Servers, elsewhere, result, "servers")
 	}
 
 	if len(elsewhere) > 0 {
@@ -149,10 +164,34 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 		for i, index := range elsewhere {
 			names[i] = "servers[" + strconv.Itoa(index) + "]"
 		}
+		context := "OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from " + firstPath
+		if !written {
+			context = "OAS 2.0 names one host and one basePath, with a list of schemes, and " + firstPath + ", which they are taken from, gives none"
+		}
 		c.addIssueWithContext(result, "servers",
 			fmt.Sprintf("Multiple servers defined; %s cannot be said in OAS 2.0", strings.Join(names, ", ")),
-			"OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from "+firstPath+
-				". The whole list is kept under "+extServers)
+			context+". The whole list is kept under "+extServers)
+	}
+}
+
+// reportWrittenVariables reports the variables of each server the address was
+// read from, which is every server of the list but those elsewhere. path is that
+// of the list.
+func (c *Converter) reportWrittenVariables(servers []*parser.Server, elsewhere []int, result *ConversionResult, path string) {
+	for i, server := range servers {
+		if server != nil && len(server.Variables) > 0 && !slices.Contains(elsewhere, i) {
+			c.reportServerVariables(server, result, path+"["+strconv.Itoa(i)+"]")
+		}
+	}
+}
+
+// reportUnkeptServers reports an x-servers extension on an object that has no
+// servers to keep under that name. path is that of the extension.
+func (c *Converter) reportUnkeptServers(extra map[string]any, result *ConversionResult, path string) {
+	if _, own := extra[extServers]; own {
+		c.addIssueWithContext(result, path,
+			"The "+extServers+" extension is carried as written, and a conversion back to OAS 3.x reads it as the servers",
+			"An OAS 2.0 document keeps the servers of its OAS 3.x source under this name")
 	}
 }
 
@@ -175,22 +214,33 @@ func (c *Converter) reportServerVariables(server *parser.Server, result *Convers
 }
 
 // convertOverridingServers handles the servers of a path item or an operation,
-// which OAS 2.0 has no field for. The list is kept, and reported unless schemes,
-// the one part of the address an operation may set, says all of it. schemes is
-// nil for a path item, which may set none. parent is the path of the object the
-// servers are written on.
+// which OAS 2.0 has no field for. The list is kept, and reported unless it names
+// the document's address, either with the document's schemes or, for an
+// operation, with schemes of its own, the one part of the address an operation
+// may set. schemes is nil for a path item, which may set none. parent is the
+// path of the object the servers are written on.
 func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *parser.OAS2Document, schemes *[]string, extra *map[string]any, result *ConversionResult, parent, subject string) {
 	addr, first, lost, _, elsewhere := oas2AddressOf(servers)
 	if first < 0 {
+		if len(*extra) > 0 {
+			c.reportUnkeptServers(*extra, result, parent+"."+extServers)
+		}
 		return
 	}
 	c.keepServersReporting(extra, servers, result, parent+"."+extServers)
 
 	root := oas2Address{host: doc.Host, basePath: doc.BasePath}
 	addr, wanted := oas2Address{host: addr.host, basePath: addr.basePath}, addr.schemes
-	if schemes != nil && len(lost) == 0 && len(elsewhere) == 0 && addr.same(root) {
-		*schemes = wanted
-		return
+	if len(lost) == 0 && len(elsewhere) == 0 && addr.same(root) {
+		// An operation with no scheme of its own would take the document's.
+		inherits := slices.Equal(wanted, doc.Schemes)
+		if inherits || (schemes != nil && len(wanted) > 0) {
+			if !inherits {
+				*schemes = wanted
+			}
+			c.reportWrittenVariables(servers, nil, result, parent+".servers")
+			return
+		}
 	}
 	c.addIssueWithContext(result, parent+".servers",
 		subject+" servers have no OAS 2.0 equivalent; kept under "+extServers,
@@ -356,8 +406,9 @@ func extensionsOf(entry map[string]any) map[string]any {
 
 // restoreServers returns the servers list kept under x-servers in extra and
 // removes the extension, so the list is the only holder of its values. A value
-// that is no servers list is reported and left where it is. parent is the path
-// of the object holding the extension, empty for the document.
+// that is no servers list is left where it is, and reported unless it is an
+// empty list. parent is the path of the object holding the extension, empty for
+// the document.
 func (c *Converter) restoreServers(extra map[string]any, result *ConversionResult, parent string) []*parser.Server {
 	value, present := extra[extServers]
 	if !present {
@@ -437,6 +488,27 @@ func schemeServers(doc *parser.OAS2Document, schemes []string) []*parser.Server 
 		})
 	}
 	return servers
+}
+
+// convertOperationServers returns the servers of an OAS 2.0 operation: the list
+// kept under x-servers in extra, the converted operation's extensions, or else
+// what its own schemes say. Schemes that say something else than a kept list
+// are reported.
+func (c *Converter) convertOperationServers(op *parser.Operation, extra map[string]any, doc *parser.OAS2Document, result *ConversionResult, opPath string) []*parser.Server {
+	kept := c.restoreServers(extra, result, opPath)
+	if kept == nil {
+		return c.convertOperationSchemes(op, doc, result, opPath)
+	}
+	if len(op.Schemes) > 0 {
+		addr, _, _, _, _ := oas2AddressOf(kept)
+		if !addr.same(oas2Address{host: doc.Host, basePath: doc.BasePath, schemes: op.Schemes}) {
+			c.addIssueWithContext(result, opPath+"."+extServers,
+				"Servers are read from "+extServers+", which the operation's schemes disagree with",
+				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the operation says schemes %v at the document's host %q and basePath %q, which are not read",
+					addr.host, addr.basePath, addr.schemes, op.Schemes, doc.Host, doc.BasePath))
+		}
+	}
+	return kept
 }
 
 // convertOperationSchemes returns the servers an OAS 2.0 operation's own schemes

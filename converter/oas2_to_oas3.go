@@ -161,9 +161,7 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 		Security:     parser.DeepCopySecurityRequirements(src.Security),
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
-	if dst.Servers = c.restoreServers(dst.Extra, result, opPath); dst.Servers == nil {
-		dst.Servers = c.convertOperationSchemes(src, doc, result, opPath)
-	}
+	dst.Servers = c.convertOperationServers(src, dst.Extra, doc, result, opPath)
 
 	// Convert responses
 	if src.Responses != nil {
