@@ -277,7 +277,74 @@ paths:
 				return meaningfulEmptyOAS3Op(t, pr).Responses
 			},
 		},
+		{
+			name: "OAS 3.1 webhooks empty",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+`,
+			path:    []string{"webhooks"},
+			present: true,
+			get:     meaningfulEmptyWebhooks,
+		},
+		{
+			name: "OAS 3.1 webhooks empty with root extension",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+x-root: true
+`,
+			path:    []string{"webhooks"},
+			present: true,
+			get:     meaningfulEmptyWebhooks,
+		},
+		{
+			name: "OAS 3.2 webhooks empty",
+			spec: `openapi: 3.2.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+`,
+			path:    []string{"webhooks"},
+			present: true,
+			get:     meaningfulEmptyWebhooks,
+		},
+		{
+			name: "OAS 3.1 webhooks absent",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+paths: {}
+`,
+			path: []string{"webhooks"},
+			get:  meaningfulEmptyWebhooks,
+		},
+		{
+			name: "OAS 3.1 webhooks absent with root extension",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+paths: {}
+x-root: true
+`,
+			path: []string{"webhooks"},
+			get:  meaningfulEmptyWebhooks,
+		},
 	}
+}
+
+func meaningfulEmptyWebhooks(t *testing.T, pr *ParseResult) any {
+	t.Helper()
+	doc, ok := pr.Document.(*OAS3Document)
+	require.True(t, ok, "document is %T", pr.Document)
+	return doc.Webhooks
 }
 
 // meaningfulEmptyJSON returns the JSON form of a YAML fixture.
@@ -352,6 +419,7 @@ func TestWriterKeepsMeaningfulEmpties(t *testing.T) {
 
 						again, err := ParseWithOptions(WithBytes(written), WithResolveRefs(resolve))
 						require.NoError(t, err)
+						assert.Empty(t, again.Errors, "reparsed:\n%s", written)
 						assertMeaningfulEmpty(t, tc, tc.get(t, again), "reparsed")
 					})
 				}
@@ -436,6 +504,33 @@ paths:
     put:
       summary: slow
       x-op: true
+`,
+		},
+		{
+			name: "OAS 3.1 empty webhooks without extensions",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+`,
+		},
+		{
+			name: "OAS 3.1 empty webhooks with root extension",
+			spec: `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+paths:
+  /a:
+    get:
+      summary: s
+webhooks: {}
+components:
+  schemas:
+    Pet:
+      type: object
+x-root: true
 `,
 		},
 		{
@@ -720,6 +815,14 @@ func TestMarshalYAMLBuildsNoNodeWithoutEmptyValues(t *testing.T) {
 		_, isNode := out.(*yaml.Node)
 		assert.False(t, isNode)
 	}
+
+	for _, webhooks := range []map[string]*PathItem{nil, {"event": {Summary: "s"}}} {
+		doc := &OAS3Document{OpenAPI: "3.1.0", Info: &Info{Title: "T", Version: "1"}, Webhooks: webhooks}
+		out, err := doc.MarshalYAML()
+		require.NoError(t, err)
+		_, isNode := out.(*yaml.Node)
+		assert.False(t, isNode)
+	}
 }
 
 func TestEmptyValueAloneIsWrittenInBlockStyle(t *testing.T) {
@@ -856,6 +959,10 @@ func TestEmptyValueYAMLReportsEncodeError(t *testing.T) {
 			value: &Operation{Security: []SecurityRequirement{}, Extra: failing},
 		},
 		{
+			name:  "document with empty webhooks",
+			value: &OAS3Document{OpenAPI: "3.1.0", Webhooks: map[string]*PathItem{}, Extra: failing},
+		},
+		{
 			name: "operation with callback references",
 			value: &Operation{
 				CallbackRefs: map[string]*Reference{"onEvent": {Ref: "#/components/callbacks/Ev"}},
@@ -868,6 +975,353 @@ func TestEmptyValueYAMLReportsEncodeError(t *testing.T) {
 			out, err := yaml.Marshal(tt.value)
 			require.ErrorIs(t, err, errFailingYAMLValue)
 			assert.Empty(t, out)
+		})
+	}
+}
+
+// OAS 3.1 and 3.2 require one of paths, components or webhooks, so a document
+// holding only `webhooks: {}` keeps it in both writers.
+func TestEmptyWebhooksYAMLKeyPosition(t *testing.T) {
+	tests := []struct {
+		name string
+		doc  *OAS3Document
+		want string
+	}{
+		{
+			name: "between paths and components, before extensions",
+			doc: &OAS3Document{
+				OpenAPI:           "3.1.0",
+				Info:              &Info{Title: "T", Version: "1"},
+				Paths:             Paths{"/a": {Summary: "s"}},
+				Webhooks:          map[string]*PathItem{},
+				Components:        &Components{Schemas: map[string]*Schema{"Pet": {Type: "object"}}},
+				JSONSchemaDialect: "https://example.com/dialect",
+				Extra:             map[string]any{"x-a": true},
+			},
+			want: `openapi: 3.1.0
+info:
+    title: T
+    version: "1"
+paths:
+    /a:
+        summary: s
+webhooks: {}
+components:
+    schemas:
+        Pet:
+            type: object
+jsonSchemaDialect: https://example.com/dialect
+x-a: true
+`,
+		},
+		{
+			name: "without paths",
+			doc: &OAS3Document{
+				OpenAPI:    "3.1.0",
+				Info:       &Info{Title: "T", Version: "1"},
+				Webhooks:   map[string]*PathItem{},
+				Components: &Components{Schemas: map[string]*Schema{"Pet": {Type: "object"}}},
+				Extra:      map[string]any{"x-a": true},
+			},
+			want: `openapi: 3.1.0
+info:
+    title: T
+    version: "1"
+webhooks: {}
+components:
+    schemas:
+        Pet:
+            type: object
+x-a: true
+`,
+		},
+		{
+			name: "last key",
+			doc: &OAS3Document{
+				OpenAPI:  "3.2.0",
+				Info:     &Info{Title: "T", Version: "1"},
+				Webhooks: map[string]*PathItem{},
+			},
+			want: `openapi: 3.2.0
+info:
+    title: T
+    version: "1"
+webhooks: {}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := yaml.Marshal(tt.doc)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(out))
+
+			pr, err := ParseWithOptions(WithBytes(out))
+			require.NoError(t, err)
+			assert.Empty(t, pr.Errors)
+			doc, ok := pr.Document.(*OAS3Document)
+			require.True(t, ok)
+			assert.NotNil(t, doc.Webhooks)
+			assert.Empty(t, doc.Webhooks)
+			assert.Equal(t, tt.doc.Extra, doc.Extra)
+		})
+	}
+}
+
+func TestEmptyWebhooksJSON(t *testing.T) {
+	tests := []struct {
+		name  string
+		extra map[string]any
+		want  string
+	}{
+		{
+			name: "struct tags",
+			want: `{"openapi":"3.1.0","info":{"title":"T","version":"1"},"webhooks":{}}`,
+		},
+		{
+			name:  "with a root extension",
+			extra: map[string]any{"x-a": true},
+			want:  `{"info":{"title":"T","version":"1"},"openapi":"3.1.0","webhooks":{},"x-a":true}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := &OAS3Document{
+				OpenAPI:  "3.1.0",
+				Info:     &Info{Title: "T", Version: "1"},
+				Webhooks: map[string]*PathItem{},
+				Extra:    tt.extra,
+			}
+			out, err := json.Marshal(doc)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(out))
+		})
+	}
+}
+
+// A nil Webhooks is absent, and every writer leaves it out.
+func TestNilWebhooksIsNotWritten(t *testing.T) {
+	writers := []struct {
+		name  string
+		write func(v any) ([]byte, error)
+	}{
+		{"yaml", yaml.Marshal},
+		{"json", json.Marshal},
+	}
+	extras := []struct {
+		name  string
+		extra map[string]any
+	}{
+		{"struct tags", nil},
+		{"with a root extension", map[string]any{"x-a": true}},
+	}
+	for _, w := range writers {
+		for _, e := range extras {
+			t.Run(w.name+"/"+e.name, func(t *testing.T) {
+				doc := &OAS3Document{
+					OpenAPI:    "3.1.0",
+					Info:       &Info{Title: "T", Version: "1"},
+					Components: &Components{Schemas: map[string]*Schema{"Pet": {Type: "object"}}},
+					Extra:      e.extra,
+				}
+				out, err := w.write(doc)
+				require.NoError(t, err)
+				assert.NotContains(t, string(out), "webhooks")
+			})
+		}
+	}
+}
+
+// A populated Webhooks is written in full by the YAML writer and both JSON
+// paths.
+func TestPopulatedWebhooksWrittenUnchanged(t *testing.T) {
+	newDoc := func(extra map[string]any) *OAS3Document {
+		return &OAS3Document{
+			OpenAPI: "3.1.0",
+			Info:    &Info{Title: "T", Version: "1"},
+			Webhooks: map[string]*PathItem{"event": {Post: &Operation{
+				Responses: &Responses{Codes: map[string]*Response{"200": {Description: "ok"}}},
+			}}},
+			Extra: extra,
+		}
+	}
+	tests := []struct {
+		name  string
+		extra map[string]any
+		write func(v any) ([]byte, error)
+		want  string
+	}{
+		{
+			name:  "yaml",
+			extra: map[string]any{"x-a": true},
+			write: yaml.Marshal,
+			want: `openapi: 3.1.0
+info:
+    title: T
+    version: "1"
+webhooks:
+    event:
+        post:
+            responses:
+                "200":
+                    description: ok
+x-a: true
+`,
+		},
+		{
+			name:  "json struct tags",
+			write: json.Marshal,
+			want:  `{"openapi":"3.1.0","info":{"title":"T","version":"1"},"webhooks":{"event":{"post":{"responses":{"200":{"description":"ok"}}}}}}`,
+		},
+		{
+			name:  "json with a root extension",
+			extra: map[string]any{"x-a": true},
+			write: json.Marshal,
+			want:  `{"info":{"title":"T","version":"1"},"openapi":"3.1.0","webhooks":{"event":{"post":{"responses":{"200":{"description":"ok"}}}}},"x-a":true}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := tt.write(newDoc(tt.extra))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(out))
+		})
+	}
+}
+
+func TestOAS3DocumentEqualsWebhooks(t *testing.T) {
+	pairs := []struct {
+		name        string
+		left, right map[string]*PathItem
+		want        bool
+	}{
+		{"nil against nil", nil, nil, true},
+		{"empty against empty", map[string]*PathItem{}, map[string]*PathItem{}, true},
+		{"nil against empty", nil, map[string]*PathItem{}, false},
+		{"empty against nil", map[string]*PathItem{}, nil, false},
+		{"populated against empty", map[string]*PathItem{"e": {Summary: "s"}}, map[string]*PathItem{}, false},
+	}
+	for _, p := range pairs {
+		t.Run(p.name, func(t *testing.T) {
+			a := &OAS3Document{OpenAPI: "3.1.0", Webhooks: p.left}
+			b := &OAS3Document{OpenAPI: "3.1.0", Webhooks: p.right}
+			assert.Equal(t, p.want, a.Equals(b))
+		})
+	}
+}
+
+// Every decoder keeps `webhooks: {}` as a non-nil empty map, and so does
+// DeepCopy.
+func TestEmptyWebhooksSurvivesEveryDecoder(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info:
+  title: T
+  version: "1"
+webhooks: {}
+`
+	jsonSpec := meaningfulEmptyJSON(t, spec)
+	decoders := []struct {
+		name   string
+		decode func(t *testing.T) *OAS3Document
+	}{
+		{
+			name: "yaml struct",
+			decode: func(t *testing.T) *OAS3Document {
+				var doc OAS3Document
+				require.NoError(t, yaml.Unmarshal([]byte(spec), &doc))
+				return &doc
+			},
+		},
+		{
+			name: "json struct",
+			decode: func(t *testing.T) *OAS3Document {
+				var doc OAS3Document
+				require.NoError(t, json.Unmarshal(jsonSpec, &doc))
+				return &doc
+			},
+		},
+		{
+			name: "map from yaml",
+			decode: func(t *testing.T) *OAS3Document {
+				m, _, err := decodeYAMLMap([]byte(spec))
+				require.NoError(t, err)
+				var doc OAS3Document
+				doc.decodeFromMap(m)
+				return &doc
+			},
+		},
+		{
+			name: "map from json",
+			decode: func(t *testing.T) *OAS3Document {
+				var m map[string]any
+				require.NoError(t, json.Unmarshal(jsonSpec, &m))
+				var doc OAS3Document
+				doc.decodeFromMap(m)
+				return &doc
+			},
+		},
+	}
+	for _, d := range decoders {
+		t.Run(d.name, func(t *testing.T) {
+			doc := d.decode(t)
+			assert.NotNil(t, doc.Webhooks)
+			assert.Empty(t, doc.Webhooks)
+
+			copied := doc.DeepCopy()
+			assert.NotNil(t, copied.Webhooks)
+			assert.Empty(t, copied.Webhooks)
+			assert.True(t, doc.Equals(copied))
+		})
+	}
+}
+
+// OAS 3.0 has no webhooks field. A 3.0 document that writes one anyway is
+// reported, and is still written back as given.
+func TestOAS30EmptyWebhooks(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info:
+  title: T
+  version: "1"
+paths: {}
+webhooks: {}
+`
+	pr, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	require.Len(t, pr.Errors, 1)
+	assert.ErrorContains(t, pr.Errors[0], "'webhooks' field is only supported in OAS 3.1.0 and later")
+
+	out, err := yaml.Marshal(pr.Document)
+	require.NoError(t, err)
+	assert.Equal(t, `openapi: 3.0.3
+info:
+    title: T
+    version: "1"
+paths: {}
+webhooks: {}
+`, string(out))
+}
+
+func TestDocumentEqualsPaths(t *testing.T) {
+	pairs := []struct {
+		name        string
+		left, right Paths
+		want        bool
+	}{
+		{"nil against nil", nil, nil, true},
+		{"empty against empty", Paths{}, Paths{}, true},
+		{"nil against empty", nil, Paths{}, false},
+		{"empty against nil", Paths{}, nil, false},
+	}
+	for _, p := range pairs {
+		t.Run("OAS 3/"+p.name, func(t *testing.T) {
+			a := &OAS3Document{OpenAPI: "3.1.0", Paths: p.left}
+			b := &OAS3Document{OpenAPI: "3.1.0", Paths: p.right}
+			assert.Equal(t, p.want, a.Equals(b))
+		})
+		t.Run("OAS 2/"+p.name, func(t *testing.T) {
+			a := &OAS2Document{Swagger: "2.0", Paths: p.left}
+			b := &OAS2Document{Swagger: "2.0", Paths: p.right}
+			assert.Equal(t, p.want, a.Equals(b))
 		})
 	}
 }

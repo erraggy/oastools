@@ -67,10 +67,12 @@ func (d *OAS3Document) Equals(other *OAS3Document) bool {
 	}
 
 	// Group 5: Maps
-	if !equalPaths(d.Paths, other.Paths) {
+	// Paths and Webhooks compare nil and empty as different: `paths: {}` and
+	// `webhooks: {}` each satisfy a requirement that the field be present.
+	if (d.Paths == nil) != (other.Paths == nil) || !equalPaths(d.Paths, other.Paths) {
 		return false
 	}
-	if !equalPathItemMap(d.Webhooks, other.Webhooks) {
+	if (d.Webhooks == nil) != (other.Webhooks == nil) || !equalPathItemMap(d.Webhooks, other.Webhooks) {
 		return false
 	}
 
@@ -136,7 +138,9 @@ func (d *OAS2Document) Equals(other *OAS2Document) bool {
 	}
 
 	// Group 6: Maps
-	if !equalPaths(d.Paths, other.Paths) {
+	// Paths compares nil and empty as different: `paths: {}` satisfies the
+	// requirement that `paths` be present.
+	if (d.Paths == nil) != (other.Paths == nil) || !equalPaths(d.Paths, other.Paths) {
 		return false
 	}
 	if !equalSchemaMap(d.Definitions, other.Definitions) {

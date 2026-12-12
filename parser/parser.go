@@ -1063,7 +1063,7 @@ func (p *Parser) validateOAS3(doc *OAS3Document) []error {
 	}
 
 	// Validate webhooks if present (OAS 3.1+)
-	if len(doc.Webhooks) > 0 {
+	if doc.Webhooks != nil {
 		if versionInRangeExclusive(doc.OpenAPI, "0.0.0", oas310) {
 			errors = append(errors, atField("webhooks", fmt.Errorf("oas %s: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version %s", version, doc.OpenAPI)))
 		} else {

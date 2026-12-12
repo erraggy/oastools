@@ -89,8 +89,9 @@ func equalSecurityScheme(a, b *SecurityScheme) bool {
 		return false
 	}
 
-	// Maps
-	if !equalMapStringString(a.Scopes, b.Scopes) {
+	// Maps. Scopes compares nil and empty as different: `scopes: {}` satisfies
+	// the OAS 2.0 requirement that an oauth2 scheme have scopes.
+	if (a.Scopes == nil) != (b.Scopes == nil) || !equalMapStringString(a.Scopes, b.Scopes) {
 		return false
 	}
 
