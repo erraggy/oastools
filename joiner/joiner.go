@@ -261,6 +261,10 @@ type JoinResult struct {
 	// root is what the joined document states at its root about where paths
 	// are served.
 	root rootLocation
+
+	// refusedPaths holds each path collision the strategy refused, in document
+	// order and then path order.
+	refusedPaths []*CollisionError
 	// scope accumulates schema renames per source document for reference rewriting
 	scope *renameScope
 	// origins records which document contributed the value under each name, per
@@ -684,11 +688,12 @@ const differentURLsNote = "The two are served at different URLs, which one path 
 // differentURLsClause says the same inside another sentence.
 const differentURLsClause = "the two are served at different URLs, which one path key cannot say"
 
-// CollisionsError reports every path of one document that the path strategy
-// refused because it collides with a path already joined, in path order. A
-// join returns it for two or more; a single collision is a *CollisionError.
+// CollisionsError reports every path that the path strategy refused because it
+// collides with a path already joined, document by document and in path order
+// within each. A join returns it for two or more; a single collision is a
+// *CollisionError.
 type CollisionsError struct {
-	// Collisions holds one entry per refused path, in path order.
+	// Collisions holds one entry per refused path, in that order.
 	Collisions []*CollisionError
 }
 
@@ -917,19 +922,16 @@ func (j *Joiner) recordCollisionEvent(result *JoinResult, schemaName, leftSource
 	})
 }
 
-// recordCollisionEventWithPath records a collision event using explicit JSON paths for location lookup.
-// This is used for non-schema collisions (paths, webhooks, etc.) where the JSON path format differs.
-// Note: NewName is always empty for these collisions since paths/webhooks don't support renaming.
-func (j *Joiner) recordCollisionEventWithPath(result *JoinResult, name, jsonPath, leftSource, rightSource string, strategy CollisionStrategy, resolution string) {
+// recordPathCollisionEvent records a path collision a handler resolved, at the
+// locations the handler was given: each side under the key its document wrote.
+// NewName is always empty, since a path cannot be renamed.
+func (j *Joiner) recordPathCollisionEvent(result *JoinResult, collision CollisionContext, resolution string) {
 	if result.CollisionDetails == nil {
 		return
 	}
-
-	var leftLine, leftCol, rightLine, rightCol int
-	if j.SourceMaps != nil {
-		leftLine, leftCol = j.getLocation(leftSource, jsonPath)
-		rightLine, rightCol = j.getLocation(rightSource, jsonPath)
-	}
+	name, leftSource, rightSource, strategy := collision.Name, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy
+	leftLine, leftCol := collision.LeftLocation.position()
+	rightLine, rightCol := collision.RightLocation.position()
 
 	result.CollisionDetails.AddEvent(CollisionEvent{
 		SchemaName:  name, // Reusing SchemaName field for the collision item name

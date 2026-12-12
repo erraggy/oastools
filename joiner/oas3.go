@@ -114,6 +114,11 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		if err := j.mergePathsMap(joined.Paths, oas3Doc.Paths, pathStrategy, ctx, result); err != nil {
 			return nil, err
 		}
+		// The join has failed, and only the paths of the remaining documents
+		// are still read, for the collisions the error reports.
+		if len(result.refusedPaths) > 0 {
+			continue
+		}
 
 		// Merge webhooks (OAS 3.1+)
 		// In name order, so the collision reported is the same on every run.
@@ -213,6 +218,10 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 		// Info object is always taken from the first document
 		// Additional info sections from subsequent documents are ignored
+	}
+
+	if err := result.refusedPathsError(); err != nil {
+		return nil, err
 	}
 
 	result.Document = joined

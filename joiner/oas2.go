@@ -99,6 +99,9 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 			return nil, err
 		}
 	}
+	if err := result.refusedPathsError(); err != nil {
+		return nil, err
+	}
 
 	result.Document = joined
 
@@ -149,6 +152,11 @@ func (j *Joiner) mergeOAS2Document(joined *parser.OAS2Document, oas2Doc *parser.
 	// Merge paths
 	if err := j.mergeOAS2Paths(joined, oas2Doc, ctx, result); err != nil {
 		return err
+	}
+	// The join has failed, and only the paths of the remaining documents are
+	// still read, for the collisions the error reports.
+	if len(result.refusedPaths) > 0 {
+		return nil
 	}
 
 	// Merge definitions (schemas)

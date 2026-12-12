@@ -39,6 +39,9 @@ func TestFoldedRef(t *testing.T) {
 		{name: "a key that decoding would change is read as written", ref: "#/paths/~1100%", want: "#/paths/~1v1~1100%"},
 		{name: "a key holding an escape is read as written first", ref: "#/paths/~1a%20b", want: "#/paths/~1v1~1a%20b"},
 		{name: "a percent-encoded pointer", ref: "#%2Fpaths%2F~1pets%2Fget", want: "#/paths/~1v1~1pets/get"},
+		{name: "an encoded separator after the prefix", ref: "#/paths/~1pets%2Fget", want: "#/paths/~1v1~1pets/get"},
+		{name: "an encoded separator and an encoded key", ref: "#/paths/~1pets~1%7Bid%7D%2Fget", want: "#/paths/~1v1~1pets~1{id}/get"},
+		{name: "decoded as a whole, it names the folded key and not the kept one", ref: "#/paths/~1x%20y%2Fget", want: "#/paths/~1v1~1x y/get"},
 		{name: "a key that kept its name", ref: "#/paths/~1other"},
 		{name: "a key found only once decoded", ref: "#/paths/~1x%20y~1z"},
 		{name: "a kept key that decodes to a folded one", ref: "#/paths/~1x%20y/get"},
@@ -222,4 +225,68 @@ func TestWalkRefsLeavesDataAlone(t *testing.T) {
 		"A": {Items: []any{&holder{Ref: "#/paths/~1a"}}, Ref: "#/components/schemas/B"},
 	}}}
 	assert.Equal(t, []string{"#/components/schemas/B"}, walkedRefs(doc))
+}
+
+// A field the package cannot read is not walked.
+func TestRefFieldsSkipWhatCannotBeRead(t *testing.T) {
+	type holder struct {
+		Ref    string
+		hidden *parser.PathItem
+		Item   *parser.PathItem
+	}
+	fields := refFieldsOf(reflect.TypeFor[holder]())
+	assert.Equal(t, []refField{{index: 0, ref: true}, {index: 2}}, fields)
+	assert.Nil(t, holder{}.hidden)
+}
+
+// A default, an example or a constant is data whatever Go type holds it, so a
+// reference inside one is left alone.
+func TestWalkRefsLeavesTypedDataAlone(t *testing.T) {
+	data := func() *parser.Schema { return &parser.Schema{Ref: "#/paths/~1pets"} }
+	schema := &parser.Schema{
+		Default: data(), Example: data(), Const: data(),
+		Items: &parser.Schema{Ref: "#/components/schemas/Item"},
+	}
+	var seen []string
+	walkRefs(schema, func(ref *string) bool {
+		seen = append(seen, *ref)
+		return true
+	})
+	assert.Equal(t, []string{"#/components/schemas/Item"}, seen)
+}
+
+// Every field of any value in a document object is known as data or as one
+// that takes a schema, so a new one is classified before the walk meets it.
+func TestEveryFieldOfAnyValueIsClassified(t *testing.T) {
+	data := map[string]bool{
+		"Default": true, "Example": true, "Const": true, "Type": true, "Value": true,
+		"ExclusiveMinimum": true, "ExclusiveMaximum": true, "DataValue": true, "RequestBody": true,
+	}
+	seen := map[reflect.Type]bool{}
+	var visit func(t reflect.Type)
+	visit = func(typ reflect.Type) {
+		switch typ.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+			visit(typ.Elem())
+		case reflect.Struct:
+			if seen[typ] {
+				return
+			}
+			seen[typ] = true
+			for i := range typ.NumField() {
+				field := typ.Field(i)
+				if !field.IsExported() {
+					continue
+				}
+				if field.Type.Kind() == reflect.Interface {
+					assert.True(t, data[field.Name] != schemaOrBoolFields[field.Name],
+						"%s.%s holds any value: name it as data here, or in schemaOrBoolFields if it takes a schema", typ.Name(), field.Name)
+					continue
+				}
+				visit(field.Type)
+			}
+		}
+	}
+	visit(reflect.TypeFor[parser.OAS3Document]())
+	visit(reflect.TypeFor[parser.OAS2Document]())
 }

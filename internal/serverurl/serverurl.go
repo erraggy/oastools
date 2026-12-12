@@ -116,8 +116,9 @@ func asURI(url string) string {
 // is what comes before the path and path is the rest, so base+path is the url.
 //
 // ok is false for a url whose path is not one fixed text, which is empty or
-// begins with a slash: a variable in the path, a variable whose default reaches
-// into the path or has none, a url [Split] cannot read or reports as holding
+// begins with a slash: a variable in the path, a variable before the path with
+// a default or an enum value that reaches into it, a variable with no default,
+// a url [Split] cannot read or reports as holding
 // more than a location, an empty url, and a url that begins with a path segment
 // ("v1"), which is read against the path the document was served under.
 func CutPath(server *parser.Server) (base, path string, ok bool) {
@@ -141,6 +142,17 @@ func CutPath(server *parser.Server) (base, path string, ok bool) {
 	// variable is part of it or a default reaches into it.
 	if prefix.Path != asURI(path) {
 		return "", "", false
+	}
+	// Nor is it when a value a variable may take in place of its default does.
+	for name, variable := range server.Variables {
+		if !strings.Contains(url[:start], "{"+name+"}") {
+			continue
+		}
+		for _, value := range variable.Enum {
+			if strings.ContainsAny(value, "/?#") {
+				return "", "", false
+			}
+		}
 	}
 	return url[:start], path, true
 }

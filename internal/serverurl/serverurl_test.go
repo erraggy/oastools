@@ -170,6 +170,24 @@ func TestCutPath(t *testing.T) {
 			wantBase: "https://{region}.example.com", wantPath: "/v1", wantOK: true,
 		},
 		{
+			name: "a value the variable may take reaches into the path",
+			server: &parser.Server{
+				URL:       "https://{slot}/v1",
+				Variables: map[string]parser.ServerVariable{"slot": {Default: "api.example.com", Enum: []string{"api.example.com", "api.example.com/v2"}}},
+			},
+		},
+		{
+			name: "a variable that may take another host",
+			server: &parser.Server{
+				URL: "https://{slot}/v1",
+				Variables: map[string]parser.ServerVariable{
+					"slot":   {Default: "api.example.com", Enum: []string{"api.example.com", "staging.example.com"}},
+					"unused": {Default: "a", Enum: []string{"a/b"}},
+				},
+			},
+			wantBase: "https://{slot}", wantPath: "/v1", wantOK: true,
+		},
+		{
 			name: "a variable for the scheme",
 			server: &parser.Server{
 				URL:       "{scheme}://api.example.com/v1",

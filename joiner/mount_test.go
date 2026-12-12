@@ -1051,11 +1051,10 @@ func TestResolvedPathCollisionReportsItsLine(t *testing.T) {
 		result, err := JoinWithOptions(WithParsed(first, second), sourceMaps, WithPathStrategy(StrategyAcceptLeft),
 			WithCollisionHandlerFor(func(CollisionContext) (CollisionResolution, error) { return resolution, nil }, CollisionTypePath))
 		require.NoError(t, err)
-		for _, w := range result.StructuredWarnings {
-			if w.SourceFile == "second.yaml" {
-				assert.Equal(t, 9, w.Line, "%s: %s", name, w.Message)
-			}
-		}
+		collided := warningsOf(result, WarnPathCollision)
+		require.Len(t, collided, 1, name)
+		assert.Equal(t, "second.yaml", collided[0].SourceFile, name)
+		assert.Equal(t, 9, collided[0].Line, name)
 		assert.NotEmpty(t, warningsOf(result, WarnHandlerResolution), name)
 	}
 
@@ -1633,5 +1632,107 @@ func TestRefusedSchemaCollisionNamesTheFirstByName(t *testing.T) {
 
 		_, err = JoinWithOptions(WithParsed(oas3("a"), oas3("b")), WithSchemaStrategy(StrategyAcceptLeft), WithComponentStrategy(StrategyFailOnCollision))
 		require.ErrorContains(t, err, "collision in components.pathItems: 'Alpha'")
+	}
+}
+
+// A strategy that cannot decide a path collision is reported as what it is.
+func TestPathCollisionUnderAnUnknownStrategy(t *testing.T) {
+	config := DefaultConfig()
+	config.PathStrategy = CollisionStrategy("no-such-strategy")
+	_, err := New(config).JoinParsed([]parser.ParseResult{
+		parsedAs(openAPIAt(nil, "/pets", "a"), "first.yaml"),
+		parsedAs(openAPIAt(nil, "/pets", "b"), "second.yaml"),
+	})
+	require.ErrorContains(t, err, "no-such-strategy")
+	var collision *CollisionError
+	assert.NotErrorAs(t, err, &collision)
+}
+
+// A path refused in a later document is reported with the ones refused before
+// it, so one run of the join names them all.
+func TestRefusedCollisionsAreCollectedAcrossDocuments(t *testing.T) {
+	const want = "joiner: 2 collisions in paths:\n" +
+		"  '/a'\n" +
+		"  First defined in:  first.yaml\n" +
+		"  Also defined in:   second.yaml\n" +
+		"  '/b'\n" +
+		"  First defined in:  first.yaml\n" +
+		"  Also defined in:   third.yaml\n" +
+		"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)"
+
+	t.Run("OAS 3", func(t *testing.T) {
+		first := openAPIAt(nil, "/a", "a1")
+		first.Paths["/b"] = &parser.PathItem{Get: &parser.Operation{OperationID: "b1"}}
+		third := openAPIAt(nil, "/b", "b3")
+		// A schema the third document shares with the first is not what the
+		// join failed on.
+		first.Components = &parser.Components{Schemas: map[string]*parser.Schema{"S": {Type: "string"}}}
+		third.Components = &parser.Components{Schemas: map[string]*parser.Schema{"S": {Type: "integer"}}}
+
+		_, err := JoinWithOptions(WithParsed(parsedAs(first, "first.yaml"), parsedAs(openAPIAt(nil, "/a", "a2"), "second.yaml"),
+			parsedAs(third, "third.yaml")), WithSchemaStrategy(StrategyFailOnCollision))
+		require.EqualError(t, err, want)
+		var all *CollisionsError
+		require.ErrorAs(t, err, &all)
+		assert.Len(t, all.Collisions, 2)
+	})
+
+	t.Run("OAS 2", func(t *testing.T) {
+		first := swaggerAt("api.example.com", nil, "/a", "a1")
+		first.Paths["/b"] = &parser.PathItem{Get: &parser.Operation{OperationID: "b1"}}
+		third := swaggerAt("api.example.com", nil, "/b", "b3")
+		first.Definitions = map[string]*parser.Schema{"S": {Type: "string"}}
+		third.Definitions = map[string]*parser.Schema{"S": {Type: "integer"}}
+
+		_, err := JoinWithOptions(WithParsed(parsedAsOAS2(first, "first.yaml"),
+			parsedAsOAS2(swaggerAt("api.example.com", nil, "/a", "a2"), "second.yaml"),
+			parsedAsOAS2(third, "third.yaml")), WithSchemaStrategy(StrategyFailOnCollision))
+		require.EqualError(t, err, want)
+	})
+
+	t.Run("one collision in a later document is still one", func(t *testing.T) {
+		_, err := joinDefault(parsedAs(openAPIAt(nil, "/a", "a1"), "first.yaml"), parsedAs(openAPIAt(nil, "/c", "c"), "second.yaml"),
+			parsedAs(openAPIAt(nil, "/a", "a3"), "third.yaml"))
+		var one *CollisionError
+		require.ErrorAs(t, err, &one)
+		var all *CollisionsError
+		assert.NotErrorAs(t, err, &all)
+		assert.Equal(t, "third.yaml", one.SecondFile)
+	})
+}
+
+// The collision report places a handler's resolution where each document wrote
+// the path, which for a folded key is not the joined key.
+func TestCollisionReportPlacesAFoldedPath(t *testing.T) {
+	parse := func(name, basePath, pad, key string) parser.ParseResult {
+		res, err := parser.ParseWithOptions(
+			parser.WithBytes(fmt.Appendf(nil, swaggerLocated, basePath, pad, key)),
+			parser.WithSourceMap(true),
+		)
+		require.NoError(t, err)
+		res.SourcePath = name
+		return *res
+	}
+	first := parse("first.yaml", "/v1", "", "/pets")
+	second := parse("second.yaml", "/", `  /other: {}
+`, "/v1/pets")
+
+	for name, resolution := range map[string]CollisionResolution{
+		"left": AcceptLeft(), "right": AcceptRight(), "deduplicate": Deduplicate(),
+		"custom": UseCustomValue(&parser.PathItem{}),
+	} {
+		result, err := JoinWithOptions(
+			WithParsed(first, second),
+			WithSourceMaps(map[string]*parser.SourceMap{"first.yaml": first.SourceMap, "second.yaml": second.SourceMap}),
+			WithCollisionReport(true),
+			WithCollisionHandlerFor(func(CollisionContext) (CollisionResolution, error) { return resolution, nil }, CollisionTypePath),
+		)
+		require.NoError(t, err, name)
+		require.NotNil(t, result.CollisionDetails, name)
+		require.Len(t, result.CollisionDetails.Events, 1, name)
+		event := result.CollisionDetails.Events[0]
+		assert.Equal(t, "/v1/pets", event.SchemaName, name)
+		assert.Equal(t, 9, event.LeftLine, name)
+		assert.Equal(t, 10, event.RightLine, name)
 	}
 }

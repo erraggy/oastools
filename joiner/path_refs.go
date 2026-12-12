@@ -20,39 +20,46 @@ const pathsRefPrefix = "#/paths/"
 // document, into another document, or to a key that kept its name.
 //
 // A pointer is read as [pathutil.ResolvePointer] reads it: as written first,
-// and percent-decoded as a whole only when that is what makes it one into
-// paths. A key is looked up as written before it is looked up decoded, among
-// every key of the document, so a reference to a kept key that only resembles
-// a folded one stays where it is.
+// and percent-decoded as a whole when that names nothing. A key is looked up
+// as written before it is looked up decoded, among every key of the document,
+// so a reference to a kept key that only resembles a folded one stays where it
+// is.
 func foldedRef(ref string, paths parser.Paths, renames map[string]string) (folded string, ok bool) {
 	pointer, written := strings.CutPrefix(ref, pathsRefPrefix)
-	if !written {
-		if _, found := pathutil.CutRefPrefix(ref, pathsRefPrefix); !found {
+	if written {
+		token, tail := cutToken(pointer)
+		exact := pathutil.UnescapeRefToken(token)
+		if name, found := renames[exact]; found {
+			return pathsRefPrefix + pathutil.EscapeRefToken(name) + tail, true
+		}
+		if _, kept := paths[exact]; kept {
 			return "", false
 		}
-		decoded, err := url.PathUnescape(ref)
-		if err != nil {
-			return "", false
+		if name, found := renames[pathutil.DecodeRefToken(token)]; found {
+			return pathsRefPrefix + pathutil.EscapeRefToken(name) + tail, true
 		}
-		pointer = decoded[len(pathsRefPrefix):]
+	} else if _, found := pathutil.CutRefPrefix(ref, pathsRefPrefix); !found {
+		return "", false
 	}
 
-	token, tail, _ := strings.Cut(pointer, "/")
-	if tail != "" || strings.HasSuffix(pointer, "/") {
-		tail = pointer[len(token):]
+	// The pointer decoded as a whole, where an encoded "/" ends the key.
+	decoded, err := url.PathUnescape(ref)
+	if err != nil {
+		return "", false
 	}
-	exact := pathutil.UnescapeRefToken(token)
-	name, found := renames[exact]
-	if !found && written {
-		// A pointer decoded as a whole has had its one decoding.
-		if _, kept := paths[exact]; !kept {
-			name, found = renames[pathutil.DecodeRefToken(token)]
-		}
-	}
+	token, tail := cutToken(decoded[len(pathsRefPrefix):])
+	name, found := renames[pathutil.UnescapeRefToken(token)]
 	if !found {
 		return "", false
 	}
 	return pathsRefPrefix + pathutil.EscapeRefToken(name) + tail, true
+}
+
+// cutToken splits a pointer below paths into the token naming the path and
+// what follows it, which keeps its leading "/".
+func cutToken(pointer string) (token, tail string) {
+	token, _, _ = strings.Cut(pointer, "/")
+	return token, pointer[len(token):]
 }
 
 // refField is one field of a struct type that a walk for references looks at.
@@ -65,6 +72,13 @@ type refField struct {
 // refFields caches, per struct type, the fields that can hold a reference or
 // lead to one.
 var refFields sync.Map // reflect.Type -> []refField
+
+// schemaOrBoolFields names the fields of any value that hold a schema, a list
+// of schemas or a boolean.
+var schemaOrBoolFields = map[string]bool{
+	"Items": true, "AdditionalItems": true, "AdditionalProperties": true,
+	"UnevaluatedItems": true, "UnevaluatedProperties": true,
+}
 
 // refFieldsOf lists the fields of a struct type worth looking at. Extensions are
 // data, like any other map of values, and are left out with them: nothing says
@@ -83,6 +97,11 @@ func refFieldsOf(t reflect.Type) []refField {
 			if field.Name == "Ref" || field.Name == "OperationRef" {
 				fields = append(fields, refField{index: i, ref: true})
 			}
+			continue
+		}
+		// A field of any value is data (a default, an example, a constant)
+		// unless it is one that takes a schema or a boolean.
+		if field.Type.Kind() == reflect.Interface && !schemaOrBoolFields[field.Name] {
 			continue
 		}
 		if holdsObjects(field.Type) {

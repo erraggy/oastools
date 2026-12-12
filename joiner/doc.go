@@ -437,6 +437,11 @@
 // A $ref into paths that names no path of its document is left as written,
 // so it may come to name a key another path was folded onto.
 //
+// A server url with no host ("/v1", "./v1") is read against wherever a document
+// is retrieved from, which a join is not told. It is compared and kept as
+// written, so in the joined document it is read against wherever that document
+// is retrieved from.
+//
 // Paths are compared by key once each document's keys say as much as they can.
 // A path whose key was left as written, for any of the reasons above, is
 // therefore not found to collide with a path of another document that is
@@ -455,9 +460,9 @@
 // changed, WarnServersPerPath and WarnSchemesPerOperation once per join.
 //
 // Two paths that are still under one key after this collide, and the path
-// strategy decides. With a strategy that fails, every path of a document that
-// the strategy refuses is reported in one [CollisionsError], in path order; a
-// single one is a [CollisionError]. An error from a collision handler is
+// strategy decides. With a strategy that fails, every path the strategy
+// refuses, in every document, is reported in one [CollisionsError], document by
+// document and in path order within each; a single one is a [CollisionError]. An error from a collision handler is
 // returned as it is.
 //
 // # External References

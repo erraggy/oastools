@@ -130,10 +130,8 @@ func (j *Joiner) mergePathsMap(
 	ctx documentContext,
 	result *JoinResult,
 ) error {
-	// Every collision of this document that the strategy refuses is collected,
-	// so one error reports them all. In path order, so the report is the same
-	// on every run.
-	var refused []*CollisionError
+	// A collision the strategy refuses is kept for one error that reports them
+	// all. In path order, so the report is the same on every run.
 	for _, path := range maputil.SortedKeys(source) {
 		pathItem := source[path]
 		if _, exists := target[path]; exists {
@@ -201,7 +199,7 @@ func (j *Joiner) mergePathsMap(
 				if servedApart(target[path], pathItem, result.root) {
 					collision.Note = differentURLsNote
 				}
-				refused = append(refused, collision)
+				result.refusedPaths = append(result.refusedPaths, collision)
 				continue
 			}
 			apart := servedApart(target[path], pathItem, result.root)
@@ -219,14 +217,19 @@ func (j *Joiner) mergePathsMap(
 			result.recordOrigin(sectionPaths, path, ctx)
 		}
 	}
+	return nil
+}
 
-	switch len(refused) {
+// refusedPathsError returns the error for the path collisions the strategy
+// refused, which is nil when there are none.
+func (r *JoinResult) refusedPathsError() error {
+	switch len(r.refusedPaths) {
 	case 0:
 		return nil
 	case 1:
-		return refused[0]
+		return r.refusedPaths[0]
 	default:
-		return &CollisionsError{Collisions: refused}
+		return &CollisionsError{Collisions: r.refusedPaths}
 	}
 }
 
@@ -348,7 +351,7 @@ func (j *Joiner) applyPathResolution(
 
 	case ResolutionAcceptLeft:
 		// Keep existing (left), discard incoming (right) - no action needed
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionKeptLeft)
+		j.recordPathCollisionEvent(result, collision, resolutionKeptLeft)
 		line, col := collision.RightLocation.position()
 		result.AddWarning(pathCollisionWarning(collision.Name, "kept existing value", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
@@ -357,7 +360,7 @@ func (j *Joiner) applyPathResolution(
 		// Replace with incoming (right)
 		target[collision.Name] = pathItem
 		result.recordOrigin(sectionPaths, collision.Name, ctx)
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionKeptRight)
+		j.recordPathCollisionEvent(result, collision, resolutionKeptRight)
 		line, col := collision.RightLocation.position()
 		result.AddWarning(pathCollisionWarning(collision.Name, "overwritten", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
@@ -368,7 +371,7 @@ func (j *Joiner) applyPathResolution(
 
 	case ResolutionDeduplicate:
 		// Keep left, discard right (treat as equivalent)
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, resolutionDeduplicated)
+		j.recordPathCollisionEvent(result, collision, resolutionDeduplicated)
 		line, col := collision.RightLocation.position()
 		result.AddWarning(pathCollisionWarning(collision.Name, "deduplicated (kept existing value)", collision.LeftSource, ctx.filePath, line, col, apart))
 		return true, nil
@@ -392,7 +395,7 @@ func (j *Joiner) applyPathResolution(
 		}
 		target[collision.Name] = customPathItem
 		result.recordOrigin(sectionPaths, collision.Name, ctx)
-		j.recordCollisionEventWithPath(result, collision.Name, collision.JSONPath, collision.LeftSource, collision.RightSource, collision.ConfiguredStrategy, "custom")
+		j.recordPathCollisionEvent(result, collision, "custom")
 		return true, nil
 
 	default:
