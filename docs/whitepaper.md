@@ -708,7 +708,7 @@ The converter now detects additional OAS 3.x features that cannot be faithfully 
 | Feature | Severity | Reason |
 |---------|----------|--------|
 | Webhooks (3.1+) | Critical | No OAS 2.0 equivalent |
-| Server variables | Warning | Written at their defaults |
+| Server variables | Warning | Replaced by their defaults; a server naming one with no default is not written |
 | Servers at another host or basePath | Warning | OAS 2.0 names one of each; the list is kept under `x-servers` |
 | Callbacks | Critical | No OAS 2.0 equivalent |
 | Links | Critical | No OAS 2.0 equivalent |

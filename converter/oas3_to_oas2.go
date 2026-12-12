@@ -388,21 +388,15 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 			Extra:       parser.DeepCopyExtensions(scheme.Extra),
 		}
 
-		// OAS 2.0 defines one HTTP scheme, basic. Every other sends its credentials
-		// in the Authorization header, which an apiKey definition can name.
+		// OAS 2.0 defines one HTTP scheme, basic.
 		if scheme.Type == securityTypeHTTP {
-			if httputil.EqualScheme(scheme.Scheme, "basic") {
-				secDef.Type = "basic"
-			} else {
-				secDef.Type, secDef.Name, secDef.In = securityTypeAPIKey, "Authorization", parser.ParamInHeader
-				lost := "the scheme name is not kept"
-				if scheme.BearerFormat != "" {
-					lost = "the scheme name and bearerFormat are not kept"
-				}
-				c.addIssueWithContext(result, path,
-					fmt.Sprintf("HTTP scheme '%s' has no OAS 2.0 equivalent; written as an apiKey in the Authorization header", scheme.Scheme),
-					fmt.Sprintf("OAS 2.0 defines only 'basic' for HTTP authentication, so %s: the header value is '%s' followed by the credentials", lost, scheme.Scheme))
+			if !httputil.EqualScheme(scheme.Scheme, "basic") {
+				c.addIssue(result, path,
+					fmt.Sprintf("HTTP scheme '%s' cannot be converted to OAS 2.0, which defines only 'basic'", scheme.Scheme),
+					SeverityCritical)
+				continue
 			}
+			secDef.Type = "basic"
 		}
 
 		// Convert OAuth2 flows

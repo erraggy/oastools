@@ -1238,8 +1238,8 @@ paths:
 	assert.Empty(t, issuesAt(back, "paths./a.get.servers"), "the schemes say all of it")
 }
 
-// OAS 2.0 defines basic as its one HTTP scheme. Any other sends its credentials
-// in the Authorization header, which is what the definition written for it says.
+// OAS 2.0 defines basic as its one HTTP scheme, so any other has no definition
+// that says what it is, and is reported as one that cannot be converted.
 func TestHTTPSecuritySchemesToOAS2(t *testing.T) {
 	result := convertSpec(t, `
 openapi: 3.1.0
@@ -1259,29 +1259,18 @@ components:
 
 	assert.Equal(t, &parser.SecurityScheme{Type: "basic", Description: "b"}, definitions["basic"])
 	assert.Empty(t, issuesAt(result, "components.securitySchemes.basic"))
-
-	assert.Equal(t, &parser.SecurityScheme{
-		Type: "apiKey", Name: "Authorization", In: "header", Description: "d",
-		Extra: map[string]any{"x-kept": true},
-	}, definitions["bearer"])
-	bearer := issuesAt(result, "components.securitySchemes.bearer")
-	require.Len(t, bearer, 1)
-	assert.Equal(t, SeverityWarning, bearer[0].Severity)
-	assert.Contains(t, bearer[0].Message, "apiKey")
-	assert.Contains(t, bearer[0].Context, "bearerFormat")
-
-	assert.Equal(t, &parser.SecurityScheme{Type: "apiKey", Name: "Authorization", In: "header"}, definitions["digest"])
-	digest := issuesAt(result, "components.securitySchemes.digest")
-	require.Len(t, digest, 1)
-	assert.Contains(t, digest[0].Context, "'Digest'")
-	assert.NotContains(t, digest[0].Context, "bearerFormat")
-
 	assert.Equal(t, &parser.SecurityScheme{Type: "apiKey", Name: "X-Key", In: "query"}, definitions["key"])
+	assert.Empty(t, issuesAt(result, "components.securitySchemes.key"))
 
-	for _, name := range []string{"mtls", "oidc"} {
+	for _, name := range []string{"bearer", "digest", "mtls", "oidc"} {
 		assert.NotContains(t, definitions, name)
-		requireIssue(t, result, "components.securitySchemes."+name, SeverityCritical, "cannot be converted to OAS 2.0")
+		issues := issuesAt(result, "components.securitySchemes."+name)
+		require.Len(t, issues, 1, "for %s", name)
+		assert.Equal(t, SeverityCritical, issues[0].Severity)
+		assert.Contains(t, issues[0].Message, "cannot be converted to OAS 2.0")
 	}
+	assert.Contains(t, issuesAt(result, "components.securitySchemes.bearer")[0].Message, "'bearer'")
+	assert.Contains(t, issuesAt(result, "components.securitySchemes.digest")[0].Message, "'Digest'")
 }
 
 // Servers that say what the document's own say lose nothing, on a path item as
@@ -1597,4 +1586,289 @@ paths: {}
 `, "2.0")
 
 	requireIssue(t, result, "servers[0]", SeverityWarning, "({region}, {})")
+}
+
+// A server none of whose parts can be written is not where an address was taken
+// from, and its variables are not said to be written.
+func TestServerThatWritesNothingIsNotSaidToBeWritten(t *testing.T) {
+	relative := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "v1"}, {url: "https://b.example.com"}]
+paths: {}
+`, "2.0")
+	issues := issuesAt(relative, "servers")
+	require.Len(t, issues, 1)
+	assert.Contains(t, issues[0].Context, "gives none")
+
+	variable := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "{base}"
+    variables:
+      base: {default: v1, enum: [v1, v2]}
+paths: {}
+`, "2.0")
+	assert.Empty(t, issuesAt(variable, "servers[0].variables.base"))
+	assert.Len(t, issuesAt(variable, "servers[0]"), 1)
+}
+
+// A server that keeps one part is where the address was taken from.
+func TestServerThatWritesOnePartIsWritten(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "only the scheme",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https:v1"}, {url: "https://b.example.com"}]
+paths: {}
+`,
+		},
+		{
+			name: "the host and basePath",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "grpc://a.example.com/v1?x=1"}, {url: "https://b.example.com"}]
+paths: {}
+`,
+		},
+		{
+			name: "only the basePath",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "//:8080/v1"}, {url: "https://b.example.com"}]
+paths: {}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := issuesAt(convertSpec(t, tt.spec, "2.0"), "servers")
+			require.Len(t, issues, 1)
+			assert.Contains(t, issues[0].Context, "taken from servers[0]")
+		})
+	}
+}
+
+// A variable in a part that is not written is not said to be written.
+func TestVariableOfADroppedPartIsNotSaidToBeWritten(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: "https://{h}:{p}/v1"
+    variables:
+      h: {default: ""}
+      p: {default: "8080"}
+paths: {}
+`, "2.0")
+
+	assert.Empty(t, oas2Of(t, result).Host)
+	issues := issuesAt(result, "servers[0].variables.p")
+	require.Len(t, issues, 1)
+	assert.Contains(t, issues[0].Message, "replaced by its default '8080'")
+	assert.NotContains(t, issues[0].Message, "written")
+}
+
+// The report for servers below the document says what about them cannot be said.
+func TestOverridingServersReportSaysWhy(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    string
+		path    string
+		context string
+		absent  string
+	}{
+		{
+			name: "path item at the document's address under another scheme",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    servers: [{url: "http://a.example.com/v1"}]
+    get:
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.servers",
+			context: "a path item has no schemes of its own",
+			absent:  "another host or basePath",
+		},
+		{
+			name: "operation naming no scheme",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "//a.example.com/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "name no scheme",
+			absent:  "another host or basePath",
+		},
+		{
+			name: "operation whose server loses a part",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1?x=1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "holds userinfo, a query or a fragment",
+			absent:  "another host or basePath",
+		},
+		{
+			name: "operation whose server loses two parts",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "grpc://a.example.com/v1?x=1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "a query or a fragment; Server URL uses the scheme 'grpc'",
+			absent:  "name no scheme",
+		},
+		{
+			name: "operation at several addresses",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://a.example.com/v1"}, {url: "https://b.example.com/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "more than one address",
+			absent:  "another host or basePath",
+		},
+		{
+			name: "operation at another host",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "https://b.example.com/v1"}]
+      responses: {"200": {description: ok}}
+`,
+			path:    "paths./p.get.servers",
+			context: "another host or basePath",
+			absent:  "scheme",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := issuesAt(convertSpec(t, tt.spec, "2.0"), tt.path)
+			require.Len(t, issues, 1)
+			reason, _, _ := strings.Cut(issues[0].Context, ". OAS 2.0")
+			assert.Contains(t, reason, tt.context)
+			assert.NotContains(t, reason, tt.absent)
+		})
+	}
+}
+
+// An x-servers extension a conversion back would not read is an extension like
+// any other, so nothing is said about it.
+func TestOwnXServersThatIsNoListIsNotReported(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+x-servers: []
+paths:
+  /a:
+    x-servers: hello
+    get:
+      x-servers: [{description: no url}]
+      responses: {"200": {description: ok}}
+`, "2.0")
+
+	for _, path := range []string{"x-servers", "paths./a.x-servers", "paths./a.get.x-servers"} {
+		assert.Empty(t, issuesAt(result, path), "at %s", path)
+	}
+}
+
+// A host name means the same in any case, so two spellings of one are one host.
+func TestHostNamesAreComparedIgnoringCase(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1"}, {url: "http://A.EXAMPLE.COM/v1"}]
+paths:
+  /p:
+    get:
+      servers: [{url: "http://A.Example.Com/v1"}]
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc := oas2Of(t, result)
+
+	assert.Equal(t, "a.example.com", doc.Host)
+	assert.Equal(t, []string{"https", "http"}, doc.Schemes)
+	assert.Empty(t, issuesAt(result, "servers"))
+	assert.Equal(t, []string{"http"}, doc.Paths["/p"].Get.Schemes)
+	assert.Empty(t, issuesAt(result, "paths./p.get.servers"))
+}
+
+// What a URL holds beyond the three parts is named as what is not written.
+func TestUserinfoQueryAndFragmentAreNamedAsUnwritten(t *testing.T) {
+	result := convertSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: "https://a.example.com/v1?x=1"}]
+paths: {}
+`, "2.0")
+
+	issues := issuesAt(result, "servers[0]")
+	require.Len(t, issues, 1)
+	assert.Contains(t, issues[0].Message, "a query or a fragment")
+	assert.Contains(t, issues[0].Context, "the userinfo, query and fragment are not written")
+	assert.Equal(t, "a.example.com", oas2Of(t, result).Host)
+}
+
+// OAS 2.0 with no schemes is served under whichever the document was fetched
+// with, so the one a server URL is given is reported.
+func TestOAS2HostWithNoSchemesReportsTheOneChosen(t *testing.T) {
+	result := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: a.example.com
+paths: {}
+`, "3.0.3")
+
+	requireIssue(t, result, "servers", SeverityInfo, "https")
+
+	named := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: a.example.com
+schemes: [https]
+paths: {}
+`, "3.0.3")
+	assert.Empty(t, issuesAt(named, "servers"))
 }

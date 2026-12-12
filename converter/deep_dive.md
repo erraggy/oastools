@@ -459,7 +459,7 @@ servers:
   - url: http://api.example.com/v1
 ```
 
-A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath`. An operation's own `schemes` become that operation's servers. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
+A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath`. An operation's own `schemes` become that operation's servers at the document's `host`, and are reported and dropped when the document names none. A `host` with no `schemes` is given `https`, with an info message, since a server URL at a host is written with a scheme. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
 
 **Request Body Extraction:**
 
@@ -572,8 +572,7 @@ A target the output does not hold (a dropped tuple position, a media type that w
 | OAS 3.0 | OAS 2.0 | Notes |
 |---------|---------|-------|
 | `servers` | `host`, `basePath`, `schemes`, `x-servers` | See Server URL Decomposition below |
-| `http` security scheme other than `basic` | `apiKey` in the `Authorization` header | Warning issued; OAS 2.0 defines no other HTTP scheme, so the scheme name and `bearerFormat` are not kept |
-| `openIdConnect` and `mutualTLS` security schemes, an `apiKey` in a cookie | Dropped | Critical issue logged |
+| `http` security scheme other than `basic` (`bearer`, `digest`), `openIdConnect` and `mutualTLS` security schemes, an `apiKey` in a cookie | Dropped | Critical issue logged; OAS 2.0 has no definition that says what any of them is |
 | `components.schemas` | `definitions` | Reference paths updated |
 | `requestBody` | `consumes` + body parameter | One schema kept, chosen by rank rather than by map order; every media type is listed in `consumes`, with a warning |
 | `webhooks` | Dropped | Critical issue logged |
@@ -591,7 +590,7 @@ A target the output does not hold (a dropped tuple position, a media type that w
 
 **Server URL Decomposition:**
 
-OAS 2.0 names one host and one basePath for the whole document, with a list of schemes. They are read from the first server, with each variable at its default, and every other server at the same host and basePath adds its scheme. What that cannot say is reported: a variable's other values, a server elsewhere, a URL relative to the document, a scheme other than `http`, `https`, `ws` and `wss`, a port with no host, userinfo, a query or a fragment. A document with no servers gets no `host`, `basePath` or `schemes`.
+OAS 2.0 names one host and one basePath for the whole document, with a list of schemes. They are read from the first server, with each variable replaced by its default, and every other server at the same host and basePath adds its scheme. A server that loses a part does not add one, and neither does a server naming no scheme beside a first server that names one, or the reverse. Host names are compared ignoring case. What that cannot say is reported: a variable's other values, a server elsewhere, a URL relative to the document, a scheme other than `http`, `https`, `ws` and `wss`, a port with no host, userinfo, a query or a fragment. A document with no servers gets no `host`, `basePath` or `schemes`.
 
 ```yaml
 # OAS 3.0
@@ -616,7 +615,7 @@ x-servers:  # the list as written
   - url: https://staging.example.com/v2
 ```
 
-The servers of a path item or an operation are kept under `x-servers` on that object and reported, since OAS 2.0 describes every operation at the document's address. Two cases lose nothing and report nothing: servers that say what the document's say, and an operation whose servers differ from the document's only by scheme, which is written with `schemes`. A conversion back to OAS 3.x reads each `x-servers` as the servers list.
+The servers of a path item or an operation are kept under `x-servers` on that object and reported, since OAS 2.0 describes every operation at the document's address. Two cases lose nothing but their variables' other values, which are reported as the document's are: servers that say what the document's say, and an operation whose servers name the document's host and basePath under schemes of their own, which are written as its `schemes`. Any other list is reported with what about it cannot be said, which includes a path item's servers under another scheme, since a path item has no `schemes`, and an operation's servers naming no scheme. A conversion back to OAS 3.x reads each `x-servers` as the servers list.
 
 ### OAS 3.0 -> OAS 3.1
 

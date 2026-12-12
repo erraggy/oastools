@@ -151,10 +151,8 @@ func TestConvertSecuritySchemes(t *testing.T) {
 					},
 				},
 			},
-			wantSchemes:  1,
-			checkIssues:  true,
-			expectedType: "apiKey",
-			schemeName:   "bearerAuth",
+			wantSchemes: 0,
+			checkIssues: true,
 		},
 		{
 			name: "oauth2 implicit flow",
