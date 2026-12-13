@@ -113,6 +113,15 @@ components:
 		"with no nested b the dotted key is the only reading")
 }
 
+// A path built by SourceMapChildPath names the one key it was built from, where
+// the dot-joined spelling of the same key reads as the nested one.
+func TestSourceMapChildPath_NamesTheDottedKey(t *testing.T) {
+	sm := dottedKeysMap(t)
+	schemas := SourceMapChildPath(SourceMapChildPath("$", "components"), "schemas")
+	assert.Equal(t, 26, sm.GetPath(SourceMapChildPath(schemas, "a.b")).Line)
+	assert.Equal(t, 28, sm.GetPath(SourceMapChildPath(SourceMapChildPath(schemas, "a"), "b")).Line)
+}
+
 // A path that leads nowhere through the shorter key must go back and try a longer one.
 func TestSourceMap_GetPath_Backtracks(t *testing.T) {
 	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.0.3

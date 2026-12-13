@@ -150,7 +150,7 @@ func (sm *SourceMap) resolve(parent, rest string, more bool) (SourceLocation, bo
 		} else if i < len(rest) {
 			remainder, hasMore = rest[i+1:], true
 		}
-		child := buildChildPath(parent, rest[:i]) + rest[i:next]
+		child := SourceMapChildPath(parent, rest[:i]) + rest[i:next]
 		if _, ok := sm.locations[child]; !ok {
 			continue
 		}
@@ -344,7 +344,7 @@ func walkNode(node *yaml.Node, path string, sm *SourceMap, file string) {
 			valNode := node.Content[i+1]
 
 			key := keyNode.Value
-			childPath := buildChildPath(path, key)
+			childPath := SourceMapChildPath(path, key)
 
 			// Record key location (useful for "unknown field" errors)
 			sm.setKey(childPath, SourceLocation{
@@ -381,9 +381,15 @@ func walkNode(node *yaml.Node, path string, sm *SourceMap, file string) {
 	}
 }
 
-// buildChildPath constructs a JSON path for a child element.
-// Handles special characters in keys by using bracket notation.
-func buildChildPath(parent, key string) string {
+// SourceMapChildPath returns the path of the member key under the node at
+// parent, both in the source map's own notation. A key that is empty, starts
+// with an ASCII digit, or holds a dot, a square bracket, a single or double
+// quote, a space, a tab, a newline or a carriage return is spelled in brackets
+// with each single quote escaped by a backslash ("$.paths['/v1.0/pets']"), and
+// any other is joined with a dot. Get and GetPath find a path spelled this way
+// as written, so it names one key even where a dot-joined path could be read
+// as several. parent is "$" for the document root.
+func SourceMapChildPath(parent, key string) string {
 	// Keys containing special characters need bracket notation
 	if needsBracketNotation(key) {
 		// Escape single quotes in the key

@@ -784,7 +784,7 @@ func convertRefToJSONPath(ref string) string {
 		}
 		// Unescape JSON Pointer tokens (~0 -> ~, ~1 -> /)
 		decoded = unescapeJSONPointer(decoded)
-		jsonPath = buildChildPath(jsonPath, decoded)
+		jsonPath = SourceMapChildPath(jsonPath, decoded)
 	}
 	return jsonPath
 }

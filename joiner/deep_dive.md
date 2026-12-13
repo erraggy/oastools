@@ -55,7 +55,15 @@ Strategies can be set globally or per-component type (paths, schemas, other comp
 
 ### Extensions on the Root and Components
 
-The joiner builds the document root and `components` itself, so it merges the specification extensions written on those two objects, key by key, in document order. `ExtensionStrategy` (`WithExtensionStrategy`, `--extension-strategy`) covers the document root and components only; no other node. An extension on any other object (`info`, a tag, a path item, a schema) travels with that object, and is lost with it when the join keeps another document's: a later document's `info`, or a tag that tag deduplication drops because an earlier document has one of that name. A key the specification does not define and that does not begin with `x-`, written on the root or on `components`, is carried and merged the same way: without a warning, and called an unrecognized key in a collision warning or error.
+The joiner builds the document root and `components` itself, so it merges the specification extensions written on those two objects, key by key, in document order. `ExtensionStrategy` (`WithExtensionStrategy`, `--extension-strategy`) covers the document root and components only; no other node. An extension on any other object (`info`, a tag, a path item, a schema) travels with that object, and is lost with it when the join keeps another document's: a later document's `info`, or a tag that tag deduplication drops because an earlier document has one of that name. A key the specification does not define and that does not begin with `x-`, written on the root or on `components`, is not carried, and one `WarnUnrecognizedKeysDropped` warning per document and object names it.
+
+```yaml
+# second.yaml
+foo: bar          # left out, and named in the warning
+x-owner: payments # kept
+```
+
+The warning is given only where the parser kept the key, which it does for YAML input: it drops such a key from JSON input before the join sees it, so a JSON document's `foo` is left out with no warning.
 
 ```yaml
 # first.yaml                  # second.yaml
@@ -87,7 +95,20 @@ paths: {/pets: ...}           paths: {/stores: ...}
 
 An `x-servers` inside a path item or an operation is left as written.
 
-An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. `$self` means nothing before OAS 3.2, so an earlier document's is dropped without one.
+An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. `$self` means nothing before OAS 3.2, so an earlier document's is dropped without one, and counts as none.
+
+A later document with no `$self` of its own resolved its relative references against its own location, and in the joined document they resolve against the kept `$self`:
+
+```yaml
+# first.yaml                          # second.yaml (no $self)
+$self: https://a.example.com/api      paths: {/pets: {$ref: ./pets.yaml#/item}}
+```
+
+`./pets.yaml` now means `https://a.example.com/pets.yaml`, so a `WarnRelativeRefsRebased` warning names the first such `$ref` or `operationRef` in sorted order and counts them; resolve or rebase them before joining. A reference beginning `#` or one with a scheme is not counted, and a document is given this warning or `WarnSelfDropped`, never both. The check has three limits:
+
+- Only `$ref` and `operationRef` are read; an `externalValue` or a `$dynamicRef` is not, so a relative one goes unreported.
+- A `$ref` inside a schema with its own `$id` resolves against that `$id`, not against `$self`, and is counted all the same.
+- The document is read as it was given, so a reference in something the join did not take from it, such as a path another document won under the path strategy, is still counted.
 
 ### Where Paths Are Served
 
@@ -347,7 +368,7 @@ Semantic deduplication rewrites every reference to a removed name, because the s
 
 `components.mediaTypes` (OAS 3.2) is merged and rewritten like any other component map, and its entries reach a schema through `schema`, `itemSchema` and the headers an `encoding` describes.
 
-Joining does not modify the documents it was given. The merged document holds the schemas and path items its inputs contributed, so anything whose references change is copied first. Entries that are not rewritten are still shared with the input they came from, which means the result is safe to read but should not be edited in place if the inputs are still in use. What the joiner assembles at the root is copied: `info`, `tags`, `externalDocs`, `servers`, `security` and the extensions on the root and on `components` can be edited without reaching an input.
+Joining does not modify the documents it was given. The merged document holds the schemas and path items its inputs contributed, so anything whose references change is copied first. Entries that are not rewritten are still shared with the input they came from, which means the result is safe to read but should not be edited in place if the inputs are still in use. What the joiner assembles at the root is copied: `info`, `tags`, `externalDocs`, `servers`, `security` and the extensions on the root and on `components`. An extension value is copied deeply when it is one the parsers decode (a map, a slice or a scalar). A value of any other Go type, which only a caller setting `Extra` in code can put there, is placed as it is, so the joined document and the input share it.
 
 [↑ Back to top](#top)
 

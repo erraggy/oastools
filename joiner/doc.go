@@ -88,8 +88,9 @@
 // keeps another document's: a later document's info, or a tag that tag
 // deduplication drops because an earlier document has one of that name. A key
 // the specification does not define and that does not begin with "x-", written
-// on the root or on components, is carried and merged the same way: without a
-// warning, and called an unrecognized key in a collision warning or error.
+// on the root or on components, is not carried. A WarnUnrecognizedKeysDropped
+// warning names it only for YAML input, since the parser drops such a key from
+// JSON input before the join sees it.
 //
 //	# first.yaml                  # second.yaml
 //	x-audience: internal          x-audience: public
@@ -133,7 +134,12 @@
 // 3.2 document whose $self differs from the joined one adds a WarnSelfDropped
 // warning, since relative references in that document were written against the
 // $self the join drops. $self means nothing before OAS 3.2, so an earlier
-// document's is dropped without one.
+// document's is dropped without one, and counts as none. A later document with
+// no $self of its own resolved its relative references against its own
+// location, and in the joined document they resolve against the kept $self, so
+// when it holds a $ref or operationRef that is neither "#..." nor absolute, a
+// WarnRelativeRefsRebased warning names one and counts them. A document is
+// given one of the two warnings at most.
 //
 // # Advanced Collision Handling
 //
@@ -645,6 +651,11 @@
 //   - WarnExtensionCollision: Documents gave an extension on the document root
 //     or on components different values
 //   - WarnSelfDropped: A later document's $self differs from the joined one
+//   - WarnRelativeRefsRebased: A later document with no $self of its own holds
+//     relative references, which now resolve against the joined $self
+//   - WarnUnrecognizedKeysDropped: A document's root or components held keys
+//     that are neither defined by the specification nor extensions, which the
+//     joined document does not carry
 //   - WarnServersExtensionDropped: The root x-servers of an OAS 2.0 document was
 //     not kept, since the documents with paths did not all state it alike or
 //     the join moved where they are served

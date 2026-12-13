@@ -397,8 +397,6 @@ func TestNewExtensionCollisionWarning(t *testing.T) {
 		"resolution":  "overwritten",
 	}, w.Context)
 
-	unrecognized := NewExtensionCollisionWarning("foo", "the document root", "foo", "kept existing value", "base.yaml", "second.yaml", 0, 0)
-	assert.Equal(t, "unrecognized key 'foo' on the document root kept existing value: base.yaml -> second.yaml", unrecognized.Message)
 }
 
 func TestNewSelfDroppedWarning(t *testing.T) {
@@ -418,6 +416,125 @@ func TestNewSelfDroppedWarning(t *testing.T) {
 		"first_file":  "base.yaml",
 		"second_file": "second.yaml",
 	}, w.Context)
+}
+
+func TestNewRelativeRefsRebasedWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		count       int
+		wantMessage string
+	}{
+		{
+			name:  "one reference",
+			count: 1,
+			wantMessage: "second.yaml has no $self of its own, so its relative reference './shared.yaml#/Pet' " +
+				"now resolves against the $self 'https://a.example.com/api' the joined document keeps from base.yaml: " +
+				"resolve or rebase it before joining",
+		},
+		{
+			name:  "several references",
+			count: 3,
+			wantMessage: "second.yaml has no $self of its own, so its 3 relative references (the first is './shared.yaml#/Pet') " +
+				"now resolve against the $self 'https://a.example.com/api' the joined document keeps from base.yaml: " +
+				"resolve or rebase them before joining",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := NewRelativeRefsRebasedWarning("./shared.yaml#/Pet", tt.count, "https://a.example.com/api", "base.yaml", "second.yaml")
+
+			assert.Equal(t, WarnRelativeRefsRebased, w.Category)
+			assert.Equal(t, "$self", w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Zero(t, w.Line)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{
+				"example":     "./shared.yaml#/Pet",
+				"count":       tt.count,
+				"kept":        "https://a.example.com/api",
+				"first_file":  "base.yaml",
+				"second_file": "second.yaml",
+			}, w.Context)
+		})
+	}
+}
+
+func TestNewUnrecognizedKeysDroppedWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		keys        []string
+		object      string
+		wantPath    string
+		wantMessage string
+	}{
+		{
+			name:     "one key on the root",
+			keys:     []string{"foo"},
+			object:   "the document root",
+			wantPath: "foo",
+			wantMessage: "unrecognized key 'foo' on the document root of second.yaml is not kept: " +
+				"the joined document carries only specification extensions (keys beginning x-)",
+		},
+		{
+			name:     "several keys on components",
+			keys:     []string{"alpha", "beta"},
+			object:   "components",
+			wantPath: "components.alpha",
+			wantMessage: "unrecognized keys 'alpha', 'beta' on components of second.yaml are not kept: " +
+				"the joined document carries only specification extensions (keys beginning x-)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := NewUnrecognizedKeysDroppedWarning(tt.keys, tt.object, tt.wantPath, "second.yaml", 4, 1)
+
+			assert.Equal(t, WarnUnrecognizedKeysDropped, w.Category)
+			assert.Equal(t, tt.wantPath, w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Equal(t, 4, w.Line)
+			assert.Equal(t, 1, w.Column)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{
+				"keys":   tt.keys,
+				"object": tt.object,
+			}, w.Context)
+		})
+	}
+}
+
+func TestNewSchemesNotStatedWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		keys        []string
+		wantMessage string
+	}{
+		{
+			name: "one path",
+			keys: []string{"/b"},
+			wantMessage: "the schemes of second.yaml (http, ws) are not stated on the operations of path '/b', since it is a $ref to " +
+				"a path item outside the document's paths: those operations are served over the scheme the joined document is fetched with",
+		},
+		{
+			name: "several paths",
+			keys: []string{"/a", "/b"},
+			wantMessage: "the schemes of second.yaml (http, ws) are not stated on the operations of paths '/a', '/b', since each is a $ref to " +
+				"a path item outside the document's paths: those operations are served over the scheme the joined document is fetched with",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newSchemesNotStatedWarning("second.yaml", []string{"http", "ws"}, tt.keys)
+
+			assert.Equal(t, WarnSchemesPerOperation, w.Category)
+			assert.Equal(t, "schemes", w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{"schemes": []string{"http", "ws"}, "paths": tt.keys}, w.Context)
+		})
+	}
 }
 
 func TestNewServersExtensionDroppedWarning(t *testing.T) {

@@ -631,7 +631,7 @@ oastools join [flags] <file1> <file2> [file3...]
 | `--path-strategy` | | Collision strategy for paths |
 | `--schema-strategy` | | Collision strategy for schemas/definitions |
 | `--component-strategy` | | Collision strategy for other components |
-| `--extension-strategy` | | Collision strategy for an `x-` extension, or another key the specification does not define, that two documents give different values: `accept-left` (default), `accept-right` or `fail`. Covers the document root and components only; no other node |
+| `--extension-strategy` | | Collision strategy for an `x-` extension that two documents give different values: `accept-left` (default), `accept-right` or `fail`. Covers the document root and components only; no other node |
 | `--rename-template` | | Go template for renamed schemas (default: `{{.Name}}_{{.Source}}`) |
 | `--operation-context` | | Enable operation-aware schema renaming |
 | `--primary-operation-policy` | | Policy for selecting primary operation: `first`, `most-specific`, `alphabetical` (default: `first`) |
@@ -667,7 +667,7 @@ oastools join [flags] <file1> <file2> [file3...]
 
 ### Extensions
 
-The joiner builds the document root and `components` itself, so it merges the `x-` extensions written on those two objects, key by key and in document order. `--extension-strategy` covers them only; no other node. An extension on any other object, such as `info`, a tag, a path item or a schema, travels with that object, and is lost with it when the join keeps another document's: a later document's `info`, or a tag that tag deduplication drops because an earlier document has one of that name. A key the specification does not define and that does not begin with `x-`, written on the root or on `components`, is carried and merged the same way: without a warning, and called an unrecognized key in a collision warning or error.
+The joiner builds the document root and `components` itself, so it merges the `x-` extensions written on those two objects, key by key and in document order. `--extension-strategy` covers them only; no other node. An extension on any other object, such as `info`, a tag, a path item or a schema, travels with that object, and is lost with it when the join keeps another document's: a later document's `info`, or a tag that tag deduplication drops because an earlier document has one of that name. A key the specification does not define and that does not begin with `x-`, written on the root or on `components`, is not carried. A warning names it only for YAML input, since the parser drops such a key from JSON input before the join sees it.
 
 ```yaml
 # first.yaml                  # second.yaml
@@ -695,7 +695,7 @@ paths: {/pets: ...}           paths: {/stores: ...}
 - Had the lists differed, had one document written none, or had `second.yaml`'s `basePath` been `/v2` (which makes each `basePath` part of the path keys), no document's list would be kept, and one warning would name every document that wrote one.
 - A document without paths serves nothing, so its list is neither kept nor compared, and the warning names it unless its list is the one kept.
 
-An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs is reported, and its own is dropped. `$self` means nothing before OAS 3.2, so an earlier document's is dropped without a report.
+An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs is reported, and its own is dropped. `$self` means nothing before OAS 3.2, so an earlier document's is dropped without a report, and counts as none. A later document with no `$self` of its own that holds a relative reference (a `$ref` or `operationRef` neither beginning `#` nor carrying a scheme, such as `./pets.yaml#/item`) is reported too, since in the joined document that reference resolves against the kept `$self` rather than beside the document it was written in; resolve or rebase such references before joining.
 
 ### Schema Renaming
 

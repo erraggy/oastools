@@ -433,12 +433,14 @@ func WithComponentStrategy(strategy CollisionStrategy) Option {
 	}
 }
 
-// WithExtensionStrategy sets the collision strategy for a specification
-// extension ("x-" key), or any other key the specification does not define,
-// that two documents give different values. It covers the document root and
-// components only; no other node. An extension anywhere else travels with its
-// object, and is lost with it when the join keeps another document's. Equal
-// values are not a collision, and the collision handler is not consulted.
+// WithExtensionStrategy sets the collision strategy for the document root and
+// components only; no other node. On those two objects it decides a
+// specification extension ("x-" key) that two documents give different
+// values, and any other key the specification does not define is not carried
+// and is reported as a WarnUnrecognizedKeysDropped warning. On any other
+// object, an extension or other key travels with its object, and is lost with
+// it when the join keeps another document's. Equal values are not a
+// collision, and the collision handler is not consulted.
 // Valid values are StrategyAcceptLeft (the default), StrategyAcceptRight and
 // StrategyFailOnCollision; the join refuses any other.
 func WithExtensionStrategy(strategy CollisionStrategy) Option {

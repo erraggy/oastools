@@ -3,7 +3,9 @@ package joiner
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -237,22 +239,24 @@ components:
 	}
 }
 
-// One document writes the number as 3.0 and the other as the integer 3, so they
-// decode to different Go types, and are still the same value.
+// The YAML document writes the integer 3 and the JSON one 3.0, so they decode
+// to different Go types, and are still the same value.
 func TestJoinExtensionEqualNumbersAcrossFormatsAreSilent(t *testing.T) {
 	first := parseNamed(t, "first.yaml", `openapi: 3.1.0
 info:
   title: First
   version: 1.0.0
-x-rank: 3.0
+x-rank: 3
 paths: {}
 `)
 	second := parseNamed(t, "second.json", `{
   "openapi": "3.1.0",
   "info": {"title": "Second", "version": "1.0.0"},
-  "x-rank": 3,
+  "x-rank": 3.0,
   "paths": {}
 }`)
+	require.IsType(t, 0, first.Document.(*parser.OAS3Document).Extra["x-rank"])
+	require.IsType(t, 0.0, second.Document.(*parser.OAS3Document).Extra["x-rank"])
 	result, err := joinWith(StrategyFailOnCollision, first, second)
 	require.NoError(t, err)
 	assert.Empty(t, extensionWarnings(result))
@@ -419,6 +423,96 @@ x-audience: public
 	assert.Equal(t, 9, byPath["$self"].Line)
 	assert.Equal(t, 8, byPath["$self"].Column)
 	assert.Equal(t, "second.yaml", byPath["$self"].SourceFile)
+}
+
+// A key that holds a dot is located as that one key, not as a key of the same
+// spelling nested under its first part.
+func TestJoinExtensionDottedKeyLocation(t *testing.T) {
+	tests := []struct {
+		name     string
+		first    string
+		second   string
+		key      string
+		path     string
+		wantLine int
+		// wantSecondLine is the line of the key in the second document.
+		wantSecondLine int
+	}{
+		{
+			name: "on the document root",
+			first: `openapi: 3.1.0
+info:
+  title: First
+  version: 1.0.0
+x-team.owner: platform
+x-team:
+  owner: nested
+paths: {}
+`,
+			second: `openapi: 3.1.0
+info:
+  title: Second
+  version: 1.0.0
+paths: {}
+x-team:
+  owner: nested
+x-team.owner: payments
+`,
+			key:            "x-team.owner",
+			path:           "x-team.owner",
+			wantLine:       5,
+			wantSecondLine: 8,
+		},
+		{
+			name: "on components",
+			first: `openapi: 3.1.0
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+components:
+  x-team.owner: platform
+  x-team:
+    owner: nested
+`,
+			second: `openapi: 3.1.0
+info:
+  title: Second
+  version: 1.0.0
+paths: {}
+components:
+  x-team:
+    owner: nested
+  x-team.owner: payments
+`,
+			key:            "x-team.owner",
+			path:           "components.x-team.owner",
+			wantLine:       7,
+			wantSecondLine: 9,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Run("fail", func(t *testing.T) {
+				_, err := joinWith(StrategyFailOnCollision, parseNamed(t, "first.yaml", tt.first), parseNamed(t, "second.yaml", tt.second))
+				var collision *CollisionError
+				require.ErrorAs(t, err, &collision)
+				assert.Equal(t, tt.key, collision.Key)
+				assert.Equal(t, tt.path, collision.FirstPath)
+				assert.Equal(t, tt.path, collision.SecondPath)
+				assert.Equal(t, tt.wantLine, collision.FirstLine)
+				assert.Equal(t, tt.wantSecondLine, collision.SecondLine)
+			})
+			t.Run("accept-left", func(t *testing.T) {
+				result, err := joinWith(StrategyAcceptLeft, parseNamed(t, "first.yaml", tt.first), parseNamed(t, "second.yaml", tt.second))
+				require.NoError(t, err)
+				warnings := result.StructuredWarnings.ByCategory(WarnExtensionCollision)
+				require.Len(t, warnings, 1)
+				assert.Equal(t, tt.path, warnings[0].Path)
+				assert.Equal(t, tt.wantSecondLine, warnings[0].Line)
+			})
+		})
+	}
 }
 
 func TestJoinExtensionLeftOriginFollowsReplacement(t *testing.T) {
@@ -1156,11 +1250,331 @@ paths: {}
 	}
 }
 
-// The parser keeps any key it does not recognize beside the extensions, and the
-// join carries those the same way, under a name that does not call them
-// extensions.
-func TestJoinCarriesUnrecognizedRootKeys(t *testing.T) {
+// A later document that has no $self of its own resolved its relative
+// references beside itself, and in the joined document they resolve against
+// the $self the join keeps.
+func TestJoinSelfRebasesRelativeReferences(t *testing.T) {
+	const selfFirst = `openapi: 3.2.0
+$self: https://a.example.com/api
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`
+	const rebased = "second.yaml has no $self of its own, so its relative reference './shared.yaml#/Pet' " +
+		"now resolves against the $self 'https://a.example.com/api' the joined document keeps from first.yaml: " +
+		"resolve or rebase it before joining"
+	tests := []struct {
+		name        string
+		first       string
+		second      string
+		wantRebased []string
+		wantDropped []string
+	}{
+		{
+			name:  "no $self and a relative reference",
+			first: selfFirst,
+			second: `openapi: 3.2.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+			wantRebased: []string{rebased},
+		},
+		{
+			name:  "no $self and no reference",
+			first: selfFirst,
+			second: `openapi: 3.2.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+`,
+		},
+		{
+			name:  "no $self and only references into the document",
+			first: selfFirst,
+			second: `openapi: 3.2.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          $ref: '#/components/responses/Ok'
+components:
+  responses:
+    Ok:
+      description: ok
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Pet'
+  schemas:
+    Pet:
+      type: object
+`,
+		},
+		{
+			name:  "no $self and only absolute references",
+			first: selfFirst,
+			second: `openapi: 3.2.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: https://schemas.example.com/pet.yaml#/Pet
+`,
+		},
+		{
+			name:  "a 3.1 document's $self means nothing, so its relative reference is rebased",
+			first: selfFirst,
+			second: `openapi: 3.1.0
+$self: https://a.example.com/api
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+			wantRebased: []string{rebased},
+		},
+		{
+			name:  "the same $self",
+			first: selfFirst,
+			second: `openapi: 3.2.0
+$self: https://a.example.com/api
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+		},
+		{
+			name:  "a different $self is reported once, as dropped",
+			first: selfFirst,
+			second: `openapi: 3.2.0
+$self: https://b.example.com/api
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+			wantDropped: []string{"$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps " +
+				"'https://a.example.com/api' from first.yaml, and relative references in second.yaml were written against the one dropped"},
+		},
+		{
+			name: "a first document without $self",
+			first: `openapi: 3.2.0
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`,
+			second: `openapi: 3.2.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+		},
+		{
+			name: "a first document whose version has no $self",
+			first: `openapi: 3.1.0
+$self: https://a.example.com/api
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`,
+			second: `openapi: 3.1.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := joinWith(StrategyAcceptLeft, parseNamed(t, "first.yaml", tt.first), parseNamed(t, "second.yaml", tt.second))
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRebased, nilIfEmpty(result.StructuredWarnings.ByCategory(WarnRelativeRefsRebased).Strings()))
+			assert.Equal(t, tt.wantDropped, nilIfEmpty(result.StructuredWarnings.ByCategory(WarnSelfDropped).Strings()))
+		})
+	}
+}
+
+// The reference a rebase warning names is the first in sorted order, whatever
+// order the document is read in, and the warning counts every one.
+func TestJoinSelfRebasedExampleIsDeterministic(t *testing.T) {
+	first := parseNamed(t, "first.yaml", `openapi: 3.2.0
+$self: https://a.example.com/api
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`)
+	second := parseNamed(t, "second.yaml", `openapi: 3.2.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /a:
+    $ref: ./paths.yaml#/a
+  /b:
+    get:
+      responses:
+        '200':
+          $ref: ./responses.yaml#/Ok
+  /c:
+    get:
+      responses:
+        '200':
+          $ref: '#/components/responses/Ok'
+components:
+  responses:
+    Ok:
+      description: ok
+  schemas:
+    Pet:
+      $ref: ./schemas.yaml#/Pet
+    Tag:
+      $ref: ../common/tag.yaml
+    Owner:
+      $ref: https://schemas.example.com/owner.yaml
+`)
+	want := []string{"second.yaml has no $self of its own, so its 4 relative references (the first is '../common/tag.yaml') " +
+		"now resolve against the $self 'https://a.example.com/api' the joined document keeps from first.yaml: " +
+		"resolve or rebase them before joining"}
+	for range 20 {
+		result, err := joinWith(StrategyAcceptLeft, first, second)
+		require.NoError(t, err)
+		require.Equal(t, want, result.StructuredWarnings.ByCategory(WarnRelativeRefsRebased).Strings())
+	}
+}
+
+// The join carries only specification extensions from the root and components,
+// and names each document whose other keys it leaves out.
+func TestJoinKeepsOutUnrecognizedRootKeys(t *testing.T) {
 	t.Run("OAS 3", func(t *testing.T) {
+		first := parseNamed(t, "first.yaml", `openapi: 3.1.0
+info:
+  title: First
+  version: 1.0.0
+foo: bar
+x-a: 1
+paths: {}
+components:
+  bogus: 1
+`)
+		second := parseNamed(t, "second.yaml", `openapi: 3.1.0
+info:
+  title: Second
+  version: 1.0.0
+paths: {}
+zeta: 1
+foo: baz
+components:
+  other: 2
+  x-b: 2
+`)
+		for _, strategy := range []CollisionStrategy{StrategyAcceptLeft, StrategyFailOnCollision} {
+			t.Run(string(strategy), func(t *testing.T) {
+				result, err := joinWith(strategy, first, second)
+				require.NoError(t, err)
+				joined := result.Document.(*parser.OAS3Document)
+				assert.Equal(t, map[string]any{"x-a": 1}, joined.Extra)
+				assert.Equal(t, map[string]any{"x-b": 2}, joined.Components.Extra)
+				assert.Empty(t, extensionWarnings(result))
+				assert.Zero(t, result.CollisionCount)
+				dropped := result.StructuredWarnings.ByCategory(WarnUnrecognizedKeysDropped)
+				assert.Equal(t, []string{
+					"unrecognized key 'foo' on the document root of first.yaml is not kept: the joined document carries only specification extensions (keys beginning x-)",
+					"unrecognized key 'bogus' on components of first.yaml is not kept: the joined document carries only specification extensions (keys beginning x-)",
+					"unrecognized keys 'foo', 'zeta' on the document root of second.yaml are not kept: the joined document carries only specification extensions (keys beginning x-)",
+					"unrecognized key 'other' on components of second.yaml is not kept: the joined document carries only specification extensions (keys beginning x-)",
+				}, dropped.Strings())
+				require.Len(t, dropped, 4)
+				assert.Equal(t, 5, dropped[0].Line)
+				assert.Equal(t, 9, dropped[1].Line)
+				assert.Equal(t, 7, dropped[2].Line)
+				assert.Equal(t, 9, dropped[3].Line)
+				assert.Equal(t, []string{"foo", "components.bogus", "foo", "components.other"},
+					[]string{dropped[0].Path, dropped[1].Path, dropped[2].Path, dropped[3].Path})
+			})
+		}
+	})
+	t.Run("only unrecognized keys leave Extra nil", func(t *testing.T) {
 		first := parseNamed(t, "first.yaml", `openapi: 3.1.0
 info:
   title: First
@@ -1175,20 +1589,13 @@ info:
   title: Second
   version: 1.0.0
 paths: {}
-foo: baz
-components:
-  other: 2
 `)
 		result, err := joinWith(StrategyAcceptLeft, first, second)
 		require.NoError(t, err)
 		joined := result.Document.(*parser.OAS3Document)
-		assert.Equal(t, map[string]any{"foo": "bar"}, joined.Extra)
-		assert.Equal(t, map[string]any{"bogus": 1, "other": 2}, joined.Components.Extra)
-		w := result.StructuredWarnings.ByCategory(WarnExtensionCollision)
-		require.Len(t, w, 1)
-		assert.Equal(t, "unrecognized key 'foo' on the document root kept existing value: first.yaml -> second.yaml", w[0].Message)
-		assert.Equal(t, "foo", w[0].Path)
-		assert.Equal(t, 6, w[0].Line)
+		assert.Nil(t, joined.Extra)
+		assert.Nil(t, joined.Components.Extra)
+		assert.Len(t, result.StructuredWarnings.ByCategory(WarnUnrecognizedKeysDropped), 2)
 	})
 	t.Run("OAS 2", func(t *testing.T) {
 		first := parseNamed(t, "first.yaml", `swagger: '2.0'
@@ -1204,12 +1611,72 @@ info:
   version: 1.0.0
 paths: {}
 bar: 1
+x-k: 1
 `)
 		result, err := joinWith(StrategyAcceptLeft, first, second)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"foo": "bar", "bar": 1}, result.Document.(*parser.OAS2Document).Extra)
+		assert.Equal(t, map[string]any{"x-k": 1}, result.Document.(*parser.OAS2Document).Extra)
 		assert.Empty(t, extensionWarnings(result))
+		assert.Equal(t, []string{
+			"unrecognized key 'foo' on the document root of first.yaml is not kept: the joined document carries only specification extensions (keys beginning x-)",
+			"unrecognized key 'bar' on the document root of second.yaml is not kept: the joined document carries only specification extensions (keys beginning x-)",
+		}, result.StructuredWarnings.ByCategory(WarnUnrecognizedKeysDropped).Strings())
 	})
+}
+
+// The same documents written in JSON and in YAML join to the same extensions.
+func TestJoinExtensionsAgreeAcrossFormats(t *testing.T) {
+	yamlFirst := `openapi: 3.1.0
+info:
+  title: First
+  version: 1.0.0
+foo: bar
+x-a: 1
+paths: {}
+components:
+  bogus: 1
+  x-c: [1, 2]
+`
+	yamlSecond := `openapi: 3.1.0
+info:
+  title: Second
+  version: 1.0.0
+foo: baz
+x-b: {k: v}
+paths: {}
+components:
+  x-d: d
+`
+	jsonFirst := `{
+  "openapi": "3.1.0",
+  "info": {"title": "First", "version": "1.0.0"},
+  "foo": "bar",
+  "x-a": 1,
+  "paths": {},
+  "components": {"bogus": 1, "x-c": [1, 2]}
+}`
+	jsonSecond := `{
+  "openapi": "3.1.0",
+  "info": {"title": "Second", "version": "1.0.0"},
+  "foo": "baz",
+  "x-b": {"k": "v"},
+  "paths": {},
+  "components": {"x-d": "d"}
+}`
+	for _, strategy := range []CollisionStrategy{StrategyAcceptLeft, StrategyFailOnCollision} {
+		t.Run(string(strategy), func(t *testing.T) {
+			fromYAML, err := joinWith(strategy, parseNamed(t, "first.yaml", yamlFirst), parseNamed(t, "second.yaml", yamlSecond))
+			require.NoError(t, err)
+			fromJSON, err := joinWith(strategy, parseNamed(t, "first.json", jsonFirst), parseNamed(t, "second.json", jsonSecond))
+			require.NoError(t, err)
+			yamlDoc, jsonDoc := fromYAML.Document.(*parser.OAS3Document), fromJSON.Document.(*parser.OAS3Document)
+			assert.Equal(t, []string{"x-a", "x-b"}, slices.Sorted(maps.Keys(yamlDoc.Extra)))
+			assert.True(t, equalutil.JSONEqual(yamlDoc.Extra, jsonDoc.Extra), "root: YAML %v, JSON %v", yamlDoc.Extra, jsonDoc.Extra)
+			assert.Equal(t, []string{"x-c", "x-d"}, slices.Sorted(maps.Keys(yamlDoc.Components.Extra)))
+			assert.True(t, equalutil.JSONEqual(yamlDoc.Components.Extra, jsonDoc.Components.Extra),
+				"components: YAML %v, JSON %v", yamlDoc.Components.Extra, jsonDoc.Components.Extra)
+		})
+	}
 }
 
 func TestJoinOAS2ExtensionCollision(t *testing.T) {
@@ -1499,6 +1966,114 @@ paths:
           description: ok
 `},
 			wantDropped: serversDropped("doc0.yaml, doc1.yaml"),
+		},
+		{
+			name: "schemes differ and a path item is a $ref to another document",
+			docs: []string{`swagger: '2.0'
+info:
+  title: First
+  version: 1.0.0
+host: api.example.com
+schemes: [https]
+x-servers:
+  - url: https://api.example.com
+paths:
+  /a:
+    get:
+      schemes: [https]
+      responses:
+        '200':
+          description: ok
+`, `swagger: '2.0'
+info:
+  title: Second
+  version: 1.0.0
+host: api.example.com
+schemes: [http]
+x-servers:
+  - url: https://api.example.com
+paths:
+  /b:
+    $ref: ./ops.yaml#/b
+`},
+			wantDropped: serversDropped("doc0.yaml, doc1.yaml"),
+		},
+		{
+			name: "schemes differ and a path item is a $ref to a path that states its own",
+			docs: []string{`swagger: '2.0'
+info:
+  title: First
+  version: 1.0.0
+host: api.example.com
+schemes: [https]
+x-servers:
+  - url: https://api.example.com
+paths:
+  /a:
+    get:
+      schemes: [https]
+      responses:
+        '200':
+          description: ok
+`, `swagger: '2.0'
+info:
+  title: Second
+  version: 1.0.0
+host: api.example.com
+schemes: [http]
+x-servers:
+  - url: https://api.example.com
+paths:
+  /b:
+    get:
+      schemes: [http]
+      responses:
+        '200':
+          description: ok
+  /b2:
+    $ref: '#/paths/~1b'
+`},
+			wantExtra: map[string]any{"x-servers": []any{map[string]any{"url": "https://api.example.com"}}},
+		},
+		{
+			name: "schemes differ but every operation states its own",
+			docs: []string{`swagger: '2.0'
+info:
+  title: First
+  version: 1.0.0
+host: api.example.com
+schemes: [https]
+x-servers:
+  - url: https://api.example.com
+paths:
+  /pets1:
+    get:
+      schemes: [https]
+      responses:
+        '200':
+          description: ok
+`, `swagger: '2.0'
+info:
+  title: Second
+  version: 1.0.0
+host: api.example.com
+schemes: [http]
+x-servers:
+  - url: https://api.example.com
+paths:
+  /pets2:
+    get:
+      schemes: [https]
+      responses:
+        '200':
+          description: ok
+    post:
+      schemes: [http, https]
+      responses:
+        '200':
+          description: ok
+`},
+			wantExtra: map[string]any{"x-servers": []any{map[string]any{"url": "https://api.example.com"}}},
 		},
 		{
 			name: "served alike and equal",
@@ -1936,11 +2511,19 @@ func TestJoinOAS2RootServersInvariant(t *testing.T) {
 		for i, c := range cases {
 			docs[i] = c.document(i)
 		}
+		// OAS 2.0 has one host, so documents with paths that name two cannot join.
+		hostMismatch := false
+		for _, c := range cases {
+			if c.paths && !strings.EqualFold(c.host, cases[firstServed(cases)].host) {
+				hostMismatch = true
+			}
+		}
 		result, err := New(DefaultConfig()).JoinParsed(docs)
-		if err != nil {
+		if hostMismatch {
 			require.ErrorContainsf(t, err, "OAS 2.0 has one host for every path", "%s", name)
 			continue
 		}
+		require.NoErrorf(t, err, "%s", name)
 		joins++
 		joined := result.Document.(*parser.OAS2Document)
 		kept, hasKept := joined.Extra["x-servers"]

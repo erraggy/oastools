@@ -105,11 +105,12 @@ type JoinerConfig struct {
 	SchemaStrategy CollisionStrategy
 	// ComponentStrategy defines strategy for other component collisions (parameters, responses, etc.)
 	ComponentStrategy CollisionStrategy
-	// ExtensionStrategy defines strategy for a specification extension ("x-"
-	// key) that two documents give different values, and for any other key
-	// the specification does not define that the parser kept beside them. It
-	// covers the document root and components only; no other node. An
-	// extension anywhere else travels with the object that holds it, and is
+	// ExtensionStrategy covers the document root and components only; no other
+	// node. On those two objects it is the strategy for a specification
+	// extension ("x-" key) that two documents give different values, and any
+	// other key the specification does not define is not carried and is
+	// reported as a WarnUnrecognizedKeysDropped warning. On any other object,
+	// an extension or other key travels with the object that holds it, and is
 	// lost with that object when the join keeps another document's. Equal
 	// values are not a collision. Valid values are StrategyAcceptLeft,
 	// StrategyAcceptRight and StrategyFailOnCollision. Left empty, it is
@@ -356,9 +357,8 @@ const (
 	sectionPaths       = "paths"
 	sectionWebhooks    = "webhooks"
 
-	// sectionRootExtensions and sectionComponentsExtensions hold the keys of the
-	// Extra maps on the document root and on components: the extensions, and
-	// any other key the specification does not define.
+	// sectionRootExtensions and sectionComponentsExtensions hold the
+	// specification extensions on the document root and on components.
 	sectionRootExtensions       = "document root"
 	sectionComponentsExtensions = "components object"
 )

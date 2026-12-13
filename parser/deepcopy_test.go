@@ -751,3 +751,24 @@ func TestDeepCopyExtensionValueIsDeep(t *testing.T) {
 	assert.Equal(t, 3, DeepCopyExtensionValue(3))
 	assert.Nil(t, DeepCopyExtensionValue(nil))
 }
+
+// A nil list or map is absent, and an empty one is written, so a copy keeps
+// the difference.
+func TestDeepCopyExtensionValueKeepsNilContainers(t *testing.T) {
+	assert.Equal(t, []any(nil), DeepCopyExtensionValue([]any(nil)))
+	assert.Equal(t, map[string]any(nil), DeepCopyExtensionValue(map[string]any(nil)))
+	assert.Equal(t, []any{}, DeepCopyExtensionValue([]any{}))
+	assert.NotNil(t, DeepCopyExtensionValue([]any{}))
+	assert.Equal(t, map[string]any{}, DeepCopyExtensionValue(map[string]any{}))
+	assert.NotNil(t, DeepCopyExtensionValue(map[string]any{}))
+
+	src := map[string]any{
+		"x-list": []any(nil),
+		"x-map":  map[string]any(nil),
+		"x-nested": map[string]any{
+			"list": []any(nil),
+			"map":  map[string]any(nil),
+		},
+	}
+	assert.Equal(t, src, DeepCopyExtensions(src))
+}

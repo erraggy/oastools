@@ -1101,6 +1101,77 @@ func TestMountLeavesASettledDocumentAlone(t *testing.T) {
 		assert.Same(t, second, sources[1])
 	})
 
+	t.Run("schemes differ but every operation states its own", func(t *testing.T) {
+		first := swaggerAt("api.example.com", []string{"https"}, "/pets", "a")
+		first.Paths["/pets"].Get.Schemes = []string{"https"}
+		second := swaggerAt("api.example.com", []string{"http"}, "/cats", "b")
+		second.Paths["/cats"].Get.Schemes = []string{"https"}
+		sources := []*parser.OAS2Document{first, second}
+		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
+		result := &JoinResult{}
+		moved, err := New(DefaultConfig()).mountOAS2(sources, docs, result)
+		require.NoError(t, err)
+		assert.False(t, moved)
+		assert.Same(t, first.Paths["/pets"], sources[0].Paths["/pets"])
+		assert.Same(t, second.Paths["/cats"], sources[1].Paths["/cats"])
+		assert.Len(t, result.StructuredWarnings.ByCategory(WarnSchemesPerOperation), 1)
+	})
+
+	t.Run("schemes differ and path items are $refs to another document", func(t *testing.T) {
+		first := swaggerAt("api.example.com", []string{"https"}, "/pets", "a")
+		first.Paths["/pets"].Get.Schemes = []string{"https"}
+		second := swaggerAt("api.example.com", []string{"http"}, "/cats", "b")
+		second.Paths = parser.Paths{
+			"/dogs":  {Ref: "./ops.yaml#/dogs"},
+			"/cats":  {Ref: "./ops.yaml#/cats"},
+			"/ants":  {Ref: "./ops.yaml#/ants"},
+			"/eels":  {Ref: "./ops.yaml#/eels"},
+			"/bees":  {Ref: "#/definitions/Bees"},
+			"/local": {Ref: "#/paths/~1birds"},
+			"/birds": {Get: &parser.Operation{OperationID: "birds", Schemes: []string{"http"}}},
+			"/loop1": {Ref: "#/paths/~1loop2"},
+			"/loop2": {Ref: "#/paths/~1loop1"},
+		}
+		sources := []*parser.OAS2Document{first, second}
+		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
+		result := &JoinResult{}
+		moved, err := New(DefaultConfig()).mountOAS2(sources, docs, result)
+		require.NoError(t, err)
+		assert.True(t, moved)
+		assert.Equal(t, []string{
+			"the schemes of second.yaml (http) are not stated on the operations of paths '/ants', '/bees', '/cats', '/dogs', '/eels', since each is a $ref to " +
+				"a path item outside the document's paths: those operations are served over the scheme the joined document is fetched with",
+			"the documents name different schemes, so each document's schemes are stated on its own operations and the joined document has none of its own",
+		}, result.StructuredWarnings.ByCategory(WarnSchemesPerOperation).Strings())
+	})
+
+	t.Run("a $ref path item under a basePath that differs, with the same schemes", func(t *testing.T) {
+		first := swaggerAt("api.example.com", []string{"https"}, "/pets", "a")
+		first.BasePath = "/v1"
+		second := swaggerAt("api.example.com", []string{"https"}, "/cats", "b")
+		second.BasePath = "/v2"
+		second.Paths["/dogs"] = &parser.PathItem{Ref: "./ops.yaml#/dogs"}
+		sources := []*parser.OAS2Document{first, second}
+		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
+		result := &JoinResult{}
+		moved, err := New(DefaultConfig()).mountOAS2(sources, docs, result)
+		require.NoError(t, err)
+		assert.True(t, moved)
+		assert.Empty(t, result.StructuredWarnings.ByCategory(WarnSchemesPerOperation))
+	})
+
+	t.Run("schemes differ and one operation takes its document's", func(t *testing.T) {
+		first := swaggerAt("api.example.com", []string{"https"}, "/pets", "a")
+		first.Paths["/pets"].Get.Schemes = []string{"https"}
+		second := swaggerAt("api.example.com", []string{"http"}, "/cats", "b")
+		sources := []*parser.OAS2Document{first, second}
+		docs := []parser.ParseResult{parsedAsOAS2(first, "first.yaml"), parsedAsOAS2(second, "second.yaml")}
+		moved, err := New(DefaultConfig()).mountOAS2(sources, docs, &JoinResult{})
+		require.NoError(t, err)
+		assert.True(t, moved)
+		assert.Equal(t, []string{"http"}, sources[1].Paths["/cats"].Get.Schemes)
+	})
+
 	t.Run("a document at the root beside one under a prefix", func(t *testing.T) {
 		first := swaggerAt("api.example.com", nil, "/pets", "a")
 		first.BasePath = "/v1"
