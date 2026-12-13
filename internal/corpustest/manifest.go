@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -144,7 +145,11 @@ func decodeManifest(data []byte, strict bool) ([]source, error) {
 	if err := dec.Decode(&sources); err != nil {
 		return nil, fmt.Errorf("corpustest: decoding manifest: %w", err)
 	}
-	if strict && dec.More() {
+	if !strict {
+		return sources, nil
+	}
+	// Only the end of the input may follow the array.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("corpustest: manifest has data after its array")
 	}
 	return sources, nil
@@ -157,6 +162,7 @@ func checkManifest(sources []source, pinsRequired bool) error {
 	}
 	var errs []error
 	names := make(map[string]bool, len(sources))
+	foldedNames := make(map[string]string, len(sources))
 	filenames := make(map[string]bool, len(sources))
 	folded := make(map[string]string, len(sources))
 	commits := make(map[string]string, len(sources))
@@ -168,6 +174,13 @@ func checkManifest(sources []source, pinsRequired bool) error {
 			errs = append(errs, fmt.Errorf("corpustest: duplicate name %s", s.Name))
 		}
 		names[s.Name] = true
+		// A name is a record's file name and an output directory's name, which a
+		// case-insensitive file system stores as one.
+		nameKey := strings.ToLower(s.Name)
+		if prev, ok := foldedNames[nameKey]; ok && prev != s.Name {
+			errs = append(errs, fmt.Errorf("corpustest: names %s and %s differ only in case", prev, s.Name))
+		}
+		foldedNames[nameKey] = s.Name
 		if filenames[s.Filename] {
 			errs = append(errs, fmt.Errorf("corpustest: duplicate filename %s", s.Filename))
 		}

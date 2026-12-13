@@ -107,7 +107,7 @@ var allFixTypes = []fixer.FixType{
 // case-insensitive volume, and a symbolic link into the repository, so when
 // root exists, the nearest part of dir that exists has its symbolic links
 // resolved, and it and each directory above it is compared with root as a
-// file.
+// file. A dir that holds the repository is refused the same two ways.
 func checkFullDir(dir, root string) error {
 	if !filepath.IsAbs(root) {
 		return fmt.Errorf("-corpus.full=%s: cannot locate the repository: its path %q is not absolute, as when the tests are built with -trimpath; run them without -trimpath", dir, root)
@@ -118,11 +118,36 @@ func checkFullDir(dir, root string) error {
 	if rel, err := filepath.Rel(root, filepath.Clean(dir)); err == nil && (rel == "." || filepath.IsLocal(rel)) {
 		return fmt.Errorf("-corpus.full=%s: is inside the repository %s; choose a directory outside it", dir, root)
 	}
-	rootInfo, err := os.Stat(root)
-	if err == nil {
-		return checkNotRoot(dir, root, rootInfo)
+	if rel, err := filepath.Rel(filepath.Clean(dir), root); err == nil && filepath.IsLocal(rel) {
+		return fmt.Errorf("-corpus.full=%s: holds the repository %s; choose a directory beside it or elsewhere", dir, root)
 	}
 	// Without root on disk, the comparison of the paths is all there is.
+	if rootInfo, err := os.Stat(root); err == nil {
+		if err := checkNotRoot(dir, root, rootInfo); err != nil {
+			return err
+		}
+		return checkNotAboveRoot(dir, root)
+	}
+	return nil
+}
+
+// checkNotAboveRoot refuses a dir that exists and is, as a file, a directory
+// above root once root's symbolic links are resolved: a run removes entries of
+// dir by name, and one of them would hold the repository.
+func checkNotAboveRoot(dir, root string) error {
+	dirInfo, statErr := os.Stat(dir)
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		resolved = root
+	}
+	for p := filepath.Dir(resolved); statErr == nil; p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil && os.SameFile(info, dirInfo) {
+			return fmt.Errorf("-corpus.full=%s: holds the repository %s; choose a directory beside it or elsewhere", dir, root)
+		}
+		if filepath.Dir(p) == p {
+			break
+		}
+	}
 	return nil
 }
 
@@ -289,6 +314,21 @@ func TestCheckFullDir(t *testing.T) {
 		assert.ErrorContains(t, checkFullDir(filepath.Join(toRoot, "out", "full"), root), "through "+toRoot+";")
 		assert.ErrorContains(t, checkFullDir(filepath.Join(toInside, "full"), root), "through "+toInside+";")
 		require.NoError(t, checkFullDir(filepath.Join(links, "full"), root))
+	})
+
+	t.Run("a directory that holds the repository", func(t *testing.T) {
+		above := t.TempDir()
+		root := filepath.Join(above, "Checkout")
+		require.NoError(t, os.Mkdir(root, 0o750))
+		assert.ErrorContains(t, checkFullDir(above, root), "holds the repository")
+		assert.ErrorContains(t, checkFullDir(filepath.Dir(above), root), "holds the repository")
+		require.NoError(t, checkFullDir(filepath.Join(above, "full"), root))
+
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(above, link); err != nil {
+			t.Skipf("no symbolic links here: %v", err)
+		}
+		assert.ErrorContains(t, checkFullDir(link, root), "holds the repository")
 	})
 
 	t.Run("the repository spelled in another case", func(t *testing.T) {

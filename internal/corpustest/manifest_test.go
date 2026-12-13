@@ -119,6 +119,9 @@ func TestParseManifest_Invalid(t *testing.T) {
 		{"oasVersion not a version", `"oasVersion": "2.0"`, `"oasVersion": "|"`, `oasVersion "|" is not an OAS version`},
 		{"oasVersion with two parts for OAS 3", `"oasVersion": "3.1.0"`, `"oasVersion": "3.1"`, `oasVersion "3.1" is not an OAS version`},
 		{"trailing data", "]\n", "]\n[]", "data after its array"},
+		{"trailing bracket", "]\n", "]\n]", "data after its array"},
+		{"trailing brace", "]\n", "]\n}", "data after its array"},
+		{"names differ in case", `"name": "Big"`, `"name": "SMALL"`, "names Small and SMALL differ only in case"},
 		{"empty", validManifest, "[]", "no entries"},
 	}
 	for _, tt := range tests {
