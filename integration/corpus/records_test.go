@@ -26,6 +26,7 @@ import (
 
 var (
 	updateRecords = flag.Bool("corpus.update", false, "rewrite testdata/corpus/records instead of comparing")
+	vendoredOnly  = flag.Bool("corpus.vendored", false, "run only the documents committed under testdata/corpus/vendored, which are the ones CI has")
 	fullRecordDir = flag.String("corpus.full", "", "also write each record with every message list unabridged, and every output document, under the absolute `dir`, which must be new, empty, or one an earlier run wrote")
 )
 
@@ -57,6 +58,9 @@ func TestCorpusRecords(t *testing.T) {
 	for _, spec := range corpustest.Corpus {
 		known[spec.Name+".txt"] = true
 		names[spec.Name] = true
+		if *vendoredOnly && !spec.Vendored {
+			continue
+		}
 		t.Run(spec.Name, func(t *testing.T) {
 			// A document that is skipped or fails leaves no earlier output behind.
 			if full != "" {

@@ -18,7 +18,7 @@ GOVULNCHECK_VERSION=v1.10.0
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
-QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage corpus-download corpus-update corpus-record corpus-check test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
+QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage corpus-download corpus-update corpus-record corpus-check corpus-check-vendored test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
 $(QUALITY_TARGETS): export GOTOOLCHAIN = auto
 
 # Default target
@@ -254,20 +254,22 @@ vuln:
 	@echo "Running govulncheck $(GOVULNCHECK_VERSION)..."
 	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
-## check: Run check-ci and integration-test-scenarios, then git status
+## check: Run check-ci, integration-test-scenarios and corpus-check-vendored, then git status
 ##
-## CI runs both on a pull request, and corpus-check as well, which check leaves
-## out. The race detector and the docs build run on main only.
+## These are what CI runs on a pull request: its corpus-check compares the
+## records of the committed corpus documents, the only ones it has, and
+## corpus-check-vendored compares the same ones. The race detector and the docs
+## build run on main only.
 .PHONY: check
-check: check-ci integration-test-scenarios
+check: check-ci integration-test-scenarios corpus-check-vendored
 	@echo "Running git status..."
 	@git status
 
 ## check-ci: Run tidy, fmt, lint, lint-md, vuln, build-examples, and test
 ##
 ## The build job of CI runs this. The integration job of CI runs the
-## integration scenarios, which check also runs, and corpus-check, which check
-## does not.
+## integration scenarios and corpus-check, which check covers with
+## integration-test-scenarios and corpus-check-vendored.
 .PHONY: check-ci
 check-ci: tidy fmt lint lint-md vuln build-examples test
 
@@ -577,6 +579,11 @@ corpus-record:
 corpus-check:
 	@$(call corpus-records,)
 
+## corpus-check-vendored: Compare the records of the committed corpus documents only, as CI does
+.PHONY: corpus-check-vendored
+corpus-check-vendored:
+	@$(call corpus-records,-corpus.vendored)
+
 ## bench-corpus: Run corpus benchmarks (requires -tags=corpus)
 ## Note: Corpus benchmarks require large specs and more memory.
 ## These are excluded from regular benchmark runs to prevent memory exhaustion.
@@ -713,6 +720,7 @@ help:
 	@echo "  2. make test-corpus-short  # Run tests (excludes large specs)"
 	@echo "  3. make test-corpus        # Run the TestCorpus_ tests outside integration/corpus"
 	@echo "  4. make corpus-check       # Compare each document's record (testdata/corpus/records)"
+	@echo "     make check runs corpus-check-vendored: the committed documents only, as CI does"
 	@echo "     make corpus-record      # Rewrite the records after a behavior change"
 	@echo "     make corpus-update      # Move the pins, then corpus-download and corpus-record"
 	@echo ""

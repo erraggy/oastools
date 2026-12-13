@@ -21,8 +21,9 @@ expected validation result, is `internal/corpustest/sources.json`.
   validate, fix, convert, generate, diff and join report for it, and a sha256 of
   each output (overlay, walk, the HTTP validator and the builder are not
   recorded). CI compares the records of the five vendored documents on every
-  change; `make corpus-check` compares every document's record whose document is
-  present, and `make corpus-record` rewrites them. `records/README.md` explains
+  change, and so does `make check` (`make corpus-check-vendored`); `make
+  corpus-check` compares every document's record whose document is present, and
+  `make corpus-record` rewrites them. `records/README.md` explains
   the layout.
 
 To compare two revisions, run `go test -tags=integration ./integration/corpus

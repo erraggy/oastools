@@ -27,7 +27,8 @@ INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v
 CI runs the scenarios and harness tests on every pull request, and `make
 corpus-check`, which compares the records of the five corpus documents
 committed under `testdata/corpus/vendored/` (the records of the downloaded
-ones skip). Its `make check-ci` runs the tests under `corpus/` that need no
+ones skip). `make check` compares the same five with `make
+corpus-check-vendored`. Its `make check-ci` runs the tests under `corpus/` that need no
 build tag, one of which checks that every manifest entry has a record whose
 first line matches it. CI runs no other test under `corpus/`; locally, a test of a
 downloaded document skips unless `make corpus-download` has fetched it.
