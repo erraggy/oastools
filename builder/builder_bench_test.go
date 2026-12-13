@@ -241,7 +241,7 @@ func BenchmarkOASTag(b *testing.B) {
 
 		b.ReportAllocs()
 		for b.Loop() {
-			_ = builder.applyOASTag(schema, tag, reflect.TypeFor[int](), "F")
+			_ = builder.applyOASTag(schema, tag, reflect.TypeFor[int](), reflect.StructField{Name: "F", Type: reflect.TypeFor[int]()})
 		}
 	})
 

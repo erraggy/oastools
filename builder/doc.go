@@ -286,6 +286,11 @@
 //
 //	Count int `json:"count" oas:"enum=1|2|3,example=2"` // enum: [1, 2, 3], example: 2
 //
+// A time.Duration field is an integer of nanoseconds, and also takes a value in
+// time.ParseDuration's form:
+//
+//	Wait time.Duration `json:"wait" oas:"example=1s"` // example: 1000000000
+//
 // A value that is not what its key takes fails the build. That covers enum,
 // example and default on an integer, number or boolean field, the bounds and
 // counts, and the keys that take true or false:

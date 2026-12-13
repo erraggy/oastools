@@ -322,6 +322,33 @@ description: d
 $ref: `+oas3Ref+`
 description: d
 `),
+		fieldCase("duration values", struct {
+			F *time.Duration `json:"f" oas:"example=1s,default=250,enum=1ms|2,minimum=1us,maximum=1h,nullable=false"`
+		}{}, `
+type: integer
+format: int64
+example: 1000000000
+default: 250
+enum: [1000000, 2]
+minimum: 1000
+maximum: 3600000000000
+`, `
+type: integer
+format: int64
+example: 1000000000
+default: 250
+enum: [1000000, 2]
+minimum: 1000
+maximum: 3600000000000
+`, `
+type: integer
+format: int64
+example: 1000000000
+default: 250
+enum: [1000000, 2]
+minimum: 1000
+maximum: 3600000000000
+`),
 		fieldCase("writeOnly and deprecated", struct {
 			F string `json:"f" oas:"writeOnly=true,deprecated=true"`
 		}{},
@@ -1120,13 +1147,14 @@ func TestCopySchemaCopiesAStringTypeList(t *testing.T) {
 }
 
 type tagFaults struct {
-	Count int     `json:"count" oas:"enum=1|x|2.5,example=two,default=1e3"`
-	Ratio float64 `json:"ratio" oas:"example=NaN,default=Inf,enum=0.5|0x1p4,minimum=low,maximum=Infinity"`
-	On    *bool   `json:"on" oas:"default=yes,example=True"`
-	Name  string  `json:"name" oas:"minLength=one,maxLength=-1,enum=1|true,default=5,readOnly=yes,required=1"`
-	Tags  []int   `json:"tags" oas:"minItems=few,maxItems=1e2,enum=1|2,writeOnly=TRUE,deprecated=no"`
-	Twice int     `json:"twice" oas:"enum=x|x,nullable=yes"`
-	Big   uint64  `json:"big" oas:"default=18446744073709551615,enum=-9223372036854775808|18446744073709551615"`
+	Count int           `json:"count" oas:"enum=1|x|2.5,example=two,default=1e3"`
+	Ratio float64       `json:"ratio" oas:"example=NaN,default=Inf,enum=0.5|0x1p4,minimum=low,maximum=Infinity"`
+	On    *bool         `json:"on" oas:"default=yes,example=True"`
+	Name  string        `json:"name" oas:"minLength=one,maxLength=-1,enum=1|true,default=5,readOnly=yes,required=1"`
+	Tags  []int         `json:"tags" oas:"minItems=few,maxItems=1e2,enum=1|2,writeOnly=TRUE,deprecated=no"`
+	Twice int           `json:"twice" oas:"enum=x|x,nullable=yes"`
+	Big   uint64        `json:"big" oas:"default=18446744073709551615,enum=-9223372036854775808|18446744073709551615"`
+	Wait  time.Duration `json:"wait" oas:"default=soon,minimum=later,example=1s"`
 }
 
 // A tag value that is not what its key takes fails the build, and names the
@@ -1144,7 +1172,7 @@ func TestUnreadableTagValueFailsTheBuild(t *testing.T) {
 			const at = "  - schema github.com/erraggy/oastools/builder.tagFaults."
 			lines := strings.Split(err.Error(), "\n")
 			require.NotEmpty(t, lines)
-			assert.Equal(t, "builder: 21 error(s):", lines[0])
+			assert.Equal(t, "builder: 23 error(s):", lines[0])
 			var got []string
 			for _, line := range lines[1:] {
 				rest, found := strings.CutPrefix(line, at)
@@ -1173,6 +1201,8 @@ func TestUnreadableTagValueFailsTheBuild(t *testing.T) {
 				`Tags: oas tag: writeOnly value "TRUE" is not true or false`,
 				`Twice: oas tag: enum value "x" is not an integer`,
 				`Twice: oas tag: nullable value "yes" is not true or false`,
+				`Wait: oas tag: default value "soon" is not an integer or a duration`,
+				`Wait: oas tag: minimum value "later" is not a number or a duration`,
 			}, got)
 		})
 	}

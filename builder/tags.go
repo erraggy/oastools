@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -123,9 +124,10 @@ func parseOASTag(tag string) map[string]string {
 
 // applyOASTag applies oas tag options to a schema, spelled for b's version.
 // Returns a new schema with the tag options applied. A value that is not what
-// its key takes is recorded as an error, which fails the build, against the
-// field named name of the struct type owner.
-func (b *Builder) applyOASTag(schema *parser.Schema, tag string, owner reflect.Type, name string) *parser.Schema {
+// its key takes is recorded as an error, which fails the build, against field
+// of the struct type owner. A time.Duration field also takes a value in
+// time.ParseDuration's form, written as the nanoseconds encoding/json sends.
+func (b *Builder) applyOASTag(schema *parser.Schema, tag string, owner reflect.Type, field reflect.StructField) *parser.Schema {
 	opts := parseOASTag(tag)
 	if len(opts) == 0 {
 		return schema
@@ -140,24 +142,41 @@ func (b *Builder) applyOASTag(schema *parser.Schema, tag string, owner reflect.T
 	fault := func(key, value, want string) {
 		faults = append(faults, &BuilderError{
 			Component: ComponentSchema,
-			Path:      describeType(owner) + "." + name,
+			Path:      describeType(owner) + "." + field.Name,
 			Message:   fmt.Sprintf("oas tag: %s value %q is not %s", key, value, want),
 		})
 	}
+	isDuration := valueType == "integer" && derefType(field.Type) == durationType
 	typed := func(key, value string) any {
 		v, ok := parseTagValue(value, valueType)
-		if !ok {
-			fault(key, value, tagTypeNames[valueType])
+		if ok {
+			return v
 		}
+		if isDuration {
+			if d, err := time.ParseDuration(value); err == nil {
+				return int64(d)
+			}
+			fault(key, value, "an integer or a duration")
+			return v
+		}
+		fault(key, value, tagTypeNames[valueType])
 		return v
 	}
 	number := func(key, value string) *float64 {
 		f, ok := tagNumber(value)
-		if !ok {
-			fault(key, value, tagTypeNames["number"])
+		if ok {
+			return &f
+		}
+		if isDuration {
+			if d, err := time.ParseDuration(value); err == nil {
+				f = float64(d)
+				return &f
+			}
+			fault(key, value, "a number or a duration")
 			return nil
 		}
-		return &f
+		fault(key, value, tagTypeNames["number"])
+		return nil
 	}
 	count := func(key, value string) *int {
 		n, err := strconv.Atoi(value)
@@ -341,6 +360,16 @@ func tagNumber(value string) (float64, bool) {
 		return 0, false
 	}
 	return f, true
+}
+
+var durationType = reflect.TypeFor[time.Duration]()
+
+// derefType returns the type t points to, however many pointers deep.
+func derefType(t reflect.Type) reflect.Type {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
 }
 
 // tagTypeNames names, for an error, the types a tag's value is read as.

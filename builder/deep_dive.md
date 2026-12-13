@@ -434,6 +434,8 @@ func main() {
 
 `enum` members, `example` and `default` are written as an integer, number or boolean on a field of that type, so `enum=1|2|3` on an `int` is `enum: [1, 2, 3]`. On any other field they are the text as written.
 
+A `time.Duration` field is an integer of nanoseconds, and also takes a value in `time.ParseDuration`'s form: `example=1s` is `example: 1000000000`.
+
 A value that is not what its key takes fails the build with an error naming the field, the key and the value. That covers `enum`, `example` and `default` on an integer, number or boolean field, the bounds and counts, and the keys that take `true` or `false`:
 
 ```go
