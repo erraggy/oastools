@@ -338,7 +338,7 @@ func TestCheckFullDir(t *testing.T) {
 		if _, err := os.Stat(upper); err != nil {
 			t.Skip("the temporary directory is on a case-sensitive volume")
 		}
-		assert.ErrorContains(t, checkFullDir(filepath.Join(upper, "out"), root), "through "+upper+";")
+		assert.ErrorContains(t, checkFullDir(filepath.Join(upper, "out"), root), "is inside the repository "+root)
 	})
 }
 

@@ -95,9 +95,21 @@ func removeStaleFullOutputs(dir string, names map[string]bool) ([]string, error)
 // the records are read relative to it.
 func TestRecordsMatchManifest(t *testing.T) {
 	dir := filepath.Join("..", "..", "testdata", "corpus", "records")
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	stored := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		stored[e.Name()] = true
+	}
 	for _, spec := range corpustest.Corpus {
 		t.Run(spec.Name, func(t *testing.T) {
 			first, err := firstLine(filepath.Join(dir, spec.Name+".txt"))
+			// A case-insensitive file system opens a record whose name differs
+			// only in case; a case-sensitive one does not.
+			if err == nil && !stored[spec.Name+".txt"] {
+				require.Failf(t, "corpus record misnamed",
+					"the record of %s is stored under a name that differs from %s.txt in case: run 'make corpus-record'", spec.Name, spec.Name)
+			}
 			if errors.Is(err, fs.ErrNotExist) {
 				require.Failf(t, "corpus record missing",
 					"%s has no record at testdata/corpus/records/%s.txt: run 'make corpus-download' and 'make corpus-record', and review the new file", spec.Name, spec.Name)

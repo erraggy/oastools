@@ -55,6 +55,12 @@ func (s source) repoRef() string {
 	return s.Repo + "@" + s.Ref
 }
 
+// repoRefKey is repoRef as a map key: GitHub reads an owner and a repository
+// name ignoring case, and a branch name exactly.
+func (s source) repoRefKey() string {
+	return strings.ToLower(s.Repo) + "@" + s.Ref
+}
+
 // downloadURL is where the entry's bytes come from.
 func (s source) downloadURL(rawBase string) string {
 	if !s.pinned() {
@@ -192,10 +198,10 @@ func checkManifest(sources []source, pinsRequired bool) error {
 		}
 		folded[key] = s.Filename
 		if pinsRequired && s.pinned() {
-			if prev, ok := commits[s.repoRef()]; ok && prev != s.Commit {
+			if prev, ok := commits[s.repoRefKey()]; ok && prev != s.Commit {
 				errs = append(errs, fmt.Errorf("corpustest: %s pins %s at %s, an earlier entry at %s", s.Name, s.repoRef(), s.Commit, prev))
 			}
-			commits[s.repoRef()] = s.Commit
+			commits[s.repoRefKey()] = s.Commit
 		}
 		if pinsRequired && i > 0 && s.SizeBytes < sources[i-1].SizeBytes {
 			errs = append(errs, fmt.Errorf("corpustest: %s (%d bytes) is listed after the larger %s", s.Name, s.SizeBytes, sources[i-1].Name))

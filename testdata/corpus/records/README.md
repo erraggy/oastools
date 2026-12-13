@@ -79,5 +79,5 @@ record with every list unabridged, and every output document: the written back
 document, the fix, convert and join outputs, and the generated `.go` files. The
 directory must be new, empty, or one an earlier run marked with a
 `.oastools-corpus-full` file, since a run replaces each document's record and
-output directory there, and removes those of a document it skips or that no
-manifest entry names.
+output directory there, and removes those of a document it skips, of one
+`-corpus.vendored` leaves out, and of a name no manifest entry has.

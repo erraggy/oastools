@@ -1,6 +1,7 @@
 package corpustest
 
 import (
+	"bufio"
 	"fmt"
 	"strings"
 	"testing"
@@ -352,6 +353,27 @@ func TestParseLsRemote(t *testing.T) {
 
 	_, err = parseLsRemote([]byte("nothex\trefs/heads/main\n"), "refs/heads/main")
 	assert.ErrorContains(t, err, "not a commit")
+
+	// A line longer than the scanner reads ends the scan, which is an error and
+	// not an absent head.
+	_, err = parseLsRemote([]byte(head+"\trefs/heads/main\n"+strings.Repeat("x", bufio.MaxScanTokenSize+1)), "refs/heads/main")
+	assert.ErrorContains(t, err, "reading what git ls-remote printed")
+}
+
+func TestCheckManifest_OneBranchOneCommit(t *testing.T) {
+	first := "0123456789abcdef0123456789abcdef01234567"
+	second := "89abcdef0123456789abcdef0123456789abcdef"
+	pair := func(repo, commit string) []source {
+		return []source{
+			{Name: "A", Repo: "Owner/Repo", Ref: "main", Commit: first},
+			{Name: "B", Repo: repo, Ref: "main", Commit: commit},
+		}
+	}
+	const want = "B pins"
+	assert.ErrorContains(t, checkManifest(pair("Owner/Repo", second), true), want)
+	assert.ErrorContains(t, checkManifest(pair("owner/repo", second), true), want, "a repository name is read ignoring case")
+	assert.NotContains(t, checkManifest(pair("owner/repo", first), true).Error(), want)
+	assert.NotContains(t, checkManifest(pair("owner/other", second), true).Error(), want)
 }
 
 func TestIsDocumentName(t *testing.T) {
@@ -391,11 +413,11 @@ func TestLoadManifest(t *testing.T) {
 
 	t.Run("any other fault loads and is reported", func(t *testing.T) {
 		for name, data := range map[string]string{
-			"valid with errors":         replaceOnce(t, validManifest, `"expectedErrors": 0`, `"expectedErrors": 1`),
-			"unknown field":             replaceOnce(t, validManifest, `"note": "A note."`, `"notes": "A note."`),
-			"names differ only in case": replaceOnce(t, validManifest, `"filename": "big.yaml"`, `"filename": "Small.json"`),
-			"listed out of order":       replaceOnce(t, validManifest, `"sizeBytes": 20`, `"sizeBytes": 5`),
-			"data after the array":      validManifest + "[]",
+			"valid with errors":             replaceOnce(t, validManifest, `"expectedErrors": 0`, `"expectedErrors": 1`),
+			"unknown field":                 replaceOnce(t, validManifest, `"note": "A note."`, `"notes": "A note."`),
+			"filenames differ only in case": replaceOnce(t, validManifest, `"filename": "big.yaml"`, `"filename": "Small.json"`),
+			"listed out of order":           replaceOnce(t, validManifest, `"sizeBytes": 20`, `"sizeBytes": 5`),
+			"data after the array":          validManifest + "[]",
 		} {
 			t.Run(name, func(t *testing.T) {
 				got, err := loadManifest([]byte(data))

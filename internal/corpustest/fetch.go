@@ -215,7 +215,7 @@ func (f *fetcher) update(ctx context.Context, manifestPath string) error {
 			break
 		}
 		if s.pinned() {
-			s.Commit = heads[s.repoRef()]
+			s.Commit = heads[s.repoRefKey()]
 		}
 		data, err := f.get(ctx, s.downloadURL(f.rawBase))
 		switch {
@@ -297,7 +297,7 @@ func (f *fetcher) resolveHeads(ctx context.Context, sources []source) (map[strin
 		if !s.pinned() {
 			continue
 		}
-		if _, done := heads[s.repoRef()]; done {
+		if _, done := heads[s.repoRefKey()]; done {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -312,7 +312,7 @@ func (f *fetcher) resolveHeads(ctx context.Context, sources []source) (map[strin
 		case !commitPattern.MatchString(head):
 			errs = append(errs, fmt.Errorf("corpustest: %s: resolving %s gave %q, not a commit", s.Name, s.repoRef(), head))
 		}
-		heads[s.repoRef()] = head
+		heads[s.repoRefKey()] = head
 	}
 	if err := stopped(ctx); err != nil {
 		errs = append(errs, err)
@@ -404,6 +404,9 @@ func parseLsRemote(out []byte, ref string) (string, error) {
 		if ok && name == ref {
 			found = append(found, commit)
 		}
+	}
+	if err := sc.Err(); err != nil {
+		return "", fmt.Errorf("reading what git ls-remote printed for %s: %w", ref, err)
 	}
 	if len(found) != 1 {
 		return "", fmt.Errorf("git ls-remote printed %d heads for %s, want 1", len(found), ref)

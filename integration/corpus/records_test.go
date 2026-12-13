@@ -59,10 +59,14 @@ func TestCorpusRecords(t *testing.T) {
 		known[spec.Name+".txt"] = true
 		names[spec.Name] = true
 		if *vendoredOnly && !spec.Vendored {
+			// A document that is left out leaves no earlier output behind.
+			if full != "" {
+				require.NoError(t, clearFullOutputs(full, spec.Name))
+			}
 			continue
 		}
 		t.Run(spec.Name, func(t *testing.T) {
-			// A document that is skipped or fails leaves no earlier output behind.
+			// Nor does one that is skipped or fails.
 			if full != "" {
 				require.NoError(t, clearFullOutputs(full, spec.Name))
 			}
@@ -77,6 +81,12 @@ func TestCorpusRecords(t *testing.T) {
 			p := filepath.Join(dir, spec.Name+".txt")
 			got := rec.short.String()
 			if *updateRecords {
+				// A case-insensitive file system would write into a record whose
+				// name differs only in case and keep that name, so the file is
+				// removed first.
+				if err := os.Remove(p); err != nil {
+					require.ErrorIs(t, err, fs.ErrNotExist)
+				}
 				require.NoError(t, os.WriteFile(p, []byte(got), 0o644))
 				return
 			}
