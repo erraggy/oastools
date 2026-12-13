@@ -358,9 +358,11 @@ Merge multiple OAS documents into one.
 | `dedup_mode` | string | What becomes of the names folded into the survivor: `remove` (default) deletes them and repoints their references, `pointer` keeps each one as a `$ref` to the survivor so every name still resolves |
 | `output` | string | File path to write the merged document |
 
-Path collision strategies: `accept-left`, `accept-right`, `fail`
+Path collision strategies: `accept-left`, `accept-right`, `fail`, `fail-on-paths`
 
-Schema collision strategies: `accept-left`, `accept-right`, `fail`, `rename`
+Schema collision strategies: `accept-left`, `accept-right`, `fail`, `rename-left`, `rename-right`, `deduplicate`, `deduplicate-or-rename`
+
+The tool has no option for `x-` extensions on the document root and `components`. When two documents give one key different values, the first value is kept with a warning, as `oastools join --extension-strategy accept-left` does.
 
 ---
 

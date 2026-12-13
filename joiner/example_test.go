@@ -1,6 +1,7 @@
 package joiner_test
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -989,4 +990,137 @@ components:
 	// Survivor: Inventory (generated: false)
 	//   folded: Common_depot (generated: true)
 	//   folded: Stock (generated: false)
+}
+
+// ExampleWithExtensionStrategy demonstrates choosing which document's value a
+// root or components extension keeps when two documents disagree, and
+// refusing the join instead.
+func ExampleWithExtensionStrategy() {
+	usersSpec := []byte(`openapi: "3.0.0"
+info:
+  title: Users API
+  version: "1.0"
+x-owner: identity-team
+paths:
+  /users:
+    get:
+      responses:
+        '200':
+          description: OK
+`)
+	ordersSpec := []byte(`openapi: "3.0.0"
+info:
+  title: Orders API
+  version: "1.0"
+x-owner: commerce-team
+paths:
+  /orders:
+    get:
+      responses:
+        '200':
+          description: OK
+`)
+
+	users, err := parser.ParseWithOptions(parser.WithBytes(usersSpec))
+	if err != nil {
+		log.Fatal(err)
+	}
+	orders, err := parser.ParseWithOptions(parser.WithBytes(ordersSpec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Keep the root extension of the later document.
+	result, err := joiner.JoinWithOptions(
+		joiner.WithParsed(*users, *orders),
+		joiner.WithExtensionStrategy(joiner.StrategyAcceptRight),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	doc := result.Document.(*parser.OAS3Document)
+	fmt.Println("x-owner:", doc.Extra["x-owner"])
+
+	// Refuse two documents that disagree on a root extension.
+	_, err = joiner.JoinWithOptions(
+		joiner.WithParsed(*users, *orders),
+		joiner.WithExtensionStrategy(joiner.StrategyFailOnCollision),
+	)
+	var collision *joiner.CollisionError
+	if errors.As(err, &collision) {
+		fmt.Printf("refused: %s %s\n", collision.Section, collision.Key)
+	}
+	// Output:
+	// x-owner: commerce-team
+	// refused: document root x-owner
+}
+
+// ExampleCollisionsError demonstrates reading every path a join refused. Two
+// or more refused paths come back as one *CollisionsError, and errors.As
+// still finds the first of them as a *CollisionError.
+func ExampleCollisionsError() {
+	firstSpec := []byte(`openapi: "3.0.0"
+info:
+  title: Pets API
+  version: "1.0"
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: OK
+  /owners:
+    get:
+      responses:
+        '200':
+          description: OK
+`)
+	secondSpec := []byte(`openapi: "3.0.0"
+info:
+  title: Pets API v2
+  version: "2.0"
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: OK
+  /owners:
+    get:
+      responses:
+        '200':
+          description: OK
+`)
+
+	first, err := parser.ParseWithOptions(parser.WithBytes(firstSpec))
+	if err != nil {
+		log.Fatal(err)
+	}
+	second, err := parser.ParseWithOptions(parser.WithBytes(secondSpec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = joiner.JoinWithOptions(
+		joiner.WithParsed(*first, *second),
+		joiner.WithPathStrategy(joiner.StrategyFailOnCollision),
+	)
+
+	// Every refused path is reported, not only the first.
+	var collisions *joiner.CollisionsError
+	if errors.As(err, &collisions) {
+		for _, c := range collisions.Collisions {
+			fmt.Printf("%s %s\n", c.Section, c.Key)
+		}
+	}
+
+	// errors.As still finds the first one as a *CollisionError.
+	var collision *joiner.CollisionError
+	if errors.As(err, &collision) {
+		fmt.Println("first:", collision.Key)
+	}
+	// Output:
+	// paths /owners
+	// paths /pets
+	// first: /owners
 }

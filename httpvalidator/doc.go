@@ -133,5 +133,5 @@
 //   - Array constraints (minItems, maxItems, uniqueItems)
 //   - Object constraints (required, properties, additionalProperties)
 //   - Composition (allOf, anyOf, oneOf)
-//   - Nullable fields (OAS 3.0 nullable, OAS 3.1 type arrays)
+//   - Nullable fields (OAS 2.0 x-nullable, OAS 3.0 nullable, OAS 3.1 type arrays)
 package httpvalidator
