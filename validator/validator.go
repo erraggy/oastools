@@ -296,18 +296,18 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	// The reference tracker reads the document on the first lookup that needs it.
 	switch doc := parseResult.Document.(type) {
 	case *parser.OAS3Document:
-		v.refTracker = newRefTrackerOAS3(doc)
 		v.securitySchemes = declaredSecuritySchemes(doc)
 		v.paramResolver = paramutil.NewOAS3Resolver(doc)
 		v.refs = buildOAS3ValidRefs(doc)
 		v.components = doc.Components
+		v.refTracker = newRefTrackerOAS3(doc)
 		v.refTracker.exact = v.refs.components
 	case *parser.OAS2Document:
-		v.refTracker = newRefTrackerOAS2(doc)
 		v.securitySchemes = nil
 		v.paramResolver = paramutil.NewOAS2Resolver(doc)
 		v.refs = buildOAS2ValidRefs(doc)
 		v.components = nil
+		v.refTracker = newRefTrackerOAS2(doc)
 		v.refTracker.exact = v.refs.components
 	}
 
