@@ -12,27 +12,31 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/erraggy/oastools/cmd/oastools/commands"
+	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/corpustest"
 	"github.com/erraggy/oastools/parser"
-	"github.com/erraggy/oastools/validator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 var (
 	updateRecords = flag.Bool("corpus.update", false, "rewrite testdata/corpus/records instead of comparing")
-	fullRecordDir = flag.String("corpus.full", "", "also write each record with every message list unabridged to `dir`")
+	fullRecordDir = flag.String("corpus.full", "", "also write each record with every message list unabridged, and every output document, under the absolute `dir`")
 )
 
 // recordsDir holds one committed record per corpus document.
 func recordsDir() string {
 	return filepath.Join(corpustest.CorpusDir(), "records")
 }
+
+// recordsReadme explains the records; it is the one other file recordsDir holds.
+const recordsReadme = "README.md"
 
 // TestCorpusRecords recomputes the record of each available corpus document
 // and compares it with the committed one, or rewrites it with -corpus.update.
@@ -43,10 +47,11 @@ func TestCorpusRecords(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
 	if *fullRecordDir != "" {
+		require.NoError(t, checkFullDir(*fullRecordDir, repoRoot()))
 		require.NoError(t, os.MkdirAll(*fullRecordDir, 0o755))
 	}
 
-	known := make(map[string]bool, len(corpustest.Corpus))
+	known := map[string]bool{recordsReadme: true}
 	for _, spec := range corpustest.Corpus {
 		known[spec.Name+".txt"] = true
 		t.Run(spec.Name, func(t *testing.T) {
@@ -102,32 +107,47 @@ func TestCorpusRecords(t *testing.T) {
 // record is a document's record twice over: short abridges long message
 // lists, full keeps every message.
 type record struct {
+	t           *testing.T
 	short, full strings.Builder
 	clean       *strings.Replacer
-	unstable    map[string]bool // steps whose output differs between runs
+	unstable    map[string]unstableStep
+	out         string // where every output document is written; empty without -corpus.full
+	ext         string // the source format's file extension
 }
 
-// unstableSteps names, per document, the steps whose output differs between
-// two runs of the same code. The short record writes "unstable" in place of
-// such a step's varying values; the full record keeps them.
-var unstableSteps = map[string][]string{
-	// The schemas "Model" and "model" both become the Go type Model, and
-	// which one is generated depends on map iteration order.
-	"OpenAI": {"generate"},
+// unstableStep says what of a step's record differs between two runs of the
+// same code. The short record writes "unstable" in its place; the full record
+// keeps the values.
+type unstableStep struct {
+	// paths matches the text of the messages whose path varies. Nil masks the
+	// step's whole message list.
+	paths *regexp.Regexp
 }
 
-func newRecord(name string) *record {
+// unstableSteps names, per document, the steps whose record varies between
+// runs.
+var unstableSteps = map[string]map[string]unstableStep{
+	// #590: the schemas "Model" and "model" both become the Go type Model and
+	// map iteration order picks the one generated, so the type count, the
+	// skipped schema's path and the generated files vary.
+	"OpenAI": {"generate": {paths: regexp.MustCompile(`^duplicate type name `)}},
+}
+
+func newRecord(t *testing.T, spec corpustest.SpecInfo) *record {
 	sep := string(filepath.Separator)
 	r := &record{
+		t: t,
 		clean: strings.NewReplacer(
 			corpustest.CorpusDir()+sep, "<corpus>/",
 			repoRoot()+sep, "<repo>/",
 			repoRoot(), "<repo>",
 		),
-		unstable: make(map[string]bool),
+		unstable: unstableSteps[spec.Name],
+		ext:      "." + spec.Format,
 	}
-	for _, step := range unstableSteps[name] {
-		r.unstable[step] = true
+	if *fullRecordDir != "" {
+		r.out = filepath.Join(*fullRecordDir, spec.Name)
+		require.NoError(t, os.RemoveAll(r.out))
 	}
 	return r
 }
@@ -148,7 +168,7 @@ func (r *record) printf(format string, args ...any) {
 func (r *record) varying(step, placeholder, actual string) {
 	actual = r.clean.Replace(actual) + "\n"
 	r.full.WriteString(actual)
-	if r.unstable[step] {
+	if _, ok := r.unstable[step]; ok {
 		r.short.WriteString(placeholder + "\n")
 		return
 	}
@@ -168,56 +188,49 @@ func (r *record) list(msgs []message) {
 	r.listIn("", msgs)
 }
 
-// listIn is list for a step that may be unstable, whose short record then
-// says only that the list is.
+// listIn is list for a step that may be unstable for this document.
 func (r *record) listIn(step string, msgs []message) {
 	for i := range msgs {
 		msgs[i].path = r.clean.Replace(msgs[i].path)
 		msgs[i].text = r.clean.Replace(msgs[i].text)
-	}
-	if r.unstable[step] {
-		r.short.WriteString("  list unstable\n")
-	} else {
-		for _, l := range listLines(msgs) {
-			r.short.WriteString("  " + l + "\n")
-		}
+		msgs[i].detail = r.clean.Replace(msgs[i].detail)
 	}
 	for _, l := range messageLines(msgs) {
 		r.full.WriteString("  " + l + "\n")
 	}
-}
-
-// issueMessages spells validator, converter and generator issues, which share
-// one type.
-func issueMessages(list []validator.ValidationError) []message {
-	msgs := make([]message, len(list))
-	for i, is := range list {
-		text := is.Message
-		if is.Context != "" {
-			text += " (context: " + is.Context + ")"
+	u, unstable := r.unstable[step]
+	if unstable && u.paths == nil {
+		r.short.WriteString("  list unstable\n")
+		return
+	}
+	short := msgs
+	if unstable {
+		short = slices.Clone(msgs)
+		for i := range short {
+			if u.paths.MatchString(short[i].text) {
+				short[i].path = "unstable"
+			}
 		}
-		msgs[i] = message{head: is.Severity.String(), path: is.Path, text: text}
 	}
-	return msgs
-}
-
-// marshalSHA256 marshals doc the way the CLI writes it and returns the bytes
-// with their hex sha256.
-func marshalSHA256(doc any, format parser.SourceFormat) ([]byte, string, error) {
-	data, err := commands.MarshalDocument(doc, format)
-	if err != nil {
-		return nil, "", err
+	for _, l := range listLines(short) {
+		r.short.WriteString("  " + l + "\n")
 	}
-	return data, sha256Hex(data), nil
 }
 
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+// writeOutput writes an output document under the -corpus.full directory.
+func (r *record) writeOutput(name string, data []byte) {
+	if r.out == "" {
+		return
+	}
+	require.True(r.t, filepath.IsLocal(name), "output name %q leaves the output directory", name)
+	p := filepath.Join(r.out, name)
+	require.NoError(r.t, os.MkdirAll(filepath.Dir(p), 0o755))
+	require.NoError(r.t, os.WriteFile(p, data, 0o644))
 }
 
-// fingerprint identifies the parsed document's content, so a step that changes
-// the shared parse result is caught.
+// fingerprint is the sha256 of the parsed document as encoding/json writes it.
+// It sees every field JSON writes, and not json:"-" fields, ParseResult.Data
+// or the source map.
 func fingerprint(t *testing.T, pr *parser.ParseResult) string {
 	t.Helper()
 	data, err := json.Marshal(pr.Document)
@@ -225,25 +238,15 @@ func fingerprint(t *testing.T, pr *parser.ParseResult) string {
 	return sha256Hex(data)
 }
 
-// convertTargets lists the versions a document of version is converted to.
-func convertTargets(version string) []string {
-	switch {
-	case strings.HasPrefix(version, "2."):
-		return []string{"3.0.3", "3.1.0", "3.2.0"}
-	case strings.HasPrefix(version, "3.0."):
-		return []string{"2.0", "3.1.0"}
-	case strings.HasPrefix(version, "3.1."):
-		return []string{"2.0", "3.0.3", "3.2.0"}
-	case strings.HasPrefix(version, "3.2."):
-		return []string{"2.0", "3.0.3", "3.1.0"}
-	}
-	return nil
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // buildRecord parses spec once and records each step run from that parse.
 func buildRecord(t *testing.T, spec corpustest.SpecInfo) *record {
 	t.Helper()
-	r := newRecord(spec.Name)
+	r := newRecord(t, spec)
 	r.printf("document %s  oas %s  %s  sha256 %s", spec.Name, spec.OASVersion, spec.Format, spec.SHA256)
 
 	start := time.Now()
@@ -265,12 +268,15 @@ func buildRecord(t *testing.T, spec corpustest.SpecInfo) *record {
 		if testing.Verbose() {
 			t.Logf("%s: %s", name, time.Since(start).Round(time.Millisecond))
 		}
-		assert.Equal(t, want, fingerprint(t, pr), "%s changed the shared parse result of %s", name, spec.Name)
+		require.Equal(t, want, fingerprint(t, pr), "%s changed the shared parse result of %s", name, spec.Name)
 	}
 
-	step("marshal", recordMarshal)
+	step("write back", recordWriteBack)
 	step("validate", recordValidate)
-	step("fix", recordFix)
+	step("fix default", func(r *record, pr *parser.ParseResult) { recordFix(r, pr, "default fix types", "fix-default") })
+	step("fix all", func(r *record, pr *parser.ParseResult) {
+		recordFix(r, pr, "all fix types", "fix-all", fixer.WithEnabledFixes(allFixTypes...))
+	})
 	for _, target := range convertTargets(pr.Version) {
 		step("convert "+target, func(r *record, pr *parser.ParseResult) { recordConvert(r, pr, target) })
 	}
@@ -294,12 +300,8 @@ func recordParse(r *record, pr *parser.ParseResult) {
 	r.printf("paths %d  operations %d  schemas %d", pr.Stats.PathCount, pr.Stats.OperationCount, pr.Stats.SchemaCount)
 }
 
-// recordMarshal records the parsed document written back in its own format,
-// for comparing with the outputs below.
-func recordMarshal(r *record, pr *parser.ParseResult) {
-	if _, sum, err := marshalSHA256(pr.Document, pr.SourceFormat); err != nil {
-		r.printf("marshaled: refused: %s", oneLine(err.Error()))
-	} else {
-		r.printf("marshaled sha256 %s", sum)
-	}
+// recordWriteBack records the parsed document written back in its own
+// format: an output whose sha256 equals it is the parse written back unchanged.
+func recordWriteBack(r *record, pr *parser.ParseResult) {
+	recordOutput(r, "written back", "written-back", pr.Document, pr.SourceFormat)
 }

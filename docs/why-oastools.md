@@ -16,20 +16,16 @@ Unlike many OpenAPI tools that pull in dozens of transitive dependencies, oastoo
 
 ## ✅ Battle-Tested Quality
 
-The entire toolchain is validated against a corpus of 10 real-world production APIs:
+The toolchain is run against a corpus of 24 public API documents. Each carries a checksum, and the 19 that come from GitHub are pinned to a commit:
 
-| Domain          | APIs                                    |
-|-----------------|-----------------------------------------|
-| FinTech         | Stripe, Plaid                           |
-| Developer Tools | GitHub, DigitalOcean                    |
-| Communications  | Discord (OAS 3.1)                       |
-| Enterprise      | Microsoft Graph (34MB, 18k+ operations) |
-| Location        | Google Maps                             |
-| Public          | US National Weather Service             |
-| Reference       | Petstore (OAS 2.0)                      |
-| Productivity    | Asana                                   |
+| OAS version | Documents |
+|-------------|-----------|
+| 2.0         | Petstore, Harbor, Docker Engine, Kubernetes |
+| 3.0         | Petstore, PayPal Invoicing, Box, Plaid, Asana, DigitalOcean, Stripe, GitHub, Microsoft Graph (45MB) |
+| 3.1         | Petstore, Scalar Galaxy, US National Weather Service, Adyen Checkout, Discord, OpenAI, GitHub |
+| 3.2         | two OpenAPI Initiative examples, Train Travel, Docker Engine |
 
-This corpus spans OAS 2.0 through 3.1, JSON and YAML formats, and document sizes from 20KB to 34MB.
+The corpus spans JSON and YAML and document sizes from 2KB to 45MB. What each command does on each document is recorded in `testdata/corpus/records/`, so a change in behavior shows up as a diff of those records.
 
 ## ⚡ Performance
 

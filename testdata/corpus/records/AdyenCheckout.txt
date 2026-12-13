@@ -4,14 +4,46 @@ document AdyenCheckout  oas 3.1.0  yaml  sha256 cf828de2fd6e9a62872435dd7606fa07
 version 3.1.0  format yaml
 errors 0  warnings 0
 paths 26  operations 28  schemas 264
-marshaled sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
+written back sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
 
 == validate (strict)
 errors 0  warnings 0
 
-== fix
+== fix (default fix types)
 fixes 0
 output sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
+output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
+
+== fix (all fix types)
+fixes 25
+  pruned-unused-schema components.schemas.AdditionalData3DSecure: removed unreferenced schema 'AdditionalData3DSecure'
+  pruned-unused-schema components.schemas.AdditionalDataAirline: removed unreferenced schema 'AdditionalDataAirline'
+  pruned-unused-schema components.schemas.AdditionalDataCarRental: removed unreferenced schema 'AdditionalDataCarRental'
+  pruned-unused-schema components.schemas.AdditionalDataCommon: removed unreferenced schema 'AdditionalDataCommon'
+  pruned-unused-schema components.schemas.AdditionalDataLevel23: removed unreferenced schema 'AdditionalDataLevel23'
+  pruned-unused-schema components.schemas.AdditionalDataLodging: removed unreferenced schema 'AdditionalDataLodging'
+  pruned-unused-schema components.schemas.AdditionalDataOpenInvoice: removed unreferenced schema 'AdditionalDataOpenInvoice'
+  pruned-unused-schema components.schemas.AdditionalDataOpi: removed unreferenced schema 'AdditionalDataOpi'
+  pruned-unused-schema components.schemas.AdditionalDataRatepay: removed unreferenced schema 'AdditionalDataRatepay'
+  pruned-unused-schema components.schemas.AdditionalDataRetry: removed unreferenced schema 'AdditionalDataRetry'
+  pruned-unused-schema components.schemas.AdditionalDataRisk: removed unreferenced schema 'AdditionalDataRisk'
+  pruned-unused-schema components.schemas.AdditionalDataRiskStandalone: removed unreferenced schema 'AdditionalDataRiskStandalone'
+  pruned-unused-schema components.schemas.AdditionalDataSubMerchant: removed unreferenced schema 'AdditionalDataSubMerchant'
+  pruned-unused-schema components.schemas.AdditionalDataTemporaryServices: removed unreferenced schema 'AdditionalDataTemporaryServices'
+  pruned-unused-schema components.schemas.AdditionalDataWallets: removed unreferenced schema 'AdditionalDataWallets'
+  pruned-unused-schema components.schemas.ResponseAdditionalData3DSecure: removed unreferenced schema 'ResponseAdditionalData3DSecure'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataBillingAddress: removed unreferenced schema 'ResponseAdditionalDataBillingAddress'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataCard: removed unreferenced schema 'ResponseAdditionalDataCard'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataCommon: removed unreferenced schema 'ResponseAdditionalDataCommon'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataDomesticError: removed unreferenced schema 'ResponseAdditionalDataDomesticError'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataInstallments: removed unreferenced schema 'ResponseAdditionalDataInstallments'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataNetworkTokens: removed unreferenced schema 'ResponseAdditionalDataNetworkTokens'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataOpi: removed unreferenced schema 'ResponseAdditionalDataOpi'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataSepa: removed unreferenced schema 'ResponseAdditionalDataSepa'
+  pruned-unused-schema components.schemas.ResponseAdditionalDataSwish: removed unreferenced schema 'ResponseAdditionalDataSwish'
+output sha256 d2dcb89cdc2630f43316ad4055f067feaf3de01aabb6c246be64d96c67fb77ae
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
 issues: critical 0  warning 80  info 62
@@ -20,7 +52,7 @@ issues: critical 0  warning 80  info 62
   39 x info paths: Inlined component header ref #/components/headers/Idempotency-Key
   23 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   5 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
-  sha256 5be0974a87b2284ef1abb47c912cfe43820d697a5c97f1574cdcab0f7c926ec3
+  sha256 of all 142 lines 5be0974a87b2284ef1abb47c912cfe43820d697a5c97f1574cdcab0f7c926ec3
 output sha256 100bbda93f059308808afdc8d7423f4d8d73370c461db14fabd567438a22ac6d
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 1911, column 30: line 1912, column 21: found a tab character where an indentation space is expected
 
@@ -46,11 +78,13 @@ other files (not hashed): README.md
 changes 0
 
 == join with itself (accept-left)
-version 3.1.0  collisions 399  warnings 290
+version 3.1.0
+collisions 399: 290 reported by a collision warning, 109 not reported
+warnings 290
   messages 290  kinds 2
   264 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/adyen-checkout-v71.yaml
   26 x warning path_collision paths: path '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
-  sha256 b01ee73500db3b98e21fa4f2684b06fb1285e762c31c8fb5f8ffa6ca28d1c15d
+  sha256 of all 290 lines b01ee73500db3b98e21fa4f2684b06fb1285e762c31c8fb5f8ffa6ca28d1c15d
 paths 26  operations 28  schemas 264
 output sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
 changes from source 0

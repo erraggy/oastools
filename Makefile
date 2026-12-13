@@ -535,7 +535,7 @@ corpus-clean:
 	@rm -f testdata/corpus/*.json testdata/corpus/*.yaml testdata/corpus/*.yml
 	@echo "Corpus files removed (README.md and vendored/ preserved)"
 
-## test-corpus: Run corpus integration tests (requires corpus-download)
+## test-corpus: Run the TestCorpus_ tests (requires corpus-download; the records are corpus-check)
 .PHONY: test-corpus
 test-corpus:
 	@echo "Running corpus integration tests..."
@@ -547,16 +547,31 @@ test-corpus-short:
 	@echo "Running corpus integration tests (short mode, excludes large specs)..."
 	@go test -v -short -count=1 ./... -run 'TestCorpus_'
 
+# corpus-records runs TestCorpusRecords with the arguments given, verbosely,
+# through awk: without an "ok" result line awk prints the whole output and
+# fails; otherwise it prints the result line and, when documents were skipped
+# for not being cached, how many.
+corpus-records = go test -tags=integration ./integration/corpus -run 'TestCorpusRecords' -count=1 -timeout=30m -v $(1) 2>&1 | awk ' \
+	{ out[NR] = $$0 } \
+	/^ok / { ok = $$0 } \
+	/^    --- SKIP: TestCorpusRecords\// { skipped++ } \
+	/^    --- PASS: TestCorpusRecords\// && !/NoStrayRecords/ { ran++ } \
+	END { \
+		if (ok == "") { for (i = 1; i <= NR; i++) print out[i]; exit 1 } \
+		print ok; \
+		if (skipped > 0) printf "corpus records: %d documents checked, %d skipped as not cached (run make corpus-download)\n", ran, skipped \
+	}'
+
 ## corpus-record: Rewrite testdata/corpus/records from the cached corpus documents
 .PHONY: corpus-record
 corpus-record:
-	@go test -tags=integration ./integration/corpus -run 'TestCorpusRecords' -count=1 -timeout=30m -corpus.update
+	@$(call corpus-records,-corpus.update)
 	@echo "Review 'git diff testdata/corpus/records' before committing."
 
-## corpus-check: Compare each available corpus document's record with testdata/corpus/records
+## corpus-check: Compare each cached corpus document's record with testdata/corpus/records
 .PHONY: corpus-check
 corpus-check:
-	@go test -tags=integration ./integration/corpus -run 'TestCorpusRecords' -count=1 -timeout=30m
+	@$(call corpus-records,)
 
 ## bench-corpus: Run corpus benchmarks (requires -tags=corpus)
 ## Note: Corpus benchmarks require large specs and more memory.
@@ -692,7 +707,7 @@ help:
 	@echo "Corpus Testing:"
 	@echo "  1. make corpus-download    # Download the pinned specs"
 	@echo "  2. make test-corpus-short  # Run tests (excludes large specs)"
-	@echo "  3. make test-corpus        # Run all corpus tests"
+	@echo "  3. make test-corpus        # Run all TestCorpus_ tests (not the records)"
 	@echo "  4. make corpus-check       # Compare each document's record (testdata/corpus/records)"
 	@echo "     make corpus-record      # Rewrite the records after a behavior change"
 	@echo ""

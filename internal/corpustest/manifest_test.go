@@ -97,6 +97,11 @@ func TestParseManifest_Invalid(t *testing.T) {
 		{"repo option", `"repo": "owner/repo"`, `"repo": "-x/repo"`, "is not owner/name"},
 		{"ref option", `"ref": "main"`, `"ref": "--upload-pack"`, "is not a branch name"},
 		{"absolute path", `"path": "api/big.yaml"`, `"path": "/api/big.yaml"`, "not relative"},
+		{"parent in path", `"path": "api/big.yaml"`, `"path": "api/../big.yaml"`, "not relative"},
+		{"parent in ref", `"ref": "main"`, `"ref": "a..b"`, "is not a branch name"},
+		{"parent in repo", `"repo": "owner/repo"`, `"repo": "owner/re..po"`, "is not owner/name"},
+		{"hidden filename", `"filename": "big.yaml"`, `"filename": ".big.yaml"`, "not a plain file name"},
+		{"filenames differ in case", `"filename": "big.yaml"`, `"filename": "Small.json"`, "filenames small.json and Small.json differ only in case"},
 		{"unsorted", `"sizeBytes": 20`, `"sizeBytes": 5`, "is listed after the larger"},
 		{"valid with errors", `"expectedErrors": 0`, `"expectedErrors": 2`, "expectedValid true with expectedErrors 2"},
 		{"invalid without errors", `"expectedErrors": 3`, `"expectedErrors": 0`, "expectedValid false with expectedErrors 0"},
@@ -187,6 +192,11 @@ info:
 `},
 		{"yaml block value", "yaml", `openapi:
   - 3.1.0
+`},
+		{"yaml no space after colon", "yaml", `openapi:3.0.0
+`},
+		{"json empty version", "json", `{"openapi": ""}`},
+		{"yaml empty quoted version", "yaml", `openapi: ""
 `},
 	}
 	for _, tt := range tests {

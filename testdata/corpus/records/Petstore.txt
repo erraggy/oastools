@@ -4,39 +4,48 @@ document Petstore  oas 2.0  json  sha256 bdee61b4e36a7be5ad03ca4bec5bd6feeb6d1b9
 version 2.0  format json
 errors 0  warnings 0
 paths 14  operations 20  schemas 6
-marshaled sha256 4fd7ebc1dcf68c05cb3d4ed701e1ab250d162121f3f39f37557f6cae70e9ceef
+written back sha256 4fd7ebc1dcf68c05cb3d4ed701e1ab250d162121f3f39f37557f6cae70e9ceef
 
 == validate (strict)
 errors 0  warnings 7
-  warning paths./pet.post.responses: Operation should define at least one successful response (2XX or default)
-  warning paths./pet.put.responses: Operation should define at least one successful response (2XX or default)
-  warning paths./pet/{petId}.delete.responses: Operation should define at least one successful response (2XX or default)
-  warning paths./pet/{petId}.post.responses: Operation should define at least one successful response (2XX or default)
-  warning paths./store/order/{orderId}.delete.responses: Operation should define at least one successful response (2XX or default)
-  warning paths./user/{username}.delete.responses: Operation should define at least one successful response (2XX or default)
-  warning paths./user/{username}.put.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./pet.post.responses: Operation should define at least one successful response (2XX or default) [op operationId: addPet] [spec https://spec.openapis.org/oas/v2.0.html#responses-object]
+  warning paths./pet.put.responses: Operation should define at least one successful response (2XX or default) [op operationId: updatePet] [spec https://spec.openapis.org/oas/v2.0.html#responses-object]
+  warning paths./pet/{petId}.delete.responses: Operation should define at least one successful response (2XX or default) [op operationId: deletePet] [spec https://spec.openapis.org/oas/v2.0.html#responses-object]
+  warning paths./pet/{petId}.post.responses: Operation should define at least one successful response (2XX or default) [op operationId: updatePetWithForm] [spec https://spec.openapis.org/oas/v2.0.html#responses-object]
+  warning paths./store/order/{orderId}.delete.responses: Operation should define at least one successful response (2XX or default) [op operationId: deleteOrder] [spec https://spec.openapis.org/oas/v2.0.html#responses-object]
+  warning paths./user/{username}.delete.responses: Operation should define at least one successful response (2XX or default) [op operationId: deleteUser] [spec https://spec.openapis.org/oas/v2.0.html#responses-object]
+  warning paths./user/{username}.put.responses: Operation should define at least one successful response (2XX or default) [op operationId: updateUser] [spec https://spec.openapis.org/oas/v2.0.html#responses-object]
+order sha256 c21f195c57615a8c8645b3b218767b04edc5ba91068910f2224ae07eadde9965
 
-== fix
+== fix (default fix types)
 fixes 0
 output sha256 4fd7ebc1dcf68c05cb3d4ed701e1ab250d162121f3f39f37557f6cae70e9ceef
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 0
+output sha256 4fd7ebc1dcf68c05cb3d4ed701e1ab250d162121f3f39f37557f6cae70e9ceef
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
 issues: critical 0  warning 0  info 0
 output sha256 93e9b584e011984792b960dff63873348ea9a4b8b4aab5d92a49ed04d5c13a04
 output parse: version 3.0.3  errors 0  warnings 0
-output validate: errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.1.0
 issues: critical 0  warning 0  info 0
 output sha256 1a1afee2e6b32e824a2f3b64e67bba67d002622834afc664d0443745a3a84358
 output parse: version 3.1.0  errors 0  warnings 0
-output validate: errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.2.0
 issues: critical 0  warning 0  info 0
 output sha256 6aa937a323b92b22e1bc4dd10eee864d266d406f98c2935fab5f660e6fdd5677
 output parse: version 3.2.0  errors 0  warnings 0
-output validate: errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == generate (client, server, types)
 files 5  types 6  operations 20
@@ -48,7 +57,9 @@ other files (not hashed): README.md
 changes 0
 
 == join with itself (accept-left)
-version 2.0  collisions 22  warnings 20
+version 2.0
+collisions 22: 20 reported by a collision warning, 2 not reported
+warnings 20
   warning path_collision paths./pet/findByStatus: path '/pet/findByStatus' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json
   warning path_collision paths./pet/findByTags: path '/pet/findByTags' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json
   warning path_collision paths./pet/{petId}/uploadImage: path '/pet/{petId}/uploadImage' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json

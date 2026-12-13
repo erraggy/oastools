@@ -123,6 +123,7 @@ func checkManifest(sources []source, pinsRequired bool) error {
 	var errs []error
 	names := make(map[string]bool, len(sources))
 	filenames := make(map[string]bool, len(sources))
+	folded := make(map[string]string, len(sources))
 	commits := make(map[string]string, len(sources))
 	for i, s := range sources {
 		for _, err := range checkSource(s, pinsRequired) {
@@ -136,6 +137,12 @@ func checkManifest(sources []source, pinsRequired bool) error {
 			errs = append(errs, fmt.Errorf("corpustest: duplicate filename %s", s.Filename))
 		}
 		filenames[s.Filename] = true
+		// A case-insensitive file system stores these as one file.
+		key := strings.ToLower(s.Filename)
+		if prev, ok := folded[key]; ok && prev != s.Filename {
+			errs = append(errs, fmt.Errorf("corpustest: filenames %s and %s differ only in case", prev, s.Filename))
+		}
+		folded[key] = s.Filename
 		if s.pinned() && s.Commit != "" {
 			if prev, ok := commits[s.repoRef()]; ok && prev != s.Commit {
 				errs = append(errs, fmt.Errorf("corpustest: %s pins %s at %s, an earlier entry at %s", s.Name, s.repoRef(), s.Commit, prev))
@@ -205,7 +212,7 @@ func checkSource(s source, pinsRequired bool) []error {
 
 func checkPin(s source, pinsRequired bool) []error {
 	var errs []error
-	if !repoPattern.MatchString(s.Repo) {
+	if !repoPattern.MatchString(s.Repo) || strings.Contains(s.Repo, "..") {
 		errs = append(errs, fmt.Errorf("repo %q is not owner/name", s.Repo))
 	}
 	if !refPattern.MatchString(s.Ref) || strings.Contains(s.Ref, "..") {

@@ -19,9 +19,10 @@ import (
 func BenchmarkCorpus_Validate(b *testing.B) {
 	// Benchmark with Petstore (small, valid)
 	spec := corpustest.GetByName("Petstore")
-	if spec == nil || !spec.IsAvailable() {
-		b.Skip("Petstore spec not available")
+	if spec == nil {
+		b.Skip("Petstore spec not found")
 	}
+	corpustest.SkipIfNotCached(b, *spec)
 
 	b.Run("Petstore", func(b *testing.B) {
 		v := New()
@@ -35,11 +36,12 @@ func BenchmarkCorpus_Validate(b *testing.B) {
 
 	// Benchmark with DigitalOcean (medium, valid)
 	spec = corpustest.GetByName("DigitalOcean")
-	if spec == nil || !spec.IsAvailable() {
+	if spec == nil {
 		return
 	}
 
 	b.Run("DigitalOcean", func(b *testing.B) {
+		corpustest.SkipIfNotCached(b, *spec)
 		v := New()
 		for b.Loop() {
 			_, err := v.Validate(spec.GetLocalPath())
@@ -59,9 +61,10 @@ func BenchmarkCorpus_LargeSpecs_Validate(b *testing.B) {
 	}
 
 	spec := corpustest.GetByName("Stripe")
-	if spec == nil || !spec.IsAvailable() {
-		b.Skip("Stripe spec not available")
+	if spec == nil {
+		b.Skip("Stripe spec not found")
 	}
+	corpustest.SkipIfNotCached(b, *spec)
 
 	b.Run("Stripe", func(b *testing.B) {
 		v := New()

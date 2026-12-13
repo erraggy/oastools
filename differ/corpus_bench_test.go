@@ -17,9 +17,10 @@ import (
 // Run with: go test -tags=corpus -bench=BenchmarkCorpus_Diff ./differ/...
 func BenchmarkCorpus_Diff(b *testing.B) {
 	spec := corpustest.GetByName("Petstore")
-	if spec == nil || !spec.IsAvailable() {
-		b.Skip("Petstore spec not available")
+	if spec == nil {
+		b.Skip("Petstore spec not found")
 	}
+	corpustest.SkipIfNotCached(b, *spec)
 
 	d := New()
 	d.Mode = ModeBreaking

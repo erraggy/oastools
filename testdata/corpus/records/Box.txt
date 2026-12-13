@@ -4,98 +4,183 @@ document Box  oas 3.0.2  json  sha256 5d1d5814a2ea6dbd73ca93e6042f1b72e16dacd0fe
 version 3.0.2  format json
 errors 0  warnings 0
 paths 187  operations 297  schemas 325
-marshaled sha256 d7754a23aa0b5dbab82015dcf9bca0b4cdfb2708203d35ac054666791f1289ea
+written back sha256 d7754a23aa0b5dbab82015dcf9bca0b4cdfb2708203d35ac054666791f1289ea
 
 == validate (strict)
 errors 19  warnings 0
-  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#'
-  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#folders: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#'
+  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#get_shared_link"] [op path: /files/{file_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#remove_shared_link"] [op path: /files/{file_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#update_shared_link"] [op path: /files/{file_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#add_shared_link"] [op path: /folders/{folder_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#get_shared_link"] [op path: /folders/{folder_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#remove_shared_link"] [op path: /folders/{folder_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#update_shared_link"] [op path: /folders/{folder_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#' [value "/metadata_templates/schema#classifications"] [op path: /metadata_templates/schema#classifications] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#' [value "/oauth2/token#refresh"] [op path: /oauth2/token#refresh] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#' [value "/shared_items#app_items"] [op path: /shared_items#app_items] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#folders: Invalid path template: path contains reserved character '#' [value "/shared_items#folders"] [op path: /shared_items#folders] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#' [value "/shared_items#web_links"] [op path: /shared_items#web_links] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#add_shared_link"] [op path: /web_links/{web_link_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#get_shared_link"] [op path: /web_links/{web_link_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#remove_shared_link"] [op path: /web_links/{web_link_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#update_shared_link"] [op path: /web_links/{web_link_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+order sha256 c3d755b2852d9722c05460dd48d426525e14f83f63b38dd65ed1a6016d1cd099
 
-== fix
+== fix (default fix types)
 fixes 0
 output sha256 d7754a23aa0b5dbab82015dcf9bca0b4cdfb2708203d35ac054666791f1289ea
+output parse: version 3.0.2  errors 0  warnings 0
+output validate (not strict): errors 19  warnings 0
+  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#get_shared_link"] [op path: /files/{file_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#remove_shared_link"] [op path: /files/{file_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#update_shared_link"] [op path: /files/{file_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#add_shared_link"] [op path: /folders/{folder_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#get_shared_link"] [op path: /folders/{folder_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#remove_shared_link"] [op path: /folders/{folder_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#update_shared_link"] [op path: /folders/{folder_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#' [value "/metadata_templates/schema#classifications"] [op path: /metadata_templates/schema#classifications] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#' [value "/oauth2/token#refresh"] [op path: /oauth2/token#refresh] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#' [value "/shared_items#app_items"] [op path: /shared_items#app_items] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#folders: Invalid path template: path contains reserved character '#' [value "/shared_items#folders"] [op path: /shared_items#folders] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#' [value "/shared_items#web_links"] [op path: /shared_items#web_links] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#add_shared_link"] [op path: /web_links/{web_link_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#get_shared_link"] [op path: /web_links/{web_link_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#remove_shared_link"] [op path: /web_links/{web_link_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#update_shared_link"] [op path: /web_links/{web_link_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+order sha256 c3d755b2852d9722c05460dd48d426525e14f83f63b38dd65ed1a6016d1cd099
+
+== fix (all fix types)
+fixes 0
+output sha256 d7754a23aa0b5dbab82015dcf9bca0b4cdfb2708203d35ac054666791f1289ea
+output parse: version 3.0.2  errors 0  warnings 0
+output validate (not strict): errors 19  warnings 0
+  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#get_shared_link"] [op path: /files/{file_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#remove_shared_link"] [op path: /files/{file_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#update_shared_link"] [op path: /files/{file_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#add_shared_link"] [op path: /folders/{folder_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#get_shared_link"] [op path: /folders/{folder_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#remove_shared_link"] [op path: /folders/{folder_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#update_shared_link"] [op path: /folders/{folder_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#' [value "/metadata_templates/schema#classifications"] [op path: /metadata_templates/schema#classifications] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#' [value "/oauth2/token#refresh"] [op path: /oauth2/token#refresh] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#' [value "/shared_items#app_items"] [op path: /shared_items#app_items] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#folders: Invalid path template: path contains reserved character '#' [value "/shared_items#folders"] [op path: /shared_items#folders] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#' [value "/shared_items#web_links"] [op path: /shared_items#web_links] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#add_shared_link"] [op path: /web_links/{web_link_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#get_shared_link"] [op path: /web_links/{web_link_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#remove_shared_link"] [op path: /web_links/{web_link_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#update_shared_link"] [op path: /web_links/{web_link_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
+order sha256 c3d755b2852d9722c05460dd48d426525e14f83f63b38dd65ed1a6016d1cd099
 
 == convert 2.0
 issues: critical 0  warning 320  info 0
   messages 320  kinds 5
   269 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
   34 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
-  15 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document'_'s)
+  15 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: Parameter items has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
   1 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 22e9d8e334bea0c708976a687f6e43bcbe2d1eaa68c463008edcbdcf43a805cb
+  sha256 of all 320 lines 22e9d8e334bea0c708976a687f6e43bcbe2d1eaa68c463008edcbdcf43a805cb
 output sha256 2d87472a8554424b8a6fa29721c439a0144c8ef305300dbf5cbfb2eb7c2de174
 output parse: version 2.0  errors 0  warnings 0
-output validate: errors 19  warnings 0
-  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#'
-  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#folders: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#'
+output validate (not strict): errors 19  warnings 0
+  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#get_shared_link"] [op path: /files/{file_id}#get_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#remove_shared_link"] [op path: /files/{file_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#update_shared_link"] [op path: /files/{file_id}#update_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#add_shared_link"] [op path: /folders/{folder_id}#add_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#get_shared_link"] [op path: /folders/{folder_id}#get_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#remove_shared_link"] [op path: /folders/{folder_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#update_shared_link"] [op path: /folders/{folder_id}#update_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#' [value "/metadata_templates/schema#classifications"] [op path: /metadata_templates/schema#classifications] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#' [value "/oauth2/token#refresh"] [op path: /oauth2/token#refresh] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#' [value "/shared_items#app_items"] [op path: /shared_items#app_items] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./shared_items#folders: Invalid path template: path contains reserved character '#' [value "/shared_items#folders"] [op path: /shared_items#folders] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#' [value "/shared_items#web_links"] [op path: /shared_items#web_links] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#add_shared_link"] [op path: /web_links/{web_link_id}#add_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#get_shared_link"] [op path: /web_links/{web_link_id}#get_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#remove_shared_link"] [op path: /web_links/{web_link_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#update_shared_link"] [op path: /web_links/{web_link_id}#update_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+order sha256 0a8ff374751f0dbbe7b1443ae263ba8b369ebde5e2d8383ce72551e0b1f1ee99
 
 == convert 3.1.0
 issues: critical 0  warning 0  info 305
   messages 305  kinds 6
   253 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
   32 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
-  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
   2 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
-  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
   1 x info openapi: Updated version from 3.0.2 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  sha256 00f8f8faf7cd33dbbd00c4df964f9cb9fc4c02c9d26addb15f2de3cbed71a7df
+  sha256 of all 305 lines 00f8f8faf7cd33dbbd00c4df964f9cb9fc4c02c9d26addb15f2de3cbed71a7df
 output sha256 66718326d372172447c8d09877a3bcbd815eebf7979e8f97ba51e4df88a84d75
 output parse: version 3.1.0  errors 0  warnings 0
-output validate: errors 19  warnings 0
-  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#'
-  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#'
-  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#folders: Invalid path template: path contains reserved character '#'
-  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#'
-  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#'
+output validate (not strict): errors 19  warnings 0
+  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#get_shared_link"] [op path: /files/{file_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#remove_shared_link"] [op path: /files/{file_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#update_shared_link"] [op path: /files/{file_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#add_shared_link"] [op path: /folders/{folder_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#get_shared_link"] [op path: /folders/{folder_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#remove_shared_link"] [op path: /folders/{folder_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#update_shared_link"] [op path: /folders/{folder_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#' [value "/metadata_templates/schema#classifications"] [op path: /metadata_templates/schema#classifications] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#' [value "/oauth2/token#refresh"] [op path: /oauth2/token#refresh] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#' [value "/shared_items#app_items"] [op path: /shared_items#app_items] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./shared_items#folders: Invalid path template: path contains reserved character '#' [value "/shared_items#folders"] [op path: /shared_items#folders] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#' [value "/shared_items#web_links"] [op path: /shared_items#web_links] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#add_shared_link"] [op path: /web_links/{web_link_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#get_shared_link"] [op path: /web_links/{web_link_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#remove_shared_link"] [op path: /web_links/{web_link_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#update_shared_link"] [op path: /web_links/{web_link_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+order sha256 3f6fc831068ce43f8ae3728ba147e919370c8cb7a1ab31458bf264a2530c6011
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 305
+  messages 305  kinds 6
+  253 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  32 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  2 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  1 x info openapi: Updated version from 3.0.2 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 305 lines e637a049be9f8fe67c6e6cc519b8417e19551b1b028ad9713b7154f7998c6edf
+output sha256 2d8f718bb12c45c33cfaab25cf28538d37f09dd3425b0753516d3bc4e91d1684
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 19  warnings 0
+  error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./files/{file_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#get_shared_link"] [op path: /files/{file_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./files/{file_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#remove_shared_link"] [op path: /files/{file_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./files/{file_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#update_shared_link"] [op path: /files/{file_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./folders/{folder_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#add_shared_link"] [op path: /folders/{folder_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./folders/{folder_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#get_shared_link"] [op path: /folders/{folder_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./folders/{folder_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#remove_shared_link"] [op path: /folders/{folder_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./folders/{folder_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/folders/{folder_id}#update_shared_link"] [op path: /folders/{folder_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#add] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update: Invalid path template: path contains reserved character '#' [value "/metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update"] [op path: /metadata_templates/enterprise/securityClassification-6VMVochwUWo/schema#update] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./metadata_templates/schema#classifications: Invalid path template: path contains reserved character '#' [value "/metadata_templates/schema#classifications"] [op path: /metadata_templates/schema#classifications] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./oauth2/token#refresh: Invalid path template: path contains reserved character '#' [value "/oauth2/token#refresh"] [op path: /oauth2/token#refresh] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./shared_items#app_items: Invalid path template: path contains reserved character '#' [value "/shared_items#app_items"] [op path: /shared_items#app_items] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./shared_items#folders: Invalid path template: path contains reserved character '#' [value "/shared_items#folders"] [op path: /shared_items#folders] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./shared_items#web_links: Invalid path template: path contains reserved character '#' [value "/shared_items#web_links"] [op path: /shared_items#web_links] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#add_shared_link"] [op path: /web_links/{web_link_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#get_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#get_shared_link"] [op path: /web_links/{web_link_id}#get_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#remove_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#remove_shared_link"] [op path: /web_links/{web_link_id}#remove_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./web_links/{web_link_id}#update_shared_link: Invalid path template: path contains reserved character '#' [value "/web_links/{web_link_id}#update_shared_link"] [op path: /web_links/{web_link_id}#update_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+order sha256 02ac343dbb90f9fabbb30d9502355fc4f5b0f79fdf77e9c8d048a5d09cccc013
 
 == generate (client, server, types)
 files 209  types 325  operations 297
@@ -115,11 +200,13 @@ other files (not hashed): README.md
 changes 0
 
 == join with itself (accept-left)
-version 3.0.2  collisions 513  warnings 512
+version 3.0.2
+collisions 513: 512 reported by a collision warning, 1 not reported
+warnings 512
   messages 512  kinds 2
   325 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/box-openapi.json
   187 x warning path_collision paths: path '_' kept existing value: <corpus>/box-openapi.json -> <corpus>/box-openapi.json
-  sha256 fadc925a9ce6a14548f7c305b0c7e3074f1d38ee5ed80b113f3a328b2907b124
+  sha256 of all 512 lines fadc925a9ce6a14548f7c305b0c7e3074f1d38ee5ed80b113f3a328b2907b124
 paths 187  operations 297  schemas 325
 output sha256 3eb4a599dbe02a08e335ddac2271c637e5665d4d6f6fbc73e0365932a93f1624
 changes from source 0

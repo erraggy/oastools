@@ -21,9 +21,7 @@ func BenchmarkCorpus_Fix(b *testing.B) {
 	if spec == nil {
 		b.Skip("Asana spec not found")
 	}
-	if !spec.IsAvailable() {
-		b.Skipf("Corpus file %s not cached", spec.Filename)
-	}
+	corpustest.SkipIfNotCached(b, *spec)
 
 	p := parser.New()
 	parseResult, err := p.Parse(spec.GetLocalPath())

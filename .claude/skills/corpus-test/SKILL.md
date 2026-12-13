@@ -20,6 +20,8 @@ Use the Glob tool to check for corpus files:
 pattern: testdata/corpus/*.{json,yaml,yml}
 ```
 
+Five documents are committed under `testdata/corpus/vendored/` and are always present; the pattern above finds the downloaded ones.
+
 If no corpus files found, download them:
 
 ```bash

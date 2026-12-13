@@ -87,9 +87,8 @@ func TestCorpus_JoinOAS2NotAllowed(t *testing.T) {
 	require.NotNil(t, petstore)
 	require.NotNil(t, discord)
 
-	if !petstore.IsAvailable() || !discord.IsAvailable() {
-		t.Skip("Petstore or Discord spec not available")
-	}
+	corpustest.SkipIfNotCached(t, *petstore)
+	corpustest.SkipIfNotCached(t, *discord)
 
 	p := parser.New()
 	result1, err := p.Parse(petstore.GetLocalPath())

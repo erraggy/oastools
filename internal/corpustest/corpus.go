@@ -40,12 +40,6 @@ func (s SpecInfo) GetLocalPath() string {
 	return source{Filename: s.Filename, Vendored: s.Vendored}.localPath(CorpusDir())
 }
 
-// IsAvailable checks if the spec is present locally.
-func (s SpecInfo) IsAvailable() bool {
-	_, err := os.Stat(s.GetLocalPath())
-	return err == nil
-}
-
 // manifest holds the entries of the embedded sources.json, in its order.
 var manifest = mustParseManifest()
 
@@ -86,9 +80,26 @@ func packageDir() string {
 
 // CorpusDir returns the absolute path to the corpus directory.
 func CorpusDir() string {
-	// Go up from internal/corpustest to project root
-	projectRoot := filepath.Dir(filepath.Dir(packageDir()))
-	return filepath.Join(projectRoot, "testdata", "corpus")
+	return corpusDirFor(packageDir())
+}
+
+// corpusDirFor returns testdata/corpus at the repository root holding the
+// package directory pkgDir (internal/corpustest).
+func corpusDirFor(pkgDir string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(pkgDir)), "testdata", "corpus")
+}
+
+// checkedManifestPath returns sources.json in pkgDir, refusing a directory that
+// is not absolute (as runtime.Caller reports under -trimpath) or that lacks it.
+func checkedManifestPath(pkgDir string) (string, error) {
+	if !filepath.IsAbs(pkgDir) {
+		return "", fmt.Errorf("corpustest: this package's directory %q is not an absolute path (was the tool built with -trimpath?); run it with 'go run' from the repository", pkgDir)
+	}
+	p := filepath.Join(pkgDir, "sources.json")
+	if _, err := os.Stat(p); err != nil {
+		return "", fmt.Errorf("corpustest: sources.json not found in %s: %w", pkgDir, err)
+	}
+	return p, nil
 }
 
 // GetSpecs returns specs filtered by the includeLarge flag.
@@ -163,42 +174,65 @@ func SkipIfNotCached(t testing.TB, spec SpecInfo) {
 // checkPath decides whether a test of spec, kept at p, can run: it returns a
 // reason to skip, an error that should fail the test, or neither.
 func checkPath(p string, spec SpecInfo) (string, error) {
-	sum, err := fileSHA256Once(p)
+	got, err := fileDigestOnce(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && spec.Vendored:
-		return "", fmt.Errorf("vendored corpus document %s is missing: it is committed to the repository", p)
+		return "", fmt.Errorf("corpustest: vendored corpus document %s is missing: restore it with 'git checkout -- %s'", p, p)
 	case errors.Is(err, fs.ErrNotExist):
 		return fmt.Sprintf("Corpus file %s not cached locally; run 'make corpus-download' to fetch", spec.Filename), nil
 	case err != nil:
-		return "", fmt.Errorf("reading corpus document %s: %w", p, err)
-	case sum != spec.SHA256:
-		return "", fmt.Errorf("corpus document %s has sha256 %s, the manifest records %s: run 'make corpus-download' to replace it", p, sum, spec.SHA256)
+		return "", fmt.Errorf("corpustest: reading corpus document %s: %w", p, err)
+	}
+	if mismatch := got.mismatch(spec.SHA256, spec.SizeBytes); mismatch != "" {
+		if spec.Vendored {
+			return "", fmt.Errorf("corpustest: vendored corpus document %s %s: restore it with 'git checkout -- %s', or run 'make corpus-update' if upstream moved on purpose", p, mismatch, p)
+		}
+		return "", fmt.Errorf("corpustest: corpus document %s %s: run 'make corpus-download' to replace it", p, mismatch)
 	}
 	return "", nil
 }
 
-// fileHashes memoizes fileSHA256 by path for the life of the process.
-var fileHashes sync.Map
-
-func fileSHA256Once(p string) (string, error) {
-	f, _ := fileHashes.LoadOrStore(p, sync.OnceValues(func() (string, error) {
-		return fileSHA256(p)
-	}))
-	return f.(func() (string, error))()
+// digest identifies a file's bytes.
+type digest struct {
+	sha256 string
+	size   int64
 }
 
-// fileSHA256 returns the hex sha256 of the file at p.
-func fileSHA256(p string) (string, error) {
+// mismatch describes how d differs from the recorded checksum and size, or is
+// empty when it does not.
+func (d digest) mismatch(sha string, size int64) string {
+	switch {
+	case d.sha256 != sha:
+		return fmt.Sprintf("has sha256 %s, the manifest records %s", d.sha256, sha)
+	case d.size != size:
+		return fmt.Sprintf("has %d bytes, the manifest records %d", d.size, size)
+	}
+	return ""
+}
+
+// fileDigests memoizes fileDigest by path for the life of the process.
+var fileDigests sync.Map
+
+func fileDigestOnce(p string) (digest, error) {
+	f, _ := fileDigests.LoadOrStore(p, sync.OnceValues(func() (digest, error) {
+		return fileDigest(p)
+	}))
+	return f.(func() (digest, error))()
+}
+
+// fileDigest returns the sha256 and size of the file at p.
+func fileDigest(p string) (digest, error) {
 	f, err := os.Open(p) //nolint:gosec // p is a corpus path built from the manifest
 	if err != nil {
-		return "", err
+		return digest{}, err
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return digest{}, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return digest{sha256: hex.EncodeToString(h.Sum(nil)), size: n}, nil
 }
 
 // SkipLargeInShortMode skips large specs when running with -short flag.

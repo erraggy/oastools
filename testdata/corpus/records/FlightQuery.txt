@@ -4,14 +4,22 @@ document FlightQuery  oas 3.2.0  json  sha256 3da485da4b5de55262ff0107d0fa1208da
 version 3.2.0  format json
 errors 0  warnings 0
 paths 1  operations 0  schemas 0
-marshaled sha256 96b12bb66528b2f0014d0bd60e9637e14c58b77444256fbf85a85b32301a673a
+written back sha256 96b12bb66528b2f0014d0bd60e9637e14c58b77444256fbf85a85b32301a673a
 
 == validate (strict)
 errors 0  warnings 0
 
-== fix
+== fix (default fix types)
 fixes 0
 output sha256 96b12bb66528b2f0014d0bd60e9637e14c58b77444256fbf85a85b32301a673a
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 0
+output sha256 96b12bb66528b2f0014d0bd60e9637e14c58b77444256fbf85a85b32301a673a
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
 issues: critical 1  warning 1  info 0
@@ -19,7 +27,7 @@ issues: critical 1  warning 1  info 0
   warning paths./flights/search: 'query' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
 output sha256 a3ca630113ca784b8f901d60b1d78c0a68f54bad74037d0f078f587251897cef
 output parse: version 2.0  errors 0  warnings 0
-output validate: errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
 issues: critical 0  warning 1  info 1
@@ -27,9 +35,10 @@ issues: critical 0  warning 1  info 1
   warning paths./flights/search: 'query' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
 output sha256 3c059b824f35f818a554033f6e22b1d55f77f625b9ba495561255dc9a282bda6
 output parse: version 3.0.3  errors 0  warnings 0
-output validate: errors 2  warnings 0
-  error paths./flights/search.query: QUERY method is only supported in OAS 3.2+, but document is version 3.0.3
-  error paths./flights/search.query: query was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+output validate (not strict): errors 2  warnings 0
+  error paths./flights/search.query: QUERY method is only supported in OAS 3.2+, but document is version 3.0.3 [field query] [op operationId: searchFlights] [spec https://spec.openapis.org/oas/v3.0.3.html#path-item-object]
+  error paths./flights/search.query: query was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field query] [op operationId: searchFlights] [spec https://spec.openapis.org/oas/v3.2.0.html#path-item-object]
+order sha256 8962d314bcbf52c3da66af0770e034095a4587336f0263f7ba8876bb1241dc3e
 
 == convert 3.1.0
 issues: critical 0  warning 1  info 1
@@ -37,9 +46,10 @@ issues: critical 0  warning 1  info 1
   warning paths./flights/search: 'query' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
 output sha256 34ae22d8d666170aada4b5181c291a9410c73d3224f40e5870689d3e301b95c4
 output parse: version 3.1.0  errors 0  warnings 0
-output validate: errors 2  warnings 0
-  error paths./flights/search.query: QUERY method is only supported in OAS 3.2+, but document is version 3.1.0
-  error paths./flights/search.query: query was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+output validate (not strict): errors 2  warnings 0
+  error paths./flights/search.query: QUERY method is only supported in OAS 3.2+, but document is version 3.1.0 [field query] [op operationId: searchFlights] [spec https://spec.openapis.org/oas/v3.1.0.html#path-item-object]
+  error paths./flights/search.query: query was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field query] [op operationId: searchFlights] [spec https://spec.openapis.org/oas/v3.2.0.html#path-item-object]
+order sha256 721cf46c6d81eddf453d1fd1a97a5696612ada247295fe3b28241bb17a38ae4e
 
 == generate (client, server, types)
 files 4  types 0  operations 1
@@ -51,7 +61,9 @@ other files (not hashed): README.md
 changes 0
 
 == join with itself (accept-left)
-version 3.2.0  collisions 1  warnings 1
+version 3.2.0
+collisions 1: 1 reported by a collision warning, 0 not reported
+warnings 1
   warning path_collision paths./flights/search: path '/flights/search' kept existing value: <corpus>/vendored/flight-query-3.2.json -> <corpus>/vendored/flight-query-3.2.json
 paths 1  operations 0  schemas 0
 output sha256 413bdb52d702a673858d03372efbdc59c8277355f6db4d0fb889a0e99b1144ca

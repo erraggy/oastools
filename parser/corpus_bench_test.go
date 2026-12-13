@@ -23,11 +23,8 @@ func BenchmarkCorpus_LargeSpecs(b *testing.B) {
 	}
 
 	for _, spec := range corpustest.GetLargeSpecs() {
-		if !spec.IsAvailable() {
-			continue
-		}
-
 		b.Run(spec.Name, func(b *testing.B) {
+			corpustest.SkipIfNotCached(b, spec)
 			p := New()
 			p.ResolveRefs = false
 			p.ValidateStructure = true
@@ -52,11 +49,8 @@ func BenchmarkCorpus_MarshalJSON(b *testing.B) {
 
 	// Include all parseable specs (both regular and large) to test pool benefits at scale
 	for _, spec := range corpustest.GetParseableSpecs(true) {
-		if !spec.IsAvailable() {
-			continue
-		}
-
 		b.Run(spec.Name, func(b *testing.B) {
+			corpustest.SkipIfNotCached(b, spec)
 			// Parse once during setup (outside benchmark loop)
 			p := New()
 			p.ResolveRefs = false

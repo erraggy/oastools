@@ -19,21 +19,22 @@ const maxListLines = 40
 
 // message is one line of a record's message list.
 type message struct {
-	head string // severity, fix type or change type
-	path string // dot-joined location, empty when the message has none
-	text string
+	head   string // severity, fix type or change type
+	path   string // dot-joined location, empty when the message has none
+	text   string
+	detail string // appended to the line, left out of its kind
 }
 
-// line spells the message as `<head> <path>: <text>`, or `<head>: <text>`
-// without a path, on one line.
+// line spells the message as `<head> <path>: <text><detail>`, or
+// `<head>: <text><detail>` without a path, on one line.
 func (m message) line() string {
-	return m.spell(m.path, m.text)
+	return m.spell(m.path, m.text) + oneLine(m.detail)
 }
 
-// kind is the line with every quoted span replaced by '_' and the path cut to
-// kindPath.
+// kind is the line without its detail, with every quoted span replaced by '_'
+// and the path cut to kindPath.
 func (m message) kind() string {
-	return m.spell(kindPath(m.path), quotedSpan.ReplaceAllString(m.text, "'_'"))
+	return m.spell(kindPath(m.path), foldQuotes(m.text))
 }
 
 var listIndex = regexp.MustCompile(`\[\d+\]`)
@@ -56,8 +57,48 @@ func (m message) spell(path, text string) string {
 	return b.String()
 }
 
-// quotedSpan matches a single-quoted or double-quoted span.
-var quotedSpan = regexp.MustCompile(`'[^'\n]*'|"[^"\n]*"`)
+// foldQuotes replaces each quoted span in text with '_'. A span opens at a
+// single or double quote at the start of text or after whitespace or "(", and
+// closes at the next same quote followed by whitespace or the end of text,
+// either directly or after one of ",:;.". A quote that opens no span is kept.
+func foldQuotes(text string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if (c == '\'' || c == '"') && (i == 0 || opensQuote(text[i-1])) {
+			if j := closingQuote(text, i+1, c); j >= 0 {
+				b.WriteString("'_'")
+				i = j
+				continue
+			}
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+func opensQuote(prev byte) bool {
+	return prev == ' ' || prev == '\t' || prev == '\n' || prev == '('
+}
+
+// endsSpan reports whether text ends at i or continues with whitespace there.
+func endsSpan(text string, i int) bool {
+	return i >= len(text) || strings.IndexByte(" \t\n", text[i]) >= 0
+}
+
+// closingQuote returns the index of the first q at or after from that closes a
+// span, or -1.
+func closingQuote(text string, from int, q byte) int {
+	for j := from; j < len(text); j++ {
+		if text[j] != q {
+			continue
+		}
+		if endsSpan(text, j+1) || strings.IndexByte(",:;.", text[j+1]) >= 0 && endsSpan(text, j+2) {
+			return j
+		}
+	}
+	return -1
+}
 
 // oneLine escapes line breaks so a message stays on one record line.
 func oneLine(s string) string {
@@ -111,7 +152,7 @@ func listLines(msgs []message) []string {
 	if len(kinds) > maxListLines {
 		out = append(out, fmt.Sprintf("... and %d more kinds", len(kinds)-maxListLines))
 	}
-	return append(out, "sha256 "+linesSHA256(lines))
+	return append(out, fmt.Sprintf("sha256 of all %d lines %s", len(lines), linesSHA256(lines)))
 }
 
 // messageLines returns every message line, sorted.
@@ -192,7 +233,7 @@ func TestListLines(t *testing.T) {
 			want: []string{
 				"messages 41  kinds 1",
 				"41 x error paths: bad value '_'",
-				"sha256 " + linesSHA256(sortedLines(numbered(41, "error"))),
+				"sha256 of all 41 lines " + linesSHA256(sortedLines(numbered(41, "error"))),
 			},
 		},
 		{
@@ -204,7 +245,7 @@ func TestListLines(t *testing.T) {
 				"30 x warning paths: bad value '_'",
 				"11 x error paths: bad value '_'",
 				"1 x info components: name '_' and '_'",
-				"sha256 " + linesSHA256(sortedLines(append(numbered(30, "warning"), append(numbered(11, "error"),
+				"sha256 of all 42 lines " + linesSHA256(sortedLines(append(numbered(30, "warning"), append(numbered(11, "error"),
 					message{head: "info", path: "components", text: `name "x" and "y"`})...))),
 			},
 		},
@@ -222,8 +263,33 @@ func TestListLines(t *testing.T) {
 		assert.Equal(t, "1 x warning info: problem 00", got[1])
 		assert.Equal(t, "1 x warning info: problem 39", got[maxListLines])
 		assert.Equal(t, "... and 5 more kinds", got[maxListLines+1])
-		assert.Equal(t, "sha256 "+linesSHA256(sortedLines(distinct(45))), got[maxListLines+2])
+		assert.Equal(t, "sha256 of all 45 lines "+linesSHA256(sortedLines(distinct(45))), got[maxListLines+2])
 	})
+}
+
+func TestFoldQuotes(t *testing.T) {
+	tests := []struct{ name, text, want string }{
+		{"quotes inside a path", `path '/users('{id}')/x' kept existing value`, `path '_' kept existing value`},
+		{"ordinary name", `schema 'Pet' is unused`, `schema '_' is unused`},
+		{"double quoted", `"null" is not a valid type`, `'_' is not a valid type`},
+		{"apostrophe in a word", `the operation doesn't define it`, `the operation doesn't define it`},
+		{"quotes and commas inside a path", `path '/x(a='{a}',b='{b}')' kept`, `path '_' kept`},
+		{"two spans", `name 'a' and 'b': conflict`, `name '_' and '_': conflict`},
+		{"closed by punctuation", `uses 'x', then 'y'.`, `uses '_', then '_'.`},
+		{"inside parentheses", `(see 'z' here)`, `(see '_' here)`},
+		{"opened by a parenthesis", `('z' here)`, `('_' here)`},
+		{"unclosed", `it's 'open`, `it's 'open`},
+		{"empty", ``, ``},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, foldQuotes(tt.text), tt.name)
+	}
+}
+
+func TestMessageDetailLeftOutOfKind(t *testing.T) {
+	m := message{head: "error", path: "paths./a.get", text: "bad 'x'", detail: " [op GET /a]"}
+	assert.Equal(t, "error paths./a.get: bad 'x' [op GET /a]", m.line())
+	assert.Equal(t, "error paths: bad '_'", m.kind())
 }
 
 func TestFirstSegments(t *testing.T) {

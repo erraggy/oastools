@@ -27,37 +27,76 @@ const userAgent = "oastools-corpus"
 // maxDocumentBytes bounds one download.
 const maxDocumentBytes = 256 << 20
 
+// maxRedirects is net/http's default limit on requests in one redirect chain.
+const maxRedirects = 10
+
 // fetcher downloads corpus documents into dir.
 type fetcher struct {
-	client  *http.Client
-	rawBase string
-	resolve func(ctx context.Context, repo, ref string) (string, error)
-	dir     string
-	out     io.Writer
+	client   *http.Client
+	rawBase  string
+	resolve  func(ctx context.Context, repo, ref string) (string, error)
+	write    func(p string, data []byte) error
+	maxBytes int
+	dir      string
+	out      io.Writer
 }
 
-func newFetcher(out io.Writer) *fetcher {
-	return &fetcher{
-		client:  &http.Client{Timeout: 5 * time.Minute},
-		rawBase: rawGitHubBase,
-		resolve: lsRemoteHead,
-		dir:     CorpusDir(),
-		out:     out,
+// newFetcher returns a fetcher writing to this repository's corpus directory,
+// refusing to run when that directory cannot be located.
+func newFetcher(out io.Writer) (*fetcher, error) {
+	if _, err := checkedManifestPath(packageDir()); err != nil {
+		return nil, err
 	}
+	return &fetcher{
+		client:   &http.Client{Timeout: 5 * time.Minute, CheckRedirect: httpsOnlyRedirect},
+		rawBase:  rawGitHubBase,
+		resolve:  lsRemoteHead,
+		write:    writeAtomic,
+		maxBytes: maxDocumentBytes,
+		dir:      corpusDirFor(packageDir()),
+		out:      out,
+	}, nil
+}
+
+// httpsOnlyRedirect follows a redirect only to an https URL, within net/http's
+// default limit.
+func httpsOnlyRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	if req.URL.Scheme != "https" {
+		return fmt.Errorf("refusing a redirect to %s", req.URL)
+	}
+	return nil
 }
 
 // Download makes every document in the manifest present locally with the
 // pinned bytes, reporting progress to out. It attempts every document and
-// returns every failure, joined.
+// returns every failure, joined. A vendored document is fetched only when it is
+// missing.
 func Download(ctx context.Context, out io.Writer) error {
-	return newFetcher(out).download(ctx, manifest)
+	f, err := newFetcher(out)
+	if err != nil {
+		return err
+	}
+	return f.download(ctx, manifest)
 }
 
 // Update moves each pin to its branch's current head, downloads every document,
-// and rewrites sources.json and the vendored documents, reporting each document
-// that moved to out. Nothing is written unless every document was fetched.
+// and rewrites the documents and then sources.json, reporting each document that
+// moved to out. It writes nothing unless every document was fetched and read.
+// A failed write leaves the files written before it newer than sources.json, and
+// the error names them and how to restore the pinned state.
 func Update(ctx context.Context, out io.Writer) error {
-	return newFetcher(out).update(ctx, filepath.Join(packageDir(), "sources.json"))
+	f, err := newFetcher(out)
+	if err != nil {
+		return err
+	}
+	p, err := checkedManifestPath(packageDir())
+	if err != nil {
+		return err
+	}
+	return f.update(ctx, p)
 }
 
 func (f *fetcher) download(ctx context.Context, sources []source) error {
@@ -82,31 +121,42 @@ func (f *fetcher) download(ctx context.Context, sources []source) error {
 // had to fetch it.
 func (f *fetcher) ensure(ctx context.Context, s source) (bool, error) {
 	p := s.localPath(f.dir)
-	sum, err := fileSHA256(p)
+	local, err := fileDigest(p)
 	switch {
-	case err == nil && sum == s.SHA256:
+	case err == nil && local.mismatch(s.SHA256, s.SizeBytes) == "":
 		return false, nil
 	case err == nil && s.Vendored:
-		return false, fmt.Errorf("%s: vendored copy has sha256 %s, the manifest records %s", p, sum, s.SHA256)
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return false, fmt.Errorf("%s: %w", p, err)
+		return false, fmt.Errorf("corpustest: %s: vendored copy %s: restore it with 'git checkout -- %s'",
+			p, local.mismatch(s.SHA256, s.SizeBytes), p)
+	case err == nil:
+		// A stale cached copy is replaced below.
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, fmt.Errorf("corpustest: %s: %w", p, err)
 	}
 
 	u := s.downloadURL(f.rawBase)
 	data, err := f.get(ctx, u)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", s.Name, err)
+		return false, fmt.Errorf("corpustest: %s: %w", s.Name, err)
 	}
 	if got := hexSHA256(data); got != s.SHA256 {
-		if !s.pinned() {
-			return false, fmt.Errorf("%s: upstream changed: %s now serves sha256 %s (%d bytes), the manifest records %s (%d bytes); run 'make corpus-update' to re-pin",
+		switch {
+		case s.pinned():
+			return false, fmt.Errorf("corpustest: %s: %s served sha256 %s (%d bytes), the manifest records %s (%d bytes)",
+				s.Name, u, got, len(data), s.SHA256, s.SizeBytes)
+		case s.Vendored:
+			return false, fmt.Errorf("corpustest: %s: upstream changed: %s now serves sha256 %s (%d bytes), the manifest records %s (%d bytes); restore the committed copy with 'git checkout -- %s', or run 'make corpus-update' to re-pin",
+				s.Name, u, got, len(data), s.SHA256, s.SizeBytes, p)
+		default:
+			return false, fmt.Errorf("corpustest: %s: upstream changed: %s now serves sha256 %s (%d bytes), the manifest records %s (%d bytes); run 'make corpus-update' to re-pin",
 				s.Name, u, got, len(data), s.SHA256, s.SizeBytes)
 		}
-		return false, fmt.Errorf("%s: %s served sha256 %s (%d bytes), the manifest records %s (%d bytes)",
-			s.Name, u, got, len(data), s.SHA256, s.SizeBytes)
 	}
-	if err := writeAtomic(p, data); err != nil {
-		return false, fmt.Errorf("%s: %w", s.Name, err)
+	if int64(len(data)) != s.SizeBytes {
+		return false, fmt.Errorf("corpustest: %s: %s served %d bytes, the manifest records %d", s.Name, u, len(data), s.SizeBytes)
+	}
+	if err := f.write(p, data); err != nil {
+		return false, fmt.Errorf("corpustest: %s: %w", s.Name, err)
 	}
 	_, _ = fmt.Fprintf(f.out, "  fetched %s (%d bytes)\n", s.Filename, len(data))
 	return true, nil
@@ -136,12 +186,12 @@ func (f *fetcher) update(ctx context.Context, manifestPath string) error {
 		}
 		data, err := f.get(ctx, s.downloadURL(f.rawBase))
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", s.Name, err))
+			errs = append(errs, fmt.Errorf("corpustest: %s: %w", s.Name, err))
 			continue
 		}
 		version, err := documentVersion(data, s.Format)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", s.Name, err))
+			errs = append(errs, fmt.Errorf("corpustest: %s: %w", s.Name, err))
 			continue
 		}
 		s.SHA256 = hexSHA256(data)
@@ -151,31 +201,52 @@ func (f *fetcher) update(ctx context.Context, manifestPath string) error {
 		docs[s.Name] = data
 	}
 	if len(errs) > 0 {
-		return errors.Join(append(errs, errors.New("manifest left unchanged"))...)
+		return errors.Join(append(errs, errNothingWritten)...)
 	}
 
 	slices.SortStableFunc(next, func(a, b source) int {
 		return cmp.Compare(a.SizeBytes, b.SizeBytes)
 	})
-	if err := checkManifest(next, true); err != nil {
-		return errors.Join(err, errors.New("manifest left unchanged"))
-	}
 	encoded, err := encodeManifest(next)
 	if err != nil {
 		return err
 	}
+	written := make([]string, 0, len(next))
 	for _, s := range next {
-		if err := writeAtomic(s.localPath(f.dir), docs[s.Name]); err != nil {
-			return fmt.Errorf("%s: %w; manifest left unchanged", s.Name, err)
+		p := s.localPath(f.dir)
+		if err := f.write(p, docs[s.Name]); err != nil {
+			return f.writeFailure(p, err, written)
 		}
+		written = append(written, f.relative(p))
 	}
 	if !bytes.Equal(encoded, raw) {
-		if err := writeAtomic(manifestPath, encoded); err != nil {
-			return err
+		if err := f.write(manifestPath, encoded); err != nil {
+			return f.writeFailure(manifestPath, err, written)
 		}
 	}
 	reportMoves(f.out, old, next)
 	return nil
+}
+
+// errNothingWritten ends an update error raised before any file was written.
+var errNothingWritten = errors.New("corpustest: no file was written")
+
+// writeFailure reports a write that failed part way through an update.
+func (f *fetcher) writeFailure(p string, err error, written []string) error {
+	done := "none"
+	if len(written) > 0 {
+		done = strings.Join(written, ", ")
+	}
+	return fmt.Errorf("corpustest: writing %s: %w; already written: %s; sources.json still records the earlier pins: run 'git checkout testdata/corpus/vendored' and 'make corpus-download' to restore them",
+		f.relative(p), err, done)
+}
+
+// relative spells p from the corpus directory when it lies inside it.
+func (f *fetcher) relative(p string) string {
+	if rel, err := filepath.Rel(f.dir, p); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.Base(p)
 }
 
 // resolveHeads resolves each repository and branch once, so entries sharing
@@ -191,14 +262,16 @@ func (f *fetcher) resolveHeads(ctx context.Context, sources []source) (map[strin
 			continue
 		}
 		head, err := f.resolve(ctx, s.Repo, s.Ref)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: resolving %s: %w", s.Name, s.repoRef(), err))
-			head = ""
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("corpustest: %s: resolving %s: %w", s.Name, s.repoRef(), err))
+		case !commitPattern.MatchString(head):
+			errs = append(errs, fmt.Errorf("corpustest: %s: resolving %s gave %q, not a commit", s.Name, s.repoRef(), head))
 		}
 		heads[s.repoRef()] = head
 	}
 	if len(errs) > 0 {
-		return nil, errors.Join(append(errs, errors.New("manifest left unchanged"))...)
+		return nil, errors.Join(append(errs, errNothingWritten)...)
 	}
 	return heads, nil
 }
@@ -249,12 +322,12 @@ func (f *fetcher) get(ctx context.Context, u string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", u, resp.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDocumentBytes+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(f.maxBytes)+1))
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", u, err)
 	}
-	if len(data) > maxDocumentBytes {
-		return nil, fmt.Errorf("GET %s: larger than %d bytes", u, maxDocumentBytes)
+	if len(data) > f.maxBytes {
+		return nil, fmt.Errorf("GET %s: larger than %d bytes", u, f.maxBytes)
 	}
 	return data, nil
 }
@@ -296,10 +369,18 @@ func parseLsRemote(out []byte, ref string) (string, error) {
 
 // documentVersion reads the document's own top-level openapi or swagger value.
 func documentVersion(data []byte, format string) (string, error) {
+	read := yamlDocumentVersion
 	if format == "json" {
-		return jsonDocumentVersion(data)
+		read = jsonDocumentVersion
 	}
-	return yamlDocumentVersion(data)
+	version, err := read(data)
+	if err != nil {
+		return "", err
+	}
+	if version == "" {
+		return "", errors.New("openapi or swagger is empty")
+	}
+	return version, nil
 }
 
 func jsonDocumentVersion(data []byte) (string, error) {
@@ -338,7 +419,8 @@ func yamlDocumentVersion(data []byte) (string, error) {
 		for _, key := range []string{"openapi", "swagger"} {
 			for _, spelled := range []string{key, `"` + key + `"`, `'` + key + `'`} {
 				rest, ok := strings.CutPrefix(line, spelled+":")
-				if !ok {
+				// A mapping key's colon is followed by a space or the line's end.
+				if !ok || (rest != "" && rest[0] != ' ' && rest[0] != '\t') {
 					continue
 				}
 				if i := strings.Index(rest, " #"); i >= 0 {

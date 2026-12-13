@@ -2018,32 +2018,22 @@ Reference resolution previously used a `map → JSON bytes → struct` roundtrip
 
 ## 18. Real-World Validation
 
-The oastools test suite validates against a corpus of ten production APIs spanning diverse domains, sizes, and OAS versions.
+The oastools test suite runs against a corpus of 24 public API documents spanning OAS 2.0 through 3.2, JSON and YAML, and sizes from 2 KB to 45 MB (Microsoft Graph).
 
 ### 18.1 Test Corpus
 
-| API | OAS Version | Size | Domain | Key Testing Focus |
-|-----|-------------|------|--------|-------------------|
-| Microsoft Graph | [3.0.4](https://spec.openapis.org/oas/v3.0.4.html) | 34 MB, ~18k ops | Enterprise | Largest spec, stress testing |
-| Stripe | [3.0.0](https://spec.openapis.org/oas/v3.0.0.html) | 2.5 MB, 900+ ops | FinTech | Polymorphic types, callbacks |
-| GitHub | [3.0.3](https://spec.openapis.org/oas/v3.0.3.html) | 424 KB, 600+ ops | Developer Tools | Extensive $ref linking |
-| Plaid | [3.0.0](https://spec.openapis.org/oas/v3.0.0.html) | 1.2 MB | FinTech | Multi-server, strict security |
-| Discord | [3.1.0](https://spec.openapis.org/oas/v3.1.0.html) | 2-5 MB | Communications | OAS 3.1 features, webhooks |
-| DigitalOcean | [3.0.0](https://spec.openapis.org/oas/v3.0.0.html) | 2.4 MB | Cloud | External $ref files, bundling |
-| Google Maps | [3.0.3](https://spec.openapis.org/oas/v3.0.3.html) | 500 KB | Geo/Mapping | Geo-coordinate parameters |
-| US NWS | [3.0.3](https://spec.openapis.org/oas/v3.0.3.html) | 800 KB | Public/Weather | JSON-LD extensions |
-| Petstore | [2.0](https://spec.openapis.org/oas/v2.0.html) | 20 KB | Reference | Baseline OAS 2.0 compatibility |
-| Asana | [3.0.0](https://spec.openapis.org/oas/v3.0.0.html) | 405 KB | Productivity | OAuth2, clean YAML structure |
+The list is `internal/corpustest/sources.json`. Each document from GitHub is pinned to a commit, and every document carries a sha256 that the download verifies, so a comparison between two revisions of oastools is never a comparison between two revisions of an upstream document. Four documents are OAS 2.0 (Petstore, Harbor, Docker Engine, Kubernetes), nine are 3.0, seven are 3.1 and four are 3.2. Docker Engine and GitHub each appear in two versions pinned to one commit.
 
 ### 18.2 Corpus Access
 
-The test corpus can be downloaded for local testing.
+Five small documents are committed under `testdata/corpus/vendored/`. The rest are downloaded into a local cache:
 
 ```bash
-make corpus-download
+make corpus-download   # fetch what is missing or stale, verify every checksum
+make corpus-update     # move each pin to its branch head and rewrite the list
+make corpus-check      # compare what each command does with testdata/corpus/records/
+make corpus-record     # rewrite those records after a change in behavior
 ```
-
-Specifications are stored in `testdata/corpus/` with consistent naming.
 
 ### 18.3 Testing Coverage
 
@@ -2362,7 +2352,7 @@ oastools represents a comprehensive solution for OpenAPI tooling in the Go ecosy
 
 **Minimal Dependencies:** Only `go.yaml.in/yaml/v4`, `golang.org/x/text`, `golang.org/x/tools`, and `github.com/modelcontextprotocol/go-sdk` are required, minimizing attack surface and build complexity.
 
-**Battle-Tested Quality:** Validation against ten production APIs from Microsoft Graph to Petstore ensures real-world reliability across 19,000+ operations and 10,000+ schemas.
+**Battle-Tested Quality:** A corpus of 24 public API documents, from Microsoft Graph to Petstore, is run through every command, and the results are recorded and compared on each change.
 
 The modular architecture allows teams to adopt individual packages as needed while benefiting from seamless integration when using multiple components together. Whether parsing a simple specification, querying API structure with the walk command, validating runtime HTTP traffic, integrating with AI tools via MCP, or generating complete client/server implementations with security, oastools provides the foundation for robust API development in Go.
 

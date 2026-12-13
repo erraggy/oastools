@@ -1,6 +1,7 @@
 # OpenAPI Specification Corpus
 
-Public OpenAPI documents the `TestCorpus_` tests run against. The list, with each
+Public OpenAPI documents the corpus tests run against: the `TestCorpus_` tests
+(`make test-corpus`) and `TestCorpusRecords` (`make corpus-check`). The list, with each
 document's source, pin, sha256 and expected validation result, is
 `internal/corpustest/sources.json`.
 
@@ -16,8 +17,12 @@ document's source, pin, sha256 and expected validation result, is
   reports for it and a sha256 of each output. `make corpus-check` compares them
   with the current code (CI checks the vendored documents' records), and
   `make corpus-record` rewrites them; a change in behavior shows in their diff.
-  `go test -tags=integration ./integration/corpus -run TestCorpusRecords
-  -corpus.full=<dir>` also writes every message list unabridged to `<dir>`.
+  `records/README.md` explains the layout.
+
+To compare two revisions, run `go test -tags=integration ./integration/corpus
+-run TestCorpusRecords -count=1 -timeout=30m -corpus.full=<dir>` on each, with a
+different absolute `<dir>`, then `diff -r` the two directories: each holds every
+record unabridged and, under `<Name>/`, every output document.
 
 The cache files `google-maps-platform.json`, `stripe-spec3.json` and
 `petstore-swagger.json` (now under `vendored/`) left here by earlier downloads

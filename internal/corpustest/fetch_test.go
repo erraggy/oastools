@@ -38,21 +38,23 @@ info:
 
 // upstream serves documents by URL path and counts requests.
 type upstream struct {
-	mu    sync.Mutex
-	docs  map[string]string
-	hits  map[string]int
-	srv   *httptest.Server
-	heads map[string]string
-	asked map[string]int
+	mu        sync.Mutex
+	docs      map[string]string
+	redirects map[string]string
+	hits      map[string]int
+	srv       *httptest.Server
+	heads     map[string]string
+	asked     map[string]int
 }
 
 func newUpstream(t *testing.T) *upstream {
 	t.Helper()
 	u := &upstream{
-		docs:  map[string]string{},
-		hits:  map[string]int{},
-		heads: map[string]string{"owner/repo@main": headA},
-		asked: map[string]int{},
+		docs:      map[string]string{},
+		redirects: map[string]string{},
+		hits:      map[string]int{},
+		heads:     map[string]string{"owner/repo@main": headA},
+		asked:     map[string]int{},
 	}
 	u.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u.mu.Lock()
@@ -60,6 +62,10 @@ func newUpstream(t *testing.T) *upstream {
 		u.hits[r.URL.Path]++
 		if r.Header.Get("User-Agent") != userAgent {
 			http.Error(w, "no user agent", http.StatusForbidden)
+			return
+		}
+		if target, ok := u.redirects[r.URL.Path]; ok {
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
 		doc, ok := u.docs[r.URL.Path]
@@ -90,9 +96,13 @@ func (u *upstream) totalHits() int {
 }
 
 func (u *upstream) fetcher(dir string, out *bytes.Buffer) *fetcher {
+	client := u.srv.Client()
+	client.CheckRedirect = httpsOnlyRedirect
 	return &fetcher{
-		client:  u.srv.Client(),
-		rawBase: u.srv.URL,
+		client:   client,
+		rawBase:  u.srv.URL,
+		write:    writeAtomic,
+		maxBytes: maxDocumentBytes,
 		resolve: func(_ context.Context, repo, ref string) (string, error) {
 			u.mu.Lock()
 			defer u.mu.Unlock()
@@ -331,7 +341,7 @@ func TestUpdate_FailsClosed(t *testing.T) {
 			err = u.fetcher(dir, &out).update(context.Background(), manifestPath)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
-			assert.Contains(t, err.Error(), "manifest left unchanged")
+			assert.Contains(t, err.Error(), "corpustest: no file was written")
 
 			after, err := os.ReadFile(manifestPath)
 			require.NoError(t, err)
@@ -348,7 +358,7 @@ func TestUpdate_RejectsMalformedManifest(t *testing.T) {
 	manifestPath := filepath.Join(dir, "sources.json")
 	require.NoError(t, os.WriteFile(manifestPath, []byte(`[{"name": "x"}]`), 0o600))
 	var out bytes.Buffer
-	f := &fetcher{dir: dir, out: &out}
+	f := &fetcher{dir: dir, out: &out, write: writeAtomic}
 	assert.Error(t, f.update(context.Background(), manifestPath))
 	assert.Error(t, f.update(context.Background(), filepath.Join(dir, "missing.json")))
 }
@@ -367,20 +377,28 @@ func TestCheckLocal(t *testing.T) {
 		name     string
 		path     string
 		vendored bool
+		size     int64
 		skip     string
 		err      string
 	}{
 		{name: "present", path: good},
 		{name: "missing cache", path: filepath.Join(dir, "missing.json"), skip: "run 'make corpus-download' to fetch"},
 		{name: "missing vendored", path: filepath.Join(dir, "missing-vendored.json"), vendored: true, err: "vendored corpus document"},
-		{name: "stale", path: stale, err: stale + " has sha256 " + hexSHA256([]byte("stale")) + ", the manifest records " + hexSHA256([]byte(liveDoc)) + ": run 'make corpus-download'"},
+		{name: "stale", path: stale, err: "corpustest: corpus document " + stale + " has sha256 " + hexSHA256([]byte("stale")) + ", the manifest records " + hexSHA256([]byte(liveDoc)) + ": run 'make corpus-download'"},
+		{name: "stale vendored", path: stale, vendored: true, err: "corpustest: vendored corpus document " + stale + " has sha256 " + hexSHA256([]byte("stale")) + ", the manifest records " + hexSHA256([]byte(liveDoc)) + ": restore it with 'git checkout -- " + stale + "', or run 'make corpus-update' if upstream moved on purpose"},
+		{name: "wrong size", path: good, size: int64(len(liveDoc)) + 1, err: fmt.Sprintf("corpustest: corpus document %s has %d bytes, the manifest records %d", good, len(liveDoc), len(liveDoc)+1)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			size := tt.size
+			if size == 0 {
+				size = int64(len(liveDoc))
+			}
 			skip, err := checkPath(tt.path, SpecInfo{
-				Filename: filepath.Base(tt.path),
-				SHA256:   hexSHA256([]byte(liveDoc)),
-				Vendored: tt.vendored,
+				Filename:  filepath.Base(tt.path),
+				SHA256:    hexSHA256([]byte(liveDoc)),
+				SizeBytes: size,
+				Vendored:  tt.vendored,
 			})
 			if tt.err != "" {
 				require.Error(t, err)
@@ -400,13 +418,13 @@ func TestCheckLocal(t *testing.T) {
 func TestFileSHA256Once_Memoizes(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "doc.json")
 	require.NoError(t, os.WriteFile(p, []byte("one"), 0o600))
-	first, err := fileSHA256Once(p)
+	first, err := fileDigestOnce(p)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(p, []byte("two"), 0o600))
-	second, err := fileSHA256Once(p)
+	require.NoError(t, os.WriteFile(p, []byte("three"), 0o600))
+	second, err := fileDigestOnce(p)
 	require.NoError(t, err)
 	assert.Equal(t, first, second)
-	assert.Equal(t, hexSHA256([]byte("one")), second)
+	assert.Equal(t, digest{sha256: hexSHA256([]byte("one")), size: 3}, second)
 }
 
 func TestSkipIfNotCached_Vendored(t *testing.T) {
@@ -475,4 +493,186 @@ func TestWriteAtomic_Errors(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(target, "keep"), []byte("x"), 0o600))
 	assert.Error(t, writeAtomic(target, []byte("y")), "renaming over a non-empty directory fails")
 	assertNoTempFiles(t, dir)
+}
+
+func TestUpdate_WriteFailure(t *testing.T) {
+	tests := []struct {
+		name    string
+		failing string
+		written []string
+	}{
+		{name: "a document", failing: "pinned.yaml", written: []string{"pinned-twin.yaml", "vendored/live.json"}},
+		{name: "the manifest", failing: "sources.json", written: []string{"pinned-twin.yaml", "vendored/live.json", "pinned.yaml"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := newUpstream(t)
+			serveAll(u, headA)
+			dir := t.TempDir()
+			manifestPath := filepath.Join(dir, "sources.json")
+			old := testSources(u, headA)
+			writeManifest(t, manifestPath, old)
+			var out bytes.Buffer
+			f := u.fetcher(dir, &out)
+			require.NoError(t, f.download(context.Background(), old))
+			before, err := os.ReadFile(manifestPath)
+			require.NoError(t, err)
+
+			// Upstream moves on: every document has new bytes.
+			u.heads["owner/repo@main"] = headB
+			u.set("/live.json", liveDoc+"\n\n\n")
+			u.set("/owner/repo/"+headB+"/api/pinned.yaml", pinnedDoc+"# moved on upstream, padded\n")
+			u.set("/owner/repo/"+headB+"/api/twin.yaml", pinnedDoc2+"\n")
+			f.write = func(p string, data []byte) error {
+				if filepath.Base(p) == tt.failing {
+					return errors.New("disk full")
+				}
+				return writeAtomic(p, data)
+			}
+
+			err = f.update(context.Background(), manifestPath)
+			require.Error(t, err)
+			msg := err.Error()
+			assert.Contains(t, msg, "corpustest: writing "+tt.failing+": disk full")
+			assert.Contains(t, msg, "already written: "+strings.Join(tt.written, ", "))
+			assert.Contains(t, msg, "run 'git checkout testdata/corpus/vendored' and 'make corpus-download'")
+			after, err := os.ReadFile(manifestPath)
+			require.NoError(t, err)
+			assert.Equal(t, string(before), string(after), "sources.json keeps the earlier pins")
+
+			// The recovery the error names: download restores every cached
+			// document, and refuses the vendored one until git restores it.
+			f.write = writeAtomic
+			out.Reset()
+			err = f.download(context.Background(), old)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "vendored copy")
+			assert.Contains(t, err.Error(), "git checkout")
+			assertFile(t, filepath.Join(dir, "pinned.yaml"), pinnedDoc)
+			assertFile(t, filepath.Join(dir, "pinned-twin.yaml"), pinnedDoc2)
+
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "vendored", "live.json"), []byte(liveDoc), 0o600))
+			require.NoError(t, f.download(context.Background(), old))
+			assertNoTempFiles(t, dir)
+		})
+	}
+}
+
+func TestUpdate_RejectsMalformedHead(t *testing.T) {
+	u := newUpstream(t)
+	serveAll(u, headA)
+	u.heads["owner/repo@main"] = "main"
+	dir := t.TempDir()
+	manifestPath := filepath.Join(dir, "sources.json")
+	writeManifest(t, manifestPath, testSources(u, headA))
+	var out bytes.Buffer
+
+	err := u.fetcher(dir, &out).update(context.Background(), manifestPath)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `corpustest: Pinned: resolving owner/repo@main gave "main", not a commit`)
+}
+
+func TestDownload_SizeMismatch(t *testing.T) {
+	u := newUpstream(t)
+	serveAll(u, headA)
+	dir := t.TempDir()
+	var out bytes.Buffer
+	f := u.fetcher(dir, &out)
+	sources := testSources(u, headA)[1:2]
+	sources[0].SizeBytes++
+
+	err := f.download(context.Background(), sources)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), fmt.Sprintf("served %d bytes, the manifest records %d", len(pinnedDoc), len(pinnedDoc)+1))
+	assert.NoFileExists(t, filepath.Join(dir, "pinned.yaml"))
+
+	// A vendored copy of the wrong size is refused rather than replaced.
+	vendored := testSources(u, headA)[:1]
+	vendored[0].SizeBytes++
+	p := filepath.Join(dir, "vendored", "live.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+	require.NoError(t, os.WriteFile(p, []byte(liveDoc), 0o600))
+	err = f.download(context.Background(), vendored)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), fmt.Sprintf("vendored copy has %d bytes, the manifest records %d", len(liveDoc), len(liveDoc)+1))
+}
+
+func TestDownload_VendoredUpstreamChanged(t *testing.T) {
+	u := newUpstream(t)
+	u.set("/live.json", liveDoc+" ")
+	dir := t.TempDir()
+	var out bytes.Buffer
+
+	err := u.fetcher(dir, &out).download(context.Background(), testSources(u, headA)[:1])
+	require.Error(t, err)
+	p := filepath.Join(dir, "vendored", "live.json")
+	assert.Contains(t, err.Error(), "corpustest: Live: upstream changed")
+	assert.Contains(t, err.Error(), "restore the committed copy with 'git checkout -- "+p+"', or run 'make corpus-update' to re-pin")
+}
+
+func TestGet_Redirects(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(liveDoc))
+	}))
+	t.Cleanup(plain.Close)
+	u := newUpstream(t)
+	u.set("/doc.json", liveDoc)
+	u.redirects["/to-https"] = u.srv.URL + "/doc.json"
+	u.redirects["/to-http"] = plain.URL + "/doc.json"
+	u.redirects["/loop"] = u.srv.URL + "/loop"
+	var out bytes.Buffer
+	f := u.fetcher(t.TempDir(), &out)
+
+	data, err := f.get(context.Background(), u.srv.URL+"/to-https")
+	require.NoError(t, err)
+	assert.Equal(t, liveDoc, string(data))
+
+	_, err = f.get(context.Background(), u.srv.URL+"/to-http")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "refusing a redirect to "+plain.URL+"/doc.json")
+
+	_, err = f.get(context.Background(), u.srv.URL+"/loop")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stopped after 10 redirects")
+	assert.Equal(t, 10, u.hits["/loop"], "the default limit: ten requests in a chain")
+}
+
+func TestNewFetcher_RefusesPlainRedirects(t *testing.T) {
+	f, err := newFetcher(&bytes.Buffer{})
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/doc.json", nil)
+	require.NotNil(t, f.client.CheckRedirect)
+	assert.Error(t, f.client.CheckRedirect(req, nil))
+	assert.Equal(t, CorpusDir(), f.dir)
+	assert.Equal(t, maxDocumentBytes, f.maxBytes)
+}
+
+func TestGet_SizeCap(t *testing.T) {
+	u := newUpstream(t)
+	u.set("/doc.json", liveDoc)
+	var out bytes.Buffer
+	f := u.fetcher(t.TempDir(), &out)
+
+	f.maxBytes = len(liveDoc)
+	_, err := f.get(context.Background(), u.srv.URL+"/doc.json")
+	require.NoError(t, err)
+
+	f.maxBytes = len(liveDoc) - 1
+	_, err = f.get(context.Background(), u.srv.URL+"/doc.json")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), fmt.Sprintf("larger than %d bytes", len(liveDoc)-1))
+}
+
+func TestCheckedManifestPath(t *testing.T) {
+	_, err := checkedManifestPath("github.com/erraggy/oastools/internal/corpustest")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is not an absolute path")
+
+	_, err = checkedManifestPath(t.TempDir())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "sources.json not found")
+
+	p, err := checkedManifestPath(packageDir())
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(packageDir(), "sources.json"), p)
 }

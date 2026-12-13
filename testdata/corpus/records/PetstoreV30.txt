@@ -4,14 +4,22 @@ document PetstoreV30  oas 3.0.4  json  sha256 00441c05add60f28da55eb4563d3fb6bbd
 version 3.0.4  format json
 errors 0  warnings 0
 paths 13  operations 19  schemas 6
-marshaled sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
+written back sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
 
 == validate (strict)
 errors 0  warnings 0
 
-== fix
+== fix (default fix types)
 fixes 0
 output sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
+output parse: version 3.0.4  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 0
+output sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
+output parse: version 3.0.4  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
 issues: critical 0  warning 19  info 0
@@ -36,14 +44,21 @@ issues: critical 0  warning 19  info 0
   warning paths./user/{username}.put.requestBody: RequestBody has multiple media types (3), keeping the schema from 'application/json' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in 'consumes', but only one schema comes across)
 output sha256 8ac91e8dda9ddf841b2421cd43b31fcdc2f93265236a043d3f298e2dba94afb6
 output parse: version 2.0  errors 0  warnings 0
-output validate: errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.1.0
 issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.0.4 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
 output sha256 a7dac3de5884925d94859dd8feac4a4f747d4d20677f8f270e828590cefc8010
 output parse: version 3.1.0  errors 0  warnings 0
-output validate: errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.0.4 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 ded4ab212e451e40163a99ada522d428531fa1a4ef00a2986304de217a580727
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == generate (client, server, types)
 files 5  types 6  operations 19
@@ -55,7 +70,9 @@ other files (not hashed): README.md
 changes 0
 
 == join with itself (accept-left)
-version 3.0.4  collisions 23  warnings 19
+version 3.0.4
+collisions 23: 19 reported by a collision warning, 4 not reported
+warnings 19
   warning path_collision paths./pet/findByStatus: path '/pet/findByStatus' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/findByTags: path '/pet/findByTags' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/{petId}/uploadImage: path '/pet/{petId}/uploadImage' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json

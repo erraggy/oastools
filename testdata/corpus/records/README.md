@@ -1,0 +1,58 @@
+# Corpus records
+
+One text file per corpus document, written by `make corpus-record` and compared
+by `make corpus-check` (`integration/corpus/records_test.go`). A change in what
+oastools does to a document shows up as a change to its record.
+
+## Sections
+
+Each step starts from one parse of the document.
+
+- `parse`: the parser's errors and warnings, and its path, operation and schema
+  counts. `written back sha256` is the parsed document written back in its own
+  format the way the CLI writes it. An output with the same sha256 is the parse
+  written back unchanged.
+- `validate (strict)`: strict validation, warnings included.
+- `fix (default fix types)` and `fix (all fix types)`: the fixes, the output's
+  sha256, and the output read back from bytes, as for a conversion.
+- `convert <version>`: one section for each of 2.0, 3.0.3, 3.1.0 and 3.2.0 that
+  has a different minor version from the document. It shows the converter's
+  issues, the output's sha256, then the output read back from bytes:
+  `output parse` and `output validate (not strict)`.
+- `generate (client, server, types)`: the counts, the issues, and one sha256
+  over the generated `.go` files (README.md is not hashed).
+- `diff with itself`: what differ reports between the document and itself.
+- `join with itself (accept-left)`: the join of the document with itself. It
+  shows the collisions, and how many of them a collision warning reports, then
+  the warnings, the output's sha256, and what differ reports from the document
+  to the join.
+
+A validation with two or more messages ends with `order sha256`, taken over its
+messages in the order the validator returned them. Every list shown in a record
+is sorted.
+
+## Message lines and long lists
+
+A message line is `<severity or type> <path>: <text>`. Validator, converter and
+generator lines add `[field ...] [value ...] [op ...] [spec ...]` when the issue
+carries them.
+
+A list of up to 40 lines is written in full. Above that, the list becomes a
+summary, so a 41st message replaces 40 lines with it:
+
+- `messages N  kinds K`
+- one line per kind, `<count> x <kind>`, most frequent first, at most 40 kinds.
+  A kind is the line without its bracketed details, with each quoted span
+  written `'_'` and the path cut to its first segment (`components`, `paths`,
+  `tags[]`).
+- `sha256 of all N lines <hex>`, over the full sorted list, so any change to any
+  line changes the record.
+
+`unstable` marks a value that differs between two runs of the same code (see
+`unstableSteps` in the test).
+
+## Every line and every output
+
+`-corpus.full=<absolute dir>` (see `testdata/corpus/README.md`) writes each
+record with every list unabridged, and every output document: the written back
+document, the fix, convert and join outputs, and the generated files.
