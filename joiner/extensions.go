@@ -214,14 +214,27 @@ func joinedSelf(first *parser.OAS3Document, parsed *parser.ParseResult) string {
 //
 // A later document with no $self of its own resolved its relative references
 // against its own location, and in the joined document they resolve against
-// the kept $self, so it is warned about when it holds one. The document is read
-// for references only then, so a join that keeps no $self pays nothing.
+// the kept $self, so it is warned about when it holds one. A later document
+// stating the same $self as the first is warned about the same way when that
+// $self is relative, since a relative $self names a base only together with
+// where each document was fetched from. The document is read for references
+// only in those two cases, so a join that keeps no $self, or one absolute
+// $self, pays nothing.
 func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentContext, result *JoinResult) {
+	if ctx.docIndex == 0 {
+		return
+	}
 	own := ""
 	if statesSelf(source, ctx.result) {
 		own = source.Self
 	}
 	if own == joined.Self {
+		if own == "" || isAbsoluteURI(own) {
+			return
+		}
+		if example, count := relativeRefs(source); count > 0 {
+			result.AddWarning(NewSameRelativeSelfWarning(example, count, own, result.firstFilePath, ctx.filePath))
+		}
 		return
 	}
 	if own != "" {
@@ -232,6 +245,12 @@ func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentCont
 	if example, count := relativeRefs(source); count > 0 {
 		result.AddWarning(NewRelativeRefsRebasedWarning(example, count, joined.Self, result.firstFilePath, ctx.filePath))
 	}
+}
+
+// isAbsoluteURI reports whether s is a URI reference with a scheme.
+func isAbsoluteURI(s string) bool {
+	parsed, err := uriref.Parse(s)
+	return err == nil && parsed.Scheme != ""
 }
 
 // relativeRefs counts the $ref and operationRef values of doc that are
@@ -247,7 +266,7 @@ func relativeRefs(doc *parser.OAS3Document) (first string, count int) {
 		if _, local := pathutil.CutRefPrefix(*ref, "#"); local {
 			return true
 		}
-		if parsed, err := uriref.Parse(*ref); err == nil && parsed.Scheme != "" {
+		if isAbsoluteURI(*ref) {
 			return true
 		}
 		if count == 0 || *ref < first {

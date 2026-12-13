@@ -460,6 +460,47 @@ func TestNewRelativeRefsRebasedWarning(t *testing.T) {
 	}
 }
 
+func TestNewSameRelativeSelfWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		count       int
+		wantMessage string
+	}{
+		{
+			name:  "one reference",
+			count: 1,
+			wantMessage: "second.yaml states the same relative $self 'base.yaml' as base1.yaml, which names a base only with " +
+				"where each document was fetched from, so its relative reference './shared.yaml#/Ok' may resolve elsewhere " +
+				"in the joined document: resolve or rebase it before joining",
+		},
+		{
+			name:  "several references",
+			count: 2,
+			wantMessage: "second.yaml states the same relative $self 'base.yaml' as base1.yaml, which names a base only with " +
+				"where each document was fetched from, so its 2 relative references (the first is './shared.yaml#/Ok') may " +
+				"resolve elsewhere in the joined document: resolve or rebase them before joining",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := NewSameRelativeSelfWarning("./shared.yaml#/Ok", tt.count, "base.yaml", "base1.yaml", "second.yaml")
+
+			assert.Equal(t, WarnRelativeRefsRebased, w.Category)
+			assert.Equal(t, "$self", w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{
+				"example":     "./shared.yaml#/Ok",
+				"count":       tt.count,
+				"kept":        "base.yaml",
+				"first_file":  "base1.yaml",
+				"second_file": "second.yaml",
+			}, w.Context)
+		})
+	}
+}
+
 func TestNewUnrecognizedKeysDroppedWarning(t *testing.T) {
 	tests := []struct {
 		name        string

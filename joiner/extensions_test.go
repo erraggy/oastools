@@ -1292,6 +1292,114 @@ paths:
 			wantRebased: []string{rebased},
 		},
 		{
+			name: "the same relative $self and a relative reference",
+			first: `openapi: 3.2.0
+$self: base.yaml
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`,
+			second: `openapi: 3.2.0
+$self: base.yaml
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+			wantRebased: []string{"second.yaml states the same relative $self 'base.yaml' as first.yaml, which names a base only " +
+				"with where each document was fetched from, so its relative reference './shared.yaml#/Pet' may resolve elsewhere " +
+				"in the joined document: resolve or rebase it before joining"},
+		},
+		{
+			name: "the same relative $self and only references into the document",
+			first: `openapi: 3.2.0
+$self: base.yaml
+info:
+  title: First
+  version: 1.0.0
+paths:
+  /cats:
+    get:
+      responses:
+        '200':
+          $ref: ./first-shared.yaml#/Ok
+`,
+			second: `openapi: 3.2.0
+$self: base.yaml
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          $ref: '#/components/responses/Ok'
+components:
+  responses:
+    Ok:
+      description: ok
+`,
+		},
+		{
+			name: "a relative $self kept and none on the later document",
+			first: `openapi: 3.2.0
+$self: /api/base.yaml
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`,
+			second: `openapi: 3.2.0
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          $ref: ./shared.yaml#/Ok
+`,
+			wantRebased: []string{"second.yaml has no $self of its own, so its relative reference './shared.yaml#/Ok' " +
+				"now resolves against the $self '/api/base.yaml' the joined document keeps from first.yaml: " +
+				"resolve or rebase it before joining"},
+		},
+		{
+			name: "a relative $self kept and a different one on the later document",
+			first: `openapi: 3.2.0
+$self: /api/base.yaml
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`,
+			second: `openapi: 3.2.0
+$self: other.yaml
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          $ref: ./shared.yaml#/Ok
+`,
+			wantDropped: []string{"$self 'other.yaml' of second.yaml dropped: the joined document keeps " +
+				"'/api/base.yaml' from first.yaml, and relative references in second.yaml were written against the one dropped"},
+		},
+		{
 			name:  "no $self and no reference",
 			first: selfFirst,
 			second: `openapi: 3.2.0

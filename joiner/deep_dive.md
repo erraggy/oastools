@@ -104,7 +104,7 @@ A later document with no `$self` of its own resolved its relative references aga
 $self: https://a.example.com/api      paths: {/pets: {$ref: ./pets.yaml#/item}}
 ```
 
-`./pets.yaml` now means `https://a.example.com/pets.yaml`, so a `WarnRelativeRefsRebased` warning names the first such `$ref` or `operationRef` in sorted order and counts them; resolve or rebase them before joining. A reference beginning `#` or one with a scheme is not counted, and a document is given this warning or `WarnSelfDropped`, never both. The check has three limits:
+`./pets.yaml` now means `https://a.example.com/pets.yaml`, so a `WarnRelativeRefsRebased` warning names the first such `$ref` or `operationRef` in sorted order and counts them; resolve or rebase them before joining. A reference beginning `#` or one with a scheme is not counted, and a document is given this warning or `WarnSelfDropped`, never both. A later document stating the same relative `$self` as the first (`base.yaml`, with no scheme) gets this warning as well, worded to say its references may resolve elsewhere, since a relative `$self` names a base only with where each document was fetched from. The check has three limits:
 
 - Only `$ref` and `operationRef` are read; an `externalValue` or a `$dynamicRef` is not, so a relative one goes unreported.
 - A `$ref` inside a schema with its own `$id` resolves against that `$id`, not against `$self`, and is counted all the same.

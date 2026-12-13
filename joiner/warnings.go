@@ -240,17 +240,43 @@ func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, co
 // in the joined document resolve against kept, the $self the joined document
 // keeps from firstFile. example is the first of them in sorted order.
 func NewRelativeRefsRebasedWarning(example string, count int, kept, firstFile, secondFile string) *JoinWarning {
-	refs := fmt.Sprintf("relative reference '%s' now resolves", example)
-	pronoun := "it"
-	if count != 1 {
-		refs = fmt.Sprintf("%d relative references (the first is '%s') now resolve", count, example)
-		pronoun = "them"
+	refs, pronoun := relativeRefsPhrase(example, count, "now resolves", "now resolve")
+	return relativeRefsWarning(fmt.Sprintf("%s has no $self of its own, so its %s against the $self '%s' the joined "+
+		"document keeps from %s: resolve or rebase %s before joining", secondFile, refs, kept, firstFile, pronoun),
+		example, count, kept, firstFile, secondFile)
+}
+
+// NewSameRelativeSelfWarning creates a warning for a later document that states
+// the same relative $self as the first document, self, and holds count
+// relative references (counted as NewRelativeRefsRebasedWarning counts them).
+// A relative $self names a base only together with where its document was
+// fetched from, which the join cannot know, so those references may resolve
+// elsewhere in the joined document. example is the first of them in sorted
+// order.
+func NewSameRelativeSelfWarning(example string, count int, self, firstFile, secondFile string) *JoinWarning {
+	refs, pronoun := relativeRefsPhrase(example, count, "may resolve", "may resolve")
+	return relativeRefsWarning(fmt.Sprintf("%s states the same relative $self '%s' as %s, which names a base only "+
+		"with where each document was fetched from, so its %s elsewhere in the joined document: resolve or rebase "+
+		"%s before joining", secondFile, self, firstFile, refs, pronoun),
+		example, count, self, firstFile, secondFile)
+}
+
+// relativeRefsPhrase names count relative references by example, followed by
+// one of the verbs, and returns the pronoun that refers back to them.
+func relativeRefsPhrase(example string, count int, verbOne, verbMany string) (refs, pronoun string) {
+	if count == 1 {
+		return fmt.Sprintf("relative reference '%s' %s", example, verbOne), "it"
 	}
+	return fmt.Sprintf("%d relative references (the first is '%s') %s", count, example, verbMany), "them"
+}
+
+// relativeRefsWarning is a WarnRelativeRefsRebased warning with message about
+// secondFile's relative references, whose base is kept, from firstFile.
+func relativeRefsWarning(message, example string, count int, kept, firstFile, secondFile string) *JoinWarning {
 	return &JoinWarning{
-		Category: WarnRelativeRefsRebased,
-		Path:     "$self",
-		Message: fmt.Sprintf("%s has no $self of its own, so its %s against the $self '%s' the joined document "+
-			"keeps from %s: resolve or rebase %s before joining", secondFile, refs, kept, firstFile, pronoun),
+		Category:   WarnRelativeRefsRebased,
+		Path:       "$self",
+		Message:    message,
 		SourceFile: secondFile,
 		Severity:   severity.SeverityWarning,
 		Context: map[string]any{

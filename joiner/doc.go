@@ -138,8 +138,11 @@
 // no $self of its own resolved its relative references against its own
 // location, and in the joined document they resolve against the kept $self, so
 // when it holds a $ref or operationRef that is neither "#..." nor absolute, a
-// WarnRelativeRefsRebased warning names one and counts them. A document is
-// given one of the two warnings at most.
+// WarnRelativeRefsRebased warning names one and counts them. A later document
+// stating the same relative $self as the first gets that warning too, saying
+// its references may resolve elsewhere, since a relative $self names a base
+// only with where each document was fetched from. A document is given one of
+// the two warnings at most.
 //
 // # Advanced Collision Handling
 //
