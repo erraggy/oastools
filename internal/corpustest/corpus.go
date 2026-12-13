@@ -41,18 +41,31 @@ func (s SpecInfo) GetLocalPath() string {
 }
 
 // manifest holds the entries of the embedded sources.json, in its order.
-var manifest = mustParseManifest()
+// manifestErr is what the entries lack for a test or a download to use them,
+// such as an entry 'make corpus-update' has not pinned yet; update itself reads
+// sources.json from disk and needs none of it.
+var manifest, manifestErr = loadManifest(embeddedManifest)
 
 // Corpus describes each document in internal/corpustest/sources.json,
 // smallest first.
 var Corpus = specInfos(manifest)
 
-func mustParseManifest() []source {
-	sources, err := parseManifest(embeddedManifest, true)
+// loadManifest decodes raw, panicking when it cannot be decoded at all, and
+// returns the entries with what checkManifest finds missing for their use.
+func loadManifest(raw []byte) ([]source, error) {
+	sources, err := parseManifest(raw, false)
 	if err != nil {
 		panic(err)
 	}
-	return sources
+	return sources, checkManifest(sources, true)
+}
+
+// manifestReady wraps a manifest fault with what to do about it.
+func manifestReady(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("corpustest: sources.json cannot be used yet: %w; correct it, or run 'make corpus-update' to fill in the pins it lacks", err)
 }
 
 func specInfos(sources []source) []SpecInfo {
@@ -163,6 +176,9 @@ func GetByName(name string) *SpecInfo {
 // manifest, fail the test instead.
 func SkipIfNotCached(t testing.TB, spec SpecInfo) {
 	t.Helper()
+	if err := manifestReady(manifestErr); err != nil {
+		require.Fail(t, err.Error())
+	}
 	skip, err := checkPath(spec.GetLocalPath(), spec)
 	if err != nil {
 		require.Fail(t, err.Error())

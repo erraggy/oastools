@@ -167,6 +167,8 @@ info: {}
 `, "2.0"},
 		{"yaml quoted key", "yaml", `'openapi': '3.2.0'
 `, "3.2.0"},
+		{"yaml comment after a tab", "yaml", "openapi: 3.1.0\t# version\ninfo: {}\n", "3.1.0"},
+		{"yaml hash inside the value", "yaml", "openapi: 3.1.0#x # version\n", "3.1.0#x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -225,4 +227,29 @@ func replaceOnce(t *testing.T, s, find, replace string) string {
 	t.Helper()
 	require.Equal(t, 1, strings.Count(s, find), "fixture should contain %q exactly once", find)
 	return strings.Replace(s, find, replace, 1)
+}
+
+func TestLoadManifest(t *testing.T) {
+	t.Run("the committed manifest is ready", func(t *testing.T) {
+		require.NoError(t, manifestErr)
+		require.NoError(t, manifestReady(manifestErr))
+		assert.Len(t, Corpus, len(manifest))
+	})
+
+	t.Run("an entry without pins loads and is reported", func(t *testing.T) {
+		sources, err := parseManifest([]byte(validManifest), true)
+		require.NoError(t, err)
+		sources[0].SHA256 = ""
+		raw, err := encodeManifest(sources)
+		require.NoError(t, err)
+
+		got, err := loadManifest(raw)
+		assert.Len(t, got, len(sources))
+		require.ErrorContains(t, err, sources[0].Name)
+		assert.ErrorContains(t, manifestReady(err), "make corpus-update")
+	})
+
+	t.Run("a manifest that cannot be decoded panics", func(t *testing.T) {
+		assert.Panics(t, func() { _, _ = loadManifest([]byte("{")) })
+	})
 }

@@ -78,6 +78,9 @@ func httpsOnlyRedirect(req *http.Request, via []*http.Request) error {
 // returns every failure, joined. A vendored document is fetched only when it is
 // missing.
 func Download(ctx context.Context, out io.Writer) error {
+	if err := manifestReady(manifestErr); err != nil {
+		return err
+	}
 	f, err := newFetcher(out)
 	if err != nil {
 		return err
@@ -422,8 +425,12 @@ func yamlDocumentVersion(data []byte) (string, error) {
 				if !ok || (rest != "" && rest[0] != ' ' && rest[0] != '\t') {
 					continue
 				}
-				if i := strings.Index(rest, " #"); i >= 0 {
-					rest = rest[:i]
+				// A comment starts at a # that follows a space or a tab.
+				for i := 1; i < len(rest); i++ {
+					if rest[i] == '#' && (rest[i-1] == ' ' || rest[i-1] == '\t') {
+						rest = rest[:i]
+						break
+					}
 				}
 				value := strings.TrimSpace(rest)
 				if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {

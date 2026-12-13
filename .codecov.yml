@@ -15,6 +15,7 @@ coverage:
 # - Generated files: Validated by compilation and integration tests, not unit tests
 ignore:
   - "cmd/**/*"
+  - "internal/corpustest/cmd/**/*"
   - "internal/codegen/**/*"
   - "**/zz_generated_*.go"
   - "examples/**/*"  # Generated example code

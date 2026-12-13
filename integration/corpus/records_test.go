@@ -52,6 +52,10 @@ func TestCorpusRecords(t *testing.T) {
 	for _, spec := range corpustest.Corpus {
 		known[spec.Name+".txt"] = true
 		t.Run(spec.Name, func(t *testing.T) {
+			// A document that is skipped or fails leaves no earlier output behind.
+			if *fullRecordDir != "" {
+				require.NoError(t, clearFullOutputs(*fullRecordDir, spec.Name))
+			}
 			corpustest.SkipIfNotCached(t, spec)
 			start := time.Now()
 			rec := buildRecord(t, spec)
@@ -145,7 +149,6 @@ func newRecord(t *testing.T, spec corpustest.SpecInfo) *record {
 	}
 	if *fullRecordDir != "" {
 		r.out = filepath.Join(*fullRecordDir, spec.Name)
-		require.NoError(t, os.RemoveAll(r.out))
 	}
 	return r
 }

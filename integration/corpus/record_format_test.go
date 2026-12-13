@@ -199,18 +199,43 @@ func TestConvertTargets(t *testing.T) {
 	assert.Equal(t, []string{"2.0", "3.0.3", "3.1.0"}, convertTargets("3.2.0"))
 }
 
+// clearFullOutputs removes what an earlier run wrote for one document in a
+// -corpus.full directory: its record and its output directory.
+func clearFullOutputs(dir, name string) error {
+	if err := os.Remove(filepath.Join(dir, name+".txt")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(dir, name))
+}
+
+func TestClearFullOutputs(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, clearFullOutputs(dir, "Absent"))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Doc.txt"), []byte("old"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "Doc", "generate"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Doc", "generate", "a.go"), []byte("old"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Other.txt"), []byte("kept"), 0o600))
+
+	require.NoError(t, clearFullOutputs(dir, "Doc"))
+	assert.NoFileExists(t, filepath.Join(dir, "Doc.txt"))
+	assert.NoDirExists(t, filepath.Join(dir, "Doc"))
+	assert.FileExists(t, filepath.Join(dir, "Other.txt"))
+}
+
 func TestCheckFullDir(t *testing.T) {
-	root := filepath.FromSlash("/repo/oastools")
-	require.NoError(t, checkFullDir(filepath.FromSlash("/tmp/full"), root))
-	require.NoError(t, checkFullDir(filepath.FromSlash("/repo/oastools-full"), root))
+	root := filepath.Join(t.TempDir(), "oastools")
+	outside := filepath.Join(t.TempDir(), "full")
+	require.NoError(t, checkFullDir(outside, root))
+	require.NoError(t, checkFullDir(root+"-full", root))
 	assert.Error(t, checkFullDir("full", root))
 	assert.Error(t, checkFullDir(root, root))
 	assert.Error(t, checkFullDir(filepath.Join(root, "out"), root))
-	assert.ErrorContains(t, checkFullDir(filepath.FromSlash("/tmp/full"), "github.com/erraggy/oastools"), "-trimpath")
+	assert.ErrorContains(t, checkFullDir(outside, "github.com/erraggy/oastools"), "-trimpath")
 }
 
 func TestAdoptFullDir(t *testing.T) {
-	root := filepath.FromSlash("/repo/oastools")
+	root := filepath.Join(t.TempDir(), "oastools")
 	marker := func(dir string) string { return filepath.Join(dir, fullDirMarker) }
 
 	t.Run("missing directory is created and marked", func(t *testing.T) {

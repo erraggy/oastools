@@ -79,4 +79,4 @@ record with every list unabridged, and every output document: the written back
 document, the fix, convert and join outputs, and the generated files. The
 directory must be new, empty, or one an earlier run marked with a
 `.oastools-corpus-full` file, since a run replaces each document's record and
-output directory there.
+output directory there, and removes those of a document it skips.
