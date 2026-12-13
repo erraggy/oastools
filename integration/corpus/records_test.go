@@ -40,6 +40,7 @@ func recordsDir() string {
 // Documents run one at a time: the largest needs several gigabytes.
 func TestCorpusRecords(t *testing.T) {
 	dir := recordsDir()
+	require.True(t, filepath.IsAbs(dir), "cannot locate the repository: the records path %q is not absolute, as when the tests are built with -trimpath; run them without -trimpath", dir)
 	if *updateRecords {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}

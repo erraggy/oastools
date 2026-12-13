@@ -100,8 +100,12 @@ var allFixTypes = []fixer.FixType{
 }
 
 // checkFullDir refuses a -corpus.full directory that is relative, since go
-// test runs in the package directory, or inside the repository at root.
+// test runs in the package directory, or inside the repository at root. A root
+// that is not absolute cannot be compared with, so it is refused too.
 func checkFullDir(dir, root string) error {
+	if !filepath.IsAbs(root) {
+		return fmt.Errorf("-corpus.full=%s: cannot locate the repository: its path %q is not absolute, as when the tests are built with -trimpath; run them without -trimpath", dir, root)
+	}
 	if !filepath.IsAbs(dir) {
 		return fmt.Errorf("-corpus.full=%s: give an absolute path; go test runs in the package directory, so a relative one would land inside the repository", dir)
 	}
@@ -132,8 +136,12 @@ func adoptFullDir(dir, root string) error {
 	case err != nil:
 		return fmt.Errorf("-corpus.full=%s: %w", dir, err)
 	case len(entries) > 0:
-		if _, err := os.Stat(filepath.Join(dir, fullDirMarker)); err == nil {
+		_, err := os.Stat(filepath.Join(dir, fullDirMarker))
+		if err == nil {
 			return nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("-corpus.full=%s: %w", dir, err)
 		}
 		return fmt.Errorf("-corpus.full=%s: holds files and no %s, the file an earlier run writes; a run replaces <Name>.txt and <Name>/ for every corpus document there, so give a new or empty directory", dir, fullDirMarker)
 	}
@@ -198,6 +206,7 @@ func TestCheckFullDir(t *testing.T) {
 	assert.Error(t, checkFullDir("full", root))
 	assert.Error(t, checkFullDir(root, root))
 	assert.Error(t, checkFullDir(filepath.Join(root, "out"), root))
+	assert.ErrorContains(t, checkFullDir(filepath.FromSlash("/tmp/full"), "github.com/erraggy/oastools"), "-trimpath")
 }
 
 func TestAdoptFullDir(t *testing.T) {

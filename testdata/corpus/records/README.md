@@ -10,8 +10,9 @@ The first line is `document <name>  oas <version>  <format>  sha256 <hex>`: the
 manifest's entry for the document, where the sha256 is the manifest's checksum
 of the source bytes. Each step after it starts from one parse of the document.
 A step the code refuses writes `refused: <error>` in place of its result
-(`output parse: refused: ...` and the like when the refusal is reading an
-output back).
+(with a label in front, as in `output parse: refused: ...`, when the refusal
+is in one part of a step: writing an output, reading it back, or the diff
+after a join).
 
 - `parse`: the parser's errors and warnings, and its path, operation and schema
   counts. `written back sha256` is the parsed document written back in its own
@@ -39,7 +40,8 @@ is sorted.
 
 ## Message lines and long lists
 
-A message line is `<head> <path>: <text>`. The head is:
+A message line is `<head> <path>: <text>`, without the path where the message
+has none (a parse error). The head is:
 
 | Lines | Head |
 |-------|------|
@@ -53,7 +55,8 @@ the issue carries a context, and `[field ...] [value ...] [op ...] [spec ...]`
 when it carries those.
 
 A path to a file is written from `<corpus>/` (`testdata/corpus/`) or `<repo>/`
-(the repository root), so a record holds no absolute path.
+(the repository root), so a record holds no path to the checkout it
+was written in.
 
 A list of up to 40 lines is written in full. Above that, the list becomes a
 summary, so a 41st message replaces 40 lines with it:
