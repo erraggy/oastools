@@ -278,6 +278,10 @@ func (b *Builder) generateStructSchema(t reflect.Type) *parser.Schema {
 		if oasTag != "" || b.schemaFieldProcessor != nil {
 			fieldSchema = wrapRef(fieldSchema, b.version)
 		}
+		// A processor that returns no schema leaves the field out.
+		if fieldSchema == nil {
+			continue
+		}
 
 		properties[name] = fieldSchema
 

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-
 	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/equalutil"

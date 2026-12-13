@@ -927,7 +927,7 @@ exclusiveMaximum: true
 	}
 }
 
-// A field processor may return no schema for a field.
+// A field processor that returns no schema for a field leaves the field out.
 func TestFieldProcessorReturningNil(t *testing.T) {
 	type Holder struct {
 		Owner spellingOwner `json:"owner"`
@@ -941,7 +941,11 @@ func TestFieldProcessorReturningNil(t *testing.T) {
 	}
 	b := New(parser.OASVersion303, WithSchemaFieldProcessor(drop)).SetTitle("t").SetVersion("1")
 	require.NotPanics(t, func() { b.RegisterTypeAs("Holder", Holder{}) })
-	assert.Equal(t, &parser.Schema{Type: "string"}, b.schemas["Holder"].Properties["name"])
+	assert.Equal(t, &parser.Schema{
+		Type:       "object",
+		Properties: map[string]*parser.Schema{"name": {Type: "string"}},
+		Required:   []string{"name"},
+	}, b.schemas["Holder"])
 }
 
 // A schema the caller holds is not changed by the wrap, and an allOf it already
