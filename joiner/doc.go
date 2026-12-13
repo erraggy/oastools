@@ -607,15 +607,19 @@
 //	  x-servers: [{url: https://eu.example.com/v1}]
 //	  get: {}  # joined: schemes [http], x-servers [{url: https://eu.example.com/v1}]
 //
-// An operation that writes its own x-servers as an empty list, or as a value
-// that is not a list of servers, keeps it and is not given the path item's:
+// An operation that writes its own x-servers as an empty list keeps it and is
+// not given the path item's:
 //
 //	/p:
 //	  x-servers: [{url: https://eu.example.com/v1}]
 //	  get: {x-servers: []}  # joined: schemes [http], x-servers []
 //
 // A conversion back reads that as no list, so the stated schemes serve the
-// operation and the path item's list does not.
+// operation and the path item's list does not. The same holds for a value that
+// is not a list of servers, while its path key stays as written. Under a folded
+// key such a value cannot follow the fold, so it is left out with the warning
+// above, and the operation, then holding none of its own, is given the path
+// item's list.
 //
 // Every other specification extension inside a path item or an operation is
 // left as written when a path key moves, since nothing says which of its values

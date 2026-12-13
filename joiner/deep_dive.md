@@ -119,7 +119,7 @@ A path key is only the end of a URL. The joiner keeps every operation at the URL
 | OAS 2.0 `basePath` | Each document's `basePath` becomes part of its path keys; the joined document has none. An `x-servers` list of Server Objects on a path item or an operation follows when the `basePath` can be taken off the end of the path of every url (a trailing slash is the same place); one that cannot, such as a url whose path does not end with it, one with a query or a fragment, or a value that is not a list of Server Objects, is left out |
 | OAS 2.0 `host` | The join is refused: OAS 2.0 has one host for every path |
 | OAS 2.0 `schemes` | Each operation that names none takes its document's |
-| OAS 2.0 `schemes` with `x-servers` on the path item | An operation given its document's `schemes` that has no `x-servers` of its own also gets a copy of the path item's list (as it reads after the fold), when that list is one the converter reads with at least one server, so a conversion back to 3.x still serves it there |
+| OAS 2.0 `schemes` with `x-servers` on the path item | An operation given its document's `schemes` that has no `x-servers` of its own (after the fold, which leaves out a value that cannot follow it) also gets a copy of the path item's list (as it reads after the fold), when that list is one the converter reads with at least one server, so a conversion back to 3.x still serves it there |
 | OAS 3.x `servers` | Each path item states its own document's servers. A path shared by all of a document's servers is folded into its keys when the documents differ in it |
 
 ```yaml
