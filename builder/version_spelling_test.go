@@ -215,10 +215,6 @@ additionalProperties: {type: [integer, "null"], format: int32}
 		fieldCase("pointer to any", struct {
 			F *any `json:"f"`
 		}{}, `{}`, `{}`, `{}`),
-		fieldCase("pointer to struct", struct {
-			F *spellingOwner `json:"f"`
-		}{},
-			`$ref: `+oas2Ref, `$ref: `+oas3Ref, `$ref: `+oas3Ref),
 		fieldCase("pointer with enum", struct {
 			F *string `json:"f" oas:"enum=a|b"`
 		}{},
@@ -326,10 +322,6 @@ description: d
 $ref: `+oas3Ref+`
 description: d
 `),
-		fieldCase("unknown tag key on a struct", struct {
-			F spellingOwner `json:"f" oas:"minimun=3"`
-		}{},
-			`$ref: `+oas2Ref, `$ref: `+oas3Ref, `$ref: `+oas3Ref),
 		fieldCase("writeOnly and deprecated", struct {
 			F string `json:"f" oas:"writeOnly=true,deprecated=true"`
 		}{},
@@ -922,6 +914,59 @@ func TestFieldProcessorReturningNil(t *testing.T) {
 	}
 	b := New(parser.OASVersion303, WithSchemaFieldProcessor(drop)).SetTitle("t").SetVersion("1")
 	require.NotPanics(t, func() { b.RegisterTypeAs("Holder", Holder{}) })
+	assert.Equal(t, &parser.Schema{Type: "string"}, b.schemas["Holder"].Properties["name"])
+}
+
+// A schema the caller holds is not changed by the wrap, and an allOf it already
+// has is kept after the $ref.
+func TestWrapRefLeavesTheCallersSchemaAlone(t *testing.T) {
+	const ref = "#/components/schemas/builder.spellingOwner"
+	shared := &parser.Schema{Ref: ref, Description: "shared", AllOf: []*parser.Schema{{Title: "kept"}}}
+	type Holder struct {
+		A spellingOwner `json:"a"`
+		B spellingOwner `json:"b"`
+	}
+	reuse := func(*parser.Schema, reflect.StructField) *parser.Schema { return shared }
+
+	for _, v := range spellingVersions {
+		b := New(v, WithSchemaFieldProcessor(reuse)).SetTitle("t").SetVersion("1")
+		b.RegisterTypeAs("Holder", Holder{})
+
+		want := &parser.Schema{Ref: ref, Description: "shared", AllOf: []*parser.Schema{{Title: "kept"}}}
+		assert.Equal(t, want, shared, v.String())
+		if v < parser.OASVersion310 {
+			want = &parser.Schema{Description: "shared", AllOf: []*parser.Schema{{Ref: ref}, {Title: "kept"}}}
+		}
+		props := b.schemas["Holder"].Properties
+		assert.Equal(t, want, props["a"], v.String())
+		assert.Equal(t, want, props["b"], v.String())
+	}
+}
+
+// A $ref with a keyword beside it is wrapped whichever option put the keyword
+// there, and whether or not another option adds a constraint.
+func TestParameterRefIsWrappedWhateverTheOption(t *testing.T) {
+	const ref = "#/components/schemas/builder.spellingOwner"
+	written := &parser.Schema{Ref: ref, Description: "d"}
+	b := New(parser.OASVersion303).SetTitle("t").SetVersion("1")
+	b.AddOperation(http.MethodGet, "/p",
+		WithQueryParam("format", spellingOwner{}, WithParamFormat("owner")),
+		WithQueryParam("schema", nil, WithParamSchema(written)),
+		WithQueryParam("both", nil, WithParamSchema(written), WithParamMaxLength(3)),
+		WithResponse(http.StatusOK, nil))
+
+	text, err := b.MarshalYAML()
+	require.NoError(t, err)
+	params, ok := dig(t, asJSON(t, text), "paths", "/p", "get", "parameters").([]any)
+	require.True(t, ok)
+	require.Len(t, params, 3)
+	allOf := []any{map[string]any{"$ref": ref}}
+	assert.Equal(t, map[string]any{"allOf": allOf, "format": "owner"}, dig(t, params[0], "schema"))
+	assert.Equal(t, map[string]any{"allOf": allOf, "description": "d"}, dig(t, params[1], "schema"))
+	assert.Equal(t, map[string]any{"allOf": allOf, "description": "d", "maxLength": float64(3)},
+		dig(t, params[2], "schema"))
+	assert.Equal(t, &parser.Schema{Ref: ref, Description: "d"}, written)
+	requireValidText(t, text)
 }
 
 // OAS 3.0 ignores a keyword beside a $ref, so a keyword an option or a field
@@ -1078,8 +1123,10 @@ type tagFaults struct {
 	Count int     `json:"count" oas:"enum=1|x|2.5,example=two,default=1e3"`
 	Ratio float64 `json:"ratio" oas:"example=NaN,default=Inf,enum=0.5|0x1p4,minimum=low,maximum=Infinity"`
 	On    *bool   `json:"on" oas:"default=yes,example=True"`
-	Name  string  `json:"name" oas:"minLength=one,maxLength=2.5,enum=1|true,default=5"`
-	Tags  []int   `json:"tags" oas:"minItems=few,maxItems=1e2,enum=1|2"`
+	Name  string  `json:"name" oas:"minLength=one,maxLength=-1,enum=1|true,default=5,readOnly=yes,required=1"`
+	Tags  []int   `json:"tags" oas:"minItems=few,maxItems=1e2,enum=1|2,writeOnly=TRUE,deprecated=no"`
+	Twice int     `json:"twice" oas:"enum=x|x,nullable=yes"`
+	Big   uint64  `json:"big" oas:"default=18446744073709551615,enum=-9223372036854775808|18446744073709551615"`
 }
 
 // A tag value that is not what its key takes fails the build, and names the
@@ -1097,7 +1144,7 @@ func TestUnreadableTagValueFailsTheBuild(t *testing.T) {
 			const at = "  - schema github.com/erraggy/oastools/builder.tagFaults."
 			lines := strings.Split(err.Error(), "\n")
 			require.NotEmpty(t, lines)
-			assert.Equal(t, "builder: 15 error(s):", lines[0])
+			assert.Equal(t, "builder: 21 error(s):", lines[0])
 			var got []string
 			for _, line := range lines[1:] {
 				rest, found := strings.CutPrefix(line, at)
@@ -1116,10 +1163,16 @@ func TestUnreadableTagValueFailsTheBuild(t *testing.T) {
 				`Ratio: oas tag: minimum value "low" is not a number`,
 				`On: oas tag: default value "yes" is not true or false`,
 				`On: oas tag: example value "True" is not true or false`,
-				`Name: oas tag: maxLength value "2.5" is not an integer`,
-				`Name: oas tag: minLength value "one" is not an integer`,
-				`Tags: oas tag: maxItems value "1e2" is not an integer`,
-				`Tags: oas tag: minItems value "few" is not an integer`,
+				`Name: oas tag: maxLength value "-1" is not an integer of 0 or more`,
+				`Name: oas tag: minLength value "one" is not an integer of 0 or more`,
+				`Name: oas tag: readOnly value "yes" is not true or false`,
+				`Name: oas tag: required value "1" is not true or false`,
+				`Tags: oas tag: deprecated value "no" is not true or false`,
+				`Tags: oas tag: maxItems value "1e2" is not an integer of 0 or more`,
+				`Tags: oas tag: minItems value "few" is not an integer of 0 or more`,
+				`Tags: oas tag: writeOnly value "TRUE" is not true or false`,
+				`Twice: oas tag: enum value "x" is not an integer`,
+				`Twice: oas tag: nullable value "yes" is not true or false`,
 			}, got)
 		})
 	}

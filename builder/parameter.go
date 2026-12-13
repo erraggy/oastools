@@ -504,7 +504,7 @@ func applyParamConstraintsToSchema(schema *parser.Schema, cfg *paramConfig, vers
 
 	// Check if any constraints are set
 	if !hasParamConstraints(cfg) {
-		return schema
+		return wrapRef(schema, version)
 	}
 
 	// Create a copy if we're modifying a referenced schema
@@ -564,7 +564,7 @@ func applyParamConstraintsToSchema(schema *parser.Schema, cfg *paramConfig, vers
 		result.Default = cfg.defaultValue
 	}
 
-	wrapRef(result, version)
+	result = wrapRef(result, version)
 	return result
 }
 

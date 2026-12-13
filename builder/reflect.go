@@ -268,7 +268,7 @@ func (b *Builder) generateStructSchema(t reflect.Type) *parser.Schema {
 		// Apply oas tag customizations
 		oasTag := field.Tag.Get("oas")
 		if oasTag != "" {
-			fieldSchema = b.applyOASTag(fieldSchema, oasTag, describeType(t)+"."+field.Name)
+			fieldSchema = b.applyOASTag(fieldSchema, oasTag, t, field.Name)
 		}
 
 		// Apply custom field processor if set
@@ -276,7 +276,7 @@ func (b *Builder) generateStructSchema(t reflect.Type) *parser.Schema {
 			fieldSchema = b.schemaFieldProcessor(fieldSchema, field)
 		}
 		if oasTag != "" || b.schemaFieldProcessor != nil {
-			wrapRef(fieldSchema, b.version)
+			fieldSchema = wrapRef(fieldSchema, b.version)
 		}
 
 		properties[name] = fieldSchema

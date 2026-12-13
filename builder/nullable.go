@@ -7,9 +7,7 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// xNullable is the extension OAS 2.0 tooling reads as nullable, since OAS 2.0
-// has no keyword for it.
-const xNullable = "x-nullable"
+const xNullable = schemautil.ExtensionNullable
 
 // The extensions that stand in at OAS 2.0 for keywords it lacks.
 const (
@@ -26,9 +24,8 @@ const (
 //
 // A $ref has no type to widen. From OAS 3.0 it becomes an anyOf of the $ref and
 // a schema admitting only null; at OAS 2.0, which has no anyOf, it gets the
-// extension. A schema with neither a type nor a $ref is left as it is: the
-// builder makes only the empty schema that way, which admits null already.
-// enum is left as written.
+// extension. A schema with neither a type nor a $ref is left as it is: no
+// type means every type, null included. enum is left as written.
 func (b *Builder) admitNull(s *parser.Schema) {
 	switch {
 	case s.Ref != "" && b.version >= parser.OASVersion300:
@@ -93,17 +90,21 @@ func hasType(typ any) bool {
 	return false
 }
 
-// wrapRef moves the $ref of s into an allOf when s has a keyword beside it and
-// version is OAS 2.0 or 3.0, which ignore a keyword beside a $ref.
-func wrapRef(s *parser.Schema, version parser.OASVersion) {
+// wrapRef returns s with its $ref moved into an allOf when s has a keyword
+// beside the $ref and version is OAS 2.0 or 3.0, which ignore such a keyword.
+// It returns s itself when there is nothing to move, and a copy otherwise, so a
+// schema the caller holds is never changed.
+func wrapRef(s *parser.Schema, version parser.OASVersion) *parser.Schema {
 	if s == nil || s.Ref == "" || version >= parser.OASVersion310 {
-		return
+		return s
 	}
 	rest := *s
 	rest.Ref = ""
 	if reflect.ValueOf(rest).IsZero() {
-		return
+		return s
 	}
-	s.AllOf = []*parser.Schema{{Ref: s.Ref}}
-	s.Ref = ""
+	wrapped := copySchema(s)
+	wrapped.AllOf = append([]*parser.Schema{{Ref: s.Ref}}, s.AllOf...)
+	wrapped.Ref = ""
+	return wrapped
 }

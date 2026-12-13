@@ -122,10 +122,10 @@ func parseOASTag(tag string) map[string]string {
 }
 
 // applyOASTag applies oas tag options to a schema, spelled for b's version.
-// Returns a new schema with the tag options applied. A value that cannot be
-// read as what its key takes is left out and recorded as an error against
-// field, which names the struct field for the message.
-func (b *Builder) applyOASTag(schema *parser.Schema, tag, field string) *parser.Schema {
+// Returns a new schema with the tag options applied. A value that is not what
+// its key takes is recorded as an error, which fails the build, against the
+// field named name of the struct type owner.
+func (b *Builder) applyOASTag(schema *parser.Schema, tag string, owner reflect.Type, name string) *parser.Schema {
 	opts := parseOASTag(tag)
 	if len(opts) == 0 {
 		return schema
@@ -140,7 +140,7 @@ func (b *Builder) applyOASTag(schema *parser.Schema, tag, field string) *parser.
 	fault := func(key, value, want string) {
 		faults = append(faults, &BuilderError{
 			Component: ComponentSchema,
-			Path:      field,
+			Path:      describeType(owner) + "." + name,
 			Message:   fmt.Sprintf("oas tag: %s value %q is not %s", key, value, want),
 		})
 	}
@@ -161,11 +161,17 @@ func (b *Builder) applyOASTag(schema *parser.Schema, tag, field string) *parser.
 	}
 	count := func(key, value string) *int {
 		n, err := strconv.Atoi(value)
-		if err != nil {
-			fault(key, value, tagTypeNames["integer"])
+		if err != nil || n < 0 {
+			fault(key, value, "an integer of 0 or more")
 			return nil
 		}
 		return &n
+	}
+	flag := func(key, value string) bool {
+		if value != "true" && value != "false" {
+			fault(key, value, tagTypeNames["boolean"])
+		}
+		return value == "true"
 	}
 
 	for key, value := range opts {
@@ -206,13 +212,13 @@ func (b *Builder) applyOASTag(schema *parser.Schema, tag, field string) *parser.
 			result.MaxItems = count(key, value)
 
 		case "readOnly":
-			result.ReadOnly = value == "true"
+			result.ReadOnly = flag(key, value)
 
 		case "writeOnly":
-			result.WriteOnly = b.setFlag(result, xWriteOnly, value == "true")
+			result.WriteOnly = b.setFlag(result, xWriteOnly, flag(key, value))
 
 		case "deprecated":
-			result.Deprecated = b.setFlag(result, xDeprecated, value == "true")
+			result.Deprecated = b.setFlag(result, xDeprecated, flag(key, value))
 
 		case "example":
 			result.Example = typed(key, value)
@@ -222,6 +228,10 @@ func (b *Builder) applyOASTag(schema *parser.Schema, tag, field string) *parser.
 
 		case defaultKeyword:
 			result.Default = typed(key, value)
+
+		case "required", "nullable":
+			// Read elsewhere; checked here with the tag's other values.
+			flag(key, value)
 		}
 	}
 
@@ -229,6 +239,7 @@ func (b *Builder) applyOASTag(schema *parser.Schema, tag, field string) *parser.
 	slices.SortFunc(faults, func(x, y *BuilderError) int {
 		return cmp.Compare(x.Message, y.Message)
 	})
+	faults = slices.CompactFunc(faults, func(x, y *BuilderError) bool { return x.Message == y.Message })
 	for _, f := range faults {
 		b.errors = append(b.errors, f)
 	}
@@ -345,7 +356,11 @@ var tagTypeNames = map[string]string{
 func parseTagValue(value, typ string) (any, bool) {
 	switch typ {
 	case "integer":
-		n, err := strconv.ParseInt(value, 10, 64)
+		if n, err := strconv.ParseInt(value, 10, 64); err == nil {
+			return n, true
+		}
+		// Above the int64 range, where a uint64 field's values still are.
+		n, err := strconv.ParseUint(value, 10, 64)
 		return n, err == nil
 	case "number":
 		return tagNumber(value)

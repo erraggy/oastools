@@ -70,6 +70,17 @@ func IsNullable(schema *parser.Schema) bool {
 	return false
 }
 
+// ExtensionNullable is the extension OAS 2.0 tooling reads as nullable, since
+// OAS 2.0 has no keyword for null.
+const ExtensionNullable = "x-nullable"
+
+// HasNullableExtension reports whether schema carries `x-nullable: true`. Only
+// an OAS 2.0 document gives the extension a meaning.
+func HasNullableExtension(schema *parser.Schema) bool {
+	nullable, _ := schema.Extra[ExtensionNullable].(bool)
+	return nullable
+}
+
 // WithNullType returns the value of `type` that also admits null, and whether
 // there was a type to add it to. It may append to the slice it is given.
 func WithNullType(typ any) (any, bool) {

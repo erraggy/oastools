@@ -286,11 +286,15 @@
 //
 //	Count int `json:"count" oas:"enum=1|2|3,example=2"` // enum: [1, 2, 3], example: 2
 //
-// A value that is not what its key takes fails the build:
+// A value that is not what its key takes fails the build. That covers enum,
+// example and default on an integer, number or boolean field, the bounds and
+// counts, and the keys that take true or false:
 //
 //	On   bool    `json:"on" oas:"default=yes"`     // "yes" is not true or false
 //	Rate float64 `json:"rate" oas:"minimum=low"`   // "low" is not a number
 //	Max  float64 `json:"max" oas:"example=NaN"`    // NaN has no JSON form
+//	Name string  `json:"name" oas:"minLength=-1"`  // "-1" is not an integer of 0 or more
+//	Note *string `json:"note" oas:"nullable=yes"`  // "yes" is not true or false
 //
 // # Spelling by Version
 //

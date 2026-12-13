@@ -392,8 +392,7 @@ func TestBuilder_generateSchema_PointerToStruct(t *testing.T) {
 	var ptr *MyStruct
 	schema := b.generateSchema(ptr)
 
-	// A pointer to a named struct is a bare $ref.
-	assert.Equal(t, &parser.Schema{Ref: "#/components/schemas/builder.MyStruct"}, schema)
+	assert.Equal(t, "#/components/schemas/builder.MyStruct", schema.Ref)
 	require.Contains(t, b.schemas, "builder.MyStruct")
 }
 

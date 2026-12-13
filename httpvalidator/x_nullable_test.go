@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -35,6 +36,72 @@ paths:
             type: object
             properties:
               tag: {type: string, x-nullable: true}
+              plain: {type: string}
+      responses: {"200": {description: ok}}
+`,
+			nullValid: true,
+		},
+		{
+			name: "OAS 2.0 with x-nullable true beside an allOf",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      consumes: [application/json]
+      parameters:
+        - name: body
+          in: body
+          schema:
+            type: object
+            properties:
+              tag:
+                allOf: [{$ref: '#/definitions/Tag'}]
+                x-nullable: true
+              plain: {type: string}
+      responses: {"200": {description: ok}}
+definitions:
+  Tag: {type: string}
+`,
+			nullValid: true,
+		},
+		{
+			name: "OAS 2.0 with x-nullable true and an enum without null",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      consumes: [application/json]
+      parameters:
+        - name: body
+          in: body
+          schema:
+            type: object
+            properties:
+              tag: {type: string, enum: [a, b], x-nullable: true}
+              plain: {type: string}
+      responses: {"200": {description: ok}}
+`,
+		},
+		{
+			name: "OAS 2.0 with x-nullable true and an enum with null",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      consumes: [application/json]
+      parameters:
+        - name: body
+          in: body
+          schema:
+            type: object
+            properties:
+              tag: {type: string, enum: [a, null], x-nullable: true}
               plain: {type: string}
       responses: {"200": {description: ok}}
 `,
@@ -102,13 +169,13 @@ paths:
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)), parser.WithResolveRefs(true))
 			require.NoError(t, err)
 			v, err := New(parsed)
 			require.NoError(t, err)
 
 			valid := func(body string) bool {
-				request := httptest.NewRequest("POST", "/a", strings.NewReader(body))
+				request := httptest.NewRequest(http.MethodPost, "/a", strings.NewReader(body))
 				request.Header.Set("Content-Type", "application/json")
 				result, err := v.ValidateRequest(request)
 				require.NoError(t, err)

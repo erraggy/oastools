@@ -177,3 +177,22 @@ func TestWithNullType(t *testing.T) {
 		})
 	}
 }
+
+func TestHasNullableExtension(t *testing.T) {
+	tests := []struct {
+		name  string
+		extra map[string]any
+		want  bool
+	}{
+		{"no extensions", nil, false},
+		{"true", map[string]any{ExtensionNullable: true}, true},
+		{"false", map[string]any{ExtensionNullable: false}, false},
+		{"not a boolean", map[string]any{ExtensionNullable: "true"}, false},
+		{"another extension", map[string]any{"x-other": true}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, HasNullableExtension(&parser.Schema{Extra: tt.extra}))
+		})
+	}
+}

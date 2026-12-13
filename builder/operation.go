@@ -1047,7 +1047,7 @@ func (b *Builder) buildFormParamSchema(formParams []*formParamBuilder) *parser.S
 		if formParam.config.deprecated {
 			propSchema.Deprecated = formParam.config.deprecated
 		}
-		wrapRef(propSchema, b.version)
+		propSchema = wrapRef(propSchema, b.version)
 
 		properties[formParam.name] = propSchema
 

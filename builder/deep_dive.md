@@ -432,14 +432,16 @@ func main() {
 | `default` | Default value | `default=user` |
 | `required` | List the field in `required`, or leave it out | `required=false` |
 
-`enum` members, `example` and `default` take the field's type, so `enum=1|2|3` on an `int` is `enum: [1, 2, 3]`.
+`enum` members, `example` and `default` are written as an integer, number or boolean on a field of that type, so `enum=1|2|3` on an `int` is `enum: [1, 2, 3]`. On any other field they are the text as written.
 
-A value that is not what its key takes fails the build with an error naming the field, the key and the value:
+A value that is not what its key takes fails the build with an error naming the field, the key and the value. That covers `enum`, `example` and `default` on an integer, number or boolean field, the bounds and counts, and the keys that take `true` or `false`:
 
 ```go
-On   bool    `json:"on" oas:"default=yes"`   // "yes" is not true or false
-Rate float64 `json:"rate" oas:"minimum=low"` // "low" is not a number
-Max  float64 `json:"max" oas:"example=NaN"`  // NaN has no JSON form
+On   bool    `json:"on" oas:"default=yes"`     // "yes" is not true or false
+Rate float64 `json:"rate" oas:"minimum=low"`   // "low" is not a number
+Max  float64 `json:"max" oas:"example=NaN"`    // NaN has no JSON form
+Name string  `json:"name" oas:"minLength=-1"`  // "-1" is not an integer of 0 or more
+Note *string `json:"note" oas:"nullable=yes"`  // "yes" is not true or false
 ```
 
 ### Spelling by Version

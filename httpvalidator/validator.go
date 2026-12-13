@@ -92,7 +92,8 @@ func New(parsed *parser.ParseResult) (*Validator, error) {
 	}
 
 	if parsed.OASVersion == parser.OASVersion20 {
-		// Bodies only: a header, which the other schema validator reads, is never null.
+		// Not for headers and cookies, which the redacting validator reads: neither
+		// can be null.
 		v.schemaValidator.xNullable = true
 	}
 
