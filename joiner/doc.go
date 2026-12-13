@@ -520,8 +520,11 @@
 // Two paths under one key after this collide, and the path strategy decides.
 // With a strategy that fails, every path the strategy refuses, in every
 // document, is reported in one [CollisionsError], document by document and in
-// path order within each; a single one is a [CollisionError]. An error from a
-// collision handler is returned as it is.
+// path order within each; a single one is a [CollisionError]. A collision
+// handler that refuses a path (a Fail resolution, or one a path cannot take)
+// ends the join with its own error, which is not gathered into the
+// CollisionsError. A handler that returns an error adds a WarnHandlerError
+// warning, and the strategy decides.
 //
 // Two paths can share a key and still be different URLs, when one of them kept
 // its key. They collide, since one key cannot hold both, and the error (in

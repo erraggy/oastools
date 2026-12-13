@@ -705,6 +705,7 @@ The validator includes a minimal JSON Schema implementation that validates reque
 - Structured types: `array`, `object`
 - OAS 3.1 type arrays: `type: ["string", "null"]`
 - OAS 3.0 nullable: `nullable: true`
+- OAS 2.0 nullable: `x-nullable: true`, which admits null whatever else the schema says, unless an `enum` leaves null out
 
 **String Constraints:**
 
