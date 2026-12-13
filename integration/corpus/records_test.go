@@ -117,8 +117,30 @@ func TestCorpusRecords(t *testing.T) {
 			return
 		}
 		require.NoError(t, err)
+		stored := make(map[string]bool, len(entries))
+		for _, e := range entries {
+			stored[e.Name()] = true
+		}
+		// folded gives, for a record name in lower case, the name as the
+		// manifest spells it.
+		folded := make(map[string]string, len(known))
+		for name := range known {
+			folded[strings.ToLower(name)] = name
+		}
 		for _, e := range entries {
 			if known[e.Name()] || !strings.HasSuffix(e.Name(), ".txt") {
+				continue
+			}
+			// A record whose name differs from an entry's only in case, with no
+			// record under the entry's own spelling, is that entry's record.
+			if want, ok := folded[strings.ToLower(e.Name())]; ok && !stored[want] {
+				if *updateRecords {
+					require.NoError(t, os.Rename(filepath.Join(dir, e.Name()), filepath.Join(dir, want)))
+					t.Logf("renamed %s to %s, as the manifest spells it", e.Name(), want)
+					continue
+				}
+				assert.Failf(t, "corpus record misnamed",
+					"testdata/corpus/records/%s differs only in case from %s: rename it with 'git mv', since git on a case-insensitive volume does not stage a case-only rename", e.Name(), want)
 				continue
 			}
 			if *updateRecords {

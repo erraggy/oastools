@@ -108,7 +108,7 @@ func TestRecordsMatchManifest(t *testing.T) {
 			// only in case; a case-sensitive one does not.
 			if err == nil && !stored[spec.Name+".txt"] {
 				require.Failf(t, "corpus record misnamed",
-					"the record of %s is stored under a name that differs from %s.txt in case: run 'make corpus-record'", spec.Name, spec.Name)
+					"the record of %s is stored under a name that differs from %s.txt only in case: rename it with 'git mv', since git on a case-insensitive volume does not stage a case-only rename", spec.Name, spec.Name)
 			}
 			if errors.Is(err, fs.ErrNotExist) {
 				require.Failf(t, "corpus record missing",
