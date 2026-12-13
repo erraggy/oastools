@@ -33,7 +33,7 @@ func (b *Builder) processParameters(paramBuilders []*parameterBuilder) []*parser
 				}
 			} else {
 				// OAS 3.x: Apply constraints to schema
-				param.Schema = applyParamConstraintsToSchema(schema, pCfg)
+				param.Schema = applyParamConstraintsToSchema(schema, pCfg, b.version)
 				// Extensions are still applied to the parameter (not schema)
 				if len(pCfg.extensions) > 0 {
 					param.Extra = pCfg.extensions

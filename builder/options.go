@@ -286,7 +286,8 @@ func WithSemanticDeduplication(enabled bool) BuilderOption {
 //
 // The processor is called for each struct field after the base schema is generated
 // and after any oas:"..." tags are applied. It receives the generated schema and
-// the reflect.StructField, allowing access to all struct tags.
+// the reflect.StructField, allowing access to all struct tags. A field the
+// processor returns nil for is left out of the schema.
 //
 // Example - supporting legacy standalone tags:
 //
@@ -374,7 +375,10 @@ func ComposeSchemaFieldProcessors(processors ...SchemaFieldProcessor) SchemaFiel
 	default:
 		return func(schema *parser.Schema, field reflect.StructField) *parser.Schema {
 			for _, p := range nonNil {
-				schema = p(schema, field)
+				// No schema leaves the field out, so there is nothing to pass on.
+				if schema = p(schema, field); schema == nil {
+					return nil
+				}
 			}
 			return schema
 		}

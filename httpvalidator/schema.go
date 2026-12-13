@@ -10,12 +10,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
-	"unicode/utf8"
 )
 
 // SchemaValidator validates data values against OpenAPI schemas.
@@ -32,6 +32,10 @@ type SchemaValidator struct {
 	// When true, error messages describe the violation without exposing the value.
 	// This should be enabled when validating potentially sensitive data like headers.
 	redactValues bool
+
+	// xNullable makes `x-nullable: true` admit null. The Validator sets it for an
+	// OAS 2.0 document, which has no keyword for null.
+	xNullable bool
 }
 
 // NewSchemaValidator creates a new SchemaValidator.
@@ -64,6 +68,15 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 
 	data = equalutil.JSONShape(data)
 	var errors []ValidationError
+
+	// An OAS 2.0 schema has only x-nullable to admit null with, so it admits null
+	// whatever else the schema says, short of an enum that leaves null out.
+	if data == nil && v.xNullable && schemautil.HasNullableExtension(schema) {
+		if len(schema.Enum) > 0 {
+			return v.validateEnum(data, schema, path)
+		}
+		return nil
+	}
 
 	// null is a value like any other: type decides whether it is admitted (3.0
 	// widens that with nullable), then enum and composition apply to it.

@@ -1344,7 +1344,7 @@ Go types map to OpenAPI schemas according to established conventions.
 | []T | array | items: T |
 | map[string]T | object | additionalProperties: T |
 | struct | object | properties from fields |
-| *T | nullable T | |
+| *T | T, also admitting null (`type: [T, "null"]` from OAS 3.1, `nullable: true` in 3.0, `x-nullable: true` in 2.0); a pointer to a named struct is a bare `$ref` | |
 | time.Time | string | date-time |
 
 ### 12.4 Schema Naming Strategies

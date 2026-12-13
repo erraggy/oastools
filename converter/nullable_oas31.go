@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -26,7 +27,7 @@ func (c *Converter) rewriteNullable(schema *parser.Schema, result *ConversionRes
 		s.Nullable = false
 		at := trail.path(path)
 
-		typ, ok := withNullType(s.Type)
+		typ, ok := schemautil.WithNullType(s.Type)
 		if !ok {
 			c.addInfoWithContext(result, at,
 				"'nullable: true' without 'type' dropped, where it had no effect",
@@ -44,37 +45,4 @@ func (c *Converter) rewriteNullable(schema *parser.Schema, result *ConversionRes
 				"This matches OAS 3.0, where the other keywords still apply to null. Add null to 'enum' if it is meant to be accepted")
 		}
 	})
-}
-
-// withNullType returns the value of `type` that also admits null, and whether
-// there was a type to add it to. It may append to the slice it is given.
-func withNullType(typ any) (any, bool) {
-	const null = "null"
-	switch t := typ.(type) {
-	case string:
-		switch t {
-		case "":
-			return typ, false
-		case null:
-			return typ, true
-		}
-		return []any{t, null}, true
-	case []any:
-		if len(t) == 0 {
-			return typ, false
-		}
-		if slices.Contains(t, any(null)) {
-			return typ, true
-		}
-		return append(t, null), true
-	case []string:
-		if len(t) == 0 {
-			return typ, false
-		}
-		if slices.Contains(t, null) {
-			return typ, true
-		}
-		return append(t, null), true
-	}
-	return typ, false
 }

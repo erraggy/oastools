@@ -41,7 +41,7 @@ issues: critical 3  warning 59  info 20
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
-  sha256 of all 82 lines 46d8111c1bd6bc6f4ca76e2c0fd419aa074c4a5ccd4acd87eafcd46c0c256abb
+  sha256 of all 82 lines 9c37c201881e726a3516b41a290b2c09c3787f34e5a14acfb58d8c7e037ebc65
 output sha256 6b67944ace31a4127801242067a7373c7b86dfc59522676c6973cbf397952943
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0

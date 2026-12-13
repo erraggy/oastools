@@ -1714,3 +1714,36 @@ func TestCompareSchemas_NilAndEmptyMapsAgreeWithParser(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareSchemas_Extensions(t *testing.T) {
+	tests := []struct {
+		name        string
+		left, right map[string]any
+		equivalent  bool
+	}{
+		{name: "one side only", left: map[string]any{"x-nullable": true}, equivalent: false},
+		{name: "different values", left: map[string]any{"x-nullable": true}, right: map[string]any{"x-nullable": false}, equivalent: false},
+		{name: "different keys", left: map[string]any{"x-a": 1}, right: map[string]any{"x-b": 1}, equivalent: false},
+		{name: "same", left: map[string]any{"x-a": []any{"b", 1}}, right: map[string]any{"x-a": []any{"b", 1}}, equivalent: true},
+		{name: "same number, decoded from JSON and from YAML", left: map[string]any{"x-a": float64(1)}, right: map[string]any{"x-a": 1}, equivalent: true},
+		{name: "nil and empty", left: nil, right: map[string]any{}, equivalent: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			left := &parser.Schema{Type: "string", Extra: tt.left}
+			right := &parser.Schema{Type: "string", Extra: tt.right}
+
+			result := CompareSchemas(left, right, EquivalenceModeDeep)
+			assert.Equal(t, tt.equivalent, result.Equivalent)
+			assert.Equal(t, tt.equivalent, CompareSchemas(right, left, EquivalenceModeDeep).Equivalent)
+			if !tt.equivalent {
+				require.Len(t, result.Differences, 1)
+				assert.Equal(t, "extensions mismatch", result.Differences[0].Description)
+			}
+
+			nestedLeft := &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{"p": left}}
+			nestedRight := &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{"p": right}}
+			assert.Equal(t, tt.equivalent, CompareSchemas(nestedLeft, nestedRight, EquivalenceModeDeep).Equivalent)
+		})
+	}
+}

@@ -91,6 +91,12 @@ func New(parsed *parser.ParseResult) (*Validator, error) {
 		StrictMode:               false,
 	}
 
+	if parsed.OASVersion == parser.OASVersion20 {
+		// Not for headers and cookies, which the redacting validator reads: neither
+		// can be null.
+		v.schemaValidator.xNullable = true
+	}
+
 	// Pre-compile all path matchers
 	if err := v.initPathMatchers(); err != nil {
 		return nil, err

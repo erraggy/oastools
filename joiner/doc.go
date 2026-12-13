@@ -200,6 +200,8 @@
 //   - discriminator, so two unions differing in which property selects the
 //     variant compared equal
 //   - the OAS 2.0 array serialization fields, collectionFormat among them
+//   - x- extensions, which in OAS 2.0 can say what a keyword says later
+//     (x-nullable)
 //
 // Two schemas differing only in those are kept apart now. If a join that used
 // to collapse two schemas into one stops doing so, this is why, and the schemas

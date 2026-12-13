@@ -833,6 +833,10 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 					// For OAS 2.0, file uploads use type="file"
 					param.Type = "file"
 					// File parameters don't need schema or constraints
+					if len(formParam.config.extensions) > 0 {
+						param.Extra = formParam.config.extensions
+					}
+					oas2ParamExtensions(param)
 				} else {
 					var schema *parser.Schema
 					if formParam.pType != nil {
@@ -1017,19 +1021,19 @@ func (b *Builder) buildFormParamSchema(formParams []*formParamBuilder) *parser.S
 			propSchema = b.generateSchema(formParam.pType)
 
 			// Apply constraints to the property schema
-			propSchema = applyParamConstraintsToSchema(propSchema, formParam.config)
+			propSchema = applyParamConstraintsToSchema(propSchema, formParam.config, b.version)
 
 			// Apply type/format overrides (schemaOverride takes precedence)
 			if formParam.config.schemaOverride != nil {
 				if typeStr, ok := formParam.config.schemaOverride.Type.(string); ok {
-					propSchema.Type = typeStr
+					overrideType(propSchema, typeStr)
 				}
 				if formParam.config.schemaOverride.Format != "" {
 					propSchema.Format = formParam.config.schemaOverride.Format
 				}
 			} else {
 				if formParam.config.typeOverride != "" {
-					propSchema.Type = formParam.config.typeOverride
+					overrideType(propSchema, formParam.config.typeOverride)
 				}
 				if formParam.config.formatOverride != "" {
 					propSchema.Format = formParam.config.formatOverride
@@ -1046,6 +1050,7 @@ func (b *Builder) buildFormParamSchema(formParams []*formParamBuilder) *parser.S
 		if formParam.config.deprecated {
 			propSchema.Deprecated = formParam.config.deprecated
 		}
+		propSchema = wrapRef(propSchema, b.version)
 
 		properties[formParam.name] = propSchema
 

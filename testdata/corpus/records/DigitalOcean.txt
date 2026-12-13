@@ -64,7 +64,7 @@ issues: critical 4  warning 356  info 3175
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: servers[0]: Server URL cannot be read: its host is not valid. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 3535 lines 5f37b5156268efd7ed3df69599f802b2764c8ae40d613148806deb2a0ce8bc64
+  sha256 of all 3535 lines 63fbfbdb7e205c1d0b597ffd3cf6b52ce3cea58bcc8289a5d239d9ea71ec2611
 output sha256 eaefe6c71332cd619839976f0d7f826be9cdfa4472ea83081f54005f78a71bda
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 1  warnings 0

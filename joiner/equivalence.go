@@ -668,6 +668,11 @@ func compareStructuralSchemaFields(
 	if left.WriteOnly != right.WriteOnly {
 		st.result.record(path, "writeOnly", left.WriteOnly, right.WriteOnly, "writeOnly mismatch")
 	}
+	// An extension can say what a keyword says in another version (x-nullable in
+	// OAS 2.0), so two schemas that differ in one are not interchangeable.
+	if !maps.EqualFunc(left.Extra, right.Extra, equalutil.JSONEqual) {
+		st.result.record(path, "extensions", left.Extra, right.Extra, "extensions mismatch")
+	}
 
 	// Numeric and array constraints.
 	if !equalutil.EqualPtr(left.MultipleOf, right.MultipleOf) {

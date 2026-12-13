@@ -41,7 +41,7 @@ The core feature of the builder is automatic schema generation from Go types. Ra
 | `[]T` | array | items from T |
 | `map[string]T` | object | additionalProperties from T |
 | `struct` | object | properties from fields |
-| `*T` | schema of T | nullable |
+| `*T` | schema of T, also admitting null | see [Spelling by Version](#spelling-by-version) |
 | `time.Time` | string | date-time |
 
 Nested structures are recursively processed, and named types are registered as reusable schemas in `components/schemas` (OAS 3.x) or `definitions` (OAS 2.0).
@@ -416,21 +416,118 @@ func main() {
 | `format` | String/number format | `format=email`, `format=int64` |
 | `minimum` | Minimum numeric value | `minimum=0` |
 | `maximum` | Maximum numeric value | `maximum=100` |
-| `exclusiveMinimum` | Exclusive minimum | `exclusiveMinimum=0` |
-| `exclusiveMaximum` | Exclusive maximum | `exclusiveMaximum=100` |
 | `minLength` | Minimum string length | `minLength=1` |
 | `maxLength` | Maximum string length | `maxLength=255` |
 | `pattern` | Regex pattern | `pattern=^[A-Z]+$` |
 | `minItems` | Minimum array items | `minItems=1` |
 | `maxItems` | Maximum array items | `maxItems=100` |
-| `uniqueItems` | Array uniqueness | `uniqueItems=true` |
 | `enum` | Enumeration values | `enum=a\|b\|c` |
 | `deprecated` | Mark as deprecated | `deprecated=true` |
 | `readOnly` | Read-only field | `readOnly=true` |
 | `writeOnly` | Write-only field | `writeOnly=true` |
-| `nullable` | Nullable field | `nullable=true` |
+| `nullable` | Also admit null (`false` removes the null a pointer adds) | `nullable=true` |
+| `description` | Schema description | `description=User name` |
 | `title` | Schema title | `title=User Name` |
 | `example` | Example value | `example=john@example.com` |
+| `default` | Default value | `default=user` |
+| `required` | List the field in `required`, or leave it out | `required=false` |
+
+`enum` members, `example` and `default` are written as an integer, number or boolean on a field of that type, so `enum=1|2|3` on an `int` is `enum: [1, 2, 3]`. On any other field they are the text as written.
+
+A `time.Duration` field is an integer of nanoseconds, and also takes a value in `time.ParseDuration`'s form: `example=1s` is `example: 1000000000`.
+
+A value that is not what its key takes fails the build with an error naming the field, the key and the value. That covers `enum`, `example` and `default` on an integer, number or boolean field, the bounds and counts, and the keys that take `true` or `false`:
+
+```go
+On   bool    `json:"on" oas:"default=yes"`     // "yes" is not true or false
+Rate float64 `json:"rate" oas:"minimum=low"`   // "low" is not a number
+Max  float64 `json:"max" oas:"example=NaN"`    // NaN has no JSON form
+Name string  `json:"name" oas:"minLength=-1"`  // "-1" is not an integer of 0 or more
+Note *string `json:"note" oas:"nullable=yes"`  // "yes" is not true or false
+```
+
+### Spelling by Version
+
+Null, exclusive bounds and some tag keywords are written as the builder's OAS version spells them.
+
+A pointer (such as a field, slice element, map value, body or parameter type) and `oas:"nullable=true"` admit null:
+
+```go
+Tag *string `json:"tag"`
+```
+
+```yaml
+# OAS 3.1 and 3.2
+type: [string, "null"]
+# OAS 3.0
+type: string
+nullable: true
+# OAS 2.0
+type: string
+x-nullable: true
+```
+
+A type that admits anything, such as `*any`, is `{}` at every version.
+
+A pointer to a named struct is a bare `$ref` and is not marked as admitting null. Tag the field to admit null:
+
+```go
+Pet Pet `json:"pet" oas:"nullable=true"`
+```
+
+```yaml
+# OAS 3.1 and 3.2
+anyOf: [{$ref: '#/components/schemas/models.Pet'}, {type: "null"}]
+# OAS 3.0
+anyOf: [{$ref: '#/components/schemas/models.Pet'}, {enum: [null]}]
+# OAS 2.0
+allOf: [{$ref: '#/definitions/models.Pet'}]
+x-nullable: true
+```
+
+OAS 2.0 and 3.0 ignore a keyword beside a `$ref`, so there a keyword that a tag, a parameter option or a field processor adds to a struct's schema goes beside an `allOf` holding the `$ref`:
+
+```go
+Owner Owner `json:"owner" oas:"description=Who owns it"`
+```
+
+```yaml
+# OAS 3.1 and 3.2
+$ref: '#/components/schemas/models.Owner'
+description: Who owns it
+# OAS 2.0 and 3.0
+allOf: [{$ref: '#/components/schemas/models.Owner'}]
+description: Who owns it
+```
+
+OAS 2.0 has no `writeOnly` or `deprecated` in a schema, so `oas:"writeOnly=true,deprecated=true"` writes `x-write-only: true` and `x-deprecated: true`.
+
+An OAS 2.0 parameter has no `deprecated` or `example` either, so `WithParamDeprecated(true)` and `WithParamExample("cats")` write `x-deprecated: true` and `x-example: cats` on it.
+
+An `enum` is left as written, so a pointer with an enum tag still rejects null:
+
+```go
+Size *string `json:"size" oas:"enum=S|M|L"` // null is none of S, M, L
+```
+
+From OAS 3.1 an exclusive bound is the number itself:
+
+```go
+builder.WithQueryParam("limit", 0,
+    builder.WithParamMinimum(0), builder.WithParamExclusiveMinimum(true))
+```
+
+```yaml
+# OAS 3.1 and 3.2
+exclusiveMinimum: 0
+# OAS 2.0 and 3.0
+minimum: 0
+exclusiveMinimum: true
+```
+
+With no bound to make exclusive, the flag writes nothing at any version.
+
+An OAS 2.0 parameter outside the body has no schema, so a pointer type there is written as its type alone.
 
 [↑ Back to top](#top)
 

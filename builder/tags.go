@@ -1,11 +1,16 @@
 package builder
 
 import (
+	"cmp"
+	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -117,9 +122,12 @@ func parseOASTag(tag string) map[string]string {
 	return result
 }
 
-// applyOASTag applies oas tag options to a schema.
-// Returns a new schema with the tag options applied.
-func applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
+// applyOASTag applies oas tag options to a schema, spelled for b's version.
+// Returns a new schema with the tag options applied. A value that is not what
+// its key takes is recorded as an error, which fails the build, against field
+// of the struct type owner. A time.Duration field also takes a value in
+// time.ParseDuration's form, written as the nanoseconds encoding/json sends.
+func (b *Builder) applyOASTag(schema *parser.Schema, tag string, owner reflect.Type, field reflect.StructField) *parser.Schema {
 	opts := parseOASTag(tag)
 	if len(opts) == 0 {
 		return schema
@@ -127,6 +135,63 @@ func applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
 
 	// Create a copy to avoid modifying the original
 	result := copySchema(schema)
+	// Read before null is admitted, which turns the type into a list from OAS 3.1.
+	valueType := soleType(result)
+
+	var faults []*BuilderError
+	fault := func(key, value, want string) {
+		faults = append(faults, &BuilderError{
+			Component: ComponentSchema,
+			Path:      describeType(owner) + "." + field.Name,
+			Message:   fmt.Sprintf("oas tag: %s value %q is not %s", key, value, want),
+		})
+	}
+	isDuration := valueType == "integer" && derefType(field.Type) == durationType
+	typed := func(key, value string) any {
+		v, ok := parseTagValue(value, valueType)
+		if ok {
+			return v
+		}
+		if isDuration {
+			if d, err := time.ParseDuration(value); err == nil {
+				return int64(d)
+			}
+			fault(key, value, "an integer or a duration")
+			return v
+		}
+		fault(key, value, tagTypeNames[valueType])
+		return v
+	}
+	number := func(key, value string) *float64 {
+		f, ok := tagNumber(value)
+		if ok {
+			return &f
+		}
+		if isDuration {
+			if d, err := time.ParseDuration(value); err == nil {
+				f = float64(d)
+				return &f
+			}
+			fault(key, value, "a number or a duration")
+			return nil
+		}
+		fault(key, value, tagTypeNames["number"])
+		return nil
+	}
+	count := func(key, value string) *int {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 {
+			fault(key, value, "an integer of 0 or more")
+			return nil
+		}
+		return &n
+	}
+	flag := func(key, value string) bool {
+		if value != "true" && value != "false" {
+			fault(key, value, tagTypeNames["boolean"])
+		}
+		return value == "true"
+	}
 
 	for key, value := range opts {
 		switch key {
@@ -141,94 +206,110 @@ func applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
 			enumValues := strings.Split(value, "|")
 			result.Enum = make([]any, len(enumValues))
 			for i, v := range enumValues {
-				result.Enum[i] = strings.TrimSpace(v)
+				result.Enum[i] = typed(key, strings.TrimSpace(v))
 			}
 
 		case minimumKeyword:
-			if f, err := strconv.ParseFloat(value, 64); err == nil {
-				result.Minimum = &f
-			}
+			result.Minimum = number(key, value)
 
 		case "maximum":
-			if f, err := strconv.ParseFloat(value, 64); err == nil {
-				result.Maximum = &f
-			}
+			result.Maximum = number(key, value)
 
 		case "minLength":
-			if n, err := strconv.Atoi(value); err == nil {
-				result.MinLength = &n
-			}
+			result.MinLength = count(key, value)
 
 		case "maxLength":
-			if n, err := strconv.Atoi(value); err == nil {
-				result.MaxLength = &n
-			}
+			result.MaxLength = count(key, value)
 
 		case "pattern":
 			result.Pattern = value
 
 		case "minItems":
-			if n, err := strconv.Atoi(value); err == nil {
-				result.MinItems = &n
-			}
+			result.MinItems = count(key, value)
 
 		case "maxItems":
-			if n, err := strconv.Atoi(value); err == nil {
-				result.MaxItems = &n
-			}
+			result.MaxItems = count(key, value)
 
 		case "readOnly":
-			result.ReadOnly = value == "true"
+			result.ReadOnly = flag(key, value)
 
 		case "writeOnly":
-			result.WriteOnly = value == "true"
-
-		case "nullable":
-			result.Nullable = value == "true"
+			result.WriteOnly = b.setFlag(result, xWriteOnly, flag(key, value))
 
 		case "deprecated":
-			result.Deprecated = value == "true"
+			result.Deprecated = b.setFlag(result, xDeprecated, flag(key, value))
 
 		case "example":
-			// Try to parse as JSON, otherwise use as string
-			result.Example = value
+			result.Example = typed(key, value)
 
 		case "title":
 			result.Title = value
 
 		case defaultKeyword:
-			// Try to parse as appropriate type based on schema type
-			result.Default = parseDefaultValue(value, result.Type)
+			result.Default = typed(key, value)
+
+		case "required", "nullable":
+			// Read elsewhere; checked here with the tag's other values.
+			flag(key, value)
 		}
+	}
+
+	// A tag's keys are read in map order, so the errors are put in one order.
+	slices.SortFunc(faults, func(x, y *BuilderError) int {
+		return cmp.Compare(x.Message, y.Message)
+	})
+	faults = slices.CompactFunc(faults, func(x, y *BuilderError) bool { return x.Message == y.Message })
+	for _, f := range faults {
+		b.errors = append(b.errors, f)
+	}
+
+	// Applied last: admitting null changes the type the values above are read by.
+	nullable, written := opts["nullable"]
+	if nullable == "true" {
+		b.admitNull(result)
+		return result
+	}
+	if written {
+		excludeNull(result)
 	}
 
 	return result
 }
 
-// copySchema creates a shallow copy of a schema.
-// Note: This is sufficient for tag application since we only modify top-level fields.
+// setFlag returns the value for a boolean keyword OAS 2.0 lacks. At OAS 2.0 that
+// is always false, and a true flag is written to s as the extension instead.
+func (b *Builder) setFlag(s *parser.Schema, extension string, on bool) bool {
+	if b.version != parser.OASVersion20 {
+		return on
+	}
+	if on {
+		if s.Extra == nil {
+			s.Extra = make(map[string]any, 1)
+		}
+		s.Extra[extension] = true
+	}
+	return false
+}
+
+// copySchema returns a copy of s whose keywords the builder sets can be changed
+// without changing s: the type list, enum, required list, extensions and the
+// bounds copied below. Everything else s points at is shared.
 func copySchema(s *parser.Schema) *parser.Schema {
 	if s == nil {
 		return nil
 	}
 
-	// Copy the basic fields
-	result := &parser.Schema{
-		Ref:         s.Ref,
-		Type:        s.Type,
-		Format:      s.Format,
-		Title:       s.Title,
-		Description: s.Description,
-		Default:     s.Default,
-		Nullable:    s.Nullable,
-		ReadOnly:    s.ReadOnly,
-		WriteOnly:   s.WriteOnly,
-		Deprecated:  s.Deprecated,
-		Pattern:     s.Pattern,
-		UniqueItems: s.UniqueItems,
+	result := *s
+	switch t := s.Type.(type) {
+	case []any:
+		result.Type = slices.Clone(t)
+	case []string:
+		result.Type = slices.Clone(t)
 	}
+	result.Enum = slices.Clone(s.Enum)
+	result.Required = slices.Clone(s.Required)
+	result.Extra = parser.DeepCopyExtensions(s.Extra)
 
-	// Deep copy pointer fields using generic helper
 	result.Minimum = copyPtr(s.Minimum)
 	result.Maximum = copyPtr(s.Maximum)
 	result.MinLength = copyPtr(s.MinLength)
@@ -238,66 +319,88 @@ func copySchema(s *parser.Schema) *parser.Schema {
 	result.MinProperties = copyPtr(s.MinProperties)
 	result.MaxProperties = copyPtr(s.MaxProperties)
 	result.MultipleOf = copyPtr(s.MultipleOf)
-	result.ExclusiveMaximum = s.ExclusiveMaximum
-	result.ExclusiveMinimum = s.ExclusiveMinimum
 
-	// Deep copy slices that might be modified
-	if s.Enum != nil {
-		result.Enum = make([]any, len(s.Enum))
-		copy(result.Enum, s.Enum)
-	}
-	if s.Required != nil {
-		result.Required = make([]string, len(s.Required))
-		copy(result.Required, s.Required)
-	}
-	// Copy slices (shallow reference for immutable schemas)
-	result.Examples = s.Examples
-	result.AllOf = s.AllOf
-	result.AnyOf = s.AnyOf
-	result.OneOf = s.OneOf
-
-	// Copy maps (shallow reference)
-	result.Properties = s.Properties
-	result.PatternProperties = s.PatternProperties
-	result.DependentRequired = s.DependentRequired
-	result.DependentSchemas = s.DependentSchemas
-
-	// Copy other fields
-	result.Items = s.Items
-	result.AdditionalProperties = s.AdditionalProperties
-	result.AdditionalItems = s.AdditionalItems
-	result.Not = s.Not
-	result.If = s.If
-	result.Then = s.Then
-	result.Else = s.Else
-	result.Discriminator = s.Discriminator
-	result.XML = s.XML
-	result.ExternalDocs = s.ExternalDocs
-	result.Example = s.Example
-
-	return result
+	return &result
 }
 
-// parseDefaultValue attempts to parse a default value string
-// based on the schema type.
-func parseDefaultValue(value string, schemaType any) any {
-	typeStr, ok := schemaType.(string)
-	if !ok {
-		return value
+// soleType returns the one type a schema names beside null, or "" when it names
+// none or several. It is the type an OAS 2.0 parameter is given and the type a
+// tag's values are read as, and picking one of several would be wrong for both.
+func soleType(schema *parser.Schema) string {
+	if schema == nil {
+		return ""
 	}
+	if t, ok := schema.Type.(string); ok {
+		if t == "null" {
+			return ""
+		}
+		return t
+	}
+	var found string
+	for _, t := range schemautil.GetSchemaTypes(schema) {
+		if t == "null" || t == found {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = t
+	}
+	return found
+}
 
-	switch typeStr {
+// tagNumber reads a tag's text as a number a document can hold: finite and
+// written in decimal. NaN, an infinity and a hexadecimal float have no JSON form.
+func tagNumber(value string) (float64, bool) {
+	if strings.ContainsAny(value, "xX") {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	return f, true
+}
+
+var durationType = reflect.TypeFor[time.Duration]()
+
+// derefType returns the type t points to, however many pointers deep.
+func derefType(t reflect.Type) reflect.Type {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
+}
+
+// tagTypeNames names, for an error, the types a tag's value is read as.
+var tagTypeNames = map[string]string{
+	"integer": "an integer",
+	"number":  "a number",
+	"boolean": "true or false",
+}
+
+// parseTagValue reads a tag's value as a value of typ, a schema's sole type. It
+// reports false for text that is not an integer, number or boolean when typ is
+// one of those. Any other type takes the text as it is.
+func parseTagValue(value, typ string) (any, bool) {
+	switch typ {
 	case "integer":
 		if n, err := strconv.ParseInt(value, 10, 64); err == nil {
-			return n
+			return n, true
 		}
+		// Above the int64 range, where a uint64 field's values still are.
+		n, err := strconv.ParseUint(value, 10, 64)
+		return n, err == nil
 	case "number":
-		if f, err := strconv.ParseFloat(value, 64); err == nil {
-			return f
-		}
+		return tagNumber(value)
 	case "boolean":
-		return value == "true"
+		switch value {
+		case "true":
+			return true, true
+		case "false":
+			return false, true
+		}
+		return nil, false
 	}
-
-	return value
+	return value, true
 }

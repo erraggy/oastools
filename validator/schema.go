@@ -159,8 +159,7 @@ func (v *Validator) schemaIsNullable(schema *parser.Schema) bool {
 	case isOAS30x(v.oasVersion):
 		return schema.Nullable
 	case v.oasVersion == parser.OASVersion20:
-		nullable, _ := schema.Extra["x-nullable"].(bool)
-		return nullable
+		return schemautil.HasNullableExtension(schema)
 	}
 	return false
 }

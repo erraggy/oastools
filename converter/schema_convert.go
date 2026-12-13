@@ -581,7 +581,7 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 	// Check for writeOnly (OAS 3.0+)
 	if schema.WriteOnly {
 		c.addIssueWithContext(result, path, "Schema uses 'writeOnly' which is OAS 3.0+",
-			"Consider using 'x-writeOnly' extension for OAS 2.0 compatibility")
+			"Consider using 'x-write-only' extension for OAS 2.0 compatibility")
 	}
 
 	// Check for deprecated on schemas (OAS 3.0+)

@@ -70,7 +70,7 @@ issues: critical 3  warning 308  info 8
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 319 lines 8d6e136d364db37e39604f9882fb6f5f639d569a887e2ce5ef54019211027472
+  sha256 of all 319 lines 6f951ead7f2363bf1071235c6e8aad570d64d19796d7c78182ba8cb2546ef1fc
 output sha256 0c3e8d92d8d128ae370d3baf7dc89bdbcad212e92ee3b63498cd52a109bda29c
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 7  warnings 1

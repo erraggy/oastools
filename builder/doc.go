@@ -134,7 +134,7 @@
 //   - []T → array (items from T)
 //   - map[string]T → object (additionalProperties from T)
 //   - struct → object (properties from fields)
-//   - *T → schema of T (nullable)
+//   - *T → schema of T, also admitting null (see Spelling by Version)
 //   - time.Time → string (format: date-time)
 //
 // # Schema Naming
@@ -276,8 +276,90 @@
 //   - pattern=<regex> - String pattern
 //   - minItems=<n>, maxItems=<n> - Array constraints
 //   - readOnly=true, writeOnly=true - Access modifiers
-//   - nullable=true - Explicitly nullable
+//   - nullable=true - Also admit null (nullable=false removes the null a pointer adds)
 //   - deprecated=true - Mark as deprecated
+//   - title=<text>, example=<value>, default=<value> - Title, example and default
+//   - required=true, required=false - List the field in required, or leave it out
+//
+// enum members, example and default take the field's type, so on an integer,
+// number or boolean field they are written as one:
+//
+//	Count int `json:"count" oas:"enum=1|2|3,example=2"` // enum: [1, 2, 3], example: 2
+//
+// A time.Duration field is an integer of nanoseconds, and also takes a value in
+// time.ParseDuration's form:
+//
+//	Wait time.Duration `json:"wait" oas:"example=1s"` // example: 1000000000
+//
+// A value that is not what its key takes fails the build. That covers enum,
+// example and default on an integer, number or boolean field, the bounds and
+// counts, and the keys that take true or false:
+//
+//	On   bool    `json:"on" oas:"default=yes"`     // "yes" is not true or false
+//	Rate float64 `json:"rate" oas:"minimum=low"`   // "low" is not a number
+//	Max  float64 `json:"max" oas:"example=NaN"`    // NaN has no JSON form
+//	Name string  `json:"name" oas:"minLength=-1"`  // "-1" is not an integer of 0 or more
+//	Note *string `json:"note" oas:"nullable=yes"`  // "yes" is not true or false
+//
+// # Spelling by Version
+//
+// Null, exclusive bounds and some tag keywords are written as the builder's OAS
+// version spells them. A pointer (such as a field, element, map value, body or
+// parameter type) and oas:"nullable=true" admit null:
+//
+//	Tag *string `json:"tag"`
+//	// OAS 3.1 and 3.2: type: [string, "null"]
+//	// OAS 3.0:         type: string, nullable: true
+//	// OAS 2.0:         type: string, x-nullable: true
+//
+// A type that admits anything, such as *any, is written as {} at every version.
+// It has no type to widen, so a type given to it afterwards (WithParamType) is
+// that type alone: use a pointer to the type to keep null.
+//
+// A pointer to a named struct is a bare $ref and is not marked as admitting
+// null. Tag it to admit null:
+//
+//	Owner *Owner `json:"owner"`                       // $ref: '#/components/schemas/models.Owner'
+//	Pet   Pet    `json:"pet" oas:"nullable=true"`
+//	// OAS 3.1 and 3.2: anyOf: [{$ref: ...}, {type: "null"}]
+//	// OAS 3.0:         anyOf: [{$ref: ...}, {enum: [null]}]
+//	// OAS 2.0:         allOf: [{$ref: ...}], x-nullable: true
+//
+// OAS 2.0 and 3.0 ignore a keyword beside a $ref, so there a keyword that a tag,
+// a parameter option or a field processor adds to a struct's schema goes beside
+// an allOf holding the $ref:
+//
+//	Owner Owner `json:"owner" oas:"description=Who owns it"`
+//	// OAS 3.1 and 3.2: $ref: ..., description: Who owns it
+//	// OAS 2.0 and 3.0: allOf: [{$ref: ...}], description: Who owns it
+//
+// OAS 2.0 has no writeOnly or deprecated in a schema, so the tag writes an
+// extension:
+//
+//	Secret string `json:"secret" oas:"writeOnly=true,deprecated=true"`
+//	// OAS 2.0: x-write-only: true, x-deprecated: true
+//
+// An OAS 2.0 parameter has no deprecated or example either:
+//
+//	builder.WithQueryParam("q", "",
+//	    builder.WithParamDeprecated(true), builder.WithParamExample("cats"))
+//	// OAS 2.0: x-deprecated: true, x-example: cats
+//
+// An enum is left as written, so a pointer with an enum tag still rejects null:
+//
+//	Size *string `json:"size" oas:"enum=S|M|L"` // null is none of S, M, L
+//
+// From OAS 3.1 an exclusive bound is the number itself:
+//
+//	builder.WithQueryParam("limit", 0,
+//	    builder.WithParamMinimum(0), builder.WithParamExclusiveMinimum(true))
+//	// OAS 3.1 and 3.2: exclusiveMinimum: 0
+//	// OAS 2.0 and 3.0: minimum: 0, exclusiveMinimum: true
+//
+// With no bound to make exclusive, the flag writes nothing at any version.
+//
+// An OAS 2.0 parameter outside the body has no schema, so a pointer type there
+// is written as its type alone.
 //
 // # Custom Field Processors
 //
@@ -343,8 +425,8 @@
 // Supported parameter constraint options:
 //   - WithParamMinimum(min float64) - Minimum value for numeric parameters
 //   - WithParamMaximum(max float64) - Maximum value for numeric parameters
-//   - WithParamExclusiveMinimum(exclusive bool) - Whether minimum is exclusive
-//   - WithParamExclusiveMaximum(exclusive bool) - Whether maximum is exclusive
+//   - WithParamExclusiveMinimum(exclusive bool) - Whether minimum is exclusive (see Spelling by Version)
+//   - WithParamExclusiveMaximum(exclusive bool) - Whether maximum is exclusive (see Spelling by Version)
 //   - WithParamMultipleOf(value float64) - Value must be a multiple of this (must be > 0)
 //   - WithParamMinLength(min int) - Minimum length for string parameters (must be >= 0)
 //   - WithParamMaxLength(max int) - Maximum length for string parameters (must be >= 0)
