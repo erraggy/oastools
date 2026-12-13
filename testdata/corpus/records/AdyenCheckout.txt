@@ -1,0 +1,56 @@
+document AdyenCheckout  oas 3.1.0  yaml  sha256 cf828de2fd6e9a62872435dd7606fa07a1cd1489d6ef2086f7a3f24e1283c914
+
+== parse
+version 3.1.0  format yaml
+errors 0  warnings 0
+paths 26  operations 28  schemas 264
+marshaled sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix
+fixes 0
+output sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
+
+== convert 2.0
+issues: critical 0  warning 80  info 62
+  messages 142  kinds 4
+  75 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  39 x info paths: Inlined component header ref #/components/headers/Idempotency-Key
+  23 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  5 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  sha256 5be0974a87b2284ef1abb47c912cfe43820d697a5c97f1574cdcab0f7c926ec3
+output sha256 100bbda93f059308808afdc8d7423f4d8d73370c461db14fabd567438a22ac6d
+output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 1911, column 30: line 1912, column 21: found a tab character where an indentation space is expected
+
+== convert 3.0.3
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 b7510b79530c84a860956256e0e87b270ca0d1a248a01db98cd762017d17c753
+output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 70ed6ad89983da023c9e183c59a845972d6ca4c57f340b4eb9b9b282ad11b69f
+output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
+
+== generate (client, server, types)
+files 26  types 264  operations 28
+issues: critical 0  warning 0  info 0
+go files 25  sha256 dd52aeffa45ce6abb93fe439d50ed29be20a8373bcc733efe336e50c20d5fd1d
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.1.0  collisions 399  warnings 290
+  messages 290  kinds 2
+  264 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/adyen-checkout-v71.yaml
+  26 x warning path_collision paths: path '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
+  sha256 b01ee73500db3b98e21fa4f2684b06fb1285e762c31c8fb5f8ffa6ca28d1c15d
+paths 26  operations 28  schemas 264
+output sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
+changes from source 0

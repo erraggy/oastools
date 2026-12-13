@@ -12,6 +12,12 @@ document's source, pin, sha256 and expected validation result, is
   before committing.
 - `vendored/` holds the documents that are committed; see its README for their
   sources and licenses.
+- `records/` holds one committed text record per document: what each command
+  reports for it and a sha256 of each output. `make corpus-check` compares them
+  with the current code (CI checks the vendored documents' records), and
+  `make corpus-record` rewrites them; a change in behavior shows in their diff.
+  `go test -tags=integration ./integration/corpus -run TestCorpusRecords
+  -corpus.full=<dir>` also writes every message list unabridged to `<dir>`.
 
 The cache files `google-maps-platform.json`, `stripe-spec3.json` and
 `petstore-swagger.json` (now under `vendored/`) left here by earlier downloads

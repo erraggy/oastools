@@ -1,0 +1,108 @@
+document GitHub  oas 3.0.3  json  sha256 9d7042f31b6b3a52eb271a15c7ccba0e9422efb2cbd1cc3c0696023c11a90de5
+
+== parse
+version 3.0.3  format json
+errors 0  warnings 0
+paths 850  operations 1295  schemas 1021
+marshaled sha256 258ce283dc64d30e6b99b00f69730a626296e1650da9f90970e8f4efb84b4977
+
+== validate (strict)
+errors 2  warnings 16
+  error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}'
+  error paths./users/{username}/attestations/{subject_digest}: Equivalent templated path '/users/{username}/attestations/{subject_digest}' conflicts with '/users/{username}/attestations/{attestation_id}'
+  warning paths./assignments/{assignment_id}.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./assignments/{assignment_id}/accepted_assignments.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./assignments/{assignment_id}/grades.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./classrooms.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./classrooms/{classroom_id}.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./classrooms/{classroom_id}/assignments.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./markdown.post.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case)
+  warning paths./orgs/{org}/migrations/{migration_id}/archive.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./repos/{owner}/{repo}/actions/jobs/{job_id}/logs.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./repos/{owner}/{repo}/actions/jobs/{job_id}/steps/{step_number}/logs.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/logs.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./repos/{owner}/{repo}/actions/runs/{run_id}/logs.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./repos/{owner}/{repo}/tarball/{ref}.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./repos/{owner}/{repo}/zipball/{ref}.get.responses: Operation should define at least one successful response (2XX or default)
+  warning paths./user/migrations/{migration_id}/archive.get.responses: Operation should define at least one successful response (2XX or default)
+
+== fix
+fixes 0
+output sha256 258ce283dc64d30e6b99b00f69730a626296e1650da9f90970e8f4efb84b4977
+
+== convert 2.0
+issues: critical 0  warning 4135  info 586
+  messages 4721  kinds 22
+  3991 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  376 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  202 x info paths: Inlined component header ref #/components/headers/link
+  115 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  8 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  4 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  4 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  4 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  2 x info paths: Inlined component header ref #/components/headers/location
+  2 x info paths: Inlined component header ref #/components/headers/x-common-marker-version
+  2 x warning paths: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
+  1 x info paths: Inlined component header ref #/components/headers/content-type
+  1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-limit
+  1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-remaining
+  1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-reset
+  1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document'_'s)
+  1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema (context: A Swagger 2.0 body parameter must carry '_'. Describe the body in the request body's content to keep the constraint)
+  1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  sha256 2fd5081caa2bf9d642dbd3088b22f408fbbc7af40902ae950c1855821531ce49
+output sha256 1c02650395f2de159733dd069295c976661183d908df368e438bb117d131c007
+output parse: version 2.0  errors 0  warnings 0
+output validate: errors 2  warnings 83
+  messages 85  kinds 2
+  83 x warning definitions: Enum value must be a string (found <nil>)
+  2 x error paths: Equivalent templated path '_' conflicts with '_'
+  sha256 c3a3e55c2548de741757a00b7e0d8d659cf0b6e43abd4ffea775dc38d80649f8
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 4148
+  messages 4148  kinds 7
+  3833 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  142 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  91 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  72 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  7 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  2 x info paths: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  1 x info openapi: Updated version from 3.0.3 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 99867f5626dc00e8127fce3fdf3efeaf819377274c728143875d1bdaa96e6b5f
+output sha256 7c8d4909c9e9d2803574d349432221339262410e421dc63336f6f0d09aae4cbf
+output parse: version 3.1.0  errors 0  warnings 0
+output validate: errors 2  warnings 1
+  error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}'
+  error paths./users/{username}/attestations/{subject_digest}: Equivalent templated path '/users/{username}/attestations/{subject_digest}' conflicts with '/users/{username}/attestations/{attestation_id}'
+  warning paths./markdown.post.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case)
+
+== generate (client, server, types)
+files 134  types 1021  operations 1295
+issues: critical 0  warning 0  info 5
+  info components.schemas.issue-event-for-issue: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.nullable-secret-scanning-first-detected-location: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.webhook-config-insecure-ssl: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.webhook-pull-request-review-request-removed: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.webhook-pull-request-review-requested: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 133  sha256 13c0538d5ec8c9d6b8a8fdc201d7be5780178370b8d69ec624d86476cf90025c
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.0.3  collisions 2687  warnings 1871
+  messages 1871  kinds 2
+  1021 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/github-api.json
+  850 x warning path_collision paths: path '_' kept existing value: <corpus>/github-api.json -> <corpus>/github-api.json
+  sha256 3b9bf6a1d8e9472232328f67938e3137e2e4158745473fb3bc96a5472a13b1a0
+paths 850  operations 1295  schemas 1021
+output sha256 258ce283dc64d30e6b99b00f69730a626296e1650da9f90970e8f4efb84b4977
+changes from source 0

@@ -1,0 +1,70 @@
+document Plaid  oas 3.0.0  yaml  sha256 0d5e8abbd7313b46efcaded06f302c8fbac5fbad443c0ec11b07418d65da2801
+
+== parse
+version 3.0.0  format yaml
+errors 0  warnings 0
+paths 360  operations 351  schemas 2566
+marshaled sha256 b3002038f668e6a4b49114400bc9cf5b079453a35b30d9b4c8adf80fe9276e92
+
+== validate (strict)
+errors 0  warnings 2
+  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found <nil>)
+  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>)
+
+== fix
+fixes 0
+output sha256 b3002038f668e6a4b49114400bc9cf5b079453a35b30d9b4c8adf80fe9276e92
+
+== convert 2.0
+issues: critical 0  warning 2446  info 23
+  messages 2469  kinds 6
+  2440 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  22 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  4 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  1 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
+  1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
+  sha256 4166f10f0643439a7270c63fc0a3af7e9f1af14e9fc484d59a8ac3d0c03f39d7
+output sha256 7e81969ad27c06aeab8175d275493852470e66778c617f0d5692ede823e04444
+output parse: version 2.0  errors 0  warnings 0
+output validate: errors 0  warnings 50
+  messages 50  kinds 1
+  50 x warning definitions: Enum value must be a string (found <nil>)
+  sha256 74bbdb3529893cadc7d0d53bfb447d3357bf770271d5b7a5bf0183dd8940cf56
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 2292
+  messages 2292  kinds 4
+  2216 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  42 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  33 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 31c4b4c65d07d7a2df231f35630bb4d0164ab52eb0fc4e8757b2838decedbb60
+output sha256 7ec1a8dc956105b8189dc33ee58aef7ff25202612a481ded63fda5fc10a1b651
+output parse: version 3.1.0  errors 0  warnings 0
+output validate: errors 0  warnings 2
+  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found <nil>)
+  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>)
+
+== generate (client, server, types)
+files 143  types 2566  operations 351
+issues: critical 0  warning 0  info 4
+  info components.schemas.CraReportGetRequestProduct: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.CraReportGetResponseProduct: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.CraReportProduct: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.CraSubscriptionProductConfig: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 142  sha256 6d96669641d8423f2ab32b6969c8abb47fb44446ec21b9d97720650b8fe4fbd8
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.0.0  collisions 2931  warnings 2926
+  messages 2926  kinds 2
+  2566 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/plaid-2020-09-14.yml
+  360 x warning path_collision paths: path '_' kept existing value: <corpus>/plaid-2020-09-14.yml -> <corpus>/plaid-2020-09-14.yml
+  sha256 9818b36d4fbf66b055f9d33f96aa5344e846fe395c40f3d041e5ec3a1ccf63a2
+paths 360  operations 351  schemas 2566
+output sha256 f9225c14d57ba5f4177356139e14dc3638d08ba2491726ff70afabb4e6a177b1
+changes from source 0

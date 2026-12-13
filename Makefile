@@ -18,7 +18,7 @@ GOVULNCHECK_VERSION=v1.10.0
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
-QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage corpus-download corpus-update test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
+QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage corpus-download corpus-update corpus-record corpus-check test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
 $(QUALITY_TARGETS): export GOTOOLCHAIN = auto
 
 # Default target
@@ -547,6 +547,17 @@ test-corpus-short:
 	@echo "Running corpus integration tests (short mode, excludes large specs)..."
 	@go test -v -short -count=1 ./... -run 'TestCorpus_'
 
+## corpus-record: Rewrite testdata/corpus/records from the cached corpus documents
+.PHONY: corpus-record
+corpus-record:
+	@go test -tags=integration ./integration/corpus -run 'TestCorpusRecords' -count=1 -timeout=30m -corpus.update
+	@echo "Review 'git diff testdata/corpus/records' before committing."
+
+## corpus-check: Compare each available corpus document's record with testdata/corpus/records
+.PHONY: corpus-check
+corpus-check:
+	@go test -tags=integration ./integration/corpus -run 'TestCorpusRecords' -count=1 -timeout=30m
+
 ## bench-corpus: Run corpus benchmarks (requires -tags=corpus)
 ## Note: Corpus benchmarks require large specs and more memory.
 ## These are excluded from regular benchmark runs to prevent memory exhaustion.
@@ -682,6 +693,8 @@ help:
 	@echo "  1. make corpus-download    # Download the pinned specs"
 	@echo "  2. make test-corpus-short  # Run tests (excludes large specs)"
 	@echo "  3. make test-corpus        # Run all corpus tests"
+	@echo "  4. make corpus-check       # Compare each document's record (testdata/corpus/records)"
+	@echo "     make corpus-record      # Rewrite the records after a behavior change"
 	@echo ""
 	@echo "Documentation:"
 	@echo "  make docs-serve    # Serve docs locally (blocking)"

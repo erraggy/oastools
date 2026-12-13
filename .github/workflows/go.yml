@@ -14,7 +14,8 @@ permissions:
 
 jobs:
 
-  # Scenarios and harness only: integration/corpus needs downloaded specs
+  # Scenarios and harness, then the corpus records of the vendored documents;
+  # the downloaded corpus documents are not fetched here, so their records skip
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -29,6 +30,9 @@ jobs:
 
     - name: Run integration scenarios
       run: make integration-test-scenarios
+
+    - name: Check corpus records
+      run: make corpus-check
 
   build:
     runs-on: ubuntu-latest

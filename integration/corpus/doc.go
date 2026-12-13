@@ -4,5 +4,11 @@
 // These tests verify that overlay, fixer, and differ packages work correctly
 // together in realistic scenarios.
 //
-// Run with: go test -v -run TestCorpus ./integration/corpus/...
+// TestCorpusRecords keeps one text record per corpus document under
+// testdata/corpus/records: what parse, validate, fix, convert, generate, diff
+// and join report for it and a sha256 of each output. `make corpus-check`
+// compares the records with the current code and `make corpus-record` rewrites
+// them, so a change in behavior shows in the records' diff.
+//
+// Run with: go test -tags=integration -v -run TestCorpus ./integration/corpus/...
 package corpus

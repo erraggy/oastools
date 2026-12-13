@@ -1,0 +1,86 @@
+document Kubernetes  oas 2.0  json  sha256 a5ffd0509edb2be823776fd0432bd480de8d0783038331a8087435c8ac1de66f
+
+== parse
+version 2.0  format json
+errors 0  warnings 0
+paths 588  operations 1175  schemas 838
+marshaled sha256 0f97077d57d5c0a153c9637ab33a21fbcebd0807f8d07d98b2653d79712a1f13
+
+== validate (strict)
+errors 0  warnings 68
+  messages 68  kinds 3
+  64 x warning paths: Path has trailing slash, which is discouraged by REST best practices
+  2 x warning paths: Operation should define at least one successful response (2XX or default)
+  2 x warning paths: Operation should have a description or summary for better documentation
+  sha256 2f830df51eabe4d5bb38286b8c1aa2b48977470fe1420d5ea80701c73df3c82f
+
+== fix
+fixes 0
+output sha256 0f97077d57d5c0a153c9637ab33a21fbcebd0807f8d07d98b2653d79712a1f13
+
+== convert 3.0.3
+issues: critical 0  warning 1175  info 931
+  messages 2106  kinds 4
+  1175 x warning paths: The operation's schemes (https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
+  612 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
+  318 x info paths: Request body '_' is written inline: the operation consumes other media types than the component (context: An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation)
+  1 x info servers: No host specified in OAS 2.0 document, using default server
+  sha256 1dca75128ac618315588eafa0ba1e25f4007df98a2f0927a89f1a016bb88bbeb
+output sha256 f1fc7853a69ad3a96f1191d7aeffb856361392da8bb9c8840703bef76b7f30dc
+output parse: version 3.0.3  errors 0  warnings 0
+output validate: errors 0  warnings 66
+  messages 66  kinds 2
+  64 x warning paths: Path has trailing slash, which is discouraged by REST best practices
+  2 x warning paths: Operation should have a description or summary for better documentation
+  sha256 5af6b719047ac0ac901f70dcfecd211a7f9b0bf270314447b7a0e5a8c84ad84f
+
+== convert 3.1.0
+issues: critical 0  warning 1175  info 931
+  messages 2106  kinds 4
+  1175 x warning paths: The operation's schemes (https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
+  612 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
+  318 x info paths: Request body '_' is written inline: the operation consumes other media types than the component (context: An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation)
+  1 x info servers: No host specified in OAS 2.0 document, using default server
+  sha256 1dca75128ac618315588eafa0ba1e25f4007df98a2f0927a89f1a016bb88bbeb
+output sha256 38d3e5787b866d6f7c2f5cb3674ec927f5e62d1d3ec1ec272702f9424c93b212
+output parse: version 3.1.0  errors 0  warnings 0
+output validate: errors 0  warnings 66
+  messages 66  kinds 2
+  64 x warning paths: Path has trailing slash, which is discouraged by REST best practices
+  2 x warning paths: Operation should have a description or summary for better documentation
+  sha256 5af6b719047ac0ac901f70dcfecd211a7f9b0bf270314447b7a0e5a8c84ad84f
+
+== convert 3.2.0
+issues: critical 0  warning 1175  info 931
+  messages 2106  kinds 4
+  1175 x warning paths: The operation's schemes (https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
+  612 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
+  318 x info paths: Request body '_' is written inline: the operation consumes other media types than the component (context: An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation)
+  1 x info servers: No host specified in OAS 2.0 document, using default server
+  sha256 1dca75128ac618315588eafa0ba1e25f4007df98a2f0927a89f1a016bb88bbeb
+output sha256 10f6acc1512e3942cda8f33d57e4bf5dc7a916a63ed13d431e51b1dd3262bdfd
+output parse: version 3.2.0  errors 0  warnings 0
+output validate: errors 0  warnings 66
+  messages 66  kinds 2
+  64 x warning paths: Path has trailing slash, which is discouraged by REST best practices
+  2 x warning paths: Operation should have a description or summary for better documentation
+  sha256 5af6b719047ac0ac901f70dcfecd211a7f9b0bf270314447b7a0e5a8c84ad84f
+
+== generate (client, server, types)
+files 171  types 838  operations 1175
+issues: critical 0  warning 0  info 0
+go files 170  sha256 a56e1fe04b04a6fbb7f01f9fa480354bac350abf8f1c7971d8e9ac6067992300
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 2.0  collisions 1475  warnings 1426
+  messages 1426  kinds 2
+  838 x warning schema_collision definitions: definitions '_' kept existing value: source <corpus>/kubernetes-swagger.json
+  588 x warning path_collision paths: path '_' kept existing value: <corpus>/kubernetes-swagger.json -> <corpus>/kubernetes-swagger.json
+  sha256 d0471b89157949123c857e32a894b417f8784254c4fb7657d091cc16b52eae64
+paths 588  operations 1175  schemas 838
+output sha256 4cf039e953b15d956585119068eb375dde006be13c5024acc4a5962f1b3bad8d
+changes from source 0

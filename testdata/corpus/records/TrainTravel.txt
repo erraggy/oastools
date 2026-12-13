@@ -1,0 +1,135 @@
+document TrainTravel  oas 3.2.0  yaml  sha256 16cd100b59ec32d7c9eecfde7de95e90f1ef8fbc5d61087bac56667556cde72b
+
+== parse
+version 3.2.0  format yaml
+errors 0  warnings 0
+paths 6  operations 8  schemas 13
+marshaled sha256 fe2e150e5e090033ea6be7168d48b6b9e5614802d95f7ab13b165a328305f47a
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix
+fixes 0
+output sha256 fe2e150e5e090033ea6be7168d48b6b9e5614802d95f7ab13b165a328305f47a
+
+== convert 2.0
+issues: critical 3  warning 59  info 20
+  messages 82  kinds 17
+  17 x warning components: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  13 x warning tags[]: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  11 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  7 x info components: Inlined component header ref #/components/headers/RateLimit
+  7 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  5 x info paths: Inlined component header ref #/components/headers/Cache-Control
+  5 x info paths: Inlined component header ref #/components/headers/RateLimit
+  5 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  3 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  2 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  1 x critical paths: Custom HTTP method SUBSCRIBE is OAS 3.2+ only and cannot be converted to OAS 2.0
+  1 x critical paths: QUERY method is OAS 3.2+ only and cannot be converted to OAS 2.0
+  1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
+  1 x info components: Inlined component header ref #/components/headers/Retry-After
+  1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
+  1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
+  sha256 46d8111c1bd6bc6f4ca76e2c0fd419aa074c4a5ccd4acd87eafcd46c0c256abb
+output sha256 6b67944ace31a4127801242067a7373c7b86dfc59522676c6973cbf397952943
+output parse: version 2.0  errors 0  warnings 0
+output validate: errors 0  warnings 0
+
+== convert 3.0.3
+issues: critical 0  warning 44  info 1
+  messages 45  kinds 6
+  17 x warning components: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  13 x warning tags[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  11 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  2 x warning servers[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  1 x info openapi: Updated version from 3.2.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
+  sha256 45214ebb9bd727d5e392d9987a363bfcff7b6c8a7ceebdf7a89bebdd3aed2023
+output sha256 df47b3e9139341f197e01726e28d887b72e845b76f4f5c136534493a096618a6
+output parse: version 3.0.3  errors 1  warnings 0
+  error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+output validate: errors 45  warnings 0
+  messages 45  kinds 15
+  14 x error components: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  8 x error tags[]: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  5 x error paths: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  4 x error tags[]: parent was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  2 x error paths: itemSchema was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  2 x error paths: serializedValue was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  2 x error servers[]: name was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  1 x error components: deviceAuthorization was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  1 x error components: deviceAuthorizationUrl was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  1 x error components: oauth2MetadataUrl was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  1 x error document: oas 3.0.3: '_' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+  1 x error paths: QUERY method is only supported in OAS 3.2+, but document is version 3.0.3
+  1 x error paths: additionalOperations was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  1 x error paths: query was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  1 x error tags[]: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
+  sha256 64525206a2ce5b96aa4b263ede8faf0de04af65b0069b26ff0e5ffe4767bb789
+
+== convert 3.1.0
+issues: critical 0  warning 43  info 1
+  messages 44  kinds 5
+  17 x warning components: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  13 x warning tags[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  11 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  2 x warning servers[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  1 x info openapi: Updated version from 3.2.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 5c1624a96f2818a6440a5b379a8fc00d36bb97fbc9a3a1733fd010f91f38b026
+output sha256 3155c549b0862bc34604e00c34c409466cd770f2a7255fce74d79b2ff590b153
+output parse: version 3.1.0  errors 0  warnings 0
+output validate: errors 44  warnings 0
+  messages 44  kinds 14
+  14 x error components: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  8 x error tags[]: kind was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  5 x error paths: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  4 x error tags[]: parent was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  2 x error paths: itemSchema was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  2 x error paths: serializedValue was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  2 x error servers[]: name was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  1 x error components: deviceAuthorization was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  1 x error components: deviceAuthorizationUrl was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  1 x error components: oauth2MetadataUrl was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  1 x error paths: QUERY method is only supported in OAS 3.2+, but document is version 3.1.0
+  1 x error paths: additionalOperations was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  1 x error paths: query was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  1 x error tags[]: summary was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
+  sha256 0e3a5c0e5e26e3413471d1a2dbc2a649f9f6e2cd17c5a49bc00fbf7342d67dce
+
+== generate (client, server, types)
+files 5  types 13  operations 8
+issues: critical 0  warning 0  info 0
+go files 4  sha256 687b58d2195d9f9031bcf20fe1a8dd791cff8771c9f7af3ec6f786bc6659a4d3
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.2.0  collisions 40  warnings 20
+  warning path_collision paths./bookings/{bookingId}/payment: path '/bookings/{bookingId}/payment' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning path_collision paths./bookings/{bookingId}: path '/bookings/{bookingId}' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning path_collision paths./bookings: path '/bookings' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning path_collision paths./stations: path '/stations' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning path_collision paths./trips/{id}: path '/trips/{id}' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning path_collision paths./trips: path '/trips' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Booking: components.schemas 'Booking' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.BookingPayment: components.schemas 'BookingPayment' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Links-Booking: components.schemas 'Links-Booking' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Links-Destination: components.schemas 'Links-Destination' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Links-Origin: components.schemas 'Links-Origin' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Links-Pagination: components.schemas 'Links-Pagination' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Links-Self: components.schemas 'Links-Self' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Problem: components.schemas 'Problem' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Station: components.schemas 'Station' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.StationQuery: components.schemas 'StationQuery' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Trip: components.schemas 'Trip' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.TripUpdate: components.schemas 'TripUpdate' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning schema_collision components.schemas.Wrapper-Collection: components.schemas 'Wrapper-Collection' kept existing value: source <corpus>/train-travel-3.2.yaml
+  warning webhook_collision webhooks.newBooking: webhook 'newBooking' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+paths 6  operations 8  schemas 13
+output sha256 e92e1312159b0f8608601f3d2a3c7d1982233689652d99370bb032a1a4902f33
+changes from source 0
