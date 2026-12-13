@@ -136,13 +136,14 @@
 // $self the join drops. $self means nothing before OAS 3.2, so an earlier
 // document's is dropped without one, and counts as none. A later document with
 // no $self of its own resolved its relative references against its own
-// location, and in the joined document they resolve against the kept $self, so
-// when it holds a $ref or operationRef that is neither "#..." nor absolute, a
-// WarnRelativeRefsRebased warning names one and counts them. A later document
-// stating the same relative $self as the first gets that warning too, saying
-// its references may resolve elsewhere, since a relative $self names a base
-// only with where each document was fetched from. A document is given one of
-// the two warnings at most.
+// location. When the joined document keeps a $self they resolve against that
+// one, so a document holding a $ref or operationRef that is neither "#..." nor
+// absolute gets a WarnRelativeRefsRebased warning, which names one and counts
+// them. A join that keeps no $self gives no such warning. A later document
+// stating the same relative $self as the first gets that warning too when it
+// holds such a reference, saying its references may resolve elsewhere, since a
+// relative $self names a base only with where each document was fetched from.
+// A document is given one of the two warnings at most.
 //
 // # Advanced Collision Handling
 //

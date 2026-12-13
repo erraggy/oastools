@@ -54,9 +54,10 @@ const (
 	// WarnSelfDropped indicates a later document's OAS 3.2 $self differs from
 	// the joined document's and was dropped.
 	WarnSelfDropped WarningCategory = "self_dropped"
-	// WarnRelativeRefsRebased indicates a later document with no OAS 3.2 $self
-	// of its own holds relative references, which in the joined document
-	// resolve against the $self the join keeps from the first document.
+	// WarnRelativeRefsRebased indicates a later document holds relative
+	// references that the $self the join keeps from the first document gives
+	// another base: the document has no OAS 3.2 $self of its own, or states the
+	// same relative one. A join that keeps no $self gives no such warning.
 	WarnRelativeRefsRebased WarningCategory = "relative_refs_rebased"
 	// WarnUnrecognizedKeysDropped indicates a document's root or components
 	// held keys that are neither defined by the specification nor extensions
