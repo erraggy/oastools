@@ -42,7 +42,7 @@ var listIndex = regexp.MustCompile(`\[\d+\]`)
 // kindPath is the path's first segment with its list index emptied: the rest
 // of a path names the document's own keys.
 func kindPath(path string) string {
-	return listIndex.ReplaceAllString(firstSegments(path, 1), "[]")
+	return listIndex.ReplaceAllString(firstSegment(path), "[]")
 }
 
 func (m message) spell(path, text string) string {
@@ -110,17 +110,11 @@ func oneLine(s string) string {
 	return strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(s)
 }
 
-// firstSegments returns path up to its n-th dot.
-func firstSegments(path string, n int) string {
-	at := 0
-	for range n {
-		i := strings.IndexByte(path[at:], '.')
-		if i < 0 {
-			return path
-		}
-		at += i + 1
-	}
-	return path[:at-1]
+// firstSegment returns path up to its first dot: the root field, which no
+// document key precedes.
+func firstSegment(path string) string {
+	first, _, _ := strings.Cut(path, ".")
+	return first
 }
 
 // listLines returns the sorted message lines when there are at most
@@ -301,19 +295,19 @@ func TestMessageDetailLeftOutOfKind(t *testing.T) {
 	assert.Equal(t, "error paths: bad '_'", m.kind())
 }
 
-func TestFirstSegments(t *testing.T) {
+func TestFirstSegment(t *testing.T) {
 	tests := []struct {
 		path string
 		want string
 	}{
 		{"", ""},
 		{"info", "info"},
-		{"paths./pets", "paths./pets"},
-		{"paths./pets.get.responses", "paths./pets"},
-		{"paths./v1.0/users.get", "paths./v1"},
+		{"paths./pets", "paths"},
+		{"paths./v1.0/users.get", "paths"},
+		{"tags[3].name", "tags[3]"},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, firstSegments(tt.path, 2), tt.path)
+		assert.Equal(t, tt.want, firstSegment(tt.path), tt.path)
 	}
 }
 

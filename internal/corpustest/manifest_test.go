@@ -217,6 +217,7 @@ info: {}
 `, "2.0"},
 		{"yaml quoted key", "yaml", `'openapi': '3.2.0'
 `, "3.2.0"},
+		{"json pre-release", "json", `{"openapi": "3.1.0-rc1"}`, "3.1.0-rc1"},
 		{"yaml comment after a tab", "yaml", "openapi: 3.1.0\t# version\ninfo: {}\n", "3.1.0"},
 		{"yaml byte order mark", "yaml", "\uFEFFopenapi: 3.1.0\ninfo: {}\n", "3.1.0"},
 	}
@@ -287,7 +288,8 @@ func TestDocumentVersion_RefusesWhatIsNotAVersion(t *testing.T) {
 		{"yaml four parts", "yaml", `openapi: 3.1.0.1
 `, "3.1.0.1"},
 		{"json prefix", "json", `{"openapi": "v3.1.0"}`, "v3.1.0"},
-		{"json suffix", "json", `{"openapi": "3.1.0-rc1"}`, "3.1.0-rc1"},
+		{"json build suffix", "json", `{"openapi": "3.1.0+build"}`, "3.1.0+build"},
+		{"json empty pre-release", "json", `{"openapi": "3.1.0-"}`, "3.1.0-"},
 		{"json three parts for OAS 2", "json", `{"swagger": "2.0.0"}`, "2.0.0"},
 	}
 	for _, tt := range tests {

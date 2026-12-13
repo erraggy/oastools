@@ -95,8 +95,8 @@ func Download(ctx context.Context, out io.Writer) error {
 // A failed write leaves the files written before it newer than sources.json;
 // the error names them and says to run the update again. When ctx is done
 // before every document is fetched, it asks for nothing further, writes
-// nothing, and returns the failures before the interrupt and one error for
-// the interrupt.
+// nothing, and returns the failures before the interrupt, one error for
+// the interrupt, and one saying that no file was written.
 func Update(ctx context.Context, out io.Writer) error {
 	f, err := newFetcher(out)
 	if err != nil {
@@ -193,7 +193,7 @@ func (f *fetcher) ensure(ctx context.Context, s source) (bool, error) {
 }
 
 func (f *fetcher) update(ctx context.Context, manifestPath string) error {
-	raw, err := os.ReadFile(manifestPath) //nolint:gosec // the manifest beside this package
+	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return fmt.Errorf("corpustest: %w", err)
 	}
@@ -415,7 +415,7 @@ func parseLsRemote(out []byte, ref string) (string, error) {
 }
 
 // documentVersion reads the document's own top-level openapi or swagger value,
-// refusing one that is empty or not 2.0 or 3.N.N.
+// refusing one that is empty or does not match oasVersionPattern.
 func documentVersion(data []byte, format string) (string, error) {
 	read := yamlDocumentVersion
 	if format == "json" {

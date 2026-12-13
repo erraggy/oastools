@@ -92,18 +92,19 @@ var (
 	refPattern    = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	// oasVersionPattern is the shape of a document's openapi or swagger value.
-	oasVersionPattern = regexp.MustCompile(`^(2\.0|3\.[0-9]+\.[0-9]+)$`)
+	// oasVersionPattern is the shape of a document's openapi or swagger value:
+	// 2.0, or 3.N.N with an optional pre-release suffix such as -rc1.
+	oasVersionPattern = regexp.MustCompile(`^(2\.0|3\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$`)
 )
 
-// checkOASVersion refuses a version, named field, that is empty or not 2.0 or
-// 3.N.N.
+// checkOASVersion refuses a version, named field, that is empty or does not
+// match oasVersionPattern.
 func checkOASVersion(field, version string) error {
 	switch {
 	case version == "":
 		return fmt.Errorf("%s is empty", field)
 	case !oasVersionPattern.MatchString(version):
-		return fmt.Errorf("%s %q is not an OAS version (2.0 or 3.N.N)", field, version)
+		return fmt.Errorf("%s %q is not an OAS version (2.0, or 3.N.N with an optional pre-release suffix)", field, version)
 	}
 	return nil
 }

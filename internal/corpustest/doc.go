@@ -12,7 +12,7 @@
 // Tests should use the SkipIfNotCached helper, which skips when a downloaded
 // document is absent and fails when the manifest fails its check, the corpus
 // path is not absolute, a vendored document is missing, or any document
-// differs from its pin:
+// cannot be read or differs from its pin:
 //
 //	func TestCorpus_Parse(t *testing.T) {
 //	    for _, spec := range corpustest.GetSpecs(false) {
