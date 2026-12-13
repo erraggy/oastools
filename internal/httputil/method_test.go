@@ -104,3 +104,10 @@ func TestRequestMethodCoversEveryFixedField(t *testing.T) {
 		assert.Equal(t, strings.ToUpper(m), RequestMethod(strings.ToUpper(m)))
 	}
 }
+
+func TestFixedFieldMethods(t *testing.T) {
+	assert.Equal(t, [...]string{
+		MethodGet, MethodPut, MethodPost, MethodDelete, MethodOptions,
+		MethodHead, MethodPatch, MethodTrace, MethodQuery,
+	}, FixedFieldMethods())
+}

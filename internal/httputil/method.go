@@ -39,6 +39,13 @@ var fixedFieldMethods = [...]string{
 	MethodHead, MethodPatch, MethodTrace, MethodQuery,
 }
 
+// FixedFieldMethods returns the methods a Path Item Object has a fixed field
+// for in some OAS version, lowercase, in the order the specification lists the
+// fields: get, put, post, delete, options, head, patch, trace, query.
+func FixedFieldMethods() [len(fixedFieldMethods)]string {
+	return fixedFieldMethods
+}
+
 // fixedFieldRequestMethods are the methods of fixedFieldMethods as a request
 // carries them, in the same order.
 var fixedFieldRequestMethods = [...]string{

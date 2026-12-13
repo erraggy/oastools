@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/severity"
 )
 
@@ -68,6 +69,12 @@ const (
 	// with paths, when they all state one list and the join moved neither a
 	// path key nor schemes.
 	WarnServersExtensionDropped WarningCategory = "servers_extension_dropped"
+	// WarnPathServersDropped indicates an x-servers list on a path item or an
+	// operation of an OAS 2.0 document was not kept: the join made the
+	// document's basePath part of the path key, and the list could not follow
+	// it, which takes a list of Server Objects where the basePath can be taken
+	// off the end of the path of every url.
+	WarnPathServersDropped WarningCategory = "path_servers_dropped"
 )
 
 // contextFirstFile and contextSecondFile are the Context keys naming the
@@ -189,9 +196,30 @@ func NewExtensionCollisionWarning(key, object, path, resolution, firstFile, seco
 	}
 }
 
-// serversExtension is the root extension in which an OAS 2.0 document converted
-// from OAS 3.x keeps its servers list.
-const serversExtension = "x-servers"
+// serversExtension is the extension in which an OAS 2.0 document converted
+// from OAS 3.x keeps a servers list, on the root, a path item or an operation.
+const serversExtension = serverurl.Extension
+
+// newPathServersDroppedWarning reports the x-servers lists of sourceFile that a
+// fold of prefix into its path keys leaves out. objects names each path item or
+// operation holding one, by its dot-joined path under the key the document
+// wrote, in sorted order.
+func newPathServersDroppedWarning(sourceFile, prefix string, objects []string) *JoinWarning {
+	verb, keys, lists := "is", "key", "list"
+	if len(objects) != 1 {
+		verb, keys, lists = "are", "keys", "lists"
+	}
+	return &JoinWarning{
+		Category: WarnPathServersDropped,
+		Path:     objects[0],
+		Message: fmt.Sprintf("%s on %s of %s %s not kept: %s is now part of the path %s, and the %s cannot follow it, "+
+			"which takes a list of Server Objects where %s can be taken off the end of the path of every url",
+			serversExtension, strings.Join(objects, ", "), sourceFile, verb, prefix, keys, lists, prefix),
+		SourceFile: sourceFile,
+		Severity:   severity.SeverityWarning,
+		Context:    map[string]any{"prefix": prefix, "objects": objects},
+	}
+}
 
 // newServersExtensionDroppedWarning reports that the joined root does not hold
 // the root x-servers the named documents wrote.

@@ -2,9 +2,11 @@ package joiner
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/severity"
@@ -196,10 +198,18 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				}
 			}
 
-			place := func(_ string, item *parser.PathItem) (*parser.PathItem, bool) {
-				placed := withSchemes(item, stated)
-				schemesMoved = schemesMoved || placed != item
-				return placed, true
+			// unfollowed names each x-servers list the fold leaves out.
+			var unfollowed []serversObject
+			place := func(key string, item *parser.PathItem) (*parser.PathItem, bool) {
+				// The servers follow the fold first, so an operation given the
+				// path item's list below is given the list as it now reads.
+				placed := item
+				if prefix != "" {
+					placed, unfollowed = withServersFolded(placed, key, prefix, unfollowed)
+				}
+				schemed := withSchemes(placed, stated)
+				schemesMoved = schemesMoved || schemed != placed
+				return schemed, true
 			}
 			mounted := *source
 			paths, renames := foldPaths(source.Paths, prefix, place)
@@ -207,6 +217,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				// The references are rewritten in a copy, whose own path items are
 				// the ones placed, so the two stay one document.
 				mounted = *source.DeepCopy()
+				unfollowed = unfollowed[:0]
 				paths, _ = foldPaths(mounted.Paths, prefix, place)
 				mounted.Paths = paths
 				followFoldedPaths(&mounted, source.Paths, renames)
@@ -214,6 +225,9 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				mounted.Paths = paths
 			}
 			sources[i] = &mounted
+			if len(unfollowed) > 0 {
+				result.AddWarning(newPathServersDroppedWarning(docs[i].SourcePath, prefix, sortedServersObjects(unfollowed)))
+			}
 
 			result.recordFolded(i, len(sources), renames)
 			if len(renames) > 0 {
@@ -292,7 +306,8 @@ func referencesAway(paths parser.Paths, item *parser.PathItem) bool {
 	return false
 }
 
-// operationFields lists where a Path Item holds its fixed-field operations.
+// operationFields lists where a Path Item holds its fixed-field operations, in
+// the order of httputil.FixedFieldMethods.
 func operationFields(item *parser.PathItem) [9]**parser.Operation {
 	return [9]**parser.Operation{
 		&item.Get, &item.Put, &item.Post, &item.Delete, &item.Options,
@@ -302,9 +317,22 @@ func operationFields(item *parser.PathItem) [9]**parser.Operation {
 
 // withSchemes returns item with schemes on each operation that names none, as a
 // copy that shares everything else. With no schemes to state it is item itself.
+//
+// An operation's schemes are read back into OAS 3.x as its own servers, which
+// would hide the servers its path item keeps under x-servers. So an operation
+// given schemes that has no x-servers of its own is also given a copy of the
+// path item's list, when that is a servers list serverurl.FromExtension reads:
+// it states what the operation inherited, and a conversion back reads an
+// operation's x-servers before its schemes.
 func withSchemes(item *parser.PathItem, schemes []string) *parser.PathItem {
 	if item == nil || len(schemes) == 0 {
 		return item
+	}
+	inherited, held := item.Extra[serversExtension]
+	if held {
+		if _, readable := serverurl.FromExtension(inherited); !readable {
+			held = false
+		}
 	}
 	stated := *item
 	changed := false
@@ -312,6 +340,13 @@ func withSchemes(item *parser.PathItem, schemes []string) *parser.PathItem {
 		if op := *field; op != nil && op.Schemes == nil {
 			own := *op
 			own.Schemes = slices.Clone(schemes)
+			if _, ownList := op.Extra[serversExtension]; held && !ownList {
+				own.Extra = maps.Clone(op.Extra)
+				if own.Extra == nil {
+					own.Extra = make(map[string]any, 1)
+				}
+				own.Extra[serversExtension] = parser.DeepCopyExtensionValue(inherited)
+			}
 			*field = &own
 			changed = true
 		}
@@ -320,6 +355,128 @@ func withSchemes(item *parser.PathItem, schemes []string) *parser.PathItem {
 		return item
 	}
 	return &stated
+}
+
+// serversObject is a path item, or one of its operations, holding an x-servers
+// list.
+type serversObject struct {
+	// key is the path key the document wrote.
+	key string
+	// operation is the index of the operation in operationFields, or -1 for the
+	// path item itself.
+	operation int
+}
+
+// operationNames names the operations operationFields lists, in its order.
+var operationNames = httputil.FixedFieldMethods()
+
+// sortedServersObjects returns the dot-joined path of each object, by key. The
+// objects of one key keep the order withServersFolded found them in: the path
+// item, then its operations in operationFields order.
+func sortedServersObjects(objects []serversObject) []string {
+	slices.SortStableFunc(objects, func(a, b serversObject) int {
+		return strings.Compare(a.key, b.key)
+	})
+	paths := make([]string, len(objects))
+	for i, object := range objects {
+		paths[i] = "paths." + object.key
+		if object.operation >= 0 {
+			paths[i] += "." + operationNames[object.operation]
+		}
+	}
+	return paths
+}
+
+// withServersFolded returns item, written under key, with each x-servers list
+// on it and on its operations made to follow prefix into the key: prefix comes
+// off the end of the path of every url in a list, so that each url followed by
+// the folded key is the URL it named before. A list that cannot follow is left
+// out and appended to unfollowed. An item or operation that changes is a copy,
+// and so is a list, so the source is not changed. With no list to change it is
+// item itself.
+func withServersFolded(item *parser.PathItem, key, prefix string, unfollowed []serversObject) (*parser.PathItem, []serversObject) {
+	if item == nil {
+		return item, unfollowed
+	}
+	var stated *parser.PathItem
+	if value, held := item.Extra[serversExtension]; held {
+		stated = new(*item)
+		stated.Extra = withServersValue(item.Extra, value, prefix)
+		if _, kept := stated.Extra[serversExtension]; !kept {
+			unfollowed = append(unfollowed, serversObject{key: key, operation: -1})
+		}
+	}
+	for i, field := range operationFields(item) {
+		op := *field
+		if op == nil {
+			continue
+		}
+		value, held := op.Extra[serversExtension]
+		if !held {
+			continue
+		}
+		if stated == nil {
+			stated = new(*item)
+		}
+		own := new(*op)
+		own.Extra = withServersValue(op.Extra, value, prefix)
+		if _, kept := own.Extra[serversExtension]; !kept {
+			unfollowed = append(unfollowed, serversObject{key: key, operation: i})
+		}
+		*operationFields(stated)[i] = own
+	}
+	if stated == nil {
+		return item, unfollowed
+	}
+	return stated, unfollowed
+}
+
+// withServersValue returns a copy of extra whose x-servers, value, follows
+// prefix into the path key, or is left out when it cannot.
+func withServersValue(extra map[string]any, value any, prefix string) map[string]any {
+	copied := maps.Clone(extra)
+	if followed, ok := serversFolded(value, prefix); ok {
+		copied[serversExtension] = followed
+	} else {
+		delete(copied, serversExtension)
+	}
+	return copied
+}
+
+// serversFolded returns a copy of an x-servers value with prefix taken off the
+// end of the path of each url. ok is false when the value is not a servers list
+// serverurl.FromExtension reads, or a url's path is not fixed text ending with
+// prefix on a segment boundary (a trailing slash is the same place). An empty
+// list names no server, so it is returned as it is.
+func serversFolded(value any, prefix string) (folded any, ok bool) {
+	servers, readable := serverurl.FromExtension(value)
+	if !readable {
+		if list, isList := value.([]any); isList && len(list) == 0 {
+			return parser.DeepCopyExtensionValue(value), true
+		}
+		return nil, false
+	}
+	urls := make([]string, len(servers))
+	for i, server := range servers {
+		base, path, cut := serverurl.CutPath(server)
+		if !cut {
+			return nil, false
+		}
+		rest, found := strings.CutSuffix(trimPrefix(path), prefix)
+		if !found {
+			return nil, false
+		}
+		urls[i] = base + rest
+		if urls[i] == "" {
+			// A relative url that was the prefix alone is the root.
+			urls[i] = "/"
+		}
+	}
+	list := parser.DeepCopyExtensionValue(value).([]any)
+	for i, url := range urls {
+		list[i].(map[string]any)["url"] = url
+	}
+	return list, true
 }
 
 // rootServers is what a document with no servers is served at.

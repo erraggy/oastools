@@ -23,7 +23,7 @@ import (
 )
 
 // extServers is the extension an OAS 2.0 document keeps a servers list under.
-const extServers = "x-servers"
+const extServers = serverurl.Extension
 
 // oas2Schemes are the transfer protocols OAS 2.0 defines.
 var oas2Schemes = []string{"http", schemeHTTPS, "ws", "wss"}
@@ -263,7 +263,7 @@ func (c *Converter) reportWrittenVariables(servers []*parser.Server, elsewhere [
 // read as the servers, on an object that has no servers to keep under that name.
 // path is that of the extension.
 func (c *Converter) reportUnkeptServers(extra map[string]any, result *ConversionResult, path string) {
-	if _, readable := serversFromExtension(extra[extServers]); readable {
+	if _, readable := serverurl.FromExtension(extra[extServers]); readable {
 		c.addIssueWithContext(result, path,
 			"The "+extServers+" extension is carried as written, and a conversion back to OAS 3.x reads it as the servers",
 			"An OAS 2.0 document keeps the servers of its OAS 3.x source under this name")
@@ -406,101 +406,6 @@ func keepServers(extra *map[string]any, servers []*parser.Server) {
 	(*extra)[extServers] = kept
 }
 
-// serversFromExtension reads the value of an x-servers extension as a servers
-// list, which shares its extension values with value. ok is false for anything
-// but a list of Server Objects holding at least one.
-func serversFromExtension(value any) (servers []*parser.Server, ok bool) {
-	list, isList := value.([]any)
-	if !isList || len(list) == 0 {
-		return nil, false
-	}
-	servers = make([]*parser.Server, 0, len(list))
-	for _, item := range list {
-		entry, isMap := item.(map[string]any)
-		if !isMap {
-			return nil, false
-		}
-		server := &parser.Server{Extra: extensionsOf(entry)}
-		url, hasURL := entry["url"].(string)
-		if !hasURL || !optionalString(entry, "description", &server.Description) || !optionalString(entry, "name", &server.Name) {
-			return nil, false
-		}
-		server.URL = url
-		if raw, present := entry["variables"]; present {
-			variables, isMap := raw.(map[string]any)
-			if !isMap {
-				return nil, false
-			}
-			server.Variables = make(map[string]parser.ServerVariable, len(variables))
-			for name, rawVariable := range variables {
-				variable, isVariable := serverVariableFromExtension(rawVariable)
-				if !isVariable {
-					return nil, false
-				}
-				server.Variables[name] = variable
-			}
-		}
-		servers = append(servers, server)
-	}
-	return servers, true
-}
-
-func serverVariableFromExtension(value any) (variable parser.ServerVariable, ok bool) {
-	entry, isMap := value.(map[string]any)
-	if !isMap {
-		return variable, false
-	}
-	variable.Extra = extensionsOf(entry)
-	if !optionalString(entry, "description", &variable.Description) {
-		return variable, false
-	}
-	if _, present := entry["default"]; !present {
-		variable.DefaultAbsent = true
-	} else if !optionalString(entry, "default", &variable.Default) {
-		return variable, false
-	}
-	if raw, present := entry["enum"]; present {
-		enum, isList := raw.([]any)
-		if !isList {
-			return variable, false
-		}
-		variable.Enum = make([]string, len(enum))
-		for i, item := range enum {
-			if variable.Enum[i], ok = item.(string); !ok {
-				return variable, false
-			}
-		}
-	}
-	return variable, true
-}
-
-// optionalString sets dst to the string entry holds under key. It reports false
-// when the key holds something else.
-func optionalString(entry map[string]any, key string, dst *string) bool {
-	value, present := entry[key]
-	if !present {
-		return true
-	}
-	text, isString := value.(string)
-	*dst = text
-	return isString
-}
-
-// extensionsOf returns the specification extensions among entry's keys, or nil
-// when it has none. The values are entry's own.
-func extensionsOf(entry map[string]any) map[string]any {
-	var extensions map[string]any
-	for key, value := range entry {
-		if strings.HasPrefix(key, "x-") {
-			if extensions == nil {
-				extensions = make(map[string]any)
-			}
-			extensions[key] = value
-		}
-	}
-	return extensions
-}
-
 // restoreServers returns the servers list kept under x-servers in extra and
 // removes the extension, so the list is the only holder of its values. A value
 // that is no servers list is left where it is, and reported unless it is an
@@ -515,7 +420,7 @@ func (c *Converter) restoreServers(extra map[string]any, result *ConversionResul
 	if parent != "" {
 		path = parent + "." + extServers
 	}
-	servers, ok := serversFromExtension(value)
+	servers, ok := serverurl.FromExtension(value)
 	if !ok {
 		if list, isList := value.([]any); !isList || len(list) > 0 {
 			c.addIssueWithContext(result, path,
@@ -550,7 +455,7 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 		if addr.same(written) {
 			c.addInfoWithContext(result, extServers, message, "host, basePath and schemes say the same as its first entry")
 		} else {
-			c.addIssueWithContext(result, extServers, message+", which host, basePath and schemes disagree with",
+			c.addIssueWithContext(result, extServers, message+", which differ from the address host, basePath and schemes give",
 				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the document says host %q, basePath %q and schemes %v, which are not read",
 					addr.host, addr.basePath, addr.schemes, src.Host, src.BasePath, src.Schemes))
 		}
@@ -608,7 +513,7 @@ func (c *Converter) convertOperationServers(op *parser.Operation, extra map[stri
 		addr, _, _, _, _ := oas2AddressOf(kept)
 		if !addr.same(oas2Address{host: doc.Host, basePath: doc.BasePath, schemes: op.Schemes}) {
 			c.addIssueWithContext(result, opPath+"."+extServers,
-				"Servers are read from "+extServers+", which the operation's schemes disagree with",
+				"Servers are read from "+extServers+", which differ from the address the operation's schemes give at the document's host and basePath",
 				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the operation says schemes %v at the document's host %q and basePath %q, which are not read",
 					addr.host, addr.basePath, addr.schemes, op.Schemes, doc.Host, doc.BasePath))
 		}
