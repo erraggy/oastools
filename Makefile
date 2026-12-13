@@ -18,7 +18,7 @@ GOVULNCHECK_VERSION=v1.10.0
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
-QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
+QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage corpus-download corpus-update test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
 $(QUALITY_TARGETS): export GOTOOLCHAIN = auto
 
 # Default target
@@ -517,41 +517,23 @@ release-clean:
 # Corpus Testing Targets
 # =============================================================================
 
-## corpus-download: Download public OpenAPI specifications for integration testing
+## corpus-download: Download the corpus pinned in internal/corpustest/sources.json
 .PHONY: corpus-download
 corpus-download:
-	@echo "Downloading corpus specifications..."
-	@mkdir -p testdata/corpus
-	@echo "  Downloading Petstore (OAS 2.0)..."
-	@curl -sSL --fail -o testdata/corpus/petstore-swagger.json "https://petstore.swagger.io/v2/swagger.json"
-	@echo "  Downloading DigitalOcean (OAS 3.0.0, bundled)..."
-	@curl -sSL --fail -o testdata/corpus/digitalocean-public.v2.yaml "https://api-engineering.nyc3.digitaloceanspaces.com/spec-ci/DigitalOcean-public.v2.yaml"
-	@echo "  Downloading Asana (OAS 3.0.0)..."
-	@curl -sSL --fail -o testdata/corpus/asana-oas.yaml "https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml"
-	@echo "  Downloading Google Maps (OAS 3.0.3)..."
-	@curl -sSL --fail -o testdata/corpus/google-maps-platform.json "https://raw.githubusercontent.com/googlemaps/openapi-specification/main/dist/google-maps-platform-openapi3.json"
-	@echo "  Downloading US NWS (OAS 3.0.3)..."
-	@curl -sSL --fail -o testdata/corpus/nws-openapi.json "https://api.weather.gov/openapi.json"
-	@echo "  Downloading Plaid (OAS 3.0.0)..."
-	@curl -sSL --fail -o testdata/corpus/plaid-2020-09-14.yml "https://raw.githubusercontent.com/plaid/plaid-openapi/master/2020-09-14.yml"
-	@echo "  Downloading Discord (OAS 3.1.0)..."
-	@curl -sSL --fail -o testdata/corpus/discord-openapi.json "https://raw.githubusercontent.com/discord/discord-api-spec/main/specs/openapi.json"
-	@echo "  Downloading GitHub (OAS 3.0.3)..."
-	@curl -sSL --fail -o testdata/corpus/github-api.json "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
-	@echo "  Downloading Stripe (OAS 3.0.0, large)..."
-	@curl -sSL --fail -o testdata/corpus/stripe-spec3.json "https://raw.githubusercontent.com/stripe/openapi/master/openapi/spec3.json"
-	@echo "  Downloading Microsoft Graph (OAS 3.0.4, large)..."
-	@curl -sSL --fail -o testdata/corpus/msgraph-openapi.yaml "https://raw.githubusercontent.com/microsoftgraph/msgraph-metadata/master/openapi/v1.0/openapi.yaml"
-	@echo "Corpus download complete!"
-	@echo ""
-	@ls -lh testdata/corpus/
+	@go run ./internal/corpustest/cmd/corpus download
 
-## corpus-clean: Remove downloaded corpus files
+## corpus-update: Move each corpus pin to its branch's current head and rewrite the manifest
+.PHONY: corpus-update
+corpus-update:
+	@go run ./internal/corpustest/cmd/corpus update
+	@echo "Review 'git diff internal/corpustest/sources.json testdata/corpus/vendored' before committing."
+
+## corpus-clean: Remove downloaded corpus files (keeps the vendored ones)
 .PHONY: corpus-clean
 corpus-clean:
 	@echo "Cleaning corpus files..."
 	@rm -f testdata/corpus/*.json testdata/corpus/*.yaml testdata/corpus/*.yml
-	@echo "Corpus files removed (README.md preserved)"
+	@echo "Corpus files removed (README.md and vendored/ preserved)"
 
 ## test-corpus: Run corpus integration tests (requires corpus-download)
 .PHONY: test-corpus
@@ -697,7 +679,7 @@ help:
 	@echo "                         Example: make bench BENCH_TIME=10s"
 	@echo ""
 	@echo "Corpus Testing:"
-	@echo "  1. make corpus-download    # Download all specs (one-time)"
+	@echo "  1. make corpus-download    # Download the pinned specs"
 	@echo "  2. make test-corpus-short  # Run tests (excludes large specs)"
 	@echo "  3. make test-corpus        # Run all corpus tests"
 	@echo ""

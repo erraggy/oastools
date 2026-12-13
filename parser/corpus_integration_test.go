@@ -154,7 +154,7 @@ func TestCorpus_VersionDetection(t *testing.T) {
 // TestCorpus_FormatDetection verifies correct format detection.
 func TestCorpus_FormatDetection(t *testing.T) {
 	yamlSpecs := []string{"Asana", "Plaid"}
-	jsonSpecs := []string{"Petstore", "Discord", "GoogleMaps", "USNWS"}
+	jsonSpecs := []string{"Petstore", "Discord", "USNWS"}
 
 	for _, name := range yamlSpecs {
 		t.Run(name+"_YAML", func(t *testing.T) {

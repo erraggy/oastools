@@ -2,11 +2,11 @@ package parser
 
 import (
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/corpustest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -53,16 +53,16 @@ func TestJSONDecodeRoutesAgree(t *testing.T) {
 }
 
 func TestJSONDecodeRoutesAgreeOnCorpus(t *testing.T) {
-	files, _ := filepath.Glob("../testdata/corpus/*.json")
-	if len(files) == 0 {
-		t.Skip("corpus not downloaded (make corpus-download)")
-	}
 	orig := maxStructDecodeDepth
 	t.Cleanup(func() { maxStructDecodeDepth = orig })
 
-	for _, f := range files {
-		t.Run(filepath.Base(f), func(t *testing.T) {
-			data, err := os.ReadFile(f)
+	for _, spec := range corpustest.Corpus {
+		if spec.Format != "json" {
+			continue
+		}
+		t.Run(spec.Filename, func(t *testing.T) {
+			corpustest.SkipIfNotCached(t, spec)
+			data, err := os.ReadFile(spec.GetLocalPath())
 			require.NoError(t, err)
 
 			maxStructDecodeDepth = 1 << 30

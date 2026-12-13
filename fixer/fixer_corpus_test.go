@@ -91,6 +91,12 @@ func TestCorpus_FixerAllInvalidSpecs(t *testing.T) {
 			// Fix
 			f := New()
 			fixResult, err := f.FixParsed(*parseResult)
+			if parseResult.InvalidTypeError() != nil {
+				// The parse left the wrong-typed value out, so a fix would write
+				// a document without it.
+				require.ErrorIs(t, err, parser.ErrInvalidType)
+				return
+			}
 			require.NoError(t, err, "Failed to fix")
 
 			// Validate after

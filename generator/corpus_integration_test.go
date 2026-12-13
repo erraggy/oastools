@@ -7,9 +7,27 @@ import (
 	"testing"
 
 	"github.com/erraggy/oastools/internal/corpustest"
+	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// corpusRefusal returns text the generator's error must contain for a document
+// it refuses, or "" for a document it generates from.
+func corpusRefusal(t *testing.T, spec corpustest.SpecInfo) string {
+	t.Helper()
+	if spec.Name == "Harbor" {
+		// Two of its property names hold quote characters, which a json tag
+		// cannot carry.
+		return `property "'os.features'"`
+	}
+	parsed, err := parser.ParseWithOptions(parser.WithFilePath(spec.GetLocalPath()))
+	require.NoError(t, err)
+	if parsed.InvalidTypeError() != nil {
+		return "value of the wrong type"
+	}
+	return ""
+}
 
 // TestCorpus_Generate tests code generation for all non-large corpus specifications.
 // This test ensures generated code is valid Go syntax by parsing it.
@@ -28,6 +46,10 @@ func TestCorpus_Generate(t *testing.T) {
 			g.UsePointers = true
 
 			result, err := g.Generate(spec.GetLocalPath())
+			if refusal := corpusRefusal(t, spec); refusal != "" {
+				require.ErrorContains(t, err, refusal)
+				return
+			}
 			require.NoError(t, err, "Generation should complete for %s", spec.Name)
 			require.NotNil(t, result)
 
@@ -72,6 +94,10 @@ func TestCorpus_GenerateTypesOnly(t *testing.T) {
 				WithServer(false),
 				WithPointers(true),
 			)
+			if refusal := corpusRefusal(t, spec); refusal != "" {
+				require.ErrorContains(t, err, refusal)
+				return
+			}
 			require.NoError(t, err)
 
 			// Should have types.go
@@ -91,7 +117,7 @@ func TestCorpus_GenerateTypesOnly(t *testing.T) {
 // TestCorpus_GenerateClient tests client generation for corpus specs.
 func TestCorpus_GenerateClient(t *testing.T) {
 	// Test a selection of OAS 3.x specs for client generation
-	specNames := []string{"Discord", "GoogleMaps", "GitHub", "Asana"}
+	specNames := []string{"Discord", "GitHub", "Asana"}
 
 	for _, name := range specNames {
 		spec := corpustest.GetByName(name)

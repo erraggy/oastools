@@ -116,39 +116,3 @@ func TestCorpus_FixerDiffer_NoChanges(t *testing.T) {
 	}
 	assert.Equal(t, 0, breakingChanges, "No breaking changes expected")
 }
-
-// TestCorpus_FixerDiffer_GoogleMaps is a minimal case testing that both schema
-// removals are detected by the differ.
-func TestCorpus_FixerDiffer_GoogleMaps(t *testing.T) {
-	original := parseCorpusSpec(t, "GoogleMaps")
-
-	fixResult, err := fixer.FixWithOptions(
-		fixer.WithParsed(*original),
-		fixer.WithEnabledFixes(
-			fixer.FixTypePrunedUnusedSchema,
-		),
-	)
-	require.NoError(t, err)
-
-	schemaCount := countFixesByType(fixResult, fixer.FixTypePrunedUnusedSchema)
-	require.Equal(t, 2, schemaCount, "Expected exactly 2 schema removals")
-
-	fixed := fixResult.ToParseResult()
-
-	diffResult, err := differ.DiffWithOptions(
-		differ.WithSourceParsed(*original),
-		differ.WithTargetParsed(*fixed),
-	)
-	require.NoError(t, err)
-
-	var removed []string
-	for _, change := range diffResult.Changes {
-		if change.Type == differ.ChangeTypeRemoved {
-			removed = append(removed, change.Path)
-		}
-	}
-	assert.ElementsMatch(t, []string{
-		"document.components.schemas.ElevationResponse",
-		"document.components.schemas.ElevationResult",
-	}, removed)
-}
