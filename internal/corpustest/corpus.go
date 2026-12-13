@@ -63,13 +63,14 @@ func specInfos(sources []source) []SpecInfo {
 	return specs
 }
 
-// packageDir returns this package's source directory.
-//
-// It panics rather than falling back to a relative path. runtime.Caller does not
-// fail for depth 0 in any ordinary build, and a relative path resolves against
-// the working directory, which for `go test` is the package directory rather
-// than the repository root: the fallback would find nothing and every corpus
-// test would skip itself as though the corpus had not been downloaded.
+// packageDir returns this package's source directory as runtime.Caller reports
+// it: absolute in an ordinary build, and module-relative
+// (github.com/erraggy/oastools/internal/corpustest) in a -trimpath build, which
+// would resolve against the working directory and find nothing there.
+// checkPath and checkedManifestPath refuse a path that is not absolute, so in
+// such a build SkipIfNotCached fails its test, rather than skipping it as
+// though the corpus had not been downloaded, and the corpus tool refuses to
+// run. It panics when runtime.Caller reports no location.
 func packageDir() string {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
@@ -174,6 +175,9 @@ func SkipIfNotCached(t testing.TB, spec SpecInfo) {
 // checkPath decides whether a test of spec, kept at p, can run: it returns a
 // reason to skip, an error that should fail the test, or neither.
 func checkPath(p string, spec SpecInfo) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("corpustest: cannot locate the repository: the corpus path %q is not absolute, as when the tests are built with -trimpath; run them without -trimpath", p)
+	}
 	got, err := fileDigestOnce(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && spec.Vendored:

@@ -32,29 +32,32 @@ const maxRedirects = 10
 
 // fetcher downloads corpus documents into dir.
 type fetcher struct {
-	client   *http.Client
-	rawBase  string
-	resolve  func(ctx context.Context, repo, ref string) (string, error)
-	write    func(p string, data []byte) error
-	maxBytes int
-	dir      string
-	out      io.Writer
+	client       *http.Client
+	rawBase      string
+	resolve      func(ctx context.Context, repo, ref string) (string, error)
+	write        func(p string, data []byte) error
+	maxBytes     int
+	dir          string
+	manifestPath string // sources.json, which Update rewrites
+	out          io.Writer
 }
 
 // newFetcher returns a fetcher writing to this repository's corpus directory,
 // refusing to run when that directory cannot be located.
 func newFetcher(out io.Writer) (*fetcher, error) {
-	if _, err := checkedManifestPath(packageDir()); err != nil {
+	manifestPath, err := checkedManifestPath(packageDir())
+	if err != nil {
 		return nil, err
 	}
 	return &fetcher{
-		client:   &http.Client{Timeout: 5 * time.Minute, CheckRedirect: httpsOnlyRedirect},
-		rawBase:  rawGitHubBase,
-		resolve:  lsRemoteHead,
-		write:    writeAtomic,
-		maxBytes: maxDocumentBytes,
-		dir:      corpusDirFor(packageDir()),
-		out:      out,
+		client:       &http.Client{Timeout: 5 * time.Minute, CheckRedirect: httpsOnlyRedirect},
+		rawBase:      rawGitHubBase,
+		resolve:      lsRemoteHead,
+		write:        writeAtomic,
+		maxBytes:     maxDocumentBytes,
+		dir:          corpusDirFor(packageDir()),
+		manifestPath: manifestPath,
+		out:          out,
 	}, nil
 }
 
@@ -85,18 +88,14 @@ func Download(ctx context.Context, out io.Writer) error {
 // Update moves each pin to its branch's current head, downloads every document,
 // and rewrites the documents and then sources.json, reporting each document that
 // moved to out. It writes nothing unless every document was fetched and read.
-// A failed write leaves the files written before it newer than sources.json, and
-// the error names them and how to restore the pinned state.
+// A failed write leaves the files written before it newer than sources.json;
+// the error names them and says to run the update again.
 func Update(ctx context.Context, out io.Writer) error {
 	f, err := newFetcher(out)
 	if err != nil {
 		return err
 	}
-	p, err := checkedManifestPath(packageDir())
-	if err != nil {
-		return err
-	}
-	return f.update(ctx, p)
+	return f.update(ctx, f.manifestPath)
 }
 
 func (f *fetcher) download(ctx context.Context, sources []source) error {
@@ -237,7 +236,7 @@ func (f *fetcher) writeFailure(p string, err error, written []string) error {
 	if len(written) > 0 {
 		done = strings.Join(written, ", ")
 	}
-	return fmt.Errorf("corpustest: writing %s: %w; already written: %s; sources.json still records the earlier pins: run 'git checkout testdata/corpus/vendored' and 'make corpus-download' to restore them",
+	return fmt.Errorf("corpustest: writing %s: %w; written before the failure (relative to testdata/corpus): %s; sources.json still records the earlier pins: run 'make corpus-update' again, once the write can succeed, to complete the update",
 		f.relative(p), err, done)
 }
 

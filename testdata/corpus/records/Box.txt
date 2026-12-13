@@ -119,9 +119,9 @@ issues: critical 0  warning 0  info 305
   messages 305  kinds 6
   253 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
   32 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
-  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   2 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
-  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   1 x info openapi: Updated version from 3.0.2 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 305 lines 00f8f8faf7cd33dbbd00c4df964f9cb9fc4c02c9d26addb15f2de3cbed71a7df
 output sha256 66718326d372172447c8d09877a3bcbd815eebf7979e8f97ba51e4df88a84d75
@@ -153,9 +153,9 @@ issues: critical 0  warning 0  info 305
   messages 305  kinds 6
   253 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
   32 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
-  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   2 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
-  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   1 x info openapi: Updated version from 3.0.2 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 305 lines e637a049be9f8fe67c6e6cc519b8417e19551b1b028ad9713b7154f7998c6edf
 output sha256 2d8f718bb12c45c33cfaab25cf28538d37f09dd3425b0753516d3bc4e91d1684

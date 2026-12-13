@@ -60,7 +60,8 @@ func (m message) spell(path, text string) string {
 // foldQuotes replaces each quoted span in text with '_'. A span opens at a
 // single or double quote at the start of text or after whitespace or "(", and
 // closes at the next same quote followed by whitespace or the end of text,
-// either directly or after one of ",:;.". A quote that opens no span is kept.
+// either directly or after a run of the characters ",:;.)". A quote that opens
+// no span is kept.
 func foldQuotes(text string) string {
 	var b strings.Builder
 	for i := 0; i < len(text); i++ {
@@ -93,7 +94,11 @@ func closingQuote(text string, from int, q byte) int {
 		if text[j] != q {
 			continue
 		}
-		if endsSpan(text, j+1) || strings.IndexByte(",:;.", text[j+1]) >= 0 && endsSpan(text, j+2) {
+		k := j + 1
+		for k < len(text) && strings.IndexByte(",:;.)", text[k]) >= 0 {
+			k++
+		}
+		if endsSpan(text, k) {
 			return j
 		}
 	}
@@ -278,6 +283,10 @@ func TestFoldQuotes(t *testing.T) {
 		{"closed by punctuation", `uses 'x', then 'y'.`, `uses '_', then '_'.`},
 		{"inside parentheses", `(see 'z' here)`, `(see '_' here)`},
 		{"opened by a parenthesis", `('z' here)`, `('_' here)`},
+		{"closed by a parenthesis", `(the first is 'r.yaml') now resolve against the $self 'https://x/' the joined`, `(the first is '_') now resolve against the $self '_' the joined`},
+		{"list in parentheses", `(e.g., 'basic', 'bearer')`, `(e.g., '_', '_')`},
+		{"parenthesis then punctuation", `(see 'a'), then ('b').`, `(see '_'), then ('_').`},
+		{"parenthesis inside a span", `path '/a('{id}')' kept`, `path '_' kept`},
 		{"unclosed", `it's 'open`, `it's 'open`},
 		{"empty", ``, ``},
 	}

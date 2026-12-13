@@ -27,16 +27,13 @@ import (
 
 var (
 	updateRecords = flag.Bool("corpus.update", false, "rewrite testdata/corpus/records instead of comparing")
-	fullRecordDir = flag.String("corpus.full", "", "also write each record with every message list unabridged, and every output document, under the absolute `dir`")
+	fullRecordDir = flag.String("corpus.full", "", "also write each record with every message list unabridged, and every output document, under the absolute `dir`, which must be new, empty, or one an earlier run wrote")
 )
 
 // recordsDir holds one committed record per corpus document.
 func recordsDir() string {
 	return filepath.Join(corpustest.CorpusDir(), "records")
 }
-
-// recordsReadme explains the records; it is the one other file recordsDir holds.
-const recordsReadme = "README.md"
 
 // TestCorpusRecords recomputes the record of each available corpus document
 // and compares it with the committed one, or rewrites it with -corpus.update.
@@ -47,11 +44,10 @@ func TestCorpusRecords(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
 	if *fullRecordDir != "" {
-		require.NoError(t, checkFullDir(*fullRecordDir, repoRoot()))
-		require.NoError(t, os.MkdirAll(*fullRecordDir, 0o755))
+		require.NoError(t, adoptFullDir(*fullRecordDir, repoRoot()))
 	}
 
-	known := map[string]bool{recordsReadme: true}
+	known := make(map[string]bool, len(corpustest.Corpus))
 	for _, spec := range corpustest.Corpus {
 		known[spec.Name+".txt"] = true
 		t.Run(spec.Name, func(t *testing.T) {
@@ -80,6 +76,7 @@ func TestCorpusRecords(t *testing.T) {
 		})
 	}
 
+	// A record is a .txt file; any other file in dir is left alone.
 	t.Run("NoStrayRecords", func(t *testing.T) {
 		for name := range unstableSteps {
 			assert.True(t, known[name+".txt"], "unstableSteps names %s, which has no manifest entry", name)
@@ -90,10 +87,10 @@ func TestCorpusRecords(t *testing.T) {
 		}
 		require.NoError(t, err)
 		for _, e := range entries {
-			if known[e.Name()] {
+			if known[e.Name()] || !strings.HasSuffix(e.Name(), ".txt") {
 				continue
 			}
-			if *updateRecords && strings.HasSuffix(e.Name(), ".txt") {
+			if *updateRecords {
 				require.NoError(t, os.Remove(filepath.Join(dir, e.Name())))
 				t.Logf("removed %s: no manifest entry", e.Name())
 				continue

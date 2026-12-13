@@ -6,7 +6,12 @@ oastools does to a document shows up as a change to its record.
 
 ## Sections
 
-Each step starts from one parse of the document.
+The first line is `document <name>  oas <version>  <format>  sha256 <hex>`: the
+manifest's entry for the document, where the sha256 is the manifest's checksum
+of the source bytes. Each step after it starts from one parse of the document.
+A step the code refuses writes `refused: <error>` in place of its result
+(`output parse: refused: ...` and the like when the refusal is reading an
+output back).
 
 - `parse`: the parser's errors and warnings, and its path, operation and schema
   counts. `written back sha256` is the parsed document written back in its own
@@ -23,9 +28,10 @@ Each step starts from one parse of the document.
   over the generated `.go` files (README.md is not hashed).
 - `diff with itself`: what differ reports between the document and itself.
 - `join with itself (accept-left)`: the join of the document with itself. It
-  shows the collisions, and how many of them a collision warning reports, then
-  the warnings, the output's sha256, and what differ reports from the document
-  to the join.
+  shows the joined `version`, the collisions, and how many of them a collision
+  warning reports, then the warnings, the joined document's `paths`,
+  `operations` and `schemas` counts, the output's sha256, and what differ
+  reports from the document to the join.
 
 A validation with two or more messages ends with `order sha256`, taken over its
 messages in the order the validator returned them. Every list shown in a record
@@ -33,9 +39,21 @@ is sorted.
 
 ## Message lines and long lists
 
-A message line is `<severity or type> <path>: <text>`. Validator, converter and
-generator lines add `[field ...] [value ...] [op ...] [spec ...]` when the issue
-carries them.
+A message line is `<head> <path>: <text>`. The head is:
+
+| Lines | Head |
+|-------|------|
+| parse, validate, convert, generate | the severity |
+| fix | the fix type |
+| diff | the severity, the change type and the category |
+| join | the severity and the warning category |
+
+Validator, converter and generator lines add ` (context: ...)` to the text when
+the issue carries a context, and `[field ...] [value ...] [op ...] [spec ...]`
+when it carries those.
+
+A path to a file is written from `<corpus>/` (`testdata/corpus/`) or `<repo>/`
+(the repository root), so a record holds no absolute path.
 
 A list of up to 40 lines is written in full. Above that, the list becomes a
 summary, so a 41st message replaces 40 lines with it:
@@ -55,4 +73,7 @@ summary, so a 41st message replaces 40 lines with it:
 
 `-corpus.full=<absolute dir>` (see `testdata/corpus/README.md`) writes each
 record with every list unabridged, and every output document: the written back
-document, the fix, convert and join outputs, and the generated files.
+document, the fix, convert and join outputs, and the generated files. The
+directory must be new, empty, or one an earlier run marked with a
+`.oastools-corpus-full` file, since a run replaces each document's record and
+output directory there.

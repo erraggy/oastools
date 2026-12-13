@@ -25,7 +25,7 @@ The toolchain is run against a corpus of 24 public API documents. Each carries a
 | 3.1         | Petstore, Scalar Galaxy, US National Weather Service, Adyen Checkout, Discord, OpenAI, GitHub |
 | 3.2         | two OpenAPI Initiative examples, Train Travel, Docker Engine |
 
-The corpus spans JSON and YAML and document sizes from 2KB to 45MB. What each command does on each document is recorded in `testdata/corpus/records/`, so a change in behavior shows up as a diff of those records.
+The corpus spans JSON and YAML and document sizes from 2KB to 45MB. What parse, validate, fix, convert, generate, diff and join report for each document is recorded in `testdata/corpus/records/`, so a change in their behavior shows up as a diff of those records. CI compares the five committed documents' records on every change, and `make corpus-check` compares all 24 where the downloaded ones are present.
 
 ## ⚡ Performance
 

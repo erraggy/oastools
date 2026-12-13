@@ -387,6 +387,8 @@ func TestCheckLocal(t *testing.T) {
 		{name: "stale", path: stale, err: "corpustest: corpus document " + stale + " has sha256 " + hexSHA256([]byte("stale")) + ", the manifest records " + hexSHA256([]byte(liveDoc)) + ": run 'make corpus-download'"},
 		{name: "stale vendored", path: stale, vendored: true, err: "corpustest: vendored corpus document " + stale + " has sha256 " + hexSHA256([]byte("stale")) + ", the manifest records " + hexSHA256([]byte(liveDoc)) + ": restore it with 'git checkout -- " + stale + "', or run 'make corpus-update' if upstream moved on purpose"},
 		{name: "wrong size", path: good, size: int64(len(liveDoc)) + 1, err: fmt.Sprintf("corpustest: corpus document %s has %d bytes, the manifest records %d", good, len(liveDoc), len(liveDoc)+1)},
+		{name: "relative cache path", path: "github.com/erraggy/oastools/testdata/corpus/doc.json", err: "cannot locate the repository: the corpus path \"github.com/erraggy/oastools/testdata/corpus/doc.json\" is not absolute, as when the tests are built with -trimpath"},
+		{name: "relative vendored path", path: "github.com/erraggy/oastools/testdata/corpus/vendored/doc.json", vendored: true, err: "built with -trimpath"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -534,25 +536,24 @@ func TestUpdate_WriteFailure(t *testing.T) {
 			require.Error(t, err)
 			msg := err.Error()
 			assert.Contains(t, msg, "corpustest: writing "+tt.failing+": disk full")
-			assert.Contains(t, msg, "already written: "+strings.Join(tt.written, ", "))
-			assert.Contains(t, msg, "run 'git checkout testdata/corpus/vendored' and 'make corpus-download'")
+			assert.Contains(t, msg, "written before the failure (relative to testdata/corpus): "+strings.Join(tt.written, ", "))
+			assert.Contains(t, msg, "run 'make corpus-update' again, once the write can succeed, to complete the update")
+			assert.NotContains(t, msg, "restore")
 			after, err := os.ReadFile(manifestPath)
 			require.NoError(t, err)
 			assert.Equal(t, string(before), string(after), "sources.json keeps the earlier pins")
 
-			// The recovery the error names: download restores every cached
-			// document, and refuses the vendored one until git restores it.
+			// The recovery the error names: a second update completes, and
+			// the documents then match sources.json.
 			f.write = writeAtomic
+			require.NoError(t, f.update(context.Background(), manifestPath))
+			raw, err := os.ReadFile(manifestPath)
+			require.NoError(t, err)
+			next, err := parseManifest(raw, false)
+			require.NoError(t, err)
 			out.Reset()
-			err = f.download(context.Background(), old)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "vendored copy")
-			assert.Contains(t, err.Error(), "git checkout")
-			assertFile(t, filepath.Join(dir, "pinned.yaml"), pinnedDoc)
-			assertFile(t, filepath.Join(dir, "pinned-twin.yaml"), pinnedDoc2)
-
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "vendored", "live.json"), []byte(liveDoc), 0o600))
-			require.NoError(t, f.download(context.Background(), old))
+			require.NoError(t, f.download(context.Background(), next))
+			assert.Contains(t, out.String(), "0 fetched, 3 already present, 0 failed")
 			assertNoTempFiles(t, dir)
 		})
 	}
@@ -644,6 +645,7 @@ func TestNewFetcher_RefusesPlainRedirects(t *testing.T) {
 	require.NotNil(t, f.client.CheckRedirect)
 	assert.Error(t, f.client.CheckRedirect(req, nil))
 	assert.Equal(t, CorpusDir(), f.dir)
+	assert.Equal(t, filepath.Join(packageDir(), "sources.json"), f.manifestPath)
 	assert.Equal(t, maxDocumentBytes, f.maxBytes)
 }
 

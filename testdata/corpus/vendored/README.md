@@ -10,9 +10,11 @@ or move the pin with `make corpus-update`, which rewrites them.
 
 ## Swagger Petstore
 
-Each document states its license in its own `info.license`: Apache 2.0
-(<https://www.apache.org/licenses/LICENSE-2.0.html>). They are served by live
-hosts that cannot be pinned to a commit. First retrieved 2026-12-12.
+Each document states its license in its own `info.license`: Apache 2.0, with
+the url `http://www.apache.org/licenses/LICENSE-2.0.html` in
+`petstore-swagger.json` and `https://www.apache.org/licenses/LICENSE-2.0.html`
+in the other two. They are served by live hosts that cannot be pinned to a
+commit.
 
 | File | Source |
 |------|--------|

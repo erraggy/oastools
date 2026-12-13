@@ -56,7 +56,7 @@ order sha256 043b6f177132b04ed54a20cf66d578a44f36098068610917c799aa145c91b90e
 issues: critical 0  warning 0  info 191
   messages 191  kinds 5
   156 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
-  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
   9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
   1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
@@ -69,7 +69,7 @@ output validate (not strict): errors 0  warnings 0
 issues: critical 0  warning 0  info 191
   messages 191  kinds 5
   156 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
-  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type 'null')
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
   9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
   1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)

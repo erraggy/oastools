@@ -535,7 +535,7 @@ corpus-clean:
 	@rm -f testdata/corpus/*.json testdata/corpus/*.yaml testdata/corpus/*.yml
 	@echo "Corpus files removed (README.md and vendored/ preserved)"
 
-## test-corpus: Run the TestCorpus_ tests (requires corpus-download; the records are corpus-check)
+## test-corpus: Run the TestCorpus_ tests outside integration/corpus, which needs -tags=integration (requires corpus-download; the records are corpus-check)
 .PHONY: test-corpus
 test-corpus:
 	@echo "Running corpus integration tests..."
@@ -548,16 +548,18 @@ test-corpus-short:
 	@go test -v -short -count=1 ./... -run 'TestCorpus_'
 
 # corpus-records runs TestCorpusRecords with the arguments given, verbosely,
-# through awk: without an "ok" result line awk prints the whole output and
-# fails; otherwise it prints the result line and, when documents were skipped
-# for not being cached, how many.
+# through awk: without go test's package result line ("ok", two spaces, a tab),
+# or with any line starting "FAIL", awk prints the whole output and fails;
+# otherwise it prints the result line and, when documents were skipped for not
+# being cached, how many.
 corpus-records = go test -tags=integration ./integration/corpus -run 'TestCorpusRecords' -count=1 -timeout=30m -v $(1) 2>&1 | awk ' \
 	{ out[NR] = $$0 } \
-	/^ok / { ok = $$0 } \
+	/^ok  \t/ { ok = $$0 } \
+	/^FAIL/ { failed = 1 } \
 	/^    --- SKIP: TestCorpusRecords\// { skipped++ } \
 	/^    --- PASS: TestCorpusRecords\// && !/NoStrayRecords/ { ran++ } \
 	END { \
-		if (ok == "") { for (i = 1; i <= NR; i++) print out[i]; exit 1 } \
+		if (ok == "" || failed) { for (i = 1; i <= NR; i++) print out[i]; exit 1 } \
 		print ok; \
 		if (skipped > 0) printf "corpus records: %d documents checked, %d skipped as not cached (run make corpus-download)\n", ran, skipped \
 	}'
@@ -707,7 +709,7 @@ help:
 	@echo "Corpus Testing:"
 	@echo "  1. make corpus-download    # Download the pinned specs"
 	@echo "  2. make test-corpus-short  # Run tests (excludes large specs)"
-	@echo "  3. make test-corpus        # Run all TestCorpus_ tests (not the records)"
+	@echo "  3. make test-corpus        # Run the TestCorpus_ tests outside integration/corpus"
 	@echo "  4. make corpus-check       # Compare each document's record (testdata/corpus/records)"
 	@echo "     make corpus-record      # Rewrite the records after a behavior change"
 	@echo ""

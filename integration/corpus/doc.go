@@ -10,5 +10,7 @@
 // compares the records with the current code and `make corpus-record` rewrites
 // them, so a change in behavior shows in the records' diff.
 //
-// Run with: go test -tags=integration -v -run TestCorpus ./integration/corpus/...
+// Run with: go test -tags=integration -v -timeout=30m -run TestCorpus ./integration/corpus/...
+// (with the downloaded corpus present, the whole set needs more than go test's
+// default 10m timeout), or run the records alone with `make corpus-check`.
 package corpus

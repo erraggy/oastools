@@ -2029,9 +2029,9 @@ The list is `internal/corpustest/sources.json`. Each document from GitHub is pin
 Five small documents are committed under `testdata/corpus/vendored/`. The rest are downloaded into a local cache:
 
 ```bash
-make corpus-download   # fetch what is missing or stale, verify every checksum
+make corpus-download   # fetch what is missing, replace a stale download, verify every checksum
 make corpus-update     # move each pin to its branch head and rewrite the list
-make corpus-check      # compare what each command does with testdata/corpus/records/
+make corpus-check      # compare what seven commands report with testdata/corpus/records/
 make corpus-record     # rewrite those records after a change in behavior
 ```
 
@@ -2352,7 +2352,7 @@ oastools represents a comprehensive solution for OpenAPI tooling in the Go ecosy
 
 **Minimal Dependencies:** Only `go.yaml.in/yaml/v4`, `golang.org/x/text`, `golang.org/x/tools`, and `github.com/modelcontextprotocol/go-sdk` are required, minimizing attack surface and build complexity.
 
-**Battle-Tested Quality:** A corpus of 24 public API documents, from Microsoft Graph to Petstore, is run through every command, and the results are recorded and compared on each change.
+**Battle-Tested Quality:** A corpus of 24 public API documents, from Microsoft Graph to Petstore, is run through parse, validate, fix, convert, generate, diff and join, and what each reports is recorded. CI compares the records of the five committed documents on every change, and `make corpus-check` compares all 24 where the downloaded ones are present.
 
 The modular architecture allows teams to adopt individual packages as needed while benefiting from seamless integration when using multiple components together. Whether parsing a simple specification, querying API structure with the walk command, validating runtime HTTP traffic, integrating with AI tools via MCP, or generating complete client/server implementations with security, oastools provides the foundation for robust API development in Go.
 

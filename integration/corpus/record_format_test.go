@@ -1,10 +1,13 @@
 package corpus
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -83,7 +86,8 @@ func minorVersion(v string) string {
 }
 
 // allFixTypes is every fixer.FixType; TestAllFixTypes fails when the fixer
-// package declares one this list lacks.
+// package declares a FixType constant (typed, or a FixType conversion) this
+// list lacks.
 var allFixTypes = []fixer.FixType{
 	fixer.FixTypeMissingPathParameter,
 	fixer.FixTypePathParameterNotRequired,
@@ -103,6 +107,38 @@ func checkFullDir(dir, root string) error {
 	}
 	if rel, err := filepath.Rel(root, filepath.Clean(dir)); err == nil && (rel == "." || filepath.IsLocal(rel)) {
 		return fmt.Errorf("-corpus.full=%s: is inside the repository %s; choose a directory outside it", dir, root)
+	}
+	return nil
+}
+
+// fullDirMarker is the file adoptFullDir writes in a -corpus.full directory it
+// adopts. A run replaces every record and output directory it names, so a
+// directory holding other files is refused unless this file is there.
+const fullDirMarker = ".oastools-corpus-full"
+
+// adoptFullDir checks dir with checkFullDir, then accepts it when it does not
+// exist, is empty, or holds fullDirMarker, creating it and writing the marker
+// as needed. A directory holding anything else is refused untouched.
+func adoptFullDir(dir, root string) error {
+	if err := checkFullDir(dir, root); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return fmt.Errorf("-corpus.full=%s: %w", dir, err)
+		}
+	case err != nil:
+		return fmt.Errorf("-corpus.full=%s: %w", dir, err)
+	case len(entries) > 0:
+		if _, err := os.Stat(filepath.Join(dir, fullDirMarker)); err == nil {
+			return nil
+		}
+		return fmt.Errorf("-corpus.full=%s: holds files and no %s, the file an earlier run writes; a run replaces <Name>.txt and <Name>/ for every corpus document there, so give a new or empty directory", dir, fullDirMarker)
+	}
+	if err := os.WriteFile(filepath.Join(dir, fullDirMarker), nil, 0o600); err != nil {
+		return fmt.Errorf("-corpus.full=%s: %w", dir, err)
 	}
 	return nil
 }
@@ -164,8 +200,129 @@ func TestCheckFullDir(t *testing.T) {
 	assert.Error(t, checkFullDir(filepath.Join(root, "out"), root))
 }
 
-// TestAllFixTypes reads the fixer package's source for every constant of type
-// FixType and checks allFixTypes names each one.
+func TestAdoptFullDir(t *testing.T) {
+	root := filepath.FromSlash("/repo/oastools")
+	marker := func(dir string) string { return filepath.Join(dir, fullDirMarker) }
+
+	t.Run("missing directory is created and marked", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "a", "full")
+		require.NoError(t, adoptFullDir(dir, root))
+		assert.FileExists(t, marker(dir))
+	})
+
+	t.Run("empty directory is marked", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, adoptFullDir(dir, root))
+		assert.FileExists(t, marker(dir))
+	})
+
+	t.Run("directory an earlier run marked is adopted", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, adoptFullDir(dir, root))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "Petstore.txt"), []byte("old"), 0o600))
+		require.NoError(t, adoptFullDir(dir, root))
+		assert.FileExists(t, marker(dir))
+	})
+
+	t.Run("non-empty directory without the marker is refused and left alone", func(t *testing.T) {
+		dir := t.TempDir()
+		keep := filepath.Join(dir, "GitHub")
+		require.NoError(t, os.Mkdir(keep, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(keep, "notes.txt"), []byte("mine"), 0o600))
+		err := adoptFullDir(dir, root)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "holds files and no "+fullDirMarker)
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, "GitHub", entries[0].Name())
+		data, err := os.ReadFile(filepath.Join(keep, "notes.txt"))
+		require.NoError(t, err)
+		assert.Equal(t, "mine", string(data))
+	})
+
+	t.Run("a path that is a file is refused", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "file")
+		require.NoError(t, os.WriteFile(p, []byte("x"), 0o600))
+		assert.Error(t, adoptFullDir(p, root))
+	})
+
+	t.Run("relative or inside the repository is refused", func(t *testing.T) {
+		assert.Error(t, adoptFullDir("full", root))
+		assert.Error(t, adoptFullDir(filepath.Join(root, "out"), root))
+	})
+}
+
+// fixTypeConstants returns the value of each constant in f declared with type
+// FixType (`X FixType = "x"`) or as a conversion to it (`X = FixType("x")`).
+// It refuses such a constant whose value is not a string literal.
+func fixTypeConstants(f *ast.File) ([]fixer.FixType, error) {
+	var declared []fixer.FixType
+	for _, decl := range f.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			vs := spec.(*ast.ValueSpec)
+			typed := isFixTypeIdent(vs.Type)
+			for _, v := range vs.Values {
+				if call, ok := v.(*ast.CallExpr); ok && isFixTypeIdent(call.Fun) && len(call.Args) == 1 {
+					v = call.Args[0]
+				} else if !typed {
+					continue
+				}
+				lit, ok := v.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return nil, fmt.Errorf("a FixType constant among %v is not a string literal", vs.Names)
+				}
+				s, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					return nil, err
+				}
+				declared = append(declared, fixer.FixType(s))
+			}
+		}
+	}
+	return declared, nil
+}
+
+func isFixTypeIdent(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == "FixType"
+}
+
+func TestFixTypeConstants(t *testing.T) {
+	src := `package fixer
+
+type FixType string
+
+const (
+	FixTypeA FixType = "a"
+	FixTypeB = FixType("b")
+	other = "c"
+	count = 3
+)
+
+const FixTypeD FixType = "d"
+`
+	f, err := parser.ParseFile(token.NewFileSet(), "fixer.go", src, 0)
+	require.NoError(t, err)
+	got, err := fixTypeConstants(f)
+	require.NoError(t, err)
+	assert.Equal(t, []fixer.FixType{"a", "b", "d"}, got)
+
+	f, err = parser.ParseFile(token.NewFileSet(), "fixer.go", `package fixer
+
+const FixTypeE FixType = prefix + "e"
+`, 0)
+	require.NoError(t, err)
+	_, err = fixTypeConstants(f)
+	assert.Error(t, err)
+}
+
+// TestAllFixTypes reads the fixer package's source for every FixType constant,
+// as fixTypeConstants finds them, and checks allFixTypes names each one.
 func TestAllFixTypes(t *testing.T) {
 	fset := token.NewFileSet()
 	files, err := filepath.Glob(filepath.Join("..", "..", "fixer", "*.go"))
@@ -177,25 +334,9 @@ func TestAllFixTypes(t *testing.T) {
 		}
 		f, err := parser.ParseFile(fset, name, nil, 0)
 		require.NoError(t, err)
-		for _, decl := range f.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok || gen.Tok != token.CONST {
-				continue
-			}
-			for _, spec := range gen.Specs {
-				vs := spec.(*ast.ValueSpec)
-				if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "FixType" {
-					continue
-				}
-				for _, v := range vs.Values {
-					lit, ok := v.(*ast.BasicLit)
-					require.True(t, ok, "a FixType constant in %s is not a string literal", name)
-					s, err := strconv.Unquote(lit.Value)
-					require.NoError(t, err)
-					declared = append(declared, fixer.FixType(s))
-				}
-			}
-		}
+		found, err := fixTypeConstants(f)
+		require.NoError(t, err, name)
+		declared = append(declared, found...)
 	}
 	require.NotEmpty(t, declared, "no FixType constants found in ../../fixer")
 	slices.Sort(declared)
