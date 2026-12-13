@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// userAgent identifies the downloader; api.weather.gov refuses a request with none.
+// userAgent names the downloader in each request it sends.
 const userAgent = "oastools-corpus"
 
 // maxDocumentBytes bounds one download.
@@ -75,8 +75,8 @@ func httpsOnlyRedirect(req *http.Request, via []*http.Request) error {
 
 // Download makes every document in the manifest present locally with the
 // pinned bytes, reporting progress to out. It attempts every document and
-// returns every failure, joined. A vendored document is fetched only when it is
-// missing.
+// returns every failure, joined, unless ctx is done, which stops it with one
+// error. A vendored document is fetched only when it is missing.
 func Download(ctx context.Context, out io.Writer) error {
 	if err := manifestReady(manifestErr); err != nil {
 		return err
@@ -92,7 +92,8 @@ func Download(ctx context.Context, out io.Writer) error {
 // and rewrites the documents and then sources.json, reporting each document that
 // moved to out. It writes nothing unless every document was fetched and read.
 // A failed write leaves the files written before it newer than sources.json;
-// the error names them and says to run the update again.
+// the error names them and says to run the update again. When ctx is done
+// before every document is fetched, it writes nothing and returns one error.
 func Update(ctx context.Context, out io.Writer) error {
 	f, err := newFetcher(out)
 	if err != nil {
@@ -101,22 +102,45 @@ func Update(ctx context.Context, out io.Writer) error {
 	return f.update(ctx, f.manifestPath)
 }
 
+// download stops at the first document it reaches after ctx is done, and
+// reports that once in place of the error of the document it interrupted.
 func (f *fetcher) download(ctx context.Context, sources []source) error {
 	var errs []error
-	fetched := 0
+	var fetched, present, failed, attempted int
 	for _, s := range sources {
-		got, err := f.ensure(ctx, s)
-		if err != nil {
-			errs = append(errs, err)
-			continue
+		if ctx.Err() != nil {
+			break
 		}
-		if got {
+		attempted++
+		got, err := f.ensure(ctx, s)
+		switch {
+		case err != nil && ctx.Err() != nil:
+			attempted-- // the document it interrupted is not counted
+		case err != nil:
+			errs = append(errs, err)
+			failed++
+		case got:
 			fetched++
+		default:
+			present++
 		}
 	}
-	_, _ = fmt.Fprintf(f.out, "%d fetched, %d already present, %d failed\n",
-		fetched, len(sources)-fetched-len(errs), len(errs))
+	if err := stopped(ctx); err != nil {
+		_, _ = fmt.Fprintf(f.out, "%d fetched, %d already present, %d failed, %d not attempted\n",
+			fetched, present, failed, len(sources)-attempted)
+		return errors.Join(append(errs, err)...)
+	}
+	_, _ = fmt.Fprintf(f.out, "%d fetched, %d already present, %d failed\n", fetched, present, failed)
 	return errors.Join(errs...)
+}
+
+// stopped returns an error when ctx is done, so a loop over the documents
+// reports an interrupt once rather than once for each document left.
+func stopped(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("corpustest: stopped: %w", err)
+	}
+	return nil
 }
 
 // ensure makes one document present with the pinned bytes, reporting whether it
@@ -128,7 +152,7 @@ func (f *fetcher) ensure(ctx context.Context, s source) (bool, error) {
 	case err == nil && local.mismatch(s.SHA256, s.SizeBytes) == "":
 		return false, nil
 	case err == nil && s.Vendored:
-		return false, fmt.Errorf("corpustest: %s: vendored copy %s: restore it with 'git checkout -- %s'",
+		return false, fmt.Errorf("corpustest: %s: vendored copy %s: restore it with 'git checkout -- %s', or run 'make corpus-update' if upstream moved on purpose",
 			p, local.mismatch(s.SHA256, s.SizeBytes), p)
 	case err == nil:
 		// A stale cached copy is replaced below.
@@ -183,6 +207,9 @@ func (f *fetcher) update(ctx context.Context, manifestPath string) error {
 	docs := make(map[string][]byte, len(old))
 	var errs []error
 	for i, s := range old {
+		if ctx.Err() != nil {
+			break
+		}
 		if s.pinned() {
 			s.Commit = heads[s.repoRef()]
 		}
@@ -201,6 +228,9 @@ func (f *fetcher) update(ctx context.Context, manifestPath string) error {
 		s.OASVersion = version
 		next[i] = s
 		docs[s.Name] = data
+	}
+	if err := stopped(ctx); err != nil {
+		return fmt.Errorf("%w; %w", err, errNothingWritten)
 	}
 	if len(errs) > 0 {
 		return errors.Join(append(errs, errNothingWritten)...)
@@ -263,6 +293,9 @@ func (f *fetcher) resolveHeads(ctx context.Context, sources []source) (map[strin
 		if _, done := heads[s.repoRef()]; done {
 			continue
 		}
+		if ctx.Err() != nil {
+			break
+		}
 		head, err := f.resolve(ctx, s.Repo, s.Ref)
 		switch {
 		case err != nil:
@@ -271,6 +304,9 @@ func (f *fetcher) resolveHeads(ctx context.Context, sources []source) (map[strin
 			errs = append(errs, fmt.Errorf("corpustest: %s: resolving %s gave %q, not a commit", s.Name, s.repoRef(), head))
 		}
 		heads[s.repoRef()] = head
+	}
+	if err := stopped(ctx); err != nil {
+		return nil, fmt.Errorf("%w; %w", err, errNothingWritten)
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(append(errs, errNothingWritten)...)
@@ -412,7 +448,12 @@ func jsonDocumentVersion(data []byte) (string, error) {
 }
 
 // yamlDocumentVersion finds the openapi or swagger key at column zero of a
-// block-style YAML document.
+// block-style YAML document and reads its value on the same line: a single- or
+// double-quoted value followed by nothing but whitespace or a comment, or else
+// a plain value, which ends at a # that follows a space or tab. It does not
+// read a key followed by a space before its colon, a tag or anchor before the
+// value, or an escape inside a quoted value; the corpus documents write the
+// version as a plain or quoted value on the key's own line.
 func yamlDocumentVersion(data []byte) (string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), maxDocumentBytes)
@@ -425,16 +466,9 @@ func yamlDocumentVersion(data []byte) (string, error) {
 				if !ok || (rest != "" && rest[0] != ' ' && rest[0] != '\t') {
 					continue
 				}
-				// A comment starts at a # that follows a space or a tab.
-				for i := 1; i < len(rest); i++ {
-					if rest[i] == '#' && (rest[i-1] == ' ' || rest[i-1] == '\t') {
-						rest = rest[:i]
-						break
-					}
-				}
-				value := strings.TrimSpace(rest)
-				if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
-					value = value[1 : len(value)-1]
+				value, err := yamlInlineValue(rest)
+				if err != nil {
+					return "", fmt.Errorf("%s: %w", key, err)
 				}
 				if value == "" {
 					return "", fmt.Errorf("%s has no inline value", key)
@@ -449,6 +483,32 @@ func yamlDocumentVersion(data []byte) (string, error) {
 	return "", errors.New("document has no top-level openapi or swagger key")
 }
 
+// yamlInlineValue reads the value after a mapping key's colon, as
+// yamlDocumentVersion describes.
+func yamlInlineValue(rest string) (string, error) {
+	value := strings.TrimLeft(rest, " \t")
+	if value != "" && (value[0] == '"' || value[0] == '\'') {
+		end := strings.IndexByte(value[1:], value[0])
+		if end < 0 {
+			return "", fmt.Errorf("quoted value %s is not closed", value)
+		}
+		tail := value[end+2:]
+		after := strings.TrimLeft(tail, " \t")
+		if after != "" && (after[0] != '#' || len(after) == len(tail)) {
+			return "", fmt.Errorf("quoted value %s is followed by more than a comment", value)
+		}
+		return value[1 : end+1], nil
+	}
+	// A comment starts at a # that follows a space or a tab.
+	for i := 1; i < len(rest); i++ {
+		if rest[i] == '#' && (rest[i-1] == ' ' || rest[i-1] == '\t') {
+			rest = rest[:i]
+			break
+		}
+	}
+	return strings.TrimSpace(rest), nil
+}
+
 func hexSHA256(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -456,6 +516,8 @@ func hexSHA256(data []byte) string {
 
 // writeAtomic writes data to p through a temporary file in the same directory,
 // so a reader never sees a partial file.
+//
+//nolint:gosec // p is sources.json or a corpus path built from a checked manifest filename
 func writeAtomic(p string, data []byte) error {
 	dir := filepath.Dir(p)
 	if err := os.MkdirAll(dir, 0o750); err != nil {

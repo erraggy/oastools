@@ -31,13 +31,11 @@ func TestCorpus_FixerBaseline_Plaid(t *testing.T) {
 
 	t.Logf("Plaid: %d unused schemas removed, %d empty paths removed", schemaCount, pathCount)
 
-	// 235 schemas and 10 empty paths. The schemas include chains referenced only
-	// by other unused schemas, which are pruned too (#474, #475).
-	assertFixCount(t, result, 245, 0)
-
-	// Verify specific schemas are removed (spot check)
-	assert.GreaterOrEqual(t, schemaCount, 100, "Expected at least 100 unused schemas")
-	assert.GreaterOrEqual(t, pathCount, 5, "Expected at least 5 empty paths")
+	// The schemas include chains referenced only by other unused schemas, which
+	// are pruned too (#474, #475).
+	assert.Equal(t, 235, schemaCount, "unused schemas removed")
+	assert.Equal(t, 10, pathCount, "empty paths removed")
+	assert.Equal(t, schemaCount+pathCount, result.FixCount, "no other fix applied")
 
 	assertStillValid(t, result)
 }

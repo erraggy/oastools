@@ -1,0 +1,4 @@
+# The corpus documents and records are compared byte for byte with checksums
+# and with test output, so no checkout converts their line endings.
+testdata/corpus/vendored/** -text
+testdata/corpus/records/*.txt -text

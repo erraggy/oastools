@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -49,8 +48,10 @@ func TestCorpusRecords(t *testing.T) {
 	}
 
 	known := make(map[string]bool, len(corpustest.Corpus))
+	names := make(map[string]bool, len(corpustest.Corpus))
 	for _, spec := range corpustest.Corpus {
 		known[spec.Name+".txt"] = true
+		names[spec.Name] = true
 		t.Run(spec.Name, func(t *testing.T) {
 			// A document that is skipped or fails leaves no earlier output behind.
 			if *fullRecordDir != "" {
@@ -81,11 +82,17 @@ func TestCorpusRecords(t *testing.T) {
 		})
 	}
 
+	// The outputs under a name no manifest entry has are removed too.
+	if *fullRecordDir != "" {
+		removed, err := removeStaleFullOutputs(*fullRecordDir, names)
+		require.NoError(t, err)
+		for _, name := range removed {
+			t.Logf("removed %s from -corpus.full: no manifest entry", name)
+		}
+	}
+
 	// A record is a .txt file; any other file in dir is left alone.
 	t.Run("NoStrayRecords", func(t *testing.T) {
-		for name := range unstableSteps {
-			assert.True(t, known[name+".txt"], "unstableSteps names %s, which has no manifest entry", name)
-		}
 		entries, err := os.ReadDir(dir)
 		if errors.Is(err, fs.ErrNotExist) {
 			return
@@ -117,33 +124,10 @@ type record struct {
 	ext         string // the source format's file extension
 }
 
-// unstableStep says what of a step's record differs between two runs of the
-// same code. The short record writes "unstable" in its place; the full record
-// keeps the values.
-type unstableStep struct {
-	// paths matches the text of the messages whose path varies. Nil masks the
-	// step's whole message list.
-	paths *regexp.Regexp
-}
-
-// unstableSteps names, per document, the steps whose record varies between
-// runs.
-var unstableSteps = map[string]map[string]unstableStep{
-	// #590: the schemas "Model" and "model" both become the Go type Model and
-	// map iteration order picks the one generated, so the type count, the
-	// skipped schema's path and the generated files vary.
-	"OpenAI": {"generate": {paths: regexp.MustCompile(`^duplicate type name `)}},
-}
-
 func newRecord(t *testing.T, spec corpustest.SpecInfo) *record {
-	sep := string(filepath.Separator)
 	r := &record{
-		t: t,
-		clean: strings.NewReplacer(
-			corpustest.CorpusDir()+sep, "<corpus>/",
-			repoRoot()+sep, "<repo>/",
-			repoRoot(), "<repo>",
-		),
+		t:        t,
+		clean:    pathReplacer(corpustest.CorpusDir(), repoRoot(), string(filepath.Separator)),
 		unstable: unstableSteps[spec.Name],
 		ext:      "." + spec.Format,
 	}
@@ -248,7 +232,7 @@ func sha256Hex(data []byte) string {
 func buildRecord(t *testing.T, spec corpustest.SpecInfo) *record {
 	t.Helper()
 	r := newRecord(t, spec)
-	r.printf("document %s  oas %s  %s  sha256 %s", spec.Name, spec.OASVersion, spec.Format, spec.SHA256)
+	r.printf("%s", recordHeader(spec))
 
 	start := time.Now()
 	pr, err := parser.ParseWithOptions(parser.WithFilePath(spec.GetLocalPath()))

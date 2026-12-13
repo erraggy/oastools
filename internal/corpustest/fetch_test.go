@@ -202,7 +202,8 @@ func TestDownload_ReportsEveryFailure(t *testing.T) {
 
 func TestDownload_PinnedChecksumMismatch(t *testing.T) {
 	u := newUpstream(t)
-	u.set("/owner/repo/"+headA+"/api/pinned.yaml", "swagger: \"2.0\"\n")
+	u.set("/owner/repo/"+headA+"/api/pinned.yaml", `swagger: "2.0"
+`)
 	var out bytes.Buffer
 
 	err := u.fetcher(t.TempDir(), &out).download(context.Background(), testSources(u, headA)[1:2])
@@ -223,6 +224,7 @@ func TestDownload_VendoredIsVerifiedNotReplaced(t *testing.T) {
 	err := u.fetcher(dir, &out).download(context.Background(), testSources(u, headA)[:1])
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "vendored copy has sha256")
+	assert.Contains(t, err.Error(), "restore it with 'git checkout -- "+p+"', or run 'make corpus-update' if upstream moved on purpose")
 	assert.Equal(t, 0, u.totalHits())
 	assertFile(t, p, "edited")
 }
@@ -363,7 +365,7 @@ func TestUpdate_RejectsMalformedManifest(t *testing.T) {
 	assert.Error(t, f.update(context.Background(), filepath.Join(dir, "missing.json")))
 }
 
-func TestCheckLocal(t *testing.T) {
+func TestCheckPath(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {
 		p := filepath.Join(dir, name)
@@ -417,7 +419,7 @@ func TestCheckLocal(t *testing.T) {
 	}
 }
 
-func TestFileSHA256Once_Memoizes(t *testing.T) {
+func TestFileDigestOnce_Memoizes(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "doc.json")
 	require.NoError(t, os.WriteFile(p, []byte("one"), 0o600))
 	first, err := fileDigestOnce(p)
@@ -510,8 +512,12 @@ func TestUpdate_WriteFailure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			u := newUpstream(t)
 			serveAll(u, headA)
-			dir := t.TempDir()
-			manifestPath := filepath.Join(dir, "sources.json")
+			// As in the repository, sources.json lies outside the corpus
+			// directory, so it is named by its file name alone.
+			root := t.TempDir()
+			dir := filepath.Join(root, "testdata", "corpus")
+			manifestPath := filepath.Join(root, "internal", "corpustest", "sources.json")
+			require.NoError(t, os.MkdirAll(filepath.Dir(manifestPath), 0o750))
 			old := testSources(u, headA)
 			writeManifest(t, manifestPath, old)
 			var out bytes.Buffer
@@ -678,3 +684,107 @@ func TestCheckedManifestPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(packageDir(), "sources.json"), p)
 }
+
+func TestDownload_StopsOnceWhenInterrupted(t *testing.T) {
+	t.Run("before the first document", func(t *testing.T) {
+		u := newUpstream(t)
+		serveAll(u, headA)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		var out bytes.Buffer
+
+		err := u.fetcher(t.TempDir(), &out).download(ctx, testSources(u, headA))
+		require.Error(t, err)
+		assert.Equal(t, "corpustest: stopped: context canceled", err.Error())
+		assert.Equal(t, 0, u.totalHits())
+		assert.Equal(t, "0 fetched, 0 already present, 0 failed, 3 not attempted\n", out.String())
+	})
+
+	t.Run("after the first document", func(t *testing.T) {
+		u := newUpstream(t)
+		serveAll(u, headA)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		// The documents after the first are present, and still not checked.
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "pinned.yaml"), []byte(pinnedDoc), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "pinned-twin.yaml"), []byte(pinnedDoc2), 0o600))
+		var out bytes.Buffer
+		f := u.fetcher(dir, &out)
+		f.write = func(p string, data []byte) error {
+			cancel()
+			return writeAtomic(p, data)
+		}
+
+		err := f.download(ctx, testSources(u, headA))
+		require.Error(t, err)
+		assert.Equal(t, "corpustest: stopped: context canceled", err.Error())
+		assert.Equal(t, 1, u.totalHits())
+		assert.Contains(t, out.String(), "1 fetched, 0 already present, 0 failed, 2 not attempted\n")
+	})
+
+	t.Run("during a request", func(t *testing.T) {
+		u := newUpstream(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var out bytes.Buffer
+		f := u.fetcher(t.TempDir(), &out)
+		f.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+			cancel()
+			return nil, context.Canceled
+		})
+
+		err := f.download(ctx, testSources(u, headA))
+		require.Error(t, err)
+		assert.Equal(t, "corpustest: stopped: context canceled", err.Error())
+		assert.Equal(t, "0 fetched, 0 already present, 0 failed, 3 not attempted\n", out.String())
+	})
+}
+
+func TestUpdate_StopsOnceWhenInterrupted(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(f *fetcher, cancel context.CancelFunc)
+	}{
+		{name: "before resolving", setup: func(_ *fetcher, cancel context.CancelFunc) { cancel() }},
+		{name: "while resolving", setup: func(f *fetcher, cancel context.CancelFunc) {
+			f.resolve = func(context.Context, string, string) (string, error) {
+				cancel()
+				return "", context.Canceled
+			}
+		}},
+		{name: "while fetching", setup: func(f *fetcher, cancel context.CancelFunc) {
+			f.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				cancel()
+				return nil, context.Canceled
+			})
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := newUpstream(t)
+			serveAll(u, headA)
+			dir := t.TempDir()
+			manifestPath := filepath.Join(dir, "sources.json")
+			writeManifest(t, manifestPath, testSources(u, headA))
+			before, err := os.ReadFile(manifestPath)
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var out bytes.Buffer
+			f := u.fetcher(dir, &out)
+			tt.setup(f, cancel)
+
+			err = f.update(ctx, manifestPath)
+			require.Error(t, err)
+			assert.Equal(t, "corpustest: stopped: context canceled; corpustest: no file was written", err.Error())
+			after, err := os.ReadFile(manifestPath)
+			require.NoError(t, err)
+			assert.Equal(t, string(before), string(after))
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

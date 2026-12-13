@@ -102,6 +102,12 @@ var allFixTypes = []fixer.FixType{
 // checkFullDir refuses a -corpus.full directory that is relative, since go
 // test runs in the package directory, or inside the repository at root. A root
 // that is not absolute cannot be compared with, so it is refused too.
+//
+// Comparing the paths misses a spelling that differs only in case on a
+// case-insensitive volume, and a symbolic link into the repository, so when
+// root exists, the nearest part of dir that exists has its symbolic links
+// resolved, and it and each directory above it is compared with root as a
+// file.
 func checkFullDir(dir, root string) error {
 	if !filepath.IsAbs(root) {
 		return fmt.Errorf("-corpus.full=%s: cannot locate the repository: its path %q is not absolute, as when the tests are built with -trimpath; run them without -trimpath", dir, root)
@@ -112,7 +118,40 @@ func checkFullDir(dir, root string) error {
 	if rel, err := filepath.Rel(root, filepath.Clean(dir)); err == nil && (rel == "." || filepath.IsLocal(rel)) {
 		return fmt.Errorf("-corpus.full=%s: is inside the repository %s; choose a directory outside it", dir, root)
 	}
+	rootInfo, err := os.Stat(root)
+	if err == nil {
+		return checkNotRoot(dir, root, rootInfo)
+	}
+	// Without root on disk, the comparison of the paths is all there is.
 	return nil
+}
+
+// checkNotRoot refuses dir when the nearest part of it that exists, with its
+// symbolic links resolved, or any directory above that, is the file rootInfo
+// describes.
+func checkNotRoot(dir, root string, rootInfo os.FileInfo) error {
+	existing := filepath.Clean(dir)
+	for {
+		if _, err := os.Stat(existing); err == nil {
+			break
+		}
+		if filepath.Dir(existing) == existing {
+			return nil
+		}
+		existing = filepath.Dir(existing)
+	}
+	resolved, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		resolved = existing
+	}
+	for p := resolved; ; p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil && os.SameFile(info, rootInfo) {
+			return fmt.Errorf("-corpus.full=%s: is inside the repository %s, through %s; choose a directory outside it", dir, root, existing)
+		}
+		if filepath.Dir(p) == p {
+			return nil
+		}
+	}
 }
 
 // fullDirMarker is the file adoptFullDir writes in a -corpus.full directory it
@@ -232,6 +271,33 @@ func TestCheckFullDir(t *testing.T) {
 	assert.Error(t, checkFullDir(root, root))
 	assert.Error(t, checkFullDir(filepath.Join(root, "out"), root))
 	assert.ErrorContains(t, checkFullDir(outside, "github.com/erraggy/oastools"), "-trimpath")
+
+	t.Run("a symbolic link into the repository", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "oastools")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "testdata"), 0o750))
+		links := t.TempDir()
+		toRoot := filepath.Join(links, "repo")
+		toInside := filepath.Join(links, "testdata")
+		if err := os.Symlink(root, toRoot); err != nil {
+			t.Skipf("cannot create a symbolic link: %v", err)
+		}
+		require.NoError(t, os.Symlink(filepath.Join(root, "testdata"), toInside))
+
+		assert.ErrorContains(t, checkFullDir(toRoot, root), "through "+toRoot+";")
+		assert.ErrorContains(t, checkFullDir(filepath.Join(toRoot, "out", "full"), root), "through "+toRoot+";")
+		assert.ErrorContains(t, checkFullDir(filepath.Join(toInside, "full"), root), "through "+toInside+";")
+		require.NoError(t, checkFullDir(filepath.Join(links, "full"), root))
+	})
+
+	t.Run("the repository spelled in another case", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "oastools")
+		require.NoError(t, os.Mkdir(root, 0o750))
+		upper := filepath.Join(filepath.Dir(root), "OASTOOLS")
+		if _, err := os.Stat(upper); err != nil {
+			t.Skip("the temporary directory is on a case-sensitive volume")
+		}
+		assert.ErrorContains(t, checkFullDir(filepath.Join(upper, "out"), root), "through "+upper+";")
+	})
 }
 
 func TestAdoptFullDir(t *testing.T) {

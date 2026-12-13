@@ -72,14 +72,15 @@ func TestCorpus_OrderedBySize(t *testing.T) {
 }
 
 func TestCorpus_PinnedURLs(t *testing.T) {
-	for _, spec := range Corpus {
-		if spec.Commit == "" {
+	for i, s := range manifest {
+		if !s.pinned() {
 			continue
 		}
+		spec := Corpus[i]
 		t.Run(spec.Name, func(t *testing.T) {
 			assert.True(t, strings.HasPrefix(spec.URL, rawGitHubBase+"/"),
 				"%s should download from raw.githubusercontent.com", spec.Name)
-			assert.Contains(t, spec.URL, "/"+spec.Commit+"/")
+			assert.Contains(t, spec.URL, "/"+s.Commit+"/")
 		})
 	}
 }

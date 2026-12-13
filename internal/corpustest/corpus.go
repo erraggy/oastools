@@ -17,47 +17,56 @@ import (
 )
 
 // SpecInfo contains metadata about a corpus specification.
+//
+// IsLarge does three things: GetSpecs, GetValidSpecs, GetInvalidSpecs and
+// GetParseableSpecs leave the spec out when includeLarge is false,
+// GetLargeSpecs returns only such specs, and SkipLargeInShortMode skips it
+// under -short.
 type SpecInfo struct {
 	Name             string // Identifier used by GetByName (e.g., "Stripe")
 	Filename         string // File name under testdata/corpus/ (or its vendored/ directory)
-	URL              string // Download URL: the live URL, or the raw GitHub URL at Commit
-	Commit           string // Pinned commit, empty for a live URL
+	URL              string // Download URL: the live URL, or the raw GitHub URL at the pinned commit
 	OASVersion       string // The document's own openapi or swagger value
 	Format           string // "json" or "yaml"
 	SizeBytes        int64  // Exact size of the pinned bytes
 	SHA256           string // Hex sha256 of the pinned bytes
 	Vendored         bool   // Committed under testdata/corpus/vendored/
-	License          string // License the document is published under
 	ExpectedValid    bool   // Whether strict validation should pass
 	ExpectedErrors   int    // Error count under strict validation
-	IsLarge          bool   // Left out of -short runs and GetSpecs(false)
+	IsLarge          bool   // Set by hand on the documents slowest to process, by no size rule
 	HasParsingIssues bool   // True if spec uses features our parser doesn't handle
 }
 
-// GetLocalPath returns the absolute path to the spec file: under
+// GetLocalPath returns the path to the spec file: under
 // testdata/corpus/vendored/ for a vendored document, testdata/corpus/ otherwise.
 func (s SpecInfo) GetLocalPath() string {
 	return source{Filename: s.Filename, Vendored: s.Vendored}.localPath(CorpusDir())
 }
 
 // manifest holds the entries of the embedded sources.json, in its order.
-// manifestErr is what the entries lack for a test or a download to use them,
-// such as an entry 'make corpus-update' has not pinned yet; update itself reads
-// sources.json from disk and needs none of it.
+// manifestErr is every fault the full check of sources.json finds, such as an
+// entry 'make corpus-update' has not pinned yet or a field the manifest does
+// not define; SkipIfNotCached and Download refuse to run while it is set.
+// Update reads sources.json from disk and checks it itself.
 var manifest, manifestErr = loadManifest(embeddedManifest)
 
 // Corpus describes each document in internal/corpustest/sources.json,
 // smallest first.
 var Corpus = specInfos(manifest)
 
-// loadManifest decodes raw, panicking when it cannot be decoded at all, and
-// returns the entries with what checkManifest finds missing for their use.
+// loadManifest decodes raw and returns its entries with every fault the full
+// check finds. It panics only when raw is not an array of entries or holds
+// none, so Corpus is never empty without notice.
 func loadManifest(raw []byte) ([]source, error) {
-	sources, err := parseManifest(raw, false)
+	sources, err := decodeManifest(raw, false)
+	if err == nil && len(sources) == 0 {
+		err = errors.New("corpustest: manifest has no entries")
+	}
 	if err != nil {
 		panic(err)
 	}
-	return sources, checkManifest(sources, true)
+	_, err = parseManifest(raw, true)
+	return sources, err
 }
 
 // manifestReady wraps a manifest fault with what to do about it.
@@ -65,7 +74,7 @@ func manifestReady(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("corpustest: sources.json cannot be used yet: %w; correct it, or run 'make corpus-update' to fill in the pins it lacks", err)
+	return fmt.Errorf("corpustest: internal/corpustest/sources.json fails its check: %w; correct what is named, or, where it names an empty commit, sha256, sizeBytes or oasVersion, run 'make corpus-update' to fill it in", err)
 }
 
 func specInfos(sources []source) []SpecInfo {
@@ -92,7 +101,7 @@ func packageDir() string {
 	return filepath.Dir(thisFile)
 }
 
-// CorpusDir returns the absolute path to the corpus directory.
+// CorpusDir returns the path to the corpus directory, from packageDir.
 func CorpusDir() string {
 	return corpusDirFor(packageDir())
 }
@@ -116,7 +125,8 @@ func checkedManifestPath(pkgDir string) (string, error) {
 	return p, nil
 }
 
-// GetSpecs returns specs filtered by the includeLarge flag.
+// GetSpecs returns every spec, or with includeLarge false every spec not
+// marked IsLarge.
 func GetSpecs(includeLarge bool) []SpecInfo {
 	result := make([]SpecInfo, 0, len(Corpus))
 	for _, spec := range Corpus {
@@ -255,7 +265,7 @@ func fileDigest(p string) (digest, error) {
 	return digest{sha256: hex.EncodeToString(h.Sum(nil)), size: n}, nil
 }
 
-// SkipLargeInShortMode skips large specs when running with -short flag.
+// SkipLargeInShortMode skips a spec marked IsLarge when the tests run with -short.
 func SkipLargeInShortMode(t testing.TB, spec SpecInfo) {
 	t.Helper()
 	if testing.Short() && spec.IsLarge {

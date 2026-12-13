@@ -136,7 +136,7 @@ func recordGenerate(r *record, pr *parser.ParseResult) {
 		r.refused(err)
 		return
 	}
-	const step = "generate"
+	const step = stepGenerate
 	r.varying(step,
 		fmt.Sprintf("files %d  types unstable  operations %d", len(gr.Files), gr.GeneratedOperations),
 		fmt.Sprintf("files %d  types %d  operations %d", len(gr.Files), gr.GeneratedTypes, gr.GeneratedOperations))
@@ -149,11 +149,13 @@ func recordGenerate(r *record, pr *parser.ParseResult) {
 	var goFiles int
 	var others []string
 	for _, f := range files {
-		r.writeOutput("generate/"+f.Name, f.Content)
 		if !strings.HasSuffix(f.Name, ".go") {
 			others = append(others, f.Name)
 			continue
 		}
+		// Only the hashed files are written: README.md holds a timestamp,
+		// so writing it would make two runs differ.
+		r.writeOutput("generate/"+f.Name, f.Content)
 		goFiles++
 		h.Write([]byte(f.Name))
 		h.Write([]byte{0})

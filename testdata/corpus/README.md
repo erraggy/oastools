@@ -11,8 +11,10 @@ expected validation result, is `internal/corpustest/sources.json`.
   bytes differ is refused, not replaced. Downloaded documents are cached here and
   not committed.
 - `make corpus-update` moves each pin to its branch's current head, rewrites the
-  manifest and the vendored documents, and prints what moved. Review the diff
-  before committing.
+  manifest and the vendored documents, and prints what moved. Then run `make
+  corpus-download` and `make corpus-record`, and review both diffs before
+  committing: a test that needs no download fails while a record's first line
+  differs from its manifest entry, or a document has no record.
 - `vendored/` holds the documents that are committed; see its README for their
   sources and licenses.
 - `records/` holds one committed text record per document: what parse,
@@ -26,7 +28,9 @@ expected validation result, is `internal/corpustest/sources.json`.
 To compare two revisions, run `go test -tags=integration ./integration/corpus
 -run TestCorpusRecords -count=1 -timeout=30m -corpus.full=<dir>` on each, with a
 different absolute `<dir>`, then `diff -r` the two directories: each holds every
-record unabridged and, under `<Name>/`, every output document. The run refuses a
+record unabridged and, under `<Name>/`, every output document. The generated
+`README.md`, which holds a timestamp, is not written, but OpenAI's generated
+files still differ between two runs of the same code (#590). The run refuses a
 `<dir>` that holds files unless an earlier run marked it with a
 `.oastools-corpus-full` file, since it replaces `<Name>.txt` and `<Name>/` for
-every document there.
+every document there, and removes them for a name no manifest entry has.

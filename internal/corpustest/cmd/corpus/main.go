@@ -1,7 +1,8 @@
 // Command corpus downloads the integration test corpus listed in
 // internal/corpustest/sources.json, or moves its pins.
 //
-//	corpus download  fetch each document that is missing or differs from its pin
+//	corpus download  fetch each document that is missing, replace a downloaded one
+//	                 that differs from its pin, and refuse a vendored one that differs
 //	corpus update    pin each document to its branch's current head and rewrite the manifest
 package main
 

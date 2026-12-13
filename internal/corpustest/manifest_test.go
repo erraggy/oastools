@@ -51,7 +51,6 @@ func TestParseManifest_Valid(t *testing.T) {
 
 	small := sources[0].specInfo()
 	assert.Equal(t, "https://example.com/small.json", small.URL)
-	assert.Empty(t, small.Commit)
 	assert.True(t, small.Vendored)
 
 	big := sources[1].specInfo()
@@ -96,8 +95,18 @@ func TestParseManifest_Invalid(t *testing.T) {
 		{"filename with directory", `"filename": "big.yaml"`, `"filename": "../big.yaml"`, "not a plain file name"},
 		{"repo option", `"repo": "owner/repo"`, `"repo": "-x/repo"`, "is not owner/name"},
 		{"ref option", `"ref": "main"`, `"ref": "--upload-pack"`, "is not a branch name"},
-		{"absolute path", `"path": "api/big.yaml"`, `"path": "/api/big.yaml"`, "not relative"},
-		{"parent in path", `"path": "api/big.yaml"`, `"path": "api/../big.yaml"`, "not relative"},
+		{"absolute path", `"path": "api/big.yaml"`, `"path": "/api/big.yaml"`, "not a plain path"},
+		{"parent in path", `"path": "api/big.yaml"`, `"path": "api/../big.yaml"`, "not a plain path"},
+		{"empty path", `"path": "api/big.yaml"`, `"path": ""`, "not a plain path"},
+		{"fragment in path", `"path": "api/big.yaml"`, `"path": "api/v1#2.yaml"`, "not a plain path"},
+		{"query in path", `"path": "api/big.yaml"`, `"path": "api/big.yaml?raw=1"`, "not a plain path"},
+		{"percent in path", `"path": "api/big.yaml"`, `"path": "api/big%20one.yaml"`, "not a plain path"},
+		{"space in path", `"path": "api/big.yaml"`, `"path": "api/big one.yaml"`, "not a plain path"},
+		{"tab in path", `"path": "api/big.yaml"`, `"path": "api/big\tone.yaml"`, "not a plain path"},
+		{"empty segment in path", `"path": "api/big.yaml"`, `"path": "api//big.yaml"`, "not a plain path"},
+		{"trailing slash in path", `"path": "api/big.yaml"`, `"path": "api/big.yaml/"`, "not a plain path"},
+		{"dot segment in path", `"path": "api/big.yaml"`, `"path": "api/./big.yaml"`, "not a plain path"},
+		{"negative error count", `"expectedErrors": 3`, `"expectedErrors": -1`, "expectedErrors -1 is negative"},
 		{"parent in ref", `"ref": "main"`, `"ref": "a..b"`, "is not a branch name"},
 		{"parent in repo", `"repo": "owner/repo"`, `"repo": "owner/re..po"`, "is not owner/name"},
 		{"hidden filename", `"filename": "big.yaml"`, `"filename": ".big.yaml"`, "not a plain file name"},
@@ -119,19 +128,6 @@ func TestParseManifest_Invalid(t *testing.T) {
 	}
 }
 
-func TestParseManifest_SharedBranchSharesCommit(t *testing.T) {
-	sources, err := parseManifest([]byte(validManifest), true)
-	require.NoError(t, err)
-	second := sources[1]
-	second.Name = "Bigger"
-	second.Filename = "bigger.yaml"
-	second.SizeBytes = 30
-	second.Commit = "2222222222222222222222222222222222222222"
-	err = checkManifest(append(sources, second), true)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "pins owner/repo@main at 2222222222222222222222222222222222222222")
-}
-
 func TestParseManifest_PinsOptionalForUpdate(t *testing.T) {
 	data := replaceOnce(t, validManifest, `"commit": "1111111111111111111111111111111111111111",`, ``)
 	data = replaceOnce(t, data, `"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",`, ``)
@@ -145,6 +141,57 @@ func TestParseManifest_PinsOptionalForUpdate(t *testing.T) {
 	require.Error(t, err)
 	for _, want := range []string{"commit", "sha256", "oasVersion is empty", "is listed after the larger"} {
 		assert.Contains(t, err.Error(), want)
+	}
+}
+
+// TestParseManifest_UpdateSkipsWhatItOverwrites checks that each fault in a
+// field update fills, or in a pin update moves, refuses the manifest only when
+// the pins are required.
+func TestParseManifest_UpdateSkipsWhatItOverwrites(t *testing.T) {
+	tests := []struct {
+		name string
+		data func(t *testing.T) string
+		want string
+	}{
+		{
+			name: "malformed commit",
+			data: func(t *testing.T) string {
+				return replaceOnce(t, validManifest, `"commit": "1111111111111111111111111111111111111111"`, `"commit": "main"`)
+			},
+			want: `commit "main" is not 40 lowercase hex digits`,
+		},
+		{
+			name: "malformed sha256",
+			data: func(t *testing.T) string {
+				return replaceOnce(t, validManifest, `"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`, `"sha256": "AA"`)
+			},
+			want: `sha256 "AA" is not 64 lowercase hex digits`,
+		},
+		{
+			name: "one branch at two commits",
+			data: func(t *testing.T) string {
+				sources, err := parseManifest([]byte(validManifest), true)
+				require.NoError(t, err)
+				second := sources[1]
+				second.Name = "Bigger"
+				second.Filename = "bigger.yaml"
+				second.SizeBytes = 30
+				second.Commit = "2222222222222222222222222222222222222222"
+				data, err := encodeManifest(append(sources, second))
+				require.NoError(t, err)
+				return string(data)
+			},
+			want: "pins owner/repo@main at 2222222222222222222222222222222222222222",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := []byte(tt.data(t))
+			_, err := parseManifest(data, false)
+			require.NoError(t, err)
+			_, err = parseManifest(data, true)
+			assert.ErrorContains(t, err, tt.want)
+		})
 	}
 }
 
@@ -168,7 +215,13 @@ info: {}
 		{"yaml quoted key", "yaml", `'openapi': '3.2.0'
 `, "3.2.0"},
 		{"yaml comment after a tab", "yaml", "openapi: 3.1.0\t# version\ninfo: {}\n", "3.1.0"},
-		{"yaml hash inside the value", "yaml", "openapi: 3.1.0#x # version\n", "3.1.0#x"},
+		{"yaml hash inside the value", "yaml", `openapi: 3.1.0#x # version
+`, "3.1.0#x"},
+		{"yaml hash inside a quoted value", "yaml", `openapi: "3.0 #1"
+`, "3.0 #1"},
+		{"yaml hash inside a single-quoted value with a comment", "yaml", `openapi: '3.0 #1' # version
+`, "3.0 #1"},
+		{"yaml byte order mark", "yaml", "\uFEFFopenapi: 3.1.0\ninfo: {}\n", "3.1.0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -199,6 +252,12 @@ info:
 `},
 		{"json empty version", "json", `{"openapi": ""}`},
 		{"yaml empty quoted version", "yaml", `openapi: ""
+`},
+		{"yaml unclosed quote", "yaml", `openapi: "3.0.0
+`},
+		{"yaml text after a quoted value", "yaml", `openapi: "3.0" 3.1
+`},
+		{"yaml comment touching a quoted value", "yaml", `openapi: "3.0"#x
 `},
 	}
 	for _, tt := range tests {
@@ -249,7 +308,30 @@ func TestLoadManifest(t *testing.T) {
 		assert.ErrorContains(t, manifestReady(err), "make corpus-update")
 	})
 
+	t.Run("any other fault loads and is reported", func(t *testing.T) {
+		for name, data := range map[string]string{
+			"valid with errors":         replaceOnce(t, validManifest, `"expectedErrors": 0`, `"expectedErrors": 1`),
+			"unknown field":             replaceOnce(t, validManifest, `"note": "A note."`, `"notes": "A note."`),
+			"names differ only in case": replaceOnce(t, validManifest, `"filename": "big.yaml"`, `"filename": "Small.json"`),
+			"listed out of order":       replaceOnce(t, validManifest, `"sizeBytes": 20`, `"sizeBytes": 5`),
+			"data after the array":      validManifest + "[]",
+		} {
+			t.Run(name, func(t *testing.T) {
+				got, err := loadManifest([]byte(data))
+				assert.Len(t, got, 2)
+				require.Error(t, err)
+				assert.ErrorContains(t, manifestReady(err), "sources.json fails its check")
+			})
+		}
+	})
+
 	t.Run("a manifest that cannot be decoded panics", func(t *testing.T) {
 		assert.Panics(t, func() { _, _ = loadManifest([]byte("{")) })
+		assert.Panics(t, func() { _, _ = loadManifest([]byte(`{"name": "Small"}`)) })
+		assert.Panics(t, func() { _, _ = loadManifest([]byte(`[{"sizeBytes": "ten"}]`)) })
+	})
+
+	t.Run("a manifest with no entries panics", func(t *testing.T) {
+		assert.Panics(t, func() { _, _ = loadManifest([]byte("[]")) })
 	})
 }

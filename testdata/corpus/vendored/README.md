@@ -6,7 +6,9 @@ its sha256) and size are recorded in `internal/corpustest/sources.json`.
 
 `make corpus-download` checks each one against the manifest, fetches one that is
 missing, and refuses to replace one that differs: restore it with `git checkout`,
-or move the pin with `make corpus-update`, which rewrites them.
+or move the pin with `make corpus-update`, which rewrites them. The repository's
+`.gitattributes` marks them `-text`, so a checkout that converts line endings
+keeps the bytes the manifest's checksums were taken from.
 
 ## Swagger Petstore
 

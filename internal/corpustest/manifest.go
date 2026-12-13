@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // rawGitHubBase is where a pinned document is downloaded from.
@@ -74,13 +75,11 @@ func (s source) specInfo() SpecInfo {
 		Name:             s.Name,
 		Filename:         s.Filename,
 		URL:              s.downloadURL(rawGitHubBase),
-		Commit:           s.Commit,
 		OASVersion:       s.OASVersion,
 		Format:           s.Format,
 		SizeBytes:        s.SizeBytes,
 		SHA256:           s.SHA256,
 		Vendored:         s.Vendored,
-		License:          s.License,
 		ExpectedValid:    s.ExpectedValid,
 		ExpectedErrors:   s.ExpectedErrors,
 		IsLarge:          s.Large,
@@ -98,19 +97,34 @@ var (
 
 // parseManifest decodes and checks a manifest. With pinsRequired false, the
 // fields update fills from the downloaded bytes (commit, sha256, sizeBytes,
-// oasVersion) may be empty, and order is not checked.
+// oasVersion) are not checked, and neither are two entries pinning one branch
+// at different commits nor the order: update replaces all of them.
 func parseManifest(data []byte, pinsRequired bool) ([]source, error) {
+	sources, err := decodeManifest(data, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkManifest(sources, pinsRequired); err != nil {
+		return nil, err
+	}
+	return sources, nil
+}
+
+// decodeManifest decodes a manifest without checking its entries. With strict
+// true, it refuses a field the manifest does not define and data after the
+// array; with strict false it refuses only bytes that are not an array of
+// entries.
+func decodeManifest(data []byte, strict bool) ([]source, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	var sources []source
 	if err := dec.Decode(&sources); err != nil {
 		return nil, fmt.Errorf("corpustest: decoding manifest: %w", err)
 	}
-	if dec.More() {
+	if strict && dec.More() {
 		return nil, errors.New("corpustest: manifest has data after its array")
-	}
-	if err := checkManifest(sources, pinsRequired); err != nil {
-		return nil, err
 	}
 	return sources, nil
 }
@@ -143,7 +157,7 @@ func checkManifest(sources []source, pinsRequired bool) error {
 			errs = append(errs, fmt.Errorf("corpustest: filenames %s and %s differ only in case", prev, s.Filename))
 		}
 		folded[key] = s.Filename
-		if s.pinned() && s.Commit != "" {
+		if pinsRequired && s.pinned() {
 			if prev, ok := commits[s.repoRef()]; ok && prev != s.Commit {
 				errs = append(errs, fmt.Errorf("corpustest: %s pins %s at %s, an earlier entry at %s", s.Name, s.repoRef(), s.Commit, prev))
 			}
@@ -187,10 +201,8 @@ func checkSource(s source, pinsRequired bool) []error {
 			errs = append(errs, errors.New("names both url and a repository"))
 		}
 	}
-	if s.SHA256 != "" || pinsRequired {
-		if !sha256Pattern.MatchString(s.SHA256) {
-			errs = append(errs, fmt.Errorf("sha256 %q is not 64 lowercase hex digits", s.SHA256))
-		}
+	if pinsRequired && !sha256Pattern.MatchString(s.SHA256) {
+		errs = append(errs, fmt.Errorf("sha256 %q is not 64 lowercase hex digits", s.SHA256))
 	}
 	if pinsRequired && s.SizeBytes <= 0 {
 		errs = append(errs, fmt.Errorf("sizeBytes %d is not positive", s.SizeBytes))
@@ -218,15 +230,28 @@ func checkPin(s source, pinsRequired bool) []error {
 	if !refPattern.MatchString(s.Ref) || strings.Contains(s.Ref, "..") {
 		errs = append(errs, fmt.Errorf("ref %q is not a branch name", s.Ref))
 	}
-	if s.Path == "" || strings.HasPrefix(s.Path, "/") || strings.Contains(s.Path, "..") {
-		errs = append(errs, fmt.Errorf("path %q is not relative to the repository", s.Path))
+	if !plainRepoPath(s.Path) {
+		errs = append(errs, fmt.Errorf("path %q is not a plain path relative to the repository (one with no '..', '#', '?', '%%', whitespace, or empty or '.' segment)", s.Path))
 	}
-	if s.Commit != "" || pinsRequired {
-		if !commitPattern.MatchString(s.Commit) {
-			errs = append(errs, fmt.Errorf("commit %q is not 40 lowercase hex digits", s.Commit))
-		}
+	if pinsRequired && !commitPattern.MatchString(s.Commit) {
+		errs = append(errs, fmt.Errorf("commit %q is not 40 lowercase hex digits", s.Commit))
 	}
 	return errs
+}
+
+// plainRepoPath reports whether p can be joined into a download URL as it is:
+// relative, with no "..", no character a URL gives a meaning ('#', '?', '%'),
+// no whitespace, and no empty or "." segment.
+func plainRepoPath(p string) bool {
+	if p == "" || strings.Contains(p, "..") || strings.ContainsAny(p, "#?%") || strings.ContainsFunc(p, unicode.IsSpace) {
+		return false
+	}
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == "" || seg == "." {
+			return false
+		}
+	}
+	return true
 }
 
 // encodeManifest writes the entries in sources.json's own formatting, so

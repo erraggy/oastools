@@ -116,7 +116,7 @@ test-coverage: test
 .PHONY: integration-test
 integration-test:
 	@echo "Running integration tests..."
-	go test -tags=integration ./integration/... -v -count=1 -timeout=10m
+	go test -tags=integration ./integration/... -v -count=1 -timeout=30m
 
 ## integration-test-scenarios: Run the scenarios and harness tests CI runs (no corpus download)
 .PHONY: integration-test-scenarios
@@ -127,7 +127,7 @@ integration-test-scenarios:
 ## integration-test-debug: Run integration tests with debug output
 .PHONY: integration-test-debug
 integration-test-debug:
-	INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v -count=1 -timeout=10m
+	INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v -count=1 -timeout=30m
 
 ## test-fuzz-parse: Run fuzz tests for parser (default: 1m30s, override with FUZZ_TIME, optionally set FUZZ_LOG=1 to save output)
 .PHONY: test-fuzz-parse
@@ -526,7 +526,7 @@ corpus-download:
 .PHONY: corpus-update
 corpus-update:
 	@go run ./internal/corpustest/cmd/corpus update
-	@echo "Review 'git diff internal/corpustest/sources.json testdata/corpus/vendored' before committing."
+	@echo "Review 'git diff internal/corpustest/sources.json testdata/corpus/vendored', then run 'make corpus-download' and 'make corpus-record' and review 'git diff testdata/corpus/records' before committing."
 
 ## corpus-clean: Remove downloaded corpus files (keeps the vendored ones)
 .PHONY: corpus-clean
@@ -545,7 +545,7 @@ test-corpus:
 .PHONY: test-corpus-short
 test-corpus-short:
 	@echo "Running corpus integration tests (short mode, excludes large specs)..."
-	@go test -v -short -count=1 ./... -run 'TestCorpus_'
+	@go test -v -short -tags=short -count=1 ./... -run 'TestCorpus_'
 
 # corpus-records runs TestCorpusRecords with the arguments given, verbosely,
 # through awk: without go test's package result line ("ok", two spaces, a tab),
@@ -712,6 +712,7 @@ help:
 	@echo "  3. make test-corpus        # Run the TestCorpus_ tests outside integration/corpus"
 	@echo "  4. make corpus-check       # Compare each document's record (testdata/corpus/records)"
 	@echo "     make corpus-record      # Rewrite the records after a behavior change"
+	@echo "     make corpus-update      # Move the pins, then corpus-download and corpus-record"
 	@echo ""
 	@echo "Documentation:"
 	@echo "  make docs-serve    # Serve docs locally (blocking)"

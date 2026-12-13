@@ -65,7 +65,7 @@ summary, so a 41st message replaces 40 lines with it:
 - one line per kind, `<count> x <kind>`, most frequent first, at most 40 kinds.
   A kind is the line without its bracketed details, with each quoted span
   written `'_'` and the path cut to its first segment (`components`, `paths`,
-  `tags[]`).
+  `tags[]`). Past 40 kinds, `... and N more kinds` says how many are not shown.
 - `sha256 of all N lines <hex>`, over the full sorted list, so any change to any
   line changes the record.
 
@@ -76,7 +76,8 @@ summary, so a 41st message replaces 40 lines with it:
 
 `-corpus.full=<absolute dir>` (see `testdata/corpus/README.md`) writes each
 record with every list unabridged, and every output document: the written back
-document, the fix, convert and join outputs, and the generated files. The
+document, the fix, convert and join outputs, and the generated `.go` files. The
 directory must be new, empty, or one an earlier run marked with a
 `.oastools-corpus-full` file, since a run replaces each document's record and
-output directory there, and removes those of a document it skips.
+output directory there, and removes those of a document it skips or that no
+manifest entry names.
