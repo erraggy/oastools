@@ -41,7 +41,7 @@ The core feature of the builder is automatic schema generation from Go types. Ra
 | `[]T` | array | items from T |
 | `map[string]T` | object | additionalProperties from T |
 | `struct` | object | properties from fields |
-| `*T` | schema of T | nullable |
+| `*T` | schema of T, also admitting null | see [Spelling by Version](#spelling-by-version) |
 | `time.Time` | string | date-time |
 
 Nested structures are recursively processed, and named types are registered as reusable schemas in `components/schemas` (OAS 3.x) or `definitions` (OAS 2.0).
@@ -416,21 +416,104 @@ func main() {
 | `format` | String/number format | `format=email`, `format=int64` |
 | `minimum` | Minimum numeric value | `minimum=0` |
 | `maximum` | Maximum numeric value | `maximum=100` |
-| `exclusiveMinimum` | Exclusive minimum | `exclusiveMinimum=0` |
-| `exclusiveMaximum` | Exclusive maximum | `exclusiveMaximum=100` |
 | `minLength` | Minimum string length | `minLength=1` |
 | `maxLength` | Maximum string length | `maxLength=255` |
 | `pattern` | Regex pattern | `pattern=^[A-Z]+$` |
 | `minItems` | Minimum array items | `minItems=1` |
 | `maxItems` | Maximum array items | `maxItems=100` |
-| `uniqueItems` | Array uniqueness | `uniqueItems=true` |
 | `enum` | Enumeration values | `enum=a\|b\|c` |
 | `deprecated` | Mark as deprecated | `deprecated=true` |
 | `readOnly` | Read-only field | `readOnly=true` |
 | `writeOnly` | Write-only field | `writeOnly=true` |
-| `nullable` | Nullable field | `nullable=true` |
+| `nullable` | Also admit null (`false` removes the null a pointer adds) | `nullable=true` |
+| `description` | Schema description | `description=User name` |
 | `title` | Schema title | `title=User Name` |
 | `example` | Example value | `example=john@example.com` |
+| `default` | Default value | `default=user` |
+
+`enum` members, `example` and `default` take the field's type: an integer, number or boolean when the text parses as one, and the text otherwise. `default=yes` on a `bool` is the string `"yes"`.
+
+### Spelling by Version
+
+Null, exclusive bounds and some tag keywords are written as the builder's OAS version spells them.
+
+A pointer (a field, slice element, map value or parameter type) and `oas:"nullable=true"` admit null:
+
+```go
+Tag *string `json:"tag"`
+```
+
+```yaml
+# OAS 3.1 and 3.2
+type: [string, "null"]
+# OAS 3.0
+type: string
+nullable: true
+# OAS 2.0
+type: string
+x-nullable: true
+```
+
+A type that admits anything, such as `*any`, is `{}` at every version.
+
+A pointer to a named struct is a bare `$ref` and is not marked as admitting null. Tag the field to admit null:
+
+```go
+Pet Pet `json:"pet" oas:"nullable=true"`
+```
+
+```yaml
+# OAS 3.1 and 3.2
+anyOf: [{$ref: '#/components/schemas/models.Pet'}, {type: "null"}]
+# OAS 3.0 (nullable has no effect without a type beside it)
+allOf: [{$ref: '#/components/schemas/models.Pet'}]
+nullable: true
+# OAS 2.0
+allOf: [{$ref: '#/definitions/models.Pet'}]
+x-nullable: true
+```
+
+OAS 2.0 and 3.0 ignore a keyword beside a `$ref`, so there a tag on a struct field wraps the `$ref` in an `allOf`:
+
+```go
+Owner Owner `json:"owner" oas:"description=Who owns it"`
+```
+
+```yaml
+# OAS 3.1 and 3.2
+$ref: '#/components/schemas/models.Owner'
+description: Who owns it
+# OAS 2.0 and 3.0
+allOf: [{$ref: '#/components/schemas/models.Owner'}]
+description: Who owns it
+```
+
+OAS 2.0 has no `writeOnly` or `deprecated` in a schema, so `oas:"writeOnly=true,deprecated=true"` writes `x-write-only: true` and `x-deprecated: true`.
+
+An `enum` is left as written, so a pointer with an enum tag still rejects null:
+
+```go
+Size *string `json:"size" oas:"enum=S|M|L"` // null is none of S, M, L
+```
+
+From OAS 3.1 an exclusive bound is the number itself:
+
+```go
+builder.WithQueryParam("limit", 0,
+    builder.WithParamMinimum(0), builder.WithParamExclusiveMinimum(true))
+```
+
+```yaml
+# OAS 3.1 and 3.2
+exclusiveMinimum: 0
+# OAS 2.0 and 3.0
+minimum: 0
+exclusiveMinimum: true
+```
+
+With no bound to make exclusive, the flag writes nothing from OAS 3.1.
+
+An OAS 2.0 parameter outside the body has no schema, so a pointer type there is written as its type alone.
 
 [↑ Back to top](#top)
 

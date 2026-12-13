@@ -149,3 +149,31 @@ func TestIsNullable(t *testing.T) {
 		})
 	}
 }
+
+func TestWithNullType(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  any
+		want any
+		ok   bool
+	}{
+		{name: "absent", typ: nil, want: nil},
+		{name: "empty string", typ: "", want: ""},
+		{name: "string", typ: "string", want: []any{"string", "null"}, ok: true},
+		{name: "null", typ: "null", want: "null", ok: true},
+		{name: "empty list", typ: []any{}, want: []any{}},
+		{name: "list", typ: []any{"string", "integer"}, want: []any{"string", "integer", "null"}, ok: true},
+		{name: "list with null", typ: []any{"null", "string"}, want: []any{"null", "string"}, ok: true},
+		{name: "empty string list", typ: []string{}, want: []string{}},
+		{name: "string list", typ: []string{"string"}, want: []string{"string", "null"}, ok: true},
+		{name: "string list with null", typ: []string{"string", "null"}, want: []string{"string", "null"}, ok: true},
+		{name: "other", typ: 5, want: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := WithNullType(tt.typ)
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

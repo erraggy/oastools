@@ -97,13 +97,13 @@ func TestHasParamConstraints(t *testing.T) {
 // TestApplyParamConstraintsToSchema tests the applyParamConstraintsToSchema helper.
 func TestApplyParamConstraintsToSchema(t *testing.T) {
 	t.Run("nil schema", func(t *testing.T) {
-		result := applyParamConstraintsToSchema(nil, &paramConfig{minimum: new(1.0)})
+		result := applyParamConstraintsToSchema(nil, &paramConfig{minimum: new(1.0)}, parser.OASVersion303)
 		assert.Nil(t, result)
 	})
 
 	t.Run("no constraints", func(t *testing.T) {
 		schema := &parser.Schema{Type: "integer"}
-		result := applyParamConstraintsToSchema(schema, &paramConfig{})
+		result := applyParamConstraintsToSchema(schema, &paramConfig{}, parser.OASVersion303)
 		// Should return the same schema (no copy needed)
 		assert.Same(t, schema, result)
 	})
@@ -117,7 +117,7 @@ func TestApplyParamConstraintsToSchema(t *testing.T) {
 			exclusiveMaximum: true,
 			multipleOf:       new(5.0),
 		}
-		result := applyParamConstraintsToSchema(schema, cfg)
+		result := applyParamConstraintsToSchema(schema, cfg, parser.OASVersion303)
 		require.NotNil(t, result.Minimum)
 		assert.Equal(t, 1.0, *result.Minimum)
 		require.NotNil(t, result.Maximum)
@@ -128,6 +128,22 @@ func TestApplyParamConstraintsToSchema(t *testing.T) {
 		assert.Equal(t, 5.0, *result.MultipleOf)
 	})
 
+	t.Run("exclusive bounds from OAS 3.1", func(t *testing.T) {
+		schema := &parser.Schema{Type: "integer", Maximum: new(100.0)}
+		cfg := &paramConfig{
+			minimum:          new(1.0),
+			exclusiveMinimum: true,
+			exclusiveMaximum: true,
+		}
+		result := applyParamConstraintsToSchema(schema, cfg, parser.OASVersion310)
+		assert.Nil(t, result.Minimum)
+		assert.Nil(t, result.Maximum)
+		assert.Equal(t, 1.0, result.ExclusiveMinimum)
+		assert.Equal(t, 100.0, result.ExclusiveMaximum)
+		require.NotNil(t, schema.Maximum)
+		assert.Nil(t, schema.ExclusiveMaximum)
+	})
+
 	t.Run("all string constraints", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
 		cfg := &paramConfig{
@@ -135,7 +151,7 @@ func TestApplyParamConstraintsToSchema(t *testing.T) {
 			maxLength: new(50),
 			pattern:   "^[a-zA-Z]+$",
 		}
-		result := applyParamConstraintsToSchema(schema, cfg)
+		result := applyParamConstraintsToSchema(schema, cfg, parser.OASVersion303)
 		require.NotNil(t, result.MinLength)
 		assert.Equal(t, 1, *result.MinLength)
 		require.NotNil(t, result.MaxLength)
@@ -150,7 +166,7 @@ func TestApplyParamConstraintsToSchema(t *testing.T) {
 			maxItems:    new(10),
 			uniqueItems: true,
 		}
-		result := applyParamConstraintsToSchema(schema, cfg)
+		result := applyParamConstraintsToSchema(schema, cfg, parser.OASVersion303)
 		require.NotNil(t, result.MinItems)
 		assert.Equal(t, 1, *result.MinItems)
 		require.NotNil(t, result.MaxItems)
@@ -164,7 +180,7 @@ func TestApplyParamConstraintsToSchema(t *testing.T) {
 			enum:         []any{"a", "b", "c"},
 			defaultValue: "a",
 		}
-		result := applyParamConstraintsToSchema(schema, cfg)
+		result := applyParamConstraintsToSchema(schema, cfg, parser.OASVersion303)
 		require.Len(t, result.Enum, 3)
 		assert.Equal(t, "a", result.Enum[0])
 		assert.Equal(t, "a", result.Default)

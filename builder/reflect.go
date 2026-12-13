@@ -52,7 +52,7 @@ func (b *Builder) generateSchemaFromTypeWithName(t reflect.Type, nameOverride st
 	// Special types such as time.Time have fixed schemas and are never named.
 	if specialSchema := b.generateSpecialTypeSchema(t); specialSchema != nil {
 		if isPointer {
-			specialSchema.Nullable = true
+			b.admitNull(specialSchema)
 		}
 		return specialSchema
 	}
@@ -77,9 +77,9 @@ func (b *Builder) generateSchemaFromTypeWithName(t reflect.Type, nameOverride st
 		schema = b.generatePrimitiveSchema(t)
 	}
 
-	// Handle pointer nullability
+	// A pointer to a named struct is a bare $ref, returned above.
 	if isPointer && schema != nil {
-		schema.Nullable = true
+		b.admitNull(schema)
 	}
 
 	return schema
@@ -268,7 +268,7 @@ func (b *Builder) generateStructSchema(t reflect.Type) *parser.Schema {
 		// Apply oas tag customizations
 		oasTag := field.Tag.Get("oas")
 		if oasTag != "" {
-			fieldSchema = applyOASTag(fieldSchema, oasTag)
+			fieldSchema = b.applyOASTag(fieldSchema, oasTag)
 		}
 
 		// Apply custom field processor if set

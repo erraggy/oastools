@@ -192,8 +192,16 @@ func TestAnonymousStructInlineUses(t *testing.T) {
 				schemas := builtSchemas(t, b)
 				assert.Equal(t, []string{"builder.anonPointerHolder"}, keysOf(schemas))
 				ptr := schemas["builder.anonPointerHolder"].Properties["ptr"]
-				assertInlineObject(t, ptr, "id")
-				assert.True(t, ptr.Nullable)
+				require.NotNil(t, ptr)
+				assert.Empty(t, ptr.Ref)
+				assert.ElementsMatch(t, []string{"id"}, keysOf(ptr.Properties))
+				if v == parser.OASVersion20 {
+					assert.Equal(t, "object", ptr.Type)
+					assert.Equal(t, map[string]any{"x-nullable": true}, ptr.Extra)
+				} else {
+					assert.Equal(t, []any{"object", "null"}, ptr.Type)
+				}
+				assert.False(t, ptr.Nullable)
 			})
 
 			t.Run("map value", func(t *testing.T) {
@@ -428,8 +436,18 @@ func TestSchemaTypeNameFuncNamedAnonymousStructIsOneComponent(t *testing.T) {
 
 			assert.ElementsMatch(t, []string{"Shape", "builder.anonTwoUses"}, keysOf(schemas))
 			assertInlineObject(t, schemas["Shape"], "id")
-			for _, prop := range []string{"a", "b", "c"} {
-				assert.Equal(t, b.SchemaRef("Shape"), schemas["builder.anonTwoUses"].Properties[prop].Ref, prop)
+			props := schemas["builder.anonTwoUses"].Properties
+			for _, prop := range []string{"b", "c"} {
+				assert.Equal(t, b.SchemaRef("Shape"), props[prop].Ref, prop)
+			}
+			// OAS 2.0 ignores a keyword beside a $ref, so a's description wraps it.
+			a := props["a"]
+			assert.Equal(t, "first", a.Description)
+			if v == parser.OASVersion20 {
+				assert.Empty(t, a.Ref)
+				assert.Equal(t, []*parser.Schema{{Ref: b.SchemaRef("Shape")}}, a.AllOf)
+			} else {
+				assert.Equal(t, b.SchemaRef("Shape"), a.Ref)
 			}
 			assert.Equal(t, 1, asked)
 		})

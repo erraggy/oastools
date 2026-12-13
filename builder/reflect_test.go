@@ -200,8 +200,8 @@ func TestBuilder_generateSchema_Pointer(t *testing.T) {
 	var ptr *string
 	schema := b.generateSchema(ptr)
 
-	assert.Equal(t, "string", schema.Type)
-	assert.True(t, schema.Nullable)
+	assert.Equal(t, []any{"string", "null"}, schema.Type)
+	assert.False(t, schema.Nullable)
 }
 
 func TestBuilder_generateSchema_NestedStruct(t *testing.T) {
@@ -392,9 +392,8 @@ func TestBuilder_generateSchema_PointerToStruct(t *testing.T) {
 	var ptr *MyStruct
 	schema := b.generateSchema(ptr)
 
-	// Should return a reference with nullable
-	assert.Contains(t, schema.Ref, "builder.MyStruct")
-	// Note: nullable flag may be set differently on references
+	// A pointer to a named struct is a bare $ref.
+	assert.Equal(t, &parser.Schema{Ref: "#/components/schemas/builder.MyStruct"}, schema)
 	require.Contains(t, b.schemas, "builder.MyStruct")
 }
 

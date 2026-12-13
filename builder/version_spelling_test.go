@@ -1,0 +1,823 @@
+package builder
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/erraggy/oastools/parser"
+	"github.com/erraggy/oastools/validator"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
+)
+
+type spellingOwner struct {
+	Name string `json:"name"`
+}
+
+// spellingVersions are the versions each spelling case is built at. The OAS
+// 3.1 expectation applies to 3.2 too.
+var spellingVersions = []parser.OASVersion{
+	parser.OASVersion20, parser.OASVersion303, parser.OASVersion310, parser.OASVersion320,
+}
+
+// spellingCase builds a document and names the object in it to compare. The
+// expectations are YAML for the object at OAS 2.0, 3.0 and 3.1 and later.
+type spellingCase struct {
+	name  string
+	build func(b *Builder)
+	at    func(t *testing.T, doc map[string]any, v parser.OASVersion) any
+	oas2  string
+	oas30 string
+	oas31 string
+}
+
+// fieldCase builds the schema of value, an anonymous struct with one field
+// named f, as the component T and compares that field's schema.
+func fieldCase(name string, value any, oas2, oas30, oas31 string) spellingCase {
+	return spellingCase{
+		name:  name,
+		build: func(b *Builder) { b.RegisterTypeAs("T", value) },
+		at:    fieldAt,
+		oas2:  oas2,
+		oas30: oas30,
+		oas31: oas31,
+	}
+}
+
+// paramCase builds GET /p with one query parameter and compares it.
+func paramCase(name string, opt OperationOption, oas2, oas30, oas31 string) spellingCase {
+	return spellingCase{
+		name: name,
+		build: func(b *Builder) {
+			b.AddOperation(http.MethodGet, "/p", opt, WithResponse(http.StatusOK, nil))
+		},
+		at:    paramAt,
+		oas2:  oas2,
+		oas30: oas30,
+		oas31: oas31,
+	}
+}
+
+func fieldAt(t *testing.T, doc map[string]any, v parser.OASVersion) any {
+	t.Helper()
+	if v == parser.OASVersion20 {
+		return dig(t, doc, "definitions", "T", "properties", "f")
+	}
+	return dig(t, doc, "components", "schemas", "T", "properties", "f")
+}
+
+func paramAt(t *testing.T, doc map[string]any, _ parser.OASVersion) any {
+	t.Helper()
+	params, ok := dig(t, doc, "paths", "/p", "get", "parameters").([]any)
+	require.True(t, ok)
+	require.Len(t, params, 1)
+	return params[0]
+}
+
+func formFieldAt(t *testing.T, doc map[string]any, v parser.OASVersion) any {
+	t.Helper()
+	if v == parser.OASVersion20 {
+		return paramAt(t, doc, v)
+	}
+	return dig(t, doc, "paths", "/p", "get", "requestBody", "content",
+		"application/x-www-form-urlencoded", "schema", "properties", "f")
+}
+
+func dig(t *testing.T, node any, keys ...string) any {
+	t.Helper()
+	for _, key := range keys {
+		m, ok := node.(map[string]any)
+		require.True(t, ok, "no object at %q", key)
+		node, ok = m[key]
+		require.True(t, ok, "no member %q", key)
+	}
+	return node
+}
+
+// asJSON returns a YAML or JSON text as encoding/json reads it, so numbers,
+// booleans and strings compare by the JSON type they are written as.
+func asJSON(t *testing.T, text []byte) any {
+	t.Helper()
+	var v any
+	require.NoError(t, yaml.Unmarshal(text, &v))
+	data, err := json.Marshal(v)
+	require.NoError(t, err)
+	var out any
+	require.NoError(t, json.Unmarshal(data, &out))
+	return out
+}
+
+func requireValidText(t *testing.T, text []byte) {
+	t.Helper()
+	pr, err := parser.ParseWithOptions(parser.WithBytes(text))
+	require.NoError(t, err)
+	require.Empty(t, pr.Errors)
+	res, err := validator.ValidateWithOptions(validator.WithParsed(*pr))
+	require.NoError(t, err)
+	assert.Empty(t, res.Errors)
+}
+
+func TestSchemasSpelledForVersion(t *testing.T) {
+	ownerRef := func(v string) string {
+		return `'#/` + v + `/builder.spellingOwner'`
+	}
+	oas2Ref, oas3Ref := ownerRef("definitions"), ownerRef("components/schemas")
+
+	cases := []spellingCase{
+		fieldCase("pointer to string", struct {
+			F *string `json:"f"`
+		}{},
+			`
+type: string
+x-nullable: true
+`, `
+type: string
+nullable: true
+`, `
+type: [string, "null"]
+`),
+		fieldCase("pointer to time", struct {
+			F *time.Time `json:"f"`
+		}{},
+			`
+type: string
+format: date-time
+x-nullable: true
+`, `
+type: string
+format: date-time
+nullable: true
+`, `
+type: [string, "null"]
+format: date-time
+`),
+		fieldCase("pointer to slice", struct {
+			F *[]string `json:"f"`
+		}{},
+			`
+type: array
+items: {type: string}
+x-nullable: true
+`, `
+type: array
+items: {type: string}
+nullable: true
+`, `
+type: [array, "null"]
+items: {type: string}
+`),
+		fieldCase("pointer to map", struct {
+			F *map[string]int `json:"f"`
+		}{},
+			`
+type: object
+additionalProperties: {type: integer, format: int32}
+x-nullable: true
+`, `
+type: object
+additionalProperties: {type: integer, format: int32}
+nullable: true
+`, `
+type: [object, "null"]
+additionalProperties: {type: integer, format: int32}
+`),
+		fieldCase("slice of pointers", struct {
+			F []*string `json:"f"`
+		}{},
+			`
+type: array
+items: {type: string, x-nullable: true}
+`, `
+type: array
+items: {type: string, nullable: true}
+`, `
+type: array
+items: {type: [string, "null"]}
+`),
+		fieldCase("map of pointers", struct {
+			F map[string]*int `json:"f"`
+		}{},
+			`
+type: object
+additionalProperties: {type: integer, format: int32, x-nullable: true}
+`, `
+type: object
+additionalProperties: {type: integer, format: int32, nullable: true}
+`, `
+type: object
+additionalProperties: {type: [integer, "null"], format: int32}
+`),
+		fieldCase("pointer to any", struct {
+			F *any `json:"f"`
+		}{}, `{}`, `{}`, `{}`),
+		fieldCase("pointer to struct", struct {
+			F *spellingOwner `json:"f"`
+		}{},
+			`$ref: `+oas2Ref, `$ref: `+oas3Ref, `$ref: `+oas3Ref),
+		fieldCase("pointer with enum", struct {
+			F *string `json:"f" oas:"enum=a|b"`
+		}{},
+			`
+type: string
+enum: [a, b]
+x-nullable: true
+`, `
+type: string
+enum: [a, b]
+nullable: true
+`, `
+type: [string, "null"]
+enum: [a, b]
+`),
+		fieldCase("pointer to integer with enum", struct {
+			F *int `json:"f" oas:"enum=1|2,default=1"`
+		}{},
+			`
+type: integer
+format: int32
+enum: [1, 2]
+default: 1
+x-nullable: true
+`, `
+type: integer
+format: int32
+enum: [1, 2]
+default: 1
+nullable: true
+`, `
+type: [integer, "null"]
+format: int32
+enum: [1, 2]
+default: 1
+`),
+		fieldCase("pointer with a tag", struct {
+			F *string `json:"f" oas:"description=d"`
+		}{},
+			`
+type: string
+description: d
+x-nullable: true
+`, `
+type: string
+description: d
+nullable: true
+`, `
+type: [string, "null"]
+description: d
+`),
+		fieldCase("pointer tagged not nullable", struct {
+			F *string `json:"f" oas:"nullable=false"`
+		}{}, `type: string`, `type: string`, `type: string`),
+		fieldCase("nullable tag", struct {
+			F string `json:"f" oas:"nullable=true"`
+		}{},
+			`
+type: string
+x-nullable: true
+`, `
+type: string
+nullable: true
+`, `
+type: [string, "null"]
+`),
+		fieldCase("nullable tag on any", struct {
+			F any `json:"f" oas:"nullable=true"`
+		}{}, `{}`, `{}`, `{}`),
+		fieldCase("nullable tag on a struct", struct {
+			F spellingOwner `json:"f" oas:"nullable=true"`
+		}{},
+			`
+allOf: [{$ref: `+oas2Ref+`}]
+x-nullable: true
+`, `
+allOf: [{$ref: `+oas3Ref+`}]
+nullable: true
+`, `
+anyOf: [{$ref: `+oas3Ref+`}, {type: "null"}]
+`),
+		fieldCase("nullable tag and description on a struct", struct {
+			F spellingOwner `json:"f" oas:"nullable=true,description=d"`
+		}{},
+			`
+allOf: [{$ref: `+oas2Ref+`}]
+description: d
+x-nullable: true
+`, `
+allOf: [{$ref: `+oas3Ref+`}]
+description: d
+nullable: true
+`, `
+anyOf: [{$ref: `+oas3Ref+`}, {type: "null"}]
+description: d
+`),
+		fieldCase("description on a struct", struct {
+			F spellingOwner `json:"f" oas:"description=d"`
+		}{},
+			`
+allOf: [{$ref: `+oas2Ref+`}]
+description: d
+`, `
+allOf: [{$ref: `+oas3Ref+`}]
+description: d
+`, `
+$ref: `+oas3Ref+`
+description: d
+`),
+		fieldCase("unknown tag key on a struct", struct {
+			F spellingOwner `json:"f" oas:"minimun=3"`
+		}{},
+			`$ref: `+oas2Ref, `$ref: `+oas3Ref, `$ref: `+oas3Ref),
+		fieldCase("writeOnly and deprecated", struct {
+			F string `json:"f" oas:"writeOnly=true,deprecated=true"`
+		}{},
+			`
+type: string
+x-write-only: true
+x-deprecated: true
+`, `
+type: string
+writeOnly: true
+deprecated: true
+`, `
+type: string
+writeOnly: true
+deprecated: true
+`),
+		fieldCase("enum on integer", struct {
+			F int `json:"f" oas:"enum=1|2|3"`
+		}{},
+			`
+type: integer
+format: int32
+enum: [1, 2, 3]
+`, `
+type: integer
+format: int32
+enum: [1, 2, 3]
+`, `
+type: integer
+format: int32
+enum: [1, 2, 3]
+`),
+		fieldCase("enum on number", struct {
+			F float64 `json:"f" oas:"enum=0.5|1.5"`
+		}{},
+			`
+type: number
+format: double
+enum: [0.5, 1.5]
+`, `
+type: number
+format: double
+enum: [0.5, 1.5]
+`, `
+type: number
+format: double
+enum: [0.5, 1.5]
+`),
+		fieldCase("enum on boolean", struct {
+			F bool `json:"f" oas:"enum=true|false"`
+		}{},
+			`
+type: boolean
+enum: [true, false]
+`, `
+type: boolean
+enum: [true, false]
+`, `
+type: boolean
+enum: [true, false]
+`),
+		fieldCase("enum on string", struct {
+			F string `json:"f" oas:"enum=1|true"`
+		}{},
+			`
+type: string
+enum: ["1", "true"]
+`, `
+type: string
+enum: ["1", "true"]
+`, `
+type: string
+enum: ["1", "true"]
+`),
+		fieldCase("example on number", struct {
+			F float64 `json:"f" oas:"example=0.5"`
+		}{},
+			`
+type: number
+format: double
+example: 0.5
+`, `
+type: number
+format: double
+example: 0.5
+`, `
+type: number
+format: double
+example: 0.5
+`),
+		fieldCase("example on integer", struct {
+			F int `json:"f" oas:"example=7"`
+		}{},
+			`
+type: integer
+format: int32
+example: 7
+`, `
+type: integer
+format: int32
+example: 7
+`, `
+type: integer
+format: int32
+example: 7
+`),
+		fieldCase("example on boolean", struct {
+			F bool `json:"f" oas:"example=true"`
+		}{},
+			`
+type: boolean
+example: true
+`, `
+type: boolean
+example: true
+`, `
+type: boolean
+example: true
+`),
+		fieldCase("default that is not a boolean", struct {
+			F bool `json:"f" oas:"default=yes"`
+		}{},
+			`
+type: boolean
+default: "yes"
+`, `
+type: boolean
+default: "yes"
+`, `
+type: boolean
+default: "yes"
+`),
+		paramCase("pointer query parameter",
+			WithQueryParam("p", (*string)(nil)),
+			`
+name: p
+in: query
+type: string
+`, `
+name: p
+in: query
+schema: {type: string, nullable: true}
+`, `
+name: p
+in: query
+schema: {type: [string, "null"]}
+`),
+		paramCase("pointer query parameter with a constraint",
+			WithQueryParam("p", (*string)(nil), WithParamMinLength(1)),
+			`
+name: p
+in: query
+type: string
+minLength: 1
+`, `
+name: p
+in: query
+schema: {type: string, nullable: true, minLength: 1}
+`, `
+name: p
+in: query
+schema: {type: [string, "null"], minLength: 1}
+`),
+		paramCase("pointer query parameter with a type",
+			WithQueryParam("p", (*string)(nil), WithParamType("integer")),
+			`
+name: p
+in: query
+type: integer
+`, `
+name: p
+in: query
+schema: {type: integer, nullable: true}
+`, `
+name: p
+in: query
+schema: {type: [integer, "null"]}
+`),
+		paramCase("exclusive minimum",
+			WithQueryParam("p", 0, WithParamMinimum(0), WithParamExclusiveMinimum(true)),
+			`
+name: p
+in: query
+type: integer
+format: int32
+minimum: 0
+exclusiveMinimum: true
+`, `
+name: p
+in: query
+schema: {type: integer, format: int32, minimum: 0, exclusiveMinimum: true}
+`, `
+name: p
+in: query
+schema: {type: integer, format: int32, exclusiveMinimum: 0}
+`),
+		paramCase("exclusive maximum",
+			WithQueryParam("p", 0.0, WithParamMaximum(9), WithParamExclusiveMaximum(true)),
+			`
+name: p
+in: query
+type: number
+format: double
+maximum: 9
+exclusiveMaximum: true
+`, `
+name: p
+in: query
+schema: {type: number, format: double, maximum: 9, exclusiveMaximum: true}
+`, `
+name: p
+in: query
+schema: {type: number, format: double, exclusiveMaximum: 9}
+`),
+		paramCase("exclusive bound from the schema",
+			WithQueryParam("p", nil,
+				WithParamSchema(&parser.Schema{Type: "integer", Minimum: new(5.0), Maximum: new(9.0)}),
+				WithParamExclusiveMinimum(true), WithParamExclusiveMaximum(true)),
+			`
+name: p
+in: query
+type: integer
+minimum: 5
+exclusiveMinimum: true
+maximum: 9
+exclusiveMaximum: true
+`, `
+name: p
+in: query
+schema: {type: integer, minimum: 5, exclusiveMinimum: true, maximum: 9, exclusiveMaximum: true}
+`, `
+name: p
+in: query
+schema: {type: integer, exclusiveMinimum: 5, exclusiveMaximum: 9}
+`),
+		paramCase("exclusive flags with no bound",
+			WithQueryParam("p", 0, WithParamExclusiveMinimum(true), WithParamExclusiveMaximum(true)),
+			`
+name: p
+in: query
+type: integer
+format: int32
+exclusiveMinimum: true
+exclusiveMaximum: true
+`, `
+name: p
+in: query
+schema: {type: integer, format: int32, exclusiveMinimum: true, exclusiveMaximum: true}
+`, `
+name: p
+in: query
+schema: {type: integer, format: int32}
+`),
+		{
+			name: "exclusive minimum on a form field",
+			build: func(b *Builder) {
+				b.AddOperation(http.MethodGet, "/p",
+					WithFormParam("f", 0, WithParamMinimum(1), WithParamExclusiveMinimum(true)),
+					WithResponse(http.StatusOK, nil))
+			},
+			at: formFieldAt,
+			oas2: `
+name: f
+in: formData
+type: integer
+format: int32
+minimum: 1
+exclusiveMinimum: true
+`,
+			oas30: `{type: integer, format: int32, minimum: 1, exclusiveMinimum: true}`,
+			oas31: `{type: integer, format: int32, exclusiveMinimum: 1}`,
+		},
+		{
+			name: "pointer form field with a type",
+			build: func(b *Builder) {
+				b.AddOperation(http.MethodGet, "/p",
+					WithFormParam("f", (*string)(nil), WithParamType("integer")),
+					WithResponse(http.StatusOK, nil))
+			},
+			at: formFieldAt,
+			oas2: `
+name: f
+in: formData
+type: integer
+`,
+			oas30: `{type: integer, nullable: true}`,
+			oas31: `{type: [integer, "null"]}`,
+		},
+		{
+			name: "pointer form field with a schema",
+			build: func(b *Builder) {
+				b.AddOperation(http.MethodGet, "/p",
+					WithFormParam("f", (*string)(nil), WithParamSchema(&parser.Schema{Type: "integer"})),
+					WithResponse(http.StatusOK, nil))
+			},
+			at: formFieldAt,
+			oas2: `
+name: f
+in: formData
+type: integer
+`,
+			oas30: `{type: integer, nullable: true}`,
+			oas31: `{type: [integer, "null"]}`,
+		},
+		{
+			name: "exclusive minimum on a reusable parameter",
+			build: func(b *Builder) {
+				b.AddParameter("P", parser.ParamInQuery, "p", 0, WithParamMinimum(0), WithParamExclusiveMinimum(true))
+			},
+			at: func(t *testing.T, doc map[string]any, v parser.OASVersion) any {
+				t.Helper()
+				if v == parser.OASVersion20 {
+					return dig(t, doc, "parameters", "P")
+				}
+				return dig(t, doc, "components", "parameters", "P")
+			},
+			oas2: `
+name: p
+in: query
+type: integer
+format: int32
+minimum: 0
+exclusiveMinimum: true
+`,
+			oas30: `
+name: p
+in: query
+schema: {type: integer, format: int32, minimum: 0, exclusiveMinimum: true}
+`,
+			oas31: `
+name: p
+in: query
+schema: {type: integer, format: int32, exclusiveMinimum: 0}
+`,
+		},
+		fieldCase("writeOnly and deprecated written as false", struct {
+			F string `json:"f" oas:"writeOnly=false,deprecated=false"`
+		}{}, `type: string`, `type: string`, `type: string`),
+		fieldCase("nullable off and a description on a struct", struct {
+			F spellingOwner `json:"f" oas:"nullable=false,description=d"`
+		}{},
+			`
+allOf: [{$ref: `+oas2Ref+`}]
+description: d
+`, `
+allOf: [{$ref: `+oas3Ref+`}]
+description: d
+`, `
+$ref: `+oas3Ref+`
+description: d
+`),
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, v := range spellingVersions {
+				t.Run(v.String(), func(t *testing.T) {
+					want := tc.oas31
+					switch {
+					case v == parser.OASVersion20:
+						want = tc.oas2
+					case v < parser.OASVersion310:
+						want = tc.oas30
+					}
+					expected := asJSON(t, []byte(want))
+
+					b := New(v).SetTitle("t").SetVersion("1")
+					tc.build(b)
+
+					jsonText, err := b.MarshalJSON()
+					require.NoError(t, err)
+					yamlText, err := b.MarshalYAML()
+					require.NoError(t, err)
+					for format, text := range map[string][]byte{"json": jsonText, "yaml": yamlText} {
+						doc, ok := asJSON(t, text).(map[string]any)
+						require.True(t, ok)
+						assert.Equal(t, expected, tc.at(t, doc, v), format)
+						requireValidText(t, text)
+					}
+				})
+			}
+		})
+	}
+}
+
+// An OAS 2.0 body parameter carries a schema, and its exclusive bound is the
+// boolean OAS 2.0 defines.
+func TestExclusiveBoundOnOAS2BodyParameter(t *testing.T) {
+	b := New(parser.OASVersion20).SetTitle("t").SetVersion("1")
+	b.AddParameter("B", parser.ParamInBody, "b", 0, WithParamMinimum(0), WithParamExclusiveMinimum(true),
+		WithParamMaximum(9), WithParamExclusiveMaximum(true))
+
+	text, err := b.MarshalJSON()
+	require.NoError(t, err)
+	doc, ok := asJSON(t, text).(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, asJSON(t, []byte(`
+type: integer
+format: int32
+minimum: 0
+exclusiveMinimum: true
+maximum: 9
+exclusiveMaximum: true
+`)), dig(t, doc, "parameters", "B", "schema"))
+}
+
+func TestHasType(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  any
+		want bool
+	}{
+		{"no type", nil, false},
+		{"empty string", "", false},
+		{"string", "string", true},
+		{"empty list", []any{}, false},
+		{"list", []any{"string", "null"}, true},
+		{"empty string list", []string{}, false},
+		{"string list", []string{"string"}, true},
+		{"not a type", 5, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, hasType(tt.typ))
+		})
+	}
+}
+
+func TestSoleType(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  any
+		want string
+	}{
+		{"no type", nil, ""},
+		{"string", "integer", "integer"},
+		{"null alone", "null", ""},
+		{"one type and null", []any{"integer", "null"}, "integer"},
+		{"null first", []string{"null", "integer"}, "integer"},
+		{"the same type twice", []any{"integer", "integer"}, "integer"},
+		{"two types", []any{"integer", "string"}, ""},
+		{"null alone in a list", []any{"null"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, soleType(&parser.Schema{Type: tt.typ}))
+		})
+	}
+	assert.Empty(t, soleType(nil))
+}
+
+func TestExcludeNull(t *testing.T) {
+	tests := []struct {
+		name string
+		in   *parser.Schema
+		want *parser.Schema
+	}{
+		{"type list", &parser.Schema{Type: []any{"string", "null"}}, &parser.Schema{Type: "string"}},
+		{"several types", &parser.Schema{Type: []any{"string", "null", "integer"}}, &parser.Schema{Type: []any{"string", "integer"}}},
+		{"null alone", &parser.Schema{Type: "null"}, &parser.Schema{Type: "null"}},
+		{"no null", &parser.Schema{Type: "string"}, &parser.Schema{Type: "string"}},
+		{"nullable keyword", &parser.Schema{Type: "string", Nullable: true}, &parser.Schema{Type: "string"}},
+		{
+			"extension",
+			&parser.Schema{Type: "string", Extra: map[string]any{xNullable: true, "x-other": 1}},
+			&parser.Schema{Type: "string", Extra: map[string]any{"x-other": 1}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			excludeNull(tt.in)
+			assert.Equal(t, tt.want, tt.in)
+		})
+	}
+
+	t.Run("a shared type list is not edited", func(t *testing.T) {
+		shared := []any{"string", "null"}
+		s := &parser.Schema{Type: shared}
+		excludeNull(s)
+		assert.Equal(t, []any{"string", "null"}, shared)
+	})
+}
+
+func TestCopySchemaCopiesAStringTypeList(t *testing.T) {
+	original := &parser.Schema{Type: []string{"string", "null"}}
+	result := copySchema(original)
+	types, ok := result.Type.([]string)
+	require.True(t, ok)
+	types[0] = "integer"
+	assert.Equal(t, []string{"string", "null"}, original.Type)
+}

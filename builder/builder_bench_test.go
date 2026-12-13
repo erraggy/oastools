@@ -234,12 +234,13 @@ func BenchmarkBuilderMarshal(b *testing.B) {
 // BenchmarkOASTag benchmarks OAS tag parsing and application
 func BenchmarkOASTag(b *testing.B) {
 	b.Run("Apply", func(b *testing.B) {
+		builder := New(parser.OASVersion320)
 		schema := &parser.Schema{Type: "string"}
 		tag := "description=Test description,minLength=1,maxLength=100,pattern=^[a-z]+$"
 
 		b.ReportAllocs()
 		for b.Loop() {
-			_ = applyOASTag(schema, tag)
+			_ = builder.applyOASTag(schema, tag)
 		}
 	})
 

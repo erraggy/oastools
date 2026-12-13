@@ -483,3 +483,29 @@ func TestBuilder_DeduplicateSchemas_UnreferencedTogetherStillMerges(t *testing.T
 	assert.Equal(t, "#/components/schemas/Address", order.Properties["billTo"].Ref)
 	assert.Equal(t, "#/components/schemas/ShippingAddress", order.Properties["shipTo"].Ref)
 }
+
+// Two OAS 2.0 schemas that differ only in an extension the builder writes for a
+// keyword OAS 2.0 lacks are different schemas.
+func TestBuilder_WithSemanticDeduplication_OAS2KeepsExtensionsApart(t *testing.T) {
+	type Plain struct {
+		F string  `json:"f"`
+		G *string `json:"g,omitempty"`
+	}
+	type Marked struct {
+		F string  `json:"f" oas:"writeOnly=true"`
+		G *string `json:"g,omitempty"`
+	}
+	type Required struct {
+		F string `json:"f"`
+		G string `json:"g,omitempty"`
+	}
+
+	b := New(parser.OASVersion20, WithSemanticDeduplication(true)).SetTitle("t").SetVersion("1")
+	b.AddOperation("GET", "/a", WithResponse(200, Plain{}))
+	b.AddOperation("GET", "/b", WithResponse(200, Marked{}))
+	b.AddOperation("GET", "/c", WithResponse(200, Required{}))
+
+	doc, err := b.BuildOAS2()
+	require.NoError(t, err)
+	assert.Len(t, doc.Definitions, 3)
+}

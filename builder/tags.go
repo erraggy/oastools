@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -117,9 +118,9 @@ func parseOASTag(tag string) map[string]string {
 	return result
 }
 
-// applyOASTag applies oas tag options to a schema.
+// applyOASTag applies oas tag options to a schema, spelled for b's version.
 // Returns a new schema with the tag options applied.
-func applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
+func (b *Builder) applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
 	opts := parseOASTag(tag)
 	if len(opts) == 0 {
 		return schema
@@ -127,6 +128,8 @@ func applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
 
 	// Create a copy to avoid modifying the original
 	result := copySchema(schema)
+	// Read before null is admitted, which turns the type into a list from OAS 3.1.
+	valueType := soleType(result)
 
 	for key, value := range opts {
 		switch key {
@@ -141,7 +144,7 @@ func applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
 			enumValues := strings.Split(value, "|")
 			result.Enum = make([]any, len(enumValues))
 			for i, v := range enumValues {
-				result.Enum[i] = strings.TrimSpace(v)
+				result.Enum[i] = parseTagValue(strings.TrimSpace(v), valueType)
 			}
 
 		case minimumKeyword:
@@ -181,54 +184,70 @@ func applyOASTag(schema *parser.Schema, tag string) *parser.Schema {
 			result.ReadOnly = value == "true"
 
 		case "writeOnly":
-			result.WriteOnly = value == "true"
-
-		case "nullable":
-			result.Nullable = value == "true"
+			result.WriteOnly = b.setFlag(result, "x-write-only", value == "true")
 
 		case "deprecated":
-			result.Deprecated = value == "true"
+			result.Deprecated = b.setFlag(result, "x-deprecated", value == "true")
 
 		case "example":
-			// Try to parse as JSON, otherwise use as string
-			result.Example = value
+			result.Example = parseTagValue(value, valueType)
 
 		case "title":
 			result.Title = value
 
 		case defaultKeyword:
-			// Try to parse as appropriate type based on schema type
-			result.Default = parseDefaultValue(value, result.Type)
+			result.Default = parseTagValue(value, valueType)
 		}
 	}
+
+	// Applied last: admitting null changes the type the values above are read by.
+	nullable, written := opts["nullable"]
+	if nullable == "true" {
+		b.admitNull(result)
+		return result
+	}
+	if written {
+		excludeNull(result)
+	}
+	b.wrapRef(result)
 
 	return result
 }
 
-// copySchema creates a shallow copy of a schema.
-// Note: This is sufficient for tag application since we only modify top-level fields.
+// setFlag returns the value for a boolean keyword OAS 2.0 lacks. At OAS 2.0 that
+// is always false, and a true flag is written to s as the extension instead.
+func (b *Builder) setFlag(s *parser.Schema, extension string, on bool) bool {
+	if b.version != parser.OASVersion20 {
+		return on
+	}
+	if on {
+		if s.Extra == nil {
+			s.Extra = make(map[string]any, 1)
+		}
+		s.Extra[extension] = true
+	}
+	return false
+}
+
+// copySchema returns a copy of s that can be changed at the top level without
+// changing s: its type list, enum, required list, extensions and bounds are
+// copied too. Subschemas are shared.
 func copySchema(s *parser.Schema) *parser.Schema {
 	if s == nil {
 		return nil
 	}
 
-	// Copy the basic fields
-	result := &parser.Schema{
-		Ref:         s.Ref,
-		Type:        s.Type,
-		Format:      s.Format,
-		Title:       s.Title,
-		Description: s.Description,
-		Default:     s.Default,
-		Nullable:    s.Nullable,
-		ReadOnly:    s.ReadOnly,
-		WriteOnly:   s.WriteOnly,
-		Deprecated:  s.Deprecated,
-		Pattern:     s.Pattern,
-		UniqueItems: s.UniqueItems,
+	result := *s
+	switch t := s.Type.(type) {
+	case []any:
+		result.Type = slices.Clone(t)
+	case []string:
+		result.Type = slices.Clone(t)
 	}
+	result.Enum = slices.Clone(s.Enum)
+	result.Required = slices.Clone(s.Required)
+	result.Extra = parser.DeepCopyExtensions(s.Extra)
 
-	// Deep copy pointer fields using generic helper
 	result.Minimum = copyPtr(s.Minimum)
 	result.Maximum = copyPtr(s.Maximum)
 	result.MinLength = copyPtr(s.MinLength)
@@ -238,55 +257,40 @@ func copySchema(s *parser.Schema) *parser.Schema {
 	result.MinProperties = copyPtr(s.MinProperties)
 	result.MaxProperties = copyPtr(s.MaxProperties)
 	result.MultipleOf = copyPtr(s.MultipleOf)
-	result.ExclusiveMaximum = s.ExclusiveMaximum
-	result.ExclusiveMinimum = s.ExclusiveMinimum
 
-	// Deep copy slices that might be modified
-	if s.Enum != nil {
-		result.Enum = make([]any, len(s.Enum))
-		copy(result.Enum, s.Enum)
-	}
-	if s.Required != nil {
-		result.Required = make([]string, len(s.Required))
-		copy(result.Required, s.Required)
-	}
-	// Copy slices (shallow reference for immutable schemas)
-	result.Examples = s.Examples
-	result.AllOf = s.AllOf
-	result.AnyOf = s.AnyOf
-	result.OneOf = s.OneOf
-
-	// Copy maps (shallow reference)
-	result.Properties = s.Properties
-	result.PatternProperties = s.PatternProperties
-	result.DependentRequired = s.DependentRequired
-	result.DependentSchemas = s.DependentSchemas
-
-	// Copy other fields
-	result.Items = s.Items
-	result.AdditionalProperties = s.AdditionalProperties
-	result.AdditionalItems = s.AdditionalItems
-	result.Not = s.Not
-	result.If = s.If
-	result.Then = s.Then
-	result.Else = s.Else
-	result.Discriminator = s.Discriminator
-	result.XML = s.XML
-	result.ExternalDocs = s.ExternalDocs
-	result.Example = s.Example
-
-	return result
+	return &result
 }
 
-// parseDefaultValue attempts to parse a default value string
-// based on the schema type.
-func parseDefaultValue(value string, schemaType any) any {
-	typeStr, ok := schemaType.(string)
-	if !ok {
-		return value
+// soleType returns the one type a schema names beside null, or "" when it names
+// none or several. OAS 2.0 holds a single type, and picking one of several
+// would reject values the schema admits.
+func soleType(schema *parser.Schema) string {
+	if schema == nil {
+		return ""
 	}
+	if t, ok := schema.Type.(string); ok {
+		if t == "null" {
+			return ""
+		}
+		return t
+	}
+	var found string
+	for _, t := range schemautil.GetSchemaTypes(schema) {
+		if t == "null" || t == found {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = t
+	}
+	return found
+}
 
-	switch typeStr {
+// parseTagValue reads a tag's value as a value of typ, a schema's sole type: an
+// integer, number or boolean when it parses as one, and the text otherwise.
+func parseTagValue(value, typ string) any {
+	switch typ {
 	case "integer":
 		if n, err := strconv.ParseInt(value, 10, 64); err == nil {
 			return n
@@ -296,7 +300,12 @@ func parseDefaultValue(value string, schemaType any) any {
 			return f
 		}
 	case "boolean":
-		return value == "true"
+		switch value {
+		case "true":
+			return true
+		case "false":
+			return false
+		}
 	}
 
 	return value

@@ -63,21 +63,22 @@ func TestParseOASTag(t *testing.T) {
 }
 
 func TestApplyOASTag(t *testing.T) {
+	b := New(parser.OASVersion320)
 	t.Run("description", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "description=Test description")
+		result := b.applyOASTag(schema, "description=Test description")
 		assert.Equal(t, "Test description", result.Description)
 	})
 
 	t.Run("format", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "format=email")
+		result := b.applyOASTag(schema, "format=email")
 		assert.Equal(t, "email", result.Format)
 	})
 
 	t.Run("enum", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "enum=admin|user|guest")
+		result := b.applyOASTag(schema, "enum=admin|user|guest")
 		require.Len(t, result.Enum, 3)
 		assert.Equal(t, "admin", result.Enum[0])
 		assert.Equal(t, "user", result.Enum[1])
@@ -86,7 +87,7 @@ func TestApplyOASTag(t *testing.T) {
 
 	t.Run("minimum/maximum", func(t *testing.T) {
 		schema := &parser.Schema{Type: "integer"}
-		result := applyOASTag(schema, "minimum=0,maximum=100")
+		result := b.applyOASTag(schema, "minimum=0,maximum=100")
 		require.NotNil(t, result.Minimum)
 		require.NotNil(t, result.Maximum)
 		assert.Equal(t, float64(0), *result.Minimum)
@@ -95,7 +96,7 @@ func TestApplyOASTag(t *testing.T) {
 
 	t.Run("minLength/maxLength", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "minLength=1,maxLength=50")
+		result := b.applyOASTag(schema, "minLength=1,maxLength=50")
 		require.NotNil(t, result.MinLength)
 		require.NotNil(t, result.MaxLength)
 		assert.Equal(t, 1, *result.MinLength)
@@ -104,13 +105,13 @@ func TestApplyOASTag(t *testing.T) {
 
 	t.Run("pattern", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "pattern=^[a-z]+$")
+		result := b.applyOASTag(schema, "pattern=^[a-z]+$")
 		assert.Equal(t, "^[a-z]+$", result.Pattern)
 	})
 
 	t.Run("minItems/maxItems", func(t *testing.T) {
 		schema := &parser.Schema{Type: "array"}
-		result := applyOASTag(schema, "minItems=1,maxItems=10")
+		result := b.applyOASTag(schema, "minItems=1,maxItems=10")
 		require.NotNil(t, result.MinItems)
 		require.NotNil(t, result.MaxItems)
 		assert.Equal(t, 1, *result.MinItems)
@@ -119,61 +120,63 @@ func TestApplyOASTag(t *testing.T) {
 
 	t.Run("readOnly", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "readOnly=true")
+		result := b.applyOASTag(schema, "readOnly=true")
 		assert.True(t, result.ReadOnly)
 	})
 
 	t.Run("writeOnly", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "writeOnly=true")
+		result := b.applyOASTag(schema, "writeOnly=true")
 		assert.True(t, result.WriteOnly)
 	})
 
 	t.Run("nullable", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "nullable=true")
-		assert.True(t, result.Nullable)
+		result := b.applyOASTag(schema, "nullable=true")
+		assert.False(t, result.Nullable)
+		assert.Equal(t, []any{"string", "null"}, result.Type)
+		assert.Equal(t, "string", schema.Type)
 	})
 
 	t.Run("deprecated", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "deprecated=true")
+		result := b.applyOASTag(schema, "deprecated=true")
 		assert.True(t, result.Deprecated)
 	})
 
 	t.Run("title", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "title=My Title")
+		result := b.applyOASTag(schema, "title=My Title")
 		assert.Equal(t, "My Title", result.Title)
 	})
 
 	t.Run("default string", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "default=hello")
+		result := b.applyOASTag(schema, "default=hello")
 		assert.Equal(t, "hello", result.Default)
 	})
 
 	t.Run("default integer", func(t *testing.T) {
 		schema := &parser.Schema{Type: "integer"}
-		result := applyOASTag(schema, "default=42")
+		result := b.applyOASTag(schema, "default=42")
 		assert.Equal(t, int64(42), result.Default)
 	})
 
 	t.Run("default boolean", func(t *testing.T) {
 		schema := &parser.Schema{Type: "boolean"}
-		result := applyOASTag(schema, "default=true")
+		result := b.applyOASTag(schema, "default=true")
 		assert.Equal(t, true, result.Default)
 	})
 
 	t.Run("example", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "example=test@example.com")
+		result := b.applyOASTag(schema, "example=test@example.com")
 		assert.Equal(t, "test@example.com", result.Example)
 	})
 
 	t.Run("multiple options", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string"}
-		result := applyOASTag(schema, "description=Email address,format=email,minLength=5,maxLength=100")
+		result := b.applyOASTag(schema, "description=Email address,format=email,minLength=5,maxLength=100")
 		assert.Equal(t, "Email address", result.Description)
 		assert.Equal(t, "email", result.Format)
 		require.NotNil(t, result.MinLength)
@@ -184,7 +187,7 @@ func TestApplyOASTag(t *testing.T) {
 
 	t.Run("does not modify original", func(t *testing.T) {
 		schema := &parser.Schema{Type: "string", Description: "original"}
-		result := applyOASTag(schema, "description=modified")
+		result := b.applyOASTag(schema, "description=modified")
 		assert.Equal(t, "original", schema.Description)
 		assert.Equal(t, "modified", result.Description)
 	})
@@ -234,6 +237,22 @@ func TestCopySchema(t *testing.T) {
 	t.Run("nil", func(t *testing.T) {
 		result := copySchema(nil)
 		assert.Nil(t, result)
+	})
+
+	t.Run("type list and extensions", func(t *testing.T) {
+		original := &parser.Schema{
+			Type:  []any{"string", "null"},
+			Const: "c",
+			Extra: map[string]any{"x-nullable": true},
+		}
+
+		result := copySchema(original)
+		assert.Equal(t, original, result)
+
+		result.Type.([]any)[0] = "integer"
+		result.Extra["x-other"] = 1
+		assert.Equal(t, []any{"string", "null"}, original.Type)
+		assert.Equal(t, map[string]any{"x-nullable": true}, original.Extra)
 	})
 
 	t.Run("basic copy", func(t *testing.T) {
@@ -424,23 +443,26 @@ func TestIntegration_OASTagsOnStruct(t *testing.T) {
 	assert.NotContains(t, schema.Required, "age") // Has omitempty
 }
 
-func TestParseDefaultValue(t *testing.T) {
+func TestParseTagValue(t *testing.T) {
 	testCases := []struct {
 		value      string
-		schemaType any
+		schemaType string
 		expected   any
 	}{
 		{"hello", "string", "hello"},
 		{"42", "integer", int64(42)},
+		{"1.5", "integer", "1.5"},
 		{"3.14", "number", 3.14},
+		{"pi", "number", "pi"},
 		{"true", "boolean", true},
 		{"false", "boolean", false},
-		{"123", nil, "123"}, // Unknown type returns string
+		{"yes", "boolean", "yes"},
+		{"123", "", "123"}, // Unknown type returns string
 	}
 
 	for _, tc := range testCases {
-		t.Run(tc.value, func(t *testing.T) {
-			result := parseDefaultValue(tc.value, tc.schemaType)
+		t.Run(tc.schemaType+"/"+tc.value, func(t *testing.T) {
+			result := parseTagValue(tc.value, tc.schemaType)
 			assert.Equal(t, tc.expected, result)
 		})
 	}

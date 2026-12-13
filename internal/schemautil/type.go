@@ -5,7 +5,11 @@
 // OAS 3.1+ (array types for nullable support).
 package schemautil
 
-import "github.com/erraggy/oastools/parser"
+import (
+	"slices"
+
+	"github.com/erraggy/oastools/parser"
+)
 
 // GetSchemaTypes returns the type(s) from a schema, handling both
 // string (OAS 2.0/3.0) and []any (OAS 3.1+) representations.
@@ -64,4 +68,37 @@ func IsNullable(schema *parser.Schema) bool {
 		}
 	}
 	return false
+}
+
+// WithNullType returns the value of `type` that also admits null, and whether
+// there was a type to add it to. It may append to the slice it is given.
+func WithNullType(typ any) (any, bool) {
+	const null = "null"
+	switch t := typ.(type) {
+	case string:
+		switch t {
+		case "":
+			return typ, false
+		case null:
+			return typ, true
+		}
+		return []any{t, null}, true
+	case []any:
+		if len(t) == 0 {
+			return typ, false
+		}
+		if slices.Contains(t, any(null)) {
+			return typ, true
+		}
+		return append(t, null), true
+	case []string:
+		if len(t) == 0 {
+			return typ, false
+		}
+		if slices.Contains(t, null) {
+			return typ, true
+		}
+		return append(t, null), true
+	}
+	return typ, false
 }

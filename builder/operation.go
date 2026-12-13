@@ -1017,19 +1017,19 @@ func (b *Builder) buildFormParamSchema(formParams []*formParamBuilder) *parser.S
 			propSchema = b.generateSchema(formParam.pType)
 
 			// Apply constraints to the property schema
-			propSchema = applyParamConstraintsToSchema(propSchema, formParam.config)
+			propSchema = applyParamConstraintsToSchema(propSchema, formParam.config, b.version)
 
 			// Apply type/format overrides (schemaOverride takes precedence)
 			if formParam.config.schemaOverride != nil {
 				if typeStr, ok := formParam.config.schemaOverride.Type.(string); ok {
-					propSchema.Type = typeStr
+					overrideType(propSchema, typeStr)
 				}
 				if formParam.config.schemaOverride.Format != "" {
 					propSchema.Format = formParam.config.schemaOverride.Format
 				}
 			} else {
 				if formParam.config.typeOverride != "" {
-					propSchema.Type = formParam.config.typeOverride
+					overrideType(propSchema, formParam.config.typeOverride)
 				}
 				if formParam.config.formatOverride != "" {
 					propSchema.Format = formParam.config.formatOverride
