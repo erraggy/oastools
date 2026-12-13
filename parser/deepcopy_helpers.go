@@ -94,12 +94,19 @@ func deepCopyJSONValue(v any) any {
 	case string, bool, float64, int, int64, float32, int32, int16, int8, uint, uint64, uint32, uint16, uint8:
 		return t // Primitives copy by value
 	case []any:
+		// A nil list is absent and an empty one is written, so nil stays nil.
+		if t == nil {
+			return t
+		}
 		cp := make([]any, len(t))
 		for i, item := range t {
 			cp[i] = deepCopyJSONValue(item)
 		}
 		return cp
 	case map[string]any:
+		if t == nil {
+			return t
+		}
 		cp := make(map[string]any, len(t))
 		for k, item := range t {
 			cp[k] = deepCopyJSONValue(item)
@@ -141,12 +148,25 @@ func deepCopyExtensions(v map[string]any) map[string]any {
 // DeepCopyExtensions deep copies an Extra map, the field every OAS object uses
 // to carry specification extensions and any other field the struct does not
 // name. A nil map copies to nil, so an object with no extensions does not gain
-// an empty one.
+// an empty one. The values the parsers decode (maps, slices and scalars) are
+// copied deeply, and a nil list or map inside one stays nil. A value of
+// another Go type, set from code, is placed in the copy as it is, so the copy
+// and the source share it.
 //
 // Use it when building an object field by field from an existing one: assigning
 // the map directly leaves both objects sharing it.
 func DeepCopyExtensions(v map[string]any) map[string]any {
 	return deepCopyExtensions(v)
+}
+
+// DeepCopyExtensionValue copies one value of an Extra map, as
+// DeepCopyExtensions copies each: a value the parsers decode (a map, a slice or
+// a scalar) is copied deeply, a nil list or map is returned nil, and a value of
+// another Go type, set from code, is returned as it is, so the copy and the
+// source share it. Use it to place a single key from one object's Extra into
+// another's without copying the rest of the map.
+func DeepCopyExtensionValue(v any) any {
+	return deepCopyJSONValue(v)
 }
 
 // DeepCopySecurityRequirements deep copies a slice of SecurityRequirement, both

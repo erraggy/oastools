@@ -48,6 +48,33 @@ const (
 	WarnHandlerError WarningCategory = "handler_error"
 	// WarnHandlerResolution indicates a collision handler resolved with a message.
 	WarnHandlerResolution WarningCategory = "handler_resolution"
+	// WarnExtensionCollision indicates two documents gave a specification
+	// extension on the document root or on components different values.
+	WarnExtensionCollision WarningCategory = "extension_collision"
+	// WarnSelfDropped indicates a later document's OAS 3.2 $self differs from
+	// the joined document's and was dropped.
+	WarnSelfDropped WarningCategory = "self_dropped"
+	// WarnRelativeRefsRebased indicates a later document holds relative
+	// references that the $self the join keeps from the first document gives
+	// another base: the document has no OAS 3.2 $self of its own, or states the
+	// same relative one. A join that keeps no $self gives no such warning.
+	WarnRelativeRefsRebased WarningCategory = "relative_refs_rebased"
+	// WarnUnrecognizedKeysDropped indicates a document's root or components
+	// held keys that are neither defined by the specification nor extensions
+	// (beginning "x-"), which the joined document does not carry.
+	WarnUnrecognizedKeysDropped WarningCategory = "unrecognized_keys_dropped"
+	// WarnServersExtensionDropped indicates the root x-servers of an OAS 2.0
+	// document was not kept: the joined root keeps it only from the documents
+	// with paths, when they all state one list and the join moved neither a
+	// path key nor schemes.
+	WarnServersExtensionDropped WarningCategory = "servers_extension_dropped"
+)
+
+// contextFirstFile and contextSecondFile are the Context keys naming the
+// document that wrote a value first and the later one a warning concerns.
+const (
+	contextFirstFile  = "first_file"
+	contextSecondFile = "second_file"
 )
 
 // JoinWarning represents a structured warning from the joiner package.
@@ -114,9 +141,9 @@ func NewPathCollisionWarning(path, resolution, firstFile, secondFile string, lin
 		Column:     col,
 		Severity:   severity.SeverityWarning,
 		Context: map[string]any{
-			"first_file":  firstFile,
-			"second_file": secondFile,
-			"resolution":  resolution,
+			contextFirstFile:  firstFile,
+			contextSecondFile: secondFile,
+			"resolution":      resolution,
 		},
 	}
 }
@@ -132,10 +159,180 @@ func NewWebhookCollisionWarning(webhookName, resolution, firstFile, secondFile s
 		Column:     col,
 		Severity:   severity.SeverityWarning,
 		Context: map[string]any{
-			"first_file":  firstFile,
-			"second_file": secondFile,
-			"resolution":  resolution,
+			contextFirstFile:  firstFile,
+			contextSecondFile: secondFile,
+			"resolution":      resolution,
 		},
+	}
+}
+
+// NewExtensionCollisionWarning creates a warning for a key two documents gave
+// different values on an object whose Extra the join merges. object names where
+// the key is written: "the document root" or "components". path is the key's
+// dot-joined path.
+func NewExtensionCollisionWarning(key, object, path, resolution, firstFile, secondFile string, line, col int) *JoinWarning {
+	return &JoinWarning{
+		Category:   WarnExtensionCollision,
+		Path:       path,
+		Message:    fmt.Sprintf("extension '%s' on %s %s: %s -> %s", key, object, resolution, firstFile, secondFile),
+		SourceFile: secondFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"object":          object,
+			"key":             key,
+			contextFirstFile:  firstFile,
+			contextSecondFile: secondFile,
+			"resolution":      resolution,
+		},
+	}
+}
+
+// serversExtension is the root extension in which an OAS 2.0 document converted
+// from OAS 3.x keeps its servers list.
+const serversExtension = "x-servers"
+
+// newServersExtensionDroppedWarning reports that the joined root does not hold
+// the root x-servers the named documents wrote.
+func newServersExtensionDroppedWarning(documents []string) *JoinWarning {
+	return &JoinWarning{
+		Category: WarnServersExtensionDropped,
+		Path:     serversExtension,
+		Message: fmt.Sprintf("%s on the document root of %s is not kept: the joined document keeps %s only from the "+
+			"documents with paths, and only when every one of them states the same list and the join leaves where "+
+			"they are served as written", serversExtension, strings.Join(documents, ", "), serversExtension),
+		SourceFile: documents[0],
+		Severity:   severity.SeverityWarning,
+		Context:    map[string]any{"documents": documents},
+	}
+}
+
+// NewSelfDroppedWarning creates a warning for a later document's $self that
+// differs from the one the joined document keeps, which is kept and is the
+// first document's (empty when it declares none).
+func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
+	keptText := "no $self"
+	if kept != "" {
+		keptText = "'" + kept + "'"
+	}
+	return &JoinWarning{
+		Category: WarnSelfDropped,
+		Path:     "$self",
+		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document keeps %s from %s, "+
+			"and relative references in %s were written against the one dropped",
+			dropped, secondFile, keptText, firstFile, secondFile),
+		SourceFile: secondFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"dropped":         dropped,
+			"kept":            kept,
+			contextFirstFile:  firstFile,
+			contextSecondFile: secondFile,
+		},
+	}
+}
+
+// NewRelativeRefsRebasedWarning creates a warning for a later document that has
+// no $self of its own and holds count relative references ($ref or
+// operationRef values, counted as the joiner's relativeRefs counts them), which
+// in the joined document resolve against kept, the $self the joined document
+// keeps from firstFile. example is the first of them in sorted order.
+func NewRelativeRefsRebasedWarning(example string, count int, kept, firstFile, secondFile string) *JoinWarning {
+	refs, pronoun := relativeRefsPhrase(example, count, "now resolves", "now resolve")
+	return relativeRefsWarning(fmt.Sprintf("%s has no $self of its own, so its %s against the $self '%s' the joined "+
+		"document keeps from %s: resolve or rebase %s before joining", secondFile, refs, kept, firstFile, pronoun),
+		example, count, kept, firstFile, secondFile)
+}
+
+// NewSameRelativeSelfWarning creates a warning for a later document that states
+// the same relative $self as the first document, self, and holds count
+// relative references (counted as NewRelativeRefsRebasedWarning counts them).
+// A relative $self names a base only together with where its document was
+// fetched from, which the join cannot know, so those references may resolve
+// elsewhere in the joined document. example is the first of them in sorted
+// order.
+func NewSameRelativeSelfWarning(example string, count int, self, firstFile, secondFile string) *JoinWarning {
+	refs, pronoun := relativeRefsPhrase(example, count, "may resolve", "may resolve")
+	return relativeRefsWarning(fmt.Sprintf("%s states the same relative $self '%s' as %s, which names a base only "+
+		"with where each document was fetched from, so its %s elsewhere in the joined document: resolve or rebase "+
+		"%s before joining", secondFile, self, firstFile, refs, pronoun),
+		example, count, self, firstFile, secondFile)
+}
+
+// relativeRefsPhrase names count relative references by example, followed by
+// one of the verbs, and returns the pronoun that refers back to them.
+func relativeRefsPhrase(example string, count int, verbOne, verbMany string) (refs, pronoun string) {
+	if count == 1 {
+		return fmt.Sprintf("relative reference '%s' %s", example, verbOne), "it"
+	}
+	return fmt.Sprintf("%d relative references (the first is '%s') %s", count, example, verbMany), "them"
+}
+
+// relativeRefsWarning is a WarnRelativeRefsRebased warning with message about
+// secondFile's relative references, whose base is kept, from firstFile.
+func relativeRefsWarning(message, example string, count int, kept, firstFile, secondFile string) *JoinWarning {
+	return &JoinWarning{
+		Category:   WarnRelativeRefsRebased,
+		Path:       "$self",
+		Message:    message,
+		SourceFile: secondFile,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"example":         example,
+			"count":           count,
+			"kept":            kept,
+			contextFirstFile:  firstFile,
+			contextSecondFile: secondFile,
+		},
+	}
+}
+
+// NewUnrecognizedKeysDroppedWarning creates a warning for the keys, in sorted
+// order, that sourceFile wrote on object ("the document root" or "components")
+// and the joined document does not carry, since none of them is a
+// specification extension. path is the dot-joined path of the first key, and
+// line and col its location.
+func NewUnrecognizedKeysDroppedWarning(keys []string, object, path, sourceFile string, line, col int) *JoinWarning {
+	noun, verb := "key", "is"
+	if len(keys) != 1 {
+		noun, verb = "keys", "are"
+	}
+	return &JoinWarning{
+		Category: WarnUnrecognizedKeysDropped,
+		Path:     path,
+		Message: fmt.Sprintf("unrecognized %s '%s' on %s of %s %s not kept: the joined document carries only "+
+			"specification extensions (keys beginning x-)", noun, strings.Join(keys, "', '"), object, sourceFile, verb),
+		SourceFile: sourceFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"keys":   keys,
+			"object": object,
+		},
+	}
+}
+
+// newSchemesNotStatedWarning reports the paths of sourceFile, in sorted order,
+// whose operations could not be given its schemes: each path item is a $ref to
+// one outside the document's paths, which holds the operations.
+func newSchemesNotStatedWarning(sourceFile string, schemes, keys []string) *JoinWarning {
+	where := fmt.Sprintf("path '%s', since it is", keys[0])
+	if len(keys) != 1 {
+		where = fmt.Sprintf("paths '%s', since each is", strings.Join(keys, "', '"))
+	}
+	return &JoinWarning{
+		Category: WarnSchemesPerOperation,
+		Path:     "schemes",
+		Message: fmt.Sprintf("the schemes of %s (%s) are not stated on the operations of %s a $ref to a path item outside the document's paths: "+
+			"those operations are served over the scheme the joined document is fetched with",
+			sourceFile, strings.Join(schemes, ", "), where),
+		SourceFile: sourceFile,
+		Severity:   severity.SeverityWarning,
+		Context:    map[string]any{"schemes": schemes, "paths": keys},
 	}
 }
 
@@ -151,8 +348,8 @@ func NewSchemaCollisionWarning(schemaName, resolution, section, firstFile, secon
 		Severity:   severity.SeverityWarning,
 		Context: map[string]any{
 			contextKeySection: section,
-			"first_file":      firstFile,
-			"second_file":     secondFile,
+			contextFirstFile:  firstFile,
+			contextSecondFile: secondFile,
 			"resolution":      resolution,
 		},
 	}

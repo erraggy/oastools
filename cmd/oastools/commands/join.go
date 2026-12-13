@@ -71,6 +71,7 @@ type JoinFlags struct {
 	PathStrategy      string
 	SchemaStrategy    string
 	ComponentStrategy string
+	ExtensionStrategy string
 	NoMergeArrays     bool
 	NoDedupTags       bool
 	Quiet             bool
@@ -108,6 +109,8 @@ func SetupJoinFlags() (*flag.FlagSet, *JoinFlags) {
 	fs.StringVar(&flags.PathStrategy, "path-strategy", "", "collision strategy for paths (accept-left, accept-right, fail, fail-on-paths)")
 	fs.StringVar(&flags.SchemaStrategy, "schema-strategy", "", "collision strategy for schemas (accept-left, accept-right, rename-left, rename-right, deduplicate, deduplicate-or-rename, fail)")
 	fs.StringVar(&flags.ComponentStrategy, "component-strategy", "", "collision strategy for other components")
+	fs.StringVar(&flags.ExtensionStrategy, "extension-strategy", "",
+		"collision strategy for x- extensions that differ (accept-left, accept-right, fail); covers the document root and components only, no other node (default: accept-left)")
 	fs.BoolVar(&flags.NoMergeArrays, "no-merge-arrays", false, "don't merge arrays (security, and OAS 2.0 consumes and produces)")
 	fs.BoolVar(&flags.NoDedupTags, "no-dedup-tags", false, "don't deduplicate tags by name")
 	fs.BoolVar(&flags.Quiet, "q", false, "quiet mode: suppress diagnostic messages (for pipelining)")
@@ -163,6 +166,13 @@ func SetupJoinFlags() (*flag.FlagSet, *JoinFlags) {
 		Writef(fs.Output(), "                   schemas they reference have been merged.\n")
 		Writef(fs.Output(), "  fail             Fail with an error on any collision\n")
 		Writef(fs.Output(), "  fail-on-paths    Fail only on path collisions, allow schema collisions\n")
+		Writef(fs.Output(), "\nExtensions:\n")
+		Writef(fs.Output(), "  --extension-strategy decides an x- extension that two documents give\n")
+		Writef(fs.Output(), "  different values. It covers the document root and components only, no\n")
+		Writef(fs.Output(), "  other node, and takes accept-left (default), accept-right or fail. Equal\n")
+		Writef(fs.Output(), "  values are not a collision. Another key the specification does not\n")
+		Writef(fs.Output(), "  define, written there, is not carried; a warning names it for YAML\n")
+		Writef(fs.Output(), "  input, since the parser drops such a key from JSON input.\n")
 		Writef(fs.Output(), "\nSemantic Deduplication:\n")
 		Writef(fs.Output(), "  --semantic-dedup consolidates equivalent schemas after merging.\n")
 		Writef(fs.Output(), "  --dedup-scope controls which names may be folded into the survivor:\n")
@@ -296,6 +306,9 @@ func HandleJoin(args []string) error {
 	if err := ValidateCollisionStrategy("component-strategy", flags.ComponentStrategy); err != nil {
 		return err
 	}
+	if err := ValidateExtensionStrategy(flags.ExtensionStrategy); err != nil {
+		return err
+	}
 	if err := ValidateEquivalenceMode(flags.EquivalenceMode); err != nil {
 		return err
 	}
@@ -327,6 +340,9 @@ func HandleJoin(args []string) error {
 	}
 	if flags.ComponentStrategy != "" {
 		config.ComponentStrategy = joiner.CollisionStrategy(flags.ComponentStrategy)
+	}
+	if flags.ExtensionStrategy != "" {
+		config.ExtensionStrategy = joiner.CollisionStrategy(flags.ExtensionStrategy)
 	}
 
 	// Validate output path before joining (only when writing to file)

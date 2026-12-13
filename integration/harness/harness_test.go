@@ -397,6 +397,19 @@ pipeline:
 			wantErr: "component-strategy",
 		},
 		{
+			name: "extension-strategy value valid only for other sections",
+			yaml: `
+name: values
+base: petstore-oas30
+pipeline:
+  - step: parse
+  - step: join
+    config:
+      extension-strategy: rename-left
+`,
+			wantErr: "extension-strategy",
+		},
+		{
 			name: "unknown equivalence-mode value",
 			yaml: `
 name: values
@@ -868,4 +881,30 @@ pipeline:
 
 	_, err := LoadScenario(path)
 	assert.NoError(t, err)
+}
+
+// The join step hands extension-strategy to the joiner, which refuses a
+// strategy the other sections take, and the loader accepts the three it takes.
+func TestJoinStepTakesExtensionStrategy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scenario.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+name: extension strategy
+inputs:
+  - base: petstore-oas30
+  - base: petstore-oas30
+pipeline:
+  - step: parse-all
+  - step: join
+    config:
+      path-strategy: accept-left
+      schema-strategy: accept-left
+      extension-strategy: fail
+`), 0o600))
+	_, err := LoadScenario(path)
+	require.NoError(t, err)
+
+	pc := parsedSet(t, "petstore-oas30", "petstore-oas30")
+	join := joinAcceptingLeft()
+	join.Config["extension-strategy"] = "rename-left"
+	assertRefused(t, pc, join, `invalid extension strategy "rename-left"`)
 }

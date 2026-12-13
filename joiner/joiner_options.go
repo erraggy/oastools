@@ -23,6 +23,7 @@ type joinConfig struct {
 	pathStrategy      *CollisionStrategy
 	schemaStrategy    *CollisionStrategy
 	componentStrategy *CollisionStrategy
+	extensionStrategy *CollisionStrategy
 	deduplicateTags   *bool
 	mergeArrays       *bool
 
@@ -88,6 +89,7 @@ func JoinWithOptions(opts ...Option) (*JoinResult, error) {
 		PathStrategy:          valueOrDefault(cfg.pathStrategy, defaults.PathStrategy),
 		SchemaStrategy:        valueOrDefault(cfg.schemaStrategy, defaults.SchemaStrategy),
 		ComponentStrategy:     valueOrDefault(cfg.componentStrategy, defaults.ComponentStrategy),
+		ExtensionStrategy:     valueOrDefault(cfg.extensionStrategy, defaults.ExtensionStrategy),
 		DeduplicateTags:       boolValueOrDefault(cfg.deduplicateTags, defaults.DeduplicateTags),
 		MergeArrays:           boolValueOrDefault(cfg.mergeArrays, defaults.MergeArrays),
 		RenameTemplate:        stringValueOrDefault(cfg.renameTemplate, defaults.RenameTemplate),
@@ -380,6 +382,7 @@ func WithConfig(config JoinerConfig) Option {
 		cfg.pathStrategy = &config.PathStrategy
 		cfg.schemaStrategy = &config.SchemaStrategy
 		cfg.componentStrategy = &config.ComponentStrategy
+		cfg.extensionStrategy = &config.ExtensionStrategy
 		cfg.deduplicateTags = &config.DeduplicateTags
 		cfg.mergeArrays = &config.MergeArrays
 		cfg.renameTemplate = &config.RenameTemplate
@@ -426,6 +429,23 @@ func WithSchemaStrategy(strategy CollisionStrategy) Option {
 func WithComponentStrategy(strategy CollisionStrategy) Option {
 	return func(cfg *joinConfig) error {
 		cfg.componentStrategy = &strategy
+		return nil
+	}
+}
+
+// WithExtensionStrategy sets the collision strategy for the document root and
+// components only; no other node. On those two objects it decides a
+// specification extension ("x-" key) that two documents give different
+// values, and any other key the specification does not define is not carried
+// and is reported as a WarnUnrecognizedKeysDropped warning. On any other
+// object, an extension or other key travels with its object, and is lost with
+// it when the join keeps another document's. Equal values are not a
+// collision, and the collision handler is not consulted.
+// Valid values are StrategyAcceptLeft (the default), StrategyAcceptRight and
+// StrategyFailOnCollision; the join refuses any other.
+func WithExtensionStrategy(strategy CollisionStrategy) Option {
+	return func(cfg *joinConfig) error {
+		cfg.extensionStrategy = &strategy
 		return nil
 	}
 }

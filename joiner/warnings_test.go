@@ -378,3 +378,215 @@ func TestNewHandlerResolutionWarning(t *testing.T) {
 	assert.Equal(t, 5, warn.Column)
 	assert.Equal(t, severity.SeverityInfo, warn.Severity)
 }
+
+func TestNewExtensionCollisionWarning(t *testing.T) {
+	w := NewExtensionCollisionWarning("x-owner", "components", "components.x-owner", "overwritten", "base.yaml", "second.yaml", 12, 3)
+
+	assert.Equal(t, WarnExtensionCollision, w.Category)
+	assert.Equal(t, "components.x-owner", w.Path)
+	assert.Equal(t, "extension 'x-owner' on components overwritten: base.yaml -> second.yaml", w.Message)
+	assert.Equal(t, "second.yaml", w.SourceFile)
+	assert.Equal(t, 12, w.Line)
+	assert.Equal(t, 3, w.Column)
+	assert.Equal(t, severity.SeverityWarning, w.Severity)
+	assert.Equal(t, map[string]any{
+		"object":      "components",
+		"key":         "x-owner",
+		"first_file":  "base.yaml",
+		"second_file": "second.yaml",
+		"resolution":  "overwritten",
+	}, w.Context)
+
+}
+
+func TestNewSelfDroppedWarning(t *testing.T) {
+	w := NewSelfDroppedWarning("https://b.example.com/api", "https://a.example.com/api", "base.yaml", "second.yaml", 2, 1)
+
+	assert.Equal(t, WarnSelfDropped, w.Category)
+	assert.Equal(t, "$self", w.Path)
+	assert.Equal(t, "$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps "+
+		"'https://a.example.com/api' from base.yaml, and relative references in second.yaml were written against the one dropped", w.Message)
+	assert.Equal(t, "second.yaml", w.SourceFile)
+	assert.Equal(t, 2, w.Line)
+	assert.Equal(t, 1, w.Column)
+	assert.Equal(t, severity.SeverityWarning, w.Severity)
+	assert.Equal(t, map[string]any{
+		"dropped":     "https://b.example.com/api",
+		"kept":        "https://a.example.com/api",
+		"first_file":  "base.yaml",
+		"second_file": "second.yaml",
+	}, w.Context)
+}
+
+func TestNewRelativeRefsRebasedWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		count       int
+		wantMessage string
+	}{
+		{
+			name:  "one reference",
+			count: 1,
+			wantMessage: "second.yaml has no $self of its own, so its relative reference './shared.yaml#/Pet' " +
+				"now resolves against the $self 'https://a.example.com/api' the joined document keeps from base.yaml: " +
+				"resolve or rebase it before joining",
+		},
+		{
+			name:  "several references",
+			count: 3,
+			wantMessage: "second.yaml has no $self of its own, so its 3 relative references (the first is './shared.yaml#/Pet') " +
+				"now resolve against the $self 'https://a.example.com/api' the joined document keeps from base.yaml: " +
+				"resolve or rebase them before joining",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := NewRelativeRefsRebasedWarning("./shared.yaml#/Pet", tt.count, "https://a.example.com/api", "base.yaml", "second.yaml")
+
+			assert.Equal(t, WarnRelativeRefsRebased, w.Category)
+			assert.Equal(t, "$self", w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Zero(t, w.Line)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{
+				"example":     "./shared.yaml#/Pet",
+				"count":       tt.count,
+				"kept":        "https://a.example.com/api",
+				"first_file":  "base.yaml",
+				"second_file": "second.yaml",
+			}, w.Context)
+		})
+	}
+}
+
+func TestNewSameRelativeSelfWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		count       int
+		wantMessage string
+	}{
+		{
+			name:  "one reference",
+			count: 1,
+			wantMessage: "second.yaml states the same relative $self 'base.yaml' as base1.yaml, which names a base only with " +
+				"where each document was fetched from, so its relative reference './shared.yaml#/Ok' may resolve elsewhere " +
+				"in the joined document: resolve or rebase it before joining",
+		},
+		{
+			name:  "several references",
+			count: 2,
+			wantMessage: "second.yaml states the same relative $self 'base.yaml' as base1.yaml, which names a base only with " +
+				"where each document was fetched from, so its 2 relative references (the first is './shared.yaml#/Ok') may " +
+				"resolve elsewhere in the joined document: resolve or rebase them before joining",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := NewSameRelativeSelfWarning("./shared.yaml#/Ok", tt.count, "base.yaml", "base1.yaml", "second.yaml")
+
+			assert.Equal(t, WarnRelativeRefsRebased, w.Category)
+			assert.Equal(t, "$self", w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{
+				"example":     "./shared.yaml#/Ok",
+				"count":       tt.count,
+				"kept":        "base.yaml",
+				"first_file":  "base1.yaml",
+				"second_file": "second.yaml",
+			}, w.Context)
+		})
+	}
+}
+
+func TestNewUnrecognizedKeysDroppedWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		keys        []string
+		object      string
+		wantPath    string
+		wantMessage string
+	}{
+		{
+			name:     "one key on the root",
+			keys:     []string{"foo"},
+			object:   "the document root",
+			wantPath: "foo",
+			wantMessage: "unrecognized key 'foo' on the document root of second.yaml is not kept: " +
+				"the joined document carries only specification extensions (keys beginning x-)",
+		},
+		{
+			name:     "several keys on components",
+			keys:     []string{"alpha", "beta"},
+			object:   "components",
+			wantPath: "components.alpha",
+			wantMessage: "unrecognized keys 'alpha', 'beta' on components of second.yaml are not kept: " +
+				"the joined document carries only specification extensions (keys beginning x-)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := NewUnrecognizedKeysDroppedWarning(tt.keys, tt.object, tt.wantPath, "second.yaml", 4, 1)
+
+			assert.Equal(t, WarnUnrecognizedKeysDropped, w.Category)
+			assert.Equal(t, tt.wantPath, w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Equal(t, 4, w.Line)
+			assert.Equal(t, 1, w.Column)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{
+				"keys":   tt.keys,
+				"object": tt.object,
+			}, w.Context)
+		})
+	}
+}
+
+func TestNewSchemesNotStatedWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		keys        []string
+		wantMessage string
+	}{
+		{
+			name: "one path",
+			keys: []string{"/b"},
+			wantMessage: "the schemes of second.yaml (http, ws) are not stated on the operations of path '/b', since it is a $ref to " +
+				"a path item outside the document's paths: those operations are served over the scheme the joined document is fetched with",
+		},
+		{
+			name: "several paths",
+			keys: []string{"/a", "/b"},
+			wantMessage: "the schemes of second.yaml (http, ws) are not stated on the operations of paths '/a', '/b', since each is a $ref to " +
+				"a path item outside the document's paths: those operations are served over the scheme the joined document is fetched with",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newSchemesNotStatedWarning("second.yaml", []string{"http", "ws"}, tt.keys)
+
+			assert.Equal(t, WarnSchemesPerOperation, w.Category)
+			assert.Equal(t, "schemes", w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "second.yaml", w.SourceFile)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{"schemes": []string{"http", "ws"}, "paths": tt.keys}, w.Context)
+		})
+	}
+}
+
+func TestNewServersExtensionDroppedWarning(t *testing.T) {
+	w := newServersExtensionDroppedWarning([]string{"first.yaml", "second.yaml"})
+
+	assert.Equal(t, WarnServersExtensionDropped, w.Category)
+	assert.Equal(t, "x-servers", w.Path)
+	assert.Equal(t, "x-servers on the document root of first.yaml, second.yaml is not kept: "+
+		"the joined document keeps x-servers only from the documents with paths, and only when every one of them "+
+		"states the same list and the join leaves where they are served as written", w.Message)
+	assert.Equal(t, "first.yaml", w.SourceFile)
+	assert.Equal(t, severity.SeverityWarning, w.Severity)
+	assert.Equal(t, map[string]any{"documents": []string{"first.yaml", "second.yaml"}}, w.Context)
+}

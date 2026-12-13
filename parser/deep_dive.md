@@ -522,6 +522,17 @@ target.Security = parser.DeepCopySecurityRequirements(source.Security)
 
 Both copy nil to nil and empty to empty, so an object with no extensions does not gain an empty map, and an operation's `security: []` (no security) does not turn into a missing `security` (inherit the document's).
 
+To carry one key of an `Extra` map rather than the whole map, copy its value:
+
+```go
+if target.Extra == nil {
+    target.Extra = make(map[string]any)
+}
+target.Extra["x-owner"] = parser.DeepCopyExtensionValue(source.Extra["x-owner"])
+```
+
+Both extension copies copy the values the parsers decode (maps, slices and scalars) deeply, and keep a nil list or map nil. A value of another Go type, set from code, is carried as it is, so the copy and the source share it.
+
 [Back to top](#top)
 
 ---
@@ -566,7 +577,7 @@ Both copy nil to nil and empty to empty, so an object with no extensions does no
 
 ### Source Map Lookups
 
-With `WithSourceMap(true)`, `ParseResult.SourceMap` answers line and column for a node. Use `GetPath` with the dot-joined path the validator, fixer, converter, differ, joiner and generator report (`paths./v1.0/pets.get.responses.200`); it reads each segment against the keys the document holds, so a key holding a dot is still one key. `Get` takes the map's own notation. A path that names nothing returns a zero `SourceLocation`, which `IsKnown()` reports. See `ExampleSourceMap_GetPath`.
+With `WithSourceMap(true)`, `ParseResult.SourceMap` answers line and column for a node. Use `GetPath` with the dot-joined path the validator, fixer, converter, differ, joiner and generator report (`paths./v1.0/pets.get.responses.200`); it reads each segment against the keys the document holds, so a key holding a dot is still one key. `Get` takes the map's own notation, which `SourceMapChildPath` builds one key at a time (`SourceMapChildPath("$", "x-team.owner")` names that one key, where `GetPath("x-team.owner")` reads the nested `owner` under `x-team` when the document has both). A path that names nothing returns a zero `SourceLocation`, which `IsKnown()` reports. See `ExampleSourceMap_GetPath`.
 
 [Back to top](#top)
 

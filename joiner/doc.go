@@ -14,7 +14,12 @@
 //
 //   - NamespacePrefix will be nil (causes nil map panics if accessed)
 //   - RenameTemplate will be empty (falls back to default, but unclear intent)
-//   - All strategies default to empty string (treated as StrategyFailOnCollision)
+//   - All strategies default to empty string. An empty path, schema or
+//     component strategy is DefaultStrategy, and StrategyFailOnCollision when
+//     that is empty too. An empty ExtensionStrategy is DefaultStrategy when that
+//     is StrategyAcceptLeft, StrategyAcceptRight or StrategyFailOnCollision, and
+//     StrategyAcceptLeft otherwise, so with everything empty it is
+//     StrategyAcceptLeft
 //
 // Correct usage:
 //
@@ -69,8 +74,76 @@
 //   - StrategyDeduplicateOrRename: Merge interchangeable schemas, rename the rest
 //
 // Set strategies globally (DefaultStrategy) or per component type (PathStrategy,
-// SchemaStrategy, ComponentStrategy). The rename and deduplicate strategies provide
-// advanced collision handling with automatic reference rewriting.
+// SchemaStrategy, ComponentStrategy, ExtensionStrategy). The rename and
+// deduplicate strategies provide advanced collision handling with automatic
+// reference rewriting.
+//
+// # Extensions on the Root and Components
+//
+// The join builds the document root and components itself, so it merges the
+// specification extensions written on those two objects, key by key, in
+// document order. ExtensionStrategy covers the document root and components
+// only; no other node. An extension on any other object (info, a tag, a path
+// item, a schema) travels with that object, and is lost with it when the join
+// keeps another document's: a later document's info, or a tag that tag
+// deduplication drops because an earlier document has one of that name. A key
+// the specification does not define and that does not begin with "x-", written
+// on the root or on components, is not carried. A WarnUnrecognizedKeysDropped
+// warning names it only for YAML input, since the parser drops such a key from
+// JSON input before the join sees it.
+//
+//	# first.yaml                  # second.yaml
+//	x-audience: internal          x-audience: public
+//	x-logo: {url: logo.png}       x-logo: {url: logo.png}
+//	components:                   components:
+//	  x-owner: platform             x-team: payments
+//
+// x-audience differs, so it is a collision: StrategyAcceptLeft keeps
+// "internal" and adds a WarnExtensionCollision warning, StrategyAcceptRight
+// keeps "public" and warns, and StrategyFailOnCollision fails the join.
+// StrategyAcceptLeft is the default of DefaultConfig, JoinWithOptions and the
+// CLI. x-logo has equal values, so it is kept once with no warning under every
+// strategy. Two NaN values (.nan) never compare equal, so the same key holding
+// NaN in two documents is a collision. components ends up with both x-owner and
+// x-team, since a later document adds the keys the earlier ones lack. No other
+// strategy is accepted, and the collision handler is not consulted for
+// extensions.
+//
+// An OAS 2.0 document converted from OAS 3.x keeps its servers in a root
+// x-servers list, which a conversion back to OAS 3.x reads. The joined root
+// keeps it, or drops it, as one decision for the whole join, and
+// ExtensionStrategy does not apply to it:
+//
+//	# first.yaml                  # second.yaml
+//	basePath: /v1                 basePath: /v1
+//	x-servers:                    x-servers:
+//	  - url: https://a.com/v1       - url: https://a.com/v1
+//	paths: {/pets: ...}           paths: {/stores: ...}
+//
+// Every document with paths states the same list and the join leaves where they
+// are served as written, so the joined document keeps the list. Had the lists
+// differed, had one document written none, or had second.yaml's basePath been
+// /v2 (which makes each basePath part of the path keys), no document's list
+// would be kept, and one WarnServersExtensionDropped warning would name every
+// document that wrote one. A document without paths serves nothing, so its list
+// is neither kept nor compared, and the warning names it unless its list is the
+// one kept.
+//
+// An OAS 3.2 $self is taken from the first document when the joined document
+// is OAS 3.2 or later, and otherwise the joined document has none. A later OAS
+// 3.2 document whose $self differs from the joined one adds a WarnSelfDropped
+// warning, since relative references in that document were written against the
+// $self the join drops. $self means nothing before OAS 3.2, so an earlier
+// document's is dropped without one, and counts as none. A later document with
+// no $self of its own resolved its relative references against its own
+// location. When the joined document keeps a $self they resolve against that
+// one, so a document holding a $ref or operationRef that is neither "#..." nor
+// absolute gets a WarnRelativeRefsRebased warning, which names one and counts
+// them. A join that keeps no $self gives no such warning. A later document
+// stating the same relative $self as the first gets that warning too when it
+// holds such a reference, saying its references may resolve elsewhere, since a
+// relative $self names a base only with where each document was fetched from.
+// A document is given one of the two warnings at most.
 //
 // # Advanced Collision Handling
 //
@@ -500,8 +573,12 @@
 //
 // The $ref is left as written. Once "/pets" moves to "/v1/pets", it names that.
 //
-// A specification extension is left as written when a key moves, an "x-servers"
-// list included, since nothing says which of its values names a path.
+// A specification extension inside a path item or an operation is left as
+// written when a path key moves, an "x-servers" list included, since nothing
+// says which of its values names a path. The root "x-servers" of an OAS 2.0
+// document is kept only when every document with paths states the same list, no
+// path key moves and no schemes move onto the operations; see "Extensions on
+// the Root and Components".
 //
 // # External References
 //
@@ -575,6 +652,17 @@
 //   - WarnPathPrefixFolded: A basePath or server path became part of the path keys
 //   - WarnServersPerPath: Each path item states its own document's servers
 //   - WarnSchemesPerOperation: Each operation states its own document's schemes
+//   - WarnExtensionCollision: Documents gave an extension on the document root
+//     or on components different values
+//   - WarnSelfDropped: A later document's $self differs from the joined one
+//   - WarnRelativeRefsRebased: A later document with no $self of its own holds
+//     relative references, which now resolve against the joined $self
+//   - WarnUnrecognizedKeysDropped: A document's root or components held keys
+//     that are neither defined by the specification nor extensions, which the
+//     joined document does not carry
+//   - WarnServersExtensionDropped: The root x-servers of an OAS 2.0 document was
+//     not kept, since the documents with paths did not all state it alike or
+//     the join moved where they are served
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.

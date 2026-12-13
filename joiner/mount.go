@@ -141,18 +141,23 @@ func newUnservedBaseWarning(sourceFile string, fields ...string) *JoinWarning {
 // and schemes would misstate. A host cannot be stated twice, so documents that
 // differ in it are refused. A basePath that differs becomes part of each path
 // key, and schemes that differ go onto each operation. The first document's
-// view carries what the joined document then states.
-func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseResult, result *JoinResult) error {
+// view carries what the joined document then states. moved reports that a
+// basePath became part of the path keys or that an operation lost its
+// document's schemes from the root: it was given them, or its path item is a
+// $ref to one outside the document's paths, which holds operations the join
+// cannot state them on. Schemes that differ while every operation states its
+// own move nothing.
+func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseResult, result *JoinResult) (moved bool, err error) {
 	served := servedDocs(len(sources), func(i int) parser.Paths { return sources[i].Paths })
 	if len(served) == 0 {
-		return nil
+		return false, nil
 	}
 	lead := sources[served[0]]
 	fold, schemesDiffer := false, false
 	for _, i := range served[1:] {
 		source := sources[i]
 		if !strings.EqualFold(lead.Host, source.Host) {
-			return hostMismatch(docs[served[0]], docs[i], lead.Host, source.Host)
+			return false, hostMismatch(docs[served[0]], docs[i], lead.Host, source.Host)
 		}
 		fold = fold || basePathPrefix(source.BasePath) != basePathPrefix(lead.BasePath)
 		schemesDiffer = schemesDiffer || !serverurl.SameSchemes(lead.Schemes, source.Schemes)
@@ -166,6 +171,10 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 		schemes = nil
 	}
 
+	// schemesMoved reports that an operation was given its document's schemes,
+	// which it did not state itself, or was left without them because its path
+	// item references it from outside the document's paths.
+	schemesMoved := false
 	if fold || schemesDiffer {
 		for _, i := range served {
 			source := sources[i]
@@ -180,9 +189,17 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 			if prefix == "" && len(stated) == 0 {
 				continue
 			}
+			if len(stated) > 0 {
+				if unstated := pathsReferencedAway(source.Paths); len(unstated) > 0 {
+					schemesMoved = true
+					result.AddWarning(newSchemesNotStatedWarning(docs[i].SourcePath, stated, unstated))
+				}
+			}
 
 			place := func(_ string, item *parser.PathItem) (*parser.PathItem, bool) {
-				return withSchemes(item, stated), true
+				placed := withSchemes(item, stated)
+				schemesMoved = schemesMoved || placed != item
+				return placed, true
 			}
 			mounted := *source
 			paths, renames := foldPaths(source.Paths, prefix, place)
@@ -218,8 +235,9 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 	result.root.schemes = schemes
 
 	base := sources[0]
+	moved = fold || schemesMoved
 	if base.Host == host && base.BasePath == basePath && slices.Equal(base.Schemes, schemes) {
-		return nil
+		return moved, nil
 	}
 	// lead is the first document that has paths. Only a first document with
 	// none can name what lead does not.
@@ -239,7 +257,39 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 	stated := *base
 	stated.Host, stated.BasePath, stated.Schemes = host, basePath, schemes
 	sources[0] = &stated
-	return nil
+	return moved, nil
+}
+
+// pathsReferencedAway returns, in sorted order, the keys of paths whose path
+// item is a $ref that, followed through the other paths it names, reaches a path
+// item outside paths: in another document or elsewhere in this one. Its
+// operations are not in paths, so withSchemes cannot reach them. A chain that
+// ends at a path item of paths is served by that item's operations, and a cycle
+// holds none.
+func pathsReferencedAway(paths parser.Paths) []string {
+	var keys []string
+	for key, item := range paths {
+		if referencesAway(paths, item) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func referencesAway(paths parser.Paths, item *parser.PathItem) bool {
+	// A chain longer than paths has repeated an item, so it is a cycle.
+	for range len(paths) + 1 {
+		if item == nil || item.Ref == "" {
+			return false
+		}
+		_, target, ok := pathutil.LookupComponent(paths, item.Ref, pathsRefPrefix)
+		if !ok {
+			return true
+		}
+		item = target
+	}
+	return false
 }
 
 // operationFields lists where a Path Item holds its fixed-field operations.

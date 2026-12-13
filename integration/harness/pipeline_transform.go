@@ -223,6 +223,11 @@ func buildJoinerOptions(parseResults []*parser.ParseResult, config map[string]an
 		opts = append(opts, joiner.WithComponentStrategy(joiner.CollisionStrategy(componentStrategy)))
 	}
 
+	// Handle extension-strategy
+	if extensionStrategy, ok := config["extension-strategy"].(string); ok {
+		opts = append(opts, joiner.WithExtensionStrategy(joiner.CollisionStrategy(extensionStrategy)))
+	}
+
 	// Handle semantic-deduplication
 	if semanticDedup, ok := config["semantic-deduplication"].(bool); ok {
 		opts = append(opts, joiner.WithSemanticDeduplication(semanticDedup))

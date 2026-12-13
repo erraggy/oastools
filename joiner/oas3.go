@@ -57,6 +57,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		OpenAPI:           baseDoc.OpenAPI,
 		Info:              copyInfo(baseDoc.Info),
 		JSONSchemaDialect: baseDoc.JSONSchemaDialect,
+		Self:              joinedSelf(baseDoc, &docs[0]),
 		Servers:           copyServers(baseDoc.Servers),
 		Paths:             make(parser.Paths),
 		Webhooks:          make(map[string]*parser.PathItem),
@@ -119,6 +120,11 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		if len(result.refusedPaths) > 0 {
 			continue
 		}
+
+		if err := j.mergeExtensions(&joined.Extra, oas3Doc.Extra, rootExtensions, ctx, result); err != nil {
+			return nil, err
+		}
+		j.checkSelf(joined, oas3Doc, ctx, result)
 
 		// Merge webhooks (OAS 3.1+)
 		// In name order, so the collision reported is the same on every run.
@@ -330,7 +336,7 @@ func (j *Joiner) mergeOAS3Components(target, source *parser.Components, ctx docu
 		return err
 	}
 
-	return nil
+	return j.mergeExtensions(&target.Extra, source.Extra, componentsExtensions, ctx, result)
 }
 
 // mergeSchemas is a specialized merger for schemas with detailed warnings

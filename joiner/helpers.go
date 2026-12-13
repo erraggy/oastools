@@ -9,21 +9,9 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// copyInfo creates a shallow copy of an Info object
+// copyInfo returns a deep copy of an Info object.
 func copyInfo(info *parser.Info) *parser.Info {
-	if info == nil {
-		return nil
-	}
-	copied := *info
-	if info.Contact != nil {
-		contact := *info.Contact
-		copied.Contact = &contact
-	}
-	if info.License != nil {
-		license := *info.License
-		copied.License = &license
-	}
-	return &copied
+	return info.DeepCopy()
 }
 
 // copyServers returns a deep copy of a servers list.
@@ -38,32 +26,21 @@ func copyServers(servers []*parser.Server) []*parser.Server {
 	return result
 }
 
-// copyTags creates a copy of a tags slice
+// copyTags returns a deep copy of a tags slice.
 func copyTags(tags []*parser.Tag) []*parser.Tag {
 	if tags == nil {
 		return nil
 	}
 	result := make([]*parser.Tag, len(tags))
 	for i, tag := range tags {
-		if tag != nil {
-			copied := *tag
-			if tag.ExternalDocs != nil {
-				docs := *tag.ExternalDocs
-				copied.ExternalDocs = &docs
-			}
-			result[i] = &copied
-		}
+		result[i] = tag.DeepCopy()
 	}
 	return result
 }
 
-// copyExternalDocs creates a copy of an ExternalDocs object
+// copyExternalDocs returns a deep copy of an ExternalDocs object.
 func copyExternalDocs(docs *parser.ExternalDocs) *parser.ExternalDocs {
-	if docs == nil {
-		return nil
-	}
-	copied := *docs
-	return &copied
+	return docs.DeepCopy()
 }
 
 // copySecurityRequirements creates a copy of security requirements
@@ -94,10 +71,14 @@ func copyStringSlice(slice []string) []string {
 	return result
 }
 
-// mergeTags merges two tag slices, deduplicating by name if configured
+// mergeTags appends copies of a later document's tags to existing, leaving out
+// a tag whose name existing holds when DeduplicateTags is set.
 func (j *Joiner) mergeTags(existing, new []*parser.Tag) []*parser.Tag {
 	if !j.config.DeduplicateTags {
-		return append(existing, new...)
+		for _, tag := range new {
+			existing = append(existing, tag.DeepCopy())
+		}
+		return existing
 	}
 
 	// Build a map of existing tag names
@@ -113,8 +94,9 @@ func (j *Joiner) mergeTags(existing, new []*parser.Tag) []*parser.Tag {
 	for _, tag := range new {
 		if tag != nil {
 			if _, exists := tagMap[tag.Name]; !exists {
-				result = append(result, tag)
-				tagMap[tag.Name] = tag
+				copied := tag.DeepCopy()
+				result = append(result, copied)
+				tagMap[tag.Name] = copied
 			}
 		}
 	}

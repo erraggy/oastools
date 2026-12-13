@@ -228,7 +228,7 @@ func TestSourceMap_RefTracking(t *testing.T) {
 	assert.Equal(t, 10, got.Origin.Line)
 }
 
-func TestBuildChildPath(t *testing.T) {
+func TestSourceMapChildPath(t *testing.T) {
 	tests := []struct {
 		parent string
 		key    string
@@ -251,7 +251,7 @@ func TestBuildChildPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.key, func(t *testing.T) {
-			assert.Equal(t, tt.want, buildChildPath(tt.parent, tt.key))
+			assert.Equal(t, tt.want, SourceMapChildPath(tt.parent, tt.key))
 		})
 	}
 }
