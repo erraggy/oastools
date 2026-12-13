@@ -16,11 +16,11 @@ import (
 func TestOperationContextFollowsEveryPosition(t *testing.T) {
 	doc, names := refpositiontest.Document(func(position string) string { return position })
 
-	tracked := buildRefTrackerOAS3(doc).componentToOps
+	tracker := newRefTrackerOAS3(doc)
 
 	var missed []string
 	for _, name := range names {
-		if !strings.HasPrefix(name, "Comp") && len(tracked["components.schemas."+name]) == 0 {
+		if !strings.HasPrefix(name, "Comp") && len(tracker.operationsAt("components.schemas."+name)) == 0 {
 			missed = append(missed, name)
 		}
 	}
@@ -38,10 +38,10 @@ func TestOperationContextFollowsHeaderAndCallbackRefs(t *testing.T) {
 		}}},
 	}
 
-	tracked := buildRefTrackerOAS3(doc).componentToOps
+	tracker := newRefTrackerOAS3(doc)
 
-	assert.NotEmpty(t, tracked["components.headers.H"])
-	assert.NotEmpty(t, tracked["components.callbacks.C"])
+	assert.NotEmpty(t, tracker.operationsAt("components.headers.H"))
+	assert.NotEmpty(t, tracker.operationsAt("components.callbacks.C"))
 }
 
 func TestOperationContextFollowsPathItemRefs(t *testing.T) {
@@ -56,9 +56,9 @@ func TestOperationContextFollowsPathItemRefs(t *testing.T) {
 		Webhooks: map[string]*parser.PathItem{"hook": ref("Webhook")},
 	}
 
-	tracked := buildRefTrackerOAS3(doc).componentToOps
+	tracker := newRefTrackerOAS3(doc)
 
 	for _, name := range []string{"Path", "InCallback", "Webhook"} {
-		assert.NotEmpty(t, tracked["components.pathItems."+name], name)
+		assert.NotEmpty(t, tracker.operationsAt("components.pathItems."+name), name)
 	}
 }

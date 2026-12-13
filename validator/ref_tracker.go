@@ -3,7 +3,6 @@ package validator
 import (
 	"cmp"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/issues"
@@ -23,83 +22,147 @@ type operationRef struct {
 	Custom bool
 }
 
-// refTracker tracks which operations reference which components.
+// refTracker answers which operations use a reusable component.
+//
+// It reads the document on the first lookup under a reusable component, and not
+// before, so a run with no such issue pays nothing for it. The read records
+// direct references only: each operation's references, and for each schema $ref
+// string an operation reaches, the $ref strings inside the schemas it leads
+// into. A lookup then searches those references backwards from the component to
+// the operations, so the cost is one pass over the document plus one search per
+// component asked about. Following every chain from every operation would cost
+// operations times schemas.
 type refTracker struct {
-	// componentToOps maps normalized component paths to the operations that reference them.
-	// e.g., "components.schemas.User" → [{Method: "GET", Path: "/users", OperationID: "getUser"}, ...]
-	componentToOps map[string][]operationRef
+	oas3 *parser.OAS3Document
+	oas2 *parser.OAS2Document
+	// built is set once the document has been read.
+	built bool
 
-	// exact holds the canonical reference of every component, once the document
-	// it was built from is known. Nil means none is known.
+	// exact holds the canonical reference of every component. It must be
+	// assigned before the first lookup, since the read consults it. Nil admits
+	// every percent-decoded spelling.
 	exact map[string]bool
-	// aliases holds the percent-decoded spelling of each reference that has one,
-	// until the lookup settles which of the two the reference names.
-	aliases []aliasRef
+
+	// schemas is the map a schema $ref leads into: components.schemas or
+	// definitions.
+	schemas map[string]*parser.Schema
+
+	// ops holds one entry per operation under paths and webhooks, and one with
+	// no method for a path item that has a $ref or parameters, indexed by its id.
+	// An operation inside a callback has no entry: its references belong to the
+	// operation that declares the callback.
+	ops []operationRef
+	// uses maps a normalized component path ("components.schemas.User") to what
+	// uses it.
+	uses map[string]*componentUses
+	// refs holds one entry per distinct schema $ref string an operation reaches,
+	// indexed by its id, and refIDs finds the id of a $ref string.
+	refs   []schemaRef
+	refIDs map[string]int
+
+	// Scratch for lookups. An entry equal to gen was reached by the current one.
+	gen     uint32
+	opSeen  []uint32
+	refSeen []uint32
+	stack   []int
 }
 
-// aliasRef is a reference whose percent-decoded spelling may name another
-// component than the spelling as written.
-type aliasRef struct {
-	ref     string
-	decoded string
-	op      operationRef
+// componentUses is what uses one component: the operations that name it with a
+// reference that is not a schema's, and the schema $ref strings that name it.
+type componentUses struct {
+	ops  []int
+	refs []int
+
+	// counted is set once count and lowest hold the answer for this component.
+	counted bool
+	count   int
+	lowest  int
 }
 
-// newRefTracker creates an empty reference tracker.
-func newRefTracker() *refTracker {
-	return &refTracker{
-		componentToOps: make(map[string][]operationRef),
+// schemaRef is a $ref string written where a schema goes. ops are the operations
+// that hold it outside any component, and from are the schema $ref strings whose
+// schemas hold it directly.
+type schemaRef struct {
+	ref  string
+	ops  []int
+	from []int
+}
+
+// referrer is what holds a $ref: an operation, or the schemas a schema $ref string
+// leads into. Exactly one of the two is not negative.
+type referrer struct {
+	op, ref int
+}
+
+func operationReferrer(op int) referrer { return referrer{op: op, ref: -1} }
+
+// newRefTrackerOAS3 creates a reference tracker for an OAS 3.x document.
+func newRefTrackerOAS3(doc *parser.OAS3Document) *refTracker {
+	return &refTracker{oas3: doc}
+}
+
+// newRefTrackerOAS2 creates a reference tracker for an OAS 2.0 document.
+func newRefTrackerOAS2(doc *parser.OAS2Document) *refTracker {
+	return &refTracker{oas2: doc}
+}
+
+// build reads the document the first time it is called.
+func (rt *refTracker) build() {
+	if rt.built {
+		return
 	}
-}
+	rt.built = true
 
-// buildRefTrackerOAS3 builds a reference tracker for an OAS 3.x document.
-func buildRefTrackerOAS3(doc *parser.OAS3Document) *refTracker {
-	rt := newRefTracker()
-	if doc == nil {
-		return rt
-	}
-
-	// Track refs from paths
-	for pathPattern, pathItem := range doc.Paths {
-		if pathItem == nil {
-			continue
+	switch {
+	case rt.oas3 != nil:
+		doc := rt.oas3
+		if doc.Components != nil {
+			rt.schemas = doc.Components.Schemas
 		}
-		rt.trackPathItemRefs(pathItem, pathPattern, false, doc.Components)
-	}
-
-	// Track refs from webhooks (OAS 3.1+)
-	for name, pathItem := range doc.Webhooks {
-		if pathItem == nil {
-			continue
+		for pathPattern, pathItem := range doc.Paths {
+			if pathItem != nil {
+				rt.trackPathItemRefs(pathItem, pathPattern, false)
+			}
 		}
-		rt.trackPathItemRefs(pathItem, name, true, doc.Components)
+		// Webhooks (OAS 3.1+)
+		for name, pathItem := range doc.Webhooks {
+			if pathItem != nil {
+				rt.trackPathItemRefs(pathItem, name, true)
+			}
+		}
+	case rt.oas2 != nil:
+		rt.schemas = rt.oas2.Definitions
+		for pathPattern, pathItem := range rt.oas2.Paths {
+			if pathItem != nil {
+				rt.trackPathItemRefsOAS2(pathItem, pathPattern)
+			}
+		}
 	}
 
-	return rt
+	// Expanding a schema $ref string can add more, so the length is read on
+	// every iteration.
+	for id := 0; id < len(rt.refs); id++ {
+		rt.expandSchemaRef(id)
+	}
 }
 
-// buildRefTrackerOAS2 builds a reference tracker for an OAS 2.0 document.
-func buildRefTrackerOAS2(doc *parser.OAS2Document) *refTracker {
-	rt := newRefTracker()
-	if doc == nil {
-		return rt
-	}
-
-	// Track refs from paths
-	for pathPattern, pathItem := range doc.Paths {
-		if pathItem == nil {
-			continue
-		}
-		rt.trackPathItemRefsOAS2(pathItem, pathPattern, doc.Definitions)
-	}
-
-	return rt
+// addOperation gives an operation its id.
+func (rt *refTracker) addOperation(op operationRef) int {
+	rt.ops = append(rt.ops, op)
+	return len(rt.ops) - 1
 }
 
 // trackPathItemRefs tracks all refs in a path item for OAS3.
-func (rt *refTracker) trackPathItemRefs(item *parser.PathItem, pathPattern string, isWebhook bool, components *parser.Components) {
-	// A $ref to a path item has no method of its own.
-	rt.addRef(item.Ref, operationRef{Path: pathPattern, IsWebhook: isWebhook})
+func (rt *refTracker) trackPathItemRefs(item *parser.PathItem, pathPattern string, isWebhook bool) {
+	// A $ref to a path item, and the path item's own parameters, have no method.
+	pathLevel := -1
+	if item.Ref != "" || len(item.Parameters) > 0 {
+		pathLevel = rt.addOperation(operationRef{Path: pathPattern, IsWebhook: isWebhook})
+	}
+	if item.Ref != "" {
+		rt.recordRef(item.Ref, operationReferrer(pathLevel))
+	}
+
 	operations := []struct {
 		method string
 		op     *parser.Operation
@@ -117,42 +180,39 @@ func (rt *refTracker) trackPathItemRefs(item *parser.PathItem, pathPattern strin
 
 	for _, o := range operations {
 		if o.op != nil {
-			opRef := operationRef{
+			id := rt.addOperation(operationRef{
 				Method:      o.method,
 				Path:        pathPattern,
 				OperationID: o.op.OperationID,
 				IsWebhook:   isWebhook,
-			}
-			rt.trackOperationRefs(o.op, opRef, components)
+			})
+			rt.trackOperationRefs(o.op, id)
 		}
 	}
 
-	// The OAS 3.2 custom methods, named as the document spells them. The order they
-	// are visited in does not matter: lowestOperation picks the one a message names.
+	// The OAS 3.2 custom methods, named as the document spells them.
 	for method, op := range item.AdditionalOperations {
 		if op != nil {
-			opRef := operationRef{
+			id := rt.addOperation(operationRef{
 				Method:      method,
 				Path:        pathPattern,
 				OperationID: op.OperationID,
 				IsWebhook:   isWebhook,
 				Custom:      true,
-			}
-			rt.trackOperationRefs(op, opRef, components)
+			})
+			rt.trackOperationRefs(op, id)
 		}
 	}
 
-	// Path-level parameters (tracked without method)
 	for _, param := range item.Parameters {
 		if param != nil {
-			opRef := operationRef{Path: pathPattern, IsWebhook: isWebhook}
-			rt.trackParameterRefs(param, opRef, components)
+			rt.trackParameterRefs(param, pathLevel)
 		}
 	}
 }
 
 // trackPathItemRefsOAS2 tracks all refs in a path item for OAS2.
-func (rt *refTracker) trackPathItemRefsOAS2(item *parser.PathItem, pathPattern string, definitions map[string]*parser.Schema) {
+func (rt *refTracker) trackPathItemRefsOAS2(item *parser.PathItem, pathPattern string) {
 	operations := []struct {
 		method string
 		op     *parser.Operation
@@ -168,66 +228,64 @@ func (rt *refTracker) trackPathItemRefsOAS2(item *parser.PathItem, pathPattern s
 
 	for _, o := range operations {
 		if o.op != nil {
-			opRef := operationRef{
+			id := rt.addOperation(operationRef{
 				Method:      o.method,
 				Path:        pathPattern,
 				OperationID: o.op.OperationID,
-			}
-			rt.trackOperationRefsOAS2(o.op, opRef, definitions)
+			})
+			rt.trackOperationRefsOAS2(o.op, id)
 		}
 	}
 
-	// Path-level parameters
-	for _, param := range item.Parameters {
-		if param != nil {
-			opRef := operationRef{Path: pathPattern}
-			rt.trackParameterRefsOAS2(param, opRef, definitions)
+	// Path-level parameters have no method.
+	if len(item.Parameters) > 0 {
+		pathLevel := rt.addOperation(operationRef{Path: pathPattern})
+		for _, param := range item.Parameters {
+			if param != nil {
+				rt.trackParameterRefs(param, pathLevel)
+			}
 		}
 	}
 }
 
 // trackOperationRefs tracks all refs in an operation for OAS3.
-func (rt *refTracker) trackOperationRefs(op *parser.Operation, opRef operationRef, components *parser.Components) {
-	rt.trackCallbackRefs(op, opRef, components, nil)
-	rt.trackMessageRefs(op, opRef, components)
+func (rt *refTracker) trackOperationRefs(op *parser.Operation, id int) {
+	rt.trackCallbackRefs(op, id, nil)
+	rt.trackMessageRefs(op, id)
 }
 
 // trackMessageRefs tracks the refs in what an operation sends and receives.
-func (rt *refTracker) trackMessageRefs(op *parser.Operation, opRef operationRef, components *parser.Components) {
-	visited := make(map[string]bool)
-
-	// Track parameter refs
+func (rt *refTracker) trackMessageRefs(op *parser.Operation, id int) {
 	for _, param := range op.Parameters {
 		if param != nil {
-			rt.trackParameterRefs(param, opRef, components)
+			rt.trackParameterRefs(param, id)
 		}
 	}
 
-	// Track request body refs
 	if op.RequestBody != nil {
-		rt.trackRequestBodyRefs(op.RequestBody, opRef, components, visited)
+		rt.recordRef(op.RequestBody.Ref, operationReferrer(id))
+		rt.trackContentRefs(op.RequestBody.Content, id)
 	}
 
-	// Track response refs
 	if op.Responses != nil {
 		if op.Responses.Default != nil {
-			rt.trackResponseRefs(op.Responses.Default, opRef, components, visited)
+			rt.trackResponseRefs(op.Responses.Default, id)
 		}
 		for _, resp := range op.Responses.Codes {
 			if resp != nil {
-				rt.trackResponseRefs(resp, opRef, components, visited)
+				rt.trackResponseRefs(resp, id)
 			}
 		}
 	}
 }
 
 // trackCallbackRefs tracks the refs of an operation's callbacks, attributing
-// them to opRef, the operation under paths or webhooks that declares them. seen
+// them to id, the operation under paths or webhooks that declares them. seen
 // holds the path items already tracked for it.
-func (rt *refTracker) trackCallbackRefs(op *parser.Operation, opRef operationRef, components *parser.Components, seen map[*parser.PathItem]bool) {
+func (rt *refTracker) trackCallbackRefs(op *parser.Operation, id int, seen map[*parser.PathItem]bool) {
 	for _, ref := range op.CallbackRefs {
 		if ref != nil {
-			rt.addRef(ref.Ref, opRef)
+			rt.recordRef(ref.Ref, operationReferrer(id))
 		}
 	}
 	for _, callback := range op.Callbacks {
@@ -242,25 +300,25 @@ func (rt *refTracker) trackCallbackRefs(op *parser.Operation, opRef operationRef
 				seen = make(map[*parser.PathItem]bool)
 			}
 			seen[item] = true
-			rt.trackCallbackPathItemRefs(item, opRef, components, seen)
+			rt.trackCallbackPathItemRefs(item, id, seen)
 		}
 	}
 }
 
 // trackCallbackPathItemRefs tracks the refs of one path item inside a callback.
-func (rt *refTracker) trackCallbackPathItemRefs(item *parser.PathItem, opRef operationRef, components *parser.Components, seen map[*parser.PathItem]bool) {
-	rt.addRef(item.Ref, opRef)
+func (rt *refTracker) trackCallbackPathItemRefs(item *parser.PathItem, id int, seen map[*parser.PathItem]bool) {
+	rt.recordRef(item.Ref, operationReferrer(id))
 	for _, param := range item.Parameters {
 		if param != nil {
-			rt.trackParameterRefs(param, opRef, components)
+			rt.trackParameterRefs(param, id)
 		}
 	}
 	track := func(op *parser.Operation) {
 		if op == nil {
 			return
 		}
-		rt.trackCallbackRefs(op, opRef, components, seen)
-		rt.trackMessageRefs(op, opRef, components)
+		rt.trackCallbackRefs(op, id, seen)
+		rt.trackMessageRefs(op, id)
 	}
 	for _, entry := range pathItemOperations {
 		track(entry.get(item))
@@ -271,167 +329,209 @@ func (rt *refTracker) trackCallbackPathItemRefs(item *parser.PathItem, opRef ope
 }
 
 // trackOperationRefsOAS2 tracks all refs in an operation for OAS2.
-func (rt *refTracker) trackOperationRefsOAS2(op *parser.Operation, opRef operationRef, definitions map[string]*parser.Schema) {
-	visited := make(map[string]bool)
-
-	// Track parameter refs
+func (rt *refTracker) trackOperationRefsOAS2(op *parser.Operation, id int) {
 	for _, param := range op.Parameters {
 		if param != nil {
-			rt.trackParameterRefsOAS2(param, opRef, definitions)
+			rt.trackParameterRefs(param, id)
 		}
 	}
 
-	// Track response refs
+	// An OAS 2.0 response holds its schema directly.
 	if op.Responses != nil {
+		track := func(resp *parser.Response) {
+			rt.recordRef(resp.Ref, operationReferrer(id))
+			rt.trackSchemaRefs(resp.Schema, operationReferrer(id))
+		}
 		if op.Responses.Default != nil {
-			rt.trackResponseRefsOAS2(op.Responses.Default, opRef, definitions, visited)
+			track(op.Responses.Default)
 		}
 		for _, resp := range op.Responses.Codes {
 			if resp != nil {
-				rt.trackResponseRefsOAS2(resp, opRef, definitions, visited)
+				track(resp)
 			}
 		}
 	}
 }
 
-// trackParameterRefs tracks refs in a parameter.
-func (rt *refTracker) trackParameterRefs(param *parser.Parameter, opRef operationRef, components *parser.Components) {
-	if param.Ref != "" {
-		rt.addRef(param.Ref, opRef)
-	}
-	if param.Schema != nil {
-		rt.trackSchemaRefs(param.Schema, opRef, components, make(map[string]bool))
-	}
-	if len(param.Content) > 0 {
-		rt.trackContentRefs(param.Content, opRef, components, make(map[string]bool))
+// trackParameterRefs tracks refs in a parameter. An OAS 2.0 parameter has no
+// content.
+func (rt *refTracker) trackParameterRefs(param *parser.Parameter, id int) {
+	rt.recordRef(param.Ref, operationReferrer(id))
+	rt.trackSchemaRefs(param.Schema, operationReferrer(id))
+	if rt.oas2 == nil {
+		rt.trackContentRefs(param.Content, id)
 	}
 }
 
-// trackParameterRefsOAS2 tracks refs in an OAS2 parameter.
-func (rt *refTracker) trackParameterRefsOAS2(param *parser.Parameter, opRef operationRef, definitions map[string]*parser.Schema) {
-	if param.Ref != "" {
-		rt.addRef(param.Ref, opRef)
-	}
-	if param.Schema != nil {
-		rt.trackSchemaRefsOAS2(param.Schema, opRef, definitions, make(map[string]bool))
-	}
-}
-
-// trackRequestBodyRefs tracks refs in a request body.
-func (rt *refTracker) trackRequestBodyRefs(rb *parser.RequestBody, opRef operationRef, components *parser.Components, visited map[string]bool) {
-	if rb.Ref != "" {
-		rt.addRef(rb.Ref, opRef)
-	}
-	rt.trackContentRefs(rb.Content, opRef, components, visited)
-}
-
-// trackResponseRefs tracks refs in a response.
-func (rt *refTracker) trackResponseRefs(resp *parser.Response, opRef operationRef, components *parser.Components, visited map[string]bool) {
-	if resp.Ref != "" {
-		rt.addRef(resp.Ref, opRef)
-	}
+// trackResponseRefs tracks refs in an OAS 3.x response.
+func (rt *refTracker) trackResponseRefs(resp *parser.Response, id int) {
+	rt.recordRef(resp.Ref, operationReferrer(id))
 	for _, link := range resp.Links {
 		if link != nil {
-			rt.addRef(link.Ref, opRef)
+			rt.recordRef(link.Ref, operationReferrer(id))
 		}
 	}
-	rt.trackContentRefs(resp.Content, opRef, components, visited)
+	rt.trackContentRefs(resp.Content, id)
 	for _, header := range resp.Headers {
-		rt.trackHeaderRefs(header, opRef, components, visited)
+		rt.trackHeaderRefs(header, id)
 	}
 }
 
-// trackHeaderRefs tracks the schema refs a header holds.
-func (rt *refTracker) trackHeaderRefs(header *parser.Header, opRef operationRef, components *parser.Components, visited map[string]bool) {
+// trackHeaderRefs tracks the refs a header holds.
+func (rt *refTracker) trackHeaderRefs(header *parser.Header, id int) {
 	if header == nil {
 		return
 	}
-	rt.addRef(header.Ref, opRef)
-	if header.Schema != nil {
-		rt.trackSchemaRefs(header.Schema, opRef, components, visited)
-	}
-	rt.trackContentRefs(header.Content, opRef, components, visited)
+	rt.recordRef(header.Ref, operationReferrer(id))
+	rt.trackSchemaRefs(header.Schema, operationReferrer(id))
+	rt.trackContentRefs(header.Content, id)
 }
 
 // trackContentRefs tracks the schema refs in each media type of a content map,
 // encoding headers included.
-func (rt *refTracker) trackContentRefs(content map[string]*parser.MediaType, opRef operationRef, components *parser.Components, visited map[string]bool) {
+func (rt *refTracker) trackContentRefs(content map[string]*parser.MediaType, id int) {
 	for _, mt := range content {
 		if mt == nil {
 			continue
 		}
-		if mt.Schema != nil {
-			rt.trackSchemaRefs(mt.Schema, opRef, components, visited)
-		}
-		if mt.ItemSchema != nil {
-			rt.trackSchemaRefs(mt.ItemSchema, opRef, components, visited)
-		}
+		rt.trackSchemaRefs(mt.Schema, operationReferrer(id))
+		rt.trackSchemaRefs(mt.ItemSchema, operationReferrer(id))
 		for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
 			for _, header := range headers {
-				rt.trackHeaderRefs(header, opRef, components, visited)
+				rt.trackHeaderRefs(header, id)
 			}
 		}
 	}
 }
 
-// trackResponseRefsOAS2 tracks refs in an OAS2 response.
-func (rt *refTracker) trackResponseRefsOAS2(resp *parser.Response, opRef operationRef, definitions map[string]*parser.Schema, visited map[string]bool) {
-	if resp.Ref != "" {
-		rt.addRef(resp.Ref, opRef)
-	}
-	if resp.Schema != nil {
-		rt.trackSchemaRefsOAS2(resp.Schema, opRef, definitions, visited)
-	}
-}
-
-// trackSchemaRefs tracks refs in a schema, following transitive refs.
-func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, opRef operationRef, components *parser.Components, visited map[string]bool) {
+// trackSchemaRefs records against from each $ref inside schema that is reached
+// without passing through another $ref: its own, or one under items,
+// properties, additionalProperties, allOf, anyOf, oneOf or not. No other keyword
+// is read, and neither are the keywords beside a $ref. OAS 2.0 has no anyOf,
+// oneOf or not.
+func (rt *refTracker) trackSchemaRefs(schema *parser.Schema, from referrer) {
 	if schema == nil {
 		return
 	}
-
-	// Handle $ref
 	if schema.Ref != "" {
-		// Keyed by the reference as written: two spellings can normalize alike
-		// and still select different schemas.
-		if visited[schema.Ref] {
-			return // Avoid infinite loops
-		}
-		visited[schema.Ref] = true
-
-		rt.addRef(schema.Ref, opRef)
-
-		// Follow the ref to track transitive dependencies
-		if components != nil {
-			for _, held := range lookupSchemas(components.Schemas, schema.Ref, pathutil.RefPrefixSchemas) {
-				rt.addComponentRef(normalizeRef(pathutil.SchemaRef(held.name)), opRef)
-				rt.trackSchemaRefs(held.schema, opRef, components, visited)
-			}
-		}
+		rt.referSchema(schema.Ref, from)
 		return
 	}
 
-	// Track nested schemas
 	for _, items := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		rt.trackSchemaRefs(items, opRef, components, visited)
+		rt.trackSchemaRefs(items, from)
 	}
 	for _, prop := range schema.Properties {
-		rt.trackSchemaRefs(prop, opRef, components, visited)
+		rt.trackSchemaRefs(prop, from)
 	}
 	for _, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		rt.trackSchemaRefs(addProps, opRef, components, visited)
+		rt.trackSchemaRefs(addProps, from)
 	}
 	for _, s := range schema.AllOf {
-		rt.trackSchemaRefs(s, opRef, components, visited)
+		rt.trackSchemaRefs(s, from)
+	}
+	if rt.oas2 != nil {
+		return
 	}
 	for _, s := range schema.AnyOf {
-		rt.trackSchemaRefs(s, opRef, components, visited)
+		rt.trackSchemaRefs(s, from)
 	}
 	for _, s := range schema.OneOf {
-		rt.trackSchemaRefs(s, opRef, components, visited)
+		rt.trackSchemaRefs(s, from)
 	}
-	if schema.Not != nil {
-		rt.trackSchemaRefs(schema.Not, opRef, components, visited)
+	rt.trackSchemaRefs(schema.Not, from)
+}
+
+// referSchema records that from holds the schema $ref string ref, adding ref
+// when it is new. Keyed by the reference as written: two spellings can
+// normalize alike and still select different schemas.
+func (rt *refTracker) referSchema(ref string, from referrer) {
+	id, ok := rt.refIDs[ref]
+	if !ok {
+		if rt.refIDs == nil {
+			rt.refIDs = make(map[string]int)
+		}
+		id = len(rt.refs)
+		rt.refs = append(rt.refs, schemaRef{ref: ref})
+		rt.refIDs[ref] = id
+	}
+	target := &rt.refs[id]
+	if from.ref >= 0 {
+		target.from = appendID(target.from, from.ref)
+	} else {
+		target.ops = appendID(target.ops, from.op)
+	}
+}
+
+// expandSchemaRef records the components the schema $ref string with this id
+// names, and the schema $ref strings inside the schemas it leads into.
+func (rt *refTracker) expandSchemaRef(id int) {
+	ref := rt.refs[id].ref
+	from := referrer{op: -1, ref: id}
+	rt.recordRef(ref, from)
+
+	prefix, componentRef := pathutil.RefPrefixSchemas, pathutil.SchemaRef
+	if rt.oas2 != nil {
+		prefix, componentRef = pathutil.RefPrefixDefinitions, pathutil.DefinitionRef
+	}
+	for _, held := range lookupSchemas(rt.schemas, ref, prefix) {
+		rt.addUse(normalizeRef(componentRef(held.name)), from)
+		rt.trackSchemaRefs(held.schema, from)
+	}
+}
+
+// appendID appends id unless it is already the last element. One holder's
+// references are mostly recorded together, so this drops most repeats without a
+// search. It does not drop all of them: trackPathItemRefs records a path item's
+// $ref before its operations and its parameters after them. A repeat costs only
+// its slot, since visitOperations visits each id once.
+func appendID(ids []int, id int) []int {
+	if n := len(ids); n > 0 && ids[n-1] == id {
+		return ids
+	}
+	return append(ids, id)
+}
+
+// recordRef records the components a $ref names as used by from.
+//
+// A reference spelled with percent-encoding names the component as written when
+// there is one, and the component it decodes to otherwise, which is the order
+// [pathutil.ResolvePointer] reads it in, so the decoded spelling is recorded
+// only when exact does not hold the reference as written.
+func (rt *refTracker) recordRef(ref string, from referrer) {
+	normalized := normalizeRef(ref)
+	if normalized == "" {
+		return
+	}
+	decoded := normalizeDecodedRef(ref)
+	if !strings.HasPrefix(ref, "#/") {
+		// The fragment as written does not open with "/", so it names nothing as
+		// written, and only the decoded spelling is read.
+		if decoded != "" {
+			rt.addUse(decoded, from)
+		}
+		return
+	}
+	rt.addUse(normalized, from)
+	if decoded != "" && decoded != normalized && !rt.exact[ref] {
+		rt.addUse(decoded, from)
+	}
+}
+
+// addUse records from as using the component at the normalized path.
+func (rt *refTracker) addUse(normalized string, from referrer) {
+	uses := rt.uses[normalized]
+	if uses == nil {
+		if rt.uses == nil {
+			rt.uses = make(map[string]*componentUses)
+		}
+		uses = &componentUses{}
+		rt.uses[normalized] = uses
+	}
+	if from.ref >= 0 {
+		uses.refs = appendID(uses.refs, from.ref)
+	} else {
+		uses.ops = appendID(uses.ops, from.op)
 	}
 }
 
@@ -484,92 +584,6 @@ func lookupSchemas(schemas map[string]*parser.Schema, ref, prefix string) []held
 		held = append(held, heldSchema{name, schema})
 	}
 	return held
-}
-
-// trackSchemaRefsOAS2 tracks refs in an OAS2 schema.
-func (rt *refTracker) trackSchemaRefsOAS2(schema *parser.Schema, opRef operationRef, definitions map[string]*parser.Schema, visited map[string]bool) {
-	if schema == nil {
-		return
-	}
-
-	if schema.Ref != "" {
-		if visited[schema.Ref] {
-			return
-		}
-		visited[schema.Ref] = true
-
-		rt.addRef(schema.Ref, opRef)
-
-		// Follow the ref
-		for _, held := range lookupSchemas(definitions, schema.Ref, pathutil.RefPrefixDefinitions) {
-			rt.addComponentRef(normalizeRef(pathutil.DefinitionRef(held.name)), opRef)
-			rt.trackSchemaRefsOAS2(held.schema, opRef, definitions, visited)
-		}
-		return
-	}
-
-	// Track nested schemas
-	for _, items := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		rt.trackSchemaRefsOAS2(items, opRef, definitions, visited)
-	}
-	for _, prop := range schema.Properties {
-		rt.trackSchemaRefsOAS2(prop, opRef, definitions, visited)
-	}
-	for _, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		rt.trackSchemaRefsOAS2(addProps, opRef, definitions, visited)
-	}
-	for _, s := range schema.AllOf {
-		rt.trackSchemaRefsOAS2(s, opRef, definitions, visited)
-	}
-}
-
-// addRef adds a reference mapping from a $ref to an operation.
-//
-// A reference spelled with percent-encoding names the component as written when
-// there is one, and the component it decodes to otherwise, which is the order
-// [pathutil.ResolvePointer] reads it in. The decoded spelling is held back until
-// a lookup, when the document's components are known.
-func (rt *refTracker) addRef(ref string, opRef operationRef) {
-	normalized := normalizeRef(ref)
-	if normalized == "" {
-		return
-	}
-	decoded := normalizeDecodedRef(ref)
-	if !strings.HasPrefix(ref, "#/") {
-		// The fragment as written does not open with "/", so it names nothing as
-		// written, and only the decoded spelling is read.
-		if decoded != "" {
-			rt.addComponentRef(decoded, opRef)
-		}
-		return
-	}
-	rt.addComponentRef(normalized, opRef)
-	if decoded != "" && decoded != normalized {
-		rt.aliases = append(rt.aliases, aliasRef{ref: ref, decoded: decoded, op: opRef})
-	}
-}
-
-// settleAliases records each held decoded spelling whose reference, as written,
-// names no component.
-func (rt *refTracker) settleAliases() {
-	for _, alias := range rt.aliases {
-		if !rt.exact[alias.ref] {
-			rt.addComponentRef(alias.decoded, alias.op)
-		}
-	}
-	rt.aliases = nil
-}
-
-func (rt *refTracker) addComponentRef(normalized string, opRef operationRef) {
-	// Check if this operation is already recorded for this component
-	existing := rt.componentToOps[normalized]
-	for _, op := range existing {
-		if op.Method == opRef.Method && op.Path == opRef.Path && op.IsWebhook == opRef.IsWebhook && op.Custom == opRef.Custom {
-			return // Already tracked
-		}
-	}
-
-	rt.componentToOps[normalized] = append(existing, opRef)
 }
 
 // normalizeRef converts a $ref like "#/components/schemas/User" to
@@ -635,29 +649,27 @@ func unescapeRefBody(body string) string {
 	return strings.Join(tokens, ".")
 }
 
-// getOperationsForComponent returns the operations that reference the component
-// an issue path falls under, or nil when nothing references it.
+// componentUsesFor returns what uses the component an issue path falls under, or
+// nil when nothing uses it.
 //
-// The path is matched against the components already known to reference
-// something rather than split positionally, because a component name may itself
-// contain dots — "microsoft.graph.user" is legal and accounts for every name in
-// some real specs — so the boundary between the name and the nesting after it
-// cannot be recovered from the path alone.
+// The path is matched against the components already known to be used rather
+// than split positionally, because a component name may itself contain dots
+// ("microsoft.graph.user" is legal and accounts for every name in some real
+// specs), so the boundary between the name and the nesting after it cannot be
+// recovered from the path alone.
 //
 // Trying successively shorter prefixes yields the longest match first in one map
 // lookup per dot. Longest-first matters beyond dotted names: it keeps a
 // component named "User" from claiming an issue path under "UserProfile".
 //
-// No match means no operation references this component, which is exactly what
-// componentToOps records, so returning nil here is the right answer rather than
-// a failure to resolve.
-func (rt *refTracker) getOperationsForComponent(issuePath string) []operationRef {
-	if len(rt.aliases) > 0 {
-		rt.settleAliases()
-	}
+// Every key recorded is reached from at least one operation, so no match means
+// the walk found no operation using this component, rather than a failure to
+// resolve.
+func (rt *refTracker) componentUsesFor(issuePath string) *componentUses {
+	rt.build()
 	for path := issuePath; path != ""; {
-		if ops, ok := rt.componentToOps[path]; ok {
-			return ops
+		if uses, ok := rt.uses[path]; ok {
+			return uses
 		}
 		i := strings.LastIndex(path, ".")
 		if i < 0 {
@@ -666,6 +678,76 @@ func (rt *refTracker) getOperationsForComponent(issuePath string) []operationRef
 		path = path[:i]
 	}
 	return nil
+}
+
+// visitOperations calls visit once for each operation that uses the component
+// uses describes: those that name it with a $ref that is not a schema's, and
+// those that hold a schema $ref string that names it, or that reaches one that
+// does through the schemas in between.
+func (rt *refTracker) visitOperations(uses *componentUses, visit func(op int)) {
+	rt.gen++
+	// gen wrapped around, so a mark left by an earlier search could equal it.
+	if rt.gen == 0 {
+		clear(rt.opSeen)
+		clear(rt.refSeen)
+		rt.gen = 1
+	}
+	gen := rt.gen
+	if len(rt.opSeen) < len(rt.ops) {
+		rt.opSeen = append(rt.opSeen, make([]uint32, len(rt.ops)-len(rt.opSeen))...)
+	}
+	if len(rt.refSeen) < len(rt.refs) {
+		rt.refSeen = append(rt.refSeen, make([]uint32, len(rt.refs)-len(rt.refSeen))...)
+	}
+
+	reach := func(ops []int) {
+		for _, op := range ops {
+			if rt.opSeen[op] != gen {
+				rt.opSeen[op] = gen
+				visit(op)
+			}
+		}
+	}
+	stack := rt.stack[:0]
+	push := func(refs []int) {
+		for _, ref := range refs {
+			if rt.refSeen[ref] != gen {
+				rt.refSeen[ref] = gen
+				stack = append(stack, ref)
+			}
+		}
+	}
+
+	reach(uses.ops)
+	push(uses.refs)
+	for len(stack) > 0 {
+		ref := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		reach(rt.refs[ref].ops)
+		push(rt.refs[ref].from)
+	}
+	rt.stack = stack[:0]
+}
+
+// operationsUsing returns how many operations use the component an issue path
+// falls under, and the one a message names, which is the lowest by
+// [compareOperations]. count is 0 when nothing uses it.
+func (rt *refTracker) operationsUsing(issuePath string) (count int, lowest operationRef) {
+	uses := rt.componentUsesFor(issuePath)
+	if uses == nil {
+		return 0, operationRef{}
+	}
+	if !uses.counted {
+		n, low := 0, -1
+		rt.visitOperations(uses, func(op int) {
+			n++
+			if low < 0 || compareOperations(rt.ops[op], rt.ops[low]) < 0 {
+				low = op
+			}
+		})
+		uses.counted, uses.count, uses.lowest = true, n, low
+	}
+	return uses.count, rt.ops[uses.lowest]
 }
 
 // getOperationContext builds an OperationContext for a given issue path.
@@ -744,12 +826,12 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 
 // getComponentOperationContext builds context for a reusable component.
 func (rt *refTracker) getComponentOperationContext(issuePath string) *issues.OperationContext {
-	// The issue path may point inside a component — "components.schemas.User"
+	// The issue path may point inside a component: "components.schemas.User"
 	// for the component itself, "components.schemas.User.properties.id" for a
-	// problem nested within it — so the lookup resolves it to whichever
-	// component owns it.
-	ops := rt.getOperationsForComponent(issuePath)
-	if len(ops) == 0 {
+	// problem nested within it. The lookup resolves it to whichever component
+	// owns it.
+	count, first := rt.operationsUsing(issuePath)
+	if count == 0 {
 		// Unused component
 		return &issues.OperationContext{
 			IsReusableComponent: true,
@@ -757,34 +839,38 @@ func (rt *refTracker) getComponentOperationContext(issuePath string) *issues.Ope
 		}
 	}
 
-	first := lowestOperation(ops)
 	return &issues.OperationContext{
 		Method:              first.Method,
 		Path:                first.Path,
 		OperationID:         first.OperationID,
 		IsReusableComponent: true,
 		IsWebhook:           first.IsWebhook,
-		AdditionalRefs:      len(ops) - 1,
+		AdditionalRefs:      count - 1,
 	}
 }
 
-// lowestOperation picks the operation that names a shared component in a
-// message. The tracker records operations in the order it ranges the document's
-// maps, so the first one recorded differs between runs; the lowest by paths
-// before webhooks, then path, then method does not. ops must not be empty.
-func lowestOperation(ops []operationRef) operationRef {
-	return slices.MinFunc(ops, func(a, b operationRef) int {
-		if a.IsWebhook != b.IsWebhook {
-			if b.IsWebhook {
-				return -1
-			}
-			return 1
+// compareOperations orders operations so that the lowest is the one a message
+// about a shared component names: paths before webhooks, then path, then method,
+// then a standard operation before a custom one spelled the same. A path item's
+// entry with no method counts as standard, so it comes before a custom method
+// keyed by the empty string.
+func compareOperations(a, b operationRef) int {
+	if a.IsWebhook != b.IsWebhook {
+		if b.IsWebhook {
+			return -1
 		}
-		// A standard operation and a custom one can share a path and a method name.
-		// MinFunc keeps the first of equals, and trackPathItemRefs records the
-		// standard operations first.
-		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Method, b.Method))
-	})
+		return 1
+	}
+	if c := cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Method, b.Method)); c != 0 {
+		return c
+	}
+	if a.Custom != b.Custom {
+		if b.Custom {
+			return -1
+		}
+		return 1
+	}
+	return 0
 }
 
 // isReusableComponentPath returns true if the path is under a reusable component section.

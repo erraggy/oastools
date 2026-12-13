@@ -1,7 +1,11 @@
 package validator
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -174,4 +178,73 @@ func BenchmarkValidateWithOptions(b *testing.B) {
 			}
 		}
 	})
+}
+
+// ringDocument returns an OAS 3 document with ops operations and schemas
+// schemas, in which each operation references one schema and each schema
+// references the next, so every operation reaches every schema. When
+// conflicting is set, a property of the first schema carries bounds no string
+// satisfies, which puts a warning under a component.
+func ringDocument(ops, schemas int, conflicting bool) string {
+	var sb strings.Builder
+	sb.WriteString(`openapi: 3.0.3
+info: {title: ring, version: "1"}
+paths:
+`)
+	for i := range ops {
+		fmt.Fprintf(&sb, `  /op%[1]d:
+    get:
+      operationId: op%[1]d
+      summary: Operation %[1]d
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/S%[2]d'}
+`, i, i%schemas)
+	}
+	sb.WriteString(`components:
+  schemas:
+`)
+	for i := range schemas {
+		fmt.Fprintf(&sb, `    S%d:
+      type: object
+      properties:
+        next: {$ref: '#/components/schemas/S%d'}
+`, i, (i+1)%schemas)
+		if i == 0 && conflicting {
+			sb.WriteString(`        name: {type: string, minLength: 5, maxLength: 1}
+`)
+		}
+	}
+	return sb.String()
+}
+
+// BenchmarkValidateParsedSchemaRing validates a document whose operations all
+// reach a ring of schemas, with and without an issue under a component.
+func BenchmarkValidateParsedSchemaRing(b *testing.B) {
+	for _, tt := range []struct {
+		name        string
+		conflicting bool
+	}{
+		{"NoComponentIssue", false},
+		{"ComponentIssue", true},
+	} {
+		b.Run(tt.name, func(b *testing.B) {
+			parseResult, err := parser.ParseWithOptions(
+				parser.WithBytes([]byte(ringDocument(200, 300, tt.conflicting))),
+			)
+			require.NoError(b, err)
+
+			v := New()
+			v.IncludeWarnings = true
+
+			b.ReportAllocs()
+			for b.Loop() {
+				_, err := v.ValidateParsed(*parseResult)
+				require.NoError(b, err)
+			}
+		})
+	}
 }

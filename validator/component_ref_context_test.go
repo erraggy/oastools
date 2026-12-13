@@ -62,7 +62,7 @@ func TestOperationContextRecordsLinkRefs(t *testing.T) {
 		}}},
 	}
 
-	assert.NotEmpty(t, buildRefTrackerOAS3(doc).componentToOps["components.links.L"])
+	assert.NotEmpty(t, newRefTrackerOAS3(doc).operationsAt("components.links.L"))
 }
 
 // A path item shared inside a callback is reported at one place, whatever order

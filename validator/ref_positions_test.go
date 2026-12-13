@@ -45,6 +45,6 @@ func TestValidateSurvivesNilEntries(t *testing.T) {
 
 	assert.NotPanics(t, func() {
 		validateDocument(t, doc)
-		buildRefTrackerOAS3(doc)
+		newRefTrackerOAS3(doc).build()
 	})
 }

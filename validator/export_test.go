@@ -1,0 +1,53 @@
+package validator
+
+import "slices"
+
+// newRefTracker creates a tracker with no document, for tests that record
+// references directly.
+func newRefTracker() *refTracker {
+	return &refTracker{}
+}
+
+// addRef records ref, written somewhere other than a schema, as used by op,
+// which is identified by its method, path, webhook flag and custom flag. It
+// clears every cached answer, so a lookup made before it does not keep a stale
+// one.
+func (rt *refTracker) addRef(ref string, op operationRef) {
+	id := slices.IndexFunc(rt.ops, func(known operationRef) bool {
+		return known.Method == op.Method && known.Path == op.Path &&
+			known.IsWebhook == op.IsWebhook && known.Custom == op.Custom
+	})
+	if id < 0 {
+		id = rt.addOperation(op)
+	}
+	rt.recordRef(ref, operationReferrer(id))
+	for _, uses := range rt.uses {
+		uses.counted = false
+	}
+}
+
+// getOperationsForComponent returns the operations that use the component an
+// issue path falls under, ordered by compareOperations, or nil when nothing uses
+// it.
+func (rt *refTracker) getOperationsForComponent(issuePath string) []operationRef {
+	return rt.operationsOf(rt.componentUsesFor(issuePath))
+}
+
+// operationsAt returns the operations that use the component at exactly the
+// normalized path key, ordered by compareOperations.
+func (rt *refTracker) operationsAt(key string) []operationRef {
+	rt.build()
+	return rt.operationsOf(rt.uses[key])
+}
+
+func (rt *refTracker) operationsOf(uses *componentUses) []operationRef {
+	if uses == nil {
+		return nil
+	}
+	var ops []operationRef
+	rt.visitOperations(uses, func(op int) {
+		ops = append(ops, rt.ops[op])
+	})
+	slices.SortFunc(ops, compareOperations)
+	return ops
+}

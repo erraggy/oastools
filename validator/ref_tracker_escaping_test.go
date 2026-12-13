@@ -137,9 +137,9 @@ func TestRefLookupPrefersLongestMatch(t *testing.T) {
 }
 
 // TestRefLookupUnreferencedComponent keeps "nothing matched" meaning what it
-// should. componentToOps holds exactly the components something references, so
-// finding no match is the correct answer for an orphan rather than a lookup
-// failure — the distinction the annotation depends on.
+// should. The tracker records a component only when an operation reaches it, so
+// finding no match is the correct answer for an orphan and not a lookup failure:
+// the unused-component annotation depends on that distinction.
 func TestRefLookupUnreferencedComponent(t *testing.T) {
 	rt := newRefTracker()
 	rt.addRef("#/components/schemas/User", operationRef{Method: "GET", Path: "/users"})
@@ -250,7 +250,7 @@ func TestRefTrackerFollowsEncodedRefs(t *testing.T) {
 		},
 	}
 
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 	for _, name := range []string{"A", "B"} {
 		ops := tracker.getOperationsForComponent("components.schemas." + name)
 		require.Len(t, ops, 1, name)
@@ -278,7 +278,7 @@ func TestRefTrackerFollowsEncodedRefsOAS2(t *testing.T) {
 					"B":     {Type: "object"},
 				},
 			}
-			ops := buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.B")
+			ops := newRefTrackerOAS2(doc).getOperationsForComponent("definitions.B")
 			require.Len(t, ops, 1)
 			assert.Equal(t, "testOp", ops[0].OperationID)
 		})
@@ -301,7 +301,7 @@ func TestNormalizeDecodedRef(t *testing.T) {
 // the fallback, so an encoded prefix reads "P%65t" as "Pet".
 func TestRefTrackerSelectsWhatTheReaderSelects(t *testing.T) {
 	build := func(ref string) *refTracker {
-		return buildRefTrackerOAS2(&parser.OAS2Document{
+		return newRefTrackerOAS2(&parser.OAS2Document{
 			Swagger: "2.0",
 			Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
 				OperationID: "testOp",
@@ -386,7 +386,7 @@ func TestRefTrackerFollowsEachSpellingOfAReference(t *testing.T) {
 			"Decoded": {Type: "object"},
 		}},
 	}
-	ops := buildRefTrackerOAS3(doc).getOperationsForComponent("components.schemas.Decoded")
+	ops := newRefTrackerOAS3(doc).getOperationsForComponent("components.schemas.Decoded")
 	require.Len(t, ops, 1)
 	assert.Equal(t, "testOp", ops[0].OperationID)
 
@@ -407,7 +407,7 @@ func TestRefTrackerFollowsEachSpellingOfAReference(t *testing.T) {
 			"Decoded": {Type: "object"},
 		},
 	}
-	ops = buildRefTrackerOAS2(doc2).getOperationsForComponent("definitions.Decoded")
+	ops = newRefTrackerOAS2(doc2).getOperationsForComponent("definitions.Decoded")
 	require.Len(t, ops, 1)
 }
 
@@ -429,11 +429,11 @@ func TestRefTrackerEncodedSeparatorIsNotAName(t *testing.T) {
 			"Other":          {Type: "object"},
 		},
 	}
-	assert.Empty(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Other"))
+	assert.Empty(t, newRefTrackerOAS2(doc).getOperationsForComponent("definitions.Other"))
 
 	// "~1" is the escape for a slash inside a name, so that spelling still names it.
 	doc.Paths["/test"].Get.Responses.Codes["200"].Schema.Ref = "#/definitions/A~1properties~1b"
-	assert.Len(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Other"), 1)
+	assert.Len(t, newRefTrackerOAS2(doc).getOperationsForComponent("definitions.Other"), 1)
 }
 
 // A reference into the middle of a schema counts as a reference to the component
@@ -461,7 +461,7 @@ func TestRefTrackerFollowsPointersIntoASchema(t *testing.T) {
 					"Other":          {Type: "object"},
 				},
 			}
-			rt := buildRefTrackerOAS2(doc)
+			rt := newRefTrackerOAS2(doc)
 			assert.Len(t, rt.getOperationsForComponent("definitions.Used"), 1)
 			assert.Empty(t, rt.getOperationsForComponent("definitions.Other"), "the definition named like the path is not what the reference selects")
 		})
@@ -483,7 +483,7 @@ func TestRefTrackerFollowsPointersIntoASchema(t *testing.T) {
 				"Used": {Type: "object"},
 			}},
 		}
-		rt := buildRefTrackerOAS3(doc)
+		rt := newRefTrackerOAS3(doc)
 		assert.Len(t, rt.getOperationsForComponent("components.schemas.Used"), 1)
 		assert.Len(t, rt.getOperationsForComponent("components.schemas.A"), 1, "the holding component")
 	})
@@ -504,7 +504,7 @@ func TestRefTrackerRecordsTheHoldingComponent(t *testing.T) {
 				}}},
 				Definitions: map[string]*parser.Schema{"A": {Properties: map[string]*parser.Schema{"b": {Type: "string"}}}},
 			}
-			rt := buildRefTrackerOAS2(doc)
+			rt := newRefTrackerOAS2(doc)
 			assert.Len(t, rt.getOperationsForComponent("definitions.A"), 1, "an issue on the component itself")
 			assert.Len(t, rt.getOperationsForComponent("definitions.A.properties.b"), 1)
 		})
@@ -531,7 +531,7 @@ func TestRefTrackerFollowsBothReadingsOfAnAmbiguousPointer(t *testing.T) {
 			"Unrelated":          {Type: "object"},
 		},
 	}
-	rt := buildRefTrackerOAS2(doc)
+	rt := newRefTrackerOAS2(doc)
 	assert.Len(t, rt.getOperationsForComponent("definitions.ViaDecoded"), 1)
 	assert.Len(t, rt.getOperationsForComponent("definitions.ViaLiteral"), 1)
 	assert.Empty(t, rt.getOperationsForComponent("definitions.Unrelated"))
@@ -556,7 +556,7 @@ func TestRefTrackerFollowsTheDecodedNameWhenTheLiteralLacksThePath(t *testing.T)
 			"Used":  {Type: "object"},
 		},
 	}
-	assert.Len(t, buildRefTrackerOAS2(doc).getOperationsForComponent("definitions.Used"), 1)
+	assert.Len(t, newRefTrackerOAS2(doc).getOperationsForComponent("definitions.Used"), 1)
 }
 
 // A reference whose fragment opens with an encoded separator is read decoded
@@ -590,7 +590,7 @@ func TestRefTrackerEncodedLeadingSeparatorRecordsOnlyTheDecodedName(t *testing.T
 // spelling as written is still read first for a literal "#/".
 func TestRefTrackerInvalidPercentSequenceSelectsNothingDecoded(t *testing.T) {
 	build := func(ref string) *refTracker {
-		return buildRefTrackerOAS2(&parser.OAS2Document{
+		return newRefTrackerOAS2(&parser.OAS2Document{
 			Swagger: "2.0",
 			Paths: parser.Paths{"/test": &parser.PathItem{Get: &parser.Operation{
 				OperationID: "testOp",

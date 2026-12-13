@@ -34,7 +34,7 @@ func dottedPathsDoc() *parser.OAS3Document {
 
 func TestOperationContext_PathsAndWebhooksThatHoldDots(t *testing.T) {
 	doc := dottedPathsDoc()
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	tests := []struct {
 		name      string
@@ -87,7 +87,7 @@ func TestOperationContext_ReadingThatLandsOnAnOperationWins(t *testing.T) {
 			"/v2/users.get": &parser.PathItem{Put: op("putOdd")},
 		},
 	}
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	tests := []struct {
 		issuePath string
@@ -122,7 +122,7 @@ func TestOperationContext_NilPathItemIsStillHeld(t *testing.T) {
 		},
 		Webhooks: map[string]*parser.PathItem{"order.created": nil},
 	}
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	ctx := tracker.getOperationContext("paths./v1.0/{name}", doc)
 	require.NotNil(t, ctx)
@@ -146,7 +146,7 @@ func TestOperationContext_PreferredReadingNeedsTheOperation(t *testing.T) {
 			"/v3.additionalOperations.PURGE": &parser.PathItem{},
 		},
 	}
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	ctx := tracker.getOperationContext("paths./v2/users.get.parameters[0]", doc)
 	require.NotNil(t, ctx)
@@ -171,7 +171,7 @@ func TestOperationContext_NilCustomMethodIsNotTheStandardOne(t *testing.T) {
 			"/a.additionalOperations.GET": &parser.PathItem{},
 		},
 	}
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	ctx := tracker.getOperationContext("paths./a.additionalOperations.GET.parameters[0]", doc)
 	require.NotNil(t, ctx)
@@ -179,7 +179,7 @@ func TestOperationContext_NilCustomMethodIsNotTheStandardOne(t *testing.T) {
 	assert.Empty(t, ctx.Method)
 
 	only := &parser.OAS3Document{OpenAPI: "3.2.0", Paths: parser.Paths{"/a": doc.Paths["/a"]}}
-	ctx = buildRefTrackerOAS3(only).getOperationContext("paths./a.additionalOperations.GET.parameters[0]", only)
+	ctx = newRefTrackerOAS3(only).getOperationContext("paths./a.additionalOperations.GET.parameters[0]", only)
 	require.NotNil(t, ctx)
 	assert.Equal(t, "/a", ctx.Path)
 	assert.Equal(t, ctxGet, ctx.Method)
@@ -193,7 +193,7 @@ func TestOperationContext_ANameTheDocumentDoesNotHoldIsNotTaken(t *testing.T) {
 		OpenAPI: "3.1.0",
 		Paths:   parser.Paths{"/a": &parser.PathItem{Get: &parser.Operation{OperationID: "getA"}}},
 	}
-	ctx := buildRefTrackerOAS3(doc).getOperationContext("paths./a.get.get.x", doc)
+	ctx := newRefTrackerOAS3(doc).getOperationContext("paths./a.get.get.x", doc)
 	require.NotNil(t, ctx)
 	assert.Equal(t, "/a", ctx.Path)
 	assert.Equal(t, ctxGet, ctx.Method)
@@ -205,7 +205,7 @@ func TestOperationContext_OAS2PathThatHoldsADot(t *testing.T) {
 		Swagger: "2.0",
 		Paths:   parser.Paths{"/v1.0/users": &parser.PathItem{Get: &parser.Operation{OperationID: "listUsers"}}},
 	}
-	tracker := buildRefTrackerOAS2(doc)
+	tracker := newRefTrackerOAS2(doc)
 	ctx := tracker.getOperationContext("paths./v1.0/users.get.responses.200", doc)
 	require.NotNil(t, ctx)
 	assert.Equal(t, "/v1.0/users", ctx.Path)
