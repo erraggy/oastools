@@ -9,10 +9,10 @@ oastools does to a document shows up as a change to its record.
 The first line is `document <name>  oas <version>  <format>  sha256 <hex>`: the
 manifest's entry for the document, where the sha256 is the manifest's checksum
 of the source bytes. Each step after it starts from one parse of the document.
-A step the code refuses writes `refused: <error>` in place of its result
-(with a label in front, as in `output parse: refused: ...`, when the refusal
-is in one part of a step: writing an output, reading it back, or the diff
-after a join).
+A step the code refuses writes `refused: <error>` in place of its result. A
+refusal while writing an output, reading it back, or diffing carries that
+part's label in front: `output parse: refused: ...`, `changes: refused: ...`
+for the diff with itself, `changes from source: refused: ...` after a join.
 
 - `parse`: the parser's errors and warnings, and its path, operation and schema
   counts. `written back sha256` is the parsed document written back in its own
@@ -41,7 +41,7 @@ is sorted.
 ## Message lines and long lists
 
 A message line is `<head> <path>: <text>`, without the path where the message
-has none (a parse error). The head is:
+has none (a parse error or warning). The head is:
 
 | Lines | Head |
 |-------|------|
