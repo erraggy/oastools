@@ -75,8 +75,9 @@ func httpsOnlyRedirect(req *http.Request, via []*http.Request) error {
 
 // Download makes every document in the manifest present locally with the
 // pinned bytes, reporting progress to out. It attempts every document and
-// returns every failure, joined, unless ctx is done, which stops it with one
-// error. A vendored document is fetched only when it is missing.
+// returns every failure, joined. When ctx is done, it attempts no further
+// document and returns the failures before the interrupt and one error for
+// the interrupt. A vendored document is fetched only when it is missing.
 func Download(ctx context.Context, out io.Writer) error {
 	if err := manifestReady(manifestErr); err != nil {
 		return err
@@ -93,7 +94,9 @@ func Download(ctx context.Context, out io.Writer) error {
 // moved to out. It writes nothing unless every document was fetched and read.
 // A failed write leaves the files written before it newer than sources.json;
 // the error names them and says to run the update again. When ctx is done
-// before every document is fetched, it writes nothing and returns one error.
+// before every document is fetched, it asks for nothing further, writes
+// nothing, and returns the failures before the interrupt and one error for
+// the interrupt.
 func Update(ctx context.Context, out io.Writer) error {
 	f, err := newFetcher(out)
 	if err != nil {
@@ -104,6 +107,7 @@ func Update(ctx context.Context, out io.Writer) error {
 
 // download stops at the first document it reaches after ctx is done, and
 // reports that once in place of the error of the document it interrupted.
+// update and resolveHeads do the same.
 func (f *fetcher) download(ctx context.Context, sources []source) error {
 	var errs []error
 	var fetched, present, failed, attempted int
@@ -214,7 +218,10 @@ func (f *fetcher) update(ctx context.Context, manifestPath string) error {
 			s.Commit = heads[s.repoRef()]
 		}
 		data, err := f.get(ctx, s.downloadURL(f.rawBase))
-		if err != nil {
+		switch {
+		case err != nil && ctx.Err() != nil:
+			continue // the interrupt is reported once, below
+		case err != nil:
 			errs = append(errs, fmt.Errorf("corpustest: %s: %w", s.Name, err))
 			continue
 		}
@@ -230,7 +237,7 @@ func (f *fetcher) update(ctx context.Context, manifestPath string) error {
 		docs[s.Name] = data
 	}
 	if err := stopped(ctx); err != nil {
-		return fmt.Errorf("%w; %w", err, errNothingWritten)
+		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
 		return errors.Join(append(errs, errNothingWritten)...)
@@ -298,6 +305,8 @@ func (f *fetcher) resolveHeads(ctx context.Context, sources []source) (map[strin
 		}
 		head, err := f.resolve(ctx, s.Repo, s.Ref)
 		switch {
+		case err != nil && ctx.Err() != nil:
+			continue // the interrupt is reported once, below
 		case err != nil:
 			errs = append(errs, fmt.Errorf("corpustest: %s: resolving %s: %w", s.Name, s.repoRef(), err))
 		case !commitPattern.MatchString(head):
@@ -306,7 +315,7 @@ func (f *fetcher) resolveHeads(ctx context.Context, sources []source) (map[strin
 		heads[s.repoRef()] = head
 	}
 	if err := stopped(ctx); err != nil {
-		return nil, fmt.Errorf("%w; %w", err, errNothingWritten)
+		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(append(errs, errNothingWritten)...)
@@ -405,7 +414,8 @@ func parseLsRemote(out []byte, ref string) (string, error) {
 	return found[0], nil
 }
 
-// documentVersion reads the document's own top-level openapi or swagger value.
+// documentVersion reads the document's own top-level openapi or swagger value,
+// refusing one that is empty or not 2.0 or 3.N.N.
 func documentVersion(data []byte, format string) (string, error) {
 	read := yamlDocumentVersion
 	if format == "json" {
@@ -415,8 +425,8 @@ func documentVersion(data []byte, format string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if version == "" {
-		return "", errors.New("openapi or swagger is empty")
+	if err := checkOASVersion("openapi or swagger", version); err != nil {
+		return "", err
 	}
 	return version, nil
 }
@@ -451,9 +461,11 @@ func jsonDocumentVersion(data []byte) (string, error) {
 // block-style YAML document and reads its value on the same line: a single- or
 // double-quoted value followed by nothing but whitespace or a comment, or else
 // a plain value, which ends at a # that follows a space or tab. It does not
-// read a key followed by a space before its colon, a tag or anchor before the
-// value, or an escape inside a quoted value; the corpus documents write the
-// version as a plain or quoted value on the key's own line.
+// find a key followed by a space before its colon, and it does not decode an
+// escape inside a quoted value. A tag, anchor, block scalar indicator, flow
+// collection, ~ or null after the colon is returned as written, and
+// documentVersion refuses it as not an OAS version; the corpus documents write
+// the version as a plain or quoted value on the key's own line.
 func yamlDocumentVersion(data []byte) (string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), maxDocumentBytes)
@@ -515,35 +527,31 @@ func hexSHA256(data []byte) string {
 }
 
 // writeAtomic writes data to p through a temporary file in the same directory,
-// so a reader never sees a partial file.
-//
-//nolint:gosec // p is sources.json or a corpus path built from a checked manifest filename
-func writeAtomic(p string, data []byte) error {
+// so a reader never sees a partial file. The file is readable by all (0644),
+// and the temporary file is removed when a step after its creation fails.
+func writeAtomic(p string, data []byte) (err error) {
 	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil { //nolint:gosec // p is sources.json or a corpus path built from a checked manifest filename
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(p)+".*")
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(name)
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()           // it may be closed already; that error is ignored
+			_ = os.Remove(tmp.Name()) //nolint:gosec // the temporary file created above
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
+	if err = tmp.Chmod(0o644); err != nil {
 		return err
 	}
-	if err := os.Chmod(name, 0o644); err != nil { //nolint:gosec // a document committed or cached for tests
-		_ = os.Remove(name)
+	if err = tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(name, p); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return nil
+	return os.Rename(tmp.Name(), p) //nolint:gosec // p is sources.json or a corpus path built from a checked manifest filename
 }

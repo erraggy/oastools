@@ -14,7 +14,7 @@ import (
 	"github.com/erraggy/oastools/internal/corpustest"
 )
 
-// BenchmarkCorpus_LargeSpecs benchmarks parsing of large (>5MB) corpus specifications.
+// BenchmarkCorpus_LargeSpecs benchmarks parsing of the corpus specifications marked large.
 // This benchmark is excluded by default to prevent memory exhaustion.
 // Run with: go test -tags=corpus -bench=BenchmarkCorpus_LargeSpecs ./parser/...
 func BenchmarkCorpus_LargeSpecs(b *testing.B) {

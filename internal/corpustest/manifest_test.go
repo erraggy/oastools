@@ -1,6 +1,7 @@
 package corpustest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -49,12 +50,12 @@ func TestParseManifest_Valid(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sources, 2)
 
+	assert.Equal(t, "https://example.com/small.json", sources[0].downloadURL(rawGitHubBase))
 	small := sources[0].specInfo()
-	assert.Equal(t, "https://example.com/small.json", small.URL)
 	assert.True(t, small.Vendored)
 
+	assert.Equal(t, "https://raw.githubusercontent.com/owner/repo/1111111111111111111111111111111111111111/api/big.yaml", sources[1].downloadURL(rawGitHubBase))
 	big := sources[1].specInfo()
-	assert.Equal(t, "https://raw.githubusercontent.com/owner/repo/1111111111111111111111111111111111111111/api/big.yaml", big.URL)
 	assert.True(t, big.IsLarge)
 	assert.Equal(t, 3, big.ExpectedErrors)
 	assert.Equal(t, int64(20), big.SizeBytes)
@@ -115,6 +116,8 @@ func TestParseManifest_Invalid(t *testing.T) {
 		{"valid with errors", `"expectedErrors": 0`, `"expectedErrors": 2`, "expectedValid true with expectedErrors 2"},
 		{"invalid without errors", `"expectedErrors": 3`, `"expectedErrors": 0`, "expectedValid false with expectedErrors 0"},
 		{"no license", `"license": "MIT"`, `"license": ""`, "license is empty"},
+		{"oasVersion not a version", `"oasVersion": "2.0"`, `"oasVersion": "|"`, `oasVersion "|" is not an OAS version`},
+		{"oasVersion with two parts for OAS 3", `"oasVersion": "3.1.0"`, `"oasVersion": "3.1"`, `oasVersion "3.1" is not an OAS version`},
 		{"trailing data", "]\n", "]\n[]", "data after its array"},
 		{"empty", validManifest, "[]", "no entries"},
 	}
@@ -215,12 +218,6 @@ info: {}
 		{"yaml quoted key", "yaml", `'openapi': '3.2.0'
 `, "3.2.0"},
 		{"yaml comment after a tab", "yaml", "openapi: 3.1.0\t# version\ninfo: {}\n", "3.1.0"},
-		{"yaml hash inside the value", "yaml", `openapi: 3.1.0#x # version
-`, "3.1.0#x"},
-		{"yaml hash inside a quoted value", "yaml", `openapi: "3.0 #1"
-`, "3.0 #1"},
-		{"yaml hash inside a single-quoted value with a comment", "yaml", `openapi: '3.0 #1' # version
-`, "3.0 #1"},
 		{"yaml byte order mark", "yaml", "\uFEFFopenapi: 3.1.0\ninfo: {}\n", "3.1.0"},
 	}
 	for _, tt := range tests {
@@ -228,6 +225,76 @@ info: {}
 			got, err := documentVersion([]byte(tt.doc), tt.format)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestYAMLDocumentVersion_ReadsTheValue checks where yamlDocumentVersion ends
+// a value, before documentVersion checks its shape.
+func TestYAMLDocumentVersion_ReadsTheValue(t *testing.T) {
+	tests := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{"hash inside the value", `openapi: 3.1.0#x # version
+`, "3.1.0#x"},
+		{"hash inside a quoted value", `openapi: "3.0 #1"
+`, "3.0 #1"},
+		{"hash inside a single-quoted value with a comment", `openapi: '3.0 #1' # version
+`, "3.0 #1"},
+		{"tag", `openapi: !!str 3.1.0
+`, "!!str 3.1.0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := yamlDocumentVersion([]byte(tt.doc))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDocumentVersion_RefusesWhatIsNotAVersion(t *testing.T) {
+	tests := []struct {
+		name   string
+		format string
+		doc    string
+		value  string
+	}{
+		{"yaml tag", "yaml", `openapi: !!str 3.1.0
+`, "!!str 3.1.0"},
+		{"yaml anchor", "yaml", `openapi: &v 3.1.0
+`, "&v 3.1.0"},
+		{"yaml literal block", "yaml", `openapi: |
+  3.1.0
+`, "|"},
+		{"yaml folded block", "yaml", `openapi: >-
+  3.1.0
+`, ">-"},
+		{"yaml flow sequence", "yaml", `openapi: [3.1.0]
+`, "[3.1.0]"},
+		{"yaml flow mapping", "yaml", `openapi: {v: 3.1.0}
+`, "{v: 3.1.0}"},
+		{"yaml tilde", "yaml", `openapi: ~
+`, "~"},
+		{"yaml null", "yaml", `swagger: null
+`, "null"},
+		{"yaml hash inside the value", "yaml", `openapi: 3.1.0#x
+`, "3.1.0#x"},
+		{"yaml two parts for OAS 3", "yaml", `openapi: 3.1
+`, "3.1"},
+		{"yaml four parts", "yaml", `openapi: 3.1.0.1
+`, "3.1.0.1"},
+		{"json prefix", "json", `{"openapi": "v3.1.0"}`, "v3.1.0"},
+		{"json suffix", "json", `{"openapi": "3.1.0-rc1"}`, "3.1.0-rc1"},
+		{"json three parts for OAS 2", "json", `{"swagger": "2.0.0"}`, "2.0.0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := documentVersion([]byte(tt.doc), tt.format)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, fmt.Sprintf("%q is not an OAS version", tt.value))
 		})
 	}
 }
@@ -280,6 +347,15 @@ func TestParseLsRemote(t *testing.T) {
 
 	_, err = parseLsRemote([]byte("nothex\trefs/heads/main\n"), "refs/heads/main")
 	assert.ErrorContains(t, err, "not a commit")
+}
+
+func TestIsDocumentName(t *testing.T) {
+	for _, name := range []string{"Petstore", "MicrosoftGraph", "OAS30", "A"} {
+		assert.True(t, IsDocumentName(name), name)
+	}
+	for _, name := range []string{"", "petstore", "Pet-store", "Pet_store", "Pet.txt", "Pét", "9Lives"} {
+		assert.False(t, IsDocumentName(name), name)
+	}
 }
 
 func replaceOnce(t *testing.T, s, find, replace string) string {

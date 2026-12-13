@@ -8,7 +8,7 @@ This directory contains integration tests for oastools. These tests exercise the
 # Run all integration tests
 make integration-test
 
-# Run what CI runs: the scenarios and the harness tests
+# Run the scenarios and the harness tests, as CI does
 make integration-test-scenarios
 
 # Run with verbose output
@@ -27,9 +27,9 @@ INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v
 CI runs the scenarios and harness tests on every pull request, and `make
 corpus-check`, which compares the records of the five corpus documents
 committed under `testdata/corpus/vendored/` (the records of the downloaded
-ones skip). Its `make check` runs the tests under `corpus/` that need no build
-tag, one of which checks that every manifest entry has a record whose first
-line matches it. CI runs no other test under `corpus/`; locally, a test of a
+ones skip). Its `make check-ci` runs the tests under `corpus/` that need no
+build tag, one of which checks that every manifest entry has a record whose
+first line matches it. CI runs no other test under `corpus/`; locally, a test of a
 downloaded document skips unless `make corpus-download` has fetched it.
 
 ## Directory Structure

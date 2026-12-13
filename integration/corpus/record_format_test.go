@@ -159,35 +159,37 @@ func checkNotRoot(dir, root string, rootInfo os.FileInfo) error {
 // directory holding other files is refused unless this file is there.
 const fullDirMarker = ".oastools-corpus-full"
 
-// adoptFullDir checks dir with checkFullDir, then accepts it when it does not
-// exist, is empty, or holds fullDirMarker, creating it and writing the marker
-// as needed. A directory holding anything else is refused untouched.
-func adoptFullDir(dir, root string) error {
+// adoptFullDir cleans dir, checks it with checkFullDir, then accepts it when it
+// does not exist, is empty, or holds fullDirMarker, creating it and writing the
+// marker as needed, and returns the cleaned dir for every later use. A directory
+// holding anything else is refused untouched.
+func adoptFullDir(dir, root string) (string, error) {
+	dir = filepath.Clean(dir)
 	if err := checkFullDir(dir, root); err != nil {
-		return err
+		return "", err
 	}
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return fmt.Errorf("-corpus.full=%s: %w", dir, err)
+			return "", fmt.Errorf("-corpus.full=%s: %w", dir, err)
 		}
 	case err != nil:
-		return fmt.Errorf("-corpus.full=%s: %w", dir, err)
+		return "", fmt.Errorf("-corpus.full=%s: %w", dir, err)
 	case len(entries) > 0:
 		_, err := os.Stat(filepath.Join(dir, fullDirMarker))
 		if err == nil {
-			return nil
+			return dir, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("-corpus.full=%s: %w", dir, err)
+			return "", fmt.Errorf("-corpus.full=%s: %w", dir, err)
 		}
-		return fmt.Errorf("-corpus.full=%s: holds files and no %s, the file an earlier run writes; a run replaces <Name>.txt and <Name>/ for every corpus document there, so give a new or empty directory", dir, fullDirMarker)
+		return "", fmt.Errorf("-corpus.full=%s: holds files and no %s, the file an earlier run writes; a run replaces <Name>.txt and <Name>/ for every corpus document there, so give a new or empty directory", dir, fullDirMarker)
 	}
 	if err := os.WriteFile(filepath.Join(dir, fullDirMarker), nil, 0o600); err != nil {
-		return fmt.Errorf("-corpus.full=%s: %w", dir, err)
+		return "", fmt.Errorf("-corpus.full=%s: %w", dir, err)
 	}
-	return nil
+	return dir, nil
 }
 
 func TestIssueMessage(t *testing.T) {
@@ -306,21 +308,26 @@ func TestAdoptFullDir(t *testing.T) {
 
 	t.Run("missing directory is created and marked", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "a", "full")
-		require.NoError(t, adoptFullDir(dir, root))
+		got, err := adoptFullDir(dir, root)
+		require.NoError(t, err)
+		assert.Equal(t, dir, got)
 		assert.FileExists(t, marker(dir))
 	})
 
 	t.Run("empty directory is marked", func(t *testing.T) {
 		dir := t.TempDir()
-		require.NoError(t, adoptFullDir(dir, root))
+		_, err := adoptFullDir(dir, root)
+		require.NoError(t, err)
 		assert.FileExists(t, marker(dir))
 	})
 
 	t.Run("directory an earlier run marked is adopted", func(t *testing.T) {
 		dir := t.TempDir()
-		require.NoError(t, adoptFullDir(dir, root))
+		_, err := adoptFullDir(dir, root)
+		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "Petstore.txt"), []byte("old"), 0o600))
-		require.NoError(t, adoptFullDir(dir, root))
+		_, err = adoptFullDir(dir, root)
+		require.NoError(t, err)
 		assert.FileExists(t, marker(dir))
 	})
 
@@ -329,7 +336,7 @@ func TestAdoptFullDir(t *testing.T) {
 		keep := filepath.Join(dir, "GitHub")
 		require.NoError(t, os.Mkdir(keep, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(keep, "notes.txt"), []byte("mine"), 0o600))
-		err := adoptFullDir(dir, root)
+		_, err := adoptFullDir(dir, root)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "holds files and no "+fullDirMarker)
 		entries, err := os.ReadDir(dir)
@@ -344,12 +351,37 @@ func TestAdoptFullDir(t *testing.T) {
 	t.Run("a path that is a file is refused", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "file")
 		require.NoError(t, os.WriteFile(p, []byte("x"), 0o600))
-		assert.Error(t, adoptFullDir(p, root))
+		_, err := adoptFullDir(p, root)
+		assert.Error(t, err)
 	})
 
 	t.Run("relative or inside the repository is refused", func(t *testing.T) {
-		assert.Error(t, adoptFullDir("full", root))
-		assert.Error(t, adoptFullDir(filepath.Join(root, "out"), root))
+		_, err := adoptFullDir("full", root)
+		assert.Error(t, err)
+		_, err = adoptFullDir(filepath.Join(root, "out"), root)
+		assert.Error(t, err)
+	})
+
+	t.Run("a .. after a symbolic link names the directory that was checked", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "oastools")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "a", "b"), 0o750))
+		base := t.TempDir()
+		outside := filepath.Join(base, "outside", "deeper")
+		require.NoError(t, os.MkdirAll(outside, 0o750))
+		link := filepath.Join(outside, "link")
+		if err := os.Symlink(filepath.Join(root, "a", "b"), link); err != nil {
+			t.Skipf("cannot create a symbolic link: %v", err)
+		}
+		// Resolved by the file system, link/../.. is root; read lexically, it
+		// is outside.
+		raw := link + string(filepath.Separator) + filepath.Join("..", "..", "newfull")
+
+		got, err := adoptFullDir(raw, root)
+		require.NoError(t, err)
+		want := filepath.Join(base, "outside", "newfull")
+		assert.Equal(t, want, got)
+		assert.FileExists(t, marker(want))
+		assert.NoDirExists(t, filepath.Join(root, "newfull"))
 	})
 }
 

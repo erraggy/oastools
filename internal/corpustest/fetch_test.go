@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -486,6 +487,20 @@ func TestLsRemoteHead_RefusesOptionLikeArguments(t *testing.T) {
 	}
 }
 
+func TestWriteAtomic_Writes(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "sub", "doc.json")
+	require.NoError(t, writeAtomic(p, []byte("first")))
+	require.NoError(t, writeAtomic(p, []byte("second")))
+	assertFile(t, p, "second")
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(p)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
+	}
+	assertNoTempFiles(t, dir)
+}
+
 func TestWriteAtomic_Errors(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file")
@@ -741,20 +756,42 @@ func TestDownload_StopsOnceWhenInterrupted(t *testing.T) {
 	})
 }
 
+// otherSource is pinned to a second branch, so resolveHeads asks twice.
+func otherSource(commit string) source {
+	return source{
+		Name: "Other", Filename: "other.yaml", Format: "yaml", OASVersion: "2.0",
+		Repo: "owner/other", Ref: "main", Path: "other.yaml", Commit: commit,
+		SHA256: hexSHA256([]byte(pinnedDoc)), SizeBytes: int64(len(pinnedDoc)),
+		License: "MIT", ExpectedValid: true,
+	}
+}
+
 func TestUpdate_StopsOnceWhenInterrupted(t *testing.T) {
 	tests := []struct {
-		name  string
-		setup func(f *fetcher, cancel context.CancelFunc)
+		name string
+		// setup arranges the interrupt and counts the resolves or requests
+		// made in calls.
+		setup     func(f *fetcher, cancel context.CancelFunc, calls *int)
+		wantCalls int
 	}{
-		{name: "before resolving", setup: func(_ *fetcher, cancel context.CancelFunc) { cancel() }},
-		{name: "while resolving", setup: func(f *fetcher, cancel context.CancelFunc) {
+		{name: "before resolving", setup: func(f *fetcher, cancel context.CancelFunc, calls *int) {
+			resolve := f.resolve
+			f.resolve = func(ctx context.Context, repo, ref string) (string, error) {
+				*calls++
+				return resolve(ctx, repo, ref)
+			}
+			cancel()
+		}},
+		{name: "while resolving", wantCalls: 1, setup: func(f *fetcher, cancel context.CancelFunc, calls *int) {
 			f.resolve = func(context.Context, string, string) (string, error) {
+				*calls++
 				cancel()
 				return "", context.Canceled
 			}
 		}},
-		{name: "while fetching", setup: func(f *fetcher, cancel context.CancelFunc) {
+		{name: "while fetching", wantCalls: 1, setup: func(f *fetcher, cancel context.CancelFunc, calls *int) {
 			f.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				*calls++
 				cancel()
 				return nil, context.Canceled
 			})
@@ -764,25 +801,105 @@ func TestUpdate_StopsOnceWhenInterrupted(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			u := newUpstream(t)
 			serveAll(u, headA)
+			u.heads["owner/other@main"] = headB
 			dir := t.TempDir()
 			manifestPath := filepath.Join(dir, "sources.json")
-			writeManifest(t, manifestPath, testSources(u, headA))
+			writeManifest(t, manifestPath, append(testSources(u, headA), otherSource(headB)))
 			before, err := os.ReadFile(manifestPath)
 			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			var out bytes.Buffer
 			f := u.fetcher(dir, &out)
-			tt.setup(f, cancel)
+			calls := 0
+			tt.setup(f, cancel, &calls)
 
 			err = f.update(ctx, manifestPath)
 			require.Error(t, err)
-			assert.Equal(t, "corpustest: stopped: context canceled; corpustest: no file was written", err.Error())
+			assert.Equal(t, "corpustest: stopped: context canceled\ncorpustest: no file was written", err.Error())
+			assert.Equal(t, tt.wantCalls, calls, "nothing is asked after the interrupt")
 			after, err := os.ReadFile(manifestPath)
 			require.NoError(t, err)
 			assert.Equal(t, string(before), string(after))
 		})
 	}
+}
+
+// TestInterruptKeepsEarlierFailures checks that download and update both
+// return the failures before an interrupt, then one error for the interrupt.
+func TestInterruptKeepsEarlierFailures(t *testing.T) {
+	// failThenCancel answers the first request with a 404 and cancels on the
+	// second.
+	failThenCancel := func(cancel context.CancelFunc) http.RoundTripper {
+		n := 0
+		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			n++
+			if n == 1 {
+				return &http.Response{
+					StatusCode: http.StatusNotFound, Status: "404 Not Found",
+					Body: http.NoBody, Request: r,
+				}, nil
+			}
+			cancel()
+			return nil, context.Canceled
+		})
+	}
+
+	t.Run("download", func(t *testing.T) {
+		u := newUpstream(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var out bytes.Buffer
+		f := u.fetcher(t.TempDir(), &out)
+		f.client.Transport = failThenCancel(cancel)
+
+		err := f.download(ctx, testSources(u, headA))
+		require.Error(t, err)
+		assert.Equal(t, "corpustest: Live: GET "+u.srv.URL+"/live.json: 404 Not Found\ncorpustest: stopped: context canceled", err.Error())
+		assert.ErrorIs(t, err, context.Canceled)
+	})
+
+	t.Run("update while fetching", func(t *testing.T) {
+		u := newUpstream(t)
+		dir := t.TempDir()
+		manifestPath := filepath.Join(dir, "sources.json")
+		writeManifest(t, manifestPath, testSources(u, headA))
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var out bytes.Buffer
+		f := u.fetcher(dir, &out)
+		f.client.Transport = failThenCancel(cancel)
+
+		err := f.update(ctx, manifestPath)
+		require.Error(t, err)
+		assert.Equal(t, "corpustest: Live: GET "+u.srv.URL+"/live.json: 404 Not Found\ncorpustest: stopped: context canceled\ncorpustest: no file was written", err.Error())
+		assert.ErrorIs(t, err, context.Canceled)
+	})
+
+	t.Run("update while resolving", func(t *testing.T) {
+		u := newUpstream(t)
+		dir := t.TempDir()
+		manifestPath := filepath.Join(dir, "sources.json")
+		writeManifest(t, manifestPath, append(testSources(u, headA), otherSource(headA)))
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var out bytes.Buffer
+		f := u.fetcher(dir, &out)
+		n := 0
+		f.resolve = func(context.Context, string, string) (string, error) {
+			n++
+			if n == 1 {
+				return "", errors.New("no such branch")
+			}
+			cancel()
+			return "", context.Canceled
+		}
+
+		err := f.update(ctx, manifestPath)
+		require.Error(t, err)
+		assert.Equal(t, "corpustest: Pinned: resolving owner/repo@main: no such branch\ncorpustest: stopped: context canceled\ncorpustest: no file was written", err.Error())
+		assert.ErrorIs(t, err, context.Canceled)
+	})
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

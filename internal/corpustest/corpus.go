@@ -25,7 +25,6 @@ import (
 type SpecInfo struct {
 	Name             string // Identifier used by GetByName (e.g., "Stripe")
 	Filename         string // File name under testdata/corpus/ (or its vendored/ directory)
-	URL              string // Download URL: the live URL, or the raw GitHub URL at the pinned commit
 	OASVersion       string // The document's own openapi or swagger value
 	Format           string // "json" or "yaml"
 	SizeBytes        int64  // Exact size of the pinned bytes
@@ -181,9 +180,10 @@ func GetByName(name string) *SpecInfo {
 	return nil
 }
 
-// SkipIfNotCached skips the test if a downloaded document is not present. A
-// vendored document that is missing, and a document whose bytes differ from the
-// manifest, fail the test instead.
+// SkipIfNotCached skips the test if a downloaded document is not present. It
+// fails the test instead when sources.json fails its check, the corpus path is
+// not absolute (as under -trimpath), a vendored document is missing, the
+// document cannot be read, or its bytes differ from the manifest.
 func SkipIfNotCached(t testing.TB, spec SpecInfo) {
 	t.Helper()
 	if err := manifestReady(manifestErr); err != nil {

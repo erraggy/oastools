@@ -30,10 +30,10 @@ func TestCorpus_UniqueFilenames(t *testing.T) {
 }
 
 func TestCorpus_ValidURLs(t *testing.T) {
-	for _, spec := range Corpus {
-		t.Run(spec.Name, func(t *testing.T) {
-			assert.True(t, strings.HasPrefix(spec.URL, "https://"),
-				"%s URL should start with https://", spec.Name)
+	for _, s := range manifest {
+		t.Run(s.Name, func(t *testing.T) {
+			assert.True(t, strings.HasPrefix(s.downloadURL(rawGitHubBase), "https://"),
+				"%s URL should start with https://", s.Name)
 		})
 	}
 }
@@ -58,7 +58,7 @@ func TestCorpus_ValidFormats(t *testing.T) {
 func TestCorpus_ValidOASVersions(t *testing.T) {
 	for _, spec := range Corpus {
 		t.Run(spec.Name, func(t *testing.T) {
-			assert.Regexp(t, `^(2\.0|3\.[0-9]+\.[0-9]+)$`, spec.OASVersion,
+			assert.Regexp(t, oasVersionPattern, spec.OASVersion,
 				"%s should have a valid OAS version", spec.Name)
 		})
 	}
@@ -76,11 +76,12 @@ func TestCorpus_PinnedURLs(t *testing.T) {
 		if !s.pinned() {
 			continue
 		}
-		spec := Corpus[i]
-		t.Run(spec.Name, func(t *testing.T) {
-			assert.True(t, strings.HasPrefix(spec.URL, rawGitHubBase+"/"),
-				"%s should download from raw.githubusercontent.com", spec.Name)
-			assert.Contains(t, spec.URL, "/"+s.Commit+"/")
+		u := s.downloadURL(rawGitHubBase)
+		t.Run(s.Name, func(t *testing.T) {
+			assert.Equal(t, s.Name, Corpus[i].Name)
+			assert.True(t, strings.HasPrefix(u, rawGitHubBase+"/"),
+				"%s should download from raw.githubusercontent.com", s.Name)
+			assert.Contains(t, u, "/"+s.Commit+"/")
 		})
 	}
 }

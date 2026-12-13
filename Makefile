@@ -112,7 +112,7 @@ test-coverage: test
 	go tool cover -html=coverage.txt -o coverage.html
 	@echo "Coverage report generated at coverage.html"
 
-## integration-test: Run integration tests (scenario-driven, uses build tags)
+## integration-test: Run every integration test under -tags=integration, the corpus records included
 .PHONY: integration-test
 integration-test:
 	@echo "Running integration tests..."
@@ -254,9 +254,10 @@ vuln:
 	@echo "Running govulncheck $(GOVULNCHECK_VERSION)..."
 	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
-## check: Run everything CI runs on a pull request (check-ci and integration-test-scenarios), and git status
+## check: Run check-ci and integration-test-scenarios, then git status
 ##
-## The race detector and the docs build run on main only.
+## CI runs both on a pull request, and corpus-check as well, which check leaves
+## out. The race detector and the docs build run on main only.
 .PHONY: check
 check: check-ci integration-test-scenarios
 	@echo "Running git status..."
@@ -264,8 +265,9 @@ check: check-ci integration-test-scenarios
 
 ## check-ci: Run tidy, fmt, lint, lint-md, vuln, build-examples, and test
 ##
-## The build job of CI runs this. The integration scenarios are a job of their
-## own there, so they are left to check.
+## The build job of CI runs this. The integration job of CI runs the
+## integration scenarios, which check also runs, and corpus-check, which check
+## does not.
 .PHONY: check-ci
 check-ci: tidy fmt lint lint-md vuln build-examples test
 
@@ -541,7 +543,7 @@ test-corpus:
 	@echo "Running corpus integration tests..."
 	@go test -v -count=1 ./... -run 'TestCorpus_'
 
-## test-corpus-short: Run corpus integration tests excluding large specs
+## test-corpus-short: Run the TestCorpus_ tests outside integration/corpus in short mode, excluding the specs marked large (requires corpus-download)
 .PHONY: test-corpus-short
 test-corpus-short:
 	@echo "Running corpus integration tests (short mode, excludes large specs)..."
@@ -552,7 +554,7 @@ test-corpus-short:
 # or with any line starting "FAIL", awk prints the whole output and fails;
 # otherwise it prints the result line and, when documents were skipped for not
 # being cached, how many.
-corpus-records = go test -tags=integration ./integration/corpus -run 'TestCorpusRecords' -count=1 -timeout=30m -v $(1) 2>&1 | awk ' \
+corpus-records = go test -tags=integration ./integration/corpus -run '^TestCorpusRecords$$' -count=1 -timeout=30m -v $(1) 2>&1 | awk ' \
 	{ out[NR] = $$0 } \
 	/^ok  \t/ { ok = $$0 } \
 	/^FAIL/ { failed = 1 } \

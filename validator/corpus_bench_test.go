@@ -52,7 +52,7 @@ func BenchmarkCorpus_Validate(b *testing.B) {
 	})
 }
 
-// BenchmarkCorpus_LargeSpecs_Validate benchmarks validation of large (>5MB) corpus specs.
+// BenchmarkCorpus_LargeSpecs_Validate benchmarks validation of Stripe, one of the corpus specs marked large.
 // This benchmark is excluded by default to prevent memory exhaustion.
 // Run with: go test -tags=corpus -bench=BenchmarkCorpus_LargeSpecs_Validate ./validator/...
 func BenchmarkCorpus_LargeSpecs_Validate(b *testing.B) {

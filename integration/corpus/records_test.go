@@ -43,8 +43,13 @@ func TestCorpusRecords(t *testing.T) {
 	if *updateRecords {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
+	// full is the -corpus.full directory as adoptFullDir checked it, empty
+	// without the flag.
+	var full string
 	if *fullRecordDir != "" {
-		require.NoError(t, adoptFullDir(*fullRecordDir, repoRoot()))
+		var err error
+		full, err = adoptFullDir(*fullRecordDir, repoRoot())
+		require.NoError(t, err)
 	}
 
 	known := make(map[string]bool, len(corpustest.Corpus))
@@ -54,16 +59,16 @@ func TestCorpusRecords(t *testing.T) {
 		names[spec.Name] = true
 		t.Run(spec.Name, func(t *testing.T) {
 			// A document that is skipped or fails leaves no earlier output behind.
-			if *fullRecordDir != "" {
-				require.NoError(t, clearFullOutputs(*fullRecordDir, spec.Name))
+			if full != "" {
+				require.NoError(t, clearFullOutputs(full, spec.Name))
 			}
 			corpustest.SkipIfNotCached(t, spec)
 			start := time.Now()
-			rec := buildRecord(t, spec)
+			rec := buildRecord(t, spec, full)
 			t.Logf("%s recorded in %s", spec.Name, time.Since(start).Round(time.Millisecond))
 
-			if *fullRecordDir != "" {
-				require.NoError(t, os.WriteFile(filepath.Join(*fullRecordDir, spec.Name+".txt"), []byte(rec.full.String()), 0o644))
+			if full != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(full, spec.Name+".txt"), []byte(rec.full.String()), 0o644))
 			}
 			p := filepath.Join(dir, spec.Name+".txt")
 			got := rec.short.String()
@@ -83,8 +88,8 @@ func TestCorpusRecords(t *testing.T) {
 	}
 
 	// The outputs under a name no manifest entry has are removed too.
-	if *fullRecordDir != "" {
-		removed, err := removeStaleFullOutputs(*fullRecordDir, names)
+	if full != "" {
+		removed, err := removeStaleFullOutputs(full, names)
 		require.NoError(t, err)
 		for _, name := range removed {
 			t.Logf("removed %s from -corpus.full: no manifest entry", name)
@@ -124,15 +129,16 @@ type record struct {
 	ext         string // the source format's file extension
 }
 
-func newRecord(t *testing.T, spec corpustest.SpecInfo) *record {
+// newRecord starts spec's record; full is the -corpus.full directory, or empty.
+func newRecord(t *testing.T, spec corpustest.SpecInfo, full string) *record {
 	r := &record{
 		t:        t,
 		clean:    pathReplacer(corpustest.CorpusDir(), repoRoot(), string(filepath.Separator)),
 		unstable: unstableSteps[spec.Name],
 		ext:      "." + spec.Format,
 	}
-	if *fullRecordDir != "" {
-		r.out = filepath.Join(*fullRecordDir, spec.Name)
+	if full != "" {
+		r.out = filepath.Join(full, spec.Name)
 	}
 	return r
 }
@@ -228,10 +234,11 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// buildRecord parses spec once and records each step run from that parse.
-func buildRecord(t *testing.T, spec corpustest.SpecInfo) *record {
+// buildRecord parses spec once and records each step run from that parse,
+// writing every output document under full unless it is empty.
+func buildRecord(t *testing.T, spec corpustest.SpecInfo, full string) *record {
 	t.Helper()
-	r := newRecord(t, spec)
+	r := newRecord(t, spec, full)
 	r.printf("%s", recordHeader(spec))
 
 	start := time.Now()

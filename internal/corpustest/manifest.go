@@ -74,7 +74,6 @@ func (s source) specInfo() SpecInfo {
 	return SpecInfo{
 		Name:             s.Name,
 		Filename:         s.Filename,
-		URL:              s.downloadURL(rawGitHubBase),
 		OASVersion:       s.OASVersion,
 		Format:           s.Format,
 		SizeBytes:        s.SizeBytes,
@@ -93,12 +92,33 @@ var (
 	refPattern    = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// oasVersionPattern is the shape of a document's openapi or swagger value.
+	oasVersionPattern = regexp.MustCompile(`^(2\.0|3\.[0-9]+\.[0-9]+)$`)
 )
 
+// checkOASVersion refuses a version, named field, that is empty or not 2.0 or
+// 3.N.N.
+func checkOASVersion(field, version string) error {
+	switch {
+	case version == "":
+		return fmt.Errorf("%s is empty", field)
+	case !oasVersionPattern.MatchString(version):
+		return fmt.Errorf("%s %q is not an OAS version (2.0 or 3.N.N)", field, version)
+	}
+	return nil
+}
+
+// IsDocumentName reports whether name has the form the manifest requires of an
+// entry's name: an exported Go identifier of ASCII letters and digits.
+func IsDocumentName(name string) bool {
+	return namePattern.MatchString(name)
+}
+
 // parseManifest decodes and checks a manifest. With pinsRequired false, the
-// fields update fills from the downloaded bytes (commit, sha256, sizeBytes,
-// oasVersion) are not checked, and neither are two entries pinning one branch
-// at different commits nor the order: update replaces all of them.
+// fields update fills are not checked (commit, from the branch's head; sha256,
+// sizeBytes and oasVersion, from the downloaded bytes), and neither are two
+// entries pinning one branch at different commits nor the order: update
+// replaces all of them.
 func parseManifest(data []byte, pinsRequired bool) ([]source, error) {
 	sources, err := decodeManifest(data, true)
 	if err != nil {
@@ -173,7 +193,7 @@ func checkManifest(sources []source, pinsRequired bool) error {
 // checkSource reports what is wrong with one entry on its own.
 func checkSource(s source, pinsRequired bool) []error {
 	var errs []error
-	if !namePattern.MatchString(s.Name) {
+	if !IsDocumentName(s.Name) {
 		errs = append(errs, fmt.Errorf("name %q is not an exported Go identifier", s.Name))
 	}
 	if s.Filename == "" || filepath.Base(s.Filename) != s.Filename || strings.HasPrefix(s.Filename, ".") {
@@ -207,8 +227,10 @@ func checkSource(s source, pinsRequired bool) []error {
 	if pinsRequired && s.SizeBytes <= 0 {
 		errs = append(errs, fmt.Errorf("sizeBytes %d is not positive", s.SizeBytes))
 	}
-	if pinsRequired && s.OASVersion == "" {
-		errs = append(errs, errors.New("oasVersion is empty"))
+	if pinsRequired {
+		if err := checkOASVersion("oasVersion", s.OASVersion); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if s.License == "" {
 		errs = append(errs, errors.New("license is empty"))

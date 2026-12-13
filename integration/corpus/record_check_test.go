@@ -59,14 +59,10 @@ func pathReplacer(corpusDir, root, sep string) *strings.Replacer {
 	)
 }
 
-// fullOutputName matches the names a manifest entry can have, the only names
-// removeStaleFullOutputs removes.
-var fullOutputName = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
-
 // removeStaleFullOutputs removes from a -corpus.full directory each record
 // (a file <X>.txt) and output directory (<X>) whose X has the form of a
-// manifest name and is not in names, and returns what it removed. It leaves
-// fullDirMarker and every other entry alone.
+// manifest name (corpustest.IsDocumentName) and is not in names, and returns
+// what it removed. It leaves fullDirMarker and every other entry alone.
 func removeStaleFullOutputs(dir string, names map[string]bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -81,7 +77,7 @@ func removeStaleFullOutputs(dir string, names map[string]bool) ([]string, error)
 				continue
 			}
 		}
-		if !fullOutputName.MatchString(x) || names[x] {
+		if !corpustest.IsDocumentName(x) || names[x] {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
@@ -92,12 +88,12 @@ func removeStaleFullOutputs(dir string, names map[string]bool) ([]string, error)
 	return removed, nil
 }
 
-// TestCorpusRecordsMatchManifest checks, without the corpus documents, that
+// TestRecordsMatchManifest checks, without the corpus documents, that
 // every manifest entry has a committed record whose first line is the header
 // the records test writes for it, so a moved pin or a new entry fails here
 // until its record is rewritten. go test runs in this package's directory, so
 // the records are read relative to it.
-func TestCorpusRecordsMatchManifest(t *testing.T) {
+func TestRecordsMatchManifest(t *testing.T) {
 	dir := filepath.Join("..", "..", "testdata", "corpus", "records")
 	for _, spec := range corpustest.Corpus {
 		t.Run(spec.Name, func(t *testing.T) {
