@@ -87,7 +87,7 @@ func TestRefTrackerOAS3(t *testing.T) {
 		},
 	}
 
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	t.Run("User schema referenced by multiple operations", func(t *testing.T) {
 		ops := tracker.getOperationsForComponent("components.schemas.User")
@@ -155,7 +155,7 @@ func TestRefTrackerOAS2(t *testing.T) {
 		},
 	}
 
-	tracker := buildRefTrackerOAS2(doc)
+	tracker := newRefTrackerOAS2(doc)
 
 	t.Run("Pet definition referenced by listPets", func(t *testing.T) {
 		ops := tracker.getOperationsForComponent("definitions.Pet")
@@ -210,7 +210,7 @@ func TestRefTrackerTransitiveRefs(t *testing.T) {
 		},
 	}
 
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	// All three schemas should be tracked
 	for _, schema := range []string{"A", "B", "C"} {
@@ -265,7 +265,7 @@ func TestRefTrackerCircularRefs(t *testing.T) {
 	}
 
 	// Should not hang or panic
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	// Both schemas should be tracked
 	opsA := tracker.getOperationsForComponent("components.schemas.A")
@@ -306,7 +306,7 @@ func TestRefTrackerWebhooks(t *testing.T) {
 		},
 	}
 
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	t.Run("webhook schema is tracked", func(t *testing.T) {
 		ops := tracker.getOperationsForComponent("components.schemas.Order")
@@ -379,7 +379,7 @@ func TestRefTrackerComponentContextIsDeterministic(t *testing.T) {
 	}
 
 	for range 200 {
-		ctx := buildRefTrackerOAS3(doc).getComponentOperationContext("components.schemas.Shared")
+		ctx := newRefTrackerOAS3(doc).getComponentOperationContext("components.schemas.Shared")
 		require.NotNil(t, ctx)
 		require.Equal(t, "aDelete", ctx.OperationID, "the lowest path, then the lowest method, in every run")
 		assert.Equal(t, "/a", ctx.Path)
@@ -423,7 +423,7 @@ func TestRefTrackerCustomMethods(t *testing.T) {
 			"Both": {Type: "object"}, "Dotted": {Type: "object"}, "Hooked": {Type: "object"}, "Nothing": {Type: "object"}, "Short": {Type: "object"},
 		}},
 	}
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	t.Run("an error inside a custom method keeps its operation", func(t *testing.T) {
 		ctx := tracker.getOperationContext("paths./pets.additionalOperations.PURGE.parameters[0]", doc)
@@ -494,10 +494,10 @@ func TestRefTrackerCustomMethods(t *testing.T) {
 }
 
 // TestRefTrackerCustomMethodNamedLikeAStandardOne covers an additionalOperations
-// entry whose name is also a standard method's. The tracker keys an operation by
-// method and path, so the two have to stay apart: a shared key made it record the
-// standard operation and drop the custom one, and read the standard operation's ID
-// for an error inside the custom one.
+// entry whose name is also a standard method's. The two share a path and a
+// method name, so both must count as users of a component, the standard one must
+// be the one named, and an error inside the custom one must read the custom
+// operation's ID.
 func TestRefTrackerCustomMethodNamedLikeAStandardOne(t *testing.T) {
 	use := func(operationID string) *parser.Operation {
 		return &parser.Operation{
@@ -526,7 +526,7 @@ func TestRefTrackerCustomMethodNamedLikeAStandardOne(t *testing.T) {
 		},
 		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Twin": {Type: "object"}}},
 	}
-	tracker := buildRefTrackerOAS3(doc)
+	tracker := newRefTrackerOAS3(doc)
 
 	t.Run("both operations are recorded", func(t *testing.T) {
 		ctx := tracker.getOperationContext("components.schemas.Twin", doc)
@@ -547,7 +547,7 @@ func TestRefTrackerCustomMethodNamedLikeAStandardOne(t *testing.T) {
 	})
 
 	t.Run("the standard operation is the one a shared component names", func(t *testing.T) {
-		// Only /pets holds both, and the key they share is the same method and path.
+		// Only /pets holds both, and they share a method name and a path.
 		pets := &parser.OAS3Document{
 			OpenAPI: "3.2.0",
 			Paths: parser.Paths{"/pets": &parser.PathItem{
@@ -557,7 +557,7 @@ func TestRefTrackerCustomMethodNamedLikeAStandardOne(t *testing.T) {
 			Components: &parser.Components{Schemas: map[string]*parser.Schema{"Twin": {Type: "object"}}},
 		}
 		for range 50 {
-			ctx := buildRefTrackerOAS3(pets).getOperationContext("components.schemas.Twin", pets)
+			ctx := newRefTrackerOAS3(pets).getOperationContext("components.schemas.Twin", pets)
 			require.NotNil(t, ctx)
 			require.Equal(t, "stdGet", ctx.OperationID)
 			require.Equal(t, 1, ctx.AdditionalRefs)

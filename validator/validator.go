@@ -138,8 +138,8 @@ type Validator struct {
 	// SourceMap provides source location lookup for validation errors.
 	// When set, validation errors will include Line, Column, and File fields.
 	SourceMap *parser.SourceMap
-	// refTracker tracks which operations reference which components.
-	// Built during ValidateParsed for populating OperationContext on issues.
+	// refTracker tracks which operations reference which components, for
+	// populating OperationContext on issues. Made by ValidateParsed.
 	refTracker *refTracker
 	// oasVersion is the detected OAS version for the document under validation.
 	// Set during ValidateParsed so version-sensitive checks (e.g., type "null"
@@ -240,7 +240,12 @@ func (v *Validator) addError(result *ValidationResult, path, message string, opt
 }
 
 // addWarning appends a validation warning and populates its source location.
+// It does nothing when the result will carry no warnings, since the location
+// and the operation context are lookups nothing would read.
 func (v *Validator) addWarning(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
+	if !v.IncludeWarnings {
+		return
+	}
 	warn := ValidationError{
 		Path:     path,
 		Message:  message,
@@ -293,21 +298,21 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	// being illegal in OAS 3.0.x but valid in OAS 3.1+).
 	v.oasVersion = parseResult.OASVersion
 
-	// Build reference tracker for operation context
+	// The reference tracker reads the document on the first lookup that needs it.
 	switch doc := parseResult.Document.(type) {
 	case *parser.OAS3Document:
-		v.refTracker = buildRefTrackerOAS3(doc)
 		v.securitySchemes = declaredSecuritySchemes(doc)
 		v.paramResolver = paramutil.NewOAS3Resolver(doc)
 		v.refs = buildOAS3ValidRefs(doc)
 		v.components = doc.Components
+		v.refTracker = newRefTrackerOAS3(doc)
 		v.refTracker.exact = v.refs.components
 	case *parser.OAS2Document:
-		v.refTracker = buildRefTrackerOAS2(doc)
 		v.securitySchemes = nil
 		v.paramResolver = paramutil.NewOAS2Resolver(doc)
 		v.refs = buildOAS2ValidRefs(doc)
 		v.components = nil
+		v.refTracker = newRefTrackerOAS2(doc)
 		v.refTracker.exact = v.refs.components
 	}
 

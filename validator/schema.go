@@ -147,7 +147,7 @@ func (v *Validator) addEnumTypeMismatch(result *ValidationResult, enumPath, mess
 
 // addSchemaWarning records a warning about a schema. A schema that no value can
 // satisfy is valid JSON Schema, so it is something to point out, not a reason to
-// fail a document. Warnings are dropped when the validation ends if they are off.
+// fail a document.
 func (v *Validator) addSchemaWarning(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
 	v.addWarning(result, path, message, append([]func(*ValidationError){withSpecRef(getJSONSchemaRef())}, opts...)...)
 }
