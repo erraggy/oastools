@@ -313,6 +313,8 @@
 //	// OAS 2.0:         type: string, x-nullable: true
 //
 // A type that admits anything, such as *any, is written as {} at every version.
+// It has no type to widen, so a type given to it afterwards (WithParamType) is
+// that type alone: use a pointer to the type to keep null.
 //
 // A pointer to a named struct is a bare $ref and is not marked as admitting
 // null. Tag it to admit null:

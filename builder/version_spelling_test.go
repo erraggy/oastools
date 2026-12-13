@@ -1211,3 +1211,58 @@ func TestUnreadableTagValueFailsTheBuild(t *testing.T) {
 		})
 	}
 }
+
+// From OAS 3.1 an exclusive bound the schema already has is kept as written
+// when it is the stricter one, so an integer a float64 cannot hold is not moved.
+func TestExclusiveBoundKeepsAnExactInteger(t *testing.T) {
+	const big = int64(9007199254740993)
+	b := New(parser.OASVersion310).SetTitle("t").SetVersion("1")
+	b.AddOperation(http.MethodGet, "/p",
+		WithQueryParam("low", nil,
+			WithParamSchema(&parser.Schema{Type: "integer", ExclusiveMinimum: big}),
+			WithParamMinimum(6), WithParamExclusiveMinimum(true)),
+		WithQueryParam("high", nil,
+			WithParamSchema(&parser.Schema{Type: "integer", ExclusiveMaximum: -big}),
+			WithParamMaximum(-6), WithParamExclusiveMaximum(true)),
+		WithResponse(http.StatusOK, nil))
+
+	doc, err := b.BuildOAS3()
+	require.NoError(t, err)
+	params := doc.Paths["/p"].Get.Parameters
+	require.Len(t, params, 2)
+	assert.Equal(t, &parser.Schema{Type: "integer", ExclusiveMinimum: big}, params[0].Schema)
+	assert.Equal(t, &parser.Schema{Type: "integer", ExclusiveMaximum: -big}, params[1].Schema)
+}
+
+// A file form field at OAS 2.0 keeps the extensions the caller set, and its own
+// x-deprecated wins over the one the deprecated option writes.
+func TestOAS2FileFormParameterKeepsExtensions(t *testing.T) {
+	b := New(parser.OASVersion20).SetTitle("t").SetVersion("1")
+	b.AddOperation(http.MethodPost, "/p",
+		WithFileParam("upload", WithParamDeprecated(true),
+			WithParamExtension("x-deprecated", false), WithParamExtension("x-kind", "avatar")),
+		WithFileParam("plain", WithParamExtension("x-kind", "banner")),
+		WithResponse(http.StatusOK, nil))
+
+	doc, err := b.BuildOAS2()
+	require.NoError(t, err)
+	params := doc.Paths["/p"].Post.Parameters
+	require.Len(t, params, 2)
+	assert.Equal(t, map[string]any{"x-deprecated": false, "x-kind": "avatar"}, params[0].Extra)
+	assert.Equal(t, map[string]any{"x-kind": "banner"}, params[1].Extra)
+}
+
+// A composed processor stops at the first processor that returns no schema.
+func TestComposedProcessorsStopAtNil(t *testing.T) {
+	drop := func(*parser.Schema, reflect.StructField) *parser.Schema { return nil }
+	describe := func(schema *parser.Schema, _ reflect.StructField) *parser.Schema {
+		schema.Description = "d"
+		return schema
+	}
+	composed := ComposeSchemaFieldProcessors(drop, describe)
+	require.NotPanics(t, func() {
+		assert.Nil(t, composed(&parser.Schema{Type: "string"}, reflect.StructField{}))
+	})
+	assert.Equal(t, &parser.Schema{Type: "string", Description: "d"},
+		ComposeSchemaFieldProcessors(describe, describe)(&parser.Schema{Type: "string"}, reflect.StructField{}))
+}

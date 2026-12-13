@@ -521,19 +521,21 @@ func applyParamConstraintsToSchema(schema *parser.Schema, cfg *paramConfig, vers
 	// OAS 3.1 an exclusive bound is the number itself, in place of the inclusive
 	// one, and a stricter exclusive bound the schema already has is kept.
 	if cfg.exclusiveMinimum && result.Minimum != nil {
-		bound, _ := oas2Bound(result.Minimum, result.ExclusiveMinimum, false)
 		if version < parser.OASVersion310 {
-			result.Minimum, result.ExclusiveMinimum = bound, true
+			result.Minimum, _ = oas2Bound(result.Minimum, result.ExclusiveMinimum, false)
+			result.ExclusiveMinimum = true
 		} else {
-			result.Minimum, result.ExclusiveMinimum = nil, *bound
+			result.ExclusiveMinimum = exclusiveBound(result.Minimum, result.ExclusiveMinimum, false)
+			result.Minimum = nil
 		}
 	}
 	if cfg.exclusiveMaximum && result.Maximum != nil {
-		bound, _ := oas2Bound(result.Maximum, result.ExclusiveMaximum, true)
 		if version < parser.OASVersion310 {
-			result.Maximum, result.ExclusiveMaximum = bound, true
+			result.Maximum, _ = oas2Bound(result.Maximum, result.ExclusiveMaximum, true)
+			result.ExclusiveMaximum = true
 		} else {
-			result.Maximum, result.ExclusiveMaximum = nil, *bound
+			result.ExclusiveMaximum = exclusiveBound(result.Maximum, result.ExclusiveMaximum, true)
+			result.Maximum = nil
 		}
 	}
 	if cfg.multipleOf != nil {
@@ -869,6 +871,16 @@ func oas2Bound(bound *float64, exclusive any, upper bool) (*float64, bool) {
 		}
 	}
 	return &limit, true
+}
+
+// exclusiveBound spells a bound made exclusive as OAS 3.1 does: the number
+// itself. A stricter numeric exclusive bound the schema already has is returned
+// as it was written, since a float64 cannot hold every integer.
+func exclusiveBound(bound *float64, exclusive any, upper bool) any {
+	if stricter, _ := oas2Bound(bound, exclusive, upper); stricter != bound {
+		return exclusive
+	}
+	return *bound
 }
 
 // applyTypeFormatOverridesToOAS2Param copies the value a schema describes onto

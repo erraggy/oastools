@@ -375,7 +375,10 @@ func ComposeSchemaFieldProcessors(processors ...SchemaFieldProcessor) SchemaFiel
 	default:
 		return func(schema *parser.Schema, field reflect.StructField) *parser.Schema {
 			for _, p := range nonNil {
-				schema = p(schema, field)
+				// No schema leaves the field out, so there is nothing to pass on.
+				if schema = p(schema, field); schema == nil {
+					return nil
+				}
 			}
 			return schema
 		}

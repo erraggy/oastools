@@ -833,6 +833,9 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 					// For OAS 2.0, file uploads use type="file"
 					param.Type = "file"
 					// File parameters don't need schema or constraints
+					if len(formParam.config.extensions) > 0 {
+						param.Extra = formParam.config.extensions
+					}
 					oas2ParamExtensions(param)
 				} else {
 					var schema *parser.Schema
