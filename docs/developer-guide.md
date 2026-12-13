@@ -1493,7 +1493,7 @@ spec := builder.New(parser.OASVersion20)
 type Product struct {
     ID          int64     `json:"id" oas:"description=Product ID"`
     Name        string    `json:"name" oas:"minLength=1,maxLength=255"`
-    Price       float64   `json:"price" oas:"minimum=0,exclusiveMinimum=true"`
+    Price       float64   `json:"price" oas:"minimum=0"`
     Description string    `json:"description" oas:"maxLength=1000"`
     Tags        []string  `json:"tags" oas:"maxItems=10"`
     Active      bool      `json:"active" oas:"description=Is product active"`

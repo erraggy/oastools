@@ -279,18 +279,24 @@
 //   - nullable=true - Also admit null (nullable=false removes the null a pointer adds)
 //   - deprecated=true - Mark as deprecated
 //   - title=<text>, example=<value>, default=<value> - Title, example and default
+//   - required=true, required=false - List the field in required, or leave it out
 //
-// enum members, example and default take the field's type: an integer, number
-// or boolean when the text parses as one, and the text otherwise.
+// enum members, example and default take the field's type, so on an integer,
+// number or boolean field they are written as one:
 //
-//	Count int  `json:"count" oas:"enum=1|2|3,example=2"` // enum: [1, 2, 3], example: 2
-//	On    bool `json:"on" oas:"default=yes"`             // default: "yes"
+//	Count int `json:"count" oas:"enum=1|2|3,example=2"` // enum: [1, 2, 3], example: 2
+//
+// A value that is not what its key takes fails the build:
+//
+//	On   bool    `json:"on" oas:"default=yes"`     // "yes" is not true or false
+//	Rate float64 `json:"rate" oas:"minimum=low"`   // "low" is not a number
+//	Max  float64 `json:"max" oas:"example=NaN"`    // NaN has no JSON form
 //
 // # Spelling by Version
 //
 // Null, exclusive bounds and some tag keywords are written as the builder's OAS
-// version spells them. A pointer (a field, element, map value or parameter
-// type) and oas:"nullable=true" admit null:
+// version spells them. A pointer (such as a field, element, map value, body or
+// parameter type) and oas:"nullable=true" admit null:
 //
 //	Tag *string `json:"tag"`
 //	// OAS 3.1 and 3.2: type: [string, "null"]
@@ -305,13 +311,12 @@
 //	Owner *Owner `json:"owner"`                       // $ref: '#/components/schemas/models.Owner'
 //	Pet   Pet    `json:"pet" oas:"nullable=true"`
 //	// OAS 3.1 and 3.2: anyOf: [{$ref: ...}, {type: "null"}]
-//	// OAS 3.0:         allOf: [{$ref: ...}], nullable: true
+//	// OAS 3.0:         anyOf: [{$ref: ...}, {enum: [null]}]
 //	// OAS 2.0:         allOf: [{$ref: ...}], x-nullable: true
 //
-// OAS 3.0 gives nullable effect only beside a type, so its allOf form has none.
-//
-// OAS 2.0 and 3.0 ignore a keyword beside a $ref, so there a tag on a struct
-// field wraps the $ref in an allOf:
+// OAS 2.0 and 3.0 ignore a keyword beside a $ref, so there a keyword that a tag,
+// a parameter option or a field processor adds to a struct's schema goes beside
+// an allOf holding the $ref:
 //
 //	Owner Owner `json:"owner" oas:"description=Who owns it"`
 //	// OAS 3.1 and 3.2: $ref: ..., description: Who owns it
@@ -322,6 +327,12 @@
 //
 //	Secret string `json:"secret" oas:"writeOnly=true,deprecated=true"`
 //	// OAS 2.0: x-write-only: true, x-deprecated: true
+//
+// An OAS 2.0 parameter has no deprecated or example either:
+//
+//	builder.WithQueryParam("q", "",
+//	    builder.WithParamDeprecated(true), builder.WithParamExample("cats"))
+//	// OAS 2.0: x-deprecated: true, x-example: cats
 //
 // An enum is left as written, so a pointer with an enum tag still rejects null:
 //
@@ -334,7 +345,7 @@
 //	// OAS 3.1 and 3.2: exclusiveMinimum: 0
 //	// OAS 2.0 and 3.0: minimum: 0, exclusiveMinimum: true
 //
-// With no bound to make exclusive, the flag writes nothing from OAS 3.1.
+// With no bound to make exclusive, the flag writes nothing at any version.
 //
 // An OAS 2.0 parameter outside the body has no schema, so a pointer type there
 // is written as its type alone.

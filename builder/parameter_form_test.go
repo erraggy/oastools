@@ -538,7 +538,8 @@ func TestWithFormParam_DeprecatedField(t *testing.T) {
 
 		params := doc.Paths["/test"].Post.Parameters
 		require.Len(t, params, 1)
-		assert.True(t, params[0].Deprecated)
+		assert.False(t, params[0].Deprecated)
+		assert.Equal(t, map[string]any{"x-deprecated": true}, params[0].Extra)
 	})
 
 	t.Run("deprecated form parameter OAS 3.x", func(t *testing.T) {

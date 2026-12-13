@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"reflect"
@@ -516,22 +517,23 @@ func applyParamConstraintsToSchema(schema *parser.Schema, cfg *paramConfig, vers
 	if cfg.maximum != nil {
 		result.Maximum = cfg.maximum
 	}
-	// From OAS 3.1 an exclusive bound is the number itself, in place of the
-	// inclusive one. With no bound the flag constrains nothing.
-	if cfg.exclusiveMinimum {
-		switch {
-		case version < parser.OASVersion310:
-			result.ExclusiveMinimum = true
-		case result.Minimum != nil:
-			result.ExclusiveMinimum, result.Minimum = *result.Minimum, nil
+	// The flag makes a bound exclusive, so with no bound it writes nothing. From
+	// OAS 3.1 an exclusive bound is the number itself, in place of the inclusive
+	// one, and a stricter exclusive bound the schema already has is kept.
+	if cfg.exclusiveMinimum && result.Minimum != nil {
+		bound, _ := oas2Bound(result.Minimum, result.ExclusiveMinimum, false)
+		if version < parser.OASVersion310 {
+			result.Minimum, result.ExclusiveMinimum = bound, true
+		} else {
+			result.Minimum, result.ExclusiveMinimum = nil, *bound
 		}
 	}
-	if cfg.exclusiveMaximum {
-		switch {
-		case version < parser.OASVersion310:
-			result.ExclusiveMaximum = true
-		case result.Maximum != nil:
-			result.ExclusiveMaximum, result.Maximum = *result.Maximum, nil
+	if cfg.exclusiveMaximum && result.Maximum != nil {
+		bound, _ := oas2Bound(result.Maximum, result.ExclusiveMaximum, true)
+		if version < parser.OASVersion310 {
+			result.Maximum, result.ExclusiveMaximum = bound, true
+		} else {
+			result.Maximum, result.ExclusiveMaximum = nil, *bound
 		}
 	}
 	if cfg.multipleOf != nil {
@@ -562,6 +564,7 @@ func applyParamConstraintsToSchema(schema *parser.Schema, cfg *paramConfig, vers
 		result.Default = cfg.defaultValue
 	}
 
+	wrapRef(result, version)
 	return result
 }
 
@@ -632,6 +635,7 @@ func finishOAS2Param(param *parser.Parameter, schema *parser.Schema, cfg *paramC
 		if len(cfg.extensions) > 0 {
 			param.Extra = cfg.extensions
 		}
+		oas2ParamExtensions(param)
 		return nil
 	}
 
@@ -653,7 +657,30 @@ func finishOAS2Param(param *parser.Parameter, schema *parser.Schema, cfg *paramC
 		param.ExclusiveMaximum = param.ExclusiveMaximum || cfg.exclusiveMaximum
 		param.ExclusiveMinimum = param.ExclusiveMinimum || cfg.exclusiveMinimum
 	}
+	// The flag makes a bound exclusive, and OAS 2.0 does not allow it alone.
+	param.ExclusiveMaximum = param.ExclusiveMaximum && param.Maximum != nil
+	param.ExclusiveMinimum = param.ExclusiveMinimum && param.Minimum != nil
+	oas2ParamExtensions(param)
 	return nil
+}
+
+// oas2ParamExtensions moves what the OAS 2.0 Parameter Object has no field for,
+// deprecated and example, to the extensions x-deprecated and x-example. An
+// extension the caller set under either name is kept.
+func oas2ParamExtensions(param *parser.Parameter) {
+	if !param.Deprecated && param.Example == nil {
+		return
+	}
+	extra := make(map[string]any, len(param.Extra)+2)
+	maps.Copy(extra, param.Extra)
+	if _, set := extra[xDeprecated]; param.Deprecated && !set {
+		extra[xDeprecated] = true
+	}
+	if _, set := extra[xExample]; param.Example != nil && !set {
+		extra[xExample] = param.Example
+	}
+	param.Deprecated, param.Example = false, nil
+	param.Extra = extra
 }
 
 // checkOAS2Schema refuses a schema, or an items schema under it, that says

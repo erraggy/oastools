@@ -55,7 +55,7 @@ issues: critical 9  warning 23  info 32
   1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   1 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
   1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
-  sha256 of all 64 lines cc9ef92b7cbf32f670f3f15868315a0d5b9bd4d876ee5f95f4ed8d5a7088de04
+  sha256 of all 64 lines 3524f3939bdea32107034bb6a1eae7bc7281573132645741f12220d080bd50a0
 output sha256 c355724d95ac75aca61855910cda2fb9e46d9b6070f785f40701efbe9d71a0f2
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 3  warnings 0

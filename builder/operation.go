@@ -833,6 +833,7 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 					// For OAS 2.0, file uploads use type="file"
 					param.Type = "file"
 					// File parameters don't need schema or constraints
+					oas2ParamExtensions(param)
 				} else {
 					var schema *parser.Schema
 					if formParam.pType != nil {
@@ -1046,6 +1047,7 @@ func (b *Builder) buildFormParamSchema(formParams []*formParamBuilder) *parser.S
 		if formParam.config.deprecated {
 			propSchema.Deprecated = formParam.config.deprecated
 		}
+		wrapRef(propSchema, b.version)
 
 		properties[formParam.name] = propSchema
 

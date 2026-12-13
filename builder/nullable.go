@@ -11,26 +11,36 @@ import (
 // has no keyword for it.
 const xNullable = "x-nullable"
 
+// The extensions that stand in at OAS 2.0 for keywords it lacks.
+const (
+	xWriteOnly  = "x-write-only"
+	xDeprecated = "x-deprecated"
+	xExample    = "x-example"
+)
+
 // admitNull makes s also admit null, in the spelling of b's version (#730):
 //
-//   - OAS 3.1 and later: "null" in `type`, or for a $ref an anyOf of the $ref
-//     and a null schema.
+//   - OAS 3.1 and later: "null" in `type`.
 //   - OAS 3.0: `nullable: true`.
 //   - OAS 2.0: `x-nullable: true`.
 //
-// In OAS 2.0 and 3.0 a $ref is wrapped in an allOf, since a keyword beside a
-// $ref is ignored there. A schema with neither a type nor a $ref already admits
-// null and is left as it is. enum is left as written.
+// A $ref has no type to widen. From OAS 3.0 it becomes an anyOf of the $ref and
+// a schema admitting only null; at OAS 2.0, which has no anyOf, it gets the
+// extension. A schema with neither a type nor a $ref is left as it is: the
+// builder makes only the empty schema that way, which admits null already.
+// enum is left as written.
 func (b *Builder) admitNull(s *parser.Schema) {
-	if s.Ref != "" {
-		ref := &parser.Schema{Ref: s.Ref}
-		s.Ref = ""
-		if b.version >= parser.OASVersion310 {
-			s.AnyOf = []*parser.Schema{ref, {Type: "null"}}
-			return
+	switch {
+	case s.Ref != "" && b.version >= parser.OASVersion300:
+		null := &parser.Schema{Type: "null"}
+		if b.version < parser.OASVersion310 {
+			// OAS 3.0 has no null type, and nullable needs a type beside it.
+			null = &parser.Schema{Enum: []any{nil}}
 		}
-		s.AllOf = []*parser.Schema{ref}
-	} else if !hasType(s.Type) {
+		s.AnyOf = []*parser.Schema{{Ref: s.Ref}, null}
+		s.Ref = ""
+		return
+	case s.Ref == "" && !hasType(s.Type):
 		return
 	}
 	switch {
@@ -84,9 +94,9 @@ func hasType(typ any) bool {
 }
 
 // wrapRef moves the $ref of s into an allOf when s has a keyword beside it and
-// b's version is below OAS 3.1, which ignores a keyword beside a $ref.
-func (b *Builder) wrapRef(s *parser.Schema) {
-	if s.Ref == "" || b.version >= parser.OASVersion310 {
+// version is OAS 2.0 or 3.0, which ignore a keyword beside a $ref.
+func wrapRef(s *parser.Schema, version parser.OASVersion) {
+	if s == nil || s.Ref == "" || version >= parser.OASVersion310 {
 		return
 	}
 	rest := *s

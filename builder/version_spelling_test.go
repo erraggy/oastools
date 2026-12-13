@@ -3,6 +3,8 @@ package builder
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -293,8 +295,7 @@ type: [string, "null"]
 allOf: [{$ref: `+oas2Ref+`}]
 x-nullable: true
 `, `
-allOf: [{$ref: `+oas3Ref+`}]
-nullable: true
+anyOf: [{$ref: `+oas3Ref+`}, {enum: [null]}]
 `, `
 anyOf: [{$ref: `+oas3Ref+`}, {type: "null"}]
 `),
@@ -306,9 +307,8 @@ allOf: [{$ref: `+oas2Ref+`}]
 description: d
 x-nullable: true
 `, `
-allOf: [{$ref: `+oas3Ref+`}]
+anyOf: [{$ref: `+oas3Ref+`}, {enum: [null]}]
 description: d
-nullable: true
 `, `
 anyOf: [{$ref: `+oas3Ref+`}, {type: "null"}]
 description: d
@@ -449,19 +449,6 @@ example: true
 type: boolean
 example: true
 `),
-		fieldCase("default that is not a boolean", struct {
-			F bool `json:"f" oas:"default=yes"`
-		}{},
-			`
-type: boolean
-default: "yes"
-`, `
-type: boolean
-default: "yes"
-`, `
-type: boolean
-default: "yes"
-`),
 		paramCase("pointer query parameter",
 			WithQueryParam("p", (*string)(nil)),
 			`
@@ -572,12 +559,10 @@ name: p
 in: query
 type: integer
 format: int32
-exclusiveMinimum: true
-exclusiveMaximum: true
 `, `
 name: p
 in: query
-schema: {type: integer, format: int32, exclusiveMinimum: true, exclusiveMaximum: true}
+schema: {type: integer, format: int32}
 `, `
 name: p
 in: query
@@ -665,6 +650,183 @@ in: query
 schema: {type: integer, format: int32, exclusiveMinimum: 0}
 `,
 		},
+		fieldCase("writeOnly and deprecated on a struct", struct {
+			F spellingOwner `json:"f" oas:"writeOnly=true,deprecated=true"`
+		}{},
+			`
+allOf: [{$ref: `+oas2Ref+`}]
+x-write-only: true
+x-deprecated: true
+`, `
+allOf: [{$ref: `+oas3Ref+`}]
+writeOnly: true
+deprecated: true
+`, `
+$ref: `+oas3Ref+`
+writeOnly: true
+deprecated: true
+`),
+		paramCase("deprecated parameter with an example",
+			WithQueryParam("p", "", WithParamDeprecated(true), WithParamExample("hi")),
+			`
+name: p
+in: query
+type: string
+x-deprecated: true
+x-example: hi
+`, `
+name: p
+in: query
+deprecated: true
+example: hi
+schema: {type: string}
+`, `
+name: p
+in: query
+deprecated: true
+example: hi
+schema: {type: string}
+`),
+		paramCase("parameter with an example",
+			WithQueryParam("p", "", WithParamExample("hi")),
+			`
+name: p
+in: query
+type: string
+x-example: hi
+`, `
+name: p
+in: query
+example: hi
+schema: {type: string}
+`, `
+name: p
+in: query
+example: hi
+schema: {type: string}
+`),
+		paramCase("deprecated parameter that sets the extensions itself",
+			WithQueryParam("p", "", WithParamDeprecated(true), WithParamExample("hi"),
+				WithParamExtension("x-deprecated", "since v2"), WithParamExtension("x-example", "mine"),
+				WithParamExtension("x-other", 1)),
+			`
+name: p
+in: query
+type: string
+x-deprecated: since v2
+x-example: mine
+x-other: 1
+`, `
+name: p
+in: query
+deprecated: true
+example: hi
+schema: {type: string}
+x-deprecated: since v2
+x-example: mine
+x-other: 1
+`, `
+name: p
+in: query
+deprecated: true
+example: hi
+schema: {type: string}
+x-deprecated: since v2
+x-example: mine
+x-other: 1
+`),
+		{
+			name: "deprecated file form field",
+			build: func(b *Builder) {
+				b.AddOperation(http.MethodPost, "/p",
+					WithFileParam("f", WithParamDeprecated(true)),
+					WithResponse(http.StatusOK, nil))
+			},
+			at: func(t *testing.T, doc map[string]any, v parser.OASVersion) any {
+				t.Helper()
+				if v == parser.OASVersion20 {
+					params, ok := dig(t, doc, "paths", "/p", "post", "parameters").([]any)
+					require.True(t, ok)
+					require.Len(t, params, 1)
+					return params[0]
+				}
+				return dig(t, doc, "paths", "/p", "post", "requestBody", "content",
+					"multipart/form-data", "schema", "properties", "f")
+			},
+			oas2: `
+name: f
+in: formData
+type: file
+x-deprecated: true
+`,
+			oas30: `{type: string, format: binary, deprecated: true}`,
+			oas31: `{type: string, format: binary, deprecated: true}`,
+		},
+		paramCase("exclusive option beside a stricter bound in the schema",
+			WithQueryParam("p", nil,
+				WithParamSchema(&parser.Schema{Type: "number", ExclusiveMinimum: 5.0, ExclusiveMaximum: 7.0}),
+				WithParamMinimum(3), WithParamExclusiveMinimum(true),
+				WithParamMaximum(9), WithParamExclusiveMaximum(true)),
+			`
+name: p
+in: query
+type: number
+minimum: 5
+exclusiveMinimum: true
+maximum: 7
+exclusiveMaximum: true
+`, `
+name: p
+in: query
+schema: {type: number, minimum: 5, exclusiveMinimum: true, maximum: 7, exclusiveMaximum: true}
+`, `
+name: p
+in: query
+schema: {type: number, exclusiveMinimum: 5, exclusiveMaximum: 7}
+`),
+		paramCase("exclusive option beside a looser bound in the schema",
+			WithQueryParam("p", nil,
+				WithParamSchema(&parser.Schema{Type: "number", ExclusiveMinimum: 1.0, ExclusiveMaximum: 11.0}),
+				WithParamMinimum(3), WithParamExclusiveMinimum(true),
+				WithParamMaximum(9), WithParamExclusiveMaximum(true)),
+			`
+name: p
+in: query
+type: number
+minimum: 3
+exclusiveMinimum: true
+maximum: 9
+exclusiveMaximum: true
+`, `
+name: p
+in: query
+schema: {type: number, minimum: 3, exclusiveMinimum: true, maximum: 9, exclusiveMaximum: true}
+`, `
+name: p
+in: query
+schema: {type: number, exclusiveMinimum: 3, exclusiveMaximum: 9}
+`),
+		{
+			name: "pointer request body",
+			build: func(b *Builder) {
+				b.AddOperation(http.MethodPost, "/p",
+					WithRequestBody("application/json", (*string)(nil)),
+					WithResponse(http.StatusOK, nil))
+			},
+			at: func(t *testing.T, doc map[string]any, v parser.OASVersion) any {
+				t.Helper()
+				if v == parser.OASVersion20 {
+					params, ok := dig(t, doc, "paths", "/p", "post", "parameters").([]any)
+					require.True(t, ok)
+					require.Len(t, params, 1)
+					return dig(t, params[0], "schema")
+				}
+				return dig(t, doc, "paths", "/p", "post", "requestBody", "content", "application/json", "schema")
+			},
+			oas2:  `{type: string, x-nullable: true}`,
+			oas30: `{type: string, nullable: true}`,
+			oas31: `{type: [string, "null"]}`,
+		},
 		fieldCase("writeOnly and deprecated written as false", struct {
 			F string `json:"f" oas:"writeOnly=false,deprecated=false"`
 		}{}, `type: string`, `type: string`, `type: string`),
@@ -720,20 +882,109 @@ description: d
 func TestExclusiveBoundOnOAS2BodyParameter(t *testing.T) {
 	b := New(parser.OASVersion20).SetTitle("t").SetVersion("1")
 	b.AddParameter("B", parser.ParamInBody, "b", 0, WithParamMinimum(0), WithParamExclusiveMinimum(true),
-		WithParamMaximum(9), WithParamExclusiveMaximum(true))
+		WithParamMaximum(9), WithParamExclusiveMaximum(true), WithParamDeprecated(true))
 
-	text, err := b.MarshalJSON()
+	jsonText, err := b.MarshalJSON()
 	require.NoError(t, err)
-	doc, ok := asJSON(t, text).(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, asJSON(t, []byte(`
+	yamlText, err := b.MarshalYAML()
+	require.NoError(t, err)
+	for format, text := range map[string][]byte{"json": jsonText, "yaml": yamlText} {
+		doc, ok := asJSON(t, text).(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, asJSON(t, []byte(`
 type: integer
 format: int32
 minimum: 0
 exclusiveMinimum: true
 maximum: 9
 exclusiveMaximum: true
-`)), dig(t, doc, "parameters", "B", "schema"))
+`)), dig(t, doc, "parameters", "B", "schema"), format)
+
+		param, ok := dig(t, doc, "parameters", "B").(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, true, param["x-deprecated"], format)
+		assert.NotContains(t, param, "deprecated", format)
+		requireValidText(t, text)
+	}
+}
+
+// A field processor may return no schema for a field.
+func TestFieldProcessorReturningNil(t *testing.T) {
+	type Holder struct {
+		Owner spellingOwner `json:"owner"`
+		Name  string        `json:"name"`
+	}
+	drop := func(schema *parser.Schema, field reflect.StructField) *parser.Schema {
+		if field.Name == "Owner" {
+			return nil
+		}
+		return schema
+	}
+	b := New(parser.OASVersion303, WithSchemaFieldProcessor(drop)).SetTitle("t").SetVersion("1")
+	require.NotPanics(t, func() { b.RegisterTypeAs("Holder", Holder{}) })
+}
+
+// OAS 3.0 ignores a keyword beside a $ref, so a keyword an option or a field
+// processor puts on a struct's schema goes beside an allOf holding the $ref.
+func TestKeywordsBesideARefAreWrapped(t *testing.T) {
+	type Filter struct {
+		Owner spellingOwner `json:"owner"`
+		Plain spellingOwner `json:"plain"`
+	}
+	describeOwner := func(schema *parser.Schema, field reflect.StructField) *parser.Schema {
+		if field.Name == "Owner" && schema.Ref != "" {
+			schema.Description = "from the processor"
+		}
+		return schema
+	}
+	ref := map[string]any{"$ref": "#/components/schemas/builder.spellingOwner"}
+	wrapped := func(v parser.OASVersion, keywords map[string]any) map[string]any {
+		if v >= parser.OASVersion310 {
+			keywords["$ref"] = ref["$ref"]
+		} else {
+			keywords["allOf"] = []any{ref}
+		}
+		return keywords
+	}
+
+	for _, v := range []parser.OASVersion{parser.OASVersion303, parser.OASVersion310} {
+		t.Run(v.String(), func(t *testing.T) {
+			b := New(v, WithSchemaFieldProcessor(describeOwner)).SetTitle("t").SetVersion("1")
+			b.RegisterTypeAs("Filter", Filter{})
+			b.AddOperation(http.MethodPost, "/p",
+				WithQueryParam("q", spellingOwner{}, WithParamDefault(map[string]any{"name": "x"})),
+				WithFormParam("f", spellingOwner{}, WithParamDescription("d"), WithParamDeprecated(true)),
+				WithFormParam("g", spellingOwner{}),
+				WithResponse(http.StatusOK, nil))
+
+			jsonText, err := b.MarshalJSON()
+			require.NoError(t, err)
+			yamlText, err := b.MarshalYAML()
+			require.NoError(t, err)
+			for format, text := range map[string][]byte{"json": jsonText, "yaml": yamlText} {
+				doc, ok := asJSON(t, text).(map[string]any)
+				require.True(t, ok)
+
+				params, ok := dig(t, doc, "paths", "/p", "post", "parameters").([]any)
+				require.True(t, ok)
+				require.Len(t, params, 1)
+				assert.Equal(t, wrapped(v, map[string]any{"default": map[string]any{"name": "x"}}),
+					dig(t, params[0], "schema"), format)
+
+				form := dig(t, doc, "paths", "/p", "post", "requestBody", "content",
+					"application/x-www-form-urlencoded", "schema", "properties")
+				assert.Equal(t, wrapped(v, map[string]any{"description": "d", "deprecated": true}),
+					dig(t, form, "f"), format)
+				assert.Equal(t, ref, dig(t, form, "g"), format)
+
+				fields := dig(t, doc, "components", "schemas", "Filter", "properties")
+				assert.Equal(t, wrapped(v, map[string]any{"description": "from the processor"}),
+					dig(t, fields, "owner"), format)
+				assert.Equal(t, ref, dig(t, fields, "plain"), format)
+				requireValidText(t, text)
+			}
+		})
+	}
 }
 
 func TestHasType(t *testing.T) {
@@ -806,10 +1057,11 @@ func TestExcludeNull(t *testing.T) {
 	}
 
 	t.Run("a shared type list is not edited", func(t *testing.T) {
-		shared := []any{"string", "null"}
+		shared := []string{"string", "integer", "null"}
 		s := &parser.Schema{Type: shared}
 		excludeNull(s)
-		assert.Equal(t, []any{"string", "null"}, shared)
+		assert.Equal(t, []string{"string", "integer", "null"}, shared)
+		assert.Equal(t, []any{"string", "integer"}, s.Type)
 	})
 }
 
@@ -820,4 +1072,55 @@ func TestCopySchemaCopiesAStringTypeList(t *testing.T) {
 	require.True(t, ok)
 	types[0] = "integer"
 	assert.Equal(t, []string{"string", "null"}, original.Type)
+}
+
+type tagFaults struct {
+	Count int     `json:"count" oas:"enum=1|x|2.5,example=two,default=1e3"`
+	Ratio float64 `json:"ratio" oas:"example=NaN,default=Inf,enum=0.5|0x1p4,minimum=low,maximum=Infinity"`
+	On    *bool   `json:"on" oas:"default=yes,example=True"`
+	Name  string  `json:"name" oas:"minLength=one,maxLength=2.5,enum=1|true,default=5"`
+	Tags  []int   `json:"tags" oas:"minItems=few,maxItems=1e2,enum=1|2"`
+}
+
+// A tag value that is not what its key takes fails the build, and names the
+// field, the key and the value. Keys with a readable value are unaffected.
+func TestUnreadableTagValueFailsTheBuild(t *testing.T) {
+	for _, v := range spellingVersions {
+		t.Run(v.String(), func(t *testing.T) {
+			b := New(v).SetTitle("t").SetVersion("1")
+			b.RegisterTypeAs("T", tagFaults{})
+			b.AddOperation(http.MethodGet, "/p", WithResponse(http.StatusOK, tagFaults{}))
+
+			_, err := b.MarshalJSON()
+			require.Error(t, err)
+
+			const at = "  - schema github.com/erraggy/oastools/builder.tagFaults."
+			lines := strings.Split(err.Error(), "\n")
+			require.NotEmpty(t, lines)
+			assert.Equal(t, "builder: 15 error(s):", lines[0])
+			var got []string
+			for _, line := range lines[1:] {
+				rest, found := strings.CutPrefix(line, at)
+				require.True(t, found, line)
+				got = append(got, rest)
+			}
+			assert.Equal(t, []string{
+				`Count: oas tag: default value "1e3" is not an integer`,
+				`Count: oas tag: enum value "2.5" is not an integer`,
+				`Count: oas tag: enum value "x" is not an integer`,
+				`Count: oas tag: example value "two" is not an integer`,
+				`Ratio: oas tag: default value "Inf" is not a number`,
+				`Ratio: oas tag: enum value "0x1p4" is not a number`,
+				`Ratio: oas tag: example value "NaN" is not a number`,
+				`Ratio: oas tag: maximum value "Infinity" is not a number`,
+				`Ratio: oas tag: minimum value "low" is not a number`,
+				`On: oas tag: default value "yes" is not true or false`,
+				`On: oas tag: example value "True" is not true or false`,
+				`Name: oas tag: maxLength value "2.5" is not an integer`,
+				`Name: oas tag: minLength value "one" is not an integer`,
+				`Tags: oas tag: maxItems value "1e2" is not an integer`,
+				`Tags: oas tag: minItems value "few" is not an integer`,
+			}, got)
+		})
+	}
 }

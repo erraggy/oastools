@@ -91,6 +91,11 @@ func New(parsed *parser.ParseResult) (*Validator, error) {
 		StrictMode:               false,
 	}
 
+	if parsed.OASVersion == parser.OASVersion20 {
+		// Bodies only: a header, which the other schema validator reads, is never null.
+		v.schemaValidator.xNullable = true
+	}
+
 	// Pre-compile all path matchers
 	if err := v.initPathMatchers(); err != nil {
 		return nil, err

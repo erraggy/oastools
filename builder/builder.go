@@ -145,9 +145,9 @@ func NewWithInfo(version parser.OASVersion, info *parser.Info) *Builder {
 // them to a single canonical schema. This method should be called after all
 // schemas have been added but before Build*() methods.
 //
-// Schemas are considered semantically identical if they have the same structural
-// properties (type, format, properties, constraints, etc.), ignoring metadata
-// fields like title, description, and examples.
+// Schemas are considered semantically identical when joiner.CompareSchemas finds
+// no difference between them in deep mode, which reads every keyword and the
+// extensions.
 //
 // The canonical schema name is selected alphabetically. For example, if
 // "Address" and "Location" schemas are identical, "Address" becomes canonical

@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -501,9 +502,9 @@ func TestBuilder_WithSemanticDeduplication_OAS2KeepsExtensionsApart(t *testing.T
 	}
 
 	b := New(parser.OASVersion20, WithSemanticDeduplication(true)).SetTitle("t").SetVersion("1")
-	b.AddOperation("GET", "/a", WithResponse(200, Plain{}))
-	b.AddOperation("GET", "/b", WithResponse(200, Marked{}))
-	b.AddOperation("GET", "/c", WithResponse(200, Required{}))
+	b.AddOperation(http.MethodGet, "/a", WithResponse(http.StatusOK, Plain{}))
+	b.AddOperation(http.MethodGet, "/b", WithResponse(http.StatusOK, Marked{}))
+	b.AddOperation(http.MethodGet, "/c", WithResponse(http.StatusOK, Required{}))
 
 	doc, err := b.BuildOAS2()
 	require.NoError(t, err)

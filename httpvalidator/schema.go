@@ -32,6 +32,10 @@ type SchemaValidator struct {
 	// When true, error messages describe the violation without exposing the value.
 	// This should be enabled when validating potentially sensitive data like headers.
 	redactValues bool
+
+	// xNullable makes `x-nullable: true` admit null. The Validator sets it for an
+	// OAS 2.0 document, which has no keyword for null.
+	xNullable bool
 }
 
 // NewSchemaValidator creates a new SchemaValidator.
@@ -66,8 +70,9 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 	var errors []ValidationError
 
 	// null is a value like any other: type decides whether it is admitted (3.0
-	// widens that with nullable), then enum and composition apply to it.
-	if data != nil || !schema.Nullable {
+	// widens that with nullable, and 2.0 tooling with x-nullable), then enum and
+	// composition apply to it.
+	if data != nil || !v.nullable(schema) {
 		errors = v.validateType(data, schema, path)
 		// If type validation failed, skip constraint validation
 		if len(errors) > 0 {
@@ -795,4 +800,17 @@ func isValidDateTime(s string) bool {
 
 func isValidUUID(s string) bool {
 	return uuidRegex.MatchString(s)
+}
+
+// nullable reports whether schema widens its type to admit null: nullable, or
+// in an OAS 2.0 document, which has no such keyword, the x-nullable extension.
+func (v *SchemaValidator) nullable(schema *parser.Schema) bool {
+	if schema.Nullable {
+		return true
+	}
+	if !v.xNullable {
+		return false
+	}
+	nullable, _ := schema.Extra["x-nullable"].(bool)
+	return nullable
 }

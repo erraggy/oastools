@@ -89,7 +89,7 @@ issues: critical 0  warning 320  info 0
   15 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: Parameter items has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
   1 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 320 lines 22e9d8e334bea0c708976a687f6e43bcbe2d1eaa68c463008edcbdcf43a805cb
+  sha256 of all 320 lines f4f8671cf5611780bd7d09803de38e615152cc4b98fe66011451bbd62df80a4f
 output sha256 2d87472a8554424b8a6fa29721c439a0144c8ef305300dbf5cbfb2eb7c2de174
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0

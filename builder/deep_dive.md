@@ -430,14 +430,23 @@ func main() {
 | `title` | Schema title | `title=User Name` |
 | `example` | Example value | `example=john@example.com` |
 | `default` | Default value | `default=user` |
+| `required` | List the field in `required`, or leave it out | `required=false` |
 
-`enum` members, `example` and `default` take the field's type: an integer, number or boolean when the text parses as one, and the text otherwise. `default=yes` on a `bool` is the string `"yes"`.
+`enum` members, `example` and `default` take the field's type, so `enum=1|2|3` on an `int` is `enum: [1, 2, 3]`.
+
+A value that is not what its key takes fails the build with an error naming the field, the key and the value:
+
+```go
+On   bool    `json:"on" oas:"default=yes"`   // "yes" is not true or false
+Rate float64 `json:"rate" oas:"minimum=low"` // "low" is not a number
+Max  float64 `json:"max" oas:"example=NaN"`  // NaN has no JSON form
+```
 
 ### Spelling by Version
 
 Null, exclusive bounds and some tag keywords are written as the builder's OAS version spells them.
 
-A pointer (a field, slice element, map value or parameter type) and `oas:"nullable=true"` admit null:
+A pointer (such as a field, slice element, map value, body or parameter type) and `oas:"nullable=true"` admit null:
 
 ```go
 Tag *string `json:"tag"`
@@ -465,15 +474,14 @@ Pet Pet `json:"pet" oas:"nullable=true"`
 ```yaml
 # OAS 3.1 and 3.2
 anyOf: [{$ref: '#/components/schemas/models.Pet'}, {type: "null"}]
-# OAS 3.0 (nullable has no effect without a type beside it)
-allOf: [{$ref: '#/components/schemas/models.Pet'}]
-nullable: true
+# OAS 3.0
+anyOf: [{$ref: '#/components/schemas/models.Pet'}, {enum: [null]}]
 # OAS 2.0
 allOf: [{$ref: '#/definitions/models.Pet'}]
 x-nullable: true
 ```
 
-OAS 2.0 and 3.0 ignore a keyword beside a `$ref`, so there a tag on a struct field wraps the `$ref` in an `allOf`:
+OAS 2.0 and 3.0 ignore a keyword beside a `$ref`, so there a keyword that a tag, a parameter option or a field processor adds to a struct's schema goes beside an `allOf` holding the `$ref`:
 
 ```go
 Owner Owner `json:"owner" oas:"description=Who owns it"`
@@ -489,6 +497,8 @@ description: Who owns it
 ```
 
 OAS 2.0 has no `writeOnly` or `deprecated` in a schema, so `oas:"writeOnly=true,deprecated=true"` writes `x-write-only: true` and `x-deprecated: true`.
+
+An OAS 2.0 parameter has no `deprecated` or `example` either, so `WithParamDeprecated(true)` and `WithParamExample("cats")` write `x-deprecated: true` and `x-example: cats` on it.
 
 An `enum` is left as written, so a pointer with an enum tag still rejects null:
 
@@ -511,7 +521,7 @@ minimum: 0
 exclusiveMinimum: true
 ```
 
-With no bound to make exclusive, the flag writes nothing from OAS 3.1.
+With no bound to make exclusive, the flag writes nothing at any version.
 
 An OAS 2.0 parameter outside the body has no schema, so a pointer type there is written as its type alone.
 
