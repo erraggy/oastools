@@ -122,7 +122,7 @@ govulncheck ./...
 ## Boundaries - DO NOT Modify
 
 - `.github/workflows/` - CI/CD workflows (unless specifically requested)
-- `testdata/` - Test fixtures (unless adding new test cases). `testdata/corpus/records/` is the exception: regenerate it with `make corpus-record` when a change alters what a command reports, and review the diff
+- `testdata/` - Test fixtures (unless adding new test cases). `testdata/corpus/records/` is the exception: when a change alters what a command reports, run `make corpus-download` (a document that is not in the cache is skipped, and its record stays stale), then `make corpus-record`, and review the diff
 - `vendor/`, `bin/`, `dist/` - Generated artifacts
 - `go.mod`, `go.sum` - Only modify when explicitly adding/removing dependencies
 - `.goreleaser.yaml` - Release configuration
