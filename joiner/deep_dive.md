@@ -93,7 +93,7 @@ paths: {/pets: ...}           paths: {/stores: ...}
 - Had the lists differed, had one document written none, or had `second.yaml`'s `basePath` been `/v2` (which makes each `basePath` part of the path keys), no document's list would be kept, and one `WarnServersExtensionDropped` warning would name every document that wrote one.
 - A document without paths serves nothing, so its list is neither kept nor compared, and the warning names it unless its list is the one kept.
 
-An `x-servers` inside a path item or an operation is left as written.
+An `x-servers` inside a path item or an operation follows a `basePath` the join folds into the path key, or is left out with a `WarnPathServersDropped` warning; see [Where Paths Are Served](#where-paths-are-served).
 
 An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. `$self` means nothing before OAS 3.2, so an earlier document's is dropped without one, and counts as none.
 
@@ -116,9 +116,10 @@ A path key is only the end of a URL. The joiner keeps every operation at the URL
 
 | What differs | What the join does |
 |--------------|--------------------|
-| OAS 2.0 `basePath` | Each document's `basePath` becomes part of its path keys; the joined document has none |
+| OAS 2.0 `basePath` | Each document's `basePath` becomes part of its path keys; the joined document has none. An `x-servers` list of Server Objects on a path item or an operation follows when the `basePath` can be taken off the end of the path of every url (a trailing slash is the same place); one that cannot, such as a url whose path does not end with it, one with a query or a fragment, or a value that is not a list of Server Objects, is left out |
 | OAS 2.0 `host` | The join is refused: OAS 2.0 has one host for every path |
 | OAS 2.0 `schemes` | Each operation that names none takes its document's |
+| OAS 2.0 `schemes` with `x-servers` on the path item | An operation given its document's `schemes` that has no `x-servers` of its own (after the fold, which leaves out a value that cannot follow it) also gets a copy of the path item's list (as it reads after the fold), when that list is one the converter reads with at least one server, so a conversion back to 3.x still serves it there |
 | OAS 3.x `servers` | Each path item states its own document's servers. A path shared by all of a document's servers is folded into its keys when the documents differ in it |
 
 ```yaml
@@ -133,7 +134,7 @@ paths:
       - url: https://b.example.com
 ```
 
-Each change is reported as a warning (`WarnPathPrefixFolded`, `WarnServersPerPath`, `WarnSchemesPerOperation`).
+Each change is reported as a warning (`WarnPathPrefixFolded`, `WarnServersPerPath`, `WarnSchemesPerOperation`, and `WarnPathServersDropped` for an `x-servers` list left out).
 
 ### Collision Handlers
 

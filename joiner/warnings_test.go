@@ -578,6 +578,40 @@ func TestNewSchemesNotStatedWarning(t *testing.T) {
 	}
 }
 
+func TestNewPathServersDroppedWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		objects     []string
+		wantMessage string
+	}{
+		{
+			name:    "one object",
+			objects: []string{"paths./p"},
+			wantMessage: "x-servers on paths./p of one.yaml is not kept: /v1 is now part of the path key, " +
+				"and the list cannot follow it, which takes a list of Server Objects where /v1 can be taken off the end of the path of every url",
+		},
+		{
+			name:    "several objects",
+			objects: []string{"paths./p", "paths./p.get"},
+			wantMessage: "x-servers on paths./p, paths./p.get of one.yaml are not kept: /v1 is now part of the path keys, " +
+				"and the lists cannot follow it, which takes a list of Server Objects where /v1 can be taken off the end of the path of every url",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newPathServersDroppedWarning("one.yaml", "/v1", tt.objects)
+
+			assert.Equal(t, WarnPathServersDropped, w.Category)
+			assert.Equal(t, "paths./p", w.Path)
+			assert.Equal(t, tt.wantMessage, w.Message)
+			assert.Equal(t, "one.yaml", w.SourceFile)
+			assert.Zero(t, w.Line)
+			assert.Equal(t, severity.SeverityWarning, w.Severity)
+			assert.Equal(t, map[string]any{"prefix": "/v1", "objects": tt.objects}, w.Context)
+		})
+	}
+}
+
 func TestNewServersExtensionDroppedWarning(t *testing.T) {
 	w := newServersExtensionDroppedWarning([]string{"first.yaml", "second.yaml"})
 

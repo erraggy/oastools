@@ -513,7 +513,7 @@ func TestKeptServersCarryEveryField(t *testing.T) {
 
 	extra := map[string]any{}
 	keepServers(&extra, []*parser.Server{nil, server})
-	restored, ok := serversFromExtension(extra[extServers])
+	restored, ok := serverurl.FromExtension(extra[extServers])
 
 	require.True(t, ok)
 	assert.Equal(t, []*parser.Server{server}, restored)
@@ -833,8 +833,26 @@ paths: {}
 
 	issues := issuesAt(result, "x-servers")
 	require.Len(t, issues, 1)
+	assert.Equal(t, "Servers are read from x-servers, which differ from the address host, basePath and schemes give", issues[0].Message)
 	assert.Contains(t, issues[0].Context, `amounts to host "list.example.com", basePath "/kept" and schemes [wss]`)
 	assert.Contains(t, issues[0].Context, `says host "document.example.com", basePath "/written" and schemes [http]`)
+}
+
+// A list at another host is reported even when it names the document's
+// schemes, since the address differs all the same.
+func TestKeptServersAtAnotherHostWithTheSameSchemes(t *testing.T) {
+	result := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+x-servers: [{url: "https://eu.example.com/v1"}]
+paths: {}
+`, "3.0.3")
+
+	assert.Equal(t, []string{"Servers are read from x-servers, which differ from the address host, basePath and schemes give"},
+		messagesAt(result, "x-servers"))
 }
 
 // A server name is an OAS 3.2 field, so a list read into an earlier version
@@ -1436,6 +1454,24 @@ paths:
 			wantIssue: true,
 		},
 		{
+			name: "the same schemes at another host",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+paths:
+  /a:
+    get:
+      x-servers: [{url: "http://eu.example.com/v1"}]
+      schemes: [http]
+      responses: {"200": {description: ok}}
+`,
+			wantURL:   "http://eu.example.com/v1",
+			wantIssue: true,
+		},
+		{
 			name: "no schemes",
 			spec: `
 swagger: "2.0"
@@ -1461,7 +1497,8 @@ paths:
 			require.Len(t, op.Servers, 1)
 			assert.Equal(t, tt.wantURL, op.Servers[0].URL)
 			if tt.wantIssue {
-				requireIssue(t, result, "paths./a.get.x-servers", SeverityWarning, "schemes disagree")
+				assert.Equal(t, []string{"Servers are read from x-servers, which differ from the address the operation's " +
+					"schemes give at the document's host and basePath"}, messagesAt(result, "paths./a.get.x-servers"))
 			} else {
 				assert.Empty(t, issuesAt(result, "paths./a.get.x-servers"))
 			}
@@ -2202,8 +2239,8 @@ paths:
 `, "3.0.3")
 	requireIssue(t, up, "x-servers", SeverityInfo, "Servers are read from x-servers")
 	assert.Empty(t, issuesAt(up, "paths./p.get.x-servers"))
-	requireIssue(t, up, "paths./q.get.x-servers", SeverityWarning, "disagree")
-	requireIssue(t, up, "paths./r.get.x-servers", SeverityWarning, "disagree")
+	requireIssue(t, up, "paths./q.get.x-servers", SeverityWarning, "differ from the address")
+	requireIssue(t, up, "paths./r.get.x-servers", SeverityWarning, "differ from the address")
 }
 
 // A scheme means the same in any case, as a server URL's does.

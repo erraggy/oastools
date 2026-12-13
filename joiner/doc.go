@@ -573,12 +573,60 @@
 //
 // The $ref is left as written. Once "/pets" moves to "/v1/pets", it names that.
 //
-// A specification extension inside a path item or an operation is left as
-// written when a path key moves, an "x-servers" list included, since nothing
-// says which of its values names a path. The root "x-servers" of an OAS 2.0
-// document is kept only when every document with paths states the same list, no
-// path key moves and no schemes move onto the operations; see "Extensions on
-// the Root and Components".
+// The "x-servers" list an OAS 2.0 path item or operation holds (where a
+// conversion from OAS 3.x keeps its servers) follows a basePath folded into
+// its key. With basePath /v1 folded:
+//
+//	/p:                                        # joined as /v1/p
+//	  x-servers:
+//	    - url: https://f.example.com/v1        # becomes https://f.example.com
+//	  get:
+//	    x-servers:
+//	      - url: https://f.example.com/storage # left out, with a warning
+//
+// A list of Server Objects follows when the prefix can be taken off the end of
+// the path of every url (a trailing slash on a url is the same place), so each
+// url followed by the folded key names the URL it did before. A list that
+// cannot follow is left out, and one WarnPathServersDropped warning per
+// document names each object that held one. Such a list is, for example, one
+// with a url whose path does not end with the prefix, a url with userinfo, a
+// query or a fragment, a variable in the path or one with no default, or a
+// relative url with no leading slash, or a value that is not a list of Server
+// Objects. An empty list names no server
+// and is kept as it is.
+//
+// An operation the join gives its document's schemes (when the documents
+// differ in them) that has no x-servers of its own is also given a copy of its
+// path item's list, as the list reads after any fold, when that is a list the
+// converter reads with at least one server, since a conversion back to OAS 3.x
+// reads an operation's schemes as servers that would hide its path item's. A
+// conversion back then reports that the operation's list and its schemes name
+// different addresses. With the schemes differing and no fold:
+//
+//	/p:
+//	  x-servers: [{url: https://eu.example.com/v1}]
+//	  get: {}  # joined: schemes [http], x-servers [{url: https://eu.example.com/v1}]
+//
+// An operation that writes its own x-servers as an empty list keeps it and is
+// not given the path item's:
+//
+//	/p:
+//	  x-servers: [{url: https://eu.example.com/v1}]
+//	  get: {x-servers: []}  # joined: schemes [http], x-servers []
+//
+// A conversion back reads that as no list, so the stated schemes serve the
+// operation and the path item's list does not. The same holds for a value that
+// is not a list of servers, while its path key stays as written. Under a folded
+// key such a value cannot follow the fold, so it is left out with the warning
+// above, and the operation, then holding none of its own, is given the path
+// item's list.
+//
+// Every other specification extension inside a path item or an operation is
+// left as written when a path key moves, since nothing says which of its values
+// names a path. The root "x-servers" of an OAS 2.0 document is kept only when
+// every document with paths states the same list, no path key moves and no
+// schemes move onto the operations; see "Extensions on the Root and
+// Components".
 //
 // # External References
 //
@@ -660,6 +708,9 @@
 //   - WarnUnrecognizedKeysDropped: A document's root or components held keys
 //     that are neither defined by the specification nor extensions, which the
 //     joined document does not carry
+//   - WarnPathServersDropped: An x-servers list on an OAS 2.0 path item or
+//     operation was left out, since it could not follow a basePath folded into
+//     the path key
 //   - WarnServersExtensionDropped: The root x-servers of an OAS 2.0 document was
 //     not kept, since the documents with paths did not all state it alike or
 //     the join moved where they are served
