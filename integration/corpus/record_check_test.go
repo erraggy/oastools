@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -108,7 +109,7 @@ func TestRecordsMatchManifest(t *testing.T) {
 			// only in case; a case-sensitive one does not.
 			if err == nil && !stored[spec.Name+".txt"] {
 				require.Failf(t, "corpus record misnamed",
-					"the record of %s is stored under a name that differs from %s.txt only in case: rename it with 'git mv', since git on a case-insensitive volume does not stage a case-only rename", spec.Name, spec.Name)
+					"the record of %s is stored under a name that differs from %s.txt only in case: run 'git mv' twice, through a third name, since git on a case-insensitive volume does not stage a case-only rename", spec.Name, spec.Name)
 			}
 			if errors.Is(err, fs.ErrNotExist) {
 				require.Failf(t, "corpus record missing",
@@ -119,6 +120,51 @@ func TestRecordsMatchManifest(t *testing.T) {
 				"the first line of the record of %s does not match its entry in internal/corpustest/sources.json: run 'make corpus-download' and 'make corpus-record', and review 'git diff testdata/corpus/records'", spec.Name)
 		})
 	}
+}
+
+// TestRecordsTrackedAsNamed checks the names git tracks, which the directory
+// cannot show: on a case-insensitive volume git keeps a tracked record's
+// spelling when the file is renamed in case only, so the directory holds the
+// manifest's spelling while a case-sensitive checkout gets the other one.
+func TestRecordsTrackedAsNamed(t *testing.T) {
+	dir := filepath.Join("..", "..", "testdata", "corpus", "records")
+	out, err := exec.CommandContext(t.Context(), "git", "-C", dir, "ls-files", "-z", "--", ".").Output()
+	if err != nil {
+		t.Skipf("git cannot list the records, as in a copy that is not a checkout: %v", err)
+	}
+	names := make([]string, 0, len(corpustest.Corpus))
+	for _, spec := range corpustest.Corpus {
+		names = append(names, spec.Name+".txt")
+	}
+	for tracked, want := range miscasedNames(strings.Split(string(out), "\x00"), names) {
+		assert.Failf(t, "corpus record tracked under another case",
+			"git tracks testdata/corpus/records/%s, which differs only in case from %s: run 'git mv %s x.tmp' and 'git mv x.tmp %s' in that directory, since git on a case-insensitive volume does not stage a case-only rename", tracked, want, tracked, want)
+	}
+}
+
+// miscasedNames gives, for each of tracked that differs from one of names only
+// in case, that name, unless names holds it as well.
+func miscasedNames(tracked, names []string) map[string]string {
+	exact := make(map[string]bool, len(names))
+	folded := make(map[string]string, len(names))
+	for _, name := range names {
+		exact[name] = true
+		folded[strings.ToLower(name)] = name
+	}
+	found := make(map[string]string)
+	for _, name := range tracked {
+		if want, ok := folded[strings.ToLower(name)]; ok && !exact[name] {
+			found[name] = want
+		}
+	}
+	return found
+}
+
+func TestMiscasedNames(t *testing.T) {
+	names := []string{"Petstore.txt", "GitHub.txt"}
+	assert.Empty(t, miscasedNames([]string{"Petstore.txt", "GitHub.txt", "README.md", ""}, names))
+	assert.Equal(t, map[string]string{"Github.txt": "GitHub.txt", "petstore.txt": "Petstore.txt"},
+		miscasedNames([]string{"petstore.txt", "Github.txt", "Other.txt"}, names))
 }
 
 // firstLine returns the first line of the file at p.

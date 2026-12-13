@@ -140,7 +140,7 @@ func TestCorpusRecords(t *testing.T) {
 					continue
 				}
 				assert.Failf(t, "corpus record misnamed",
-					"testdata/corpus/records/%s differs only in case from %s: rename it with 'git mv', since git on a case-insensitive volume does not stage a case-only rename", e.Name(), want)
+					"testdata/corpus/records/%s differs only in case from %s: run 'git mv %s x.tmp' and 'git mv x.tmp %s' in that directory, since git on a case-insensitive volume does not stage a case-only rename", e.Name(), want, e.Name(), want)
 				continue
 			}
 			if *updateRecords {
