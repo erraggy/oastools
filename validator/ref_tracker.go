@@ -32,6 +32,9 @@ type operationRef struct {
 // the operations, so the cost is one pass over the document plus one search per
 // component asked about. Following every chain from every operation would cost
 // operations times schemas.
+//
+// An answer is kept per component, not per group of schemas that reference each
+// other, so issues on many schemas of one cycle each search that cycle.
 type refTracker struct {
 	oas3 *parser.OAS3Document
 	oas2 *parser.OAS2Document

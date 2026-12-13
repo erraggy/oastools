@@ -240,7 +240,12 @@ func (v *Validator) addError(result *ValidationResult, path, message string, opt
 }
 
 // addWarning appends a validation warning and populates its source location.
+// It does nothing when the result will carry no warnings, since the location
+// and the operation context are lookups nothing would read.
 func (v *Validator) addWarning(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
+	if !v.IncludeWarnings {
+		return
+	}
 	warn := ValidationError{
 		Path:     path,
 		Message:  message,

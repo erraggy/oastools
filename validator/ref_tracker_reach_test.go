@@ -619,6 +619,54 @@ components:
 	}
 }
 
+// TestRefTrackerIsNotReadForAWarningTheResultDrops covers a document whose only
+// issue under a component is a warning, validated with warnings left out.
+func TestRefTrackerIsNotReadForAWarningTheResultDrops(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      summary: Get A
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Used'}
+components:
+  schemas:
+    Used: {type: string, minLength: 5, maxLength: 1}
+`
+	tests := []struct {
+		name            string
+		includeWarnings bool
+		wantWarnings    int
+		wantRead        bool
+	}{
+		{name: "warnings included", includeWarnings: true, wantWarnings: 1, wantRead: true},
+		{name: "warnings left out", includeWarnings: false, wantWarnings: 0, wantRead: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			require.NoError(t, err)
+
+			v := New()
+			v.IncludeWarnings = tt.includeWarnings
+			result, err := v.ValidateParsed(*res)
+			require.NoError(t, err)
+
+			assert.Empty(t, result.Errors)
+			assert.Len(t, result.Warnings, tt.wantWarnings)
+			assert.Equal(t, tt.wantWarnings, result.WarningCount)
+			assert.Equal(t, tt.wantRead, v.refTracker.built)
+		})
+	}
+}
+
 // TestRefTrackerMatchesAPerOperationSearch compares the tracker with a plain
 // depth-first search from each operation, over generated documents whose schemas
 // reference each other at random, cycles and unreferenced schemas included.
