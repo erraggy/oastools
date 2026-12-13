@@ -18,7 +18,7 @@ GOVULNCHECK_VERSION=v1.10.0
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
-QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
+QUALITY_TARGETS := tidy fmt test test-quick test-race test-full test-coverage corpus-download corpus-update corpus-record corpus-check corpus-check-vendored test-corpus test-corpus-short integration-test integration-test-scenarios integration-test-debug count-tests count-benchmarks lint vet vuln build-examples check check-ci
 $(QUALITY_TARGETS): export GOTOOLCHAIN = auto
 
 # Default target
@@ -112,11 +112,11 @@ test-coverage: test
 	go tool cover -html=coverage.txt -o coverage.html
 	@echo "Coverage report generated at coverage.html"
 
-## integration-test: Run integration tests (scenario-driven, uses build tags)
+## integration-test: Run every integration test under -tags=integration, the corpus records included
 .PHONY: integration-test
 integration-test:
 	@echo "Running integration tests..."
-	go test -tags=integration ./integration/... -v -count=1 -timeout=10m
+	go test -tags=integration ./integration/... -v -count=1 -timeout=30m
 
 ## integration-test-scenarios: Run the scenarios and harness tests CI runs (no corpus download)
 .PHONY: integration-test-scenarios
@@ -127,7 +127,7 @@ integration-test-scenarios:
 ## integration-test-debug: Run integration tests with debug output
 .PHONY: integration-test-debug
 integration-test-debug:
-	INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v -count=1 -timeout=10m
+	INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v -count=1 -timeout=30m
 
 ## test-fuzz-parse: Run fuzz tests for parser (default: 1m30s, override with FUZZ_TIME, optionally set FUZZ_LOG=1 to save output)
 .PHONY: test-fuzz-parse
@@ -254,18 +254,22 @@ vuln:
 	@echo "Running govulncheck $(GOVULNCHECK_VERSION)..."
 	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
-## check: Run everything CI runs on a pull request (check-ci and integration-test-scenarios), and git status
+## check: Run check-ci, integration-test-scenarios and corpus-check-vendored, then git status
 ##
-## The race detector and the docs build run on main only.
+## These are what CI runs on a pull request: its corpus-check compares the
+## records of the committed corpus documents, the only ones it has, and
+## corpus-check-vendored compares the same ones. The race detector and the docs
+## build run on main only.
 .PHONY: check
-check: check-ci integration-test-scenarios
+check: check-ci integration-test-scenarios corpus-check-vendored
 	@echo "Running git status..."
 	@git status
 
 ## check-ci: Run tidy, fmt, lint, lint-md, vuln, build-examples, and test
 ##
-## The build job of CI runs this. The integration scenarios are a job of their
-## own there, so they are left to check.
+## The build job of CI runs this. The integration job of CI runs the
+## integration scenarios and corpus-check, which check covers with
+## integration-test-scenarios and corpus-check-vendored.
 .PHONY: check-ci
 check-ci: tidy fmt lint lint-md vuln build-examples test
 
@@ -517,53 +521,68 @@ release-clean:
 # Corpus Testing Targets
 # =============================================================================
 
-## corpus-download: Download public OpenAPI specifications for integration testing
+## corpus-download: Download the corpus pinned in internal/corpustest/sources.json
 .PHONY: corpus-download
 corpus-download:
-	@echo "Downloading corpus specifications..."
-	@mkdir -p testdata/corpus
-	@echo "  Downloading Petstore (OAS 2.0)..."
-	@curl -sSL --fail -o testdata/corpus/petstore-swagger.json "https://petstore.swagger.io/v2/swagger.json"
-	@echo "  Downloading DigitalOcean (OAS 3.0.0, bundled)..."
-	@curl -sSL --fail -o testdata/corpus/digitalocean-public.v2.yaml "https://api-engineering.nyc3.digitaloceanspaces.com/spec-ci/DigitalOcean-public.v2.yaml"
-	@echo "  Downloading Asana (OAS 3.0.0)..."
-	@curl -sSL --fail -o testdata/corpus/asana-oas.yaml "https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml"
-	@echo "  Downloading Google Maps (OAS 3.0.3)..."
-	@curl -sSL --fail -o testdata/corpus/google-maps-platform.json "https://raw.githubusercontent.com/googlemaps/openapi-specification/main/dist/google-maps-platform-openapi3.json"
-	@echo "  Downloading US NWS (OAS 3.0.3)..."
-	@curl -sSL --fail -o testdata/corpus/nws-openapi.json "https://api.weather.gov/openapi.json"
-	@echo "  Downloading Plaid (OAS 3.0.0)..."
-	@curl -sSL --fail -o testdata/corpus/plaid-2020-09-14.yml "https://raw.githubusercontent.com/plaid/plaid-openapi/master/2020-09-14.yml"
-	@echo "  Downloading Discord (OAS 3.1.0)..."
-	@curl -sSL --fail -o testdata/corpus/discord-openapi.json "https://raw.githubusercontent.com/discord/discord-api-spec/main/specs/openapi.json"
-	@echo "  Downloading GitHub (OAS 3.0.3)..."
-	@curl -sSL --fail -o testdata/corpus/github-api.json "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
-	@echo "  Downloading Stripe (OAS 3.0.0, large)..."
-	@curl -sSL --fail -o testdata/corpus/stripe-spec3.json "https://raw.githubusercontent.com/stripe/openapi/master/openapi/spec3.json"
-	@echo "  Downloading Microsoft Graph (OAS 3.0.4, large)..."
-	@curl -sSL --fail -o testdata/corpus/msgraph-openapi.yaml "https://raw.githubusercontent.com/microsoftgraph/msgraph-metadata/master/openapi/v1.0/openapi.yaml"
-	@echo "Corpus download complete!"
-	@echo ""
-	@ls -lh testdata/corpus/
+	@go run ./internal/corpustest/cmd/corpus download
 
-## corpus-clean: Remove downloaded corpus files
+## corpus-update: Move each corpus pin to its branch's current head and rewrite the manifest
+.PHONY: corpus-update
+corpus-update:
+	@go run ./internal/corpustest/cmd/corpus update
+	@echo "Review 'git diff internal/corpustest/sources.json testdata/corpus/vendored', then run 'make corpus-download' and 'make corpus-record' and review 'git diff testdata/corpus/records' before committing."
+
+## corpus-clean: Remove downloaded corpus files (keeps the vendored ones)
 .PHONY: corpus-clean
 corpus-clean:
 	@echo "Cleaning corpus files..."
 	@rm -f testdata/corpus/*.json testdata/corpus/*.yaml testdata/corpus/*.yml
-	@echo "Corpus files removed (README.md preserved)"
+	@echo "Corpus files removed (README.md and vendored/ preserved)"
 
-## test-corpus: Run corpus integration tests (requires corpus-download)
+## test-corpus: Run the TestCorpus_ tests outside integration/corpus, which needs -tags=integration (requires corpus-download; the records are corpus-check)
 .PHONY: test-corpus
 test-corpus:
 	@echo "Running corpus integration tests..."
 	@go test -v -count=1 ./... -run 'TestCorpus_'
 
-## test-corpus-short: Run corpus integration tests excluding large specs
+## test-corpus-short: Run the TestCorpus_ tests outside integration/corpus in short mode, excluding the specs marked large (requires corpus-download)
 .PHONY: test-corpus-short
 test-corpus-short:
 	@echo "Running corpus integration tests (short mode, excludes large specs)..."
-	@go test -v -short -count=1 ./... -run 'TestCorpus_'
+	@go test -v -short -tags=short -count=1 ./... -run 'TestCorpus_'
+
+# corpus-records runs TestCorpusRecords with the arguments given, verbosely,
+# through awk: without go test's package result line ("ok", two spaces, a tab),
+# or with any line starting "FAIL", awk prints the whole output and fails;
+# otherwise it prints the result line and, when documents were skipped for not
+# being cached, how many.
+corpus-records = go test -tags=integration ./integration/corpus -run '^TestCorpusRecords$$' -count=1 -timeout=30m -v $(1) 2>&1 | awk ' \
+	{ out[NR] = $$0 } \
+	/^ok  \t/ { ok = $$0 } \
+	/^FAIL/ { failed = 1 } \
+	/^    --- SKIP: TestCorpusRecords\// { skipped++ } \
+	/^    --- PASS: TestCorpusRecords\// && !/NoStrayRecords/ { ran++ } \
+	END { \
+		if (ok == "" || failed) { for (i = 1; i <= NR; i++) print out[i]; exit 1 } \
+		print ok; \
+		if (skipped > 0) printf "corpus records: %d documents checked, %d skipped as not cached (run make corpus-download)\n", ran, skipped \
+	}'
+
+## corpus-record: Rewrite testdata/corpus/records from the cached corpus documents
+.PHONY: corpus-record
+corpus-record:
+	@$(call corpus-records,-corpus.update)
+	@echo "Review 'git diff testdata/corpus/records' before committing."
+
+## corpus-check: Compare each cached corpus document's record with testdata/corpus/records
+.PHONY: corpus-check
+corpus-check:
+	@$(call corpus-records,)
+
+## corpus-check-vendored: Compare the records of the committed corpus documents only, as CI does
+.PHONY: corpus-check-vendored
+corpus-check-vendored:
+	@$(call corpus-records,-corpus.vendored)
 
 ## bench-corpus: Run corpus benchmarks (requires -tags=corpus)
 ## Note: Corpus benchmarks require large specs and more memory.
@@ -697,9 +716,13 @@ help:
 	@echo "                         Example: make bench BENCH_TIME=10s"
 	@echo ""
 	@echo "Corpus Testing:"
-	@echo "  1. make corpus-download    # Download all specs (one-time)"
+	@echo "  1. make corpus-download    # Download the pinned specs"
 	@echo "  2. make test-corpus-short  # Run tests (excludes large specs)"
-	@echo "  3. make test-corpus        # Run all corpus tests"
+	@echo "  3. make test-corpus        # Run the TestCorpus_ tests outside integration/corpus"
+	@echo "  4. make corpus-check       # Compare each document's record (testdata/corpus/records)"
+	@echo "     make check runs corpus-check-vendored: the committed documents only, as CI does"
+	@echo "     make corpus-record      # Rewrite the records after a behavior change"
+	@echo "     make corpus-update      # Move the pins, then corpus-download and corpus-record"
 	@echo ""
 	@echo "Documentation:"
 	@echo "  make docs-serve    # Serve docs locally (blocking)"

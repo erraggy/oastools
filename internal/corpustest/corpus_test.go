@@ -10,7 +10,7 @@ import (
 )
 
 func TestCorpus_Count(t *testing.T) {
-	assert.Equal(t, 10, len(Corpus), "Corpus should contain exactly 10 specifications")
+	assert.Len(t, Corpus, 24)
 }
 
 func TestCorpus_UniqueNames(t *testing.T) {
@@ -30,10 +30,10 @@ func TestCorpus_UniqueFilenames(t *testing.T) {
 }
 
 func TestCorpus_ValidURLs(t *testing.T) {
-	for _, spec := range Corpus {
-		t.Run(spec.Name, func(t *testing.T) {
-			assert.True(t, strings.HasPrefix(spec.URL, "https://"),
-				"%s URL should start with https://", spec.Name)
+	for _, s := range manifest {
+		t.Run(s.Name, func(t *testing.T) {
+			assert.True(t, strings.HasPrefix(s.downloadURL(rawGitHubBase), "https://"),
+				"%s URL should start with https://", s.Name)
 		})
 	}
 }
@@ -56,23 +56,32 @@ func TestCorpus_ValidFormats(t *testing.T) {
 }
 
 func TestCorpus_ValidOASVersions(t *testing.T) {
-	validVersions := []string{"2.0", "3.0.0", "3.0.3", "3.0.4", "3.1.0"}
 	for _, spec := range Corpus {
 		t.Run(spec.Name, func(t *testing.T) {
-			assert.Contains(t, validVersions, spec.OASVersion,
+			assert.Regexp(t, oasVersionPattern, spec.OASVersion,
 				"%s should have a valid OAS version", spec.Name)
 		})
 	}
 }
 
-func TestCorpus_LargeSpecsMarked(t *testing.T) {
-	for _, spec := range Corpus {
-		t.Run(spec.Name, func(t *testing.T) {
-			if spec.SizeBytes > 5_000_000 {
-				assert.True(t, spec.IsLarge,
-					"%s is >5MB (%d bytes) but not marked as large",
-					spec.Name, spec.SizeBytes)
-			}
+func TestCorpus_OrderedBySize(t *testing.T) {
+	for i := 1; i < len(Corpus); i++ {
+		assert.LessOrEqual(t, Corpus[i-1].SizeBytes, Corpus[i].SizeBytes,
+			"%s should be listed after %s", Corpus[i-1].Name, Corpus[i].Name)
+	}
+}
+
+func TestCorpus_PinnedURLs(t *testing.T) {
+	for i, s := range manifest {
+		if !s.pinned() {
+			continue
+		}
+		u := s.downloadURL(rawGitHubBase)
+		t.Run(s.Name, func(t *testing.T) {
+			assert.Equal(t, s.Name, Corpus[i].Name)
+			assert.True(t, strings.HasPrefix(u, rawGitHubBase+"/"),
+				"%s should download from raw.githubusercontent.com", s.Name)
+			assert.Contains(t, u, "/"+s.Commit+"/")
 		})
 	}
 }
@@ -107,29 +116,13 @@ func TestGetInvalidSpecs(t *testing.T) {
 	}
 }
 
-func TestGetOAS2Specs(t *testing.T) {
-	oas2Specs := GetOAS2Specs()
-	require.Len(t, oas2Specs, 1, "Should have exactly 1 OAS 2.0 spec (Petstore)")
-	assert.Equal(t, "Petstore", oas2Specs[0].Name)
-	assert.Equal(t, "2.0", oas2Specs[0].OASVersion)
-}
-
-func TestGetOAS3Specs(t *testing.T) {
-	oas3Specs := GetOAS3Specs(false)
-	for _, spec := range oas3Specs {
-		assert.NotEqual(t, "2.0", spec.OASVersion, "GetOAS3Specs should not include OAS 2.0")
-		assert.True(t, strings.HasPrefix(spec.OASVersion, "3."),
-			"OAS version should start with 3.")
-	}
-}
-
 func TestGetLargeSpecs(t *testing.T) {
-	largeSpecs := GetLargeSpecs()
-	assert.Equal(t, 2, len(largeSpecs), "Should have exactly 2 large specs")
-	for _, spec := range largeSpecs {
+	names := make([]string, 0, 2)
+	for _, spec := range GetLargeSpecs() {
 		assert.True(t, spec.IsLarge)
-		assert.Greater(t, spec.SizeBytes, int64(5_000_000))
+		names = append(names, spec.Name)
 	}
+	assert.ElementsMatch(t, []string{"Stripe", "MicrosoftGraph"}, names)
 }
 
 func TestGetByName(t *testing.T) {
@@ -146,10 +139,23 @@ func TestGetByName(t *testing.T) {
 }
 
 func TestSpecInfo_GetLocalPath(t *testing.T) {
-	spec := Corpus[0]
-	path := spec.GetLocalPath()
-	assert.True(t, strings.HasSuffix(path, filepath.Join("testdata", "corpus", spec.Filename)),
-		"Path should end with testdata/corpus/<filename>")
+	cached := GetByName("Stripe")
+	require.NotNil(t, cached)
+	assert.Equal(t, filepath.Join(CorpusDir(), "stripe-spec3.yaml"), cached.GetLocalPath())
+
+	vendored := GetByName("Petstore")
+	require.NotNil(t, vendored)
+	assert.Equal(t, filepath.Join(CorpusDir(), "vendored", "petstore-swagger.json"), vendored.GetLocalPath())
+}
+
+func TestCorpus_VendoredFiles(t *testing.T) {
+	var vendored []string
+	for _, spec := range Corpus {
+		if spec.Vendored {
+			vendored = append(vendored, spec.Name)
+		}
+	}
+	assert.ElementsMatch(t, []string{"Petstore", "PetstoreV30", "PetstoreV31", "FlightQuery", "FlightTags"}, vendored)
 }
 
 func TestCorpusDir(t *testing.T) {
@@ -168,6 +174,7 @@ func TestVersionCoverage(t *testing.T) {
 	assert.GreaterOrEqual(t, versions["2.0"], 1, "Should have at least 1 OAS 2.0 spec")
 	assert.GreaterOrEqual(t, versions["3.0.0"], 1, "Should have at least 1 OAS 3.0.0 spec")
 	assert.GreaterOrEqual(t, versions["3.1.0"], 1, "Should have at least 1 OAS 3.1.0 spec")
+	assert.GreaterOrEqual(t, versions["3.2.0"], 1, "Should have at least 1 OAS 3.2.0 spec")
 }
 
 func TestFormatCoverage(t *testing.T) {

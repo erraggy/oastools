@@ -1,0 +1,104 @@
+document Asana  oas 3.0.0  yaml  sha256 9468a38571551208f2f8ff5caa734b364cc6188a2982e074114a24927edb3dda
+
+== parse
+version 3.0.0  format yaml
+errors 0  warnings 0
+paths 219  operations 311  schemas 340
+written back sha256 7954c51d5059ef8b4cf9931762d94abc702b0f1770da4fc383b32b21b03b29b8
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix (default fix types)
+fixes 0
+output sha256 7954c51d5059ef8b4cf9931762d94abc702b0f1770da4fc383b32b21b03b29b8
+output parse: version 3.0.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 11
+  pruned-unused-schema components.schemas.AccessRequestApproveRequest: removed unreferenced schema 'AccessRequestApproveRequest'
+  pruned-unused-schema components.schemas.AccessRequestRejectRequest: removed unreferenced schema 'AccessRequestRejectRequest'
+  pruned-unused-schema components.schemas.CommandCodingAgentResponse: removed unreferenced schema 'CommandCodingAgentResponse'
+  pruned-unused-schema components.schemas.GoalAddSubgoalRequest: removed unreferenced schema 'GoalAddSubgoalRequest'
+  pruned-unused-schema components.schemas.GoalAddSupportingWorkRequest: removed unreferenced schema 'GoalAddSupportingWorkRequest'
+  pruned-unused-schema components.schemas.GoalRemoveSubgoalRequest: removed unreferenced schema 'GoalRemoveSubgoalRequest'
+  pruned-unused-schema components.schemas.MembershipUpdateRequest: removed unreferenced schema 'MembershipUpdateRequest'
+  pruned-unused-schema components.schemas.RateBase: removed unreferenced schema 'RateBase'
+  pruned-unused-schema components.schemas.TaskDependencyResponse: removed unreferenced schema 'TaskDependencyResponse'
+  pruned-unused-schema components.schemas.UserTaskListRequest: removed unreferenced schema 'UserTaskListRequest'
+  pruned-unused-schema components.schemas.WorkspaceMembershipRequest: removed unreferenced schema 'WorkspaceMembershipRequest'
+output sha256 263b53296b11c36819d9807bcdcb38be3ef836e09d2c5acb82f5db8defbfb030
+output parse: version 3.0.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 2.0
+issues: critical 1  warning 197  info 1
+  messages 199  kinds 5
+  185 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  10 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  2 x warning paths: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
+  1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
+  1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  sha256 of all 199 lines e29a0fbcf3c51a5d47ba40dc1bacd3a7d383ef8ddbf70c11c154c79271dc52c8
+output sha256 b2ac983c3eab388eb64f487d76bf6aff60e031c7f7e3da5b3366b87adc33be36
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 1  warnings 5
+  error security[0].personalAccessToken: Security requirement references undefined security scheme: personalAccessToken [value "personalAccessToken"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+  warning definitions.CustomFieldBase.allOf[1].properties.asana_created_field.enum[136]: Enum value must be a string (found <nil>) [field enum] [op operationId: createCustomField, +45 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning definitions.CustomFieldBase.allOf[1].properties.custom_label_position.enum[2]: Enum value must be a string (found <nil>) [field enum] [op operationId: createCustomField, +45 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning definitions.ProjectBase.allOf[1].properties.color.enum[19]: Enum value must be a string (found <nil>) [field enum] [op operationId: createProject, +8 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning definitions.ProjectTemplateBase.allOf[1].properties.color.enum[18]: Enum value must be a string (found <nil>) [field enum] [op operationId: getProjectTemplate] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning definitions.TagBase.allOf[1].properties.color.enum[18]: Enum value must be a string (found <nil>) [field enum] [op operationId: createTag, +3 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 043b6f177132b04ed54a20cf66d578a44f36098068610917c799aa145c91b90e
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 191
+  messages 191  kinds 5
+  156 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 191 lines 4bd90e2d93cb3d85fe801f094906a859ed59767a3d6b7459c9f8169c93cf921f
+output sha256 5097640ebe916f0e15f48fa5f32bbdd48f721d8da183b5763375a2cc7f6f490c
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 191
+  messages 191  kinds 5
+  156 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 191 lines 53f02c901b330c2bd9d743241031718f3b6201d69ceaa81499f89c30718f9931
+output sha256 8f8590872f1eb469b24d99d0c202bb9e2a5e9619c0b8cbb57af814f8a1026209
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== generate (client, server, types)
+files 178  types 340  operations 311
+issues: critical 0  warning 0  info 4
+  info components.schemas.MembershipCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.MembershipResponse: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.PortfolioItemCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.RateOrPlaceholderCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 177  sha256 fb2f86945692f4408b578b8c63212ee3c8eedbac045dd5aaac8e7de2028cc4b5
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.0.0
+collisions 654: 559 reported by a collision warning, 95 not reported
+warnings 559
+  messages 559  kinds 2
+  340 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/asana-oas.yaml
+  219 x warning path_collision paths: path '_' kept existing value: <corpus>/asana-oas.yaml -> <corpus>/asana-oas.yaml
+  sha256 of all 559 lines 47589b7a6bb206a6aff77caa5aeb1bba4abebcf8ef54ed5a7c8325b8cb019aef
+paths 219  operations 311  schemas 340
+output sha256 7b0b4d0d863343f4b7f79e488568521ac5fd615d8c461758950ac2140f87d177
+changes from source 0

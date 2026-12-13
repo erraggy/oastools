@@ -1,0 +1,132 @@
+document FlightTags  oas 3.2.0  json  sha256 c3ca2c93a18658455b05bb0454e1580ec3db3df11db218d18743090616f573c2
+
+== parse
+version 3.2.0  format json
+errors 0  warnings 0
+paths 4  operations 4  schemas 0
+written back sha256 1fa732d3dc62e7d875ede7810ac6c37e85410778304bb2e8c5dd8215d48bd054
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix (default fix types)
+fixes 0
+output sha256 1fa732d3dc62e7d875ede7810ac6c37e85410778304bb2e8c5dd8215d48bd054
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 0
+output sha256 1fa732d3dc62e7d875ede7810ac6c37e85410778304bb2e8c5dd8215d48bd054
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 2.0
+issues: critical 0  warning 10  info 0
+  warning tags[0]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[0]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'parent' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'parent' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[3]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning tags[3]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+output sha256 50523a4ad55b98ba668be5aca204ef9801a986dea4977f35fa149dd73cba7c30
+output parse: version 2.0  errors 4  warnings 0
+  error: oas 2.0: missing required field 'paths./flights.get.responses': Operation must have a responses object
+  error: oas 2.0: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object
+  error: oas 2.0: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object
+  error: oas 2.0: missing required field 'paths./flights/international.get.responses': Operation must have a responses object
+output validate (not strict): errors 4  warnings 0
+  error document: oas 2.0: missing required field 'paths./flights.get.responses': Operation must have a responses object
+  error document: oas 2.0: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object
+  error document: oas 2.0: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object
+  error document: oas 2.0: missing required field 'paths./flights/international.get.responses': Operation must have a responses object
+order sha256 c8804f85b037960907b967bdb764ddcd0175a447b7231807ded8434e35422681
+
+== convert 3.0.3
+issues: critical 0  warning 10  info 1
+  info openapi: Updated version from 3.2.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  warning tags[0]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[0]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'parent' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'parent' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[3]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  warning tags[3]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+output sha256 3821815d066f4713467ab520582fc11310c6f3523fd25623f971b75cfc02f032
+output parse: version 3.0.3  errors 4  warnings 0
+  error: oas 3.0.3: missing required field 'paths./flights.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  error: oas 3.0.3: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  error: oas 3.0.3: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  error: oas 3.0.3: missing required field 'paths./flights/international.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+output validate (not strict): errors 14  warnings 0
+  error document: oas 3.0.3: missing required field 'paths./flights.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  error document: oas 3.0.3: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  error document: oas 3.0.3: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  error document: oas 3.0.3: missing required field 'paths./flights/international.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  error tags[0].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[0].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[1].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[1].parent: parent was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field parent] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[1].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[2].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[2].parent: parent was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field parent] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[2].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[3].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[3].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+order sha256 32b1702dc66ffc24eb7f544178ca397d54364ab70919c7519fe8151cec980889
+
+== convert 3.1.0
+issues: critical 0  warning 10  info 1
+  info openapi: Updated version from 3.2.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  warning tags[0]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[0]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'parent' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[1]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'parent' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[2]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[3]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  warning tags[3]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+output sha256 983b06f143b4745bad47580858f8f20e2d29115fe1125320f1e88931a5e48900
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 10  warnings 0
+  error tags[0].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[0].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[1].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[1].parent: parent was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field parent] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[1].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[2].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[2].parent: parent was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field parent] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[2].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[3].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+  error tags[3].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
+order sha256 3635b4973909101176eda3920434878eb93f1b21707163360e5d580edae3b341
+
+== generate (client, server, types)
+files 4  types 0  operations 4
+issues: critical 0  warning 0  info 0
+go files 3  sha256 bab1581f951b26a941bfbded291cae7a1f4b3598b278794025a3e8657b7931b3
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.2.0
+collisions 4: 4 reported by a collision warning, 0 not reported
+warnings 4
+  warning path_collision paths./flights/delayed: path '/flights/delayed' kept existing value: <corpus>/vendored/flight-tags-3.2.json -> <corpus>/vendored/flight-tags-3.2.json
+  warning path_collision paths./flights/domestic: path '/flights/domestic' kept existing value: <corpus>/vendored/flight-tags-3.2.json -> <corpus>/vendored/flight-tags-3.2.json
+  warning path_collision paths./flights/international: path '/flights/international' kept existing value: <corpus>/vendored/flight-tags-3.2.json -> <corpus>/vendored/flight-tags-3.2.json
+  warning path_collision paths./flights: path '/flights' kept existing value: <corpus>/vendored/flight-tags-3.2.json -> <corpus>/vendored/flight-tags-3.2.json
+paths 4  operations 4  schemas 0
+output sha256 d52933d007249209cf60b4dc0ee8b7d4166088603d77c08d4da2173a12e31899
+changes from source 0

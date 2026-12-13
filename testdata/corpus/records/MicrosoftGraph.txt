@@ -1,0 +1,87 @@
+document MicrosoftGraph  oas 3.0.4  yaml  sha256 bf8382bd2413ae11b32d43d2ff381be4e70e1519a0363a99b3d7a76c1298c638
+
+== parse
+version 3.0.4  format yaml
+errors 0  warnings 0
+paths 11804  operations 18239  schemas 5436
+written back sha256 1aa919553e90d837ff14f7b814d997b72d56cb3db33f77736148d5a60b923021
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix (default fix types)
+fixes 0
+output sha256 1aa919553e90d837ff14f7b814d997b72d56cb3db33f77736148d5a60b923021
+output parse: version 3.0.4  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 50
+  messages 50  kinds 1
+  50 x pruned-unused-schema components: removed unreferenced schema '_'
+  sha256 of all 50 lines 4d882c21fe1ac364bce2e8359d5c39562779a09ffdf4a7a60ec167a415f6ddb9
+output sha256 3c00bcd6987dce2b867c9887e55ced56aaec5d6915be63854ed4bc18b25b62e6
+output parse: version 3.0.4  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 2.0
+issues: critical 0  warning 63272  info 11600
+  messages 74872  kinds 9
+  51250 x warning paths: Wildcard response range '_' is not supported in OAS 2.0 (context: Converted to '_', the first code the range covers)
+  11600 x info paths: Path item description is dropped (context: The OAS 2.0 Path Item Object does not define it)
+  8023 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  3662 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  292 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  14 x warning paths: RequestBody has multiple media types (7), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  14 x warning paths: Response has multiple media types (7), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  12 x warning paths: Could not infer type from schema, defaulting to '_' (context: OAS 2.0 requires explicit type for non-body parameters)
+  5 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  sha256 of all 74872 lines 59469e543d3587c8f24b3d52bcb092a9870706b12e05c96dc04292fffd1b5a75
+output sha256 5a77a5b72412c3c9df243884b693b43d9b288c2b548caa4c64fc0f806413c719
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 11687
+  messages 11687  kinds 4
+  8023 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  3662 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  1 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  1 x info openapi: Updated version from 3.0.4 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 11687 lines 0e2adea06ac76ac531cf05f5278ec54f7965e8b2bb73a9fa7b08cfc8febab709
+output sha256 127170cbd34e4c8b2e5ad5464e3550c7c554166d3e3dad357b2c78cd4558b8c8
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 11687
+  messages 11687  kinds 4
+  8023 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  3662 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  1 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  1 x info openapi: Updated version from 3.0.4 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 11687 lines fd5c53526b7c2aabcf1d8c72f198aaa08ddc3cd8dc3eda111568d5731750f17f
+output sha256 b71317f1be3369fac08642cc9689492a0ba57390fe92781e9c615c65407738ca
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== generate (client, server, types)
+files 1314  types 5436  operations 18239
+issues: critical 0  warning 0  info 0
+go files 1313  sha256 63f7eef756485b7f964ed6084abf3c467d42b6008704b90d2339f58633495d52
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.0.4
+collisions 21791: 17240 reported by a collision warning, 4551 not reported
+warnings 17240
+  messages 17240  kinds 2
+  11804 x warning path_collision paths: path '_' kept existing value: <corpus>/msgraph-openapi.yaml -> <corpus>/msgraph-openapi.yaml
+  5436 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/msgraph-openapi.yaml
+  sha256 of all 17240 lines 7640ca52597120c09c287fd4f053e99adf0cf87129cb791b6502f0361da5bcd9
+paths 11804  operations 18239  schemas 5436
+output sha256 1aa919553e90d837ff14f7b814d997b72d56cb3db33f77736148d5a60b923021
+changes from source 0

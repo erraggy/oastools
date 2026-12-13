@@ -1,0 +1,36 @@
+document PetstoreV31  oas 3.1.0  json  sha256 b493226aa87181e5de361eb453a2daedd869b715b9112a9cd9a73ea362882409
+
+== parse
+version 3.1.0  format json
+errors 1  warnings 0
+  error: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
+paths 2  operations 4  schemas 4
+written back sha256 945cc641e986ca2a54638165c11baa3c3834d49fc44ece6a201fa80a9f7939dc
+
+== validate (strict)
+errors 1  warnings 0
+  error document: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
+
+== fix (default fix types)
+refused: fixer: cannot fix: the output would leave out a value of the wrong type: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
+
+== fix (all fix types)
+refused: fixer: cannot fix: the output would leave out a value of the wrong type: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
+
+== convert 2.0
+refused: converter: source document has 1 parse error(s), cannot convert
+
+== convert 3.0.3
+refused: converter: source document has 1 parse error(s), cannot convert
+
+== convert 3.2.0
+refused: converter: source document has 1 parse error(s), cannot convert
+
+== generate (client, server, types)
+refused: generator: source document has a value of the wrong type: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
+
+== diff with itself
+changes: refused: differ: source document has a value of the wrong type: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
+
+== join with itself (accept-left)
+refused: joiner: parsedDocs[0].Errors is not empty: 1 errors found

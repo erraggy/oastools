@@ -29,15 +29,6 @@ func parseCorpusSpec(t *testing.T, name string) *parser.ParseResult {
 	return result
 }
 
-// assertFixCount asserts that a FixResult has the expected fix count within tolerance.
-func assertFixCount(t *testing.T, result *fixer.FixResult, expected, tolerance int) {
-	t.Helper()
-	diff := abs(result.FixCount - expected)
-	assert.LessOrEqual(t, diff, tolerance,
-		"Fix count %d not within %d of expected %d",
-		result.FixCount, tolerance, expected)
-}
-
 // countFixesByType counts fixes of a specific type.
 func countFixesByType(result *fixer.FixResult, fixType fixer.FixType) int {
 	count := 0
@@ -47,17 +38,6 @@ func countFixesByType(result *fixer.FixResult, fixType fixer.FixType) int {
 		}
 	}
 	return count
-}
-
-// fixPathsByType returns the paths of the fixes of a specific type.
-func fixPathsByType(result *fixer.FixResult, fixType fixer.FixType) []string {
-	var paths []string
-	for _, fix := range result.Fixes {
-		if fix.Type == fixType {
-			paths = append(paths, fix.Path)
-		}
-	}
-	return paths
 }
 
 // assertStillValid asserts that the fixed document validates without errors, so
@@ -70,11 +50,4 @@ func assertStillValid(t *testing.T, result *fixer.FixResult) {
 	)
 	require.NoError(t, err)
 	assert.Empty(t, validation.Errors, "fixed document should have no validation errors")
-}
-
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
 }

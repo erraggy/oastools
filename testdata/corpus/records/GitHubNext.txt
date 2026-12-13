@@ -1,0 +1,140 @@
+document GitHubNext  oas 3.1.0  json  sha256 101bbc06f4e112c129de9431042fef2c814fd906a1773a8aa9e2d0309e702ffb
+
+== parse
+version 3.1.0  format json
+errors 0  warnings 0
+paths 850  operations 1572  schemas 1000
+written back sha256 daafdb0c3d9cbdf2a9491c7d476ce8788bfe2e75348976f54edc96c01d484eaa
+
+== validate (strict)
+errors 2  warnings 16
+  error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./users/{username}/attestations/{subject_digest}: Equivalent templated path '/users/{username}/attestations/{subject_digest}' conflicts with '/users/{username}/attestations/{attestation_id}' [value "/users/{username}/attestations/{subject_digest}"] [op path: /users/{username}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  warning paths./assignments/{assignment_id}.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: classroom/get-an-assignment] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./assignments/{assignment_id}/accepted_assignments.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: classroom/list-accepted-assignments-for-an-assignment] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./assignments/{assignment_id}/grades.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: classroom/get-assignment-grades] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./classrooms.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: classroom/list-classrooms] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./classrooms/{classroom_id}.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: classroom/get-a-classroom] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./classrooms/{classroom_id}/assignments.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: classroom/list-assignments-for-a-classroom] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./markdown.post.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: markdown/render] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+  warning paths./orgs/{org}/migrations/{migration_id}/archive.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: migrations/download-archive-for-org] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: actions/download-artifact] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./repos/{owner}/{repo}/actions/jobs/{job_id}/logs.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: actions/download-job-logs-for-workflow-run] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./repos/{owner}/{repo}/actions/jobs/{job_id}/steps/{step_number}/logs.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: actions/download-step-logs-for-workflow-run-job] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/logs.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: actions/download-workflow-run-attempt-logs] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./repos/{owner}/{repo}/actions/runs/{run_id}/logs.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: actions/download-workflow-run-logs] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./repos/{owner}/{repo}/tarball/{ref}.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: repos/download-tarball-archive] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./repos/{owner}/{repo}/zipball/{ref}.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: repos/download-zipball-archive] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+  warning paths./user/migrations/{migration_id}/archive.get.responses: Operation should define at least one successful response (2XX or default) [op operationId: migrations/get-archive-for-authenticated-user] [spec https://spec.openapis.org/oas/v3.1.0.html#responses-object]
+order sha256 e683f23a818ad493489a9a844e561a17713915052456706c2aba3dc4d3ce3be3
+
+== fix (default fix types)
+fixes 0
+output sha256 daafdb0c3d9cbdf2a9491c7d476ce8788bfe2e75348976f54edc96c01d484eaa
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 2  warnings 1
+  error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./users/{username}/attestations/{subject_digest}: Equivalent templated path '/users/{username}/attestations/{subject_digest}' conflicts with '/users/{username}/attestations/{attestation_id}' [value "/users/{username}/attestations/{subject_digest}"] [op path: /users/{username}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  warning paths./markdown.post.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: markdown/render] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+order sha256 f108480e74059a822fff3a8fa41b7cfc2a14bbdae7f8c4cb259c7fab6af5f947
+
+== fix (all fix types)
+fixes 3
+  pruned-unused-schema components.schemas.campaign-alert-type: removed unreferenced schema 'campaign-alert-type'
+  pruned-unused-schema components.schemas.repository-rule-params-proof-of-presence: removed unreferenced schema 'repository-rule-params-proof-of-presence'
+  pruned-unused-schema components.schemas.repository-rule-params-restricted-commits: removed unreferenced schema 'repository-rule-params-restricted-commits'
+output sha256 b4c34decba5277877f78e474c7a0c216ca6e06cc3a299d20982015f88720835b
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 2  warnings 1
+  error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./users/{username}/attestations/{subject_digest}: Equivalent templated path '/users/{username}/attestations/{subject_digest}' conflicts with '/users/{username}/attestations/{attestation_id}' [value "/users/{username}/attestations/{subject_digest}"] [op path: /users/{username}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  warning paths./markdown.post.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: markdown/render] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+order sha256 f108480e74059a822fff3a8fa41b7cfc2a14bbdae7f8c4cb259c7fab6af5f947
+
+== convert 2.0
+issues: critical 1  warning 59  info 586
+  messages 646  kinds 23
+  376 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  202 x info paths: Inlined component header ref #/components/headers/link
+  17 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  13 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  8 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  4 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  4 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  4 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  2 x info paths: Inlined component header ref #/components/headers/location
+  2 x info paths: Inlined component header ref #/components/headers/x-common-marker-version
+  2 x warning paths: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
+  1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
+  1 x info paths: Inlined component header ref #/components/headers/content-type
+  1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-limit
+  1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-remaining
+  1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-reset
+  1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
+  1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema (context: A Swagger 2.0 body parameter must carry '_'. Describe the body in the request body's content to keep the constraint)
+  1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  sha256 of all 646 lines 3766c7bceab9f745bdea8f9979412c54fbe236ce15b6626e97f133711fc56401
+output sha256 fef8715688ef21fe185f97c9c077f8e9545ba659a49f82888c9accebaab06430
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 2  warnings 0
+  error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./users/{username}/attestations/{subject_digest}: Equivalent templated path '/users/{username}/attestations/{subject_digest}' conflicts with '/users/{username}/attestations/{attestation_id}' [value "/users/{username}/attestations/{subject_digest}"] [op path: /users/{username}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+order sha256 3ebe5f33f0e5cc1d6d0e203dafaf3516e328f3ec50e234b0b57062cff4638046
+
+== convert 3.0.3
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 2a889b951585944b23411ada4879061825e3633e0f9b36589015f0e9e4b040ef
+output parse: version 3.0.3  errors 1  warnings 0
+  error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+output validate (not strict): errors 223  warnings 1
+  messages 224  kinds 4
+  220 x error components: '_' is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use '_' instead.
+  2 x error paths: Equivalent templated path '_' conflicts with '_'
+  1 x error document: oas 3.0.3: '_' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+  1 x warning paths: Header '_' SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case)
+  sha256 of all 224 lines 147278fb6dd85617e842db23b9c880325668bcdf1733bbb294e34d614508292d
+order sha256 147278fb6dd85617e842db23b9c880325668bcdf1733bbb294e34d614508292d
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 60be8b943989001e03fc95536e5796c84b2122fea5483dded548ed65be2d5c2b
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 3  warnings 1
+  error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./repos/{owner}/{repo}/check-runs.post.requestBody.content.application/json.schema.discriminator: Discriminator must include defaultMapping because the discriminating property 'status' is optional [field defaultMapping] [value "status"] [op operationId: checks/create] [spec https://spec.openapis.org/oas/v3.2.0.html#discriminator-default-mapping]
+  error paths./users/{username}/attestations/{subject_digest}: Equivalent templated path '/users/{username}/attestations/{subject_digest}' conflicts with '/users/{username}/attestations/{attestation_id}' [value "/users/{username}/attestations/{subject_digest}"] [op path: /users/{username}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  warning paths./markdown.post.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: markdown/render] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+order sha256 77ce1114ea8b74897138b081861458e8763987f471b50148eeb396a8ab8fb573
+
+== generate (client, server, types)
+files 134  types 1000  operations 1295
+issues: critical 0  warning 0  info 5
+  info components.schemas.issue-event-for-issue: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.secret-scanning-first-detected-location: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.webhook-config-insecure-ssl: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.webhook-pull-request-review-request-removed: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.webhook-pull-request-review-requested: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 133  sha256 fd7676ac225431aff5201e6ceb3cc9912b96fe47b46006a029f6910535054c9e
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.1.0
+collisions 2943: 2127 reported by a collision warning, 816 not reported
+warnings 2127
+  messages 2127  kinds 3
+  1000 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/github-api-next.json
+  850 x warning path_collision paths: path '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
+  277 x warning webhook_collision webhooks: webhook '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
+  sha256 of all 2127 lines afb1a5496387f01614fd5261fd8b59ef41375a23d87a8d39596ffa3f062b8a47
+paths 850  operations 1572  schemas 1000
+output sha256 daafdb0c3d9cbdf2a9491c7d476ce8788bfe2e75348976f54edc96c01d484eaa
+changes from source 0

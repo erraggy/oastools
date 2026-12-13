@@ -1,0 +1,133 @@
+document DigitalOcean  oas 3.0.0  yaml  sha256 1e402b06f6d5b10b42d8b5173eb106d01291c65571b0bf2d3eadf395b9295012
+
+== parse
+version 3.0.0  format yaml
+errors 0  warnings 0
+paths 682  operations 987  schemas 1497
+written back sha256 95c8efa469e448e63022b66b36a55a1cf0f7d3a90111999c2d425e02378b30f7
+
+== validate (strict)
+errors 0  warnings 3
+  warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
+  warning components.parameters.content-type: Header parameter "Content-Type" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Content-Type"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
+  warning components.responses.no_content_with_content_type.headers.content-type: Header "content-type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "content-type"] [op operationId: droplets_destroy_byTag, +1 operations] [spec https://spec.openapis.org/oas/v3.0.0.html#response-object]
+order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
+
+== fix (default fix types)
+fixes 0
+output sha256 95c8efa469e448e63022b66b36a55a1cf0f7d3a90111999c2d425e02378b30f7
+output parse: version 3.0.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 3
+  warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
+  warning components.parameters.content-type: Header parameter "Content-Type" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Content-Type"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
+  warning components.responses.no_content_with_content_type.headers.content-type: Header "content-type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "content-type"] [op operationId: droplets_destroy_byTag, +1 operations] [spec https://spec.openapis.org/oas/v3.0.0.html#response-object]
+order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
+
+== fix (all fix types)
+fixes 0
+output sha256 95c8efa469e448e63022b66b36a55a1cf0f7d3a90111999c2d425e02378b30f7
+output parse: version 3.0.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 3
+  warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
+  warning components.parameters.content-type: Header parameter "Content-Type" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Content-Type"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
+  warning components.responses.no_content_with_content_type.headers.content-type: Header "content-type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "content-type"] [op operationId: droplets_destroy_byTag, +1 operations] [spec https://spec.openapis.org/oas/v3.0.0.html#response-object]
+order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
+
+== convert 2.0
+issues: critical 4  warning 356  info 3175
+  messages 3535  kinds 28
+  552 x info paths: Inlined component header ref #/components/headers/ratelimit-limit
+  552 x info paths: Inlined component header ref #/components/headers/ratelimit-remaining
+  552 x info paths: Inlined component header ref #/components/headers/ratelimit-reset
+  453 x info components: Inlined component header ref #/components/headers/ratelimit-limit
+  453 x info components: Inlined component header ref #/components/headers/ratelimit-remaining
+  453 x info components: Inlined component header ref #/components/headers/ratelimit-reset
+  304 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  72 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
+  70 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  25 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
+  10 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  6 x info paths: Inlined component header ref #/components/headers/X-Action-Gateway-Endpoint-Version
+  6 x info paths: Inlined component header ref #/components/headers/X-Endpoint-Id
+  5 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  3 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  2 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
+  2 x critical components: Response contains links which are not supported in OAS 2.0
+  2 x info components: Inlined component header ref #/components/headers/content-disposition
+  2 x info components: Inlined component header ref #/components/headers/x-checksum-sha256
+  2 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  2 x warning components: Parameter schema uses '_', which an OAS 2.0 inline declaration cannot say (context: The declaration accepts values the source does not, or rejects ones it accepts)
+  1 x info components: Inlined component header ref #/components/headers/content-type
+  1 x info components: Inlined component header ref #/components/headers/x-request-id
+  1 x warning components: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
+  1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: servers[0]: Server URL cannot be read: its host is not valid. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
+  1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  sha256 of all 3535 lines 5f37b5156268efd7ed3df69599f802b2764c8ae40d613148806deb2a0ce8bc64
+output sha256 eaefe6c71332cd619839976f0d7f826be9cdfa4472ea83081f54005f78a71bda
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 1  warnings 0
+  error security[0].bearer_auth: Security requirement references undefined security scheme: bearer_auth [value "bearer_auth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 269
+  messages 269  kinds 4
+  253 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  10 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  5 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 269 lines ddc0583b587d9816d3bd32062f272db8bceb4cec98bb15b567246161ee24a377
+output sha256 c70eba5f67d485b35fe718de8d5be6d24df898d0e8bede662116dc010fe64627
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 3
+  warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.1.0.html#parameter-object]
+  warning components.parameters.content-type: Header parameter "Content-Type" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Content-Type"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.1.0.html#parameter-object]
+  warning components.responses.no_content_with_content_type.headers.content-type: Header "content-type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "content-type"] [op operationId: droplets_destroy_byTag, +1 operations] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+order sha256 ad13b6e9295dc2fd1f785e9d4d5e984c618105e459eb6ea0808ca3677ddecdf0
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 269
+  messages 269  kinds 4
+  253 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  10 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  5 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 269 lines 07b0204c35d24a296ed3f9177feaa16e6ff40ab8eb09893567841854dfcb2388
+output sha256 f5f70488f97dc43a08a54de7fb472e66e46e75ce9f90ec8e06de211e6f041e89
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 3
+  warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.2.0.html#parameter-object]
+  warning components.parameters.content-type: Header parameter "Content-Type" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Content-Type"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.2.0.html#parameter-object]
+  warning components.responses.no_content_with_content_type.headers.content-type: Header "content-type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "content-type"] [op operationId: droplets_destroy_byTag, +1 operations] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+order sha256 f45227cd01fad5c7861b23d6a6b8cf7ebe4005515ed3a9c698d25798d7bb2fbb
+
+== generate (client, server, types)
+files 192  types 1497  operations 987
+issues: critical 0  warning 0  info 9
+  info components.schemas.floating_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.images_post_account_transfer_create: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.load_balancer_create: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.load_balancer_update: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.messages_request_content_block_param: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.messages_response_content_block: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.messages_tool_choice_param: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.partner_attachment_updatable: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.reserved_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 191  sha256 6c0fc651025f626e7279ab1a67e7a8277e9383ab83b0c6ed3e09d8cec99d52a3
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.0.0
+collisions 3120: 2179 reported by a collision warning, 941 not reported
+warnings 2179
+  messages 2179  kinds 2
+  1497 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/digitalocean-public.v2.yaml
+  682 x warning path_collision paths: path '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  sha256 of all 2179 lines 3ca73ab1c172fd1d3dd5f913143e61662b4d64d92fa944d8d881227a1e6096da
+paths 682  operations 987  schemas 1497
+output sha256 25787303b0b2bc504c6055cfd6e4608df0ba7e31c6b73c17201f2727a74555e4
+changes from source 0

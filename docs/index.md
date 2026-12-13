@@ -89,7 +89,7 @@ All packages include comprehensive documentation with runnable examples. See ind
 
 ??? note "Battle-Tested"
 
-    11,000+ tests validated against 10 production APIs — Stripe, GitHub, Discord, Microsoft Graph (34MB), and more. Spans OAS 2.0 through 3.2, JSON and YAML, 20KB to 34MB.
+    11,000+ tests, and a corpus of 24 public API documents: Stripe, GitHub, Kubernetes, Microsoft Graph (45MB), and more. Spans OAS 2.0 through 3.2, JSON and YAML, 2KB to 45MB.
 
 ??? note "Performance"
 

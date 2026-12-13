@@ -1,0 +1,6 @@
+# The corpus documents, their records and the manifest are compared byte for
+# byte with checksums and with test output, so no checkout converts their line
+# endings.
+testdata/corpus/vendored/** -text
+testdata/corpus/records/*.txt -text
+internal/corpustest/sources.json -text

@@ -1,0 +1,97 @@
+document PetstoreV30  oas 3.0.4  json  sha256 00441c05add60f28da55eb4563d3fb6bbda364ba8eb7b381e2e2c98613005c82
+
+== parse
+version 3.0.4  format json
+errors 0  warnings 0
+paths 13  operations 19  schemas 6
+written back sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix (default fix types)
+fixes 0
+output sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
+output parse: version 3.0.4  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 0
+output sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
+output parse: version 3.0.4  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 2.0
+issues: critical 0  warning 19  info 0
+  warning components.requestBodies.Pet: No operation uses this request body, so its media types (application/json, application/xml) are not kept (context: An OAS 2.0 parameter definition names no media type; each operation using it lists them under 'consumes')
+  warning components.requestBodies.Pet: RequestBody has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in 'consumes', but only one schema comes across)
+  warning components.requestBodies.UserArray: No operation uses this request body, so its media types (application/json) are not kept (context: An OAS 2.0 parameter definition names no media type; each operation using it lists them under 'consumes')
+  warning paths./pet.post.requestBody: RequestBody has multiple media types (3), keeping the schema from 'application/json' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in 'consumes', but only one schema comes across)
+  warning paths./pet.post.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./pet.put.requestBody: RequestBody has multiple media types (3), keeping the schema from 'application/json' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in 'consumes', but only one schema comes across)
+  warning paths./pet.put.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./pet/findByStatus.get.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./pet/findByTags.get.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./pet/{petId}.get.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./pet/{petId}.post.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./store/order.post.requestBody: RequestBody has multiple media types (3), keeping the schema from 'application/json' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in 'consumes', but only one schema comes across)
+  warning paths./store/order/{orderId}.get.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./user.post.requestBody: RequestBody has multiple media types (3), keeping the schema from 'application/json' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in 'consumes', but only one schema comes across)
+  warning paths./user.post.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./user/createWithList.post.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./user/login.get.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./user/{username}.get.responses.200: Response has multiple media types (2), keeping the schema from 'application/json' (context: An OAS 2.0 response has a single schema. The other media types are listed in 'produces', but only one schema comes across)
+  warning paths./user/{username}.put.requestBody: RequestBody has multiple media types (3), keeping the schema from 'application/json' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in 'consumes', but only one schema comes across)
+output sha256 8ac91e8dda9ddf841b2421cd43b31fcdc2f93265236a043d3f298e2dba94afb6
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.0.4 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 a7dac3de5884925d94859dd8feac4a4f747d4d20677f8f270e828590cefc8010
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.0.4 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 ded4ab212e451e40163a99ada522d428531fa1a4ef00a2986304de217a580727
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== generate (client, server, types)
+files 5  types 6  operations 19
+issues: critical 0  warning 0  info 0
+go files 4  sha256 143694f87ea3383b524a11136de4c278e8537d711491cc3da4affea815485efe
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.0.4
+collisions 23: 19 reported by a collision warning, 4 not reported
+warnings 19
+  warning path_collision paths./pet/findByStatus: path '/pet/findByStatus' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./pet/findByTags: path '/pet/findByTags' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./pet/{petId}/uploadImage: path '/pet/{petId}/uploadImage' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./pet/{petId}: path '/pet/{petId}' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./pet: path '/pet' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./store/inventory: path '/store/inventory' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./store/order/{orderId}: path '/store/order/{orderId}' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./store/order: path '/store/order' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./user/createWithList: path '/user/createWithList' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./user/login: path '/user/login' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./user/logout: path '/user/logout' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./user/{username}: path '/user/{username}' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning path_collision paths./user: path '/user' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning schema_collision components.schemas.ApiResponse: components.schemas 'ApiResponse' kept existing value: source <corpus>/vendored/petstore-v30.json
+  warning schema_collision components.schemas.Category: components.schemas 'Category' kept existing value: source <corpus>/vendored/petstore-v30.json
+  warning schema_collision components.schemas.Order: components.schemas 'Order' kept existing value: source <corpus>/vendored/petstore-v30.json
+  warning schema_collision components.schemas.Pet: components.schemas 'Pet' kept existing value: source <corpus>/vendored/petstore-v30.json
+  warning schema_collision components.schemas.Tag: components.schemas 'Tag' kept existing value: source <corpus>/vendored/petstore-v30.json
+  warning schema_collision components.schemas.User: components.schemas 'User' kept existing value: source <corpus>/vendored/petstore-v30.json
+paths 13  operations 19  schemas 6
+output sha256 ddc406a27c8c9115d1bfeceb5c9f48499d7b45ed03fec3a21b1fec28029979e7
+changes from source 0

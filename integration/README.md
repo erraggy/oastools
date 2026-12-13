@@ -8,11 +8,11 @@ This directory contains integration tests for oastools. These tests exercise the
 # Run all integration tests
 make integration-test
 
-# Run what CI runs: the scenarios and the harness tests
+# Run the scenarios and the harness tests, as CI does
 make integration-test-scenarios
 
 # Run with verbose output
-go test -tags=integration ./integration/... -v -count=1 -timeout=10m
+go test -tags=integration ./integration/... -v -count=1 -timeout=30m
 
 # Run specific scenario category
 go test -tags=integration ./integration/... -run="basics/"
@@ -24,9 +24,15 @@ go test -tags=integration ./integration/... -run="parse-oas30"
 INTEGRATION_DEBUG=1 go test -tags=integration ./integration/... -v
 ```
 
-CI runs the scenarios and harness tests on every pull request. The tests under
-`corpus/` run only locally: they skip unless `make corpus-download` has fetched
-their specs.
+CI runs the scenarios and harness tests on every pull request, and `make
+corpus-check`, which compares the records of the five corpus documents
+committed under `testdata/corpus/vendored/` (the records of the downloaded
+ones skip). `make check` compares the same five with `make
+corpus-check-vendored`. CI's `make check-ci` runs the tests under `corpus/`
+that need no build tag, one of which checks that every manifest entry has a
+record whose first line matches it. CI runs no other test under `corpus/`;
+locally, a test of a downloaded document skips unless `make corpus-download`
+has fetched it.
 
 ## Directory Structure
 
@@ -60,7 +66,7 @@ integration/
 │   ├── overlay/              # Overlay scenarios
 │   └── edge-cases/           # Edge case scenarios
 ├── overlays/                 # Overlay documents the scenarios apply
-└── corpus/                   # Tests against downloaded real-world specs
+└── corpus/                   # Tests against the real-world specs in testdata/corpus
 ```
 
 ## Scenario File Format

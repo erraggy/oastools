@@ -1,0 +1,80 @@
+document DockerEngine  oas 3.2.0  yaml  sha256 5c30894373835ea5cbbed0742828882c632780638d777f6b2f3047965dbd28bb
+
+== parse
+version 3.2.0  format yaml
+errors 0  warnings 0
+paths 98  operations 108  schemas 160
+written back sha256 21860fe54d5761e165d49fcf71263a1fc7d5a22be1ba8d2897031e8e3fbcfb63
+
+== validate (strict)
+errors 0  warnings 1
+  warning paths./session.post.responses: Operation should define at least one successful response (2XX or default) [op operationId: Session] [spec https://spec.openapis.org/oas/v3.2.0.html#responses-object]
+
+== fix (default fix types)
+fixes 0
+output sha256 21860fe54d5761e165d49fcf71263a1fc7d5a22be1ba8d2897031e8e3fbcfb63
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 10
+  pruned-unused-schema components.schemas.Address: removed unreferenced schema 'Address'
+  pruned-unused-schema components.schemas.BuildCache: removed unreferenced schema 'BuildCache'
+  pruned-unused-schema components.schemas.BuildInfo: removed unreferenced schema 'BuildInfo'
+  pruned-unused-schema components.schemas.CreateImageInfo: removed unreferenced schema 'CreateImageInfo'
+  pruned-unused-schema components.schemas.ErrorDetail: removed unreferenced schema 'ErrorDetail'
+  pruned-unused-schema components.schemas.ImageID: removed unreferenced schema 'ImageID'
+  pruned-unused-schema components.schemas.NetworkTaskInfo: removed unreferenced schema 'NetworkTaskInfo'
+  pruned-unused-schema components.schemas.ProgressDetail: removed unreferenced schema 'ProgressDetail'
+  pruned-unused-schema components.schemas.PushImageInfo: removed unreferenced schema 'PushImageInfo'
+  pruned-unused-schema components.schemas.ServiceInfo: removed unreferenced schema 'ServiceInfo'
+output sha256 ff3e54d393d89bcff0ef1e4f3b264c79cfb5084aa6091597834deaaa40286d85
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 2.0
+issues: critical 0  warning 50  info 0
+  messages 50  kinds 4
+  22 x warning paths: Response has multiple media types (2) and none carries a schema (context: No source schema was kept. The media types are listed in '_', and an OAS 2.0 response may carry none)
+  15 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  12 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  sha256 of all 50 lines e3ba7d7b9f5e256bfbc3f9cd386f636b0b46fcd32daf1cd6900e1c2fc5ca5693
+output sha256 2341556b88cebd66c087510e97ec13a3286689838eec6a0fba771463750400c6
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.0.3
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.2.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 13c81e69db6aee318d90a310a2cbf6ede6ffcc083636511caae843e32a6a8059
+output parse: version 3.0.3  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.2.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 5cf1c0d21116170493aa00a014c7eeb7752bbaa1c5a73a011c87fdfa6c085083
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== generate (client, server, types)
+files 48  types 160  operations 108
+issues: critical 0  warning 0  info 0
+go files 47  sha256 97a0b59edf882021314f7dfa9a29a39fdc0e66b8731a04c23cbe5bf75dda07ca
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.2.0
+collisions 258: 258 reported by a collision warning, 0 not reported
+warnings 258
+  messages 258  kinds 2
+  160 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/docker-engine-openapi.yaml
+  98 x warning path_collision paths: path '_' kept existing value: <corpus>/docker-engine-openapi.yaml -> <corpus>/docker-engine-openapi.yaml
+  sha256 of all 258 lines 32bf897b0a33db5c6b28736faa6fcd72c00f170241b5f8890f93770a3ce71fcf
+paths 98  operations 108  schemas 160
+output sha256 21860fe54d5761e165d49fcf71263a1fc7d5a22be1ba8d2897031e8e3fbcfb63
+changes from source 0

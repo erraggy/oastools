@@ -1,0 +1,108 @@
+document Discord  oas 3.1.0  json  sha256 9860da9add3e071889b172d524c92cd5bfdd7ffd1602944cd8e9323429d99f5d
+
+== parse
+version 3.1.0  format json
+errors 0  warnings 0
+paths 157  operations 250  schemas 542
+written back sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+
+== validate (strict)
+errors 0  warnings 225
+  messages 225  kinds 1
+  225 x warning paths: Operation should have a description or summary for better documentation
+  sha256 of all 225 lines 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
+order sha256 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
+
+== fix (default fix types)
+fixes 0
+output sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 225
+  messages 225  kinds 1
+  225 x warning paths: Operation should have a description or summary for better documentation
+  sha256 of all 225 lines 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
+order sha256 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
+
+== fix (all fix types)
+fixes 0
+output sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 225
+  messages 225  kinds 1
+  225 x warning paths: Operation should have a description or summary for better documentation
+  sha256 of all 225 lines 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
+order sha256 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
+
+== convert 2.0
+issues: critical 0  warning 280  info 1320
+  messages 1600  kinds 15
+  262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Bucket
+  262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Limit
+  262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Remaining
+  262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Reset
+  262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Reset-After
+  250 x warning paths: Wildcard response range '_' is not supported in OAS 2.0 (context: Converted to '_', the first code the range covers)
+  16 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  12 x warning paths: RequestBody has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  2 x info components: Inlined component header ref #/components/headers/X-RateLimit-Bucket
+  2 x info components: Inlined component header ref #/components/headers/X-RateLimit-Limit
+  2 x info components: Inlined component header ref #/components/headers/X-RateLimit-Remaining
+  2 x info components: Inlined component header ref #/components/headers/X-RateLimit-Reset
+  2 x info components: Inlined component header ref #/components/headers/X-RateLimit-Reset-After
+  1 x warning components: Multiple OAuth2 flows defined (3), using only one (context: OAS 2.0 supports only a single OAuth2 flow per security definition)
+  1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
+  sha256 of all 1600 lines 6590eb5853f24fabf45c5bc1e9a88f4b08b99c634428d712c03a7e617737aa42
+output sha256 c6f1105b3d914f1a5ff6158f19b0b7ee700e2e643a3eecada8c78f844321b1ec
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 225
+  messages 225  kinds 1
+  225 x warning paths: Operation should have a description or summary for better documentation
+  sha256 of all 225 lines efde538c7997e7caf958e99c452a8b3aea77a3095578a0a624a64d88292610da
+order sha256 efde538c7997e7caf958e99c452a8b3aea77a3095578a0a624a64d88292610da
+
+== convert 3.0.3
+issues: critical 0  warning 1  info 1
+  info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  warning info.license.identifier: 'identifier' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was "MIT". Set info.license.url to the license's URL, or keep the target at 3.1 or later)
+output sha256 c94169032e29464ada07a8e010f8e39cb55c4e92a08322d631a041b5acbb74b3
+output parse: version 3.0.3  errors 0  warnings 0
+output validate (not strict): errors 318  warnings 225
+  messages 543  kinds 3
+  295 x error components: '_' is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use '_' instead.
+  225 x warning paths: Operation should have a description or summary for better documentation
+  23 x error paths: '_' is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use '_' instead.
+  sha256 of all 543 lines 1e6dd97ae0c7fd28acac52ca0b2906eb0e48d0a09c778d58a7b543652f03877c
+order sha256 1e6dd97ae0c7fd28acac52ca0b2906eb0e48d0a09c778d58a7b543652f03877c
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 60df0adc57642ab92be5cff0eddee6672428eaab332983b9c8e3313d9e23ce4c
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 225
+  messages 225  kinds 1
+  225 x warning paths: Operation should have a description or summary for better documentation
+  sha256 of all 225 lines 5e3c5d80fe599bba26451d085d0ee1a02cad95f2f346957654dd286e9281a6b1
+order sha256 5e3c5d80fe599bba26451d085d0ee1a02cad95f2f346957654dd286e9281a6b1
+
+== generate (client, server, types)
+files 54  types 542  operations 250
+issues: critical 0  warning 0  info 1
+  info components.schemas.ErrorDetails: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 53  sha256 483d2f5ea7addd2ac6e7ca718cdba434cb033340b4856176ce932f0ded647c00
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.1.0
+collisions 708: 699 reported by a collision warning, 9 not reported
+warnings 699
+  messages 699  kinds 2
+  542 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/discord-openapi.json
+  157 x warning path_collision paths: path '_' kept existing value: <corpus>/discord-openapi.json -> <corpus>/discord-openapi.json
+  sha256 of all 699 lines 201a4372552d3dee2782ad4e5267f846b215944d994e1ddd3c87d087f9bac707
+paths 157  operations 250  schemas 542
+output sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+changes from source 0

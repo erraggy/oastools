@@ -11,8 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestCorpus_LargeSpecs_Parse tests parsing large (>5MB) corpus specifications.
-// This test is excluded when running with -short flag.
+// TestCorpus_LargeSpecs_Parse parses each corpus specification marked IsLarge.
+// This file is left out of a build with the short tag (go test -tags short),
+// and the test skips when SKIP_LARGE_TESTS=1; the -short flag does not skip it.
 func TestCorpus_LargeSpecs_Parse(t *testing.T) {
 	if os.Getenv("SKIP_LARGE_TESTS") == "1" {
 		t.Skip("Skipping large spec tests (SKIP_LARGE_TESTS=1)")

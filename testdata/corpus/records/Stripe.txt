@@ -1,0 +1,128 @@
+document Stripe  oas 3.0.0  yaml  sha256 585b581504ae0d6760b823cdfae4ac8a218b53f2c32c0135f6a4e35a84d874f6
+
+== parse
+version 3.0.0  format yaml
+errors 0  warnings 0
+paths 431  operations 612  schemas 1538
+written back sha256 d523c396a43918b0eb1962fd82778e3c3349620e24e2f55a2b02df19db28d269
+
+== validate (strict)
+errors 0  warnings 5
+  warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDispute] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute/close.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDisputeClose] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/customers/{customer}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerDiscount] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+order sha256 834054575446f01869f1b4386a43f10b723d9201e01b55310eac1445add6c67e
+
+== fix (default fix types)
+fixes 0
+output sha256 d523c396a43918b0eb1962fd82778e3c3349620e24e2f55a2b02df19db28d269
+output parse: version 3.0.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 5
+  warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDispute] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute/close.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDisputeClose] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/customers/{customer}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerDiscount] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+order sha256 834054575446f01869f1b4386a43f10b723d9201e01b55310eac1445add6c67e
+
+== fix (all fix types)
+fixes 0
+output sha256 d523c396a43918b0eb1962fd82778e3c3349620e24e2f55a2b02df19db28d269
+output parse: version 3.0.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 5
+  warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDispute] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute/close.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDisputeClose] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/customers/{customer}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerDiscount] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+  warning paths./v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
+order sha256 834054575446f01869f1b4386a43f10b723d9201e01b55310eac1445add6c67e
+
+== convert 2.0
+issues: critical 1  warning 3566  info 0
+  messages 3567  kinds 10
+  2788 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  313 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
+  282 x warning paths: Parameter uses style '_' (context: OAS 2.0 has no equivalent; the array is written as comma separated)
+  84 x warning paths: Parameter uses style '_' (context: OAS 2.0 has no equivalent; the value is described without it)
+  63 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  21 x warning paths: Parameter has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
+  9 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  4 x warning paths: Parameter items has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
+  2 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
+  1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
+  sha256 of all 3567 lines dc53a0b75a26b041e423233c1df5e2294d0ec4afa8b106ada42c7714269eca92
+output sha256 1e91685846c81014eef25cd2cc7606f9fc8d4ff35b779df5d6683b0c3737d89e
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 1  warnings 5
+  error security[1].bearerAuth: Security requirement references undefined security scheme: bearerAuth [value "bearerAuth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+  warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v2.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDispute] [spec https://spec.openapis.org/oas/v2.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute/close.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDisputeClose] [spec https://spec.openapis.org/oas/v2.0.html#operation-object]
+  warning paths./v1/customers/{customer}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerDiscount] [spec https://spec.openapis.org/oas/v2.0.html#operation-object]
+  warning paths./v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount] [spec https://spec.openapis.org/oas/v2.0.html#operation-object]
+order sha256 e7c3f3af7c69e010a06e92b7d8c9f7c831513a9bdd1469d04c7680181d73d8c3
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 3057
+  messages 3057  kinds 5
+  2155 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  633 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  261 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  7 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 3057 lines 46a026f4389ac488a6584152448e1dca7375412fc9147e089dae67aedd30cbff
+output sha256 7fad8b8289d1c04f054599ff1e334c21a153f12ac427e677e02cfdf5b90424b7
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 5
+  warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.1.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDispute] [spec https://spec.openapis.org/oas/v3.1.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute/close.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDisputeClose] [spec https://spec.openapis.org/oas/v3.1.0.html#operation-object]
+  warning paths./v1/customers/{customer}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerDiscount] [spec https://spec.openapis.org/oas/v3.1.0.html#operation-object]
+  warning paths./v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount] [spec https://spec.openapis.org/oas/v3.1.0.html#operation-object]
+order sha256 9784fe9b8ef1a1f2ff1742dcec89c2928774240d7a6d417176b850eb7fb07489
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 3057
+  messages 3057  kinds 5
+  2155 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  633 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
+  261 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  7 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  sha256 of all 3057 lines 9a0e67dbc2e324926f13afe40c783b6eefa3d96b2d0656417f6346c8f7268b3e
+output sha256 b89e58c802a962193b9391327868a42cfb40b31a3216b542bc2c36d04da0e51c
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 5
+  warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.2.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDispute] [spec https://spec.openapis.org/oas/v3.2.0.html#operation-object]
+  warning paths./v1/charges/{charge}/dispute/close.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostChargesChargeDisputeClose] [spec https://spec.openapis.org/oas/v3.2.0.html#operation-object]
+  warning paths./v1/customers/{customer}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerDiscount] [spec https://spec.openapis.org/oas/v3.2.0.html#operation-object]
+  warning paths./v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount.get: Operation should have a description or summary for better documentation [field description] [op operationId: GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount] [spec https://spec.openapis.org/oas/v3.2.0.html#operation-object]
+order sha256 693a229e7fdb4f6f561e13b7bd7652afc9b83b0563e81b2b9ceb2ef88c8811d8
+
+== generate (client, server, types)
+files 16  types 1538  operations 312
+issues: critical 0  warning 0  info 4
+  info components.schemas.deleted_external_account: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.deleted_payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.external_account: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 15  sha256 d507c46c1dea0394e9b0525850891af3c316b91cf341fa89db7300127ec0429e
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.0.0
+collisions 1971: 1969 reported by a collision warning, 2 not reported
+warnings 1969
+  messages 1969  kinds 2
+  1538 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/stripe-spec3.yaml
+  431 x warning path_collision paths: path '_' kept existing value: <corpus>/stripe-spec3.yaml -> <corpus>/stripe-spec3.yaml
+  sha256 of all 1969 lines b0d45bfef7d599588ce46e41ba1f71a3fbb72ced89713df89dbffa1b57faa37d
+paths 431  operations 612  schemas 1538
+output sha256 6ce9d85778e08ea0d6ceeb1f6ef9504e017b00b8d6cf613ddc667272e2becc05
+changes from source 0

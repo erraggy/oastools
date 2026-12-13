@@ -1,0 +1,122 @@
+document ScalarGalaxy  oas 3.1.1  yaml  sha256 840026c45ca4b3e474f3904d9402016ef1d36b008b76bbda1d7d4340e3fccd42
+
+== parse
+version 3.1.1  format yaml
+errors 0  warnings 0
+paths 7  operations 11  schemas 15
+written back sha256 1315bf23a49f706f2aa83a92a8ec79403f777a3ad603f4d3919dcd9f54b45330
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix (default fix types)
+fixes 0
+output sha256 1315bf23a49f706f2aa83a92a8ec79403f777a3ad603f4d3919dcd9f54b45330
+output parse: version 3.1.1  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 0
+output sha256 1315bf23a49f706f2aa83a92a8ec79403f777a3ad603f4d3919dcd9f54b45330
+output parse: version 3.1.1  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 2.0
+issues: critical 9  warning 23  info 32
+  messages 64  kinds 31
+  8 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  7 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  6 x info paths: Inlined component header ref #/components/headers/X-Request-ID
+  4 x critical paths: Response contains links which are not supported in OAS 2.0
+  4 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  3 x info components: Inlined component header ref #/components/headers/X-Request-ID
+  3 x info paths: Inlined component header ref #/components/headers/X-Cache-Control
+  2 x info paths: Inlined component header ref #/components/headers/ETag
+  2 x info paths: Inlined component header ref #/components/headers/Last-Modified
+  2 x info paths: Inlined component header ref #/components/headers/Location
+  2 x info paths: Inlined component header ref #/components/headers/X-Processing-Time
+  2 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  1 x critical components: An apiKey in a cookie is OAS 3.x only and cannot be converted to OAS 2.0
+  1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
+  1 x critical components: OpenID Connect is OAS 3.x only and cannot be converted to OAS 2.0
+  1 x critical paths: Operation contains callbacks which are not supported in OAS 2.0
+  1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
+  1 x info components: Inlined component header ref #/components/headers/X-Cache-Control
+  1 x info components: Inlined component header ref #/components/headers/X-RateLimit-Limit
+  1 x info components: Inlined component header ref #/components/headers/X-RateLimit-Remaining
+  1 x info components: Inlined component header ref #/components/headers/X-RateLimit-Reset
+  1 x info paths: Inlined component header ref #/components/headers/X-Pagination-Page
+  1 x info paths: Inlined component header ref #/components/headers/X-Pagination-Per-Page
+  1 x info paths: Inlined component header ref #/components/headers/X-Pagination-Total
+  1 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Limit
+  1 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Remaining
+  1 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Reset
+  1 x warning components: Multiple OAuth2 flows defined (4), using only one (context: OAS 2.0 supports only a single OAuth2 flow per security definition)
+  1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  1 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
+  sha256 of all 64 lines cc9ef92b7cbf32f670f3f15868315a0d5b9bd4d876ee5f95f4ed8d5a7088de04
+output sha256 c355724d95ac75aca61855910cda2fb9e46d9b6070f785f40701efbe9d71a0f2
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 3  warnings 0
+  error security[0].bearerAuth: Security requirement references undefined security scheme: bearerAuth [value "bearerAuth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+  error security[4].apiKeyCookie: Security requirement references undefined security scheme: apiKeyCookie [value "apiKeyCookie"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+  error security[6].openIdConnect: Security requirement references undefined security scheme: openIdConnect [value "openIdConnect"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+order sha256 4cb312f1d6892d4a23ff3eee6a2dd4975660f7cf1bad4517ef80e0440fce2ea8
+
+== convert 3.0.3
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.1 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 9a571b8995c792ef17c5f98ad0200b1cd59e8dca356c52c3761185dac29a4bf7
+output parse: version 3.0.3  errors 1  warnings 0
+  error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+output validate (not strict): errors 1  warnings 0
+  error document: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.1 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 79aae8230f003bc2ff66b194c19ab9805f116dc25b667933e289a4fbeeb29b0a
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== generate (client, server, types)
+files 5  types 15  operations 10
+issues: critical 0  warning 0  info 1
+  info components.schemas.CelestialBody: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 4  sha256 01a24452059730595ab14fd976d8af4dc52ad339760a3af1d7992e6713b242a4
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.1.1
+collisions 54: 23 reported by a collision warning, 31 not reported
+warnings 23
+  warning path_collision paths./auth/token: path '/auth/token' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  warning path_collision paths./celestial-bodies: path '/celestial-bodies' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  warning path_collision paths./me: path '/me' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  warning path_collision paths./planets/{planetId}/image: path '/planets/{planetId}/image' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  warning path_collision paths./planets/{planetId}: path '/planets/{planetId}' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  warning path_collision paths./planets: path '/planets' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  warning path_collision paths./user/signup: path '/user/signup' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.BadRequestError: components.schemas 'BadRequestError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.CelestialBody: components.schemas 'CelestialBody' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.Conflict: components.schemas 'Conflict' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.Credentials: components.schemas 'Credentials' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.ForbiddenError: components.schemas 'ForbiddenError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.ImageUploadedMessage: components.schemas 'ImageUploadedMessage' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.NotFoundError: components.schemas 'NotFoundError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.PaginatedResource: components.schemas 'PaginatedResource' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.Planet: components.schemas 'Planet' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.Satellite: components.schemas 'Satellite' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.Token: components.schemas 'Token' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.TooManyRequestsError: components.schemas 'TooManyRequestsError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.UnauthorizedError: components.schemas 'UnauthorizedError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.UnprocessableEntity: components.schemas 'UnprocessableEntity' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning schema_collision components.schemas.User: components.schemas 'User' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  warning webhook_collision webhooks.newPlanet: webhook 'newPlanet' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+paths 7  operations 11  schemas 15
+output sha256 eec25b3563eb174bd86ecf5fea4c6b9af29d1d38c4cf921fb941a6108b35b00d
+changes from source 0

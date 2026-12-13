@@ -2,7 +2,7 @@
 
 > Generated 2026-02-15 using only the oastools MCP server tools (`parse`, `walk_operations`, `walk_schemas`, `walk_parameters`, `walk_responses`, `walk_security`, `walk_headers`, `walk_refs`) with the `group_by` aggregation feature from #321.
 
-The corpus lives in `testdata/corpus/` and contains specs from major API providers spanning Swagger 2.0 through OAS 3.1.
+This analysis covers the corpus as it stood on that date: 10 specs from major API providers spanning Swagger 2.0 through OAS 3.1. The current corpus is listed in `internal/corpustest/sources.json`.
 
 ---
 

@@ -1,0 +1,92 @@
+document USNWS  oas 3.1.2  json  sha256 ae478b69cdac6449e3b834dca636300f830dde552ac6abc180b1d5e82e2f1d35
+
+== parse
+version 3.1.2  format json
+errors 0  warnings 0
+paths 69  operations 69  schemas 111
+written back sha256 c5dea18bd966b6f6b29663e5f21bfaeb57137b60eb4ffb696dcd3bd68bed4354
+
+== validate (strict)
+errors 0  warnings 0
+
+== fix (default fix types)
+fixes 0
+output sha256 c5dea18bd966b6f6b29663e5f21bfaeb57137b60eb4ffb696dcd3bd68bed4354
+output parse: version 3.1.2  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== fix (all fix types)
+fixes 0
+output sha256 c5dea18bd966b6f6b29663e5f21bfaeb57137b60eb4ffb696dcd3bd68bed4354
+output parse: version 3.1.2  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 2.0
+issues: critical 0  warning 52  info 163
+  messages 215  kinds 16
+  46 x info paths: Inlined component header ref #/components/headers/CorrelationId
+  46 x info paths: Inlined component header ref #/components/headers/RequestId
+  46 x info paths: Inlined component header ref #/components/headers/ServerId
+  16 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  13 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  12 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  8 x info components: Inlined component header ref #/components/headers/CorrelationId
+  8 x info components: Inlined component header ref #/components/headers/RequestId
+  8 x info components: Inlined component header ref #/components/headers/ServerId
+  4 x warning components: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  2 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  2 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x info paths: Inlined component header ref #/components/headers/X-Api-Key
+  1 x warning components: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
+  1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  sha256 of all 215 lines 6a03c519785d454a062f802e9ba33a1837809a24e97246d64f4075d268686768
+output sha256 1708e2a2cf7cb8bf5e5b38b4a6fb8c2ee459288b9c44e6ee6b926602430fc15b
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== convert 3.0.3
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.2 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 3bc0034cccef99f30047e1a698f8ed02abea0793c6ab223631c3423b8239d4bd
+output parse: version 3.0.3  errors 0  warnings 0
+output validate (not strict): errors 4  warnings 0
+  error components.schemas.GeoJsonGeometry.oneOf[6]: "null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "nullable: true" instead. [field type] [value "null"] [op operationId: alerts_single, +14 operations] [spec https://spec.openapis.org/oas/v3.0.0.html#data-types]
+  error components.schemas.Gridpoint12hForecastPeriod.properties.windGust.oneOf[2]: "null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "nullable: true" instead. [field type] [value "null"] [op unused component] [spec https://spec.openapis.org/oas/v3.0.0.html#data-types]
+  error components.schemas.GridpointHourlyForecastPeriod.properties.windGust.oneOf[2]: "null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "nullable: true" instead. [field type] [value "null"] [op unused component] [spec https://spec.openapis.org/oas/v3.0.0.html#data-types]
+  error components.schemas.Zone.properties.state.oneOf[2]: "null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "nullable: true" instead. [field type] [value "null"] [op operationId: zone_list, +2 operations] [spec https://spec.openapis.org/oas/v3.0.0.html#data-types]
+order sha256 1975078d7cd79fe6ebe18a51cf5f60d31f4d7059f1530806be8238393d5951bc
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.2 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 5120dece54cde3315f093bffbf7b5e4efc18fe57688df7aab062cd2e95d3ef60
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
+
+== generate (client, server, types)
+files 40  types 111  operations 69
+issues: critical 0  warning 0  info 6
+  info components.schemas.AreaCode: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.GeoJsonGeometry: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.ISO8601Interval: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.JsonLdContext: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.NWSOfficeId: union types (oneOf/anyOf) are generated as structs with pointer fields
+  info components.schemas.RegionCode: union types (oneOf/anyOf) are generated as structs with pointer fields
+go files 39  sha256 996768e0ddaa29efdca17d8ecf3b212eb52a76cef931e82669444af939dd5b39
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.1.2
+collisions 227: 180 reported by a collision warning, 47 not reported
+warnings 180
+  messages 180  kinds 2
+  111 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/nws-openapi.json
+  69 x warning path_collision paths: path '_' kept existing value: <corpus>/nws-openapi.json -> <corpus>/nws-openapi.json
+  sha256 of all 180 lines 477326115c48f0faf1d2c13368a0d1a91c3855aab9d0693e74c29a205d66684e
+paths 69  operations 69  schemas 111
+output sha256 97934e933fe169b42b7eceb16af9347d0e16f6bc70d32812997e01099820a613
+changes from source 0

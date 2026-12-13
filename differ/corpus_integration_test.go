@@ -43,9 +43,8 @@ func TestCorpus_DiffDifferentSpecs(t *testing.T) {
 	require.NotNil(t, spec1)
 	require.NotNil(t, spec2)
 
-	if !spec1.IsAvailable() || !spec2.IsAvailable() {
-		t.Skip("Required specs not available")
-	}
+	corpustest.SkipIfNotCached(t, *spec1)
+	corpustest.SkipIfNotCached(t, *spec2)
 
 	d := New()
 	d.Mode = ModeSimple
@@ -139,9 +138,8 @@ func TestCorpus_DiffVersionMismatch(t *testing.T) {
 	require.NotNil(t, petstore)
 	require.NotNil(t, discord)
 
-	if !petstore.IsAvailable() || !discord.IsAvailable() {
-		t.Skip("Required specs not available")
-	}
+	corpustest.SkipIfNotCached(t, *petstore)
+	corpustest.SkipIfNotCached(t, *discord)
 
 	d := New()
 	d.Mode = ModeSimple

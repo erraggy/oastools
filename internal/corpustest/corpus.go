@@ -1,183 +1,131 @@
 package corpustest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
-const formatJSON = "json"
-
 // SpecInfo contains metadata about a corpus specification.
+//
+// IsLarge does three things: GetSpecs, GetValidSpecs, GetInvalidSpecs and
+// GetParseableSpecs leave the spec out when includeLarge is false,
+// GetLargeSpecs returns only such specs, and SkipLargeInShortMode skips it
+// under -short.
 type SpecInfo struct {
-	Name             string // Human-readable name (e.g., "Stripe")
-	Filename         string // Local filename in testdata/corpus/
-	URL              string // Remote source URL
-	OASVersion       string // Expected OAS version (e.g., "3.0.0", "2.0")
+	Name             string // Identifier used by GetByName (e.g., "Stripe")
+	Filename         string // File name under testdata/corpus/ (or its vendored/ directory)
+	OASVersion       string // The document's own openapi or swagger value
 	Format           string // "json" or "yaml"
+	SizeBytes        int64  // Exact size of the pinned bytes
+	SHA256           string // Hex sha256 of the pinned bytes
+	Vendored         bool   // Committed under testdata/corpus/vendored/
 	ExpectedValid    bool   // Whether strict validation should pass
-	ExpectedErrors   int    // Approximate error count if invalid (for tolerance)
-	IsLarge          bool   // True if file size >5MB
-	SizeBytes        int64  // Approximate file size in bytes
+	ExpectedErrors   int    // Error count under strict validation
+	IsLarge          bool   // Set by hand on the documents slowest to process, by no size rule
 	HasParsingIssues bool   // True if spec uses features our parser doesn't handle
 }
 
-// GetLocalPath returns the absolute path to the cached spec file.
+// GetLocalPath returns the path to the spec file: under
+// testdata/corpus/vendored/ for a vendored document, testdata/corpus/ otherwise.
 func (s SpecInfo) GetLocalPath() string {
-	return filepath.Join(CorpusDir(), s.Filename)
+	return source{Filename: s.Filename, Vendored: s.Vendored}.localPath(CorpusDir())
 }
 
-// IsAvailable checks if the spec is cached locally.
-func (s SpecInfo) IsAvailable() bool {
-	_, err := os.Stat(s.GetLocalPath())
-	return err == nil
+// manifest holds the entries of the embedded sources.json, in its order.
+// manifestErr is every fault the full check of sources.json finds, such as an
+// entry 'make corpus-update' has not pinned yet or a field the manifest does
+// not define; SkipIfNotCached and Download refuse to run while it is set.
+// Update reads sources.json from disk and checks it itself.
+var manifest, manifestErr = loadManifest(embeddedManifest)
+
+// Corpus describes each document in internal/corpustest/sources.json,
+// smallest first.
+var Corpus = specInfos(manifest)
+
+// loadManifest decodes raw and returns its entries with every fault the full
+// check finds. It panics only when raw is not an array of entries or holds
+// none, so Corpus is never empty without notice.
+func loadManifest(raw []byte) ([]source, error) {
+	sources, err := decodeManifest(raw, false)
+	if err == nil && len(sources) == 0 {
+		err = errors.New("corpustest: manifest has no entries")
+	}
+	if err != nil {
+		panic(err)
+	}
+	_, err = parseManifest(raw, true)
+	return sources, err
 }
 
-// Corpus defines all 10 public specifications for integration testing.
-// Specifications are ordered by size (smallest first) for faster test feedback.
-var Corpus = []SpecInfo{
-	{
-		Name:           "Petstore",
-		Filename:       "petstore-swagger.json",
-		URL:            "https://petstore.swagger.io/v2/swagger.json",
-		OASVersion:     "2.0",
-		Format:         formatJSON,
-		ExpectedValid:  true,
-		ExpectedErrors: 0,
-		IsLarge:        false,
-		SizeBytes:      20_000,
-	},
-	{
-		Name:           "DigitalOcean",
-		Filename:       "digitalocean-public.v2.yaml",
-		URL:            "https://api-engineering.nyc3.digitaloceanspaces.com/spec-ci/DigitalOcean-public.v2.yaml",
-		OASVersion:     "3.0.0",
-		Format:         "yaml",
-		ExpectedValid:  true,
-		ExpectedErrors: 0, // Was 128 (and 496 before #374) until a required name stopped needing a local property (#605)
-		IsLarge:        false,
-		SizeBytes:      2_500_000,
-		// Note: Uses bundled version from DigitalOcean's CI. The unbundled source
-		// uses non-standard $ref in info.description and 1,300+ external ref files.
-	},
-	{
-		Name:           "Asana",
-		Filename:       "asana-oas.yaml",
-		URL:            "https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml",
-		OASVersion:     "3.0.0",
-		Format:         "yaml",
-		ExpectedValid:  true,
-		ExpectedErrors: 0, // Was 9 (and 302 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614)
-		IsLarge:        false,
-		SizeBytes:      405_000,
-	},
-	{
-		Name:       "GoogleMaps",
-		Filename:   "google-maps-platform.json",
-		URL:        "https://raw.githubusercontent.com/googlemaps/openapi-specification/main/dist/google-maps-platform-openapi3.json",
-		OASVersion: "3.0.3",
-		Format:     formatJSON,
-		// Valid, with 10 warnings. Two parameters declare `"type": "string"` with
-		// `"enum": [0, 1, 2, 3, 4]`, five integers in a string-typed enum. The spec's
-		// own description says the values "range between 0 and 4", so the type is the
-		// mistake, not the enum. JSON Schema lets an enum hold a value of any type, so
-		// the document is valid and the validator warns about each member (#614).
-		//
-		// It was an error from #423, when parameter schemas began to be validated,
-		// until then. The earlier note below is still true of the $ref work it
-		// describes.
-		ExpectedValid:  true, // Was true after $ref parameter validation removed 228 false positives
-		ExpectedErrors: 0,
-		IsLarge:        false,
-		SizeBytes:      500_000,
-	},
-	{
-		Name:           "USNWS",
-		Filename:       "nws-openapi.json",
-		URL:            "https://api.weather.gov/openapi.json",
-		OASVersion:     "3.0.3",
-		Format:         formatJSON,
-		ExpectedValid:  true, // Now valid: #374 resolved $ref path parameters, and every error this spec emitted was that false positive
-		ExpectedErrors: 0,
-		IsLarge:        false,
-		SizeBytes:      800_000,
-	},
-	{
-		Name:           "Plaid",
-		Filename:       "plaid-2020-09-14.yml",
-		URL:            "https://raw.githubusercontent.com/plaid/plaid-openapi/master/2020-09-14.yml",
-		OASVersion:     "3.0.0",
-		Format:         "yaml",
-		ExpectedValid:  true,
-		ExpectedErrors: 0, // Was 101 until a required name stopped needing a local property (#605), a nullable 3.0 enum stopped rejecting null, and a mismatched enum member became a warning (#614)
-		IsLarge:        false,
-		SizeBytes:      1_200_000,
-	},
-	{
-		Name:           "Discord",
-		Filename:       "discord-openapi.json",
-		URL:            "https://raw.githubusercontent.com/discord/discord-api-spec/main/specs/openapi.json",
-		OASVersion:     "3.1.0",
-		Format:         formatJSON,
-		ExpectedValid:  true,
-		ExpectedErrors: 0,
-		IsLarge:        false,
-		SizeBytes:      3_000_000,
-	},
-	{
-		Name:           "GitHub",
-		Filename:       "github-api.json",
-		URL:            "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
-		OASVersion:     "3.0.3",
-		Format:         formatJSON,
-		ExpectedValid:  false,
-		ExpectedErrors: 2, // Was 115 (and 2224 before #374) until a required name stopped needing a local property (#605) and a nullable 3.0 enum stopped rejecting null (#614). The two left are the spec's own pairs of equivalent templated paths (#607)
-		IsLarge:        false,
-		SizeBytes:      5_000_000,
-	},
-	{
-		Name:           "Stripe",
-		Filename:       "stripe-spec3.json",
-		URL:            "https://raw.githubusercontent.com/stripe/openapi/master/openapi/spec3.json",
-		OASVersion:     "3.0.0",
-		Format:         formatJSON,
-		ExpectedValid:  true,
-		ExpectedErrors: 0,
-		IsLarge:        true,
-		SizeBytes:      14_000_000,
-	},
-	{
-		Name:           "MicrosoftGraph",
-		Filename:       "msgraph-openapi.yaml",
-		URL:            "https://raw.githubusercontent.com/microsoftgraph/msgraph-metadata/master/openapi/v1.0/openapi.yaml",
-		OASVersion:     "3.0.4",
-		Format:         "yaml",
-		ExpectedValid:  true, // Now valid after fixing $ref parameter/requestBody validation (was 30,000 false positives!)
-		ExpectedErrors: 0,
-		IsLarge:        true,
-		SizeBytes:      34_000_000,
-	},
+// manifestReady wraps a manifest fault with what to do about it.
+func manifestReady(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("corpustest: internal/corpustest/sources.json fails its check: %w; correct what is named, or, where it names an empty commit, sha256, sizeBytes or oasVersion, run 'make corpus-update' to fill it in", err)
 }
 
-// CorpusDir returns the absolute path to the corpus directory.
-//
-// It panics rather than falling back to a relative path. runtime.Caller does not
-// fail for depth 0 in any ordinary build, and "testdata/corpus" resolves against
-// the working directory, which for `go test` is the package directory rather
-// than the repository root: the fallback would find nothing and every corpus
-// test would skip itself as though the corpus had not been downloaded.
-func CorpusDir() string {
+func specInfos(sources []source) []SpecInfo {
+	specs := make([]SpecInfo, len(sources))
+	for i, s := range sources {
+		specs[i] = s.specInfo()
+	}
+	return specs
+}
+
+// packageDir returns this package's source directory as runtime.Caller reports
+// it: absolute in an ordinary build, and module-relative
+// (github.com/erraggy/oastools/internal/corpustest) in a -trimpath build, which
+// would resolve against the working directory and find nothing there.
+// checkPath and checkedManifestPath refuse a path that is not absolute, so in
+// such a build SkipIfNotCached fails its test, rather than skipping it as
+// though the corpus had not been downloaded, and the corpus tool refuses to
+// run. It panics when runtime.Caller reports no location.
+func packageDir() string {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
 		panic("corpustest: cannot resolve this file's location")
 	}
-	// Go up from internal/corpustest to project root
-	projectRoot := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
-	return filepath.Join(projectRoot, "testdata", "corpus")
+	return filepath.Dir(thisFile)
 }
 
-// GetSpecs returns specs filtered by the includeLarge flag.
+// CorpusDir returns the path to the corpus directory, from packageDir.
+func CorpusDir() string {
+	return corpusDirFor(packageDir())
+}
+
+// corpusDirFor returns testdata/corpus at the repository root holding the
+// package directory pkgDir (internal/corpustest).
+func corpusDirFor(pkgDir string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(pkgDir)), "testdata", "corpus")
+}
+
+// checkedManifestPath returns sources.json in pkgDir, refusing a directory that
+// is not absolute (as runtime.Caller reports under -trimpath) or that lacks it.
+func checkedManifestPath(pkgDir string) (string, error) {
+	if !filepath.IsAbs(pkgDir) {
+		return "", fmt.Errorf("corpustest: this package's directory %q is not an absolute path (was the tool built with -trimpath?); run it with 'go run' from the repository", pkgDir)
+	}
+	p := filepath.Join(pkgDir, "sources.json")
+	if _, err := os.Stat(p); err != nil {
+		return "", fmt.Errorf("corpustest: sources.json not found in %s: %w", pkgDir, err)
+	}
+	return p, nil
+}
+
+// GetSpecs returns every spec, or with includeLarge false every spec not
+// marked IsLarge.
 func GetSpecs(includeLarge bool) []SpecInfo {
 	result := make([]SpecInfo, 0, len(Corpus))
 	for _, spec := range Corpus {
@@ -211,29 +159,7 @@ func GetInvalidSpecs(includeLarge bool) []SpecInfo {
 	return result
 }
 
-// GetOAS2Specs returns OAS 2.0 (Swagger) specifications.
-func GetOAS2Specs() []SpecInfo {
-	result := make([]SpecInfo, 0)
-	for _, spec := range Corpus {
-		if spec.OASVersion == "2.0" {
-			result = append(result, spec)
-		}
-	}
-	return result
-}
-
-// GetOAS3Specs returns OAS 3.x specifications.
-func GetOAS3Specs(includeLarge bool) []SpecInfo {
-	result := make([]SpecInfo, 0)
-	for _, spec := range GetSpecs(includeLarge) {
-		if spec.OASVersion != "2.0" {
-			result = append(result, spec)
-		}
-	}
-	return result
-}
-
-// GetLargeSpecs returns only large (>5MB) specifications.
+// GetLargeSpecs returns only the specifications marked large.
 func GetLargeSpecs() []SpecInfo {
 	result := make([]SpecInfo, 0)
 	for _, spec := range Corpus {
@@ -254,15 +180,92 @@ func GetByName(name string) *SpecInfo {
 	return nil
 }
 
-// SkipIfNotCached skips the test if the corpus file is not available locally.
+// SkipIfNotCached skips the test if a downloaded document is not present. It
+// fails the test instead when sources.json fails its check, the corpus path is
+// not absolute (as under -trimpath), a vendored document is missing, the
+// document cannot be read, or its bytes differ from the manifest.
 func SkipIfNotCached(t testing.TB, spec SpecInfo) {
 	t.Helper()
-	if !spec.IsAvailable() {
-		t.Skipf("Corpus file %s not cached locally; run 'make corpus-download' to fetch", spec.Filename)
+	if err := manifestReady(manifestErr); err != nil {
+		require.Fail(t, err.Error())
+	}
+	skip, err := checkPath(spec.GetLocalPath(), spec)
+	if err != nil {
+		require.Fail(t, err.Error())
+	}
+	if skip != "" {
+		t.Skip(skip)
 	}
 }
 
-// SkipLargeInShortMode skips large specs when running with -short flag.
+// checkPath decides whether a test of spec, kept at p, can run: it returns a
+// reason to skip, an error that should fail the test, or neither.
+func checkPath(p string, spec SpecInfo) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("corpustest: cannot locate the repository: the corpus path %q is not absolute, as when the tests are built with -trimpath; run them without -trimpath", p)
+	}
+	got, err := fileDigestOnce(p)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && spec.Vendored:
+		return "", fmt.Errorf("corpustest: vendored corpus document %s is missing: restore it with 'git checkout -- %s'", p, p)
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Sprintf("Corpus file %s not cached locally; run 'make corpus-download' to fetch", spec.Filename), nil
+	case err != nil:
+		return "", fmt.Errorf("corpustest: reading corpus document %s: %w", p, err)
+	}
+	if mismatch := got.mismatch(spec.SHA256, spec.SizeBytes); mismatch != "" {
+		if spec.Vendored {
+			return "", fmt.Errorf("corpustest: vendored corpus document %s %s: restore it with 'git checkout -- %s', or run 'make corpus-update' if upstream moved on purpose", p, mismatch, p)
+		}
+		return "", fmt.Errorf("corpustest: corpus document %s %s: run 'make corpus-download' to replace it", p, mismatch)
+	}
+	return "", nil
+}
+
+// digest identifies a file's bytes.
+type digest struct {
+	sha256 string
+	size   int64
+}
+
+// mismatch describes how d differs from the recorded checksum and size, or is
+// empty when it does not.
+func (d digest) mismatch(sha string, size int64) string {
+	switch {
+	case d.sha256 != sha:
+		return fmt.Sprintf("has sha256 %s, the manifest records %s", d.sha256, sha)
+	case d.size != size:
+		return fmt.Sprintf("has %d bytes, the manifest records %d", d.size, size)
+	}
+	return ""
+}
+
+// fileDigests memoizes fileDigest by path for the life of the process.
+var fileDigests sync.Map
+
+func fileDigestOnce(p string) (digest, error) {
+	f, _ := fileDigests.LoadOrStore(p, sync.OnceValues(func() (digest, error) {
+		return fileDigest(p)
+	}))
+	return f.(func() (digest, error))()
+}
+
+// fileDigest returns the sha256 and size of the file at p.
+func fileDigest(p string) (digest, error) {
+	f, err := os.Open(p) //nolint:gosec // p is a corpus path built from the manifest
+	if err != nil {
+		return digest{}, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return digest{}, err
+	}
+	return digest{sha256: hex.EncodeToString(h.Sum(nil)), size: n}, nil
+}
+
+// SkipLargeInShortMode skips a spec marked IsLarge when the tests run with -short.
 func SkipLargeInShortMode(t testing.TB, spec SpecInfo) {
 	t.Helper()
 	if testing.Short() && spec.IsLarge {

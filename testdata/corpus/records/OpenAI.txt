@@ -1,0 +1,143 @@
+document OpenAI  oas 3.1.0  yaml  sha256 d1f351d3f92877951e801480d90329f0eb46f3e76ae80fa72ed4ae9c0c99fc1c
+
+== parse
+version 3.1.0  format yaml
+errors 0  warnings 0
+paths 263  operations 458  schemas 2584
+written back sha256 87fe37931add2d5e93cbe3244ebc103df544a6aef6fe2aeda0c4ffab325cb970
+
+== validate (strict)
+errors 6  warnings 1
+  error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/input_tokens?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/input_tokens?beta=true"] [op path: /responses/input_tokens?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}/cancel?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/cancel?beta=true"] [op path: /responses/{response_id}/cancel?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
+
+== fix (default fix types)
+fixes 0
+output sha256 87fe37931add2d5e93cbe3244ebc103df544a6aef6fe2aeda0c4ffab325cb970
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 6  warnings 1
+  error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/input_tokens?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/input_tokens?beta=true"] [op path: /responses/input_tokens?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}/cancel?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/cancel?beta=true"] [op path: /responses/{response_id}/cancel?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
+
+== fix (all fix types)
+fixes 340
+  messages 340  kinds 1
+  340 x pruned-unused-schema components: removed unreferenced schema '_'
+  sha256 of all 340 lines f4fcca06564abe4d8422fd0e79dcdd94177c231005d3976e207b8fc498eb9ffb
+output sha256 7aa596ef6411aac4f828e50db07129d062dd89fa3323fc6b83d3ffcb91c2349b
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 6  warnings 1
+  error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/input_tokens?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/input_tokens?beta=true"] [op path: /responses/input_tokens?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}/cancel?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/cancel?beta=true"] [op path: /responses/{response_id}/cancel?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
+
+== convert 2.0
+issues: critical 3  warning 308  info 8
+  messages 319  kinds 19
+  72 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  68 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  45 x warning components: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Property name validation has no OAS 2.0 equivalent)
+  42 x warning components: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Conditional schema composition has no OAS 2.0 equivalent)
+  24 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  19 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
+  10 x warning components: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Array containment validation has no OAS 2.0 equivalent)
+  10 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  7 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
+  6 x warning paths: Parameter has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
+  4 x warning paths: Parameter uses style '_' (context: OAS 2.0 has no equivalent; the value is described without it)
+  3 x warning paths: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Property name validation has no OAS 2.0 equivalent)
+  2 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
+  2 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
+  1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
+  1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
+  1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  sha256 of all 319 lines 8d6e136d364db37e39604f9882fb6f5f639d569a887e2ce5ef54019211027472
+output sha256 0c3e8d92d8d128ae370d3baf7dc89bdbcad212e92ee3b63498cd52a109bda29c
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 7  warnings 1
+  error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./responses/input_tokens?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/input_tokens?beta=true"] [op path: /responses/input_tokens?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./responses/{response_id}/cancel?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/cancel?beta=true"] [op path: /responses/{response_id}/cancel?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+  error security[0].ApiKeyAuth: Security requirement references undefined security scheme: ApiKeyAuth [value "ApiKeyAuth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+  warning definitions.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 5ddf6b61a622311c92a1aa733430a4f4a3cb3ea93553893613446e80524b15c4
+
+== convert 3.0.3
+issues: critical 0  warning 1  info 1
+  info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  warning info.license.identifier: 'identifier' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was "MIT". Set info.license.url to the license's URL, or keep the target at 3.1 or later)
+output sha256 c9d0418e0a37f681cc2d282d1c649cff7d0b02459f2b43fab7bafa39a86cda72
+output parse: version 3.0.3  errors 1  warnings 0
+  error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+output validate (not strict): errors 1345  warnings 1
+  messages 1346  kinds 5
+  1324 x error components: '_' is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use '_' instead.
+  14 x error paths: '_' is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use '_' instead.
+  6 x error paths: Invalid path template: path contains reserved character '_'
+  1 x error document: oas 3.0.3: '_' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+  1 x warning components: Enum value must be a string (found time.Time)
+  sha256 of all 1346 lines 69ab43693193f68dbf248f544cac56b6820dc27bbfc1d5b16011b8cbcd1216f5
+order sha256 69ab43693193f68dbf248f544cac56b6820dc27bbfc1d5b16011b8cbcd1216f5
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 1
+  info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+output sha256 8dd08a1f7442a9617df3d2fe5ab742344f53af7bed08ac1ef2570137aaece215
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 6  warnings 1
+  error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./responses/input_tokens?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/input_tokens?beta=true"] [op path: /responses/input_tokens?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./responses/{response_id}/cancel?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/cancel?beta=true"] [op path: /responses/{response_id}/cancel?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 79b5182cd3137e4e7e31e66a0fc0536e7efc3429d7b54c4a81c48fbc0794d0fc
+
+== generate (client, server, types)
+files 124  types unstable  operations 425
+issues: critical 0  warning 1  info 271
+  messages 272  kinds 2
+  271 x info components: union types (oneOf/anyOf) are generated as structs with pointer fields
+  1 x warning unstable: duplicate type name Model - skipping
+  sha256 of all 272 lines 8343af89722224167861409ef3e7738cd14ea7cc9e4d0193bdf00086177bd6fb
+go files 123  sha256 unstable
+other files (not hashed): README.md
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 3.1.0
+collisions 2885: 2880 reported by a collision warning, 5 not reported
+warnings 2880
+  messages 2880  kinds 3
+  2584 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/openai-openapi.yaml
+  263 x warning path_collision paths: path '_' kept existing value: <corpus>/openai-openapi.yaml -> <corpus>/openai-openapi.yaml
+  33 x warning webhook_collision webhooks: webhook '_' kept existing value: <corpus>/openai-openapi.yaml -> <corpus>/openai-openapi.yaml
+  sha256 of all 2880 lines bedfaa051a90d167543e572f41fa23042206a20a77a8031741aa0031d8fdeae2
+paths 263  operations 458  schemas 2584
+output sha256 d0c8ff657bad6ab7df12c00ca38a51a49e1217fddaa287aae4ffab1fc54930a9
+changes from source 0

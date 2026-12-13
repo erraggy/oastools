@@ -1,0 +1,87 @@
+document Harbor  oas 2.0  yaml  sha256 31b2704922bafe8eb95b840d2828661454ed1e3aa3cf7b4779249a18b6a54821
+
+== parse
+version 2.0  format yaml
+errors 0  warnings 0
+paths 137  operations 208  schemas 157
+written back sha256 2e63c37dddd2ddfe298c879e522f537370b266a48ac362bc2c1516a08f23368c
+
+== validate (strict)
+errors 0  warnings 1
+  warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+
+== fix (default fix types)
+fixes 0
+output sha256 2e63c37dddd2ddfe298c879e522f537370b266a48ac362bc2c1516a08f23368c
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 1
+  warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+
+== fix (all fix types)
+fixes 2
+  pruned-unused-schema definitions.RobotCreateV1: removed unreferenced schema 'RobotCreateV1'
+  pruned-unused-schema definitions.UserSearch: removed unreferenced schema 'UserSearch'
+output sha256 fd30f2ad3d7d0c2e3fdd3f45dd4cac98a2f62698f61442bc7a6a562bd220adfc
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 1
+  warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
+
+== convert 3.0.3
+issues: critical 0  warning 0  info 0
+output sha256 60d55decd2182147d93a34dc30a4365da602fbdb20ccc631062c6e8fd60e27b9
+output parse: version 3.0.3  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 7
+  warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
+  warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
+  warning paths./projects/{project_name_or_id}/webhook/policies/{webhook_policy_id}/executions/{execution_id}/tasks/{task_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: GetLogsOfWebhookTask] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
+  warning paths./projects/{project_name}/preheat/policies/{preheat_policy_name}/executions/{execution_id}/tasks/{task_id}/logs.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: GetPreheatLog] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
+  warning paths./projects/{project_name}/repositories/{repository_name}/artifacts/{reference}/additions/vulnerabilities.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getVulnerabilitiesAddition] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
+  warning paths./projects/{project_name}/repositories/{repository_name}/artifacts/{reference}/additions/{addition}.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getAddition] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
+  warning paths./replication/executions/{id}/tasks/{task_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getReplicationLog] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
+order sha256 806d1f651fb21a727dd8ba28b6fceabf25c5ed5a8427f20ed0c58ff96d9d6da3
+
+== convert 3.1.0
+issues: critical 0  warning 0  info 0
+output sha256 431252df34d125cb213b667265f72e83e82b8a64ee463faccf55acd4a8a3dbab
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 7
+  warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+  warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
+  warning paths./projects/{project_name_or_id}/webhook/policies/{webhook_policy_id}/executions/{execution_id}/tasks/{task_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: GetLogsOfWebhookTask] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+  warning paths./projects/{project_name}/preheat/policies/{preheat_policy_name}/executions/{execution_id}/tasks/{task_id}/logs.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: GetPreheatLog] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+  warning paths./projects/{project_name}/repositories/{repository_name}/artifacts/{reference}/additions/vulnerabilities.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getVulnerabilitiesAddition] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+  warning paths./projects/{project_name}/repositories/{repository_name}/artifacts/{reference}/additions/{addition}.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getAddition] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+  warning paths./replication/executions/{id}/tasks/{task_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getReplicationLog] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
+order sha256 a4a1214a4a3616f8a4a6ad54778732484a2812f6b11c9f5f79ca652154dbb990
+
+== convert 3.2.0
+issues: critical 0  warning 0  info 0
+output sha256 22bdd0f34c79fc3238c57d5d8d872abf381a9bb477a13355dcf3c37ed9381b70
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 7
+  warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+  warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
+  warning paths./projects/{project_name_or_id}/webhook/policies/{webhook_policy_id}/executions/{execution_id}/tasks/{task_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: GetLogsOfWebhookTask] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+  warning paths./projects/{project_name}/preheat/policies/{preheat_policy_name}/executions/{execution_id}/tasks/{task_id}/logs.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: GetPreheatLog] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+  warning paths./projects/{project_name}/repositories/{repository_name}/artifacts/{reference}/additions/vulnerabilities.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getVulnerabilitiesAddition] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+  warning paths./projects/{project_name}/repositories/{repository_name}/artifacts/{reference}/additions/{addition}.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getAddition] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+  warning paths./replication/executions/{id}/tasks/{task_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: getReplicationLog] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]
+order sha256 a1efb83d418440b70cfe6dfc1452182e8759482cd7809041f779803225086d0a
+
+== generate (client, server, types)
+refused: generator: a name that becomes a Go struct tag may use only letters, digits, spaces and !#$%&()*+-./:;<=>?@[]^_{|}~, because encoding/json would send the field under its Go name instead (a backtick is refused for the same reason, and so is the name - on its own, which omits a field): property "'os.features'" at $.definitions['Platform']; property "'os.version'" at $.definitions['Platform']
+
+== diff with itself
+changes 0
+
+== join with itself (accept-left)
+version 2.0
+collisions 336: 294 reported by a collision warning, 42 not reported
+warnings 294
+  messages 294  kinds 2
+  157 x warning schema_collision definitions: definitions '_' kept existing value: source <corpus>/harbor-swagger.yaml
+  137 x warning path_collision paths: path '_' kept existing value: <corpus>/harbor-swagger.yaml -> <corpus>/harbor-swagger.yaml
+  sha256 of all 294 lines 3b63e58c7374b8dcba7d7702284ccfb7e3b7b2775feb258c8692deed7c9991cd
+paths 137  operations 208  schemas 157
+output sha256 c1c8a6f43bb63d4d46c9c572b9987b2dad83aadaeb309f21da451a2ff19a7cae
+changes from source 0

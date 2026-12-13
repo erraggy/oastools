@@ -1,16 +1,16 @@
 ---
 name: corpus-test
-description: "Run corpus regression tests against real-world OpenAPI specs. Usage: /corpus-test [short]"
+description: "Run the TestCorpus_ tests outside integration/corpus and compare the corpus records against real-world OpenAPI specs. Usage: /corpus-test [short]"
 ---
 
 # corpus-test
 
-Run integration tests against the corpus of real-world OpenAPI specifications.
+Run the corpus tests against the real-world OpenAPI specifications: the `TestCorpus_` tests outside `integration/corpus` (`make test-corpus`), then the comparison of each document's record with `testdata/corpus/records` (`make corpus-check`). The `TestCorpus_` tests in `integration/corpus` need `-tags=integration` and are not run here.
 
 **Usage:**
 
-- `/corpus-test` — run all corpus tests
-- `/corpus-test short` — exclude large specs (faster)
+- `/corpus-test`: run the `TestCorpus_` tests, then compare the records
+- `/corpus-test short`: exclude large specs from the `TestCorpus_` tests (faster); the records are still compared
 
 ## Step 1: Check Corpus Availability
 
@@ -19,6 +19,8 @@ Use the Glob tool to check for corpus files:
 ```text
 pattern: testdata/corpus/*.{json,yaml,yml}
 ```
+
+Five documents are committed under `testdata/corpus/vendored/` and are always present; the pattern above finds the downloaded ones.
 
 If no corpus files found, download them:
 
@@ -41,6 +43,14 @@ make test-corpus
 ```bash
 make test-corpus-short
 ```
+
+Then, in either mode, compare the records:
+
+```bash
+make corpus-check
+```
+
+A record that differs from the committed one fails, naming the document and printing the difference. A document that is not downloaded is skipped and counted.
 
 Capture and analyze the output.
 

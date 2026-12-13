@@ -1,0 +1,43 @@
+document PayPalInvoicing  oas 3.0.3  json  sha256 b38ec179b0a904eed50825cd0b456e788569dc3fdb6efd08e131751f7cc19f52
+
+== parse
+version 3.0.3  format json
+errors 4  warnings 0
+  error: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string
+  error: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.minLength': expected integer, got string
+  error: parser: invalid type at 'components.schemas.refund_reference.properties.refund_id.maxLength': expected integer, got string
+  error: parser: invalid type at 'components.schemas.refund_reference.properties.refund_id.minLength': expected integer, got string
+paths 16  operations 22  schemas 131
+written back sha256 2b81dcf164653e48e68805b9664d4f898c2c5cd4f0ac89b3e801106232d0b70d
+
+== validate (strict)
+errors 4  warnings 0
+  error document: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string
+  error document: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.minLength': expected integer, got string
+  error document: parser: invalid type at 'components.schemas.refund_reference.properties.refund_id.maxLength': expected integer, got string
+  error document: parser: invalid type at 'components.schemas.refund_reference.properties.refund_id.minLength': expected integer, got string
+order sha256 a19ab8b5214514cc1e308b17dade1524773cc35d53ef7ac294be55762530fff1
+
+== fix (default fix types)
+refused: fixer: cannot fix: the output would leave out a value of the wrong type: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string
+
+== fix (all fix types)
+refused: fixer: cannot fix: the output would leave out a value of the wrong type: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string
+
+== convert 2.0
+refused: converter: source document has 4 parse error(s), cannot convert
+
+== convert 3.1.0
+refused: converter: source document has 4 parse error(s), cannot convert
+
+== convert 3.2.0
+refused: converter: source document has 4 parse error(s), cannot convert
+
+== generate (client, server, types)
+refused: generator: source document has a value of the wrong type: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string
+
+== diff with itself
+changes: refused: differ: source document has a value of the wrong type: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string
+
+== join with itself (accept-left)
+refused: joiner: parsedDocs[0].Errors is not empty: 4 errors found
