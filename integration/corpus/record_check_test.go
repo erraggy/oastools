@@ -161,7 +161,7 @@ func TestTrackedAsNamed(t *testing.T) {
 	}
 }
 
-// trackedNames lists the files git tracks directly in dir, by the repository
+// trackedNames lists the files git tracks under dir, by the repository
 // that holds dir whatever GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE name.
 func trackedNames(t *testing.T, dir string) ([]string, error) {
 	cmd := exec.CommandContext(t.Context(), "git", "-C", dir, "ls-files", "-z", "--", ".")
