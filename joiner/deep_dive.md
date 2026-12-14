@@ -63,8 +63,6 @@ foo: bar          # left out, and named in the warning
 x-owner: payments # kept
 ```
 
-The warning is given only where the parser kept the key, which it does for YAML input: it drops such a key from JSON input before the join sees it, so a JSON document's `foo` is left out with no warning.
-
 ```yaml
 # first.yaml                  # second.yaml
 x-audience: internal          x-audience: public
@@ -953,21 +951,6 @@ config.RenameTemplate = `{{if .IsShared}}{{range $i, $id := .AllOperationIDs}}{{
 ```
 
 ## Limitations
-
-### Operation Context for Base Document Schemas
-
-When using `WithOperationContext(true)`, only schemas from the RIGHT (incoming) documents receive operation-derived context. The LEFT (base) document's schemas do not have their operation references traced.
-
-This means for base document schemas, the following `RenameContext` fields will be empty:
-
-- `Path`, `Method`, `OperationID`, `Tags`
-- `UsageType`, `StatusCode`, `ParamName`, `MediaType`
-- `AllPaths`, `AllMethods`, `AllOperationIDs`, `AllTags`
-- `RefCount`, `PrimaryResource`, `IsShared`
-
-Only the core fields (`Name`, `Source`, `Index`) are populated for base document schemas.
-
-**Workaround**: If you need operation context for all schemas, consider restructuring your join order so the document with schemas requiring operation context is joined as the RIGHT document.
 
 ### OAS 2.0 Support
 

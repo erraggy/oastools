@@ -40,7 +40,7 @@ Pre-parsed workflows eliminate redundant parsing when processing multiple operat
 | `FixParsed()`      | 36x faster   |
 | `ApplyParsed()`    | 8x faster    |
 
-JSON marshaling is optimized for 25-32% better performance with 29-37% fewer allocations. See the [whitepaper performance section](whitepaper.md#17-performance-analysis) for detailed analysis.
+See the [whitepaper performance section](whitepaper.md#17-performance-analysis) for detailed analysis.
 
 ## 🔒 Type-Safe Document Cloning
 

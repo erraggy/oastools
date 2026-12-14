@@ -116,7 +116,7 @@ func SetupGenerateFlags() (*flag.FlagSet, *GenerateFlags) {
 	fs.BoolVar(&flags.NoSplitByPath, "no-split-by-path", false, "don't split files by path prefix")
 
 	// Server generation flags
-	fs.StringVar(&flags.ServerRouter, "server-router", "", "generate HTTP router (stdlib)")
+	fs.StringVar(&flags.ServerRouter, "server-router", "", "generate HTTP router (stdlib or chi)")
 	fs.BoolVar(&flags.ServerMiddleware, "server-middleware", false, "generate validation middleware using httpvalidator")
 	fs.BoolVar(&flags.ServerBinder, "server-binder", false, "generate parameter binding from validation results")
 	fs.BoolVar(&flags.ServerResponses, "server-responses", false, "generate typed response writers and error types")

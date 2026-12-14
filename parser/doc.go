@@ -39,10 +39,10 @@
 //
 // # Features and Security
 //
-// The parser validates operation IDs, status codes, and HTTP status codes. For
-// external references, it prevents path traversal attacks by restricting file
-// access to the base directory and subdirectories. Reference resolution caches
-// up to 100 documents by default to prevent memory exhaustion.
+// The parser validates operation IDs, status codes, and HTTP status codes. A
+// file $ref is read only inside the directory the caller named (see Where File
+// References Resolve). Reference resolution caches up to 100 documents by
+// default to prevent memory exhaustion.
 //
 // # Where a problem is reported
 //
@@ -157,7 +157,7 @@
 //		log.Fatal(err)
 //	}
 //	for _, warning := range result.Warnings {
-//		if strings.Contains(warning, "circular") {
+//		if strings.Contains(warning, "Circular references") {
 //			fmt.Println("Document contains circular references")
 //		}
 //	}
@@ -168,7 +168,10 @@
 //
 //   - MaxRefDepth: Maximum depth for nested $ref resolution (default: 100)
 //   - MaxCachedDocuments: Maximum external documents to cache (default: 100)
-//   - MaxFileSize: Maximum file size for external references (default: 10MB)
+//   - MaxFileSize: Maximum file size for external references (default: 10 MiB)
+//   - MaxResolvedNodes: Maximum nodes a resolved document may hold (default:
+//     5,000,000); past it the document is returned as written, with a warning
+//   - MaxInputSize: Maximum size of the document being parsed (default: 100 MiB)
 //
 // Configure limits using functional options:
 //

@@ -573,10 +573,8 @@ func WithSemanticDeduplication(enabled bool) Option {
 // populate operation-derived fields like Path, Method, OperationID, and Tags.
 // This enables templates like "{{.OperationID | pascalCase}}{{.Name}}".
 //
-// Limitation: Only schemas from the RIGHT (incoming) document receive operation
-// context. The LEFT (base) document's schemas do not have their references traced,
-// so RenameContext fields like Path, Method, OperationID, and Tags will be empty
-// for base document schemas.
+// The operation is read from the document that declared the schema being
+// renamed, whichever side of the collision that is.
 func WithOperationContext(enabled bool) Option {
 	return func(cfg *joinConfig) error {
 		cfg.operationContext = &enabled
