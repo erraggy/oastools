@@ -487,12 +487,12 @@ components:
 				}
 				a := doc.Components.Schemas["A"]
 				require.NotNil(t, a.MaxLength)
-				assert.Equal(t, 9007199254740993, *a.MaxLength)
+				assert.EqualValues(t, int64(9007199254740993), *a.MaxLength)
 				require.NotNil(t, a.MinLength)
-				assert.Equal(t, -9007199254740993, *a.MinLength)
+				assert.EqualValues(t, int64(-9007199254740993), *a.MinLength)
 				b := doc.Components.Schemas["B"].AllOf[0]
 				require.NotNil(t, b.MaxItems)
-				assert.Equal(t, 9223372036854775807, *b.MaxItems)
+				assert.EqualValues(t, int64(9223372036854775807), *b.MaxItems)
 			}},
 		{"a key the specification does not define is kept from JSON", `{"openapi":"3.0.3","info":{"title":"t","version":"1"},"paths":{},
  "components":{"schemas":{"A":{"type":"string","optional":true}}}}`,
@@ -540,7 +540,7 @@ func TestLargeJSONNumbersThatAreNoInt(t *testing.T) {
 	assert.Nil(t, schema.MaxLength)
 	assert.Nil(t, schema.MinLength)
 	require.NotNil(t, schema.MaxItems)
-	assert.Equal(t, 10000000000000000, *schema.MaxItems)
+	assert.EqualValues(t, int64(10000000000000000), *schema.MaxItems)
 }
 
 // A security requirement written with no value still makes authentication

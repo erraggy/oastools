@@ -632,8 +632,9 @@ func faultNumber(m map[string]any, key string, f *faults) {
 // A JSON number reaches the check as a float64, which holds an integer exactly
 // only below 2^53. A larger one is recorded for readExactIntegers, which reads
 // its digits; one written with a fraction or an exponent stays the float64, so
-// the few hundred just below the int limit are rounded up past it and reported,
-// and a fraction too small for a float64 to hold is dropped.
+// the few hundred just below the upper int limit are rounded up past it and
+// reported, those just past the lower limit are rounded onto it and read as
+// it, and a fraction too small for a float64 to hold is dropped.
 func faultInt(m map[string]any, key string, f *faults) {
 	v, ok := m[key]
 	if !ok || v == nil {
