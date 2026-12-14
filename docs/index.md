@@ -93,7 +93,7 @@ All packages include comprehensive documentation with runnable examples. See ind
 
 ??? note "Performance"
 
-    Pre-parsed workflows are 11–150x faster. JSON marshaling optimized for 25-32% better performance. 340+ benchmarks track regressions. See the [whitepaper performance section](whitepaper.md#17-performance-analysis) for detailed analysis.
+    Pre-parsed workflows are 8–54x faster on a small document. JSON marshaling optimized for 25-32% better performance. 340+ benchmarks track regressions. See the [whitepaper performance section](whitepaper.md#17-performance-analysis) for detailed analysis.
 
 ??? note "Enterprise-Ready"
 

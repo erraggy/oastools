@@ -76,6 +76,20 @@ func BenchmarkFixWithInferTypes(b *testing.B) {
 	}
 }
 
+// BenchmarkFixFile benchmarks fixing a document read from a file, the pair of
+// BenchmarkFixParsed/SmallOAS3.
+func BenchmarkFixFile(b *testing.B) {
+	f := New()
+	f.InferTypes = false
+
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := f.Fix(smallOAS3Path); err != nil {
+			b.Fatalf("Failed to fix: %v", err)
+		}
+	}
+}
+
 // BenchmarkFixParsed benchmarks fixing already-parsed documents
 func BenchmarkFixParsed(b *testing.B) {
 	tests := []struct {

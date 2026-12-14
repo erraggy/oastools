@@ -481,7 +481,7 @@ result, err := validator.ValidateWithOptions(
     validator.WithStrictMode(true),
 )
 
-// Pre-parsed for performance (31x faster)
+// Pre-parsed for performance (25x faster)
 parsed, _ := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
 result, err := validator.ValidateWithOptions(
     validator.WithParsed(*parsed),
@@ -1875,12 +1875,14 @@ The most significant performance gain comes from the parse-once pattern. When th
 
 | Operation | Standard | Pre-Parsed | Speedup |
 |-----------|----------|------------|---------|
-| [Validate](#5-validator-package) | 135 μs | 4.8 μs | 31x |
-| [Convert](#7-converter-package) | 152 μs | 3.2 μs | 47x |
-| [Join](#8-joiner-package) (2 docs) | 110 μs | 732 ns | 150x |
-| [Diff](#10-differ-package) | 280 μs | 12.7 μs | 81x |
-| [Fix](#6-fixer-package) | 140 μs | 2.8 μs | ~60x |
-| [Apply](#9-overlay-package) (overlay) | 120 μs | ~8 μs | ~11x |
+| [Validate](#5-validator-package) | 142 μs | 5.6 μs | 25x |
+| [Convert](#7-converter-package) (2.0 to 3.0) | 140 μs | 6.6 μs | 21x |
+| [Join](#8-joiner-package) (2 docs) | 205 μs | 3.8 μs | 54x |
+| [Diff](#10-differ-package) | 415 μs | 14.6 μs | 28x |
+| [Fix](#6-fixer-package) | 140 μs | 3.9 μs | 36x |
+| [Apply](#9-overlay-package) (overlay) | 258 μs | 30.5 μs | 8x |
+
+Measured on the small benchmark fixture (Apple M4, Go 1.26). The gain is smaller on a larger document, where the operation itself is a larger share of the work: validation is 17x faster pre-parsed on the large fixture.
 
 **Usage Pattern:**
 
@@ -2346,7 +2348,7 @@ oastools represents a comprehensive solution for OpenAPI tooling in the Go ecosy
 
 **Native Overlay Support:** First-class implementation of the [OpenAPI Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html) enables declarative transformations that integrate throughout the toolkit.
 
-**Performance Optimization:** The parse-once pattern, code-generated deep copy methods, JSON fast-path, and streaming extension extraction deliver 9-150x speedups for common workflows with up to 93% memory reduction for large JSON specifications.
+**Performance Optimization:** The parse-once pattern, code-generated deep copy methods, JSON fast-path, and streaming extension extraction deliver 8-54x speedups for common workflows with up to 93% memory reduction for large JSON specifications.
 
 **Security-First Design:** Comprehensive [OAuth2](https://datatracker.ietf.org/doc/html/rfc6749), [PKCE](https://datatracker.ietf.org/doc/html/rfc7636), and OIDC support in generated clients, combined with v1.52.0 security hardening across the MCP server, parser, validator, and generator, addresses both code generation security and runtime protection.
 
