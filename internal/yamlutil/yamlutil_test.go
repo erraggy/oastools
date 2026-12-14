@@ -64,7 +64,6 @@ m:
 			assert.Equal(t, tt.want, dup.Keys)
 			assert.False(t, dup.More)
 			assert.Nil(t, out)
-
 		})
 	}
 }
@@ -101,9 +100,12 @@ get: 2
 // Keys of different kinds are different keys even when neither has text, as an
 // empty string and an empty list have none.
 func TestUniqueKeysTellsKindsApart(t *testing.T) {
+	const emptyTextAndEmptyList = `"": 1
+[]: 2
+`
 	for name, doc := range map[string]string{
-		"in a small mapping": "\"\": 1\n[]: 2\n",
-		"in a large mapping": "\"\": 1\n[]: 2\n" + manyKeys(3*smallMapping, -1),
+		"in a small mapping": emptyTextAndEmptyList,
+		"in a large mapping": emptyTextAndEmptyList + manyKeys(3*smallMapping, -1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			var root yaml.Node
@@ -141,9 +143,11 @@ func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
 	assert.Contains(t, err.Error(), `line 3: mapping key "k" already defined at line 2`)
 	assert.Contains(t, err.Error(), "no further keys were checked")
 
-	small := "k: 1\nk: 2\n"
-	require.Error(t, Unmarshal([]byte(small), &out))
-	assert.EqualError(t, Unmarshal([]byte(small), &out), "yaml: a mapping holds a key more than once:\n  line 2: mapping key \"k\" already defined at line 1")
+	small := `k: 1
+k: 2
+`
+	assert.EqualError(t, Unmarshal([]byte(small), &out), `yaml: a mapping holds a key more than once:
+  line 2: mapping key "k" already defined at line 1`)
 }
 
 // Refusing a mapping that repeats a key costs memory in proportion to the
@@ -161,7 +165,7 @@ func TestRepeatedKeysAreRefusedCheaply(t *testing.T) {
 // of up to smallMapping keys.
 func TestUniqueKeysAllocatesNothingForSmallMappings(t *testing.T) {
 	var root yaml.Node
-	require.NoError(t, yaml.Unmarshal([]byte(manyKeys(16, -1)), &root))
+	require.NoError(t, yaml.Unmarshal([]byte(manyKeys(smallMapping, -1)), &root))
 	assert.Zero(t, testing.AllocsPerRun(10, func() { checked = UniqueKeys(&root) }))
 	assert.NoError(t, checked)
 }
@@ -193,7 +197,9 @@ func TestUnmarshalRefusesTwoKeysForOneField(t *testing.T) {
 	var out struct {
 		Overlay string `yaml:"overlay"`
 	}
-	err := Unmarshal([]byte("overlay: 1.0.0\n!!binary b3ZlcmxheQ==: 9.9.9\n"), &out)
+	err := Unmarshal([]byte(`overlay: 1.0.0
+!!binary b3ZlcmxheQ==: 9.9.9
+`), &out)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "already set")
 }

@@ -464,8 +464,8 @@ components:
 }
 
 // TestResolveRefsDoesNotChangeWhatADocumentHolds parses documents holding no
-// $ref with and without reference resolution, which used to select a different
-// decoder (#810).
+// $ref with and without reference resolution, which must build the same
+// document (#810).
 func TestResolveRefsDoesNotChangeWhatADocumentHolds(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -755,6 +755,30 @@ func TestExtensionObjectUnderPathsIsCheckedAsAPathItem(t *testing.T) {
 	assert.Contains(t, faults, "parser: invalid type at 'paths.x-meta.summary': expected string, got number")
 	item := doc.Paths["x-meta"]
 	require.NotNil(t, item)
+	assert.Equal(t, map[string]any{"other": "kept"}, item.Extra)
 	require.NotNil(t, item.Get)
 	assert.EqualValues(t, int64(9007199254740993), *item.Get.Parameters[0].Schema.MaxLength)
+}
+
+// encoding/json places a key spelled in another case in the field, so the
+// types' own UnmarshalJSON does not keep that key in Extra as well: a second
+// copy would be written back beside the field and could replace it on the next
+// read.
+func TestUnmarshalJSONDoesNotKeepAKeyItPlacedInAField(t *testing.T) {
+	var info Info
+	require.NoError(t, json.Unmarshal([]byte(`{"title":"t","version":"1","termsOfservice":"old","toKen":1,"x-Title":2}`), &info))
+	assert.Equal(t, "old", info.TermsOfService)
+	assert.Equal(t, map[string]any{"toKen": 1.0, "x-Title": 2.0}, info.Extra)
+
+	info.TermsOfService = "new"
+	written, err := json.Marshal(&info)
+	require.NoError(t, err)
+	var again Info
+	require.NoError(t, json.Unmarshal(written, &again))
+	assert.Equal(t, "new", again.TermsOfService)
+
+	var flow OAuthFlow
+	require.NoError(t, json.Unmarshal([]byte(`{"toKenUrl":"https://example.com/token","SCOPES":{}}`), &flow))
+	assert.Equal(t, "https://example.com/token", flow.TokenURL)
+	assert.Nil(t, flow.Extra)
 }

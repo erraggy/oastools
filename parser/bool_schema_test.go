@@ -9,9 +9,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// boolSchemaSpecs is the same document in both source formats. parser keeps
-// separate YAML and JSON decode paths, so anything asserted about decoding has
-// to be asserted twice or it covers half the surface.
+// boolSchemaSpecs is the same document in both source formats. A parse reads
+// YAML and JSON into its generic map separately before decodeFromMap builds the
+// document, so anything asserted about decoding has to be asserted for both
+// formats or it covers half the surface.
 var boolSchemaSpecs = map[string]string{
 	"yaml": `
 openapi: 3.2.0
@@ -81,9 +82,10 @@ func TestBoolSchemaDecodes(t *testing.T) {
 	}
 }
 
-// TestBoolSchemaSurvivesResolveRefs covers the third decode path. decodeFromMap
-// is map-driven, so before decodeSchemaValue existed it dropped a boolean value
-// silently — the schema simply was not there, with no error to say so.
+// TestBoolSchemaSurvivesResolveRefs parses with reference resolution on and
+// checks that decodeFromMap, which builds every parsed document, keeps a
+// boolean schema: decodeSchemaValue reads the boolean, and a schema it dropped
+// would simply be missing, with no error to say so.
 func TestBoolSchemaSurvivesResolveRefs(t *testing.T) {
 	p := New()
 	p.ResolveRefs = true
@@ -96,7 +98,7 @@ func TestBoolSchemaSurvivesResolveRefs(t *testing.T) {
 	assert.Len(t, doc.Components.Schemas, 4, "a boolean schema was dropped")
 	for name, want := range map[string]bool{"anything": true, "nothing": false} {
 		schema := doc.Components.Schemas[name]
-		require.NotNil(t, schema, "%s: dropped by the ResolveRefs decode path", name)
+		require.NotNil(t, schema, "%s: dropped with references resolved", name)
 		got, isBool := schema.IsBool()
 		assert.True(t, isBool, "%s: not reported as a boolean schema", name)
 		assert.Equal(t, want, got, "%s: wrong boolean value", name)

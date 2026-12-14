@@ -50,7 +50,8 @@ The parser automatically detects format from:
 
 Every parser struct carries an `Extra` map. It holds each key of the object that
 the struct has no field for: a specification extension (`x-...`) and any other
-key, from YAML and from JSON alike.
+key, from YAML and from JSON alike. `Responses` is the exception: its `Extra`
+holds extensions only, and every other key is a response in `Codes`.
 
 ```yaml
 components:
@@ -75,8 +76,9 @@ The types' own `UnmarshalJSON` and `UnmarshalYAML` methods, which
 keys. They are not a parse, though, and each library applies its own rules to
 the values:
 
-- `encoding/json` matches a field name ignoring case, so there `MaxLength` also
-  sets the field.
+- `encoding/json` matches a field name ignoring case, so there `MaxLength` sets
+  the field and is not kept in `Extra`, where a parse keeps it in `Extra` and
+  leaves the field unset.
 - `encoding/json` returns an error for a value of the wrong type, and for
   `3.0` in an integer field, where a parse reports the first in
   `ParseResult.Errors` and reads the second as 3.

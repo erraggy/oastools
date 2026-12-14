@@ -412,6 +412,7 @@ func TestScanUndeclared(t *testing.T) {
 		{`{"unknown":}`, nil, false},
 		{`{"unknown": 1`, nil, false},
 		{`[1]`, nil, false},
+		{"{\"x-\xff\": 1}", nil, false},
 	}
 	for _, tt := range tests {
 		extra, ok := scanUndeclared([]byte(tt.data), declaresNameAndValue)

@@ -9,9 +9,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// callbackRefSpecs is the same document in both source formats. parser keeps
-// separate YAML and JSON decode paths, so anything asserted about decoding has
-// to be asserted twice or it covers half the surface.
+// callbackRefSpecs is the same document in both source formats. A parse reads
+// YAML and JSON into its generic map separately before decodeFromMap builds the
+// document, so anything asserted about decoding has to be asserted for both
+// formats or it covers half the surface.
 //
 // Both positions a `callbacks` object can occupy carry both forms an entry can
 // take, and one reference has a sibling field so the classification is shown to
@@ -125,14 +126,14 @@ func TestCallbackRefsDecode(t *testing.T) {
 	}
 }
 
-// TestCallbackRefsUnderResolveRefs covers the third decode path, which sees a
-// document the resolver has already rewritten.
+// TestCallbackRefsUnderResolveRefs parses with reference resolution on, so
+// decodeFromMap sees a document the resolver has already rewritten.
 //
 // A reference it could resolve is gone by then, replaced by what it pointed at,
 // which is what ResolveRefs is for and what every other reference form does. One
 // it could not resolve arrives at decodeFromMap intact, and that is the case
-// worth pinning: the map path drops a value whose shape it does not expect, with
-// no error to say so.
+// worth pinning: decodeFromMap drops a value whose shape it does not expect,
+// with no error to say so.
 func TestCallbackRefsUnderResolveRefs(t *testing.T) {
 	t.Run("a resolvable reference is inlined", func(t *testing.T) {
 		for _, format := range []string{"yaml", "json"} {
@@ -179,7 +180,7 @@ func TestCallbackRefsUnderResolveRefs(t *testing.T) {
 				op := doc.Paths["/things"].Post
 				require.NotNil(t, op)
 				require.Contains(t, op.CallbackRefs, "referenced",
-					"the map decode path dropped a reference-form callback")
+					"decodeFromMap dropped a reference-form callback")
 				assert.Equal(t, "#/components/callbacks/missing", op.CallbackRefs["referenced"].Ref)
 			})
 		}
@@ -274,7 +275,7 @@ func objectAt(t *testing.T, node map[string]any, keys ...string) map[string]any 
 }
 
 // danglingCallbackRefSpecs holds a single reference-form callback whose target
-// does not exist, so the resolver leaves it alone and it reaches the decode paths
+// does not exist, so the resolver leaves it alone and it reaches decodeFromMap
 // as written.
 var danglingCallbackRefSpecs = map[string]string{
 	"yaml": `
@@ -311,10 +312,11 @@ components:
 }`,
 }
 
-// TestCallbackObjectPresenceSurvivesDecoding pins the rule the three paths agree
-// on: Callbacks is non-nil exactly when the document carried a `callbacks` key,
-// whether or not every entry in it turned out to be a reference. A caller cannot
-// otherwise tell an absent `callbacks` from one holding only references.
+// TestCallbackObjectPresenceSurvivesDecoding pins the rule every parse follows,
+// from YAML or JSON and with reference resolution off or on: Callbacks is
+// non-nil exactly when the document carried a `callbacks` key, whether or not
+// every entry in it turned out to be a reference. A caller cannot otherwise
+// tell an absent `callbacks` from one holding only references.
 func TestCallbackObjectPresenceSurvivesDecoding(t *testing.T) {
 	cases := map[string]struct {
 		specs    map[string]string

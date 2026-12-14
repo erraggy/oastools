@@ -116,9 +116,8 @@ func TestValidateDiscriminatorFormCheckedOnNestedSchemas(t *testing.T) {
 	// The check hangs off the recursive schema walk, so it has to fire on
 	// schemas nested well below a definition's root.
 	//
-	// This nests through allOf rather than items because the YAML decode path
-	// leaves items as a raw map, so the validator never descends into it —
-	// see erraggy/oastools#396.
+	// This nests through allOf, a different keyword from the items case that
+	// erraggy/oastools#396 covers.
 	spec := `openapi: 3.0.3
 info:
   title: Nested string discriminator

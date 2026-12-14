@@ -128,8 +128,9 @@ func (f *faults) addRounded(key string) {
 	node.child(faultSeg{key: key}).here = true
 }
 
-// dateNode is a position in the document on the way to a date to be read as
-// text. A tree of them shares what paths share, so no path is spelled out.
+// dateNode is a position in the document on the way to a value to be read a
+// second time: a date to be read as text, or an integer to be read from its
+// digits. A tree of them shares what paths share, so no path is spelled out.
 type dateNode struct {
 	here  bool
 	keys  map[string]*dateNode
@@ -442,7 +443,8 @@ func exactIntegers(at *dateNode, data, literals any) bool {
 }
 
 // exactInteger replaces holder[key] by the int that written names, and reports
-// whether it replaced it.
+// whether it replaced it. A literal below the int range that was rounded onto the
+// limit is replaced by the next float64 down, so that the check reports it.
 func exactInteger(holder map[string]any, key string, written any) bool {
 	literal, ok := written.(json.Number)
 	if !ok {
@@ -845,8 +847,8 @@ func faultSchemaOrBool(m map[string]any, key string, f *faults) {
 	faultSchema(v, f)
 }
 
-// faultPaths checks a Paths Object: every entry that is not an extension holds a
-// Path Item.
+// faultPaths checks a Paths Object: every entry holds a Path Item, an
+// extension's included, since decodePaths reads each object as one.
 func faultPaths(m map[string]any, key string, f *faults) {
 	v, ok := m[key]
 	if !ok || v == nil {

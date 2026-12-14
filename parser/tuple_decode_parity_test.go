@@ -1,9 +1,10 @@
-// tuple_decode_parity_test.go pins the three decode paths to the same reading of
-// an OAS 2.0 tuple-form items field: YAML through promoteYAMLSchemaOrBool, JSON
-// through promoteSchemaOrBool, and the map decode through decodeSchemaOrBool,
-// which is what ResolveRefs uses. The form is positional, so an element a path
-// declines to represent must still hold its index: dropping one renumbers every
-// element after it and the document means something else (#510).
+// tuple_decode_parity_test.go pins a parse to one reading of an OAS 2.0
+// tuple-form items field, whether the document is YAML or JSON and whether
+// references are resolved. Every parse builds the document with decodeFromMap,
+// which reads the field through decodeSchemaOrBool. The form is positional, so
+// an element the decoder declines to represent must still hold its index:
+// dropping one renumbers every element after it and the document means
+// something else (#510).
 package parser
 
 import (
@@ -40,7 +41,7 @@ const tupleParityJSON = `{
   }
 }`
 
-// assertParityTuple states the one reading all three paths must produce.
+// assertParityTuple states the one reading every parse must produce.
 func assertParityTuple(t *testing.T, items any) {
 	t.Helper()
 
@@ -68,9 +69,9 @@ func TestTupleDecodeParityAcrossPaths(t *testing.T) {
 	}{
 		{name: "YAML", src: tupleParityYAML},
 		{name: "JSON", src: tupleParityJSON},
-		{name: "YAML with ResolveRefs, the map decode", src: tupleParityYAML,
+		{name: "YAML with refs resolved", src: tupleParityYAML,
 			opts: []Option{WithResolveRefs(true)}},
-		{name: "JSON with ResolveRefs, the map decode", src: tupleParityJSON,
+		{name: "JSON with refs resolved", src: tupleParityJSON,
 			opts: []Option{WithResolveRefs(true)}},
 	}
 

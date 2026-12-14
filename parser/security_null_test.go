@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A security requirement with no scopes written still requires its scheme. The
-// map decoder reads a document with references resolved, or with a type fault
-// anywhere, and has to keep the key as the struct decoders do.
+// A security requirement with no scopes written still requires its scheme. A
+// parse builds the document with decodeFromMap, and has to keep the key whether
+// references are resolved or not.
 func TestNullEntriesKeptByEveryDecoder(t *testing.T) {
 	spec := []byte(`
 openapi: 3.1.0
@@ -23,8 +23,8 @@ components:
     A: {dependentRequired: {x: }}
 `)
 	for name, opts := range map[string][]Option{
-		"struct":   {WithBytes(spec)},
-		"resolved": {WithBytes(spec), WithResolveRefs(true)},
+		"unresolved": {WithBytes(spec)},
+		"resolved":   {WithBytes(spec), WithResolveRefs(true)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			result, err := ParseWithOptions(opts...)

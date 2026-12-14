@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"unicode/utf8"
 )
 
 // MarshalWithExtras marshals a base map while merging in extension fields.
@@ -153,8 +154,9 @@ func SetSchemaConstraints(m map[string]any, c SchemaConstraints) {
 // other key the type has no field for. It returns nil when there is none, and for
 // data that is not an object.
 //
-// The object's own keys are scanned first, without decoding a value, and data is
-// decoded only when the scan finds a key to keep.
+// The object's own keys are scanned first, without decoding a value. Only the
+// values to keep are decoded; the whole object is decoded only when a key is
+// written with an escape.
 //
 // Example:
 //
@@ -195,7 +197,7 @@ func ExtractUndeclared(data []byte, declared func(key []byte) bool) map[string]a
 // scanUndeclared walks the members of the JSON object in data and decodes the
 // value of each key that declared refuses. ok is false when it meets a key
 // written with an escape or text that is not well formed, which it does not
-// read.
+// read, or a key to keep that is not valid UTF-8.
 func scanUndeclared(data []byte, declared func(key []byte) bool) (extra map[string]any, ok bool) {
 	i := skipJSONSpace(data, 0)
 	if i >= len(data) || data[i] != '{' {
@@ -235,6 +237,11 @@ func scanUndeclared(data []byte, declared func(key []byte) bool) (extra map[stri
 			return nil, false
 		}
 		if key := data[start:end]; !declared(key) {
+			if !utf8.Valid(key) {
+				// The decoder replaces what is not UTF-8, so the key it
+				// would keep is not these bytes.
+				return nil, false
+			}
 			if extra == nil {
 				extra = make(map[string]any)
 			}

@@ -72,9 +72,9 @@ func faultPathsOf(t *testing.T, errs []error) []string {
 	return out
 }
 
-// A wrong-typed value gets the same verdict from the YAML decoder, the JSON
-// decoder and the resolved-refs decoder: an error at its path and an empty
-// field, with the rest of the document returned.
+// A wrong-typed value gets the same verdict from a parse of YAML or JSON, with
+// reference resolution off or on: an error at its path and an empty field, with
+// the rest of the document returned.
 func TestWrongTypedValueAgreesAcrossDecoders(t *testing.T) {
 	jsonSpec := toJSON(t, wrongTypedSpec)
 	for name, parse := range map[string]func() (*ParseResult, error){

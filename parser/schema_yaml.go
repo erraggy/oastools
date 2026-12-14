@@ -63,8 +63,8 @@ func (s *Schema) UnmarshalYAML(node *yaml.Node) error {
 //
 // parent is the mapping the field was decoded from and key its spec name, so the
 // field's own node can be decoded rather than the generic map. That routes the
-// nested schema back through this method, giving it the same decoding — and the
-// same errors — as a top-level one.
+// nested schema back through this method, giving it the same decoding, and the
+// same errors, as a top-level one.
 func promoteYAMLSchemaOrBool(v any, parent *yaml.Node, key string) (any, error) {
 	switch v.(type) {
 	case map[string]any, []any:

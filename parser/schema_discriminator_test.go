@@ -12,8 +12,10 @@ import (
 // The Schema Object's discriminator is a bare string in OAS 2.0 and an object
 // in OAS 3.0+. One Go type serves both, so every decode path has to recognize
 // both spellings and every encode path has to reproduce the one it was given.
-// The parser has three independent decode paths: encoding/json, YAML, and the
-// generated decodeFromMap used when ResolveRefs is enabled.
+// A parse builds the document with the generated decodeFromMap, with or without
+// reference resolution; json.Unmarshal and yaml.Unmarshal into a Discriminator
+// or Schema use the type's own unmarshal methods, which the tests calling them
+// directly cover.
 
 func TestDiscriminatorUnmarshalJSONStringForm(t *testing.T) {
 	var d Discriminator
@@ -146,8 +148,9 @@ func TestDiscriminatorMarshalYAMLRoundTrip(t *testing.T) {
 }
 
 func TestDiscriminatorDecodeFromMap(t *testing.T) {
-	// decodeFromMap is the path taken when ResolveRefs is enabled. Before the
-	// string form was handled here it was silently dropped rather than erroring.
+	// decodeFromMap builds every parsed document, so it has to read the string
+	// form as well as the object form; a form it misread would be dropped with
+	// no error.
 	tests := []struct {
 		name           string
 		value          any
@@ -207,8 +210,8 @@ func TestParseOAS2StringDiscriminator(t *testing.T) {
 }
 
 func TestParseOAS2StringDiscriminatorWithResolvedRefs(t *testing.T) {
-	// ResolveRefs swaps in decodeFromMap, a decode path the plain Parse tests
-	// never reach.
+	// The same document as above, parsed with reference resolution on, so the
+	// string form has to survive the resolver as well as decodeFromMap.
 	p := New()
 	p.ResolveRefs = true
 

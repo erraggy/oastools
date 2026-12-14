@@ -247,22 +247,22 @@ paths:
 // must not stop an invalid status code being reported when `responses` *is*
 // present.
 //
-// The check that fires is the structure validator's, for every decode path
-// alike: each one keeps a key that is no legal status code, and
-// validateStructure reports it into ParseResult.Errors.
+// The check that fires is the structure validator's: a parse keeps a key that
+// is no legal status code, and validateStructure reports it into
+// ParseResult.Errors.
 //
 // Asserting where the diagnostic arrives, and not only its message, is
 // deliberate. Moving it back out of ParseResult.Errors would change
 // ParseBytes's contract, and this test should fail if that happens so the move
 // is a decision rather than a side effect.
-// TestResponsesInvalidStatusCodeIsReportedOnEveryDecodePath covers all three
-// decoders against the same input.
+// TestResponsesInvalidStatusCodeIsReportedOnEveryDecodePath covers the same
+// input with reference resolution off and on.
 func TestOperationResponsesStatusCodesStillChecked(t *testing.T) {
 	const want = "invalid status code '999'"
 
-	// paths.go and paths_json.go implement this check separately, so both are
-	// exercised — the same document in each source format. Covering only YAML
-	// would leave the JSON decoder's copy free to drift.
+	// The same document in each source format, since a parse reads YAML and
+	// JSON separately before decodeFromMap builds the document. Covering only
+	// YAML would leave the JSON reading free to drift.
 	tests := []struct {
 		name string
 		spec string

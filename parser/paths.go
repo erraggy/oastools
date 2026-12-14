@@ -82,9 +82,8 @@ type Operation struct {
 type Responses struct {
 	Default *Response            `yaml:"default,omitempty" json:"default,omitempty"`
 	Codes   map[string]*Response `yaml:"-" json:"-"` // Handled by custom marshaler
-	// Extra holds each key of the object that has no field here: the specification
-	// extensions (keys starting with "x-") and any key the specification does not
-	// define.
+	// Extra holds the specification extensions (keys starting with "x-"). Any
+	// other key that is not `default` is held in Codes, a status code or not.
 	// The Responses Object admits them like any other OAS object, and they are
 	// not status codes, so they are held apart from Codes: a caller ranging
 	// Codes is asking about status codes and must not be handed an extension.

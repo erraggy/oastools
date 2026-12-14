@@ -6,7 +6,10 @@
 
 package parser
 
-import "github.com/erraggy/oastools/internal/httputil"
+import (
+	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/stringutil"
+)
 
 func (x *Components) decodeFromMap(m map[string]any) {
 	if sub, ok := m["schemas"].(map[string]any); ok {
@@ -149,8 +152,21 @@ func declaresComponents(key string) bool {
 	return false
 }
 
-// declaresComponentsJSON is declaresComponents for a key read from JSON bytes.
-func declaresComponentsJSON(key []byte) bool { return declaresComponents(string(key)) }
+// declaresComponentsJSON reports whether encoding/json places key in a field of
+// Components, which it does for a name spelled in another case too.
+func declaresComponentsJSON(key []byte) bool {
+	if declaresComponents(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "CALLBACKS", "EXAMPLES", "HEADERS", "LINKS", "MEDIATYPES", "PARAMETERS", "PATHITEMS", "REQUESTBODIES", "RESPONSES", "SCHEMAS", "SECURITYSCHEMES":
+		return true
+	}
+	return false
+}
 
 // checkComponents reports each value of m that decodeFromMap cannot place in
 // Components because its type is wrong.
@@ -349,8 +365,21 @@ func declaresContact(key string) bool {
 	return false
 }
 
-// declaresContactJSON is declaresContact for a key read from JSON bytes.
-func declaresContactJSON(key []byte) bool { return declaresContact(string(key)) }
+// declaresContactJSON reports whether encoding/json places key in a field of
+// Contact, which it does for a name spelled in another case too.
+func declaresContactJSON(key []byte) bool {
+	if declaresContact(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "EMAIL", "NAME", "URL":
+		return true
+	}
+	return false
+}
 
 // checkContact reports each value of m that decodeFromMap cannot place in
 // Contact because its type is wrong.
@@ -385,8 +414,21 @@ func declaresDiscriminator(key string) bool {
 	return false
 }
 
-// declaresDiscriminatorJSON is declaresDiscriminator for a key read from JSON bytes.
-func declaresDiscriminatorJSON(key []byte) bool { return declaresDiscriminator(string(key)) }
+// declaresDiscriminatorJSON reports whether encoding/json places key in a field of
+// Discriminator, which it does for a name spelled in another case too.
+func declaresDiscriminatorJSON(key []byte) bool {
+	if declaresDiscriminator(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "DEFAULTMAPPING", "MAPPING", "PROPERTYNAME":
+		return true
+	}
+	return false
+}
 
 // checkDiscriminator reports each value of m that decodeFromMap cannot place in
 // Discriminator because its type is wrong.
@@ -461,8 +503,21 @@ func declaresEncoding(key string) bool {
 	return false
 }
 
-// declaresEncodingJSON is declaresEncoding for a key read from JSON bytes.
-func declaresEncodingJSON(key []byte) bool { return declaresEncoding(string(key)) }
+// declaresEncodingJSON reports whether encoding/json places key in a field of
+// Encoding, which it does for a name spelled in another case too.
+func declaresEncodingJSON(key []byte) bool {
+	if declaresEncoding(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "ALLOWRESERVED", "CONTENTTYPE", "ENCODING", "EXPLODE", "HEADERS", "ITEMENCODING", "PREFIXENCODING", "STYLE":
+		return true
+	}
+	return false
+}
 
 // checkEncoding reports each value of m that decodeFromMap cannot place in
 // Encoding because its type is wrong.
@@ -562,8 +617,21 @@ func declaresExample(key string) bool {
 	return false
 }
 
-// declaresExampleJSON is declaresExample for a key read from JSON bytes.
-func declaresExampleJSON(key []byte) bool { return declaresExample(string(key)) }
+// declaresExampleJSON reports whether encoding/json places key in a field of
+// Example, which it does for a name spelled in another case too.
+func declaresExampleJSON(key []byte) bool {
+	if declaresExample(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "DATAVALUE", "DESCRIPTION", "EXTERNALVALUE", "SERIALIZEDVALUE", "SUMMARY", "VALUE":
+		return true
+	}
+	return false
+}
 
 // checkExample reports each value of m that decodeFromMap cannot place in
 // Example because its type is wrong.
@@ -599,8 +667,21 @@ func declaresExternalDocs(key string) bool {
 	return false
 }
 
-// declaresExternalDocsJSON is declaresExternalDocs for a key read from JSON bytes.
-func declaresExternalDocsJSON(key []byte) bool { return declaresExternalDocs(string(key)) }
+// declaresExternalDocsJSON reports whether encoding/json places key in a field of
+// ExternalDocs, which it does for a name spelled in another case too.
+func declaresExternalDocsJSON(key []byte) bool {
+	if declaresExternalDocs(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "DESCRIPTION", "URL":
+		return true
+	}
+	return false
+}
 
 // checkExternalDocs reports each value of m that decodeFromMap cannot place in
 // ExternalDocs because its type is wrong.
@@ -685,8 +766,21 @@ func declaresHeader(key string) bool {
 	return false
 }
 
-// declaresHeaderJSON is declaresHeader for a key read from JSON bytes.
-func declaresHeaderJSON(key []byte) bool { return declaresHeader(string(key)) }
+// declaresHeaderJSON reports whether encoding/json places key in a field of
+// Header, which it does for a name spelled in another case too.
+func declaresHeaderJSON(key []byte) bool {
+	if declaresHeader(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "COLLECTIONFORMAT", "CONTENT", "DEFAULT", "DEPRECATED", "DESCRIPTION", "ENUM", "EXAMPLE", "EXAMPLES", "EXCLUSIVEMAXIMUM", "EXCLUSIVEMINIMUM", "EXPLODE", "FORMAT", "ITEMS", "MAXITEMS", "MAXLENGTH", "MAXIMUM", "MINITEMS", "MINLENGTH", "MINIMUM", "MULTIPLEOF", "PATTERN", "REQUIRED", "SCHEMA", "STYLE", "TYPE", "UNIQUEITEMS":
+		return true
+	}
+	return false
+}
 
 // checkHeader reports each value of m that decodeFromMap cannot place in
 // Header because its type is wrong.
@@ -797,8 +891,21 @@ func declaresInfo(key string) bool {
 	return false
 }
 
-// declaresInfoJSON is declaresInfo for a key read from JSON bytes.
-func declaresInfoJSON(key []byte) bool { return declaresInfo(string(key)) }
+// declaresInfoJSON reports whether encoding/json places key in a field of
+// Info, which it does for a name spelled in another case too.
+func declaresInfoJSON(key []byte) bool {
+	if declaresInfo(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "CONTACT", "DESCRIPTION", "LICENSE", "SUMMARY", "TERMSOFSERVICE", "TITLE", "VERSION":
+		return true
+	}
+	return false
+}
 
 // checkInfo reports each value of m that decodeFromMap cannot place in
 // Info because its type is wrong.
@@ -872,8 +979,21 @@ func declaresItems(key string) bool {
 	return false
 }
 
-// declaresItemsJSON is declaresItems for a key read from JSON bytes.
-func declaresItemsJSON(key []byte) bool { return declaresItems(string(key)) }
+// declaresItemsJSON reports whether encoding/json places key in a field of
+// Items, which it does for a name spelled in another case too.
+func declaresItemsJSON(key []byte) bool {
+	if declaresItems(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "COLLECTIONFORMAT", "DEFAULT", "ENUM", "EXCLUSIVEMAXIMUM", "EXCLUSIVEMINIMUM", "FORMAT", "ITEMS", "MAXITEMS", "MAXLENGTH", "MAXIMUM", "MINITEMS", "MINLENGTH", "MINIMUM", "MULTIPLEOF", "PATTERN", "TYPE", "UNIQUEITEMS":
+		return true
+	}
+	return false
+}
 
 // checkItems reports each value of m that decodeFromMap cannot place in
 // Items because its type is wrong.
@@ -929,8 +1049,21 @@ func declaresLicense(key string) bool {
 	return false
 }
 
-// declaresLicenseJSON is declaresLicense for a key read from JSON bytes.
-func declaresLicenseJSON(key []byte) bool { return declaresLicense(string(key)) }
+// declaresLicenseJSON reports whether encoding/json places key in a field of
+// License, which it does for a name spelled in another case too.
+func declaresLicenseJSON(key []byte) bool {
+	if declaresLicense(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "IDENTIFIER", "NAME", "URL":
+		return true
+	}
+	return false
+}
 
 // checkLicense reports each value of m that decodeFromMap cannot place in
 // License because its type is wrong.
@@ -974,8 +1107,21 @@ func declaresLink(key string) bool {
 	return false
 }
 
-// declaresLinkJSON is declaresLink for a key read from JSON bytes.
-func declaresLinkJSON(key []byte) bool { return declaresLink(string(key)) }
+// declaresLinkJSON reports whether encoding/json places key in a field of
+// Link, which it does for a name spelled in another case too.
+func declaresLinkJSON(key []byte) bool {
+	if declaresLink(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "DESCRIPTION", "OPERATIONID", "OPERATIONREF", "PARAMETERS", "REQUESTBODY", "SERVER":
+		return true
+	}
+	return false
+}
 
 // checkLink reports each value of m that decodeFromMap cannot place in
 // Link because its type is wrong.
@@ -1060,8 +1206,21 @@ func declaresMediaType(key string) bool {
 	return false
 }
 
-// declaresMediaTypeJSON is declaresMediaType for a key read from JSON bytes.
-func declaresMediaTypeJSON(key []byte) bool { return declaresMediaType(string(key)) }
+// declaresMediaTypeJSON reports whether encoding/json places key in a field of
+// MediaType, which it does for a name spelled in another case too.
+func declaresMediaTypeJSON(key []byte) bool {
+	if declaresMediaType(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "ENCODING", "EXAMPLE", "EXAMPLES", "ITEMENCODING", "ITEMSCHEMA", "PREFIXENCODING", "SCHEMA":
+		return true
+	}
+	return false
+}
 
 // checkMediaType reports each value of m that decodeFromMap cannot place in
 // MediaType because its type is wrong.
@@ -1235,8 +1394,21 @@ func declaresOAS2Document(key string) bool {
 	return false
 }
 
-// declaresOAS2DocumentJSON is declaresOAS2Document for a key read from JSON bytes.
-func declaresOAS2DocumentJSON(key []byte) bool { return declaresOAS2Document(string(key)) }
+// declaresOAS2DocumentJSON reports whether encoding/json places key in a field of
+// OAS2Document, which it does for a name spelled in another case too.
+func declaresOAS2DocumentJSON(key []byte) bool {
+	if declaresOAS2Document(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "BASEPATH", "CONSUMES", "DEFINITIONS", "EXTERNALDOCS", "HOST", "INFO", "PARAMETERS", "PATHS", "PRODUCES", "RESPONSES", "SCHEMES", "SECURITY", "SECURITYDEFINITIONS", "SWAGGER", "TAGS":
+		return true
+	}
+	return false
+}
 
 // checkOAS2Document reports each value of m that decodeFromMap cannot place in
 // OAS2Document because its type is wrong.
@@ -1427,8 +1599,21 @@ func declaresOAS3Document(key string) bool {
 	return false
 }
 
-// declaresOAS3DocumentJSON is declaresOAS3Document for a key read from JSON bytes.
-func declaresOAS3DocumentJSON(key []byte) bool { return declaresOAS3Document(string(key)) }
+// declaresOAS3DocumentJSON reports whether encoding/json places key in a field of
+// OAS3Document, which it does for a name spelled in another case too.
+func declaresOAS3DocumentJSON(key []byte) bool {
+	if declaresOAS3Document(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$SELF", "COMPONENTS", "EXTERNALDOCS", "INFO", "JSONSCHEMADIALECT", "OPENAPI", "PATHS", "SECURITY", "SERVERS", "TAGS", "WEBHOOKS":
+		return true
+	}
+	return false
+}
 
 // checkOAS3Document reports each value of m that decodeFromMap cannot place in
 // OAS3Document because its type is wrong.
@@ -1545,8 +1730,21 @@ func declaresOAuthFlow(key string) bool {
 	return false
 }
 
-// declaresOAuthFlowJSON is declaresOAuthFlow for a key read from JSON bytes.
-func declaresOAuthFlowJSON(key []byte) bool { return declaresOAuthFlow(string(key)) }
+// declaresOAuthFlowJSON reports whether encoding/json places key in a field of
+// OAuthFlow, which it does for a name spelled in another case too.
+func declaresOAuthFlowJSON(key []byte) bool {
+	if declaresOAuthFlow(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "AUTHORIZATIONURL", "DEVICEAUTHORIZATIONURL", "REFRESHURL", "SCOPES", "TOKENURL":
+		return true
+	}
+	return false
+}
 
 // checkOAuthFlow reports each value of m that decodeFromMap cannot place in
 // OAuthFlow because its type is wrong.
@@ -1600,8 +1798,21 @@ func declaresOAuthFlows(key string) bool {
 	return false
 }
 
-// declaresOAuthFlowsJSON is declaresOAuthFlows for a key read from JSON bytes.
-func declaresOAuthFlowsJSON(key []byte) bool { return declaresOAuthFlows(string(key)) }
+// declaresOAuthFlowsJSON reports whether encoding/json places key in a field of
+// OAuthFlows, which it does for a name spelled in another case too.
+func declaresOAuthFlowsJSON(key []byte) bool {
+	if declaresOAuthFlows(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "AUTHORIZATIONCODE", "CLIENTCREDENTIALS", "DEVICEAUTHORIZATION", "IMPLICIT", "PASSWORD":
+		return true
+	}
+	return false
+}
 
 // checkOAuthFlows reports each value of m that decodeFromMap cannot place in
 // OAuthFlows because its type is wrong.
@@ -1723,8 +1934,21 @@ func declaresOperation(key string) bool {
 	return false
 }
 
-// declaresOperationJSON is declaresOperation for a key read from JSON bytes.
-func declaresOperationJSON(key []byte) bool { return declaresOperation(string(key)) }
+// declaresOperationJSON reports whether encoding/json places key in a field of
+// Operation, which it does for a name spelled in another case too.
+func declaresOperationJSON(key []byte) bool {
+	if declaresOperation(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "CALLBACKS", "CONSUMES", "DEPRECATED", "DESCRIPTION", "EXTERNALDOCS", "OPERATIONID", "PARAMETERS", "PRODUCES", "REQUESTBODY", "RESPONSES", "SCHEMES", "SECURITY", "SERVERS", "SUMMARY", "TAGS":
+		return true
+	}
+	return false
+}
 
 // checkOperation reports each value of m that decodeFromMap cannot place in
 // Operation because its type is wrong.
@@ -1882,8 +2106,21 @@ func declaresParameter(key string) bool {
 	return false
 }
 
-// declaresParameterJSON is declaresParameter for a key read from JSON bytes.
-func declaresParameterJSON(key []byte) bool { return declaresParameter(string(key)) }
+// declaresParameterJSON reports whether encoding/json places key in a field of
+// Parameter, which it does for a name spelled in another case too.
+func declaresParameterJSON(key []byte) bool {
+	if declaresParameter(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "ALLOWEMPTYVALUE", "ALLOWRESERVED", "COLLECTIONFORMAT", "CONTENT", "DEFAULT", "DEPRECATED", "DESCRIPTION", "ENUM", "EXAMPLE", "EXAMPLES", "EXCLUSIVEMAXIMUM", "EXCLUSIVEMINIMUM", "EXPLODE", "FORMAT", "IN", "ITEMS", "MAXITEMS", "MAXLENGTH", "MAXIMUM", "MINITEMS", "MINLENGTH", "MINIMUM", "MULTIPLEOF", "NAME", "PATTERN", "REQUIRED", "SCHEMA", "STYLE", "TYPE", "UNIQUEITEMS":
+		return true
+	}
+	return false
+}
 
 // checkParameter reports each value of m that decodeFromMap cannot place in
 // Parameter because its type is wrong.
@@ -2058,8 +2295,21 @@ func declaresPathItem(key string) bool {
 	return false
 }
 
-// declaresPathItemJSON is declaresPathItem for a key read from JSON bytes.
-func declaresPathItemJSON(key []byte) bool { return declaresPathItem(string(key)) }
+// declaresPathItemJSON reports whether encoding/json places key in a field of
+// PathItem, which it does for a name spelled in another case too.
+func declaresPathItemJSON(key []byte) bool {
+	if declaresPathItem(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "ADDITIONALOPERATIONS", "DELETE", "DESCRIPTION", "GET", "HEAD", "OPTIONS", "PARAMETERS", "PATCH", "POST", "PUT", "QUERY", "SERVERS", "SUMMARY", "TRACE":
+		return true
+	}
+	return false
+}
 
 // checkPathItem reports each value of m that decodeFromMap cannot place in
 // PathItem because its type is wrong.
@@ -2226,8 +2476,21 @@ func declaresReference(key string) bool {
 	return false
 }
 
-// declaresReferenceJSON is declaresReference for a key read from JSON bytes.
-func declaresReferenceJSON(key []byte) bool { return declaresReference(string(key)) }
+// declaresReferenceJSON reports whether encoding/json places key in a field of
+// Reference, which it does for a name spelled in another case too.
+func declaresReferenceJSON(key []byte) bool {
+	if declaresReference(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "DESCRIPTION", "SUMMARY":
+		return true
+	}
+	return false
+}
 
 // checkReference reports each value of m that decodeFromMap cannot place in
 // Reference because its type is wrong.
@@ -2274,8 +2537,21 @@ func declaresRequestBody(key string) bool {
 	return false
 }
 
-// declaresRequestBodyJSON is declaresRequestBody for a key read from JSON bytes.
-func declaresRequestBodyJSON(key []byte) bool { return declaresRequestBody(string(key)) }
+// declaresRequestBodyJSON reports whether encoding/json places key in a field of
+// RequestBody, which it does for a name spelled in another case too.
+func declaresRequestBodyJSON(key []byte) bool {
+	if declaresRequestBody(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "CONTENT", "DESCRIPTION", "REQUIRED":
+		return true
+	}
+	return false
+}
 
 // checkRequestBody reports each value of m that decodeFromMap cannot place in
 // RequestBody because its type is wrong.
@@ -2367,8 +2643,21 @@ func declaresResponse(key string) bool {
 	return false
 }
 
-// declaresResponseJSON is declaresResponse for a key read from JSON bytes.
-func declaresResponseJSON(key []byte) bool { return declaresResponse(string(key)) }
+// declaresResponseJSON reports whether encoding/json places key in a field of
+// Response, which it does for a name spelled in another case too.
+func declaresResponseJSON(key []byte) bool {
+	if declaresResponse(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "CONTENT", "DESCRIPTION", "EXAMPLES", "HEADERS", "LINKS", "SCHEMA", "SUMMARY":
+		return true
+	}
+	return false
+}
 
 // checkResponse reports each value of m that decodeFromMap cannot place in
 // Response because its type is wrong.
@@ -2587,8 +2876,21 @@ func declaresSchema(key string) bool {
 	return false
 }
 
-// declaresSchemaJSON is declaresSchema for a key read from JSON bytes.
-func declaresSchemaJSON(key []byte) bool { return declaresSchema(string(key)) }
+// declaresSchemaJSON reports whether encoding/json places key in a field of
+// Schema, which it does for a name spelled in another case too.
+func declaresSchemaJSON(key []byte) bool {
+	if declaresSchema(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$ANCHOR", "$COMMENT", "$DEFS", "$DYNAMICANCHOR", "$DYNAMICREF", "$ID", "$REF", "$SCHEMA", "$VOCABULARY", "ADDITIONALITEMS", "ADDITIONALPROPERTIES", "ALLOF", "ANYOF", "COLLECTIONFORMAT", "CONST", "CONTAINS", "CONTENTENCODING", "CONTENTMEDIATYPE", "CONTENTSCHEMA", "DEFAULT", "DEPENDENTREQUIRED", "DEPENDENTSCHEMAS", "DEPRECATED", "DESCRIPTION", "DISCRIMINATOR", "ELSE", "ENUM", "EXAMPLE", "EXAMPLES", "EXCLUSIVEMAXIMUM", "EXCLUSIVEMINIMUM", "EXTERNALDOCS", "FORMAT", "IF", "ITEMS", "MAXCONTAINS", "MAXITEMS", "MAXLENGTH", "MAXPROPERTIES", "MAXIMUM", "MINCONTAINS", "MINITEMS", "MINLENGTH", "MINPROPERTIES", "MINIMUM", "MULTIPLEOF", "NOT", "NULLABLE", "ONEOF", "PATTERN", "PATTERNPROPERTIES", "PREFIXITEMS", "PROPERTIES", "PROPERTYNAMES", "READONLY", "REQUIRED", "THEN", "TITLE", "TYPE", "UNEVALUATEDITEMS", "UNEVALUATEDPROPERTIES", "UNIQUEITEMS", "WRITEONLY", "XML":
+		return true
+	}
+	return false
+}
 
 // checkSchema reports each value of m that decodeFromMap cannot place in
 // Schema because its type is wrong.
@@ -2795,8 +3097,21 @@ func declaresSecurityScheme(key string) bool {
 	return false
 }
 
-// declaresSecuritySchemeJSON is declaresSecurityScheme for a key read from JSON bytes.
-func declaresSecuritySchemeJSON(key []byte) bool { return declaresSecurityScheme(string(key)) }
+// declaresSecuritySchemeJSON reports whether encoding/json places key in a field of
+// SecurityScheme, which it does for a name spelled in another case too.
+func declaresSecuritySchemeJSON(key []byte) bool {
+	if declaresSecurityScheme(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "$REF", "AUTHORIZATIONURL", "BEARERFORMAT", "DEPRECATED", "DESCRIPTION", "FLOW", "FLOWS", "IN", "NAME", "OAUTH2METADATAURL", "OPENIDCONNECTURL", "SCHEME", "SCOPES", "TOKENURL", "TYPE":
+		return true
+	}
+	return false
+}
 
 // checkSecurityScheme reports each value of m that decodeFromMap cannot place in
 // SecurityScheme because its type is wrong.
@@ -2864,8 +3179,21 @@ func declaresServer(key string) bool {
 	return false
 }
 
-// declaresServerJSON is declaresServer for a key read from JSON bytes.
-func declaresServerJSON(key []byte) bool { return declaresServer(string(key)) }
+// declaresServerJSON reports whether encoding/json places key in a field of
+// Server, which it does for a name spelled in another case too.
+func declaresServerJSON(key []byte) bool {
+	if declaresServer(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "DESCRIPTION", "NAME", "URL", "VARIABLES":
+		return true
+	}
+	return false
+}
 
 // checkServer reports each value of m that decodeFromMap cannot place in
 // Server because its type is wrong.
@@ -2919,8 +3247,21 @@ func declaresServerVariable(key string) bool {
 	return false
 }
 
-// declaresServerVariableJSON is declaresServerVariable for a key read from JSON bytes.
-func declaresServerVariableJSON(key []byte) bool { return declaresServerVariable(string(key)) }
+// declaresServerVariableJSON reports whether encoding/json places key in a field of
+// ServerVariable, which it does for a name spelled in another case too.
+func declaresServerVariableJSON(key []byte) bool {
+	if declaresServerVariable(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "DEFAULT", "DESCRIPTION", "ENUM":
+		return true
+	}
+	return false
+}
 
 // checkServerVariable reports each value of m that decodeFromMap cannot place in
 // ServerVariable because its type is wrong.
@@ -2961,8 +3302,21 @@ func declaresTag(key string) bool {
 	return false
 }
 
-// declaresTagJSON is declaresTag for a key read from JSON bytes.
-func declaresTagJSON(key []byte) bool { return declaresTag(string(key)) }
+// declaresTagJSON reports whether encoding/json places key in a field of
+// Tag, which it does for a name spelled in another case too.
+func declaresTagJSON(key []byte) bool {
+	if declaresTag(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "DESCRIPTION", "EXTERNALDOCS", "KIND", "NAME", "PARENT", "SUMMARY":
+		return true
+	}
+	return false
+}
 
 // checkTag reports each value of m that decodeFromMap cannot place in
 // Tag because its type is wrong.
@@ -3011,8 +3365,21 @@ func declaresXML(key string) bool {
 	return false
 }
 
-// declaresXMLJSON is declaresXML for a key read from JSON bytes.
-func declaresXMLJSON(key []byte) bool { return declaresXML(string(key)) }
+// declaresXMLJSON reports whether encoding/json places key in a field of
+// XML, which it does for a name spelled in another case too.
+func declaresXMLJSON(key []byte) bool {
+	if declaresXML(string(key)) {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'x' && key[1] == '-' {
+		return false
+	}
+	switch stringutil.FoldJSONName(key) {
+	case "ATTRIBUTE", "NAME", "NAMESPACE", "NODETYPE", "PREFIX", "WRAPPED":
+		return true
+	}
+	return false
+}
 
 // checkXML reports each value of m that decodeFromMap cannot place in
 // XML because its type is wrong.

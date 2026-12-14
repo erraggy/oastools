@@ -238,14 +238,12 @@ func TestExtensionKeyInCodesIsReportedAsInvalid(t *testing.T) {
 }
 
 // TestMalformedCodeFromAParsedDocument is the parsed counterpart to
-// TestMalformedCodeDoesNotSatisfyTheSuccessCheck. decodeFromMap keeps a key
-// that is not a status code rather than discarding it, so a real document can
-// put one in front of the validator, and this asserts it arrives that way
-// rather than only when a test builds the value by hand.
-//
-// ResolveRefs selects decodeFromMap, which is the path under test here. The
-// YAML and JSON decoders keep the key too, so the input is not exclusive to
-// this path; pinning one of the three is what makes the assertion specific.
+// TestMalformedCodeDoesNotSatisfyTheSuccessCheck. decodeFromMap, which builds
+// every parsed document, keeps a key that is not a status code rather than
+// discarding it, so a real document can put one in front of the validator, and
+// this asserts it arrives that way rather than only when a test builds the
+// value by hand. The parse here has reference resolution on; the key is kept
+// with it off as well.
 func TestMalformedCodeFromAParsedDocument(t *testing.T) {
 	const spec = `
 openapi: 3.1.0

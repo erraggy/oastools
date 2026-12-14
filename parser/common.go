@@ -14,7 +14,6 @@ type Info struct {
 	// Extra holds each key of the object that has no field here: the specification
 	// extensions (keys starting with "x-") and any key the specification does not
 	// define.
-	// and any other fields not explicitly defined in the struct
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 

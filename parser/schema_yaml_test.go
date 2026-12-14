@@ -13,9 +13,10 @@ import (
 // UnevaluatedProperties are typed any because JSON Schema lets each hold either
 // a schema or a bool. Every decode path therefore has to promote the mapping
 // form to *Schema itself, or consumers that type-assert to *Schema skip the
-// subtree without reporting anything. The parser has three independent decode
-// paths — encoding/json, YAML, and the generated decodeFromMap used when
-// ResolveRefs is enabled — and they must agree on the decoded types.
+// subtree without reporting anything. A parse builds the document with the
+// generated decodeFromMap, and json.Unmarshal and yaml.Unmarshal into a Schema
+// use its own UnmarshalJSON and UnmarshalYAML, so all three must agree on the
+// decoded types.
 
 // schemaOrBoolFields lists the any-typed schema-or-bool fields alongside a
 // minimal document in each of the two forms, so a test can cover all five

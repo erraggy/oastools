@@ -82,10 +82,11 @@ func parseTypeForms(t *testing.T, spec string, resolveRefs bool) *OAS3Document {
 	return doc
 }
 
-// TestSchemaTypeFormsSurviveEveryDecodePath covers the three decode paths parser
-// keeps: YAML, JSON, and the generated decodeFromMap that ResolveRefs uses. They
-// are separate implementations, so a test covering one covers about a third of
-// the surface. Issue #397 is a case where two of them disagreed.
+// TestSchemaTypeFormsSurviveEveryDecodePath parses the same document as YAML
+// and as JSON, each with reference resolution off and on. Every parse builds
+// the document with decodeFromMap, so the cases differ in what reaches it: the
+// two formats and the resolver each hand it the type forms. Issue #397 is a
+// case where two readings of one document disagreed.
 func TestSchemaTypeFormsSurviveEveryDecodePath(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -94,8 +95,8 @@ func TestSchemaTypeFormsSurviveEveryDecodePath(t *testing.T) {
 	}{
 		{name: "YAML", spec: typeFormsYAML},
 		{name: "JSON", spec: typeFormsJSON},
-		{name: "YAML through decodeFromMap", spec: typeFormsYAML, resolveRefs: true},
-		{name: "JSON through decodeFromMap", spec: typeFormsJSON, resolveRefs: true},
+		{name: "YAML with refs resolved", spec: typeFormsYAML, resolveRefs: true},
+		{name: "JSON with refs resolved", spec: typeFormsJSON, resolveRefs: true},
 	}
 
 	for _, tt := range tests {
