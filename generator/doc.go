@@ -231,7 +231,7 @@
 //   - credentials.go: Credential provider interfaces (when GenerateCredentialMgmt is true)
 //   - security_enforce.go: Security validation (when GenerateSecurityEnforce is true)
 //   - oidc_discovery.go: OIDC discovery client (when GenerateOIDCDiscovery is true)
-//   - README.md: Documentation (when GenerateReadme is true)
+//   - README.md: Documentation (when GenerateReadme and GenerateClient are true)
 //   - server_responses.go: Response types (when ServerResponses or ServerAll is set)
 //   - server_binder.go: Request binding (when ServerBinder or ServerAll is set)
 //   - server_middleware.go: Validation middleware (when ServerMiddleware or ServerAll is set)

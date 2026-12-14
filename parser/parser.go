@@ -223,8 +223,9 @@ func (pr *ParseResult) IsOAS3() bool {
 // Copy creates a deep copy of the ParseResult, including all nested documents and data.
 // This is useful when you need to modify a parsed document without affecting the original.
 //
-// The deep copy is performed using JSON marshaling and unmarshaling to ensure
-// all nested structures and maps are properly copied.
+// The document is copied with the generated DeepCopy methods, so the copy keeps
+// what a JSON round trip would lose: the Go type of a value such as a schema's
+// type, and every field excluded from JSON.
 //
 // Example:
 //

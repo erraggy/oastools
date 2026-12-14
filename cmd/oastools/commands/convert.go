@@ -67,7 +67,7 @@ func SetupConvertFlags() (*flag.FlagSet, *ConvertFlags) {
 		Writef(fs.Output(), "  - Always validate converted documents before deployment\n")
 		Writef(fs.Output(), "\nExit Codes:\n")
 		Writef(fs.Output(), "  0    Conversion successful\n")
-		Writef(fs.Output(), "  1    Conversion failed or critical issues found (in --strict mode)\n")
+		Writef(fs.Output(), "  1    Conversion failed or reported a critical issue (with --strict, a warning too)\n")
 	}
 
 	return fs, flags

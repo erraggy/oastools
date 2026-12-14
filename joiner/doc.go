@@ -88,9 +88,8 @@
 // keeps another document's: a later document's info, or a tag that tag
 // deduplication drops because an earlier document has one of that name. A key
 // the specification does not define and that does not begin with "x-", written
-// on the root or on components, is not carried. A WarnUnrecognizedKeysDropped
-// warning names it only for YAML input, since the parser drops such a key from
-// JSON input before the join sees it.
+// on the root or on components, is not carried, and a
+// WarnUnrecognizedKeysDropped warning names it.
 //
 //	# first.yaml                  # second.yaml
 //	x-audience: internal          x-audience: public
