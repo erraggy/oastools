@@ -15,8 +15,8 @@ import (
 // silently skips the subtree: validation, $ref rewriting, and fixes inside
 // `items:` would all no-op.
 //
-// Schema.UnmarshalJSON does the same job for JSON, and decodeFromMap for the
-// ResolveRefs path. All three must agree on the decoded types.
+// Schema.UnmarshalJSON does the same job for JSON, and decodeFromMap for a
+// parse. All three must agree on the decoded types.
 func (s *Schema) UnmarshalYAML(node *yaml.Node) error {
 	// A schema may be a bare boolean in JSON Schema 2020-12, which OAS 3.1+
 	// adopts — `true` accepts anything, `false` accepts nothing. Decoding a
@@ -64,8 +64,7 @@ func (s *Schema) UnmarshalYAML(node *yaml.Node) error {
 // parent is the mapping the field was decoded from and key its spec name, so the
 // field's own node can be decoded rather than the generic map. That routes the
 // nested schema back through this method, giving it the same decoding — and the
-// same errors — as a top-level one, and keeps the inline Extra map that the
-// map-based decoder narrows to x-* keys.
+// same errors — as a top-level one.
 func promoteYAMLSchemaOrBool(v any, parent *yaml.Node, key string) (any, error) {
 	switch v.(type) {
 	case map[string]any, []any:
@@ -82,8 +81,8 @@ func promoteYAMLSchemaOrBool(v any, parent *yaml.Node, key string) (any, error) 
 	case node == nil:
 		// The value arrived through a merge key (`<<`): the decoder resolved the
 		// merge, but the merged pairs live in the anchored node, so there is
-		// nothing under parent to decode. Promoting the map the decoder produced
-		// costs only the non-x- unknown keys of Extra.
+		// nothing under parent to decode, and the map the decoder produced is
+		// promoted instead.
 		return decodeSchemaOrBool(v), nil
 
 	case node.Kind == yaml.MappingNode:

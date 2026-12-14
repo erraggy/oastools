@@ -59,7 +59,7 @@ func (p *Parameter) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(p)); err != nil {
 		return err
 	}
-	p.Extra = jsonhelpers.ExtractExtensions(data)
+	p.Extra = jsonhelpers.ExtractUndeclared(data, declaresParameterJSON)
 	return nil
 }
 
@@ -101,7 +101,7 @@ func (i *Items) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(i)); err != nil {
 		return err
 	}
-	i.Extra = jsonhelpers.ExtractExtensions(data)
+	i.Extra = jsonhelpers.ExtractUndeclared(data, declaresItemsJSON)
 	return nil
 }
 
@@ -136,7 +136,7 @@ func (rb *RequestBody) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(rb)); err != nil {
 		return err
 	}
-	rb.Extra = jsonhelpers.ExtractExtensions(data)
+	rb.Extra = jsonhelpers.ExtractUndeclared(data, declaresRequestBodyJSON)
 	return nil
 }
 
@@ -186,6 +186,6 @@ func (h *Header) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(h)); err != nil {
 		return err
 	}
-	h.Extra = jsonhelpers.ExtractExtensions(data)
+	h.Extra = jsonhelpers.ExtractUndeclared(data, declaresHeaderJSON)
 	return nil
 }

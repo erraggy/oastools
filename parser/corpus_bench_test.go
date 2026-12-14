@@ -39,6 +39,31 @@ func BenchmarkCorpus_LargeSpecs(b *testing.B) {
 	}
 }
 
+// BenchmarkCorpus_ParseBytes benchmarks parsing each cached corpus document from
+// memory, so the file read is not measured. It is the benchmark to compare two
+// revisions of the parser with: the fixtures of BenchmarkParseCore are too small
+// to show a cost that grows with nesting or with the number of schemas.
+// Run with: go test -tags=corpus -bench=BenchmarkCorpus_ParseBytes ./parser/...
+func BenchmarkCorpus_ParseBytes(b *testing.B) {
+	for _, spec := range corpustest.GetSpecs(os.Getenv("SKIP_LARGE_TESTS") != "1") {
+		b.Run(spec.Name, func(b *testing.B) {
+			corpustest.SkipIfNotCached(b, spec)
+			data, err := os.ReadFile(spec.GetLocalPath())
+			if err != nil {
+				b.Fatal(err)
+			}
+			p := New()
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := p.ParseBytes(data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkCorpus_MarshalJSON benchmarks JSON marshaling of parsed corpus specifications.
 // This measures the performance benefit of the marshal buffer pool.
 // Run with: go test -tags=corpus -bench=BenchmarkCorpus_MarshalJSON ./parser/...

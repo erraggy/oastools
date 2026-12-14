@@ -244,15 +244,15 @@ func TestOAS3DocumentUnmarshalJSON(t *testing.T) {
 			},
 		},
 		{
-			name: "document with non-extension unknown fields",
+			name: "document with a key the specification does not define",
 			jsonInput: `{
 				"openapi": "3.0.3",
 				"info": {"title": "Test", "version": "1.0"},
 				"paths": {},
-				"unknownField": "should be ignored"
+				"unknownField": "kept"
 			}`,
 			validate: func(t *testing.T, doc *OAS3Document) {
-				assert.Empty(t, doc.Extra)
+				assert.Equal(t, map[string]any{"unknownField": "kept"}, doc.Extra)
 			},
 		},
 		{

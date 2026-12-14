@@ -172,8 +172,8 @@ func reflectExtraField(value any) reflect.Value {
 }
 
 // newExtension builds the specification extension that forces a type down its
-// slow MarshalJSON path. Any non-empty Extra does; the key is an x- one so it is
-// what ExtractExtensions would have produced.
+// slow MarshalJSON path. Any non-empty Extra does; the key is an x- one, as a
+// document's own extension is.
 func newExtension(t reflect.Type) reflect.Value {
 	m := reflect.MakeMap(t)
 	m.SetMapIndex(

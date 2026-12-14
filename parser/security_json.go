@@ -81,7 +81,7 @@ func (ss *SecurityScheme) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(ss)); err != nil {
 		return err
 	}
-	ss.Extra = jsonhelpers.ExtractExtensions(data)
+	ss.Extra = jsonhelpers.ExtractUndeclared(data, declaresSecuritySchemeJSON)
 	return nil
 }
 
@@ -131,7 +131,7 @@ func (of *OAuthFlows) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(of)); err != nil {
 		return err
 	}
-	of.Extra = jsonhelpers.ExtractExtensions(data)
+	of.Extra = jsonhelpers.ExtractUndeclared(data, declaresOAuthFlowsJSON)
 	return nil
 }
 
@@ -180,6 +180,6 @@ func (of *OAuthFlow) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(of)); err != nil {
 		return err
 	}
-	of.Extra = jsonhelpers.ExtractExtensions(data)
+	of.Extra = jsonhelpers.ExtractUndeclared(data, declaresOAuthFlowJSON)
 	return nil
 }

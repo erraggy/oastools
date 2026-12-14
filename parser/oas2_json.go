@@ -78,6 +78,6 @@ func (d *OAS2Document) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(d)); err != nil {
 		return err
 	}
-	d.Extra = jsonhelpers.ExtractExtensions(data)
+	d.Extra = jsonhelpers.ExtractUndeclared(data, declaresOAS2DocumentJSON)
 	return nil
 }

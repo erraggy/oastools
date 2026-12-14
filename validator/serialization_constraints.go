@@ -105,8 +105,8 @@ func (v *Validator) validateParameterAllowReserved(param *parser.Parameter, path
 // draft-04 schema does not close the object the same way.
 func (v *Validator) validateHeaderAllowReserved(header *parser.Header, path string, result *ValidationResult) {
 	// parser.Header has no AllowReserved field, because no OAS version defines
-	// one for a Header Object, so the key lands in Extra: the inline decoder
-	// fills it with every unmatched field, not only x- extensions.
+	// one for a Header Object, so the key lands in Extra, which holds every
+	// key the type has no field for, not only x- extensions.
 	//
 	// This detects the one field rather than every unmatched one. A general
 	// check for `unevaluatedProperties: false` needs the field/version matrix

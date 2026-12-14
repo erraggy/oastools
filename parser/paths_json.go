@@ -47,7 +47,7 @@ func (p *PathItem) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(p)); err != nil {
 		return err
 	}
-	p.Extra = jsonhelpers.ExtractExtensions(data)
+	p.Extra = jsonhelpers.ExtractUndeclared(data, declaresPathItemJSON)
 	return nil
 }
 
@@ -101,7 +101,7 @@ func (o *Operation) MarshalJSON() ([]byte, error) {
 // This captures unknown fields (specification extensions like x-*) in the Extra map.
 func (o *Operation) UnmarshalJSON(data []byte) error {
 	type Alias Operation
-	refs, extra, err := unmarshalJSONWithCallbackRefs(data, (*Alias)(o))
+	refs, extra, err := unmarshalJSONWithCallbackRefs(data, (*Alias)(o), declaresOperationJSON)
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func (r *Response) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(r)); err != nil {
 		return err
 	}
-	r.Extra = jsonhelpers.ExtractExtensions(data)
+	r.Extra = jsonhelpers.ExtractUndeclared(data, declaresResponseJSON)
 	return nil
 }
 
@@ -180,7 +180,7 @@ func (l *Link) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(l)); err != nil {
 		return err
 	}
-	l.Extra = jsonhelpers.ExtractExtensions(data)
+	l.Extra = jsonhelpers.ExtractUndeclared(data, declaresLinkJSON)
 	return nil
 }
 
@@ -216,7 +216,7 @@ func (mt *MediaType) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(mt)); err != nil {
 		return err
 	}
-	mt.Extra = jsonhelpers.ExtractExtensions(data)
+	mt.Extra = jsonhelpers.ExtractUndeclared(data, declaresMediaTypeJSON)
 	return nil
 }
 
@@ -252,7 +252,7 @@ func (e *Example) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(e)); err != nil {
 		return err
 	}
-	e.Extra = jsonhelpers.ExtractExtensions(data)
+	e.Extra = jsonhelpers.ExtractUndeclared(data, declaresExampleJSON)
 	return nil
 }
 
@@ -289,7 +289,7 @@ func (e *Encoding) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(e)); err != nil {
 		return err
 	}
-	e.Extra = jsonhelpers.ExtractExtensions(data)
+	e.Extra = jsonhelpers.ExtractUndeclared(data, declaresEncodingJSON)
 	return nil
 }
 

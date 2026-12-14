@@ -1,7 +1,9 @@
 package parser
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -17,20 +19,19 @@ import (
 // $ref resolution brings in from another file or URL, or from a part of this one
 // the check does not read (an extension), is dropped without a report.
 //
-// A document's three decoders disagree about a value of the wrong type: the JSON
-// struct decoder refuses the whole document, the YAML one coerces `title: 5` to
-// "5", and decodeFromMap drops the value without a word (#710). The check below
-// reads the generic map every parse path already builds, before any of them
-// decodes, and reports each such value at its full path. A document with a fault
-// is then built by decodeFromMap, so the three agree: the field is empty, the rest
-// of the document is returned, and the fault is in ParseResult.Errors. The
-// schema-or-bool fields are the exception: decodeFromMap keeps what was written.
+// decodeFromMap, which builds every parsed document, drops a value of the wrong
+// type without a word, where encoding/json refuses the whole document and the
+// YAML library coerces `title: 5` to "5" (#710). The check below reads the
+// generic map before decodeFromMap does and reports each such value at its full
+// path, so the field is empty, the rest of the document is returned, and the
+// fault is in ParseResult.Errors. The schema-or-bool fields are the exception:
+// decodeFromMap keeps what was written.
 //
 // checkOAS2Document, checkOAS3Document and each check<Type> are generated beside
 // decodeFromMap from the same field list, so a new field is checked as it is
 // decoded. An unquoted info.version is not a fault: see readInfoVersionAsText. A
-// null is no fault. In a map of objects (properties, paths, responses)
-// a null entry is kept by the struct decoders and left out by decodeFromMap.
+// null is no fault: in a map of objects (properties, paths, responses) a null
+// entry keeps its key.
 
 // ErrInvalidType is matched by each error in ParseResult.Errors that reports a
 // value of the wrong type for its field.
@@ -88,6 +89,11 @@ type faults struct {
 	datesRead bool
 	// unlisted counts the faults dropped past maxTypeFaults.
 	unlisted int
+	// rounded holds the positions of integer fields whose JSON number is too
+	// large for the float64 it was decoded into to hold exactly. It is collected
+	// only while exactInts is set, which is for a JSON document's first check.
+	rounded   [][]faultSeg
+	exactInts bool
 }
 
 type faultSeg struct {
@@ -312,12 +318,6 @@ type typeCheck struct {
 	data map[string]any
 	// faults are the wrong-typed values, in a stable order.
 	faults []error
-	// useMap reports that a fault means the document has to be built by
-	// decodeFromMap.
-	useMap bool
-	// structJSON is the JSON for the struct decoder to read in place of the
-	// document's own bytes, or nil.
-	structJSON []byte
 	// dates are the positions whose dates data holds as text, so a document read
 	// again from its bytes has to read those the same way.
 	dates *dateNode
@@ -343,7 +343,14 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 		}
 	}
 	warning, coerced := readInfoVersionAsText(data, root, raw)
+	f.exactInts = root == nil
 	run()
+	if rounded := f.rounded; rounded != nil && readExactIntegers(data, raw, rounded) {
+		// A number that was rounded past the int limit was reported, and is
+		// judged again by its digits.
+		f = faults{segs: f.segs[:0]}
+		run()
+	}
 	dates := f.dates
 	if dates != nil && root != nil {
 		// Only a document with a date in a string field pays for decoding again,
@@ -361,17 +368,61 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 	// The checks range over maps, so the order they find faults in changes from
 	// run to run; listed sorts them by message, which carries the path.
 	errs := f.listed()
-	checked := typeCheck{data: data, faults: errs, useMap: len(errs) > 0, dates: dates}
+	checked := typeCheck{data: data, faults: errs, dates: dates}
 	if coerced {
 		checked.warnings = []string{warning}
-		// The JSON struct decoder refuses a number for a string, where the typed
-		// YAML decode takes its text. Quoting it keeps that decoder, which reads a
-		// large integer exactly where the generic map would round it.
-		if root == nil {
-			checked.structJSON = quoteJSONScalars(raw, infoKey, jsonKeyVersion)
-		}
 	}
 	return checked
+}
+
+// readExactIntegers replaces, in data, each number at one of the given positions
+// by the int its JSON literal names, and reports whether it replaced any. raw is
+// the JSON data was decoded from. Only a document holding an integer field of
+// 2^53 or more pays for this second read, and only a literal written as plain
+// digits is replaced: `9007199254740993.0` stays the float64 nearest to it.
+func readExactIntegers(data map[string]any, raw []byte, positions [][]faultSeg) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var literals any
+	if err := dec.Decode(&literals); err != nil {
+		return false
+	}
+	replaced := false
+	for _, at := range positions {
+		last := at[len(at)-1]
+		literal, ok := valueAt(literals, at).(json.Number)
+		holder, isObject := valueAt(data, at[:len(at)-1]).(map[string]any)
+		if !ok || !isObject {
+			continue
+		}
+		if n, err := strconv.Atoi(literal.String()); err == nil {
+			holder[last.key] = n
+			replaced = true
+		}
+	}
+	return replaced
+}
+
+// valueAt follows a position from a decoded document's root, returning nil when
+// the document has nothing there.
+func valueAt(root any, at []faultSeg) any {
+	for _, seg := range at {
+		switch v := root.(type) {
+		case map[string]any:
+			if seg.isIdx {
+				return nil
+			}
+			root = v[seg.key]
+		case []any:
+			if !seg.isIdx || seg.idx >= len(v) {
+				return nil
+			}
+			root = v[seg.idx]
+		default:
+			return nil
+		}
+	}
+	return root
 }
 
 // decodeYAMLMap decodes a YAML document into map[string]any, with each object key
@@ -570,9 +621,11 @@ func faultNumber(m map[string]any, key string, f *faults) {
 	}
 }
 
-// A JSON number reaches the check as a float64, which rounds the few hundred
-// integers just below the int limit up past it, so those are reported. The same
-// rounding drops a fraction too small for a float64 to hold.
+// A JSON number reaches the check as a float64, which holds an integer exactly
+// only below 2^53. A larger one is recorded for readExactIntegers, which reads
+// its digits; one written with a fraction or an exponent stays the float64, so
+// the few hundred just below the int limit are rounded up past it and reported,
+// and a fraction too small for a float64 to hold is dropped.
 func faultInt(m map[string]any, key string, f *faults) {
 	v, ok := m[key]
 	if !ok || v == nil {
@@ -580,6 +633,9 @@ func faultInt(m map[string]any, key string, f *faults) {
 	}
 	switch n := v.(type) {
 	case float64:
+		if f.exactInts && (n >= 1<<53 || n <= -(1<<53)) {
+			f.rounded = append(f.rounded, append(slices.Clone(f.segs), faultSeg{key: key}))
+		}
 		if n == math.Trunc(n) && n >= float64(math.MinInt) && n < -float64(math.MinInt) {
 			return
 		}

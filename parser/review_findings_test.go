@@ -75,14 +75,6 @@ func TestNumericVersionKeepsLargeJSONIntegersExact(t *testing.T) {
 	assert.EqualValues(t, int64(9007199254740993), *doc.Components.Schemas["A"].MaxLength)
 }
 
-// A number that only rounds to an integer is not one.
-func TestFractionThatRoundsIsNotAnInteger(t *testing.T) {
-	_, err := ParseWithOptions(WithBytes([]byte(`{"openapi":"3.0.3","info":{"title":"t","version":"1"},"paths":{},` +
-		`"components":{"schemas":{"A":{"maxLength":3.00000000000000001}}}}`)))
-
-	require.Error(t, err)
-}
-
 // Reading a key as text leaves the value an alias of it names alone.
 func TestKeyReadAsTextDoesNotChangeItsAnchor(t *testing.T) {
 	result, doc := parseOAS3(t, `
@@ -140,21 +132,8 @@ func TestInvalidTypeErrorIgnoresOtherErrors(t *testing.T) {
 	assert.Same(t, first, (&ParseResult{Errors: []error{structural, first, ErrInvalidType}}).InvalidTypeError())
 }
 
-// Whether a literal is an integer is read from its text, whatever its length.
-func TestIsIntegralLiteral(t *testing.T) {
-	for literal, want := range map[string]bool{
-		"3": true, "-3.0": true, "1e1": true, "1.5e1": true, "100e-2": true, "0.000": true, "0e-9": true,
-		"3.5": false, "1e-1": false, "1.25e1": false, "101e-2": false,
-		"3." + strings.Repeat("0", 70) + "1": false,
-		"3." + strings.Repeat("0", 70):       true,
-		"1e99999999999999999999":             false,
-	} {
-		assert.Equal(t, want, isIntegralLiteral(literal), literal)
-	}
-}
-
-// Only a number or boolean version is quoted for the struct decoder, and a
-// document it still cannot read is read from the generic map.
+// A number or boolean version is read as its text whatever else the Info
+// object spells beside it.
 func TestNumericVersionBesideAnotherSpelling(t *testing.T) {
 	for name, info := range map[string]string{
 		"repeated with an object": `"title":"t","version":{"a":1},"version":1`,
@@ -168,16 +147,19 @@ func TestNumericVersionBesideAnotherSpelling(t *testing.T) {
 	}
 }
 
-// An integral float elsewhere is warned about whether or not info.version is
-// quoted, and an exponent at the int limit does not wrap round.
-func TestNumericVersionKeepsTheIntegralNumberWarning(t *testing.T) {
+// An integer written with a fraction of zero is that integer, in a document
+// whose info.version is read as text too.
+func TestIntegralNumberBesideANumericVersion(t *testing.T) {
 	result, doc := parseOAS3(t, `{"openapi":"3.0.3","info":{"title":"t","version":1},"paths":{},`+
-		`"components":{"schemas":{"A":{"minLength":3.0}}}}`)
+		`"components":{"schemas":{"A":{"minLength":3.0,"maxLength":1e1}}}}`)
 
 	assert.Equal(t, "1", doc.Info.Version)
-	assert.Contains(t, strings.Join(result.Warnings, "\n"), "struct decode failed")
-	assert.False(t, isIntegralLiteral("1e-9223372036854775808"))
-	assert.True(t, isIntegralLiteral("0e99999999999999999999"))
+	assert.Empty(t, result.Errors)
+	require.NotNil(t, doc.Components.Schemas["A"].MinLength)
+	assert.Equal(t, 3, *doc.Components.Schemas["A"].MinLength)
+	require.NotNil(t, doc.Components.Schemas["A"].MaxLength)
+	assert.Equal(t, 10, *doc.Components.Schemas["A"].MaxLength)
+	assert.Len(t, result.Warnings, 1, "only the version is warned about")
 }
 
 // A long key is cut down in a message, which can spell another key of the

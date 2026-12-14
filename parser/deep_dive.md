@@ -46,29 +46,34 @@ The parser automatically detects format from:
 2. Content inspection (JSON starts with `{` or `[`)
 3. Defaults to YAML if unknown
 
-### Unknown Fields Differ by Format
+### Unknown Fields Are Kept
 
-Every parser struct carries an `Extra` map tagged ``yaml:",inline" json:"-"``, and
-the two halves of that tag do not do the same job:
+Every parser struct carries an `Extra` map. It holds each key of the object that
+the struct has no field for: a specification extension (`x-...`) and any other
+key, from YAML and from JSON alike.
 
-| Format | Unknown field | Result |
-|---|---|---|
-| YAML | any key the struct does not model | **preserved** — the inline map captures every unknown key |
-| JSON | `x-` extension | **preserved** — repopulated by `ExtractExtensions` |
-| JSON | anything else | **dropped** — `ExtractExtensions` keeps only `x-` prefixed keys |
+```yaml
+components:
+  schemas:
+    Pet:
+      type: object
+      x-internal: true   # Extra["x-internal"]
+      optional: true     # Extra["optional"], a key no OAS version defines
+```
 
-So a field oastools does not model survives a YAML round trip and is lost on a
-JSON one. YAML preserving it is incidental rather than designed: the inline map is
-simply indiscriminate.
+Both keys are written back when the document is marshaled, in either format, so
+a field oastools does not model (one added by a later OAS revision, or a
+vendor's key written without the `x-` prefix) survives a round trip. The
+validator reads some undefined keys from `Extra` to report them, such as
+`allowReserved` on a Header Object.
 
-This matters when a document uses a specification field newer than the parser. All
-OAS 2.0 through 3.2.1 fixed fields are modeled, so a conformant document is not
-affected today — but a field added by a future OAS revision will round trip in
-YAML and disappear from JSON until it is modeled here. If you are relying on
-oastools to round trip a document containing fields it does not model, use YAML.
+A key is matched exactly as written. `MaxLength` is not `maxLength`: it sets no
+field and is kept in `Extra`.
 
-Note that `Extra` holds only what the struct does not model; a field with a Go
-field of its own round trips identically in both formats.
+The types' own `UnmarshalJSON` methods, which `json.Unmarshal` into a parser
+type reaches, keep the same keys. They differ from a parse in one way:
+`encoding/json` matches a field name ignoring case, so there `MaxLength` also
+sets the field.
 
 ### Discriminator Dialects
 

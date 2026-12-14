@@ -31,6 +31,28 @@ func (sv *ServerVariable) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// UnmarshalYAML implements custom YAML unmarshaling for Server.
+//
+// A variable written with no value (`port:`) never reaches
+// ServerVariable.UnmarshalYAML, which is what records that no default was
+// written, so it is recorded here.
+func (s *Server) UnmarshalYAML(node *yaml.Node) error {
+	type Alias Server
+	var alias Alias
+	if err := node.Decode(&alias); err != nil {
+		return err
+	}
+	*s = Server(alias)
+	variables := unwrapYAMLNode(childValueNode(unwrapYAMLNode(node), "variables"))
+	for name, variable := range s.Variables {
+		if value := unwrapYAMLNode(childValueNode(variables, name)); value != nil && value.Kind == yaml.ScalarNode && value.Tag == "!!null" {
+			variable.DefaultAbsent = true
+			s.Variables[name] = variable
+		}
+	}
+	return nil
+}
+
 // MarshalYAML writes the variable with its default only when it has one, including
 // "", so that writing a document out does not turn a missing default into a valid
 // empty one. It has a value receiver because ServerVariable is held by value in

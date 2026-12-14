@@ -39,7 +39,7 @@ func (i *Info) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(i)); err != nil {
 		return err
 	}
-	i.Extra = jsonhelpers.ExtractExtensions(data)
+	i.Extra = jsonhelpers.ExtractUndeclared(data, declaresInfoJSON)
 	return nil
 }
 
@@ -71,7 +71,7 @@ func (c *Contact) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(c)); err != nil {
 		return err
 	}
-	c.Extra = jsonhelpers.ExtractExtensions(data)
+	c.Extra = jsonhelpers.ExtractUndeclared(data, declaresContactJSON)
 	return nil
 }
 
@@ -103,7 +103,7 @@ func (l *License) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(l)); err != nil {
 		return err
 	}
-	l.Extra = jsonhelpers.ExtractExtensions(data)
+	l.Extra = jsonhelpers.ExtractUndeclared(data, declaresLicenseJSON)
 	return nil
 }
 
@@ -135,7 +135,7 @@ func (e *ExternalDocs) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(e)); err != nil {
 		return err
 	}
-	e.Extra = jsonhelpers.ExtractExtensions(data)
+	e.Extra = jsonhelpers.ExtractUndeclared(data, declaresExternalDocsJSON)
 	return nil
 }
 
@@ -171,7 +171,7 @@ func (t *Tag) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(t)); err != nil {
 		return err
 	}
-	t.Extra = jsonhelpers.ExtractExtensions(data)
+	t.Extra = jsonhelpers.ExtractUndeclared(data, declaresTagJSON)
 	return nil
 }
 
@@ -205,7 +205,7 @@ func (s *Server) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(s)); err != nil {
 		return err
 	}
-	s.Extra = jsonhelpers.ExtractExtensions(data)
+	s.Extra = jsonhelpers.ExtractUndeclared(data, declaresServerJSON)
 	return nil
 }
 
@@ -263,7 +263,7 @@ func (sv *ServerVariable) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
-	sv.Extra = jsonhelpers.ExtractExtensions(data)
+	sv.Extra = jsonhelpers.ExtractUndeclared(data, declaresServerVariableJSON)
 
 	// Only a string is a default. A missing key, a null, a number or a boolean is
 	// none, and clears one the receiver already held, as the YAML and map decoders
@@ -302,6 +302,6 @@ func (r *Reference) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(r)); err != nil {
 		return err
 	}
-	r.Extra = jsonhelpers.ExtractExtensions(data)
+	r.Extra = jsonhelpers.ExtractUndeclared(data, declaresReferenceJSON)
 	return nil
 }
