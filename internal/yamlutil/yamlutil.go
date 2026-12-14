@@ -48,7 +48,10 @@ func (e *DuplicateKeyError) Error() string {
 }
 
 // Unmarshal decodes data into out as yaml.Unmarshal does, after refusing a
-// document in which a mapping holds a key more than once.
+// document in which a mapping holds a key more than once. It refuses a repeat
+// anywhere in the document, including under a key that out has no field for,
+// which the library never looks at. A yaml.Unmarshaler receives the document's
+// content node where yaml.Unmarshal hands it the document node.
 func Unmarshal(data []byte, out any) error {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
@@ -64,15 +67,17 @@ func Unmarshal(data []byte, out any) error {
 }
 
 // UniqueKeys returns a *DuplicateKeyError when a mapping under root holds a key
-// more than once, and nil otherwise. Two keys are the same when the library
-// would say so: they are nodes of one kind with one value.
+// more than once, and nil otherwise. Two keys are the same by the library's own
+// rule: they are nodes of one kind with one value.
 func UniqueKeys(root *yaml.Node) error {
 	var found DuplicateKeyError
 	uniqueKeys(root, &found)
 	if len(found.Keys) == 0 {
 		return nil
 	}
-	return &found
+	// A copy, so that the common case of no repeat allocates nothing.
+	err := found
+	return &err
 }
 
 type keyID struct {

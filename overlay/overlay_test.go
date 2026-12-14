@@ -1260,12 +1260,12 @@ func TestDryRunResultHelpers(t *testing.T) {
 // An overlay file is read from outside like any document, so a mapping that
 // repeats a key is refused before the YAML library compares every pair.
 func TestParseOverlayRefusesARepeatedKeyCheaply(t *testing.T) {
-	doc := []byte("overlay: 1.0.0\ninfo:\n" + strings.Repeat("  title: t\n", 5000))
+	doc := []byte("overlay: 1.0.0\ninfo:\n" + strings.Repeat("  title: t\n", 500))
 	_, err := ParseOverlay(doc)
 	var parseErr *ParseError
 	require.ErrorAs(t, err, &parseErr)
 	assert.ErrorContains(t, err, `line 4: mapping key "title" already defined at line 3`)
 	assert.Less(t, len(err.Error()), 2000)
 	allocated := testing.AllocsPerRun(3, func() { _, _ = ParseOverlay(doc) })
-	assert.Less(t, allocated, float64(20*5000), "allocations for 5000 repeats of one key")
+	assert.Less(t, allocated, float64(20*500), "allocations for 500 repeats of one key")
 }

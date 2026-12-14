@@ -90,6 +90,21 @@ get: 2
 	}
 }
 
+// Keys of different kinds are different keys even when neither has text, as an
+// empty string and an empty list have none.
+func TestUniqueKeysTellsKindsApart(t *testing.T) {
+	for name, doc := range map[string]string{
+		"in a small mapping": "\"\": 1\n[]: 2\n",
+		"in a large mapping": "\"\": 1\n[]: 2\n" + manyKeys(3*smallMapping, -1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
+			assert.NoError(t, UniqueKeys(&root))
+		})
+	}
+}
+
 // A mapping of every size around the switch from comparing keys to indexing
 // them reports a repeat wherever it is.
 func TestUniqueKeysFindsARepeatAtEverySize(t *testing.T) {
@@ -105,7 +120,7 @@ func TestUniqueKeysFindsARepeatAtEverySize(t *testing.T) {
 }
 
 func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
-	doc := "a:\n" + strings.Repeat("  k: 1\n", 5000)
+	doc := "a:\n" + strings.Repeat("  k: 1\n", repeats)
 	var out any
 	err := Unmarshal([]byte(doc), &out)
 	var dup *DuplicateKeyError
@@ -113,6 +128,7 @@ func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
 	assert.Len(t, dup.Keys, maxReportedKeys)
 	assert.True(t, dup.More)
 	assert.Equal(t, DuplicateKey{"k", 3, 2}, dup.Keys[0])
+	assert.Equal(t, DuplicateKey{"k", 4, 2}, dup.Keys[1])
 	assert.Less(t, len(err.Error()), 1000)
 	assert.Contains(t, err.Error(), `line 3: mapping key "k" already defined at line 2`)
 	assert.Contains(t, err.Error(), "no further keys were checked")
@@ -125,13 +141,26 @@ func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
 // Refusing a mapping that repeats a key costs memory in proportion to the
 // document, where the library's own check costs the square of it.
 func TestRepeatedKeysAreRefusedCheaply(t *testing.T) {
-	doc := []byte("a:\n" + strings.Repeat("  k: 1\n", 5000))
+	doc := []byte("a:\n" + strings.Repeat("  k: 1\n", repeats))
 	allocated := testing.AllocsPerRun(3, func() {
 		var out any
 		_ = Unmarshal(doc, &out)
 	})
-	assert.Less(t, allocated, float64(20*5000), "allocations for 5000 repeats of one key")
+	assert.Less(t, allocated, float64(20*repeats), "allocations for %d repeats of one key", repeats)
 }
+
+// A document with no repeated key is checked without allocating for a mapping
+// of up to smallMapping keys.
+func TestUniqueKeysAllocatesNothingForSmallMappings(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(manyKeys(smallMapping, -1)), &root))
+	assert.Zero(t, testing.AllocsPerRun(10, func() { _ = UniqueKeys(&root) }))
+}
+
+// repeats is how often the tests of cost write one key. It is small enough that
+// the YAML library's own check, which costs the square of it, fails a test
+// instead of exhausting memory.
+const repeats = 500
 
 func BenchmarkUniqueKeys(b *testing.B) {
 	var root yaml.Node
