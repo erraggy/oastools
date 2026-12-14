@@ -1269,3 +1269,17 @@ func TestParseOverlayRefusesARepeatedKeyCheaply(t *testing.T) {
 	allocated := testing.AllocsPerRun(3, func() { _, _ = ParseOverlay(doc) })
 	assert.Less(t, allocated, float64(20*500), "allocations for 500 repeats of one key")
 }
+
+// Two keys that name one field are refused, however the second is spelled.
+func TestParseOverlayRefusesASecondKeyForOneField(t *testing.T) {
+	_, err := ParseOverlay([]byte(`
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $.info
+    !!binary dGFyZ2V0: $.paths
+    remove: true
+`))
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "already set")
+}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,17 +170,42 @@ func TestUniqueKeysAllocatesNothingForSmallMappings(t *testing.T) {
 // that returns it does.
 var checked error
 
-// A mapping of keys that all differ costs time in proportion to their number.
-// The library's own check compares every pair, which for these keys is 800
-// million comparisons and takes seconds.
-func TestDecodeDoesNotCompareEveryPairOfKeys(t *testing.T) {
-	const keys = 40000
-	doc := []byte(manyKeys(keys, -1))
+// The anchor is named again between two keys that are aliases of it, so they
+// are different keys, which the library's own check calls one.
+const aliasKeysOfARenamedAnchor = `
+x: [&a p]
+m: {*a : v, k: &a q, *a : w}
+`
+
+func TestDecodeTextKeysLeavesOutTheLibrarysCheck(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(aliasKeysOfARenamedAnchor), &root))
+	require.NoError(t, UniqueKeys(&root))
+
 	var out map[string]any
-	start := time.Now()
-	require.NoError(t, Unmarshal(doc, &out))
-	assert.Len(t, out, keys)
-	assert.Less(t, time.Since(start), time.Second)
+	require.NoError(t, DecodeTextKeys(&root, &out))
+	assert.Equal(t, map[string]any{"p": "v", "k": "q", "q": "w"}, out["m"])
+}
+
+// Unmarshal keeps the library's check, which is what refuses two keys that set
+// one field of a struct.
+func TestUnmarshalRefusesTwoKeysForOneField(t *testing.T) {
+	var out struct {
+		Overlay string `yaml:"overlay"`
+	}
+	err := Unmarshal([]byte("overlay: 1.0.0\n!!binary b3ZlcmxheQ==: 9.9.9\n"), &out)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "already set")
+}
+
+// An error holds the start of a long key, not all of it.
+func TestErrorShortensALongKey(t *testing.T) {
+	long := strings.Repeat("k", 5000)
+	var out any
+	err := Unmarshal([]byte(long+": 1\n"+long+": 2\n"), &out)
+	var dup *DuplicateKeyError
+	require.ErrorAs(t, err, &dup)
+	assert.Equal(t, strings.Repeat("k", maxKeyText)+"...", dup.Keys[0].Key)
 }
 
 // repeats is how often the tests of cost write one key. It is small enough that

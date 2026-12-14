@@ -663,3 +663,45 @@ x-anchors:
 	assert.Equal(t, "1", dup.Keys[0].Key)
 	assert.Less(t, len(err.Error()), 2000)
 }
+
+// Two keys that are aliases of one anchor name are different keys when the
+// anchor is named again between them. The parse makes its own check for a
+// repeated key and reads these as written, on the first read and on the second
+// read a date in a string field causes.
+func TestAliasKeysOfARenamedAnchorAreDifferentKeys(t *testing.T) {
+	for name, title := range map[string]string{"read once": "t", "read again for a date": "2020-01-02"} {
+		t.Run(name, func(t *testing.T) {
+			result, doc := parseOAS3(t, `
+openapi: 3.0.3
+info: {title: `+title+`, version: "1"}
+paths: {}
+x-s: [&a p]
+x-m: {*a : v, k: &a q, *a : w}
+`)
+			assert.Empty(t, result.Errors)
+			assert.Equal(t, title, doc.Info.Title)
+			assert.Equal(t, map[string]any{"p": "v", "k": "q", "q": "w"}, doc.Extra["x-m"])
+		})
+	}
+}
+
+// A document with a circular reference is decoded again before it is resolved,
+// and with a date in a string field that second decode reads the nodes again.
+func TestAliasKeysOfARenamedAnchorSurviveTheReadForACircularReference(t *testing.T) {
+	result, doc := parseOAS3(t, `
+openapi: 3.0.3
+info: {title: 2020-01-02, version: "1"}
+paths: {}
+x-s: [&a p]
+x-m: {*a : v, k: &a q, *a : w}
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        next: {$ref: "#/components/schemas/Node"}
+`, WithResolveRefs(true))
+	assert.Empty(t, result.Errors)
+	assert.Equal(t, "2020-01-02", doc.Info.Title)
+	assert.Equal(t, map[string]any{"p": "v", "k": "q", "q": "w"}, doc.Extra["x-m"])
+}

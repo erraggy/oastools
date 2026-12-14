@@ -1193,7 +1193,7 @@ func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 			// The caller read these dates as text, so a document read again does too.
 			retagTimestampsAsText(root, dates)
 			var again map[string]any
-			if yamlutil.Decode(root, &again) == nil {
+			if yamlutil.DecodeTextKeys(root, &again) == nil {
 				m = again
 			}
 		}

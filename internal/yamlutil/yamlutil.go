@@ -3,9 +3,9 @@
 // The YAML library compares every pair of keys in a mapping and builds an error
 // for each pair that matches, so the cost of a mapping grows with the square of
 // its keys, in time when they differ and in memory too when they repeat.
-// UniqueKeys makes the same check at a cost that grows with the document, and
-// Decode builds values from nodes it has checked with the library's own check
-// switched off.
+// UniqueKeys refuses a repeat first, at a cost that grows with the document, and
+// DecodeTextKeys builds a generic map with the library's own check switched off,
+// for a tree in which UniqueKeys is the whole of that check.
 package yamlutil
 
 import (
@@ -18,6 +18,9 @@ import (
 // maxReportedKeys is how many repeated keys an error names before it stops
 // looking.
 const maxReportedKeys = 10
+
+// maxKeyText is how much of a repeated key's text an error holds.
+const maxKeyText = 64
 
 // smallMapping is the number of keys up to which a mapping is checked by
 // comparing its keys with each other, which allocates nothing.
@@ -57,6 +60,10 @@ func (e *DuplicateKeyError) Error() string {
 // another key spells, which the library reads as a second value for that key.
 // A yaml.Unmarshaler receives the document's content node where yaml.Unmarshal
 // hands it the document node.
+//
+// The library's own check still runs, since it is also what refuses two keys
+// that name one struct field or decode to one value, so the time for a mapping
+// whose keys all differ still grows with the square of their number.
 func Unmarshal(data []byte, out any) error {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
@@ -68,12 +75,16 @@ func Unmarshal(data []byte, out any) error {
 	if err := UniqueKeys(&root); err != nil {
 		return err
 	}
-	return Decode(&root, out)
+	return root.Decode(out)
 }
 
-// Decode builds out from a node tree that UniqueKeys has passed, as root.Decode
-// does but without the library's comparison of every pair of keys.
-func Decode(root *yaml.Node, out any) error {
+// DecodeTextKeys builds out from root as root.Decode does, without the
+// library's comparison of every pair of keys. It is for a tree that UniqueKeys
+// has passed and in which every scalar key is tagged as a string, so that two
+// keys become one map key only when their text is the same, which is what
+// UniqueKeys compares. A tree with keys of other tags, or a struct to decode
+// into, needs the library's check as well.
+func DecodeTextKeys(root *yaml.Node, out *map[string]any) error {
 	return root.Load(out, yaml.WithUniqueKeys(false))
 }
 
@@ -146,6 +157,10 @@ func (e *DuplicateKeyError) add(key, earlier *yaml.Node) bool {
 		e.More = true
 		return false
 	}
-	e.Keys = append(e.Keys, DuplicateKey{Key: identify(key).value, Line: key.Line, First: earlier.Line})
+	text := identify(key).value
+	if len(text) > maxKeyText {
+		text = strings.ToValidUTF8(text[:maxKeyText], "") + "..."
+	}
+	e.Keys = append(e.Keys, DuplicateKey{Key: text, Line: key.Line, First: earlier.Line})
 	return true
 }
