@@ -2,6 +2,8 @@ package jsonhelpers
 
 import (
 	"encoding/json"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -389,4 +391,48 @@ func TestExtractUndeclaredKeepsKeysBesideANumberOutOfRange(t *testing.T) {
 		"label":  "kept",
 		"within": map[string]any{"a": []any{json.Number("1e400"), json.Number("2")}},
 	}, extra)
+}
+
+// The scan reads an object whose keys are written plainly, and leaves one it
+// cannot read to the decoder.
+func TestScanUndeclared(t *testing.T) {
+	tests := []struct {
+		data string
+		want map[string]any
+		ok   bool
+	}{
+		{`{"name": 1, "unknown": {"a": [1, "}"]}, "x-a": "s" , "value": 2}`, map[string]any{"unknown": map[string]any{"a": []any{1.0, "}"}}, "x-a": "s"}, true},
+		{"{ \"unknown\"\r\n:\t-2.5e-3 }", map[string]any{"unknown": -2.5e-3}, true},
+		{`{"unknown": 1, "unknown": 2}`, map[string]any{"unknown": 2.0}, true},
+		{`{"unknown": null, "": true}`, map[string]any{"unknown": nil, "": true}, true},
+		{`{"name": 1}`, nil, true},
+		{`{"n\u0061me": 1, "unknown": 2}`, nil, false},
+		{`{"unknown": 1, "a\"b": 2}`, nil, false},
+		{`{"unknown" 1}`, nil, false},
+		{`{"unknown":}`, nil, false},
+		{`{"unknown": 1`, nil, false},
+		{`[1]`, nil, false},
+	}
+	for _, tt := range tests {
+		extra, ok := scanUndeclared([]byte(tt.data), declaresNameAndValue)
+		assert.Equal(t, tt.ok, ok, tt.data)
+		assert.Equal(t, tt.want, extra, tt.data)
+	}
+}
+
+// An object nested in itself is read without copying what each level holds:
+// the bytes allocated grow with the document, where copying each level's
+// members grows with the square of its depth.
+func TestExtractUndeclaredDoesNotCopyNestedObjects(t *testing.T) {
+	const depth = 2000
+	data := []byte(strings.Repeat(`{"unknown":1,"nested":`, depth) + `{}` + strings.Repeat(`}`, depth))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	at := data
+	for range depth {
+		require.Equal(t, map[string]any{"unknown": 1.0}, ExtractUndeclared(at, declaresNameAndValue))
+		at = at[len(`{"unknown":1,"nested":`) : len(at)-1]
+	}
+	runtime.ReadMemStats(&after)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(4<<20), "bytes allocated at depth %d", depth)
 }

@@ -861,13 +861,15 @@ func faultPaths(m map[string]any, key string, f *faults) {
 	}
 	for k, item := range sub {
 		f.push(k)
-		if im, ok := item.(map[string]any); !ok {
-			// An extension here is reported too: Paths has nowhere to keep a
-			// value that is no object, so without the report it would be left
-			// out of the document unseen (#611).
-			f.wrong("object", item)
-		} else if !isExtensionKey(k) {
+		if im, ok := item.(map[string]any); ok {
+			// An extension is checked as a Path Item too, since decodePaths
+			// reads every object here as one (#611).
 			checkPathItem(im, f)
+		} else {
+			// Paths has nowhere to keep a value that is no object, an
+			// extension's included, so without the report it would be left out
+			// of the document unseen.
+			f.wrong("object", item)
 		}
 		f.pop()
 	}
@@ -894,12 +896,11 @@ func faultCallbacks(m map[string]any, key string, f *faults) {
 		} else {
 			for expr, item := range em {
 				f.push(expr)
-				if im, ok := item.(map[string]any); !ok {
-					// As in faultPaths: a Callback has nowhere to keep an
-					// extension that is no object (#611).
-					f.wrong("object", item)
-				} else if !isExtensionKey(expr) {
+				if im, ok := item.(map[string]any); ok {
+					// As in faultPaths: every object is read as a Path Item.
 					checkPathItem(im, f)
+				} else {
+					f.wrong("object", item)
 				}
 				f.pop()
 			}

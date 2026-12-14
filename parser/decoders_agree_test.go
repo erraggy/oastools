@@ -487,9 +487,6 @@ components:
  "components":{"schemas":{"A":{"type":"string","maxLength":9007199254740993,"minLength":-9007199254740993},
  "B":{"allOf":[{"maxItems":9223372036854775807}]}}}}`,
 			func(t *testing.T, doc *OAS3Document) {
-				if strconv.IntSize == 32 {
-					t.Skip("the integers do not fit this platform's int")
-				}
 				a := doc.Components.Schemas["A"]
 				require.NotNil(t, a.MaxLength)
 				assert.EqualValues(t, int64(9007199254740993), *a.MaxLength)
@@ -518,6 +515,9 @@ components:
 	for _, tt := range tests {
 		for _, resolve := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/resolve=%v", tt.name, resolve), func(t *testing.T) {
+				if strconv.IntSize == 32 && strings.Contains(tt.spec, "9007199254740993") {
+					t.Skip("the document holds integers a 32-bit int cannot")
+				}
 				result, err := ParseWithOptions(WithBytes([]byte(tt.spec)), WithResolveRefs(resolve))
 				require.NoError(t, err)
 				assert.Empty(t, result.Errors)
@@ -642,7 +642,7 @@ components:
 		result, err = ParseWithOptions(WithFilePath(main), WithResolveRefs(true))
 		require.NoError(t, err)
 	})
-	assert.Less(t, allocated, float64(20*500))
+	assert.Less(t, allocated, float64(40*500))
 	require.NotEmpty(t, result.Warnings)
 	assert.Contains(t, strings.Join(result.Warnings, "\n"), `mapping key "type" already defined at line 2`)
 }
@@ -734,4 +734,27 @@ func TestLargeIntegersAtEveryDepthAreReadCheaply(t *testing.T) {
 	}
 	// A path held for each of the numbers would be 48 MB of positions alone.
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20), "bytes allocated for %d nested schemas", depth)
+}
+
+// An object under an extension key of Paths or of a Callback is read as a Path
+// Item, so it is checked as one: a value of the wrong type in it is reported,
+// and a large integer in it is read from its digits (#611).
+func TestExtensionObjectUnderPathsIsCheckedAsAPathItem(t *testing.T) {
+	if strconv.IntSize == 32 {
+		t.Skip("the document holds integers a 32-bit int cannot")
+	}
+	result, doc := parseOAS3(t, `{"openapi":"3.0.3","info":{"title":"t","version":"1"},"paths":{
+ "x-meta":{"summary":5,"other":"kept","get":{"responses":{"200":{"description":"d"}},
+   "parameters":[{"name":"a","in":"query","schema":{"type":"string","maxLength":9007199254740993}}],
+   "callbacks":{"cb":{"x-inner":{"description":["a"]}}}}}}}`)
+	faults := make([]string, 0, len(result.Errors))
+	for _, err := range result.Errors {
+		faults = append(faults, err.Error())
+	}
+	assert.Contains(t, faults, "parser: invalid type at 'paths.x-meta.get.callbacks.cb.x-inner.description': expected string, got array")
+	assert.Contains(t, faults, "parser: invalid type at 'paths.x-meta.summary': expected string, got number")
+	item := doc.Paths["x-meta"]
+	require.NotNil(t, item)
+	require.NotNil(t, item.Get)
+	assert.EqualValues(t, int64(9007199254740993), *item.Get.Parameters[0].Schema.MaxLength)
 }

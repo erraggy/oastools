@@ -171,7 +171,11 @@ func ExtractUndeclared(data []byte, declared func(key []byte) bool) map[string]a
 		return nil
 	}
 	// Only the values to keep are decoded, each alone, so that one that cannot
-	// be decoded does not cost the others.
+	// be decoded does not cost the others, and so that the rest of the object,
+	// which holds everything nested in it, is not copied at every level.
+	if extra, ok := scanUndeclared(data, declared); ok {
+		return extra
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil
@@ -186,6 +190,57 @@ func ExtractUndeclared(data []byte, declared func(key []byte) bool) map[string]a
 		}
 	}
 	return extra
+}
+
+// scanUndeclared walks the members of the JSON object in data and decodes the
+// value of each key that declared refuses. ok is false when it meets a key
+// written with an escape or text that is not well formed, which it does not
+// read.
+func scanUndeclared(data []byte, declared func(key []byte) bool) (extra map[string]any, ok bool) {
+	i := skipJSONSpace(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return nil, false
+	}
+	i++
+	for {
+		i = skipJSONSpace(data, i)
+		if i >= len(data) {
+			return nil, false
+		}
+		switch data[i] {
+		case '}':
+			return extra, true
+		case ',':
+			i++
+			continue
+		case '"':
+		default:
+			return nil, false
+		}
+		start := i + 1
+		end := start
+		for end < len(data) && data[end] != '"' {
+			if data[end] == '\\' {
+				return nil, false
+			}
+			end++
+		}
+		i = skipJSONSpace(data, end+1)
+		if i >= len(data) || data[i] != ':' {
+			return nil, false
+		}
+		valueStart := skipJSONSpace(data, i+1)
+		i = skipJSONValue(data, valueStart)
+		if valueStart >= i {
+			return nil, false
+		}
+		if key := data[start:end]; !declared(key) {
+			if extra == nil {
+				extra = make(map[string]any)
+			}
+			extra[string(key)] = decodeKept(data[valueStart:i])
+		}
+	}
 }
 
 // decodeKept decodes one value to keep. A number too large for a float64, such
