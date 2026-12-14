@@ -100,7 +100,8 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Schema.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (s *Schema) UnmarshalJSON(data []byte) error {
 	// A schema may be a bare boolean in JSON Schema 2020-12, which OAS 3.1+
 	// adopts. Unmarshaling a scalar into the struct alias below fails, so catch
@@ -218,7 +219,8 @@ func (d *Discriminator) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Discriminator.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 //
 // Both dialects are accepted: the OAS 2.0 bare-string form decodes into
 // PropertyName with StringForm set, and the OAS 3.0+ object form decodes
@@ -272,7 +274,8 @@ func (x *XML) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for XML.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (x *XML) UnmarshalJSON(data []byte) error {
 	type Alias XML
 	if err := json.Unmarshal(data, (*Alias)(x)); err != nil {

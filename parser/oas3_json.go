@@ -53,14 +53,15 @@ func (d *OAS3Document) MarshalJSON() ([]byte, error) {
 		m["jsonSchemaDialect"] = d.JSONSchemaDialect
 	}
 
-	// Add Extra fields (spec extensions must start with "x-")
+	// Add every key the type has no field for
 	maps.Copy(m, d.Extra)
 
 	return marshalToJSON(m)
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for OAS3Document.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (d *OAS3Document) UnmarshalJSON(data []byte) error {
 	type Alias OAS3Document
 	if err := json.Unmarshal(data, (*Alias)(d)); err != nil {
@@ -126,14 +127,15 @@ func (c *Components) MarshalJSON() ([]byte, error) {
 		m["pathItems"] = c.PathItems
 	}
 
-	// Add Extra fields (spec extensions must start with "x-")
+	// Add every key the type has no field for
 	maps.Copy(m, c.Extra)
 
 	return marshalToJSON(m)
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Components.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (c *Components) UnmarshalJSON(data []byte) error {
 	type Alias Components
 	refs, extra, err := unmarshalJSONWithCallbackRefs(data, (*Alias)(c), declaresComponentsJSON)

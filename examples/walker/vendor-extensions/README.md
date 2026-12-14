@@ -87,7 +87,7 @@ The original document is modified directly - no need to return a modified copy.
 
 ### Extra Map for Vendor Extensions
 
-All OAS nodes have an `Extra` field (`map[string]any`) that captures vendor extensions:
+All OAS nodes have an `Extra` field (`map[string]any`) that holds vendor extensions and any other key the type has no field for:
 
 ```go
 if op.Extra == nil {

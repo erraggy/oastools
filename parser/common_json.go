@@ -33,7 +33,8 @@ func (i *Info) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Info.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (i *Info) UnmarshalJSON(data []byte) error {
 	type Alias Info
 	if err := json.Unmarshal(data, (*Alias)(i)); err != nil {
@@ -65,7 +66,8 @@ func (c *Contact) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Contact.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (c *Contact) UnmarshalJSON(data []byte) error {
 	type Alias Contact
 	if err := json.Unmarshal(data, (*Alias)(c)); err != nil {
@@ -97,7 +99,8 @@ func (l *License) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for License.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (l *License) UnmarshalJSON(data []byte) error {
 	type Alias License
 	if err := json.Unmarshal(data, (*Alias)(l)); err != nil {
@@ -129,7 +132,8 @@ func (e *ExternalDocs) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for ExternalDocs.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (e *ExternalDocs) UnmarshalJSON(data []byte) error {
 	type Alias ExternalDocs
 	if err := json.Unmarshal(data, (*Alias)(e)); err != nil {
@@ -165,7 +169,8 @@ func (t *Tag) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Tag.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (t *Tag) UnmarshalJSON(data []byte) error {
 	type Alias Tag
 	if err := json.Unmarshal(data, (*Alias)(t)); err != nil {
@@ -199,7 +204,8 @@ func (s *Server) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Server.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (s *Server) UnmarshalJSON(data []byte) error {
 	type Alias Server
 	if err := json.Unmarshal(data, (*Alias)(s)); err != nil {
@@ -249,7 +255,8 @@ func (sv ServerVariable) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for ServerVariable.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (sv *ServerVariable) UnmarshalJSON(data []byte) error {
 	type Alias ServerVariable
 	// The outer Default shadows the alias's string one, so the value is read
@@ -296,7 +303,8 @@ func (r *Reference) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Reference.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (r *Reference) UnmarshalJSON(data []byte) error {
 	type Alias Reference
 	if err := json.Unmarshal(data, (*Alias)(r)); err != nil {

@@ -65,14 +65,15 @@ func (d *OAS2Document) MarshalJSON() ([]byte, error) {
 		m["externalDocs"] = d.ExternalDocs
 	}
 
-	// Add Extra fields (spec extensions must start with "x-")
+	// Add every key the type has no field for
 	maps.Copy(m, d.Extra)
 
 	return marshalToJSON(m)
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for OAS2Document.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (d *OAS2Document) UnmarshalJSON(data []byte) error {
 	type Alias OAS2Document
 	if err := json.Unmarshal(data, (*Alias)(d)); err != nil {

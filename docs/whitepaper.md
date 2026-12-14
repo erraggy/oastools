@@ -391,11 +391,13 @@ copy.Info.Title = "Modified API"
 
 ### 4.8 Streaming Extension Extraction (v1.49.0+)
 
-Vendor extension extraction (`x-*` fields) now uses a streaming fast-path. A `bytes.Contains` check for `"x-` is performed before any JSON parsing, eliminating allocations entirely when no extensions are present. This optimization provides a 15x speedup for the common case (most specifications have few or no vendor extensions at the document level).
+A type's own `UnmarshalJSON` scans the object's keys before decoding anything, so an object whose keys all name fields costs no allocation, and only the values to keep in `Extra` are decoded. A parse does not use these methods (see 4.9).
 
 ### 4.9 Direct Map-to-Struct Decoding (v1.51.0+)
 
 Reference resolution previously used a `map → JSON bytes → struct` roundtrip, which doubled peak memory during `ResolveRefs=true`. A new code-generated `decodeFromMap` approach decodes `map[string]any` values directly to typed structs for all 29 OAS types, eliminating the intermediate `[]byte` allocation.
+
+Since v1.74.1 every parse builds the typed document this way, whether or not references are resolved, so a document is read once.
 
 A companion `ShallowCopy` optimization on the `RefResolver` skips deep copy for non-circular references. When circular references are detected, the resolver automatically falls back to a full deep copy to avoid Go pointer cycles. Together these changes significantly reduce memory usage when resolving references in large specifications.
 

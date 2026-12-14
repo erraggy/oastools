@@ -41,7 +41,8 @@ func (p *PathItem) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for PathItem.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (p *PathItem) UnmarshalJSON(data []byte) error {
 	type Alias PathItem
 	if err := json.Unmarshal(data, (*Alias)(p)); err != nil {
@@ -98,7 +99,8 @@ func (o *Operation) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Operation.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (o *Operation) UnmarshalJSON(data []byte) error {
 	type Alias Operation
 	refs, extra, err := unmarshalJSONWithCallbackRefs(data, (*Alias)(o), declaresOperationJSON)
@@ -138,7 +140,8 @@ func (r *Response) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Response.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (r *Response) UnmarshalJSON(data []byte) error {
 	type Alias Response
 	if err := json.Unmarshal(data, (*Alias)(r)); err != nil {
@@ -174,7 +177,8 @@ func (l *Link) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Link.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (l *Link) UnmarshalJSON(data []byte) error {
 	type Alias Link
 	if err := json.Unmarshal(data, (*Alias)(l)); err != nil {
@@ -210,7 +214,8 @@ func (mt *MediaType) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for MediaType.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (mt *MediaType) UnmarshalJSON(data []byte) error {
 	type Alias MediaType
 	if err := json.Unmarshal(data, (*Alias)(mt)); err != nil {
@@ -246,7 +251,8 @@ func (e *Example) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Example.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (e *Example) UnmarshalJSON(data []byte) error {
 	type Alias Example
 	if err := json.Unmarshal(data, (*Alias)(e)); err != nil {
@@ -283,7 +289,8 @@ func (e *Encoding) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for Encoding.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (e *Encoding) UnmarshalJSON(data []byte) error {
 	type Alias Encoding
 	if err := json.Unmarshal(data, (*Alias)(e)); err != nil {
