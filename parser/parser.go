@@ -5,14 +5,10 @@ package parser
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
-	"reflect"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/erraggy/oastools"
@@ -21,6 +17,7 @@ import (
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // Parser handles OpenAPI specification parsing
@@ -450,13 +447,10 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Detect format early for potential JSON fast-path
 	format := detectFormatFromContent(data)
 
-	// JSON fast-path: skip YAML AST overhead when:
+	// JSON path: skip the YAML node tree when:
 	// - Input is detected as JSON
 	// - BuildSourceMap is disabled (source maps require YAML node tracking)
 	// - PreserveOrder is disabled (order preservation requires YAML node tracking)
-	//
-	// This optimization reduces memory allocation by ~93% and parse time by ~88%
-	// for JSON input by using encoding/json directly instead of building a YAML AST.
 	if format == SourceFormatJSON && !p.BuildSourceMap && !p.PreserveOrder {
 		return p.parseJSONFastPath(data, baseDir, baseURL, result)
 	}
@@ -479,7 +473,8 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 		}
 	}
 
-	// First pass: parse to generic map to detect OAS version
+	// Decode to the generic map, which the version, the type check and the
+	// typed document are all read from.
 	rawData, rootNode, err := decodeYAMLMap(data)
 	if err != nil {
 		return nil, fmt.Errorf("parser: failed to parse YAML/JSON: %w", err)
@@ -510,18 +505,11 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 		result.Warnings = append(result.Warnings, "Warning: Circular references detected. Non-circular references resolved normally. Circular references remain as $ref pointers.")
 	}
 
-	// Parse to version-specific structure
-	var doc any
-	var oasVersion OASVersion
+	// Build the version-specific structure from the map, which is the one
+	// decoder every parse uses (#810).
 	result.Errors = append(result.Errors, tc.faults...)
 	result.Warnings = append(result.Warnings, tc.warnings...)
-	if p.ResolveRefs || tc.useMap {
-		// Decode directly from the resolved map, avoiding the marshal->unmarshal roundtrip.
-		// This eliminates the intermediate []byte allocation that inflates memory for large specs.
-		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
-	} else {
-		doc, oasVersion, err = p.parseVersionSpecific(data, version)
-	}
+	doc, oasVersion, err := decodeDocumentFromMap(rawData, version)
 	if err != nil {
 		return nil, err
 	}
@@ -640,21 +628,13 @@ func (p *Parser) newRefResolver(baseDir, baseURL string) *RefResolver {
 	return r
 }
 
-// parseJSONFastPath parses JSON input directly using encoding/json, bypassing YAML AST overhead.
-// This method is called when:
-// - Input is detected as JSON format
-// - BuildSourceMap is disabled
-// - PreserveOrder is disabled
-//
-// The JSON fast-path provides significant performance benefits:
-// - ~93% reduction in memory allocation (e.g., 750MB → 50MB for large specs)
-// - ~88% reduction in parse time (e.g., 2.5s → 0.3s)
-//
-// This works because the yaml.v4 library builds a complete AST with token tracking,
-// which is necessary for YAML features (anchors, aliases, multiline strings) but
-// wasteful for JSON input where encoding/json is more efficient.
+// parseJSONFastPath parses JSON input with encoding/json, without building the
+// YAML node tree, which costs several times the decode and which only a source
+// map and order preservation need. It is called when the input is detected as
+// JSON and neither BuildSourceMap nor PreserveOrder is set.
 func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result *ParseResult) (*ParseResult, error) {
-	// First pass: parse to generic map to detect OAS version
+	// Decode to the generic map, which the version, the type check and the
+	// typed document are all read from.
 	var rawData map[string]any
 	if err := json.Unmarshal(data, &rawData); err != nil {
 		return nil, fmt.Errorf("parser: failed to parse JSON: %w", err)
@@ -686,40 +666,11 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 		result.Warnings = append(result.Warnings, "Warning: Circular references detected. Non-circular references resolved normally. Circular references remain as $ref pointers.")
 	}
 
-	// Parse to version-specific structure
-	var doc any
-	var oasVersion OASVersion
+	// Build the version-specific structure from the map, which is the one
+	// decoder every parse uses (#810).
 	result.Errors = append(result.Errors, tc.faults...)
 	result.Warnings = append(result.Warnings, tc.warnings...)
-	if p.ResolveRefs || tc.useMap || jsonNestingDepth(data) > maxStructDecodeDepth {
-		// Decode directly from the map, avoiding the marshal->unmarshal roundtrip.
-		// Deeply nested input takes this path even without ref resolution: each
-		// nested Schema.UnmarshalJSON rescans its own bytes, so decoding into
-		// structs costs O(size x depth), while the map is already decoded once.
-		doc, oasVersion, err = decodeDocumentFromMap(rawData, version)
-	} else {
-		structData := data
-		if tc.structJSON != nil {
-			structData = tc.structJSON
-		}
-		doc, oasVersion, err = p.parseVersionSpecificJSON(structData, version)
-		if err != nil && tc.structJSON != nil && !isIntegralNumberRefused(err) {
-			// Quoting the version was not enough: another spelling of the key,
-			// which encoding/json matches ignoring case.
-			structErr := err
-			if doc, oasVersion, err = decodeDocumentFromMap(rawData, version); err == nil {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("parser: read the document from its generic form after the struct decode failed: %v", structErr))
-			}
-		}
-		if isIntegralNumberRefused(err) {
-			// The struct decoder refuses `3.0` for an integer field, which every
-			// other decoder reads as 3; the map holds both as one float64.
-			structErr := err
-			if doc, oasVersion, err = decodeDocumentFromMap(rawData, version); err == nil {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("parser: read the document from its generic form after the struct decode failed: %v", structErr))
-			}
-		}
-	}
+	doc, oasVersion, err := decodeDocumentFromMap(rawData, version)
 	if err != nil {
 		return nil, err
 	}
@@ -736,36 +687,6 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	result.Stats = GetDocumentStats(result.Document)
 
 	return result, nil
-}
-
-// parseVersionSpecificJSON parses JSON data into a version-specific structure using encoding/json.
-// This is the JSON equivalent of parseVersionSpecific, used by the JSON fast-path.
-func (p *Parser) parseVersionSpecificJSON(data []byte, version string) (any, OASVersion, error) {
-	v, ok := ParseVersion(version)
-	if !ok {
-		return nil, 0, fmt.Errorf("parser: invalid OAS version: %s", version)
-	}
-	switch v {
-	case OASVersion20:
-		var doc OAS2Document
-		if err := json.Unmarshal(data, &doc); err != nil {
-			return nil, 0, fmt.Errorf("parser: failed to parse OAS 2.0 JSON document: %w", err)
-		}
-		doc.OASVersion = v
-		return &doc, v, nil
-
-	case OASVersion300, OASVersion301, OASVersion302, OASVersion303, OASVersion304,
-		OASVersion310, OASVersion311, OASVersion312, OASVersion320, OASVersion321:
-		var doc OAS3Document
-		if err := json.Unmarshal(data, &doc); err != nil {
-			return nil, 0, fmt.Errorf("parser: failed to parse OAS %s JSON document: %w", version, err)
-		}
-		doc.OASVersion = v
-		return &doc, v, nil
-
-	default:
-		return nil, 0, fmt.Errorf("parser: unsupported OpenAPI version: %s (only 2.0 and 3.x versions are supported)", version)
-	}
 }
 
 // detectVersion determines the OAS semver from the raw data
@@ -817,34 +738,6 @@ func versionInRangeExclusive(v, minVersion, maxVersion string) bool {
 		return false
 	}
 	return ver.lessThan(maxVer)
-}
-
-// parseVersionSpecific parses the data into a semver-specific structure
-func (p *Parser) parseVersionSpecific(data []byte, version string) (any, OASVersion, error) {
-	v, ok := ParseVersion(version)
-	if !ok {
-		return nil, 0, fmt.Errorf("parser: invalid OAS version: %s", version)
-	}
-	switch v {
-	case OASVersion20:
-		var doc OAS2Document
-		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return nil, 0, fmt.Errorf("parser: failed to parse OAS 2.0 document structure: %w", err)
-		}
-		doc.OASVersion = v
-		return &doc, v, nil
-
-	case OASVersion300, OASVersion301, OASVersion302, OASVersion303, OASVersion304, OASVersion310, OASVersion311, OASVersion312, OASVersion320, OASVersion321:
-		var doc OAS3Document
-		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return nil, 0, fmt.Errorf("parser: failed to parse OAS %s document structure: %w", version, err)
-		}
-		doc.OASVersion = v
-		return &doc, v, nil
-
-	default:
-		return nil, 0, fmt.Errorf("parser: unsupported OpenAPI version: %s (only 2.0 and 3.x versions are supported)", version)
-	}
 }
 
 // validateStructure performs basic structure validation
@@ -1279,42 +1172,6 @@ func (p *Parser) validateOAS3Webhooks(webhooks map[string]*PathItem, version str
 	return errors
 }
 
-// maxStructDecodeDepth is the JSON nesting depth beyond which the fast path
-// decodes from the generic map instead of into structs. Real documents sit well
-// under it; the struct route is quadratic in depth.
-var maxStructDecodeDepth = 32
-
-// jsonNestingDepth returns the deepest nesting of arrays and objects in
-// well-formed JSON, in a single pass without allocating.
-func jsonNestingDepth(data []byte) int {
-	depth, deepest := 0, 0
-	inString := false
-	for i := 0; i < len(data); i++ {
-		c := data[i]
-		if inString {
-			switch c {
-			case '\\':
-				i++
-			case '"':
-				inString = false
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			inString = true
-		case '{', '[':
-			depth++
-			if depth > deepest {
-				deepest = depth
-			}
-		case '}', ']':
-			depth--
-		}
-	}
-	return deepest
-}
-
 // joinedErrors returns the errors err was built from by errors.Join, or err
 // itself when it is a single error.
 func joinedErrors(err error) []error {
@@ -1336,7 +1193,7 @@ func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 			// The caller read these dates as text, so a document read again does too.
 			retagTimestampsAsText(root, dates)
 			var again map[string]any
-			if root.Decode(&again) == nil {
+			if yamlutil.DecodeTextKeys(root, &again) == nil {
 				m = again
 			}
 		}
@@ -1349,52 +1206,4 @@ func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 		return j, nil
 	}
 	return nil, yamlErr
-}
-
-// isIntegralLiteral reports whether a JSON number literal names an integer. It
-// reads the text, in one pass: converting it would round a long fraction away, or
-// cost the square of its length.
-func isIntegralLiteral(literal string) bool {
-	mantissa, exponent := literal, 0
-	if at := strings.IndexAny(literal, "eE"); at >= 0 {
-		if strings.Trim(literal[:at], "-0.") == "" {
-			return true // zero, at any exponent
-		}
-		n, err := strconv.Atoi(literal[at+1:])
-		if err != nil {
-			return false
-		}
-		mantissa, exponent = literal[:at], n
-	}
-	whole, fraction, _ := strings.Cut(strings.TrimPrefix(mantissa, "-"), ".")
-	if fraction = strings.TrimRight(fraction, "0"); fraction != "" {
-		return exponent >= len(fraction)
-	}
-	significant := strings.TrimRight(whole, "0")
-	// A negative exponent may only consume the zeros that end the whole part. It is
-	// compared without negating it, which would wrap at the limit of int.
-	return significant == "" || exponent >= len(significant)-len(whole)
-}
-
-// isIntegralNumberRefused reports whether err is encoding/json refusing a number
-// written with a decimal point or an exponent (`3.0`, `1e1`) for an integer field.
-// The error has to be exactly that: any other failure of the struct decode stays
-// an error. encoding/json reports only the first type error it meets, so a document
-// holding such a number and also a key the check cannot see (one spelled in another
-// case, which encoding/json matches) is accepted, as YAML and a resolved JSON
-// document accept it.
-func isIntegralNumberRefused(err error) bool {
-	var typeErr *json.UnmarshalTypeError
-	if !errors.As(err, &typeErr) || typeErr.Type == nil || !strings.HasPrefix(typeErr.Value, "number ") {
-		return false
-	}
-	if !isIntegralLiteral(strings.TrimPrefix(typeErr.Value, "number ")) {
-		return false
-	}
-	switch typeErr.Type.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return true
-	}
-	return false
 }

@@ -96,7 +96,9 @@ type Schema struct {
 	Defs          map[string]*Schema `yaml:"$defs,omitempty" json:"$defs,omitempty"`
 
 	// Extension fields
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 
 	// BoolForm reports that this schema came from — and should be written back

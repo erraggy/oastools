@@ -11,60 +11,6 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// TestDecodeFromMap_RoundTripEquivalence verifies that decodeDocumentFromMap
-// produces identical results to the traditional marshal->unmarshal path.
-//
-// Strategy: Read raw YAML, unmarshal to map[string]any, then feed the same
-// map to both decodeDocumentFromMap (new path) and yaml.Unmarshal into the
-// typed struct (old path via parseVersionSpecific). The resulting Documents
-// should be structurally identical.
-//
-// These fixtures are ref-free, so both paths produce the same representation.
-// Specs with $ref are tested separately in TestDecodeFromMap_WithResolvedRefs
-// because the two paths handle unresolved $ref differently in polymorphic
-// fields (decodeFromMap decodes into *Schema, yaml.Unmarshal leaves as map).
-func TestDecodeFromMap_RoundTripEquivalence(t *testing.T) {
-	fixtures := []struct {
-		name    string
-		path    string
-		version string
-	}{
-		{"minimal-oas2", filepath.Join("..", "testdata", "minimal-oas2.yaml"), "2.0"},
-		{"minimal-oas3", filepath.Join("..", "testdata", "minimal-oas3.yaml"), "3.0.0"},
-		{"empty-oas2", filepath.Join("..", "testdata", "empty-oas2.yaml"), "2.0"},
-		{"empty-oas3", filepath.Join("..", "testdata", "empty-oas3.yaml"), "3.0.0"},
-	}
-
-	for _, fixture := range fixtures {
-		t.Run(fixture.name, func(t *testing.T) {
-			data, err := os.ReadFile(fixture.path)
-			require.NoError(t, err)
-
-			// Unmarshal to raw map (same starting point for both paths)
-			var rawMap map[string]any
-			require.NoError(t, yaml.Unmarshal(data, &rawMap))
-
-			// New path: decodeDocumentFromMap
-			docNew, oasVersionNew, err := decodeDocumentFromMap(rawMap, fixture.version)
-			require.NoError(t, err)
-
-			// Old path: yaml.Unmarshal into typed struct via parseVersionSpecific
-			p := New()
-			docOld, oasVersionOld, err := p.parseVersionSpecific(data, fixture.version)
-			require.NoError(t, err)
-
-			// Compare OAS versions
-			assert.Equal(t, oasVersionOld, oasVersionNew, "OAS versions should match")
-
-			// Compare documents using DocumentEquals
-			resultOld := &ParseResult{Document: docOld, OASVersion: oasVersionOld}
-			resultNew := &ParseResult{Document: docNew, OASVersion: oasVersionNew}
-			assert.True(t, resultOld.DocumentEquals(resultNew),
-				"Documents should be structurally identical between old and new paths")
-		})
-	}
-}
-
 // TestDecodeFromMap_PetstoreStructure verifies that decodeDocumentFromMap
 // correctly decodes rich petstore specs with operations, schemas, and
 // parameters. These fixtures contain $ref, but since we feed the raw
@@ -154,27 +100,20 @@ func TestDecodeFromMap_PetstoreStructure(t *testing.T) {
 	})
 }
 
-// TestDecodeFromMap_JSONFastPath verifies that the JSON fast path
-// (parseVersionSpecificJSON, used when ResolveRefs=false) produces the
-// same Document as the map-based decode path (decodeDocumentFromMap,
-// used when ResolveRefs=true).
-func TestDecodeFromMap_JSONFastPath(t *testing.T) {
+// TestResolveRefsDoesNotChangeARefFreeDocument verifies that a document with
+// no $ref is the same document with and without reference resolution.
+func TestResolveRefsDoesNotChangeARefFreeDocument(t *testing.T) {
 	fixture := filepath.Join("..", "testdata", "minimal-oas3.json")
 
-	// JSON fast path: ResolveRefs=false → parseVersionSpecificJSON
-	pFast := New()
-	pFast.ResolveRefs = false
-	resultFast, err := pFast.Parse(fixture)
+	plain, err := New().Parse(fixture)
 	require.NoError(t, err)
 
-	// Map decode path: ResolveRefs=true → decodeDocumentFromMap
-	pMap := New()
-	pMap.ResolveRefs = true
-	resultMap, err := pMap.Parse(fixture)
+	resolving := New()
+	resolving.ResolveRefs = true
+	resolved, err := resolving.Parse(fixture)
 	require.NoError(t, err)
 
-	assert.True(t, resultFast.DocumentEquals(resultMap),
-		"JSON fast path (parseVersionSpecificJSON) should match map decode path (decodeDocumentFromMap)")
+	assert.True(t, plain.DocumentEquals(resolved))
 }
 
 // TestDecodeFromMap_WithResolvedRefs verifies that decodeFromMap correctly

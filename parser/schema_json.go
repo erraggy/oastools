@@ -115,7 +115,7 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(s)); err != nil {
 		return err
 	}
-	s.Extra = jsonhelpers.ExtractExtensions(data)
+	s.Extra = jsonhelpers.ExtractUndeclared(data, declaresSchemaJSON)
 	// The Alias trick bypasses custom unmarshalers, causing encoding/json to decode
 	// any-typed fields (Items, AdditionalProperties, etc.) as map[string]any instead
 	// of *Schema. Promote them back so downstream type assertions work correctly.
@@ -243,7 +243,7 @@ func (d *Discriminator) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(d)); err != nil {
 		return err
 	}
-	d.Extra = jsonhelpers.ExtractExtensions(data)
+	d.Extra = jsonhelpers.ExtractUndeclared(data, declaresDiscriminatorJSON)
 	return nil
 }
 
@@ -278,6 +278,6 @@ func (x *XML) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(x)); err != nil {
 		return err
 	}
-	x.Extra = jsonhelpers.ExtractExtensions(data)
+	x.Extra = jsonhelpers.ExtractUndeclared(data, declaresXMLJSON)
 	return nil
 }

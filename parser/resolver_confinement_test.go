@@ -274,3 +274,22 @@ components:
 	assert.Contains(t, joined, "one.yaml")
 	assert.Contains(t, joined, "two.yaml")
 }
+
+// A document fetched for a $ref is read with the same repeated-key check as a
+// file, so the error names a few repeats and no more.
+func TestResolveHTTPRefs_RepeatedKeyIsRefusedCheaply(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("Pet:\n" + strings.Repeat("  type: object\n", 500)))
+	}))
+	defer srv.Close()
+
+	p := New()
+	p.ResolveRefs = true
+	p.ResolveHTTPRefs = true
+	res, err := p.ParseBytes([]byte(refSpec(srv.URL + "/shared.yaml")))
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Warnings)
+	warnings := strings.Join(res.Warnings, "\n")
+	assert.Contains(t, warnings, `mapping key "type" already defined at line 2`)
+	assert.Less(t, len(warnings), 4000)
+}

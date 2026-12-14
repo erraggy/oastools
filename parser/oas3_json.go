@@ -66,7 +66,7 @@ func (d *OAS3Document) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(d)); err != nil {
 		return err
 	}
-	d.Extra = jsonhelpers.ExtractExtensions(data)
+	d.Extra = jsonhelpers.ExtractUndeclared(data, declaresOAS3DocumentJSON)
 	return nil
 }
 
@@ -136,7 +136,7 @@ func (c *Components) MarshalJSON() ([]byte, error) {
 // This captures unknown fields (specification extensions like x-*) in the Extra map.
 func (c *Components) UnmarshalJSON(data []byte) error {
 	type Alias Components
-	refs, extra, err := unmarshalJSONWithCallbackRefs(data, (*Alias)(c))
+	refs, extra, err := unmarshalJSONWithCallbackRefs(data, (*Alias)(c), declaresComponentsJSON)
 	if err != nil {
 		return err
 	}

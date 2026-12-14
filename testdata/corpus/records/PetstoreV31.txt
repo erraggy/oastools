@@ -5,7 +5,7 @@ version 3.1.0  format json
 errors 1  warnings 0
   error: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
 paths 2  operations 4  schemas 4
-written back sha256 945cc641e986ca2a54638165c11baa3c3834d49fc44ece6a201fa80a9f7939dc
+written back sha256 1a99495b877b940ad9794d33deeb3f1a72044e20cad9516a7a7df07f0d3f7c8d
 
 == validate (strict)
 errors 1  warnings 0

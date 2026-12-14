@@ -13,9 +13,10 @@ import (
 // UnevaluatedProperties are typed any because JSON Schema lets each hold either
 // a schema or a bool. Every decode path therefore has to promote the mapping
 // form to *Schema itself, or consumers that type-assert to *Schema skip the
-// subtree without reporting anything. The parser has three independent decode
-// paths — encoding/json, YAML, and the generated decodeFromMap used when
-// ResolveRefs is enabled — and they must agree on the decoded types.
+// subtree without reporting anything. A parse builds the document with the
+// generated decodeFromMap, and json.Unmarshal and yaml.Unmarshal into a Schema
+// use its own UnmarshalJSON and UnmarshalYAML, so all three must agree on the
+// decoded types.
 
 // schemaOrBoolFields lists the any-typed schema-or-bool fields alongside a
 // minimal document in each of the two forms, so a test can cover all five
@@ -217,14 +218,9 @@ schema:
 	require.True(t, ok, "expected *Schema, got %T", doc.Schema.Items)
 	assert.Equal(t, "object", items.Type)
 
-	// Known limitation of the fallback, pinned rather than fixed. The map-based
-	// decoder collects only x-* keys, so an unrecognized key inside a merged
-	// subtree is dropped where the node-based path would have kept it. Matching
-	// the node path would mean carrying a YAML-only quirk further: the JSON
-	// path's ExtractExtensions is x-* only too, so what the fallback produces
-	// here is what an equivalent JSON document produces everywhere.
-	assert.Equal(t, "inner", items.Extra["x-inner"])
-	assert.NotContains(t, items.Extra, "unknown-inner")
+	// The fallback keeps what the node-based path keeps: every key Schema has
+	// no field for.
+	assert.Equal(t, map[string]any{"x-inner": "inner", "unknown-inner": 2}, items.Extra)
 }
 
 func TestSchemaUnmarshalYAMLKeepsExtensions(t *testing.T) {

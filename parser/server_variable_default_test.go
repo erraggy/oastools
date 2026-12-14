@@ -1,12 +1,13 @@
-// server_variable_default_test.go pins the three decode paths to the same reading
-// of a Server Variable Object's `default`: YAML through UnmarshalYAML, JSON
-// through UnmarshalJSON, and the map decode that ResolveRefs uses.
+// server_variable_default_test.go pins a parse to one reading of a Server
+// Variable Object's `default`, whether the document is YAML or JSON and whether
+// references are resolved. Every parse builds the document with decodeFromMap,
+// so the cases here vary the format and the reference resolution that reach it.
 //
 // `default` is REQUIRED and is a string, so "" is a valid value and only a
 // missing key, or a value that is not a string, is an error. A string field
 // cannot tell those apart from "", so a decoder records DefaultAbsent when no
-// string default was written, and every path reads a number, a boolean or a null
-// the same way: as no default.
+// string default was written, and every decoder reads a number, a boolean or a
+// null the same way: as no default.
 package parser
 
 import (
@@ -99,8 +100,8 @@ func TestServerVariableDefaultPresenceAcrossPaths(t *testing.T) {
 	}{
 		{name: "YAML"},
 		{name: "JSON"},
-		{name: "YAML with ResolveRefs, the map decode", opts: []Option{WithResolveRefs(true)}},
-		{name: "JSON with ResolveRefs, the map decode", opts: []Option{WithResolveRefs(true)}},
+		{name: "YAML with refs resolved", opts: []Option{WithResolveRefs(true)}},
+		{name: "JSON with refs resolved", opts: []Option{WithResolveRefs(true)}},
 	}
 
 	for _, tc := range cases {

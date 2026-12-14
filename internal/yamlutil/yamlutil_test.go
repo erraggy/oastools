@@ -1,0 +1,249 @@
+package yamlutil
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
+)
+
+func TestUnmarshalRefusesARepeatedKey(t *testing.T) {
+	tests := []struct {
+		name, doc string
+		want      []DuplicateKey
+	}{
+		{"in a small mapping", `
+a: 1
+b: 2
+a: 3
+`, []DuplicateKey{{"a", 4, 2}}},
+		{"in a nested mapping", `
+paths:
+  /a: {get: {}, get: {}}
+`, []DuplicateKey{{"get", 3, 3}}},
+		{"in a mapping inside a list", `
+- {k: 1}
+- {k: 1, k: 2}
+`, []DuplicateKey{{"k", 3, 3}}},
+		{"written three times", `
+k: 1
+k: 2
+k: 3
+`, []DuplicateKey{{"k", 3, 2}, {"k", 4, 2}}},
+		{"in JSON", `{"a": 1, "a": 2}`, []DuplicateKey{{"a", 1, 1}}},
+		{"a quoted and a plain spelling of one text", `
+a: 1
+"a": 2
+`, []DuplicateKey{{"a", 3, 2}}},
+		{"an alias of the text another key spells", `
+x: &k foo
+m: {foo: 1, *k : 2}
+`, []DuplicateKey{{"foo", 3, 3}}},
+		{"two aliases of scalars with one text", `
+x: [&a 1, &b 1]
+m:
+  *a : v
+  *b : v
+`, []DuplicateKey{{"1", 5, 4}}},
+		{"a merge key written twice", `
+base: &base {x: 1}
+m:
+  <<: *base
+  <<: *base
+`, []DuplicateKey{{"<<", 5, 4}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out any
+			err := Unmarshal([]byte(tt.doc), &out)
+			var dup *DuplicateKeyError
+			require.ErrorAs(t, err, &dup)
+			assert.Equal(t, tt.want, dup.Keys)
+			assert.False(t, dup.More)
+			assert.Nil(t, out)
+		})
+	}
+}
+
+func TestUnmarshalReadsWhatTheLibraryReads(t *testing.T) {
+	for name, doc := range map[string]string{
+		"an empty document": ``,
+		"a scalar":          `text`,
+		"the same key in two mappings": `
+a: {k: 1}
+b: {k: 2}
+`,
+		"a key a merge brings in, written again": `
+base: &base {x: 1, y: 2}
+m:
+  <<: *base
+  x: 3
+`,
+		"keys that differ in case": `
+Get: 1
+get: 2
+`,
+		"a mapping larger than the small form": manyKeys(3*smallMapping, -1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got, want any
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &want))
+			require.NoError(t, Unmarshal([]byte(doc), &got))
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// Keys of different kinds are different keys even when neither has text, as an
+// empty string and an empty list have none.
+func TestUniqueKeysTellsKindsApart(t *testing.T) {
+	const emptyTextAndEmptyList = `"": 1
+[]: 2
+`
+	for name, doc := range map[string]string{
+		"in a small mapping": emptyTextAndEmptyList,
+		"in a large mapping": emptyTextAndEmptyList + manyKeys(3*smallMapping, -1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
+			assert.NoError(t, UniqueKeys(&root))
+		})
+	}
+}
+
+// A mapping of every size around the switch from comparing keys to indexing
+// them reports a repeat wherever it is.
+func TestUniqueKeysFindsARepeatAtEverySize(t *testing.T) {
+	for size := 2; size <= 2*smallMapping+2; size++ {
+		for _, at := range []int{1, size / 2, size - 1} {
+			var out any
+			err := Unmarshal([]byte(manyKeys(size, at)), &out)
+			var dup *DuplicateKeyError
+			require.ErrorAs(t, err, &dup, "size %d, repeat at %d", size, at)
+			assert.Equal(t, []DuplicateKey{{"k0", at + 1, 1}}, dup.Keys, "size %d, repeat at %d", size, at)
+		}
+	}
+}
+
+func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
+	doc := "a:\n" + strings.Repeat("  k: 1\n", repeats)
+	var out any
+	err := Unmarshal([]byte(doc), &out)
+	var dup *DuplicateKeyError
+	require.ErrorAs(t, err, &dup)
+	assert.Len(t, dup.Keys, maxReportedKeys)
+	assert.True(t, dup.More)
+	assert.Equal(t, DuplicateKey{"k", 3, 2}, dup.Keys[0])
+	assert.Equal(t, DuplicateKey{"k", 4, 2}, dup.Keys[1])
+	assert.Less(t, len(err.Error()), 1000)
+	assert.Contains(t, err.Error(), `line 3: mapping key "k" already defined at line 2`)
+	assert.Contains(t, err.Error(), "no further keys were checked")
+
+	small := `k: 1
+k: 2
+`
+	assert.EqualError(t, Unmarshal([]byte(small), &out), `yaml: a mapping holds a key more than once:
+  line 2: mapping key "k" already defined at line 1`)
+}
+
+// Refusing a mapping that repeats a key costs memory in proportion to the
+// document, where the library's own check costs the square of it.
+func TestRepeatedKeysAreRefusedCheaply(t *testing.T) {
+	doc := []byte("a:\n" + strings.Repeat("  k: 1\n", repeats))
+	allocated := testing.AllocsPerRun(3, func() {
+		var out any
+		_ = Unmarshal(doc, &out)
+	})
+	assert.Less(t, allocated, float64(20*repeats), "allocations for %d repeats of one key", repeats)
+}
+
+// A document with no repeated key is checked without allocating for a mapping
+// of up to smallMapping keys.
+func TestUniqueKeysAllocatesNothingForSmallMappings(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(manyKeys(smallMapping, -1)), &root))
+	assert.Zero(t, testing.AllocsPerRun(10, func() { checked = UniqueKeys(&root) }))
+	assert.NoError(t, checked)
+}
+
+// checked keeps a result where the compiler cannot prove it unused, as a caller
+// that returns it does.
+var checked error
+
+// The anchor is named again between two keys that are aliases of it, so they
+// are different keys, which the library's own check calls one.
+const aliasKeysOfARenamedAnchor = `
+x: [&a p]
+m: {*a : v, k: &a q, *a : w}
+`
+
+func TestDecodeTextKeysLeavesOutTheLibrarysCheck(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(aliasKeysOfARenamedAnchor), &root))
+	require.NoError(t, UniqueKeys(&root))
+
+	var out map[string]any
+	require.NoError(t, DecodeTextKeys(&root, &out))
+	assert.Equal(t, map[string]any{"p": "v", "k": "q", "q": "w"}, out["m"])
+}
+
+// Unmarshal keeps the library's check, which is what refuses two keys that set
+// one field of a struct.
+func TestUnmarshalRefusesTwoKeysForOneField(t *testing.T) {
+	var out struct {
+		Overlay string `yaml:"overlay"`
+	}
+	err := Unmarshal([]byte(`overlay: 1.0.0
+!!binary b3ZlcmxheQ==: 9.9.9
+`), &out)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "already set")
+}
+
+// An error holds the start of a long key, not all of it.
+func TestErrorShortensALongKey(t *testing.T) {
+	long := strings.Repeat("k", 5000)
+	var out any
+	err := Unmarshal([]byte(long+": 1\n"+long+": 2\n"), &out)
+	var dup *DuplicateKeyError
+	require.ErrorAs(t, err, &dup)
+	assert.Equal(t, strings.Repeat("k", maxKeyText)+"...", dup.Keys[0].Key)
+
+	// A character the cut would split is left out whole.
+	split := strings.Repeat("k", maxKeyText-1) + "é" + long
+	err = Unmarshal([]byte(split+": 1\n"+split+": 2\n"), &out)
+	require.ErrorAs(t, err, &dup)
+	assert.Equal(t, strings.Repeat("k", maxKeyText-1)+"...", dup.Keys[0].Key)
+}
+
+// repeats is how often the tests of cost write one key. It is small enough that
+// the YAML library's own check, which costs the square of it, fails a test
+// instead of exhausting memory.
+const repeats = 500
+
+func BenchmarkUniqueKeys(b *testing.B) {
+	var root yaml.Node
+	require.NoError(b, yaml.Unmarshal([]byte(manyKeys(2000, -1)), &root))
+	b.ReportAllocs()
+	for b.Loop() {
+		require.NoError(b, UniqueKeys(&root))
+	}
+}
+
+// manyKeys returns a mapping of size keys, one per line, in which the key on
+// line repeat+1 is the first key again; no key repeats when repeat is negative.
+func manyKeys(size, repeat int) string {
+	var b strings.Builder
+	for i := range size {
+		if i == repeat {
+			b.WriteString("k0: x\n")
+			continue
+		}
+		fmt.Fprintf(&b, "k%d: {v: %d}\n", i, i)
+	}
+	return b.String()
+}

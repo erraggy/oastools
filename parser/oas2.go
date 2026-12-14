@@ -18,7 +18,9 @@ type OAS2Document struct {
 	Security            []SecurityRequirement      `yaml:"security,omitempty" json:"security,omitempty"`
 	Tags                []*Tag                     `yaml:"tags,omitempty" json:"tags,omitempty"`
 	ExternalDocs        *ExternalDocs              `yaml:"externalDocs,omitempty" json:"externalDocs,omitempty"`
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra      map[string]any `yaml:",inline" json:"-"`
 	OASVersion OASVersion     `yaml:"-" json:"-"`
 }

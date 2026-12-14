@@ -22,13 +22,13 @@ func responsesOf(t *testing.T, res *ParseResult) *Responses {
 	return doc.Paths["/a"].Get.Responses
 }
 
-// TestResponsesKeyClassification pins how each of the three decode paths sorts
-// the keys of a Responses Object into Default, Codes and Extra.
+// TestResponsesKeyClassification pins how a parse sorts the keys of a
+// Responses Object into Default, Codes and Extra.
 //
-// All three are exercised because they are separate implementations: YAML in
-// paths.go, JSON in paths_json.go, and decodeFromMap in the generated decoder,
-// which runs only under ResolveRefs. Covering one would leave the other two
-// free to drift.
+// Every parse builds the document with decodeFromMap. The same document is
+// parsed as YAML and as JSON, each with reference resolution off and on, so a
+// difference in how either format or the resolver hands the keys over shows up
+// here.
 func TestResponsesKeyClassification(t *testing.T) {
 	const specYAML = `openapi: 3.0.3
 info:
@@ -76,10 +76,9 @@ paths:
 	}{
 		{name: "yaml", spec: specYAML},
 		{name: "json", spec: specJSON},
-		// ResolveRefs routes the document through decodeFromMap instead of the
-		// format-specific decoders.
-		{name: "yaml via decodeFromMap", spec: specYAML, resolveRefs: true},
-		{name: "json via decodeFromMap", spec: specJSON, resolveRefs: true},
+		// The same document, parsed with reference resolution on.
+		{name: "yaml with refs resolved", spec: specYAML, resolveRefs: true},
+		{name: "json with refs resolved", spec: specJSON, resolveRefs: true},
 	}
 
 	for _, tt := range tests {
@@ -115,15 +114,15 @@ paths:
 	}
 }
 
-// TestResponsesInvalidStatusCodeIsReportedOnEveryDecodePath asserts that all
-// three decoders agree about an invalid status code: each keeps the key, and
-// validateStructure reports it into ParseResult.Errors.
+// TestResponsesInvalidStatusCodeIsReportedOnEveryDecodePath asserts that a
+// parse keeps an invalid status code, and that validateStructure reports it
+// into ParseResult.Errors, whatever the format and whether references are
+// resolved.
 //
-// Agreement is the point (#449). While the YAML and JSON decoders failed the
-// parse and decodeFromMap did not, one document had two verdicts depending on
-// which decoder read it, which is a property of the caller rather than of the
-// document. The table below runs the same two documents through every path,
-// so a decoder that starts rejecting again fails here.
+// Agreement is the point (#449): the verdict is a property of the document,
+// not of how the caller asked for it to be read. The table below parses the
+// same two documents with reference resolution off and on, so a parse that
+// starts rejecting the key fails here.
 func TestResponsesInvalidStatusCodeIsReportedOnEveryDecodePath(t *testing.T) {
 	const specYAML = `openapi: 3.0.3
 info:
@@ -165,9 +164,9 @@ paths:
 	}{
 		{name: "yaml", spec: specYAML},
 		{name: "json", spec: specJSON},
-		// ResolveRefs selects decodeFromMap over the format decoders.
-		{name: "yaml via decodeFromMap", spec: specYAML, resolveRefs: true},
-		{name: "json via decodeFromMap", spec: specJSON, resolveRefs: true},
+		// The same document, parsed with reference resolution on.
+		{name: "yaml with refs resolved", spec: specYAML, resolveRefs: true},
+		{name: "json with refs resolved", spec: specJSON, resolveRefs: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			p := New()
@@ -256,11 +255,8 @@ paths:
 // TestResponsesInvalidKeyWithNonObjectValueIsStillReported covers an invalid
 // status code whose value is not a Response Object either, which is two faults
 // in one entry. decodeFromMap classifies the key before it looks at the value,
-// so the reportable fault is not lost to the unreportable one.
-//
-// Reachable only under ResolveRefs, but because of the value rather than the
-// key: the YAML and JSON decoders keep an unusable key, and then fail to decode
-// a non-object into a Response, so neither can deliver this pair.
+// so the reportable fault is not lost to the unreportable one. Both formats are
+// parsed, since a parse of either builds the document with decodeFromMap.
 func TestResponsesInvalidKeyWithNonObjectValueIsStillReported(t *testing.T) {
 	const specYAML = `openapi: 3.0.3
 info:
@@ -344,9 +340,9 @@ paths:
 	assert.NotContains(t, r.Codes, "404")
 }
 
-// TestResponsesDecodeFromMapResetsDefault covers the third decode path for the
-// same reuse question the format decoders answer: a value that already holds a
-// default response must not keep it when the next map declares none.
+// TestResponsesDecodeFromMapResetsDefault covers reuse in decodeFromMap, which
+// builds every parsed document: a value that already holds a default response
+// must not keep it when the next map declares none.
 func TestResponsesDecodeFromMapResetsDefault(t *testing.T) {
 	const withDefault = `openapi: 3.0.3
 info: {title: T, version: "1.0.0"}

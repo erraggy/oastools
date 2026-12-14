@@ -332,11 +332,10 @@ func splitJSONCallbackRefs(data []byte) ([]byte, map[string]*Reference, error) {
 // unmarshalJSONWithCallbackRefs decodes data into alias, returning the
 // reference-form callbacks and the extensions for the caller to store.
 //
-// Extensions come from the original bytes rather than from the split remainder:
-// the split rewrites the object only to lift out reference-form callbacks, but
-// re-encoding a map loses nothing an x- key needs, so reading them from data
-// keeps the two independent of each other.
-func unmarshalJSONWithCallbackRefs[A any](data []byte, alias *A) (map[string]*Reference, map[string]any, error) {
+// declares reports the keys the type has a field for; every other member of the
+// object is returned for Extra. They are read from the original bytes, not from
+// the split remainder, which keeps the two independent of each other.
+func unmarshalJSONWithCallbackRefs[A any](data []byte, alias *A, declares func(key []byte) bool) (map[string]*Reference, map[string]any, error) {
 	rest, refs, err := splitJSONCallbackRefs(data)
 	if err != nil {
 		return nil, nil, err
@@ -344,7 +343,7 @@ func unmarshalJSONWithCallbackRefs[A any](data []byte, alias *A) (map[string]*Re
 	if err := json.Unmarshal(rest, alias); err != nil {
 		return nil, nil, err
 	}
-	return refs, jsonhelpers.ExtractExtensions(data), nil
+	return refs, jsonhelpers.ExtractUndeclared(data, declares), nil
 }
 
 // jsonObjectMembers decodes a JSON object into its raw members, reporting false

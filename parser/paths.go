@@ -38,7 +38,9 @@ type PathItem struct {
 	Parameters  []*Parameter `yaml:"parameters,omitempty" json:"parameters,omitempty"`
 	// OAS 3.2+ additions
 	AdditionalOperations map[string]*Operation `yaml:"additionalOperations,omitempty" json:"additionalOperations,omitempty"` // OAS 3.2+
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -70,7 +72,9 @@ type Operation struct {
 	Consumes []string `yaml:"consumes,omitempty" json:"consumes,omitzero"` // OAS 2.0
 	Produces []string `yaml:"produces,omitempty" json:"produces,omitzero"` // OAS 2.0
 	Schemes  []string `yaml:"schemes,omitempty" json:"schemes,omitempty"`  // OAS 2.0
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -78,7 +82,8 @@ type Operation struct {
 type Responses struct {
 	Default *Response            `yaml:"default,omitempty" json:"default,omitempty"`
 	Codes   map[string]*Response `yaml:"-" json:"-"` // Handled by custom marshaler
-	// Extra captures specification extensions (fields starting with "x-").
+	// Extra holds the specification extensions (keys starting with "x-"). Any
+	// other key that is not `default` is held in Codes, a status code or not.
 	// The Responses Object admits them like any other OAS object, and they are
 	// not status codes, so they are held apart from Codes: a caller ranging
 	// Codes is asking about status codes and must not be handed an extension.
@@ -260,7 +265,9 @@ type Response struct {
 	// OAS 2.0 specific
 	Schema   *Schema        `yaml:"schema,omitempty" json:"schema,omitempty"`     // OAS 2.0
 	Examples map[string]any `yaml:"examples,omitempty" json:"examples,omitempty"` // OAS 2.0
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -273,7 +280,9 @@ type Link struct {
 	RequestBody  any            `yaml:"requestBody,omitempty" json:"requestBody,omitempty"`
 	Description  string         `yaml:"description,omitempty" json:"description,omitempty"`
 	Server       *Server        `yaml:"server,omitempty" json:"server,omitempty"`
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -298,7 +307,9 @@ type MediaType struct {
 	// media type positionally, the way prefixItems does for a schema (OAS 3.2+).
 	PrefixEncoding []*Encoding `yaml:"prefixEncoding,omitempty" json:"prefixEncoding,omitempty"` // OAS 3.2+
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -321,7 +332,9 @@ type Example struct {
 	// https://spec.openapis.org/oas/v3.2.0.html#example-serialized-value
 	SerializedValue string `yaml:"serializedValue,omitempty" json:"serializedValue,omitempty"` // OAS 3.2+
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -346,7 +359,9 @@ type Encoding struct {
 	// positionally (OAS 3.2+).
 	PrefixEncoding []*Encoding `yaml:"prefixEncoding,omitempty" json:"prefixEncoding,omitempty"` // OAS 3.2+
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 

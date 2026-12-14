@@ -31,6 +31,52 @@ func (sv *ServerVariable) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// UnmarshalYAML implements custom YAML unmarshaling for Server.
+//
+// A variable written with no value (`port:`) never reaches
+// ServerVariable.UnmarshalYAML, which is what records that no default was
+// written, so it is recorded here. Such a variable is left with nothing set, as
+// is one written `{default: ""}`, so only a server holding a variable with
+// nothing set is read a second time, into a generic map that tells the two
+// apart. The YAML library resolves anchors and merge keys for that read as it
+// did for the first.
+func (s *Server) UnmarshalYAML(node *yaml.Node) error {
+	type Alias Server
+	var alias Alias
+	if err := node.Decode(&alias); err != nil {
+		return err
+	}
+	*s = Server(alias)
+	unset := false
+	for _, variable := range s.Variables {
+		if serverVariableIsUnset(variable) {
+			unset = true
+			break
+		}
+	}
+	if !unset {
+		return nil
+	}
+	var written struct {
+		Variables map[string]any `yaml:"variables"`
+	}
+	if err := node.Decode(&written); err != nil {
+		return err
+	}
+	for name, value := range written.Variables {
+		if variable, ok := s.Variables[name]; ok && value == nil {
+			variable.DefaultAbsent = true
+			s.Variables[name] = variable
+		}
+	}
+	return nil
+}
+
+// serverVariableIsUnset reports whether no field of v holds anything.
+func serverVariableIsUnset(v ServerVariable) bool {
+	return v.Default == "" && !v.DefaultAbsent && v.Description == "" && v.Enum == nil && v.Extra == nil
+}
+
 // MarshalYAML writes the variable with its default only when it has one, including
 // "", so that writing a document out does not turn a missing default into a valid
 // empty one. It has a value receiver because ServerVariable is held by value in

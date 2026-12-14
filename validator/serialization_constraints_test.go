@@ -538,9 +538,9 @@ components:
 	}
 }
 
-// TestServerVariableEnumEmptyInJSON covers the JSON decode path. The rule turns
-// on nil versus empty, which is decode behaviour, and parser keeps separate YAML
-// and JSON implementations: a YAML-only test covers half the surface.
+// TestServerVariableEnumEmptyInJSON covers a JSON document. The rule turns on
+// nil versus empty, which is decode behaviour, and a parse reads YAML and JSON
+// into its generic map separately: a YAML-only test covers half the surface.
 func TestServerVariableEnumEmptyInJSON(t *testing.T) {
 	tests := []struct {
 		name    string

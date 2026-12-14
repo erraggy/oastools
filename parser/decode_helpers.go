@@ -143,8 +143,7 @@ func mapGetBoolPtr(m map[string]any, key string) *bool {
 //
 // It returns nil for anything else, including an absent key. This is the
 // decodeFromMap counterpart of the bool handling in Schema.UnmarshalYAML and
-// Schema.UnmarshalJSON; all three paths must agree, or a boolean schema
-// survives one route and vanishes on another.
+// Schema.UnmarshalJSON, which have to agree with it.
 func decodeSchemaValue(v any) *Schema {
 	switch t := v.(type) {
 	case bool:
@@ -194,7 +193,7 @@ func mapGetBoolMap(m map[string]any, key string) map[string]bool {
 	result := make(map[string]bool, len(sub))
 	for k, val := range sub {
 		if val == nil {
-			result[k] = false // the key is written, as the struct decoders keep it
+			result[k] = false // the key is written, so it is kept
 			continue
 		}
 		if b, ok := val.(bool); ok {
@@ -217,7 +216,7 @@ func mapGetDependentRequired(m map[string]any, key string) map[string][]string {
 	result := make(map[string][]string, len(sub))
 	for k, val := range sub {
 		if val == nil {
-			result[k] = nil // the key is written, as the struct decoders keep it
+			result[k] = nil // the key is written, so it is kept
 			continue
 		}
 		if arr, ok := val.([]any); ok {
@@ -297,6 +296,8 @@ func decodePaths(m map[string]any) Paths {
 			pi := new(PathItem)
 			pi.decodeFromMap(sub)
 			result[k] = pi
+		} else if v == nil {
+			result[k] = nil // the key is written, so it is kept
 		}
 	}
 	return result
@@ -316,6 +317,9 @@ func decodeCallbackMap(m map[string]any) (map[string]*Callback, map[string]*Refe
 	for k, v := range m {
 		vm, ok := v.(map[string]any)
 		if !ok {
+			if v == nil {
+				callbacks[k] = nil // the key is written, so it is kept
+			}
 			continue
 		}
 		if _, isRef := vm[jsonKeyRef]; isRef {
@@ -343,6 +347,8 @@ func decodeCallback(m map[string]any) *Callback {
 			pi := new(PathItem)
 			pi.decodeFromMap(sub)
 			cb[k] = pi
+		} else if v == nil {
+			cb[k] = nil // the key is written, so it is kept
 		}
 	}
 	return &cb
@@ -373,6 +379,11 @@ func decodeSecurityRequirements(arr []any) []SecurityRequirement {
 				}
 			}
 			result = append(result, sr)
+		} else if item == nil {
+			// An entry written with no value is a requirement naming no scheme,
+			// which makes authentication optional. Leaving it out would make
+			// the requirements after it mandatory.
+			result = append(result, nil)
 		}
 	}
 	return result

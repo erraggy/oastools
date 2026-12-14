@@ -24,7 +24,9 @@ type OAS3Document struct {
 	// OAS 3.2+ additions
 	Self string `yaml:"$self,omitempty" json:"$self,omitempty"` // OAS 3.2+ - Document identity/base URI
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -68,6 +70,8 @@ type Components struct {
 	// OAS 3.2+ additions
 	MediaTypes map[string]*MediaType `yaml:"mediaTypes,omitempty" json:"mediaTypes,omitempty"` // OAS 3.2+
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }

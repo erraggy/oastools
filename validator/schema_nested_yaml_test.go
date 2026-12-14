@@ -18,9 +18,9 @@ import (
 // inside them. See erraggy/oastools#396.
 
 // validateSpecFile writes spec to a file with the given extension and validates
-// it. The extension matters: the parser picks its decode path from it, so the
-// same document takes the YAML struct-decode path as .yaml and the JSON
-// fast-path as .json.
+// it. The extension matters: the parser picks the source format from it, so the
+// same document is read as YAML from a .yaml file and as JSON from a .json
+// file.
 func validateSpecFile(t *testing.T, ext, spec string) *ValidationResult {
 	t.Helper()
 
@@ -124,9 +124,8 @@ func TestValidateReportsEnumWarningsNestedInYAMLSpec(t *testing.T) {
 }
 
 func TestValidateReportsSameNestedWarningsForYAMLAndJSON(t *testing.T) {
-	// Identical documents must validate identically; before the YAML decode
-	// path promoted its schema-or-bool fields, only the JSON form reported the
-	// three nested errors.
+	// Identical documents must validate identically, so the YAML and JSON forms
+	// of the same document report the same three nested warnings.
 	fromYAML := enumTypeWarningPaths(t, validateSpecFile(t, ".yaml", nestedEnumSpecYAML))
 	fromJSON := enumTypeWarningPaths(t, validateSpecFile(t, ".json", nestedEnumSpecJSON))
 
@@ -134,8 +133,8 @@ func TestValidateReportsSameNestedWarningsForYAMLAndJSON(t *testing.T) {
 }
 
 func TestValidateReportsNestedWarningsForYAMLPathsUnderResolveRefs(t *testing.T) {
-	// The ResolveRefs path decodes through decodeFromMap rather than the YAML
-	// struct decoder, so it is a third implementation that has to agree.
+	// The same YAML document, parsed with reference resolution on, has to
+	// report the same warnings as without it.
 	path := filepath.Join(t.TempDir(), "spec.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(nestedEnumSpecYAML), 0o644))
 

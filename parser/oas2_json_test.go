@@ -232,17 +232,16 @@ func TestOAS2DocumentUnmarshalJSON(t *testing.T) {
 			},
 		},
 		{
-			name: "document with non-extension unknown fields",
+			name: "document with keys the specification does not define",
 			jsonInput: `{
 				"swagger": "2.0",
 				"info": {"title": "Test", "version": "1.0"},
 				"paths": {},
-				"unknownField": "should be ignored",
+				"unknownField": "kept",
 				"anotherUnknown": 123
 			}`,
 			validate: func(t *testing.T, doc *OAS2Document) {
-				// Non x- fields should be ignored, not captured in Extra
-				assert.Empty(t, doc.Extra)
+				assert.Equal(t, map[string]any{"unknownField": "kept", "anotherUnknown": float64(123)}, doc.Extra)
 			},
 		},
 		{
@@ -251,18 +250,16 @@ func TestOAS2DocumentUnmarshalJSON(t *testing.T) {
 			wantErr:   true,
 		},
 		{
-			name: "x- field at start of name",
+			name: "an extension beside a key that only resembles one",
 			jsonInput: `{
 				"swagger": "2.0",
 				"info": {"title": "Test", "version": "1.0"},
 				"paths": {},
-				"x-custom": "should be captured",
-				"xCustom": "should not be captured"
+				"x-custom": "an extension",
+				"xCustom": "not an extension, and kept as written"
 			}`,
 			validate: func(t *testing.T, doc *OAS2Document) {
-				require.Len(t, doc.Extra, 1)
-				assert.Contains(t, doc.Extra, "x-custom")
-				assert.NotContains(t, doc.Extra, "xCustom")
+				assert.Equal(t, map[string]any{"x-custom": "an extension", "xCustom": "not an extension, and kept as written"}, doc.Extra)
 			},
 		},
 	}

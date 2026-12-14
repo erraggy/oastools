@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"unicode/utf8"
 )
 
 // MarshalWithExtras marshals a base map while merging in extension fields.
@@ -148,17 +149,14 @@ func SetSchemaConstraints(m map[string]any, c SchemaConstraints) {
 	SetIfNotNil(m, "multipleOf", c.MultipleOf)
 }
 
-// ExtractExtensions extracts specification extension fields (x-* properties)
-// from JSON data. This is the common pattern used in all UnmarshalJSON methods
-// to capture extension fields.
+// ExtractUndeclared returns the members of the JSON object in data whose key
+// declared does not report, which are the specification extensions (x-*) and any
+// other key the type has no field for. It returns nil when there is none, and for
+// data that is not an object.
 //
-// Returns nil if no extensions are found or if the data cannot be parsed.
-// This function never returns an error - parsing failures result in nil extensions.
-//
-// Performance: Uses a streaming scan to check for the "x- pattern before parsing.
-// This avoids expensive JSON parsing when no extensions exist, which is the common
-// case for most OpenAPI objects. Benchmarks show 2-18x speedup for objects without
-// extensions, with no regression when extensions are present.
+// The object's own keys are scanned first, without decoding a value. Only the
+// values to keep are decoded; the whole object is decoded only when a key is
+// written with an escape.
 //
 // Example:
 //
@@ -167,56 +165,204 @@ func SetSchemaConstraints(m map[string]any, c SchemaConstraints) {
 //	    if err := json.Unmarshal(data, (*Alias)(c)); err != nil {
 //	        return err
 //	    }
-//	    c.Extra = jsonhelpers.ExtractExtensions(data)
+//	    c.Extra = jsonhelpers.ExtractUndeclared(data, declaresContactJSON)
 //	    return nil
 //	}
-func ExtractExtensions(data []byte) map[string]any {
-	// Fast path: skip JSON parsing if no extension pattern found.
-	// Check for both literal and unicode-escaped variants of "x-".
-	if !mayContainExtensionKey(data) {
+func ExtractUndeclared(data []byte, declared func(key []byte) bool) map[string]any {
+	if !mayHoldUndeclaredKey(data, declared) {
 		return nil
 	}
-
-	// Slow path: extensions may exist, parse to extract them
-	var m map[string]any
+	// Only the values to keep are decoded, each alone, so that one that cannot
+	// be decoded does not cost the others, and so that the rest of the object,
+	// which holds everything nested in it, is not copied at every level.
+	if extra, ok := scanUndeclared(data, declared); ok {
+		return extra
+	}
+	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil
 	}
-
 	var extra map[string]any
-	for k, v := range m {
-		if len(k) >= 2 && k[0] == 'x' && k[1] == '-' {
+	for k, raw := range m {
+		if !declared([]byte(k)) {
 			if extra == nil {
 				extra = make(map[string]any)
 			}
-			extra[k] = v
+			extra[k] = decodeKept(raw)
 		}
 	}
 	return extra
 }
 
-// mayContainExtensionKey checks if the JSON data might contain an extension key.
-// It looks for patterns that could represent "x-" in JSON:
-//   - "x-     (literal)
-//   - "\u0078- (escaped x)
-//   - "x\u002d (escaped dash)
-//   - "\u0078\u002d (both escaped)
-//
-// This is a heuristic that may have false positives (e.g., these patterns in
-// string values), but no false negatives. False positives just mean we fall
-// through to the full JSON parse, which still returns correct results.
-func mayContainExtensionKey(data []byte) bool {
-	// Check for literal pattern first (most common case)
-	if bytes.Contains(data, []byte(`"x-`)) {
-		return true
+// scanUndeclared walks the members of the JSON object in data and decodes the
+// value of each key that declared refuses. ok is false when it meets a key
+// written with an escape or text that is not well formed, which it does not
+// read, or a key to keep that is not valid UTF-8.
+func scanUndeclared(data []byte, declared func(key []byte) bool) (extra map[string]any, ok bool) {
+	i := skipJSONSpace(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return nil, false
 	}
-	// Check for unicode-escaped 'x' (\u0078)
-	if bytes.Contains(data, []byte(`"\u0078-`)) || bytes.Contains(data, []byte(`"\u0078\u002d`)) {
-		return true
+	i++
+	for {
+		i = skipJSONSpace(data, i)
+		if i >= len(data) {
+			return nil, false
+		}
+		switch data[i] {
+		case '}':
+			return extra, true
+		case ',':
+			i++
+			continue
+		case '"':
+		default:
+			return nil, false
+		}
+		start := i + 1
+		end := start
+		for end < len(data) && data[end] != '"' {
+			if data[end] == '\\' {
+				return nil, false
+			}
+			end++
+		}
+		i = skipJSONSpace(data, end+1)
+		if i >= len(data) || data[i] != ':' {
+			return nil, false
+		}
+		valueStart := skipJSONSpace(data, i+1)
+		i = skipJSONValue(data, valueStart)
+		if valueStart >= i {
+			return nil, false
+		}
+		if key := data[start:end]; !declared(key) {
+			if !utf8.Valid(key) {
+				// The decoder replaces what is not UTF-8, so the key it
+				// would keep is not these bytes.
+				return nil, false
+			}
+			if extra == nil {
+				extra = make(map[string]any)
+			}
+			extra[string(key)] = decodeKept(data[valueStart:i])
+		}
 	}
-	// Check for unicode-escaped dash (\u002d) with literal 'x'
-	if bytes.Contains(data, []byte(`"x\u002d`)) {
-		return true
+}
+
+// decodeKept decodes one value to keep. A number too large for a float64, such
+// as 1e400, is kept as the json.Number that spells it, along with the other
+// numbers of the value it is in.
+func decodeKept(raw json.RawMessage) any {
+	var v any
+	if err := json.Unmarshal(raw, &v); err == nil {
+		return v
 	}
-	return false
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return nil
+	}
+	return v
+}
+
+// mayHoldUndeclaredKey scans the keys of the JSON object in data and reports
+// whether declared refuses one. It answers true for anything it does not read
+// (a key written with an escape, or text that is not well formed), so the
+// decode that follows decides; it never answers false for an object holding an
+// undeclared key.
+func mayHoldUndeclaredKey(data []byte, declared func(key []byte) bool) bool {
+	i := skipJSONSpace(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return false
+	}
+	i++
+	for {
+		i = skipJSONSpace(data, i)
+		if i >= len(data) {
+			return true
+		}
+		switch data[i] {
+		case '}':
+			return false
+		case ',':
+			i++
+			continue
+		case '"':
+		default:
+			return true
+		}
+		start := i + 1
+		end := start
+		for end < len(data) && data[end] != '"' {
+			if data[end] == '\\' {
+				return true
+			}
+			end++
+		}
+		if end >= len(data) || !declared(data[start:end]) {
+			return true
+		}
+		i = skipJSONSpace(data, end+1)
+		if i >= len(data) || data[i] != ':' {
+			return true
+		}
+		i = skipJSONValue(data, i+1)
+	}
+}
+
+func skipJSONSpace(data []byte, i int) int {
+	for i < len(data) && (data[i] == ' ' || data[i] == '\n' || data[i] == '\t' || data[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// skipJSONString returns the index after the string that opens at data[i].
+func skipJSONString(data []byte, i int) int {
+	for i++; i < len(data); i++ {
+		switch data[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return i
+}
+
+// skipJSONValue returns the index after the value that starts at or after
+// data[i]. It does not check the value: text that is not well formed ends the
+// scan early or at the end of data, and the caller's decode reports it.
+func skipJSONValue(data []byte, i int) int {
+	i = skipJSONSpace(data, i)
+	if i >= len(data) {
+		return i
+	}
+	switch data[i] {
+	case '"':
+		return skipJSONString(data, i)
+	case '{', '[':
+		depth := 0
+		for i < len(data) {
+			switch data[i] {
+			case '"':
+				i = skipJSONString(data, i)
+				continue
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1
+				}
+			}
+			i++
+		}
+		return i
+	}
+	for i < len(data) && data[i] != ',' && data[i] != '}' {
+		i++
+	}
+	return i
 }

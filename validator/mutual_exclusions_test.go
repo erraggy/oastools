@@ -10,9 +10,9 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// validationErrorsResolved is validationErrors through the ResolveRefs route,
-// which decodes via the generated decodeFromMap rather than the YAML or JSON
-// decoder. Presence of an empty container has to survive all three.
+// validationErrorsResolved is validationErrors with reference resolution on.
+// Presence of an empty container has to survive a parse with resolution on or
+// off.
 func validationErrorsResolved(t *testing.T, spec string) []string {
 	t.Helper()
 
@@ -489,9 +489,10 @@ components:
 
 // TestExclusionPresenceSurvivesEveryDecodePath is what makes these rules
 // expressible: `encoding: {}` writes the key while leaving the map empty, so
-// presence is the nil check rather than the length. parser keeps three decode
-// paths, so each one is asserted rather than assumed. Issue #397 is a case where
-// two of them disagreed.
+// presence is the nil check rather than the length. The same document is
+// parsed as YAML and as JSON, each with reference resolution off and on, so
+// each is asserted rather than assumed. Issue #397 is a case where two readings
+// of one document disagreed.
 func TestExclusionPresenceSurvivesEveryDecodePath(t *testing.T) {
 	const yamlSpec = `
 openapi: 3.2.0
@@ -517,10 +518,10 @@ components:
 	t.Run("json", func(t *testing.T) {
 		assertErrorsMatch(t, validationErrors(t, jsonSpec), want)
 	})
-	t.Run("yaml through decodeFromMap", func(t *testing.T) {
+	t.Run("yaml with refs resolved", func(t *testing.T) {
 		assertErrorsMatch(t, validationErrorsResolved(t, yamlSpec), want)
 	})
-	t.Run("json through decodeFromMap", func(t *testing.T) {
+	t.Run("json with refs resolved", func(t *testing.T) {
 		assertErrorsMatch(t, validationErrorsResolved(t, jsonSpec), want)
 	})
 }

@@ -72,9 +72,9 @@ func faultPathsOf(t *testing.T, errs []error) []string {
 	return out
 }
 
-// A wrong-typed value gets the same verdict from the YAML decoder, the JSON
-// decoder and the resolved-refs decoder: an error at its path and an empty
-// field, with the rest of the document returned.
+// A wrong-typed value gets the same verdict from a parse of YAML or JSON, with
+// reference resolution off or on: an error at its path and an empty field, with
+// the rest of the document returned.
 func TestWrongTypedValueAgreesAcrossDecoders(t *testing.T) {
 	jsonSpec := toJSON(t, wrongTypedSpec)
 	for name, parse := range map[string]func() (*ParseResult, error){
@@ -363,18 +363,30 @@ func TestDateInAnyFieldDoesNotDependOnOtherKeys(t *testing.T) {
 	}
 }
 
-// The retry from the map is for the one thing the struct decoder refuses that the
-// others accept. A failure for any other reason stays a failure, whether or not an
-// integer field in the document holds an integral number.
-func TestJSONStructDecodeFailureIsNotRetried(t *testing.T) {
-	for name, schema := range map[string]string{
-		"wrong-typed key spelled in other case":            `{"MaxLength":"x"}`,
-		"same, with an integral number in another field":   `{"MaxLength":"x","minLength":1}`,
-		"fractional number in a key spelled in other case": `{"MaxLength":3.5,"minLength":1}`,
+// encoding/json matches a field name ignoring case and no other decoder does, so
+// a key spelled in another case is a key the specification does not define: it
+// is kept as written and sets no field, in both formats.
+func TestKeySpelledInAnotherCaseIsNotTheField(t *testing.T) {
+	for format, spec := range map[string]string{
+		"json": `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":{"MaxLength":"x","minLength":1}}}}`,
+		"yaml": `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {MaxLength: x, minLength: 1}
+`,
 	} {
-		spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":` + schema + `}}}`
-		_, err := ParseWithOptions(WithBytes([]byte(spec)))
-		require.Error(t, err, name)
+		t.Run(format, func(t *testing.T) {
+			result, doc := parseOAS3(t, spec)
+			assert.Empty(t, result.Errors)
+			schema := doc.Components.Schemas["A"]
+			assert.Nil(t, schema.MaxLength)
+			require.NotNil(t, schema.MinLength)
+			assert.Equal(t, 1, *schema.MinLength)
+			assert.Equal(t, map[string]any{"MaxLength": "x"}, schema.Extra)
+		})
 	}
 }
 

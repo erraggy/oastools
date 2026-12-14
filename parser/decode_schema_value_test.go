@@ -9,9 +9,9 @@ import (
 
 // decodeSchemaValue is the seam the decode generator emits for every Schema
 // position, so it is exercised directly here rather than only through a parsed
-// document. The generator uses it in three shapes — a singular *Schema field, a
-// []*Schema slice and a map[string]*Schema — and the ResolveRefs path is the
-// only one that reaches any of them.
+// document. The generator uses it in three shapes (a singular *Schema field, a
+// []*Schema slice and a map[string]*Schema), and every parse reaches them
+// through decodeFromMap.
 func TestDecodeSchemaValue(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -49,9 +49,10 @@ func TestDecodeSchemaValue(t *testing.T) {
 	}
 }
 
-// TestDecodeFromMapSchemaShapes drives the three generated shapes through the
-// ResolveRefs path, which is the route that reaches decodeFromMap. Before
-// decodeSchemaValue existed, each of these dropped a boolean silently.
+// TestDecodeFromMapSchemaShapes drives the three generated shapes through a
+// parse with reference resolution on, which builds the document with
+// decodeFromMap as every parse does. A shape that dropped a boolean would do so
+// silently, so each one is checked.
 func TestDecodeFromMapSchemaShapes(t *testing.T) {
 	spec := `
 openapi: 3.2.0
