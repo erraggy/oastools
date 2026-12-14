@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,16 @@ k: 3
 a: 1
 "a": 2
 `, []DuplicateKey{{"a", 3, 2}}},
+		{"an alias of the text another key spells", `
+x: &k foo
+m: {foo: 1, *k : 2}
+`, []DuplicateKey{{"foo", 3, 3}}},
+		{"two aliases of scalars with one text", `
+x: [&a 1, &b 1]
+m:
+  *a : v
+  *b : v
+`, []DuplicateKey{{"1", 5, 4}}},
 		{"a merge key written twice", `
 base: &base {x: 1}
 m:
@@ -55,8 +66,6 @@ m:
 			assert.False(t, dup.More)
 			assert.Nil(t, out)
 
-			// The library refuses the same document.
-			require.Error(t, yaml.Unmarshal([]byte(tt.doc), &out))
 		})
 	}
 }
@@ -154,7 +163,25 @@ func TestRepeatedKeysAreRefusedCheaply(t *testing.T) {
 func TestUniqueKeysAllocatesNothingForSmallMappings(t *testing.T) {
 	var root yaml.Node
 	require.NoError(t, yaml.Unmarshal([]byte(manyKeys(smallMapping, -1)), &root))
-	assert.Zero(t, testing.AllocsPerRun(10, func() { _ = UniqueKeys(&root) }))
+	assert.Zero(t, testing.AllocsPerRun(10, func() { checked = UniqueKeys(&root) }))
+	assert.NoError(t, checked)
+}
+
+// checked keeps a result where the compiler cannot prove it unused, as a caller
+// that returns it does.
+var checked error
+
+// A mapping of keys that all differ costs time in proportion to their number.
+// The library's own check compares every pair, which for these keys is 800
+// million comparisons and takes seconds.
+func TestDecodeDoesNotCompareEveryPairOfKeys(t *testing.T) {
+	const keys = 40000
+	doc := []byte(manyKeys(keys, -1))
+	var out map[string]any
+	start := time.Now()
+	require.NoError(t, Unmarshal(doc, &out))
+	assert.Len(t, out, keys)
+	assert.Less(t, time.Since(start), time.Second)
 }
 
 // repeats is how often the tests of cost write one key. It is small enough that

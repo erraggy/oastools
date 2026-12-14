@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
@@ -640,4 +641,25 @@ components:
 	assert.Less(t, allocated, float64(20*500))
 	require.NotEmpty(t, result.Warnings)
 	assert.Contains(t, strings.Join(result.Warnings, "\n"), `mapping key "type" already defined at line 2`)
+}
+
+// Keys written as aliases of scalars with one text are one key, which the check
+// has to see before the keys are read as their text.
+func TestKeysThatAreAliasesOfOneTextAreRefused(t *testing.T) {
+	var anchors, keys strings.Builder
+	for i := range 500 {
+		fmt.Fprintf(&anchors, "  - &a%d 1\n", i)
+		fmt.Fprintf(&keys, "  *a%d : v\n", i)
+	}
+	doc := []byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+x-anchors:
+` + anchors.String() + "x-m:\n" + keys.String())
+	_, err := ParseWithOptions(WithBytes(doc))
+	var dup *yamlutil.DuplicateKeyError
+	require.ErrorAs(t, err, &dup)
+	assert.Equal(t, "1", dup.Keys[0].Key)
+	assert.Less(t, len(err.Error()), 2000)
 }

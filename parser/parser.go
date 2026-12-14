@@ -17,6 +17,7 @@ import (
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // Parser handles OpenAPI specification parsing
@@ -1192,7 +1193,7 @@ func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
 			// The caller read these dates as text, so a document read again does too.
 			retagTimestampsAsText(root, dates)
 			var again map[string]any
-			if root.Decode(&again) == nil {
+			if yamlutil.Decode(root, &again) == nil {
 				m = again
 			}
 		}
