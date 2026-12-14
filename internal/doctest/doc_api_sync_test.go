@@ -92,11 +92,6 @@ func TestDocCodeExampleAPISync(t *testing.T) {
 			"severity.SeverityInfo":     true,
 			"severity.SeverityCritical": true,
 		},
-		// The whitepaper shows the ValidationError struct definition which
-		// includes the internal severity.Severity type.
-		"docs/whitepaper.md": {
-			"severity.Severity": true,
-		},
 		// Petstore examples use a local variable named "validator" (generated
 		// SecurityValidator type), not the oastools validator package.
 		"examples/petstore/stdlib/README.md": {

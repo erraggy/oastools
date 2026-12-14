@@ -1,8 +1,8 @@
-# oastools: A Comprehensive OpenAPI Toolkit for Go
+# oastools: An OpenAPI Toolkit for Go
 
 **White Paper**
 
-**Current as of:** v1.52.0<br>
+**Current as of:** v1.74.1<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -11,9 +11,11 @@
 
 ## Executive Summary
 
-oastools is a comprehensive, high-performance toolkit for working with [OpenAPI Specification](https://spec.openapis.org/) (OAS) documents in Go. It provides a complete solution for parsing, validating, fixing, converting, joining, diffing, walking, and generating code from API specifications spanning [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) (Swagger) through [OAS 3.2.1](https://spec.openapis.org/oas/v3.2.1.html). The toolkit also ships an [MCP server](#mcp-server) exposing all capabilities to AI-assisted development environments. oastools distinguishes itself through minimal dependencies, battle-tested quality against production APIs, significant performance optimizations, comprehensive security hardening, and native support for the [OpenAPI Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html).
+oastools is a Go library and command-line tool for [OpenAPI Specification](https://spec.openapis.org/) (OAS) documents. It parses, validates, fixes, converts, joins, diffs, walks and applies overlays to documents from [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) (Swagger) through [OAS 3.2.1](https://spec.openapis.org/oas/v3.2.1.html), generates Go clients and servers from them, builds them from Go types, and validates live HTTP traffic against them. It implements the [OpenAPI Overlay Specification 1.0.0](https://spec.openapis.org/overlay/v1.0.0.html), and it ships an [MCP server](#15-mcp-server) that offers the same operations to AI coding assistants.
 
-This white paper provides an in-depth exploration of oastools, covering its architecture, package ecosystem, integration with external specifications, real-world validation, and practical usage patterns. It serves as both a technical reference and an evaluation guide for teams considering adoption.
+Three things shape the design. A document is parsed once and the parsed form is handed from package to package. Each rule (what a component name may contain, how a `$ref` is read, which media type wins) has one owner in the code, so two packages cannot disagree about it. And a document that cannot be read in full is refused by the tools that would write it back out, rather than silently losing the part they could not read.
+
+This paper is for an engineer deciding whether and how to use oastools. It describes each package, the decisions that matter to a user, and the limits. The package deep dives, the [CLI reference](cli-reference.md) and the [MCP server page](mcp-server.md) hold the detail.
 
 ---
 
@@ -47,215 +49,185 @@ This white paper provides an in-depth exploration of oastools, covering its arch
 
 ## 1. Introduction and Motivation
 
-The [OpenAPI Specification](https://spec.openapis.org/) has become the de facto standard for describing HTTP APIs. As organizations adopt API-first development practices, the need for robust tooling to parse, validate, transform, and generate code from OpenAPI documents has grown significantly. The Go ecosystem, while rich in many areas, has historically lacked comprehensive OpenAPI tooling that addresses enterprise-scale requirements.
+The [OpenAPI Specification](https://spec.openapis.org/) is the common way to describe an HTTP API. A team that keeps its API description in OpenAPI needs to read it, check it, merge it with others, move it between specification versions, compare two releases of it, and turn it into code. oastools does all of these in one Go module, with one parsed representation shared by every step.
 
-oastools was created to fill this gap, addressing several key pain points. First, existing Go libraries often lack support for newer OAS versions, particularly [OAS 3.1.x](https://spec.openapis.org/oas/v3.1.0.html) with its [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core.html) alignment, and the recently released [OAS 3.2.0](https://spec.openapis.org/oas/v3.2.0.html) with streaming and QUERY method support. Second, many OpenAPI tools bring extensive dependency trees, complicating builds, increasing binary sizes, and introducing potential security vulnerabilities. Third, repeatedly parsing the same document across validation, conversion, and generation pipelines creates unnecessary overhead at scale. Finally, generating idiomatic Go code that properly handles [OAuth2](https://datatracker.ietf.org/doc/html/rfc6749) flows, Proof Key for Code Exchange ([PKCE](https://datatracker.ietf.org/doc/html/rfc7636)), and OpenID Connect (OIDC) discovery remains challenging with existing tools.
+### 1.1 Problems It Addresses
 
-oastools addresses these challenges through a modular twelve-package architecture, each package designed to excel at a specific task while integrating seamlessly with others. In addition, a built-in [MCP server](#mcp-server) exposes all capabilities over the [Model Context Protocol](https://modelcontextprotocol.io/), enabling AI-assisted API development workflows. The toolkit emphasizes correctness, performance, and developer experience.
+- **Version coverage.** OAS 3.1 aligned the Schema Object with [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core.html), so `type` may be a list and `nullable` is gone. OAS 3.2 adds the `QUERY` method, custom methods under `additionalOperations`, media types for streams of items (`itemSchema`) and tag hierarchies. oastools reads, validates and converts every version from 2.0 through 3.2.1.
+- **Fidelity.** A tool that rewrites a document can change what it means while the output still validates: a schema dropped from an `items` list, a query parameter that changes how it joins array values, a discriminator value that no longer names a schema. oastools treats such a change as a defect, and where a conversion cannot carry something it reports a loss instead of approximating.
+- **Repeated parsing.** A pipeline that validates, fixes, converts and generates should not read the same file four times. Every package that reads a document accepts one that is already parsed (see [Package Chaining](#33-package-chaining)).
+- **Dependency weight.** The module has five direct dependencies (listed in 1.2).
+- **Security code generation.** The generator writes OAuth 2.0 flow helpers, PKCE ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)) and OpenID Connect discovery clients from a document's security schemes.
 
-### Design Philosophy
+### 1.2 Design Principles
 
-The development of oastools follows several guiding principles. The toolkit maintains minimal dependencies, relying only on `go.yaml.in/yaml/v4` for YAML parsing, `golang.org/x/text` for Unicode handling, `golang.org/x/tools` for import analysis during code generation, `github.com/modelcontextprotocol/go-sdk` for MCP server support, and `github.com/stretchr/testify` for testing. The parse-once pattern ensures documents flow through multiple operations without redundant parsing. All [parser](#4-parser-package) types include generated `DeepCopy()` methods for safe document mutation without serialization overhead. The toolkit supports [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) through [OAS 3.2.1](https://spec.openapis.org/oas/v3.2.1.html) comprehensively, adapting behavior for version-specific features. Both functional options for one-off operations and reusable struct instances for batch processing are supported.
+- **Parse once.** The [parser](#4-parser-package) returns a `*parser.ParseResult`, and every other package takes one through `WithParsed` or a `*Parsed` method.
+- **One owner per rule.** A rule that more than one package applies lives in one function, usually under `internal/` (see [3.2](#32-shared-rules-in-internal)).
+- **Copy, never share by accident.** Every parser type has a generated `DeepCopy()` method. Packages that build a document from another copy what they take, so a change to the output never changes the input.
+- **Refuse what cannot be written faithfully.** A parse that found a value of the wrong type returns a document without that value. The tools that would write that document back out or enforce it refuse it.
+- **Two API styles.** Every package offers functional options for a single call and a reusable struct for many calls (see [API Design Patterns](#20-api-design-patterns)).
 
-### Practical Examples
+The direct dependencies, from `go.mod`:
 
-For hands-on examples demonstrating oastools capabilities, see the [examples directory](https://github.com/erraggy/oastools/tree/main/examples) in the repository. The Petstore example showcases a complete workflow including parsing, validation, code generation, and server implementation.
+| Module | Used for |
+|--------|----------|
+| `go.yaml.in/yaml/v4` | YAML reading and writing. Pinned at `v4.0.0-rc.4` on purpose. |
+| `golang.org/x/text` | Unicode case and normalization when names are built or sanitized (`builder`, `fixer`, `internal/naming`) |
+| `golang.org/x/tools` | Import fixing in generated Go code (`generator`) and the code generator for the decoders |
+| `github.com/modelcontextprotocol/go-sdk` | The MCP server |
+| `github.com/stretchr/testify` | Tests |
+
+### 1.3 Examples
+
+Runnable examples are in the [examples directory](https://github.com/erraggy/oastools/tree/main/examples) of the repository. The Petstore example holds the Go client, server and OAuth 2.0 and OpenID Connect helpers generated from the Swagger Petstore document, in `net/http` and chi variants. The quickstart example parses and validates a document.
 
 ---
 
 ## 2. External Specification Compliance
 
-oastools implements and integrates with several external specifications. Understanding these relationships is essential for evaluating the toolkit's capabilities and limitations.
-
 ### 2.1 OpenAPI Specification
 
-The [OpenAPI Specification](https://www.openapis.org/) (OAS) defines a standard, programming language-agnostic interface description for HTTP APIs. oastools supports the complete OAS version range as specified by the [OpenAPI Initiative](https://www.openapis.org/).
+oastools reads the `openapi` or `swagger` field to choose a version. The versions it knows:
 
-**Supported Versions:**
+| Series | Versions | What the series brings |
+|--------|----------|------------------------|
+| [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) | 2.0 | `definitions`, `host`, `basePath`, `schemes`, body and form parameters |
+| [OAS 3.0](https://spec.openapis.org/oas/v3.0.4.html) | 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4 | `requestBody`, `servers`, `components`, `content` maps, `nullable` |
+| [OAS 3.1](https://spec.openapis.org/oas/v3.1.2.html) | 3.1.0, 3.1.1, 3.1.2 | JSON Schema 2020-12 schemas, `webhooks`, `components.pathItems`, `jsonSchemaDialect` |
+| [OAS 3.2](https://spec.openapis.org/oas/v3.2.1.html) | 3.2.0, 3.2.1 | `QUERY`, `additionalOperations`, `$self`, `components.mediaTypes`, media types for streams of items, tag hierarchies |
 
-| Version | Specification URL | Key Features |
-|---------|-------------------|--------------|
-| OAS 2.0 | [spec.openapis.org/oas/v2.0.html](https://spec.openapis.org/oas/v2.0.html) | Swagger foundation, `definitions`, `host`/`basePath` |
-| OAS 3.0.0 | [spec.openapis.org/oas/v3.0.0.html](https://spec.openapis.org/oas/v3.0.0.html) | `requestBody`, `servers[]`, `components` |
-| OAS 3.0.1 | [spec.openapis.org/oas/v3.0.1.html](https://spec.openapis.org/oas/v3.0.1.html) | Clarifications to 3.0.0 |
-| OAS 3.0.2 | [spec.openapis.org/oas/v3.0.2.html](https://spec.openapis.org/oas/v3.0.2.html) | Additional clarifications |
-| OAS 3.0.3 | [spec.openapis.org/oas/v3.0.3.html](https://spec.openapis.org/oas/v3.0.3.html) | Bug fixes, clarifications |
-| OAS 3.0.4 | [spec.openapis.org/oas/v3.0.4.html](https://spec.openapis.org/oas/v3.0.4.html) | Latest 3.0.x patch release |
-| OAS 3.1.0 | [spec.openapis.org/oas/v3.1.0.html](https://spec.openapis.org/oas/v3.1.0.html) | JSON Schema 2020-12 alignment, webhooks |
-| OAS 3.1.1 | [spec.openapis.org/oas/v3.1.1.html](https://spec.openapis.org/oas/v3.1.1.html) | Clarifications to 3.1.0 |
-| OAS 3.1.2 | [spec.openapis.org/oas/v3.1.2.html](https://spec.openapis.org/oas/v3.1.2.html) | Latest 3.1.x patch release |
-| OAS 3.2.x (3.2.0, 3.2.1) | [spec.openapis.org/oas/v3.2.1.html](https://spec.openapis.org/oas/v3.2.1.html) | QUERY method, streaming media types, tag hierarchies |
+A patch version the code does not list is read as the latest known patch of its series, so `3.0.5` is handled as 3.0.4. Documents may be JSON or YAML.
 
-**OAS 3.1.x JSON Schema Alignment:**
+**OAS 3.1 schemas.** The parser models the JSON Schema 2020-12 forms: `type` as a string or a list (`Schema.Type` is `any`), `exclusiveMinimum` and `exclusiveMaximum` as numbers where 3.0 has booleans, `prefixItems`, `unevaluatedProperties`, `unevaluatedItems`, `contentEncoding`, `contentMediaType`, `contentSchema`, and boolean schemas. The converter rewrites between the spellings (`nullable: true` in 3.0, `"null"` in `type` from 3.1).
 
-[OAS 3.1.x](https://spec.openapis.org/oas/v3.1.0.html) introduced significant changes by aligning with [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/json-schema-core.html). Key differences that oastools handles include polymorphic `type` fields (string or array), nullable representation (type arrays including `"null"` rather than `nullable: true`), `exclusiveMinimum`/`exclusiveMaximum` as numbers rather than booleans, and new keywords like `unevaluatedProperties`, `unevaluatedItems`, `contentEncoding`, `contentMediaType`, and `contentSchema`.
-
-**OAS 3.2.0 Features:**
-
-The latest [OAS version](https://spec.openapis.org/oas/v3.2.0.html) introduces several capabilities that oastools fully supports: the `$self` document identity URI, the QUERY HTTP method for complex queries, `additionalOperations` for custom HTTP methods, `pathItems` reusability via components (OAS 3.1+), and reusable `mediaTypes` in components.
+**OAS 3.2 fields.** `$self` on the document; `query` and `additionalOperations` on a Path Item; `mediaTypes` under `components`; `itemSchema`, `itemEncoding` and `prefixEncoding` on a Media Type; `summary`, `parent` and `kind` on a Tag; `defaultMapping` on a Discriminator; `nodeType` on an XML Object; `dataValue` and `serializedValue` on an Example. The validator reports any of these in a document that declares an earlier version (see [5.2](#52-what-it-checks)).
 
 ### 2.2 OpenAPI Overlay Specification
 
-The [Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html) defines a document format for transforming OpenAPI descriptions while remaining separate from the source documents. oastools provides native overlay support through its dedicated [overlay package](#9-overlay-package).
+The [Overlay Specification 1.0.0](https://spec.openapis.org/overlay/v1.0.0.html) describes changes to an OpenAPI document in a separate file: an `overlay` version, `info`, an optional `extends`, and a list of `actions`. Each action has a JSONPath `target` and either an `update` or `remove: true`.
 
-The specification defines an overlay document structure with a required `overlay` version field, `info` metadata, an optional `extends` URL pointing to the target OpenAPI document, and an `actions` array containing transformation instructions.
+- `update` merges into each matched node: an object's properties are merged recursively, and the value is appended to a matched array.
+- `remove: true` deletes each matched node from its parent. When an action has both, `remove` wins.
 
-**Action Types:**
+The [overlay package](#9-overlay-package) applies overlays, and the converter and joiner accept overlays before and after their own work.
 
-The `update` action merges objects and appends to arrays at the target location. When targeting an object, properties are merged with overlay values taking precedence. When targeting an array, the update value is appended.
+### 2.3 JSONPath
 
-The `remove` action deletes nodes at the target location. When set to `true`, the matched nodes are removed from the document.
+Overlay targets are JSONPath expressions. `internal/jsonpath` implements a subset of [RFC 9535](https://datatracker.ietf.org/doc/html/rfc9535), the part that overlays commonly use:
 
-**JSONPath Implementation:**
+- root `$`, child access in dot and bracket form (`.paths`, `['/pets']`), wildcard `*`
+- array index, including negative indexes
+- recursive descent `..` and `..name`
+- filters with `==`, `!=`, `<`, `<=`, `>`, `>=`, combined with `&&` and `||` (`[?@.in == 'query']`)
 
-oastools implements [JSONPath per RFC 9535](https://datatracker.ietf.org/doc/html/rfc9535) for targeting nodes within OpenAPI documents. Supported features include root navigation (`$`), child access (dot and bracket notation), wildcards (`*` for all children), array indices (positive and negative), recursive descent (`..`), simple filter expressions (`[?(@.property == value)]`), compound filters with logical operators, and comparison operators (`==`, `!=`, `<`, `>`, `<=`, `>=`).
+Array slices (`[start:end:step]`), unions, negation, existence tests and filter functions (`length()`, `count()`) are not supported; [9.3](#93-jsonpath-support) has the full list.
 
-### 2.3 Go Language Specification
+### 2.4 Go
 
-oastools targets [Go 1.26+](https://go.dev/doc/go1.26) and leverages language features accordingly. The toolkit uses generics for type-safe operations where appropriate, Go 1.24+ benchmark patterns with `b.Loop()` for accurate performance measurement, and standard library patterns for HTTP handling that integrate with `net/http`. The [generator package](#11-generator-package) produces code compatible with Go 1.18+ when using generics for optional types.
+Building oastools needs Go 1.26 or later.
 
-### 2.4 Related RFCs
+### 2.5 Related RFCs
 
-The toolkit implements or references several IETF RFCs. [RFC 9535](https://datatracker.ietf.org/doc/html/rfc9535) (JSONPath) provides the query language for [overlay](#9-overlay-package) targeting. [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636) (PKCE) is implemented in OAuth2 code generation for secure authorization flows. [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749) (OAuth 2.0) is the foundation for security scheme code generation. [RFC 3986](https://datatracker.ietf.org/doc/html/rfc3986) (URIs) governs reference resolution and URL handling. [RFC 6570](https://datatracker.ietf.org/doc/html/rfc6570) (URI Templates) underlies path parameter serialization.
+| RFC | Where it is applied |
+|-----|---------------------|
+| [RFC 3986](https://datatracker.ietf.org/doc/html/rfc3986) (URI) | `internal/uriref` reads a URI reference by the RFC 3986 grammar; the validator uses it for URL and URI fields (`$self`, `jsonSchemaDialect`, contact and license URLs), and `internal/serverurl`, which the converter and joiner use, reads server URLs through it |
+| [RFC 6901](https://datatracker.ietf.org/doc/html/rfc6901) (JSON Pointer) | Every local `$ref`, read by `internal/pathutil` |
+| [RFC 9535](https://datatracker.ietf.org/doc/html/rfc9535) (JSONPath) | Overlay targets, as the subset above |
+| [RFC 9110](https://datatracker.ietf.org/doc/html/rfc9110) (HTTP Semantics) | Method names and header names must be tokens; strict mode's list of defined status codes |
+| [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749) (OAuth 2.0) | The OAuth 2.0 flow helpers the generator writes |
+| [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636) (PKCE) | The PKCE helpers the generator writes for authorization code flows |
 
 ---
 
 ## 3. Package Architecture
 
-oastools comprises twelve public packages, each with a focused responsibility and clear integration points.
+### 3.1 Public Packages
+
+oastools has twelve public packages and a command, `cmd/oastools`.
 
 ```
 oastools/
-├── parser/         # Parse OAS documents from files, URLs, readers, or bytes
-├── validator/      # Validate documents against their declared OAS version
-├── fixer/          # Automatically fix common validation errors
-├── httpvalidator/  # Runtime HTTP request/response validation
-├── converter/      # Convert between OAS versions (2.0 ↔ 3.x)
-├── joiner/         # Merge multiple OAS documents with collision handling
-├── overlay/        # Apply OpenAPI Overlay transformations
-├── differ/         # Compare documents, detect breaking changes
-├── generator/      # Generate Go client/server code with security support
-├── builder/        # Programmatically construct OAS documents
-├── walker/         # Traverse OAS documents with typed handlers and flow control
-├── oaserrors/      # Structured error types for programmatic handling
-└── internal/       # Internal utilities (not public API)
-    ├── mcpserver/  # MCP server exposing all capabilities over stdio
-    ├── httputil/   # HTTP constants and validation
-    ├── severity/   # Issue severity levels
-    ├── issues/     # Unified issue reporting
-    ├── schemautil/ # Schema utilities
-    ├── jsonpath/   # JSONPath RFC 9535 implementation
-    ├── corpustest/      # Test corpus management
-    └── conformancetest/ # OAS conformance suite reader
+├── parser/         Parse OAS documents from files, URLs, readers or bytes
+├── validator/      Validate a document against the OAS version it declares
+├── fixer/          Fix common validation errors
+├── converter/      Convert between OAS 2.0 and 3.x versions
+├── joiner/         Merge several documents, with collision strategies
+├── overlay/        Apply Overlay Specification documents
+├── differ/         Compare two documents and classify breaking changes
+├── generator/      Generate Go client, server and types
+├── builder/        Build a document from Go code and Go types
+├── httpvalidator/  Validate HTTP requests and responses against a document
+├── walker/         Traverse a document with typed handlers
+├── oaserrors/      Error types and sentinel errors, returned by the reference resolver and the builder
+├── cmd/oastools/   The CLI
+└── internal/       Shared implementation, including the MCP server
 ```
-
-### Package Relationships
 
 ```mermaid
 flowchart TB
-    subgraph Input["📥 Input Sources"]
-        File[File Path]
-        URL[URL]
-        Reader[io.Reader]
-        Bytes[Byte Slice]
-    end
-
-    subgraph Core["🔧 Core Processing"]
-        Parser[parser<br/>ParseResult]
-        Validator[validator]
-        Fixer[fixer]
-        Converter[converter]
-    end
-
-    subgraph Transform["🔄 Transformation"]
-        Joiner[joiner]
-        Overlay[overlay]
-        Differ[differ]
-        Walker[walker]
-    end
-
-    subgraph Output["📤 Output"]
-        Generator[generator<br/>Go Code]
-        Builder[builder<br/>OAS Document]
-        HTTPValidator[httpvalidator<br/>Runtime Validation]
-    end
-
-    subgraph Integration["🌐 Integration"]
-        MCPServer[MCP Server<br/>AI Tooling]
-    end
-
-    subgraph Shared["🔗 Shared"]
-        OASErrors[oaserrors]
-    end
-
-    File --> Parser
-    URL --> Parser
-    Reader --> Parser
-    Bytes --> Parser
-
-    Parser --> Validator
-    Parser --> Fixer
-    Parser --> Converter
-    Parser --> Joiner
-    Parser --> Overlay
-    Parser --> Differ
-    Parser --> Walker
-    Parser --> Generator
-    Parser --> HTTPValidator
-    Parser --> MCPServer
-
-    Builder --> Parser
-
-    OASErrors -.-> Core
-    OASErrors -.-> Transform
-    OASErrors -.-> Output
-
-    style Parser fill:#4db6ac,color:#000
-    style OASErrors fill:#ff8a65,color:#000
-    style MCPServer fill:#7986cb,color:#000
+    Input[File, URL, io.Reader, bytes] --> Parser[parser<br/>ParseResult]
+    Builder[builder] --> Doc[OAS2Document / OAS3Document]
+    Parser --> Validator[validator]
+    Parser --> Fixer[fixer]
+    Parser --> Converter[converter]
+    Parser --> Joiner[joiner]
+    Parser --> Overlay[overlay]
+    Parser --> Differ[differ]
+    Parser --> Walker[walker]
+    Parser --> Generator[generator]
+    Parser --> HTTPValidator[httpvalidator]
+    Parser --> MCP[MCP server]
 ```
 
-The packages form a coherent processing pipeline. The [parser](#4-parser-package) sits at the foundation, providing `ParseResult` structures consumed by all other packages. The [validator](#5-validator-package) depends on parser output for structural and semantic validation. The [fixer](#6-fixer-package) uses parser output and can optionally leverage validator feedback for targeted fixes. The [converter](#7-converter-package) transforms parser output between OAS versions. The [joiner](#8-joiner-package) combines multiple `ParseResult` instances into a unified document. The [overlay](#9-overlay-package) applies transformations to parser output using [JSONPath](https://datatracker.ietf.org/doc/html/rfc9535) targeting. The [differ](#10-differ-package) compares two `ParseResult` instances to detect changes. The [walker](#14-walker-package) traverses parser output with typed handlers for analysis, mutation, and filtering. The [generator](#11-generator-package) produces Go code from parser output. The [builder](#12-builder-package) constructs documents programmatically, producing output compatible with parser structures. The [httpvalidator](#13-http-validator-package) uses parser output to validate runtime HTTP traffic. The [oaserrors](#16-error-handling-with-oaserrors) package provides error types used throughout all other packages.
+The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and the rest) are the data model of every package. The builder produces the same types, so a built document can go anywhere a parsed one can. The fixer, converter, joiner and differ each return a result that can be turned back into a `ParseResult` for the next step. The [oaserrors](#16-error-handling-with-oaserrors) package holds the error types that the parser's reference resolver and the builder return.
 
-### Format Preservation
+### 3.2 Shared Rules in internal/
 
-A critical feature is format preservation across the pipeline. The [parser](#4-parser-package) detects source format (JSON or YAML) from file extension or content inspection and stores it in `ParseResult.SourceFormat`. This format flows through [converter](#7-converter-package), [joiner](#8-joiner-package), and [fixer](#6-fixer-package) operations, ensuring output matches input format. When joining multiple documents, the first document's format determines output format.
+`internal/` holds the code more than one package needs but that is not part of the public API. Where two packages must agree about a rule, the rule lives here once, and each package calls it. The ones that explain the design:
 
----
+| Package | The one rule it owns |
+|---------|----------------------|
+| `internal/naming` | Which characters an OAS 3.x component name may use (`^[a-zA-Z0-9._-]+$`), and how to turn an illegal name into a legal one. The validator, fixer and converter call it. |
+| `internal/inforules` | The Info, Contact and License rules. The validator and builder both call it. |
+| `internal/httputil` | Which parts of HTTP ignore case (header names, auth schemes, media types), which method names exist, and the preferred order of media types. |
+| `internal/paramutil` | The parameters an operation takes: its path item's merged with its own, `$ref` entries followed. The differ, httpvalidator and generator read it. |
+| `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
+| `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
+| `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key before the YAML library's own costly check runs. |
 
-## Package Chaining
+### 3.3 Package Chaining
 
-oastools packages are designed for seamless composition. Each package's result type provides a `ToParseResult()` method, enabling fluid pipelines without manual rewrapping:
+The fixer, converter, joiner, differ and validator results each have a `ToParseResult()` method, so the output of one step is the input of the next without reparsing. An overlay result holds its document as a `map[string]any`, so pass it through `overlay.ReparseDocument` first ([9.1](#91-actions)).
 
 ```go
-result, err := parser.ParseWithOptions(parser.WithFilePath("spec.yaml"))
-if err != nil { return err }
-
-// Chain through the entire toolchain without losing context
-validated, err := validator.ValidateWithOptions(validator.WithParsed(*result))
-if err != nil { return err }
-fixed, err := fixer.FixWithOptions(fixer.WithParsed(*validated.ToParseResult()))
-if err != nil { return err }
+parsed, err := parser.ParseWithOptions(parser.WithFilePath("swagger.yaml"))
+if err != nil {
+    return err
+}
+fixed, err := fixer.FixWithOptions(fixer.WithParsed(*parsed))
+if err != nil {
+    return err
+}
 converted, err := converter.ConvertWithOptions(
     converter.WithParsed(*fixed.ToParseResult()),
     converter.WithTargetVersion("3.1.0"),
 )
-if err != nil { return err }
-joined, err := joiner.JoinWithOptions(
-    joiner.WithParsed(*converted.ToParseResult(), *other.ToParseResult()),
+if err != nil {
+    return err // refused if the document still carries parse errors
+}
+result, err := validator.ValidateWithOptions(
+    validator.WithParsed(*converted.ToParseResult()),
 )
-if err != nil { return err }
 ```
 
-| Package | Result Type | Provides ToParseResult() |
-|---------|-------------|-------------------------|
-| validator | `ValidationResult` | v1.41.0 |
-| fixer | `FixResult` | v1.41.0 |
-| converter | `ConversionResult` | v1.40.0 |
-| joiner | `JoinResult` | v1.40.0 |
-| overlay | `ApplyResult` | v1.41.0 |
+A chain can stop on purpose. The converter, joiner and generator refuse a `ParseResult` whose `Errors` is not empty. `FixResult.ToParseResult()` carries every parse error through, and `ValidationResult.ToParseResult()` carries the errors for values of the wrong type, so a document one of them would refuse from a file is refused after a fix or a validation too. The differ, fixer, overlay and `httpvalidator.New` refuse only a value of the wrong type (see [16.1](#161-failed-parse-and-parse-with-faults)).
 
-This pattern eliminates boilerplate and preserves metadata (source path, OAS version, parse options) throughout the pipeline.
+Each `ToParseResult()` sets `Document` but not `Data`. The validator, converter and differ turn their issues into `Warnings` strings with a severity prefix such as `[warning]`. The joiner and overlay pass their own warnings through as written, and the fixer adds none.
+
+### 3.4 Format Preservation
+
+The parser records whether the source was JSON or YAML in `ParseResult.SourceFormat`, from the file extension (or, for a URL, its path and `Content-Type`), then the content (JSON starts with `{` or `[`), then YAML as the default. The fixer, converter, joiner and overlay carry it to their results, so the CLI writes output in the input's format. A join takes the format of its first document.
 
 ---
 
@@ -263,198 +235,139 @@ This pattern eliminates boilerplate and preserves metadata (source path, OAS ver
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/parser) | [Deep Dive](packages/parser.md)
 
-The parser package forms the foundation of oastools, providing comprehensive parsing for OpenAPI documents across all supported versions.
+The parser reads an OAS 2.0 or 3.x document from a file path, a URL, an `io.Reader` or a byte slice, detects its version and format, and returns a `*ParseResult` holding a typed `*OAS2Document` or `*OAS3Document`. Every other package works on that result.
 
-### 4.1 Core Capabilities
+### 4.1 Results and Errors
 
-The parser offers automatic version detection by examining the `openapi` or `swagger` field to determine version and select appropriate parsing strategy. It supports format detection through file extension inspection, content analysis (JSON starts with `{` or `[`), and falls back to YAML when uncertain. Multiple input sources are supported, including local file paths, remote URLs (with security controls), `io.Reader` implementations, and raw byte slices.
+A parse reports problems in two places:
+
+- A returned `error` means no document was produced: the input could not be read (missing file, failed fetch, size limit) or could not be decoded (malformed YAML or JSON, an unsupported version).
+- A document that decodes but breaks a rule is returned, with the problems in `ParseResult.Errors` and non-fatal notes in `ParseResult.Warnings`. Check both.
+
+An excerpt of `ParseResult`:
+
+```go
+type ParseResult struct {
+    SourcePath   string
+    SourceFormat SourceFormat    // JSON or YAML
+    Version      string          // "2.0", "3.0.3", "3.2.1", ...
+    OASVersion   OASVersion
+    Data         map[string]any  // the generic map the document was built from
+    Document     any             // *OAS2Document or *OAS3Document
+    Errors       []error
+    Warnings     []string
+    SourceMap    *SourceMap      // with WithSourceMap(true)
+    // LoadTime, SourceSize and Stats omitted
+}
+```
+
+`OAS2Document()` and `OAS3Document()` return the typed document with an ok flag. `Data` and `Document` come from one decode, so a map or list inside an extension, an `example`, a `default` or an `enum` is the same object in both: changing it in one changes it in the other. `InvalidTypeError()` returns the first error for a value of the wrong type, or nil; check it before writing the document out or enforcing it.
+
+Structure checks (required fields, status code keys, duplicate operation IDs) run by default and `WithValidateStructure(false)` turns them off (`oastools parse` runs them only with `--validate-structure`). Type errors are reported either way.
 
 ### 4.2 Reference Resolution
 
-Reference handling is central to OpenAPI processing. The parser supports three reference types with distinct security profiles.
+`$ref` values are resolved when `WithResolveRefs(true)` is set.
 
-Local references (`#/components/schemas/User`) point within the same document and are always resolved. File references (`./common.yaml#/schemas/Error`) point to external files and are resolved with path traversal protection. HTTP references (`https://example.com/schemas.yaml`) point to remote URLs and require explicit opt-in via `WithResolveHTTPRefs(true)`.
+| Reference | Example | Rule |
+|-----------|---------|------|
+| Local | `#/components/schemas/User` | Read as a JSON Pointer (RFC 6901): as written first, then percent-decoded, so `#/components/schemas/P%65t` finds `Pet`. Only `#` is the root; `#/` names the member `""`. |
+| File | `./common.yaml#/Error` | Resolves only inside a directory the caller named, see below. |
+| HTTP(S) | `https://example.com/schemas.yaml` | Needs `WithResolveHTTPRefs(true)` as well. A document fetched over HTTP resolves its relative refs against its own URL, on the same host, and never reads files. |
 
-**Circular Reference Handling:**
+**File references are confined.** A file `$ref` resolves only inside one directory:
 
-When circular references are detected, the `$ref` node remains unresolved (preserving the original reference), a warning is added to `result.Warnings`, and the document remains valid for most operations. Detection triggers when a `$ref` points to an ancestor in the resolution path or when resolution depth exceeds `MaxRefDepth`.
+- `Parse` (and `WithFilePath`) uses the directory of the file being parsed.
+- A document fetched from a URL has none, so its file references are refused.
+- `ParseBytes` and `ParseReader` (and `WithBytes`, `WithReader`) have none unless the caller names one with `WithBaseDir` or `Parser.BaseDir`.
 
-### 4.3 Resource Limits
+Reads go through `os.OpenRoot` on that directory, so neither `../` nor a symlink can reach a file outside it.
 
-Configurable limits protect against resource exhaustion attacks.
+**A circular reference** is inlined until it would repeat. With `Node.next` pointing back at `Node`, `next` becomes a copy of `Node`, and the `$ref` stays in that copy's own `next`. The non-circular references resolve normally, and `Warnings` says circular references were found.
 
-| Limit | Default | Description |
-|-------|---------|-------------|
-| `MaxRefDepth` | 100 | Maximum nested `$ref` resolution depth |
-| `MaxCachedDocuments` | 100 | Maximum external documents to cache |
-| `MaxFileSize` | 10MB | Maximum file size for external references |
+**Limits.** Resolution and input reading are bounded:
 
-### 4.4 ⚡ JSON Fast-Path (v1.47.0+)
+| Limit | Default | Option |
+|-------|---------|--------|
+| Input size of the document being parsed (file, URL, reader or bytes) | 100 MiB | `WithMaxInputSize` |
+| Size of a file or URL a `$ref` names | 10 MiB | `WithMaxFileSize` |
+| Depth of nested `$ref` resolution | 100 | `WithMaxRefDepth` |
+| External documents cached in one parse | 100 | `WithMaxCachedDocuments` |
+| Values resolution may walk | 5,000,000 | `WithMaxResolvedNodes` |
 
-When parsing JSON input, the parser automatically uses an optimized fast-path that bypasses YAML AST overhead. This provides dramatic performance improvements for JSON specifications.
+Inlining copies a target at every use, so a few kilobytes of references can expand exponentially. Past `MaxResolvedNodes` the document is returned with its references unresolved and a warning. A `$ref` that exceeds the depth, file size or cache limit is left as written with a warning; only the primary document's input size returns an error.
 
-**Automatic Triggering Conditions:**
+### 4.3 How a Parse Decodes
 
-The fast-path activates when all conditions are met:
+Every parse follows the same path:
 
-- ✅ Input is detected as JSON format
-- ✅ Source map building is disabled (`WithSourceMap(false)`)
-- ✅ Order preservation is disabled (`WithPreserveOrder(false)`)
+1. The input is read into one generic `map[string]any`. YAML is read through its node tree, with every key taken as the text written, so `1.10:` stays `"1.10"` and an unquoted `200:` is the key `"200"`. A YAML mapping that repeats a key is refused by `internal/yamlutil` before the YAML library's own pairwise comparison runs.
+2. A generated type check reads that map and reports each value of the wrong type once, at its full path (`title: 5` is an error at `info.title`). The check runs before `$ref` resolution, so a fault in a shared schema is reported once and not at each use.
+3. The generated `decodeFromMap` builds the typed document from the same map. A wrong-typed field is left empty and the rest of the document is returned.
 
-**Performance Improvements:**
+What that means for a user:
 
-| Metric                   | Standard Path | JSON Fast-Path | Improvement    |
-|--------------------------|---------------|----------------|----------------|
-| Parse time (large specs) | ~2.5s         | ~0.3s          | ~88% reduction |
-| Memory allocation        | ~750MB        | ~50MB          | ~93% reduction |
+- **`Extra` keeps every unknown key.** Each parser type's `Extra` map holds every key the type has no field for, `x-` extensions and any other key alike, and both are written back on output. `Responses` is the exception: its other keys are responses.
+- **A blank entry keeps its key.** `components.responses.NotFound:` with no value is still a key, with a nil value.
+- **An empty value the author wrote is kept.** `security: []` on an operation (no security) is not the same as a missing `security` (inherit the root's), and `paths: {}` is how a document with no paths stays valid. Both survive a round trip.
+- **Large integers are exact.** A JSON integer of 2^53 or more in an integer field is read again from its digits, so `maxLength: 9007199254740993` is not rounded. `3.0` and `1e1` in an integer field are the integers 3 and 10.
+- **An unquoted `info.version`** such as `version: 1.0` is read as the text written, with a warning.
 
-**Why This Matters:**
+Limits of the decoder:
 
-The yaml.v4 library builds a complete Abstract Syntax Tree with comprehensive token tracking. While necessary for YAML features (anchors, aliases, multiline strings), this is wasteful for JSON input where `encoding/json` is more efficient.
-
-```go
-// Automatically uses fast-path (JSON input, no source map)
-result, err := parser.ParseWithOptions(
-    parser.WithBytes(jsonData),
-)
-
-// Bypasses fast-path (source map requires YAML AST tracking)
-result, err := parser.ParseWithOptions(
-    parser.WithBytes(jsonData),
-    parser.WithSourceMap(true),
-)
+```yaml
+maxLength: 3.00000000000000001   # read as 3: the value is a float64 before anything sees it
+items:
+  type: 7                        # no error: the type of a keyword inside `items` is not checked, and `validate` passes
 ```
 
-### 4.5 API Usage
+```yaml
+# common.yaml, inlined by a $ref
+Error:
+  title: 5      # dropped without an error: only the document being parsed is type-checked
+```
 
-**Functional Options Pattern:**
+### 4.4 OAS 3.2 Operations
+
+OAS 3.2 lets a Path Item hold custom methods under `additionalOperations`. `parser.GetOperations(item, version)` returns every operation a Path Item has at that version (TRACE from 3.0, QUERY and custom methods from 3.2) in one map keyed by method. A fixed-field method is one with its own Path Item field (`get`, `post` and the rest); a custom method has only its key under `additionalOperations`. A key from that map is not always a document path, so `parser.OperationPathSegment` gives the segment to report:
+
+```go
+doc, _ := result.OAS3Document()
+for path, item := range doc.Paths {
+    for method, op := range parser.GetOperations(item, result.OASVersion) {
+        if op == nil {
+            continue
+        }
+        // "get", or "additionalOperations.PURGE" for a custom method
+        fmt.Printf("paths.%s.%s\n", path, parser.OperationPathSegment(item, method, op))
+    }
+}
+```
+
+### 4.5 Working with Documents
+
+- **`DocumentAccessor`** (`result.AsAccessor()`) reads the fields OAS 2.0 and 3.x share without a type switch: `GetInfo`, `GetPaths`, `GetTags`, `GetSecurity`, `GetExternalDocs`, `GetSchemas`, `GetSecuritySchemes`, `GetParameters`, `GetResponses`, `GetVersion`, `GetVersionString` and `SchemaRefPrefix` (`#/definitions/` or `#/components/schemas/`). The maps it returns are the document's own.
+- **`DeepCopy()`** is generated for every parser type and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, and every `Extra` key. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
+- **`Equals()`** on `OAS2Document`, `OAS3Document`, `Schema` and `ParseResult` compares structure. `ParseResult.Equals` ignores load metadata (path, format, timing, errors); `DocumentEquals` ignores the version too.
+- **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling.
+
+The parse options, besides the inputs (`WithFilePath`, `WithBytes`, `WithReader`) and the limits above, are `WithResolveRefs`, `WithResolveHTTPRefs`, `WithBaseDir`, `WithHTTPClient`, `WithInsecureSkipVerify`, `WithUserAgent`, `WithSourceMap`, `WithPreserveOrder`, `WithSourceName`, `WithValidateStructure` and `WithLogger`. Parsing from bytes with a base directory:
 
 ```go
 result, err := parser.ParseWithOptions(
-    parser.WithFilePath("api.yaml"),
+    parser.WithBytes(data),
+    parser.WithBaseDir("specs"), // file $refs resolve only inside specs/
     parser.WithResolveRefs(true),
-    parser.WithSourceMap(true),
 )
 if err != nil {
     log.Fatal(err)
 }
-fmt.Printf("Parsed %s, version %s\n", result.SourcePath, result.OASVersion)
-```
-
-**Struct-Based Pattern:**
-
-```go
-p := parser.New()
-p.ResolveRefs = true
-p.ValidateStructure = true
-
-result1, _ := p.Parse("api1.yaml")
-result2, _ := p.Parse("api2.yaml")
-```
-
-### 4.6 ParseResult Structure
-
-The `ParseResult` type contains all parsed information.
-
-```go
-type ParseResult struct {
-    // Document contains the parsed document (version-specific type)
-    Document any
-
-    // Version-specific accessors (methods, not fields)
-    // doc2, ok := result.OAS2Document()  // Returns (*OAS2Document, bool)
-    // doc3, ok := result.OAS3Document()  // Returns (*OAS3Document, bool)
-
-    // Metadata
-    Version      string         // Raw version string from document
-    OASVersion   OASVersion     // Detected version (e.g., "3.1.0")
-    SourcePath   string         // Source file path
-    SourceFormat SourceFormat   // JSON or YAML
-
-    // Optional features
-    SourceMap    *SourceMap     // Line/column mapping (if enabled)
-    Warnings     []string       // Non-fatal warnings
-    Errors       []error        // Parse errors
+if err := result.InvalidTypeError(); err != nil {
+    log.Fatal(err) // the document is missing a value it was given
 }
 ```
 
-### 4.7 Type-Safe Cloning
-
-All parser types include generated `DeepCopy()` methods for safe mutation.
-
-```go
-original, _ := result.OAS3Document()
-copy := original.DeepCopy()
-copy.Info.Title = "Modified API"
-// original.Info.Title unchanged
-```
-
-### 4.8 Streaming Extension Extraction (v1.49.0+)
-
-A type's own `UnmarshalJSON` scans the object's keys before decoding anything, so an object whose keys all name fields costs no allocation, and only the values to keep in `Extra` are decoded. A parse does not use these methods (see 4.9).
-
-### 4.9 Direct Map-to-Struct Decoding (v1.51.0+)
-
-Reference resolution previously used a `map → JSON bytes → struct` roundtrip, which doubled peak memory during `ResolveRefs=true`. A new code-generated `decodeFromMap` approach decodes `map[string]any` values directly to typed structs for all 29 OAS types, eliminating the intermediate `[]byte` allocation.
-
-Since v1.74.1 every parse builds the typed document this way, whether or not references are resolved, so a document is read once.
-
-A companion `ShallowCopy` optimization on the `RefResolver` skips deep copy for non-circular references. When circular references are detected, the resolver automatically falls back to a full deep copy to avoid Go pointer cycles. Together these changes significantly reduce memory usage when resolving references in large specifications.
-
-Unlike JSON marshal/unmarshal approaches, `DeepCopy()` preserves type information for polymorphic fields like `Schema.Type` (which may be `string` or `[]string` in [OAS 3.1+](https://spec.openapis.org/oas/v3.1.0.html)), version-specific semantics such as `ExclusiveMinimum` representation, and all `x-*` extension fields.
-
-### 4.10 DocumentAccessor Interface
-
-The `DocumentAccessor` interface provides version-agnostic access to common document fields across [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) and [OAS 3.x](https://spec.openapis.org/oas/v3.0.0.html) documents, eliminating the need for version-specific type switches.
-
-```go
-result, _ := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
-accessor := result.AsAccessor()
-
-// Works identically for OAS 2.0 and 3.x
-for path := range accessor.GetPaths() {
-    fmt.Println("Path:", path)
-}
-for name := range accessor.GetSchemas() {
-    fmt.Println("Schema:", name)
-}
-fmt.Println("Ref prefix:", accessor.SchemaRefPrefix())
-```
-
-**Available Methods:**
-
-| Method | OAS 2.0 Source | OAS 3.x Source |
-|--------|---------------|----------------|
-| `GetInfo()` | `doc.Info` | `doc.Info` |
-| `GetPaths()` | `doc.Paths` | `doc.Paths` |
-| `GetSchemas()` | `doc.Definitions` | `doc.Components.Schemas` |
-| `GetSecuritySchemes()` | `doc.SecurityDefinitions` | `doc.Components.SecuritySchemes` |
-| `GetParameters()` | `doc.Parameters` | `doc.Components.Parameters` |
-| `GetResponses()` | `doc.Responses` | `doc.Components.Responses` |
-| `GetVersion()` | `doc.OASVersion` | `doc.OASVersion` |
-| `SchemaRefPrefix()` | `#/definitions/` | `#/components/schemas/` |
-
-This abstraction is particularly useful for tooling that needs to operate on documents regardless of their OAS version.
-
-### Structural Comparison
-
-Key document types (`OAS2Document`, `OAS3Document`, `Schema`, `ParseResult`) provide `Equals()` methods for deep structural comparison:
-
-```go
-if doc1.Equals(doc2) {
-    fmt.Println("Documents are structurally identical")
-}
-```
-
-This is useful for detecting changes, caching decisions, and test assertions.
-
-### Deterministic Output
-
-The `MarshalOrderedJSON()` and `MarshalOrderedYAML()` methods on `*ParseResult` produce deterministic output by preserving key order. This ensures:
-
-- Reproducible diffs between versions
-- Consistent output for CI/CD pipelines
-- Predictable test snapshots
+See the [parser deep dive](packages/parser.md) for discriminator dialects, callback references, source maps and the full option list.
 
 ---
 
@@ -462,106 +375,69 @@ The `MarshalOrderedJSON()` and `MarshalOrderedYAML()` methods on `*ParseResult` 
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/validator) | [Deep Dive](packages/validator.md)
 
-The validator package ensures OpenAPI documents conform to their declared specification version, catching structural errors and semantic violations.
+The validator checks a document against the OAS version it declares and returns every problem with its path, a link to the relevant section of the specification, and the operation it affects. A document is valid when it has no errors; warnings do not make it invalid.
 
-### 5.1 Validation Modes
+### 5.1 Results
 
-**Structural Validation** verifies required fields are present, types are correct per specification, format constraints are satisfied, and reference targets exist.
+`ValidationResult` holds `Valid`, `Errors`, `Warnings`, their counts, the version and the validated `Document`. `ValidationError` is an alias for the shared `issues.Issue` type: `Path`, `Message`, `Severity`, `Field`, `Value`, `SpecRef`, `Line`, `Column`, `File`, `Context` and `OperationContext`. Both types live in `internal/` packages, so a caller reads the fields and methods but cannot import them. The severity type has four levels shared across packages (Info, Warning, Error, Critical); the validator reports errors and warnings.
 
-**Semantic Validation** ensures operationIds are unique across the document, HTTP status codes are valid, parameter names are unique per location, and security scheme references exist in components.
+`Errors` and `Warnings` are each sorted by path, then message, so two runs over the same document print the same report. `OperationContext` names the method, path and operationId an issue belongs to; for an issue in a reusable component it says how many operations reach it, or that none does. Parser errors appear as validation errors at the path `document`.
 
-**Strict Mode** performs additional checks including flagging non-standard HTTP status codes, requiring at least one success response (2xx) per operation, and detecting deprecated feature usage.
+### 5.2 What It Checks
 
-### 5.2 API Usage
+- **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`.
+- **References.** Every local `$ref` is read as a JSON Pointer by `pathutil.ResolvePointer`, as written first and then percent-decoded, so `#/components/schemas/P%65t` resolves and a dangling reference is an error in every spelling.
+- **Version gating.** A field the declared version does not define is an error: an OAS 3.2 field in a 3.0 or 3.1 document, `info.summary` in 3.0, a string `discriminator` in 3.x. Rules the specification dropped are gated the same way: a missing `responses` is an error at 2.0 and 3.0 and allowed from 3.1. An `additionalOperations` key must be an RFC 9110 token and must not name a fixed-field method in any case.
+- **Names.** OAS 3.x component names must match `^[a-zA-Z0-9._-]+$`; OAS 2.0 `definitions` keys have no charset rule.
+- **Runtime expressions.** A Link parameter or Callback key that begins `$request.` or `$response.`, or embeds `{$`, is held to the runtime expression grammar. A `$request.header`, `query` or `path` name must be declared by the operation that holds the callback or the link's response. A string such as `$5.00` is a constant and is not checked.
+- **HTTP case rules.** Header names are compared ignoring case, through `internal/httputil`. In OAS 3.x, a header parameter named `Accept`, `Content-Type` or `Authorization`, which the specification says is ignored, is a warning. So is a `Content-Type` key, or two keys differing only in case, in a response or encoding `headers` map. Two header parameters whose names differ only in case are a duplicate-parameter error.
+- **Duplicate operationIds.** The message names where the first one is (`Duplicate operationId 'getPet' (first seen at ...)`), and the first is chosen in a fixed order: paths sorted, then methods sorted, `paths` before `webhooks` before `components.pathItems`.
 
-```go
-// Functional options with file path
-result, err := validator.ValidateWithOptions(
-    validator.WithFilePath("api.yaml"),
-    validator.WithStrictMode(true),
-)
+A constraint that cannot hold is valid JSON Schema, so it is a warning, not an error:
 
-// Pre-parsed for performance (25x faster)
-parsed, _ := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
-result, err := validator.ValidateWithOptions(
-    validator.WithParsed(*parsed),
-    validator.WithStrictMode(true),
-)
-
-if !result.Valid {
-    for _, e := range result.Errors {
-        fmt.Printf("Error at %s: %s\n", e.Path, e.Message)
-    }
-}
+```yaml
+type: string
+minLength: 5
+maxLength: 2     # warning: no string satisfies both
+enum: [a, 1]     # warning: 1 can never match a string
 ```
 
-### 5.3 Validation Result
+`required` is not checked against `properties`, because `allOf`, `additionalProperties`, `patternProperties` and composition can each supply the name.
+
+**Strict mode** (`WithStrictMode(true)`, `--strict`) adds two warnings: a numeric status code the HTTP RFCs do not define, and an operation with no 2XX or `default` response. It does not change which issues are errors. `WithIncludeWarnings(false)` (`--no-warnings`) drops warnings.
+
+### 5.3 Usage
+
+Validating a parsed document skips a second parse: about 25x faster on the small benchmark fixture (see [Performance Analysis](#17-performance-analysis)). Line and column numbers need the parser's source map passed through:
 
 ```go
-type ValidationResult struct {
-    Valid         bool              // Overall validity
-    Errors        []ValidationError // Errors (spec violations)
-    Warnings      []ValidationError // Warnings (best practice)
-    ErrorCount    int
-    WarningCount  int
-    Version       string
-    OASVersion    parser.OASVersion
-}
-
-type ValidationError struct {
-    Path             string                   // JSON path to error location
-    Message          string                   // Human-readable description
-    Severity         severity.Severity        // Error, Warning, or Info
-    SpecRef          string                   // URL to relevant spec section
-    Line             int                      // Line number (if source map enabled)
-    Column           int                      // Column number (if source map enabled)
-    File             string                   // File path (if source map enabled)
-    OperationContext *issues.OperationContext // API operation context (v1.46.0+)
-}
-```
-
-### 5.4 Source Map Integration
-
-When parsing with `WithSourceMap(true)`, validation errors include precise location information.
-
-```go
-parsed, _ := parser.ParseWithOptions(
+parsed, err := parser.ParseWithOptions(
     parser.WithFilePath("api.yaml"),
     parser.WithSourceMap(true),
 )
-result, _ := validator.ValidateWithOptions(
+if err != nil {
+    log.Fatal(err)
+}
+result, err := validator.ValidateWithOptions(
     validator.WithParsed(*parsed),
+    validator.WithSourceMap(parsed.SourceMap),
 )
-
+if err != nil {
+    log.Fatal(err)
+}
 for _, e := range result.Errors {
-    fmt.Printf("%s:%d:%d: %s\n", e.File, e.Line, e.Column, e.Message)
+    fmt.Printf("%d:%d %s: %s\n", e.Line, e.Column, e.Path, e.Message)
 }
 ```
 
-### 5.5 CLI Integration
+From the CLI, structure validation during parsing (`--validate-structure`) is on by default, and `-s` adds line numbers:
 
-The `--validate-structure` CLI flag controls parser validation behavior, enabling strict structural validation during parsing.
-
-### 5.6 Operation Context (v1.46.0+)
-
-Validation errors now include operation context, making it easy to identify which API endpoint triggered each error. The `OperationContext` field provides the HTTP method, path, and operationId.
-
-```go
-result, _ := validator.ValidateWithOptions(
-    validator.WithParsed(*parsed),
-)
-
-for _, e := range result.Errors {
-    if e.OperationContext != nil {
-        fmt.Printf("%s %s (%s): %s\n",
-            e.OperationContext.Method,
-            e.OperationContext.Path,
-            e.OperationContext.OperationID,
-            e.Message)
-    }
-}
-// Output: GET /users/{userId} (getUser): missing path parameter "userId"
+```bash
+oastools validate --strict -s openapi.yaml
+oastools validate --format json openapi.yaml | jq '.Valid'
 ```
+
+See the [validator deep dive](packages/validator.md) for the full list of checks by object.
 
 ---
 
@@ -569,111 +445,80 @@ for _, e := range result.Errors {
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/fixer) | [Deep Dive](packages/fixer.md)
 
-The fixer package automatically corrects common validation errors, reducing manual intervention in API specification maintenance.
+The fixer repairs common defects that make a document fail validation, and records each repair as a `Fix` (type, path, before, after, and a line and column when a source map is given). It works on OAS 2.0 and every OAS 3.x version, and writes its output in the format it was given.
 
-### 6.1 Supported Fix Types
+### 6.1 Fix Types
 
-**Missing Path Parameters (FixTypeMissingPathParameter):** When a path template contains variables like `/users/{userId}` but the operation lacks a corresponding parameter declaration, the fixer adds one. Type inference can be enabled to assign appropriate types based on naming conventions.
+| Fix type | What it does | On by default |
+|----------|--------------|---------------|
+| `FixTypeMissingPathParameter` | Adds a parameter for a path template variable (`/users/{id}`) the operation never declares | yes |
+| `FixTypePathParameterNotRequired` | Sets `required: true` on an `in: path` parameter that omits it, the only value every OAS version allows. A `$ref` is fixed in the definition it names, not at each use | yes |
+| `FixTypeRenamedGenericSchema` | Renames a schema whose name is illegal for the document's version (`Response[User]`) and rewrites the references to it | no |
+| `FixTypePrunedUnusedSchema` | Removes schemas nothing outside the schema definitions reaches, directly or through other schemas | no |
+| `FixTypePrunedEmptyPath` | Removes path items that hold no operation | no |
+| `FixTypeEnumCSVExpanded` | Expands an enum written as one comma-separated string (`"1,2,3"`) into its values | no |
+| `FixTypeDuplicateOperationId` | Renames a repeated `operationId`, across `paths` and (from OAS 3.1) `webhooks` | no |
+| `FixTypeStubMissingRef` | Creates an empty schema or a response with a description for a local `$ref` that names nothing | no |
 
-**Path Parameters Missing `required` (FixTypePathParameterNotRequired, v1.56.0+):** Every OAS version requires `required: true` on an `in: path` parameter and permits no other value, so the fixer sets it wherever it is absent — in the reusable parameter definitions (OAS 2.0's root-level `parameters`, OAS 3.x's `components.parameters`) as well as on path items and operations. Parameters that are a `$ref` are skipped so the definition they name is repaired once instead of at every use site. The defect test is shared with the validator, so what `validate` reports is exactly what `fix` repairs.
+`DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. The CSV enum expansion has no CLI flag; the other opt-in fixes each have one (see the [CLI reference](cli-reference.md)).
 
-**Invalid Schema Names (FixTypeRenamedGenericSchema):** Schemas with names containing URL-encoding-required characters (such as `Response[User]` from code generators) are renamed using configurable strategies. All `$ref` values throughout the document are updated accordingly.
+### 6.2 What the Fixer Guarantees
 
-**Unused Schemas (FixTypePrunedUnusedSchema):** Schema definitions not referenced anywhere in the document are removed, cleaning up orphaned definitions.
+**Schema renames follow the version's rule.** OAS 3.x restricts `components` keys to `^[a-zA-Z0-9._-]+$`, so any other character leads to a rename. OAS 2.0 sets no charset on `definitions` keys, so a name such as `pkg/Pet` is valid there and is left alone; under 2.0 only characters that break tooling (brackets, angle brackets, braces, a comma, a space, `|`, `\`, `^`, a backtick) lead to a rename. `charsetForVersion` makes that choice. The replacement is built by one of five strategies (`GenericNamingOf` turns `Response[User]` into `ResponseOfUser`; the others are listed in the deep dive).
 
-**Empty Paths (FixTypePrunedEmptyPath):** Path items with no HTTP operations (only parameters or extensions) are removed.
+**Every `$ref` spelling is followed.** Generators mix escaping conventions, for example percent-encoding brackets while leaving `/` raw. A reference is looked up exactly as written first and percent-decoded second, so a schema genuinely named `Foo%20Bar` still matches itself while `#/definitions/Paged%5BPet%5D` reaches `Paged[Pet]`. Pruning reads references the same way, so it does not delete a schema a differently escaped reference uses.
 
-**Missing Reference Targets (FixTypeStubMissingRef, v1.46.0+):** When a `$ref` points to a non-existent schema or response definition, the fixer creates a stub placeholder to prevent validation errors. Stub descriptions are configurable via `WithStubConfig()` or `WithStubResponseDescription()`.
+**The input is not changed.** The fixer deep-copies the parsed document before working on it. `WithMutableInput(true)` skips that copy when the caller hands over a document it will not use again, for example when chaining fix passes. `Fixer.Fix`, which parses the file itself, always works in place.
 
-### 6.2 Default Behavior
+**Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
-Only the path parameter fixes — `FixTypeMissingPathParameter` and `FixTypePathParameterNotRequired`, both returned by `DefaultEnabledFixes()` — are enabled by default. Each repairs a defect the spec leaves no room to interpret, and both are cheap. Schema renaming and pruning involve expensive operations (walking all references, computing unused schemas) that can significantly slow processing of large specifications, so they remain opt-in.
+**Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 
-### 6.3 Type Inference
+**Enums and type inference.** The CSV expansion applies only where the declared type is `integer` or `number` (a comma inside a string enum value is legitimate), and it reaches OAS 2.0 parameters, headers and `items` that declare `enum` on the object itself. `WithInferTypes(true)` gives an added path parameter `integer` for a name ending in `id`, `Id` or `ID`, `string` with format `uuid` for one containing `uuid` or `guid`, and `string` otherwise. Both are covered in the deep dive.
 
-When enabled, the fixer infers parameter types from naming conventions.
+### 6.3 Limits
 
-| Pattern | Inferred Type | Format |
-|---------|---------------|--------|
-| `*id`, `*Id`, `*ID` | integer | - |
-| `*uuid`, `*guid` | string | uuid |
-| Everything else | string | - |
+Dry run (`WithDryRun`, `--dry-run`) is meant to record what each pass would do without changing the document. Not every pass honors it (tracked as issue #546):
 
-### 6.4 Generic Naming Strategies
+| Pass | Under dry run |
+|------|---------------|
+| path `required`, duplicate operationId, CSV enum | records the fix, leaves the document alone |
+| missing path parameter, schema rename, unused-schema pruning, empty-path pruning | records the fix and still changes the document it works on (the fixer's own copy unless `WithMutableInput(true)`) |
+| missing-reference stubs | does not run, so a preview reports none of them |
 
-When fixing invalid schema names, several strategies are available.
-
-| Strategy | Example Input | Example Output |
-|----------|---------------|----------------|
-| `GenericNamingUnderscore` | `Response[User]` | `Response_User_` |
-| `GenericNamingOf` | `Response[User]` | `ResponseOfUser` |
-| `GenericNamingFor` | `Response[User]` | `ResponseForUser` |
-| `GenericNamingFlattened` | `Response[User]` | `ResponseUser` |
-| `GenericNamingDot` | `Response[User]` | `Response.User` |
-
-### 6.5 API Usage
+### 6.4 Example
 
 ```go
-// Enable specific fixes
+parsed, err := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
+if err != nil {
+    log.Fatal(err)
+}
 result, err := fixer.FixWithOptions(
-    fixer.WithFilePath("api.yaml"),
-    fixer.WithEnabledFixes(
-        fixer.FixTypeMissingPathParameter,
+    fixer.WithParsed(*parsed),
+    fixer.WithEnabledFixes(append(fixer.DefaultEnabledFixes(),
         fixer.FixTypeRenamedGenericSchema,
-        fixer.FixTypePrunedUnusedSchema,
-    ),
-    fixer.WithInferTypes(true),
+        fixer.FixTypePrunedUnusedSchema)...),
     fixer.WithGenericNaming(fixer.GenericNamingOf),
+    fixer.WithMutableInput(true), // parsed is not used again
 )
-
-fmt.Printf("Applied %d fixes\n", result.FixCount)
+if err != nil {
+    log.Fatal(err)
+}
 for _, fix := range result.Fixes {
-    fmt.Printf("  %s at %s\n", fix.Type, fix.Path)
+    fmt.Printf("%s at %s\n", fix.Type, fix.Path)
+}
+if result.HasParseErrors() {
+    fmt.Println("still has problems no fix covers")
 }
 ```
 
-### 6.6 Duplicate OperationId Detection
+The same from the command line:
 
-The fixer detects duplicate `operationId` values and automatically generates unique replacements, preventing spec validation failures.
-
-### 6.7 CSV Enum Expansion
-
-Enum values specified as comma-separated strings are automatically expanded to proper typed arrays.
-
-Expansion applies only where the declared type is `integer` or `number`, including an OAS 3.1 type array such as `["integer", "null"]`, whose first non-null entry decides. A comma inside a `string` enum value is legitimate, so such values are left as the document wrote them.
-
-The expansion reaches every place an enum may be declared, not only a schema. In OAS 2.0 a non-body parameter, a response header, and either one's `items` carry `type` and `enum` on the object itself, and those declarations are expanded alongside the ones a schema holds.
-
-In OAS 3.x every enum still belongs to a schema, but the schema is reached through more of the document than `components.schemas`: reusable parameters, headers and responses, request bodies, media types (including `itemSchema` and the headers an `encoding` declares), the parameters a path item declares for its operations, the schema a parameter or header offers through `content`, and the path items held by `callbacks`, by `webhooks`, and by `components.pathItems`.
-
-### 6.8 ⚠️ Mutable Input Mode (v1.48.0+)
-
-For performance-critical scenarios, `WithMutableInput(true)` skips the defensive deep copy of the input document. This is particularly useful when chaining multiple fix passes.
-
-**When to Use:**
-
-- ✅ Chaining multiple fixer passes (the first pass already creates a fresh copy)
-- ✅ Memory efficiency is critical for large specifications
-- ✅ You've already copied the document for your own mutations
-
-**Warning:** ⚠️ When enabled, the input document will be mutated directly. Do not use the original document after calling `FixWithOptions`.
-
-```go
-// First pass: creates a defensive copy (default behavior)
-pass1, _ := fixer.FixWithOptions(
-    fixer.WithParsed(*parseResult),
-    fixer.WithEnabledFixes(fixer.FixTypeMissingPathParameter),
-)
-
-// Second pass: skip copy since we already own pass1's document
-pass2, _ := fixer.FixWithOptions(
-    fixer.WithParsed(*pass1.ToParseResult()),
-    fixer.WithMutableInput(true),  // Skip defensive copy
-    fixer.WithEnabledFixes(fixer.FixTypePrunedUnusedSchema),
-)
+```bash
+oastools fix --fix-schema-names --generic-naming of --prune-schemas -o fixed.yaml api.yaml
 ```
 
-**Performance:** Typical memory savings of 10-30% for large specifications during fix operations.
+See the [fixer deep dive](packages/fixer.md) for the naming strategies, stub configuration and chaining.
 
 ---
 
@@ -681,62 +526,92 @@ pass2, _ := fixer.FixWithOptions(
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/converter) | [Deep Dive](packages/converter.md)
 
-The converter package transforms OpenAPI documents between versions, handling the significant structural differences between [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) and [OAS 3.x](https://spec.openapis.org/oas/v3.0.0.html).
+The converter rewrites a document for another OAS version: OAS 2.0 to any of 3.0.0 through 3.2.1, any OAS 3.x to 2.0, and between OAS 3.x versions in either direction. It returns the converted document with a list of issues, each with a path, a message and a severity.
 
-### 7.1 Supported Conversions
+### 7.1 Reported Losses
 
-| From | To | Notes |
-|------|----|-------|
-| [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) | [OAS 3.0.x](https://spec.openapis.org/oas/v3.0.0.html) | Full upgrade with structural transformation |
-| [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) | [OAS 3.1.x](https://spec.openapis.org/oas/v3.1.0.html) | Includes JSON Schema 2020-12 alignment |
-| [OAS 3.x](https://spec.openapis.org/oas/v3.0.0.html) | [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) | Downgrade with potential feature loss |
-| [OAS 3.0.x](https://spec.openapis.org/oas/v3.0.0.html) | [OAS 3.1.x](https://spec.openapis.org/oas/v3.1.0.html) | Version update within 3.x family |
-| [OAS 3.1.x](https://spec.openapis.org/oas/v3.1.0.html) | [OAS 3.0.x](https://spec.openapis.org/oas/v3.0.0.html) | Version downgrade with schema adjustments |
+The design rule is to report a loss and never approximate: where the target version cannot say what the source says, the converter reports it rather than writing something close. Severity says how much was lost:
 
-### 7.2 Key Transformations
+| Severity | Meaning |
+|----------|---------|
+| Critical | Something the source says is not in the output |
+| Warning | Carried with a change, or carried in a form the target version does not define |
+| Info | A structural change that loses nothing (included by default; `WithIncludeInfo(false)` leaves these out) |
 
-**OAS 2.0 → OAS 3.x:**
+`Success` is true when there is no Critical issue, and `HasCriticalIssues()` says the same thing. `WithStrictMode(true)` (`--strict`) returns an error for any Critical issue or Warning, with the result still attached.
 
-The conversion handles structural changes between versions. The `host`, `basePath`, and `schemes` fields become the `servers` array. The `consumes`/`produces` fields and `body` parameter combine into `requestBody` with `content` map. The `securityDefinitions` becomes `components/securitySchemes` with restructured [OAuth2](https://datatracker.ietf.org/doc/html/rfc6749) flows. The `definitions` section becomes `components/schemas`.
+What OAS 2.0 cannot hold, reported as Critical when converting from OAS 3.x:
 
-**OAS 3.x → OAS 2.0:**
+| Source feature | Why |
+|----------------|-----|
+| `webhooks`, `callbacks`, response `links` | No OAS 2.0 equivalent |
+| `trace`, `query` and `additionalOperations` methods | OAS 2.0 defines neither TRACE, QUERY nor custom methods |
+| `openIdConnect` and `mutualTLS` security schemes | OAS 2.0 has neither |
+| an `apiKey` scheme in a cookie, or a parameter `in: cookie` | OAS 2.0 has no cookie location |
+| an `http` scheme other than `basic` (for example `bearer`) | OAS 2.0 defines only `basic` |
 
-Downgrade conversions handle feature reduction. The first server gives `host` and `basePath`, with its variables at their defaults, servers that differ only by scheme become `schemes`, and the whole list is kept under `x-servers`. The `requestBody` becomes a `body` parameter. Features without [OAS 2.0](https://spec.openapis.org/oas/v2.0.html) equivalents (callbacks, links) are reported as critical issues.
+Not reported: `oneOf`, `anyOf` and `not` in a body or component schema are written into the 2.0 output as they are, though OAS 2.0 does not define them.
 
-**Enhanced Downgrade Detection (v1.49.0+):**
+A local `$ref` is kept pointing at the same object when the conversion moves or renames it (a schema under `#/definitions` becomes one under `#/components/schemas`, a reference into a tuple position or a response schema follows it). A reference whose target the output does not hold is Critical.
 
-The converter now detects additional OAS 3.x features that cannot be faithfully represented in OAS 2.0, reporting them as issues with appropriate severity levels:
+### 7.2 What a Conversion Carries
 
-| Feature | Severity | Reason |
-|---------|----------|--------|
-| Webhooks (3.1+) | Critical | No OAS 2.0 equivalent |
-| Server variables | Warning | Replaced by their defaults; a server naming one with no default is not written |
-| Servers at another host or basePath | Warning | OAS 2.0 names one of each; the list is kept under `x-servers` |
-| Callbacks | Critical | No OAS 2.0 equivalent |
-| Links | Critical | No OAS 2.0 equivalent |
+**Servers.** Converting to OAS 2.0, the first server gives `host` and `basePath` with each variable at its `default`, and servers differing only by scheme become `schemes`. The whole server list is always kept under `x-servers`, and what the three fields cannot say (another host, another path, a variable with no default) is a Warning. Converting back to OAS 3.x reads `x-servers` on the document, a path item and an operation as their `servers`, so a round trip keeps where the API is served.
 
-### 7.3 Issue Tracking
+**Array serialization.** OAS 2.0 joins an array by `collectionFormat`, which defaults to `csv`. An OAS 3.x query parameter or form field defaults to `style: form` with `explode: true`, one value per element. The converter maps the two in both directions, on parameters, response headers and form fields (to and from the Encoding Object), and writes the fields that keep the joining when the source wrote none:
 
-Conversions may produce issues at different severity levels.
+```yaml
+# OAS 2.0 source            # OAS 3.0 output
+- name: ids                 - name: ids
+  in: query                   in: query
+  type: array                 style: form
+  items: {type: string}       explode: false
+                              schema: {type: array, items: {type: string}}
+```
 
-**Critical:** The conversion cannot be completed accurately, such as when incompatible features block conversion.
+What the target cannot express is reported: `tsv`, a delimiter on a path parameter or header, a nested array, and the styles OAS 2.0 lacks.
 
-**Warning:** Information may be lost, such as when multiple servers are collapsed to one.
+**Component names.** OAS 2.0 sets no charset on `definitions`, `parameters`, `responses` and `securityDefinitions` keys, while OAS 3.x requires `^[a-zA-Z0-9._-]+$`. Converting 2.0 to 3.x renames each name that fails, with a Warning each, and follows every way the name is reached: a `$ref` (keeping any pointer after the name), a security requirement key, and a discriminator value that relied on the schema name, which gains an explicit `mapping` entry.
 
-**Info:** Structural changes were applied, such as when a security scheme was restructured.
+**`nullable`.** Converting an OAS 3.0 source to 3.1 or later replaces `nullable: true` beside a `type` with `"null"` in that type, and drops it where there is no type, since it had no effect there; each rewrite is Info. `nullable` means something only in OAS 3.0, so one found in a 3.1 source is left alone.
 
-### 7.4 API Usage
+**Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, each OAS 3.2 field the source uses is reported as a Warning and left in the output, so a 3.2 to 3.0 conversion can return a document its declared version does not define:
+
+```text
+'<field>' is OAS 3.2+ only and has no equivalent in OAS 3.0.3
+```
+
+Info fields the target lacks (`info.summary`, `license.identifier` below 3.1) are removed from the output with a Warning. A source without `paths` gains an empty one when the target is 3.0. Validate the result against the target version before using it.
+
+**Copies, not shared objects.** What the converter builds is a copy: Info, tags, external docs, security requirements, response headers, OAuth scope maps, extensions and schema values such as `default` and `enum`, so a write to the converted document does not reach the source. Between OAS 3.x versions the whole document is deep-copied. The one exception is a conversion to the source's own version, which returns the source document itself, with an Info issue.
+
+**Parse errors are refused.** `ConvertParsed`, which every entry point reaches (`Convert` from a file, `WithParsed`, `ConvertWithOptions`), returns an error for a `ParseResult` that carries any parse error.
+
+**Overlays.** `WithPreConversionOverlay(File)` applies an [overlay](#9-overlay-package) to the source and `WithPostConversionOverlay(File)` to the result. A post-conversion overlay leaves `ConversionResult.Document` as a `map[string]any`, not a typed document; `overlay.ReparseDocument` turns it back.
+
+### 7.3 Example
 
 ```go
 result, err := converter.ConvertWithOptions(
-    converter.WithFilePath("swagger.yaml"),
-    converter.WithTargetVersion("3.1.0"),
+    converter.WithFilePath("openapi.yaml"),
+    converter.WithTargetVersion("2.0"),
 )
-
+if err != nil {
+    log.Fatal(err) // includes a source the parser reported errors for
+}
 for _, issue := range result.Issues {
     fmt.Printf("[%s] %s: %s\n", issue.Severity, issue.Path, issue.Message)
 }
+if result.HasCriticalIssues() {
+    log.Fatal("the OAS 2.0 document leaves out something the source says")
+}
 ```
+
+```bash
+oastools convert --strict -t 3.1.0 -o openapi.yaml swagger.yaml
+```
+
+See the [converter deep dive](packages/converter.md) for every mapping and the full list of reported losses.
 
 ---
 
@@ -744,194 +619,97 @@ for _, issue := range result.Issues {
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/joiner) | [Deep Dive](packages/joiner.md)
 
-The joiner package merges multiple OpenAPI documents into a single unified specification, handling collisions and maintaining referential integrity.
+The joiner merges several documents into one: OAS 2.0 with OAS 2.0, or any mix of OAS 3.x versions. The result takes its version, format and `info` from the first document. Name collisions in paths, schemas and other components are settled by a strategy per section, and every reference to something renamed is rewritten.
 
 ### 8.1 Collision Strategies
 
-When joining documents, name collisions may occur in schemas, paths, or other components. The joiner provides configurable strategies.
-
 | Strategy | Behavior |
 |----------|----------|
-| `StrategyFailOnCollision` | Error immediately on any collision (default) |
-| `StrategyAcceptLeft` | Keep the first (left) definition |
-| `StrategyAcceptRight` | Keep the last (right) definition |
-| `StrategyRenameLeft` | Rename conflicting item from left document |
-| `StrategyRenameRight` | Rename conflicting item from right document |
-| `StrategyDeduplicateEquivalent` | Keep one if structurally identical, error if different |
-| `StrategyFailOnPaths` | Error only on path collisions, accept others |
+| `StrategyFailOnCollision` (`fail`) | Refuse the join. Default for paths |
+| `StrategyFailOnPaths` (`fail-on-paths`) | Refuse a collision in `paths` or `webhooks`; elsewhere keep the first |
+| `StrategyAcceptLeft` (`accept-left`) | Keep the first document's value. Default for schemas, other components and extensions |
+| `StrategyAcceptRight` (`accept-right`) | Keep the last document's value |
+| `StrategyRenameLeft`, `StrategyRenameRight` (`rename-left`, `rename-right`) | Schemas: keep both, give the earlier (left) or later (right) one a name from `RenameTemplate` (`{{.Name}}_{{.Source}}` by default) |
+| `StrategyDeduplicateEquivalent` (`deduplicate`) | Schemas: keep one when both compare equal under `EquivalenceMode` `shallow` or `deep`, fail otherwise. With the default mode `none` every collision fails |
+| `StrategyDeduplicateOrRename` (`deduplicate-or-rename`) | Schemas: keep one name for schemas that are interchangeable, rename the rest. Never fails |
 
-### 8.2 Semantic Deduplication
+These are the values `DefaultConfig()` sets (paths `fail`, schemas, components and extensions `accept-left`), along with `MergeArrays` and `DeduplicateTags` both true. Always start from `DefaultConfig()`: a zero `JoinerConfig` falls back to `fail` for paths, schemas and other components, and to `accept-left` for extensions. `StrategyDeduplicateOrRename` works out every rename first, then merges two schemas only if they are still equal once every `$ref` has been rewritten for those renames.
 
-The `StrategyDeduplicateEquivalent` strategy performs deep structural comparison. Two schemas are considered equivalent if they have identical types, properties, required fields, and constraints. When equivalent schemas are found, one is kept and all references are updated to point to the surviving definition. Empty schemas (those with no properties, type, or constraints) are correctly preserved during deduplication rather than being collapsed (fixed in v1.46.2).
+When a strategy refuses paths, every refused path in every document is reported at once in a `CollisionsError`, document by document and in path order; a single one is a `CollisionError`, which `errors.As` finds in either case. A webhook collision is reported on its own, as a `CollisionError`.
 
-The `SemanticDeduplication` option goes further, consolidating equivalent schemas that never collided because their names differ. Equivalence there is a question about shape, and a name can carry meaning that the shape does not: where one schema tree references two equivalent names, consolidating them would rewrite one reference to the other and say that a shipment's origin is its destination. Such names are therefore held apart. The unit is the schema tree, not the document, so an unrelated third equivalent name still consolidates with one of them.
+### 8.2 What a Join Preserves
 
-### 8.3 Reference Rewriting
+**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
 
-When schemas are renamed (via `StrategyRenameLeft` or `StrategyRenameRight`), the joiner automatically updates all `$ref` values throughout the merged document. This includes references in other schemas, request bodies, responses, parameters, and anywhere else references may appear.
-
-### 8.4 Array Merging
-
-Root `security` requirements (and the `consumes` and `produces` of OAS 2.0) are merged when `MergeArrays` is set, and tags are combined with optional deduplication. `servers` are not merged: a list at the root applies to every path, so documents served at different places keep their servers on their own path items.
-
-```go
-config := joiner.DefaultConfig()
-config.MergeArrays = true    // Combine security requirements
+```yaml
+# users.yaml: basePath /v1, paths /pets
+# store.yaml: basePath /v2, paths /pets
+# joined: no basePath, paths /v1/pets and /v2/pets, no collision
 ```
 
-### 8.5 Overlay Integration
+**References follow renames.** A rename rewrites every `$ref` to the old name, including those under OAS 3.2 `query` operations, `additionalOperations` and `components.mediaTypes`.
 
-The joiner integrates with the [overlay package](#9-overlay-package) for transformations at different stages.
+**Root and components extensions** are merged key by key. Equal values are not a collision; differing values follow `ExtensionStrategy` (`accept-left`, `accept-right` or `fail`). An OAS 3.2 `$self` is taken from the first document, and a later document whose `$self` differs, or whose relative references would resolve against the joined `$self` instead of its own location, gets a warning. A key on the root or on `components` that the specification does not define and that does not begin with `x-` is not carried, and a warning names it (`WarnUnrecognizedKeysDropped`).
 
-**Pre-Join Overlays** are applied to each input document before joining.
+**Arrays.** With `MergeArrays`, root `security` (and OAS 2.0 `consumes` and `produces`) are merged. Root `servers` are not: a list at the root applies to every path, so documents served at different places keep their servers on their own path items. Tags are deduplicated by name.
 
-**Post-Join Overlays** are applied to the merged result.
+**Inputs are not changed.** Anything whose references change is copied before it is rewritten. Entries the join does not rewrite are shared with the input they came from, so edit the result in place only when the inputs are no longer in use. External `$ref` values are kept as written and not resolved.
+
+**Parse errors are refused**, as in the converter: `JoinParsed` returns an error when any input's `ParseResult` carries errors.
+
+### 8.3 Semantic Deduplication
+
+`WithSemanticDeduplication(true)` consolidates equivalent schemas that never collided because their names differ. Equivalence compares shapes, so a name's meaning has to be protected separately:
+
+```yaml
+Shipment:
+  properties:
+    from: {$ref: '#/components/schemas/OriginAddress'}
+    to:   {$ref: '#/components/schemas/DestinationAddress'}
+OriginAddress:      {properties: {street: ..., city: ...}}
+DestinationAddress: {properties: {street: ..., city: ...}}
+```
+
+Merging the two addresses would give a document that validates and says a shipment's origin is its destination. A schema that refers to two equivalent schemas, at any depth, therefore keeps both: `Shipment` refers to both addresses, so `OriginAddress` and `DestinationAddress` stay separate. An equivalent schema that `Shipment` does not refer to is still merged with one of them.
+
+Each group of equivalent schemas keeps one name. A name a document wrote beats a name a rename made. In the default mode a tie goes to alphabetical order, the ranking `StrategyDeduplicateOrRename` uses too; in `DeduplicationModePointer` it goes to the earlier document, then alphabetical order. A rename never takes a name that any source declares, including a document merged later.
+
+`WithDeduplicationMode` chooses what happens to the other names: `DeduplicationModeRemove` (the default) deletes them and repoints their references, and `DeduplicationModePointer` keeps each as a bare `$ref` to the survivor so every published name still resolves. `WithDeduplicationScope(DeduplicationScopeGeneratedOnly)` folds only generated names.
+
+### 8.4 Collision Handlers, Renaming Context and Overlays
+
+A `CollisionHandler` (`WithCollisionHandler`, or `WithCollisionHandlerFor` for chosen collision types) sees both values, their sources and locations, and the strategy that would apply, and returns a resolution: continue with the strategy, accept left or right, rename, deduplicate, fail, or a custom merged value. `WithOperationContext(true)` gives a rename template the operation that uses the schema being renamed, read from the document that declared that schema (path, method, `operationId`, tags, usage), for names such as `CreateUserRequest`.
+
+`WithPreJoinOverlayFile` applies an [overlay](#9-overlay-package) to every input before the merge (`WithSpecOverlayFile` to one input), and `WithPostJoinOverlayFile` to the merged result, which leaves `JoinResult.Document` as a `map[string]any` (`overlay.ReparseDocument` turns it back).
+
+### 8.5 Example
+
+`JoinParsed` with documents already parsed is 54x faster than joining from files on the small benchmark fixture ([Performance](#17-performance-analysis)).
 
 ```go
 result, err := joiner.JoinWithOptions(
-    joiner.WithFilePaths("api1.yaml", "api2.yaml"),
-    joiner.WithPreJoinOverlayFile("standardize.yaml"),
-    joiner.WithPostJoinOverlayFile("finalize.yaml"),
+    joiner.WithFilePaths("users.yaml", "orders.yaml", "billing.yaml"),
+    joiner.WithSchemaStrategy(joiner.StrategyDeduplicateOrRename),
+    joiner.WithSemanticDeduplication(true),
 )
-```
-
-### 8.6 Operation-Aware Renaming
-
-When schemas collide during joining, simple source-based renaming (e.g., `User_users`) can produce unclear names that obscure the schema's purpose. Operation-aware renaming traces schemas back to their originating operations, enabling semantic names like `CreateUserRequest` or `GetPetResponse` that reflect how schemas are actually used.
-
-**Enabling Operation Context:**
-
-```go
-result, err := joiner.JoinWithOptions(
-    joiner.WithFilePaths("users.yaml", "orders.yaml"),
-    joiner.WithSchemaStrategy(joiner.StrategyRenameRight),
-    joiner.WithOperationContext(true),
-    joiner.WithRenameTemplate("{{.OperationID | pascalCase}}{{.Name}}"),
-)
-```
-
-**Reference Graph Building:**
-
-When `WithOperationContext(true)` is enabled, the joiner builds a reference graph that traces schema relationships:
-
-1. **Direct references** - Schemas referenced directly by operations (request bodies, responses, parameters)
-2. **Indirect references** - Schemas referenced through intermediate schemas (e.g., `Order` references `Address`)
-3. **Lineage resolution** - Traverses the graph to find all operations that ultimately use each schema
-
-This graph enables rename templates to access operation context even for deeply nested schemas.
-
-**Template Functions:**
-
-| Category | Functions | Description |
-|----------|-----------|-------------|
-| Path | `pathSegment`, `pathResource`, `pathLast`, `pathClean` | Extract and transform API path components |
-| Case | `pascalCase`, `camelCase`, `snakeCase`, `kebabCase` | Transform string casing |
-| Tag | `firstTag`, `joinTags`, `hasTag` | Work with operation tags |
-| Conditional | `default`, `coalesce` | Fallback value selection |
-
-**Template Examples:**
-
-```go
-// Use operationId when available, fall back to path resource
-"{{coalesce .OperationID (pathResource .Path) .Source | pascalCase}}{{.Name}}"
-
-// Include usage type for clarity
-"{{.OperationID | pascalCase}}{{.UsageType | pascalCase}}{{.Name}}"
-
-// Path-based naming when operationIds are inconsistent
-"{{pathResource .Path | pascalCase}}{{.Name}}"
-```
-
-**Primary Operation Policy:**
-
-When a schema is referenced by multiple operations, the `PrimaryOperationPolicy` determines which operation provides context:
-
-| Policy | Behavior |
-|--------|----------|
-| `PolicyFirstEncountered` | Uses the first operation found during traversal (default) |
-| `PolicyMostSpecific` | Prefers operations with `operationId`, then tags |
-| `PolicyAlphabetical` | Sorts by path+method and uses first alphabetically |
-
-```go
-joiner.WithPrimaryOperationPolicy(joiner.PolicyMostSpecific)
-```
-
-> **Deep Dive:** For comprehensive `RenameContext` documentation including all available fields, aggregate context for shared schemas, and advanced template patterns, see the [Joiner Deep Dive](packages/joiner.md).
-
-### 8.7 API Usage
-
-```go
-result, err := joiner.JoinWithOptions(
-    joiner.WithFilePaths("users.yaml", "orders.yaml", "products.yaml"),
-    joiner.WithPathStrategy(joiner.StrategyAcceptLeft),
-    joiner.WithSchemaStrategy(joiner.StrategyDeduplicateEquivalent),
-)
-
-fmt.Printf("Joined documents into %d paths\n",
-    result.Stats.PathCount)
-```
-
-### 8.8 Source Name Warnings
-
-Collision messages now include source file names for easier debugging when joining multiple specs.
-
-### 8.9 🔧 Collision Handler Callbacks (v1.47.0+)
-
-For advanced use cases, custom collision handlers enable programmatic control over collision resolution. Handlers receive full context about each collision and can return custom resolution actions.
-
-**Collision Context:**
-
-```go
-type CollisionContext struct {
-    Type               CollisionType    // schema, path, webhook, etc.
-    Name               string           // The colliding name (e.g., "User")
-    JSONPath           string           // Full path (e.g., "$.components.schemas.User")
-    LeftSource         string           // Source file for left document
-    LeftValue          any              // The left component (*parser.Schema, etc.)
-    RightSource        string           // Source file for right document
-    RightValue         any              // The right component
-    ConfiguredStrategy CollisionStrategy // Default strategy that would apply
+var collision *joiner.CollisionError
+if errors.As(err, &collision) {
+    log.Fatalf("%s %q: %s vs %s", collision.Section, collision.Key,
+        collision.FirstFile, collision.SecondFile)
+}
+if err != nil {
+    log.Fatal(err)
+}
+for _, w := range result.StructuredWarnings {
+    fmt.Println(w)
 }
 ```
 
-**Resolution Actions:**
-
-| Action                   | Behavior                                    |
-|--------------------------|---------------------------------------------|
-| `ResolutionContinue`     | Defer to configured strategy (observe-only) |
-| `ResolutionAcceptLeft`   | Keep the left (base) value                  |
-| `ResolutionAcceptRight`  | Keep the right (incoming) value             |
-| `ResolutionRename`       | Rename the right value (schemas only)       |
-| `ResolutionDeduplicate`  | Treat colliding values as equivalent        |
-| `ResolutionFail`         | Abort the join with an error                |
-| `ResolutionCustom`       | Use a caller-provided merged value          |
-
-**Usage Pattern:**
-
-```go
-result, err := joiner.JoinWithOptions(
-    joiner.WithFilePaths("base.yaml", "overlay.yaml"),
-    joiner.WithCollisionHandler(func(collision joiner.CollisionContext) (joiner.CollisionResolution, error) {
-        // Log all collisions for auditing
-        log.Printf("Collision: %s %s", collision.Type, collision.Name)
-
-        // Custom logic for schema collisions
-        if collision.Type == joiner.CollisionTypeSchema {
-            merged := customMergeLogic(collision.LeftValue, collision.RightValue)
-            return joiner.UseCustomValue(merged), nil
-        }
-
-        // Defer to strategy for other types
-        return joiner.ContinueWithStrategy(), nil
-    }),
-)
+```bash
+oastools join --schema-strategy deduplicate-or-rename --semantic-dedup -o merged.yaml users.yaml orders.yaml
 ```
 
-**Use Cases:**
-
-- Semantic schema deduplication with custom logic
-- Collision detection and auditing pipelines
-- Domain-specific resolution (e.g., API versioning strategies)
+See the [joiner deep dive](packages/joiner.md) for where paths are served, the survivor rules, rename templates and collision handlers.
 
 ---
 
@@ -939,91 +717,85 @@ result, err := joiner.JoinWithOptions(
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/overlay) | [Deep Dive](packages/overlay.md)
 
-The overlay package implements the [OpenAPI Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html), enabling declarative transformations of OpenAPI documents.
-
-### 9.1 Overlay Structure
-
-An overlay document contains metadata and a sequence of actions.
+The overlay package applies documents written to the [OpenAPI Overlay Specification 1.0.0](https://spec.openapis.org/overlay/v1.0.0.html): an ordered list of actions, each selecting nodes with a JSONPath expression and updating or removing them. It is used on its own and by the converter and joiner for overlays before and after their work.
 
 ```yaml
-overlay: "1.0.0"
+overlay: 1.0.0
 info:
-  title: Production Configuration
-  version: "1.0.0"
-extends: openapi.yaml  # Optional: target document
+  title: Production configuration
+  version: 1.0.0
 actions:
   - target: $.info
     update:
       x-environment: production
-  - target: $.servers[?(@.description == 'Development')]
+  - target: $.paths[?@.x-internal == true]
     remove: true
 ```
 
-### 9.2 Action Types
+### 9.1 Actions
 
-**Update Actions** merge content at the target location.
+An `update` on an object is merged into it recursively: keys in the update replace or add, nested objects merge. An `update` on an array appends the update value as one element, and on a scalar replaces it. A `remove: true` deletes each match from its parent, splicing array elements out. When an action gives both, `remove` wins.
 
-When updating objects, properties from the overlay are merged with the target, with overlay values taking precedence for conflicting keys.
+Two properties hold for every application:
 
-When updating arrays, the update value is appended to the target array.
+- **A value placed in the document is copied** (`deepCopyValue`) at every placement. A shared map would become a cycle once a later action edits it, and a cycle ends the process with a stack overflow Go cannot recover from.
+- **Matches are found before anything changes.** `jsonpath.Modify` collects the matched containers first and handles descendants before ancestors, so an update that adds nodes does not match its own additions.
 
-**Remove Actions** delete nodes at the target location.
+The source document is not changed: the applier works on a copy, which it holds as a `map[string]any`. `ApplyResult.Document` is that map. `ReparseDocument` turns it back into a typed `parser.ParseResult` for other packages; `ToParseResult()` passes the map along as it is, with an empty version and a warning saying so.
 
-```yaml
-actions:
-  - target: $.paths['/internal/*']
-    remove: true
-```
+An action whose target matches nothing is skipped with a `WarnNoMatch` warning; an action that fails is skipped with `WarnActionError`. `WithStrictTargets(true)` (`--strict`) makes either an error. A document with a wrong-typed value is refused, since the output would be written without it.
+
+### 9.2 Checking an Overlay Before Applying It
+
+`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
 
 ### 9.3 JSONPath Support
 
-The overlay package implements [JSONPath per RFC 9535](https://datatracker.ietf.org/doc/html/rfc9535) with comprehensive feature support.
+`internal/jsonpath` implements the subset of [RFC 9535](https://datatracker.ietf.org/doc/html/rfc9535) that overlays commonly need.
 
-**Supported Syntax:**
+| Supported | Example |
+|-----------|---------|
+| Root, child by name | `$.info.title` |
+| Child by quoted name (any characters) | `$.paths['/users']` |
+| Wildcard | `$.paths.*`, `$.paths[*]` |
+| Array index, negative from the end | `$.servers[0]`, `$.tags[-1]` |
+| Recursive descent | `$..description`, `$..*` |
+| Filter comparing one member to a literal | `$.paths.*[?@.deprecated == true]` |
+| Filter conditions joined by `&&` or <code>&#124;&#124;</code> | `[?@.a == 1 && @.b != 'x']` |
 
-| Expression | Description | Example |
-|------------|-------------|---------|
-| `$` | Root object | `$` |
-| `.property` | Child access | `$.info.title` |
-| `[name]` | Bracket notation | `$.paths['/users']` |
-| `*` | Wildcard | `$.paths.*` |
-| `[0]` | Array index | `$.servers[0]` |
-| `[-1]` | Negative index | `$.tags[-1]` |
-| `[0:3]` | Slice | `$.servers[0:3]` |
-| `..` | Recursive descent | `$..schema` |
-| `[?()]` | Filter expression | `$.paths.*[?(@.deprecated == true)]` |
+A filter compares `@.name` (one member, of letters, digits, `_` and `-`) with `==`, `!=`, `<`, `<=`, `>` or `>=` against a string, a number, `true`, `false` or `null`. An absent member compares as `null`. Conditions are combined left to right with no precedence between `&&` and `||`, and parentheses may wrap a single condition only. A filter is applied to the children of the node before it, so `$.paths.*[?@.deprecated == true]` selects operations. The applier works from the typed document, so a value that document does not write (an explicit `deprecated: false`) is absent to a filter.
 
-**Filter Operators:**
+Not supported: slices (`[0:3]`), unions (`['a','b']`, `[0,1]`), negation (`!`), existence tests (`[?@.x]`), nested members in a filter (`@.a.b`), and functions (`length()`, `count()`, `match()`, `search()`, `value()`). A bracketed name is a literal key, not a pattern:
 
-Comparison operators include `==`, `!=`, `<`, `>`, `<=`, and `>=`. Logical operators include `&&` (and), `||` (or), and `!` (not). Existence checks use `@.property` to test if property exists.
+```yaml
+- target: $.paths['/internal/*']   # matches only a path written as "/internal/*"
+  remove: true
+```
 
-### 9.4 Dry-Run Mode
-
-Preview changes without applying them.
+### 9.4 Example
 
 ```go
-dryRun, err := overlay.DryRunWithOptions(
+preview, err := overlay.DryRunWithOptions(
     overlay.WithSpecFilePath("openapi.yaml"),
     overlay.WithOverlayFilePath("changes.yaml"),
 )
-
-for _, change := range dryRun.Changes {
-    fmt.Printf("Would %s %d nodes at %s\n",
-        change.Operation, change.MatchCount, change.Target)
+if err != nil {
+    log.Fatal(err)
+}
+for _, c := range preview.Changes {
+    fmt.Printf("would %s %d node(s) at %s\n",
+        c.Operation, c.MatchCount, c.Target)
+}
+for _, w := range preview.StructuredWarnings {
+    fmt.Println(w) // a target that matches nothing
 }
 ```
 
-### 9.5 Strict Targets
-
-Enable strict mode to fail when targets match no nodes.
-
-```go
-result, err := overlay.ApplyWithOptions(
-    overlay.WithSpecFilePath("openapi.yaml"),
-    overlay.WithOverlayFilePath("changes.yaml"),
-    overlay.WithStrictTargets(true),
-)
+```bash
+oastools overlay apply --strict -s openapi.yaml -o production.yaml changes.yaml
 ```
+
+See the [overlay deep dive](packages/overlay.md) for update semantics in detail and the warning categories.
 
 ---
 
@@ -1031,82 +803,75 @@ result, err := overlay.ApplyWithOptions(
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/differ) | [Deep Dive](packages/differ.md)
 
-The differ package compares OpenAPI documents to detect changes, with special focus on identifying breaking changes that may affect API consumers.
+The differ package compares two OpenAPI documents and lists what changed. In breaking mode it also grades each change by what it does to an existing client, so it can gate a release: `oastools diff --breaking` exits with status 1 when it finds a breaking change.
 
-### 10.1 Diff Modes
+### 10.1 Modes and Severity
 
-**Simple Mode (ModeSimple):** Reports differences without severity classification.
+`ModeSimple` lists the differences. `ModeBreaking` also gives each change a severity. Critical and Error count as breaking.
 
-**Breaking Mode (ModeBreaking):** Categorizes differences by their impact on API consumers.
-
-### 10.2 Change Categories
-
-Changes are grouped by what changed.
-
-| Category | Examples |
+| Severity | Examples |
 |----------|----------|
-| Endpoint | Path added or removed |
-| Operation | Operation added, removed or deprecated |
-| Parameter | Parameter added, removed or made required |
-| RequestBody | Request body added, removed or made required |
-| Response | Status code, header or media type added or removed |
-| Schema | Schema type, property or constraint changed |
-| Security | Security scheme added, removed or retyped |
-| Server | Server added or removed |
-| Info | Title, version or description changed |
-| Extension | `x-` field added, removed or changed |
+| Critical | An endpoint removed |
+| Error | An operation, success response, required parameter or enum value removed; a required parameter or request body added; an entry added to a schema's `required` list; a schema type changed; a maximum lowered |
+| Warning | An operation deprecated; an error response added; an optional parameter removed; a maximum raised |
+| Info | An endpoint, operation or optional parameter added; an enum value added; a documentation or extension change |
 
-### 10.3 Severity Levels
+Each change also carries one of ten categories (`CategoryEndpoint`, `CategoryOperation`, `CategoryParameter`, `CategoryRequestBody`, `CategoryResponse`, `CategorySchema`, `CategorySecurity`, `CategoryServer`, `CategoryInfo`, `CategoryExtension`). `DiffResult.Changes` is sorted by path, then type, category and message, so the same pair of documents always gives the same list.
 
-In breaking mode, changes are classified by severity. Critical and Error changes count as breaking.
+`Change.Severity` is set only in breaking mode. In simple mode it holds the zero value, which is `SeverityError`, so read severity only from a breaking diff. The [breaking changes guide](breaking-changes.md) lists more cases and what is not reported.
 
-**Critical** changes remove an endpoint.
+### 10.2 What Is Compared
 
-**Error** changes include removing an operation or a required parameter, adding a required parameter, and changing a schema type.
+- **References.** A `$ref` is followed, not compared as text. If both documents refer to the same component, the component is compared once, where it is declared. If they refer to different components, or only one side uses a `$ref`, the two schemas the references stand for are compared.
+- **Parameters.** Each operation is compared on the parameters it takes: the Path Item's merged with its own, each `$ref` followed (`paramutil.Resolver.Effective`).
+- **Schemas.** Type, format, `enum` and `const` (read as an enum of one value), the numeric, string, array and object bounds, entries of `required`, `nullable`, `readOnly`, `writeOnly`, `deprecated`, `patternProperties` and `$defs` by name, and the boolean schemas (`false` accepts nothing; rewriting `true` as `{}` reports nothing). The order of `allOf`, `anyOf` and `oneOf` is ignored for entries naming one component.
+- **OAS 2.0 tuple-form `items`** (`items` written as a list, one schema per position) are compared position by position. An added position is Info, a removed one is Warning.
+- **HTTP names.** Header names and media type keys are compared the way HTTP compares them (`internal/httputil`), so respelling `X-Rate-Limit` as `x-rate-limit` is not reported as a removal and an addition.
+- **Undefined keys.** Every key an object holds that the specification does not define is diffed, an `x-` extension or not, on the document, Info, Server, Path Item, Operation, Parameter, Request Body, Responses, Response, Header, Link, Media Type, Schema, Security Scheme, Tag and Components objects. These changes are `CategoryExtension` and Info severity by default.
 
-**Warning** changes include deprecating an operation, removing an optional parameter and raising a maximum.
+### 10.3 Custom Breaking Rules
 
-**Info** changes include adding an endpoint or an optional parameter.
+`BreakingRulesConfig` (passed with `WithBreakingRules`, or set on `Differ.BreakingRules`) lets an organization override the severity of a change or ignore it. `DefaultRules()`, `StrictRules()` and `LenientRules()` are starting points. Only some fields take effect: each group's `Added` and `Removed`, `Operation.OperationIDModified` and `Extension.Modified`. The other fields match no change, and `go doc ./differ.BreakingRulesConfig` says so.
 
-The [breaking changes guide](breaking-changes.md) lists more examples and what is not reported.
+### 10.4 Limits
 
-### 10.4 API Usage
+- A parse result holding a value of the wrong type is refused (`ParseResult.InvalidTypeError()`), since a change to the missing value would not be reported. Diffing from file paths refuses any parse error.
+- Not compared: the exclusive bounds, `minContains`, `maxContains`, `dependentRequired`, `discriminator`, OAS 3.x media type examples, and keys on Contact, License, External Docs, Server Variable, Items, Example, Encoding, XML and OAuth flow objects.
+- Only a `$ref` to a component of the same document is followed. A `$ref` to another document, a pointer into a component or an anchor is compared as a string, and a changed one is a Warning.
+- Between OAS 2.0 and 3.x, schemas both documents declare under one name are compared; shared responses are not.
+- From OAS 3.1, a keyword written next to a `$ref` applies on top of the target. The differ does not merge them for the comparison, so these two are reported as different:
+
+```yaml
+# v1 (OAS 3.1), where Name is {type: string}
+nickname: {$ref: '#/components/schemas/Name', maxLength: 20}
+# v2
+nickname: {type: string, maxLength: 20}
+```
+
+The two mean the same, but the change is reported and graded Error.
+
+### 10.5 Example
 
 ```go
 result, err := differ.DiffWithOptions(
-    differ.WithSourceFilePath("v1.yaml"),
-    differ.WithTargetFilePath("v2.yaml"),
+    differ.WithSourceParsed(*v1),
+    differ.WithTargetParsed(*v2),
     differ.WithMode(differ.ModeBreaking),
+    differ.WithBreakingRules(&differ.BreakingRulesConfig{
+        Server: &differ.ServerRules{Removed: &differ.BreakingChangeRule{Ignore: true}},
+    }),
 )
-
-fmt.Printf("Changes: %d Breaking, %d Warning\n",
-    result.BreakingCount, result.WarningCount)
-
-for _, change := range result.Changes {
-    if change.Severity == differ.SeverityCritical || change.Severity == differ.SeverityError {
-        fmt.Printf("BREAKING: %s - %s\n", change.Path, change.Message)
+if err != nil {
+    log.Fatal(err)
+}
+for _, c := range result.Changes {
+    if c.Severity == differ.SeverityCritical || c.Severity == differ.SeverityError {
+        fmt.Println(c.String())
     }
 }
 ```
 
-### 10.5 Pre-Parsed Comparison
-
-For comparing multiple versions, parse once and diff repeatedly.
-
-```go
-v1, _ := parser.ParseWithOptions(parser.WithFilePath("v1.yaml"))
-v2, _ := parser.ParseWithOptions(parser.WithFilePath("v2.yaml"))
-v3, _ := parser.ParseWithOptions(parser.WithFilePath("v3.yaml"))
-
-diff12, _ := differ.DiffWithOptions(
-    differ.WithSourceParsed(*v1),
-    differ.WithTargetParsed(*v2),
-)
-diff23, _ := differ.DiffWithOptions(
-    differ.WithSourceParsed(*v2),
-    differ.WithTargetParsed(*v3),
-)
-```
+Diffing two documents already parsed is 28x faster than diffing from files (14.6 μs against 415 μs on the small benchmark fixture; see [Performance Analysis](#17-performance-analysis)). `DiffResult.ToParseResult()` returns the target document, with the changes as warnings, for a pipeline that goes on to validate or publish it. From the command line: `oastools diff --breaking --format json api-v1.yaml api-v2.yaml`.
 
 ---
 
@@ -1114,167 +879,84 @@ diff23, _ := differ.DiffWithOptions(
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/generator) | [Deep Dive](packages/generator.md)
 
-The generator package produces idiomatic Go code from OpenAPI specifications, with comprehensive support for authentication, file organization, and both client and server generation.
+The generator package writes Go source from an OAS 2.0 or 3.x document: a type for each schema, an HTTP client, and a server interface with optional router, validation middleware, request binder and typed responses. The output uses `net/http`; the server-side pieces call [httpvalidator](#13-http-validator-package) at run time.
 
-### 11.1 Generation Modes
+### 11.1 What Is Generated
 
-**Client Mode** generates an HTTP client with typed methods for each operation, request/response serialization, error handling, and authentication support.
+| File | Generated with | Contents |
+|------|----------------|----------|
+| `types.go` | always | One Go type per schema |
+| `client.go` | `-client` | `Client`, `NewClient(baseURL, ...ClientOption)`, one method per operation (path parameters as arguments, query parameters in a params struct), `APIError` |
+| `security_helpers.go` | `-client` (unless `-no-security`) | One `ClientOption` per security scheme, named after it: `With{Name}APIKey`, `With{Name}APIKeyQuery`, `With{Name}APIKeyCookie`, `With{Name}BasicAuth`, `With{Name}BearerToken`, `With{Name}OAuth2Token`, `With{Name}Token` (OpenID Connect), `With{Name}HTTPAuth` (another HTTP scheme) |
+| `oauth2_<scheme>.go` | `-oauth2-flows` | A client per OAuth2 scheme for its flows, plus `GeneratePKCEChallenge() (*PKCEChallenge, error)`, `GetAuthorizationURLWithPKCE(state, pkce)`, `ExchangeCodeWithPKCE(ctx, code, codeVerifier)` and `RefreshToken` |
+| `credentials.go` | `-credential-mgmt` | `CredentialProvider`, `NewMemoryCredentialProvider()` (filled with `Set(name, value)`), `NewEnvCredentialProvider(prefix)`, `NewCredentialChain(...)`, `WithCredentialProvider(provider, credentialName)` |
+| `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
+| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that the schemes an operation requires are configured |
+| `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
+| `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
+| `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
+| `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
-**Server Mode** generates interface definitions that server implementations must satisfy, providing compile-time type safety for API contracts.
-
-**Types Mode** generates Go structs from schema definitions, suitable for use across client and server implementations.
+`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or by line, type and operation counts (`WithSplitByTag`, `WithMaxLinesPerFile` and related options). The CLI requires `-o` for the output directory.
 
 ### 11.2 Type Mapping
 
-OpenAPI types map to Go types according to established conventions.
+| Schema | Go type |
+|--------|---------|
+| `string` | `string`; `date-time` gives `time.Time`, `byte` and `binary` give `[]byte` |
+| `integer` | `int64`; `int32` gives `int32` |
+| `number` | `float64`; `float` gives `float32` |
+| `boolean` | `bool` |
+| `array` | `[]T` |
+| Named object schema | `struct` |
+| Inline object | `map[string]T` from `additionalProperties`, else `map[string]any` |
+| Named string `enum` | A named string type with one constant per value |
+| Named `allOf` | A struct embedding each referenced type, plus the inline properties |
+| Named `oneOf` or `anyOf` | A struct with one pointer field per alternative; a `discriminator` adds an `UnmarshalJSON` that picks the alternative named by each `mapping` entry; an alternative with no mapping entry is never selected |
+| OAS 2.0 tuple-form `items` | A struct with a field per position (`Item0`, `Item1`, ...) and a `Rest` field unless `additionalItems: false`, marshalled as a JSON array |
 
-| OpenAPI Type | Go Type | Notes |
-|--------------|---------|-------|
-| string | string | |
-| string (format: date-time) | time.Time | |
-| string (format: uuid) | string | Can use uuid package |
-| integer | int64 | |
-| integer (format: int32) | int32 | |
-| number | float64 | |
-| number (format: float) | float32 | |
-| boolean | bool | |
-| array | []T | |
-| object | struct or map[string]T | |
-| oneOf/anyOf | interface{} | Or discriminated types |
+Optional fields are pointers unless `-no-pointers` is given; slices and maps are never wrapped.
 
-### 11.3 Security Generation
+### 11.3 Design Decisions
 
-The generator provides comprehensive authentication support based on [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749) (OAuth 2.0) and [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636) (PKCE).
+- **Spec text cannot become code.** Every string from the document that reaches generated Go goes through `quote` (a Go string literal), `tagLiteral` (a struct tag) or `oneLine` (a `//` comment). A test plants a hostile value (a backtick, a quote and a newline followed by a declaration) at one site of the document at a time, generates, and parses every output file with `go/parser`.
+- **A name `encoding/json` cannot carry is refused, not sanitized.** A property, query parameter (when a client is generated) or discriminator name becomes a `json` tag, and `encoding/json` silently sends a field under its Go name when it rejects the tag. Renaming would change the wire name, so the document is refused.
+- **What an operation takes has one source.** Parameters come from `paramutil.Resolver.Effective`: the Path Item's merged with the operation's, each `$ref` followed. A parameter declared on the Path Item or through `$ref` reaches the client method and the server request struct. A `$ref` that cannot be followed is left out and reported as a warning.
+- **One media type by a fixed rank.** Where a request body or response offers several media types, the generator picks `application/json`, then a `+json` type, then the rest by name, never Go's map order, so the same document gives the same code.
+- **Refusals.** `GenerateParsed` refuses a parse result holding a value of the wrong type or any other parse error.
 
-**API Key Authentication:**
+### 11.4 Limits
 
-```go
-// Generated helper
-func WithPetstoreAPIKey(key string) ClientOption {
-    return func(c *Client) error {
-        c.apiKey = key
-        return nil
-    }
-}
+An OAS 3.2 custom method is not generated:
 
-// Usage
-client, _ := NewClient(baseURL, WithPetstoreAPIKey("my-key"))
+```yaml
+paths:
+  /cache/{key}:
+    query:                     # generated: client.QueryKey
+      operationId: queryKey
+    additionalOperations:
+      PURGE:                   # skipped
+        operationId: purgeKey
 ```
 
-**HTTP Basic/Bearer:**
+The fixed-field methods, `query` included, get client and server methods; an operation under `additionalOperations` gets neither, and no issue is reported.
+
+### 11.5 Example
+
+Generated with `oastools generate -client -p api -o ./api openapi.yaml` from a document whose `GET /pets/{petId}` takes `petId` from its Path Item and `limit` through a `$ref`, and whose API key scheme is named `headerKey`:
 
 ```go
-func WithBasicAuth(username, password string) ClientOption { ... }
-func WithBearerToken(token string) ClientOption { ... }
-```
-
-**OAuth2 Flows:**
-
-When `GenerateOAuth2Flows` is enabled, the generator produces complete [OAuth2](https://datatracker.ietf.org/doc/html/rfc6749) clients for each security scheme.
-
-```go
-// Generated OAuth2 client
-type PetstoreAuthOAuth2Client struct {
-    Config           OAuth2Config
-    AuthorizationURL string
-    TokenURL         string
-}
-
-func (c *PetstoreAuthOAuth2Client) GetAuthorizationURL(state string) string { ... }
-func (c *PetstoreAuthOAuth2Client) ExchangeCode(ctx context.Context, code string) (*OAuth2Token, error) { ... }
-func (c *PetstoreAuthOAuth2Client) GetClientCredentialsToken(ctx context.Context) (*OAuth2Token, error) { ... }
-func (c *PetstoreAuthOAuth2Client) RefreshToken(ctx context.Context, refreshToken string) (*OAuth2Token, error) { ... }
-```
-
-**PKCE Support ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)):**
-
-Authorization code flow includes PKCE for enhanced security.
-
-```go
-verifier, challenge := GeneratePKCE()
-authURL := oauth2Client.GetAuthorizationURLWithPKCE(state, challenge)
-// After redirect...
-token, err := oauth2Client.ExchangeCodeWithPKCE(ctx, code, verifier)
-```
-
-**OpenID Connect Discovery:**
-
-When `GenerateOIDCDiscovery` is enabled, an OIDC discovery client is generated.
-
-```go
-discovery := NewOIDCDiscoveryClient(discoveryURL)
-config, err := discovery.GetConfiguration(ctx)
-// config contains authorization_endpoint, token_endpoint, etc.
-```
-
-### 11.4 Credential Management
-
-The generator produces a credential provider system for secure credential handling.
-
-```go
-// Generated interfaces
-type CredentialProvider interface {
-    GetCredential(ctx context.Context, scheme string) (string, error)
-}
-
-// Built-in implementations
-type MemoryCredentialProvider struct { ... }
-type EnvCredentialProvider struct { ... }
-type CredentialChain struct { ... }
-
-// Usage
-provider := NewCredentialChain(
-    NewEnvCredentialProvider("API_KEY"),
-    NewMemoryCredentialProvider(credentials),
+client, err := api.NewClient("https://api.example.com",
+    api.WithHeaderKeyAPIKey(os.Getenv("SHOP_KEY")),
 )
-client, _ := NewClient(baseURL, WithCredentialProvider(provider))
-```
-
-### 11.5 Server Extensions
-
-Server generation includes optional extensions for complete server implementation.
-
-| Extension | File | Description |
-|-----------|------|-------------|
-| `ServerRouter` | `server_router.go` | HTTP router with path matching |
-| `ServerMiddleware` | `server_middleware.go` | Request/response validation |
-| `ServerBinder` | `server_binder.go` | Type-safe parameter binding |
-| `ServerResponses` | `server_responses.go` | Typed response writers |
-| `ServerStubs` | `server_stubs.go` | Stub implementations for testing |
-| `SecurityEnforce` | `security_enforce.go` | Server-side security enforcement |
-
-### 11.6 File Splitting
-
-Large APIs can be split across multiple files for better organization and compilation times.
-
-```go
-result, err := generator.GenerateWithOptions(
-    generator.WithFilePath("large-api.yaml"),
-    generator.WithMaxLinesPerFile(500),
-    generator.WithSplitByTag(true),
-    generator.WithClient(true),
-)
-```
-
-### 11.7 API Usage
-
-```go
-result, err := generator.GenerateWithOptions(
-    generator.WithFilePath("petstore.yaml"),
-    generator.WithPackageName("petstore"),
-    generator.WithClient(true),
-    generator.WithServer(true),
-    generator.WithServerAll(), // All server extensions
-    generator.WithOAuth2Flows(true),
-    generator.WithCredentialMgmt(true),
-    generator.WithOIDCDiscovery(true),
-    generator.WithReadme(true),
-)
-
-for _, file := range result.Files {
-    fmt.Printf("Generated %s (%d bytes)\n", file.Name, len(file.Content))
+if err != nil {
+    log.Fatal(err)
 }
+limit := int32(10)
+pet, err := client.GetPet(ctx, 42, &api.GetPetParams{Limit: &limit})
 ```
+
+From Go, the same output comes from `generator.GenerateWithOptions` with `WithFilePath`, `WithPackageName` and `WithClient(true)`; `GenerateResult.Files` holds each file's name and content.
 
 ---
 
@@ -1282,147 +964,87 @@ for _, file := range result.Files {
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/builder) | [Deep Dive](packages/builder.md)
 
-The builder package enables programmatic construction of OpenAPI documents, with reflection-based schema generation from Go types.
+The builder package constructs an OpenAPI document in Go, with schemas generated from Go types by reflection. It writes OAS 2.0 (`BuildOAS2`) or 3.x (`BuildOAS3`), and `FromDocument` and `FromOAS2Document` start from an existing document, adding to a copy of it. `ServerBuilder` extends it into a runnable HTTP server.
 
-### 12.1 Document Construction
+### 12.1 Schemas from Go Types
 
-```go
-spec := builder.New(parser.OASVersion310)
-spec.SetTitle("My API").
-    SetVersion("1.0.0").
-    SetDescription("A sample API").
-    AddServer("https://api.example.com",
-        builder.WithServerDescription("Production"))
+| Go type | Schema |
+|---------|--------|
+| `string` | `string` |
+| `int`, `int8` to `int32`, `uint`, `uint8` to `uint32` | `integer`, format `int32` |
+| `int64`, `uint64`, `time.Duration` | `integer`, format `int64` |
+| `float32`, `float64` | `number`, format `float`, `double` |
+| `bool` | `boolean` |
+| `[]T`, `[N]T` | `array` with `items` from `T` |
+| `map[K]V` | `object` with `additionalProperties` from `V` |
+| Named struct | A component schema, used through `$ref` |
+| Anonymous struct | An object schema written inline at each use |
+| `time.Time` | `string`, format `date-time` |
+| `*T` | `T`, also admitting null; a pointer to a named struct is a bare `$ref` |
+| `any` | `{}` (anything) |
 
-spec.AddOperation(http.MethodGet, "/users",
-    builder.WithOperationID("listUsers"),
-    builder.WithSummary("List users"),
-    builder.WithResponseRef(http.StatusOK, spec.SchemaRef("UserList")),
-)
-
-doc, err := spec.BuildOAS3()
-```
-
-### 12.2 Reflection-Based Schema Generation
-
-Generate OpenAPI schemas from Go types automatically.
+A field is required when it is not a pointer and its `json` tag has no `omitempty`; `oas:"required=false"` or `oas:"required=true"` overrides that. The `oas` tag sets `description`, `format`, `enum` (values separated by `|`), bounds, `pattern`, `readOnly`, `writeOnly`, `deprecated`, `example`, `default`, `title` and `nullable`. A tag value that cannot be read as what its key takes (a number, a count, `true` or `false`, a value of the field's type) fails the build; it is never coerced or skipped. A `time.Duration` field also takes values such as `30s`.
 
 ```go
 type User struct {
     ID        int64     `json:"id"`
-    Name      string    `json:"name" oas:"required"`
-    Email     string    `json:"email" oas:"format=email"`
-    CreatedAt time.Time `json:"created_at"`
+    Name      string    `json:"name" oas:"minLength=1"`
+    Email     string    `json:"email,omitempty" oas:"format=email"`
+    Nickname  *string   `json:"nickname"`
     Role      string    `json:"role" oas:"enum=admin|user|guest"`
+    CreatedAt time.Time `json:"created_at"`
 }
 
-spec := builder.New(parser.OASVersion310)
+spec := builder.New(parser.OASVersion310).SetTitle("Users API").SetVersion("1.0.0")
 spec.RegisterType(User{})
-
-// Generates:
-// User:
-//   type: object
-//   required: [name]
-//   properties:
-//     id: { type: integer, format: int64 }
-//     name: { type: string }
-//     email: { type: string, format: email }
-//     created_at: { type: string, format: date-time }
-//     role: { type: string, enum: [admin, user, guest] }
+// required: [id, name, role, created_at]
+// nickname: {type: [string, "null"]}
+doc, err := spec.BuildOAS3() // a bad oas: tag value is reported here
 ```
 
-### 12.3 Type Mappings
+Schema names follow a `SchemaNamingStrategy` given with `WithSchemaNaming` (`models.User`, `ModelsUser`, `User` and others) and generic types a `GenericNamingStrategy` (`Response_User_`, `ResponseOfUser` and others), or a function given with `WithSchemaNameFunc`.
 
-Go types map to OpenAPI schemas according to established conventions.
+### 12.2 Spelled for the Target Version
 
-| Go Type | OpenAPI Type | Format |
-|---------|--------------|--------|
-| string | string | |
-| int, int32 | integer | int32 |
-| int64 | integer | int64 |
-| float32 | number | float |
-| float64 | number | double |
-| bool | boolean | |
-| []T | array | items: T |
-| map[string]T | object | additionalProperties: T |
-| struct | object | properties from fields |
-| *T | T, also admitting null (`type: [T, "null"]` from OAS 3.1, `nullable: true` in 3.0, `x-nullable: true` in 2.0); a pointer to a named struct is a bare `$ref` | |
-| time.Time | string | date-time |
+A Go type means the same at every OAS version, but the keyword for it does not, so each schema is spelled for the builder's version:
 
-### 12.4 Schema Naming Strategies
+| Meaning | 2.0 | 3.0 | 3.1 and 3.2 |
+|---------|-----|-----|-------------|
+| Admits null | `x-nullable: true` | `nullable: true` | `"null"` in `type` |
+| Keyword beside a `$ref` | wrapped in `allOf` | wrapped in `allOf` | kept beside the `$ref` |
+| `writeOnly`, `deprecated` on a schema | `x-write-only`, `x-deprecated` | keyword | keyword |
+| `deprecated`, `example` on a parameter | `x-deprecated`, `x-example` | keyword | keyword |
 
-Configurable naming strategies handle generic types and package prefixes.
+A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, and carries `x-nullable` at 2.0. The validator and httpvalidator both read `x-nullable` in a 2.0 document. `validate` accepts the wrong version's spelling almost everywhere, so this is a guarantee of the builder, not something validation would catch.
 
-| Strategy | Example Type | Result |
-|----------|--------------|--------|
-| `SchemaNamingDefault` | `models.User` | `models.User` |
-| `SchemaNamingPascalCase` | `models.User` | `ModelsUser` |
-| `SchemaNamingTypeOnly` | `models.User` | `User` |
-| `GenericNamingUnderscore` | `Response[User]` | `Response_User_` |
-| `GenericNamingOf` | `Response[User]` | `ResponseOfUser` |
-| Custom | User-defined | Via `WithSchemaNameFunc` |
+### 12.3 Guarantees
 
-### 12.5 Server Builder
+- **Info rules are the validator's.** Info, Contact and License are checked by `internal/inforules.Check`, the same function the [validator](#5-validator-package) calls, so the two cannot disagree about an Info object. The builder checks nothing else, so a built document can still fail validation elsewhere.
+- **Methods by version.** A fixed method is given in lowercase or uppercase. `TRACE` needs OAS 3.0, and `QUERY` and any other token need 3.2; a custom one is stored under `additionalOperations` as spelled. A method the version lacks, or a duplicate `operationId`, fails the build.
+- **Semantic deduplication** (`WithSemanticDeduplication(true)`) merges structurally identical schemas at build time with the code the [joiner](#8-joiner-package) uses (`internal/schemautil`), the surviving name chosen alphabetically. Names one schema tree references are held apart, so `OriginAddress` and `DestinationAddress` both survive under a `Shipment` that holds both.
 
-The `ServerBuilder` extends the standard builder to produce runnable HTTP servers directly from the fluent API. This enables a "spec-first" development workflow where OpenAPI documentation and implementation stay synchronized. Request validation is performed automatically using the [httpvalidator](#13-http-validator-package) package. Routing runs before validation: a path matching no operation gets 404 and an undeclared method gets 405 with an `Allow` header, whether or not validation is enabled, and `WithNotFoundHandler` and `WithMethodNotAllowedHandler` replace those responses. The server validates requests only.
+### 12.4 Server Builder
 
-**Creating a Server:**
+`ServerBuilder` registers a handler with each operation and builds an `http.Handler` (`BuildServer`).
 
 ```go
 srv := builder.NewServerBuilder(parser.OASVersion320).
-    SetTitle("Pet Store API").
+    SetTitle("Pet Store").
     SetVersion("1.0.0")
-
 srv.AddOperation(http.MethodGet, "/pets",
     builder.WithHandler(func(ctx context.Context, req *builder.Request) builder.Response {
-        return builder.JSON(http.StatusOK, pets)
+        return builder.JSON(http.StatusOK, []Pet{{ID: 1, Name: "Rex"}})
     }),
     builder.WithResponse(http.StatusOK, []Pet{}),
 )
-
-result, _ := srv.BuildServer()
-http.ListenAndServe(":8080", result.Handler)
+result, err := srv.BuildServer()
 ```
 
-**Key Capabilities:**
+Routing runs before validation: a path no operation matches gets 404, an undeclared method gets 405 with an `Allow` header, and an operation with no handler gets 501. Requests are then validated with [httpvalidator](#13-http-validator-package) (`WithoutValidation` turns that off); responses are not.
 
-| Capability | Description |
-|------------|-------------|
-| Request Validation | Automatic validation of path/query/header parameters and request bodies |
-| Response Helpers | `JSON()`, `NoContent()`, `Error()`, `Redirect()`, `Stream()` for consistent responses |
-| Middleware Support | Chain middleware functions for auth, logging, etc. |
-| Testing Utilities | `NewTestRequest()`, `ServerTest()`, `StubHandler()` for easy testing |
-| Fluent ResponseBuilder | Set headers, cookies, and streaming responses |
+A request body up to 10 MiB is read into `Request.RawBody` (and decoded into `Request.Body` when it is JSON); a larger or multipart body is left for the handler to read from the request. With validation on, a body over the validator's own 10 MiB limit is refused with 400 before the handler runs. A request body whose schema is a `$ref`, which every named Go type is, is not checked against that schema (see [13.3](#133-limits-and-bounds)). OAS 3.2 methods, `QUERY` and custom ones, are routed as spelled.
 
-**Handler Registration:**
-
-```go
-// Inline registration
-srv.AddOperation(http.MethodGet, "/pets",
-    builder.WithHandler(listPetsHandler),
-    builder.WithResponse(http.StatusOK, []Pet{}),
-)
-
-// Dynamic registration
-srv.Handle(http.MethodGet, "/pets", listPetsHandler)
-srv.HandleFunc(http.MethodGet, "/health", healthHandler)
-```
-
-Operations without registered handlers return 501 Not Implemented at runtime.
-
-### 12.6 Semantic Deduplication
-
-When multiple types generate identical schemas, the builder consolidates them.
-
-```go
-// Enable semantic deduplication via constructor option
-spec := builder.New(parser.OASVersion310, builder.WithSemanticDeduplication(true))
-
-spec.RegisterType(UserRequest{})  // Creates UserRequest schema
-spec.RegisterType(UserResponse{}) // If identical, reuses UserRequest
-```
-
-Names that one schema tree references are held apart, so two equivalent types a third type carries as separate fields both survive.
+`NewServerTest`, `NewTestRequest` and `StubHandler` support tests. The [builder deep dive](packages/builder.md) covers middleware, routers and response helpers.
 
 ---
 
@@ -1430,96 +1052,58 @@ Names that one schema tree references are held apart, so two equivalent types a 
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator) | [Deep Dive](packages/httpvalidator.md)
 
-The httpvalidator package validates HTTP requests and responses against OpenAPI specifications at runtime, suitable for API gateways, middleware, and testing.
+The httpvalidator package checks live HTTP requests and responses against an OpenAPI document, for use in middleware, gateways and tests. It works with OAS 2.0 and 3.x documents.
 
-### 13.1 Core Capabilities
+### 13.1 What Is Checked
 
-**Request Validation** covers path parameters with template matching, query parameters with type coercion, header parameters, cookie parameters, and request body schema validation.
+**Requests:** the path matched against the document's path templates, path, query, header and cookie parameters (deserialized and coerced to their schema types, available afterwards in `PathParams`, `QueryParams`, `HeaderParams` and `CookieParams`), and the request body against its schema.
 
-**Response Validation** covers status code verification against documented responses, response header validation, and response body schema validation.
+**Responses:** the status code against the documented responses (the exact code first, then its range such as `2XX`, then `default`), response headers, and the body.
 
-### 13.2 Parameter Deserialization
+Parameters are read in each OAS 3.x style: `simple`, `label` and `matrix` in a path, `form`, `spaceDelimited`, `pipeDelimited` and `deepObject` in a query, `simple` in a header and `form` in a cookie. An unwritten `style` and `explode` take the 3.x defaults from `internal/paramutil`.
 
-All OAS serialization styles are supported per the [OpenAPI Specification](https://spec.openapis.org/oas/v3.0.3.html#style-values).
+### 13.2 Fidelity
 
-| Style | Location | Example |
-|-------|----------|---------|
-| simple | path, header | `value` or `val1,val2` |
-| form | query, cookie | `?ids=1,2,3` |
-| matrix | path | `;id=5` |
-| label | path | `.blue.red` |
-| deepObject | query | `?filter[status]=active` |
-| spaceDelimited | query | `?ids=1%202%203` |
-| pipeDelimited | query | `?ids=1\|2\|3` |
+- **OAS 2.0 parameters.** A non-body parameter and a response header carry `type`, `enum`, `items` and the other constraints on the object itself, and are read that way. An array is split by its `collectionFormat` (`csv` when unwritten), at each level of `items`.
+- **Effective parameters.** An operation takes the Path Item's parameters merged with its own, each `$ref` followed (`paramutil.Resolver.Effective`).
+- **HTTP's case rules.** Header names and media types are matched the way HTTP compares them (`internal/httputil`); `Accept`, `Content-Type` and `Authorization` declared as header parameters are ignored, as the specification says.
+- **Methods.** A method with a Path Item field (`get`, `post` and the rest) is matched ignoring case; an OAS 3.2 custom method under `additionalOperations` is matched exactly as the document spells it. `TRACE` is matched only from OAS 3.0, and `QUERY` and custom methods only from 3.2.
+- **Tuple-form `items`.** Each position is checked against its own schema, and `additionalItems: false` caps the array at the tuple's length. An empty tuple with `additionalItems: false` admits only an empty array.
+- **Null.** `nullable: true` (3.0), `"null"` in `type` (3.1 and later) and, in a 2.0 document, `x-nullable: true` admit null.
 
-### 13.3 API Usage
+### 13.3 Limits and Bounds
 
-**Creating a Validator:**
+- `New` refuses a parse result holding a value of the wrong type (`ParseResult.InvalidTypeError()`), since the validator would enforce a document missing that value.
+- Security requirements are not checked: a request missing the credentials an operation requires passes.
+- A body larger than the limit (10 MiB by default, `WithMaxBodySize`) is an error.
+- Compiled `pattern` regular expressions are cached, up to 1,000; past that the cache is cleared and refilled. Patterns are compiled with Go's `regexp`, which refuses some ECMA-262 patterns OpenAPI allows.
+- Header and cookie values are left out of error messages. The request path, `Content-Type` and read or parse errors are cut to 200 bytes; a query or body value in a schema error is printed as sent.
+- A schema written as a `$ref` is checked only when the document was parsed with `parser.WithResolveRefs(true)`. A recursive reference stays unchecked below the cycle, and a Path Item that is a `$ref` is not followed.
+
+### 13.4 Strict Mode
+
+`StrictMode` (or `WithStrictMode(true)`) rejects unknown query parameters, unknown headers other than standard HTTP ones, unknown cookies, a request body whose `Content-Type` the OAS 3.x operation does not declare, and an undocumented response status code. Without it, an undocumented status code is a warning (when warnings are included, the default).
+
+### 13.5 Example
 
 ```go
-parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
 v, err := httpvalidator.New(parsed)
 if err != nil {
     log.Fatal(err)
 }
-```
-
-**Validating Requests:**
-
-```go
-result, err := v.ValidateRequest(req)
-if !result.Valid {
-    for _, e := range result.Errors {
-        fmt.Printf("Error: %s - %s\n", e.Path, e.Message)
-    }
-}
-
-// Access deserialized parameters
-userID := result.PathParams["userId"]
-limit := result.QueryParams["limit"]
-```
-
-**Validating Responses:**
-
-```go
-result, err := v.ValidateResponseData(req, statusCode, headers, body)
-if !result.Valid {
-    log.Printf("Response validation failed: %v", result.Errors)
-}
-```
-
-### 13.4 Middleware Integration
-
-The validator integrates naturally with HTTP middleware patterns.
-
-```go
-func ValidationMiddleware(v *httpvalidator.Validator) func(http.Handler) http.Handler {
-    return func(next http.Handler) http.Handler {
-        return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-            result, _ := v.ValidateRequest(r)
-            if !result.Valid {
-                w.WriteHeader(http.StatusBadRequest)
-                json.NewEncoder(w).Encode(map[string]any{
-                    "error":   "Validation failed",
-                    "details": result.Errors,
-                })
-                return
-            }
-            next.ServeHTTP(w, r)
-        })
-    }
-}
-```
-
-### 13.5 Strict Mode
-
-Enable strict mode for stricter validation.
-
-```go
 v.StrictMode = true
+
+result, err := v.ValidateRequest(req)
+if err != nil {
+    log.Fatal(err)
+}
+for _, e := range result.Errors {
+    fmt.Println(e.Path, e.Message)
+}
+limit := result.QueryParams["limit"] // deserialized and coerced
 ```
 
-In strict mode, unknown query parameters cause validation errors, unknown headers (except standard HTTP headers) cause errors, unknown cookies cause errors, and undocumented response status codes cause errors.
+For a single call, `ValidateRequestWithOptions(req, opts...)` and `ValidateResponseWithOptions` take `WithFilePath` or `WithParsed`, `WithStrictMode`, `WithMaxBodySize`, `WithIncludeWarnings` and `WithSkipBodyValidation`, `WithSkipQueryValidation`, `WithSkipHeaderValidation`, `WithSkipCookieValidation`. `ValidateResponseData(req, status, headers, body)` checks a response a middleware has already captured.
 
 ---
 
@@ -1527,135 +1111,53 @@ In strict mode, unknown query parameters cause validation errors, unknown header
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/walker) | [Deep Dive](packages/walker.md)
 
-The walker package provides typed, handler-based traversal of OpenAPI documents, enabling analysis, mutation, validation, and filtering patterns.
+The walker package traverses a parsed OAS 2.0 or 3.x document and calls typed handlers for the nodes it meets. Each handler receives a pointer to the node, so it can read or change it, and a `WalkContext` with the node's JSON path. The `walk` CLI command and the MCP server's walk tools are built on it, as is the generator's name check, and it suits analysis, auditing, filtering and bulk edits.
 
-### 14.1 Core Concepts
+### 14.1 Handlers and Flow Control
 
-The walker uses a handler-based approach where you register callbacks for specific node types. Each handler receives a pointer to the node (enabling mutation) and the JSON path to that node.
+There are 20 pre-visit handler options, in groups:
 
-**Flow Control:**
+- Document: `WithDocumentHandler` (either version), `WithOAS2DocumentHandler`, `WithOAS3DocumentHandler`, `WithInfoHandler`, `WithServerHandler`, `WithTagHandler`, `WithExternalDocsHandler`, `WithSecuritySchemeHandler`
+- Paths and operations: `WithPathHandler` (each entry under `paths`, with its template), `WithPathItemHandler` (every Path Item, including webhooks and callbacks), `WithOperationHandler`, `WithParameterHandler`, `WithRequestBodyHandler`, `WithResponseHandler`, `WithCallbackHandler`, `WithLinkHandler`
+- Content: `WithSchemaHandler` (every schema, nested ones included), `WithMediaTypeHandler`, `WithHeaderHandler`, `WithExampleHandler`
 
-| Action | Behavior |
-|--------|----------|
-| `Continue` | Process children and continue to siblings |
-| `SkipChildren` | Skip descendants, continue to siblings |
-| `Stop` | Halt traversal immediately |
+Each returns an `Action`: `Continue` visits the children, `SkipChildren` moves on to the next sibling, and `Stop` ends the walk.
 
-### 14.2 Handler Types
+Beside them: 8 post-visit handlers (`WithSchemaPostHandler`, `WithOperationPostHandler` and others) run after a node's children, for bottom-up work (a handler that returns `SkipChildren` skips the node's post-visit handler too); `WithRefHandler` with `WithRefTracking` reports each `$ref`; `WithParentTracking` gives typed access to ancestors (`ParentSchema()`, `ParentOperation()`, `Ancestors()`); and `WithSchemaSkippedHandler` reports a schema left out. `CollectSchemas`, `CollectOperations`, `CollectParameters`, `CollectResponses` and `CollectSecuritySchemes` gather one kind of node without a handler.
 
-The walker provides 19 typed handlers covering all OAS node types:
+### 14.2 Behavior
 
-| Handler | Description |
-|---------|-------------|
-| `WithDocumentHandler` | Root document (version-agnostic) |
-| `WithOAS2DocumentHandler` | OAS 2.0 document |
-| `WithOAS3DocumentHandler` | OAS 3.x document |
-| `WithInfoHandler` | API metadata |
-| `WithServerHandler` | Server definitions (3.x only) |
-| `WithPathHandler` | Path entries with template |
-| `WithOperationHandler` | HTTP operations |
-| `WithParameterHandler` | Parameters |
-| `WithRequestBodyHandler` | Request bodies (3.x only) |
-| `WithResponseHandler` | Responses |
-| `WithSchemaHandler` | All schemas (including nested) |
-| `WithSecuritySchemeHandler` | Security schemes |
-| `WithTagHandler` | Tags |
-| `WithHeaderHandler` | Headers |
-| `WithMediaTypeHandler` | Media types (3.x only) |
-| `WithLinkHandler` | Links (3.x only) |
-| `WithCallbackHandler` | Callbacks (3.x only) |
-| `WithExampleHandler` | Examples |
-| `WithExternalDocsHandler` | External documentation |
+- **Only what a handler can reach is walked.** A subtree in which no registered handler could be called is skipped, so a walk with only an operation handler never visits schemas.
+- **Every schema position.** Within a Media Type Object the walker visits `schema`, `itemSchema`, the headers of each Encoding Object and the examples, and it walks `components.mediaTypes`. Tuple-form `items` are followed position by position.
+- **Cycles and depth.** A schema met again inside itself (compared by pointer) is skipped, as is a schema deeper than the limit (100 by default, `WithMaxSchemaDepth`). Both call the skipped handler, with the reason `"cycle"` or `"depth"`. A schema shared by two places that do not contain each other is visited at each. `WithMaxDepth` is deprecated in favor of `WithMaxSchemaDepth`.
+- **Order.** Map entries are visited in sorted key order, so a walk is deterministic.
+- **Context.** `WithContext` hands a `context.Context` to handlers as `wc.Context()`. The walker does not stop when it is cancelled; a handler that checks it returns `Stop`.
 
-### 14.3 API Usage
+A `WalkContext` comes from a `sync.Pool` and is reused once the handler returns. A handler must not keep it; copy the fields it needs.
 
-**Analysis Pattern:**
+### 14.3 Example
 
 ```go
-var stats struct {
-    Operations int
-    Schemas    int
-}
-
-walker.Walk(result,
-    walker.WithOperationHandler(func(wc *walker.WalkContext, op *parser.Operation) walker.Action {
-        stats.Operations++
-        return walker.Continue
-    }),
-    walker.WithSchemaHandler(func(wc *walker.WalkContext, schema *parser.Schema) walker.Action {
-        stats.Schemas++
-        return walker.Continue
-    }),
-)
-
-fmt.Printf("Operations: %d, Schemas: %d\n", stats.Operations, stats.Schemas)
-```
-
-**Mutation Pattern:**
-
-```go
-walker.Walk(result,
-    walker.WithSchemaHandler(func(wc *walker.WalkContext, schema *parser.Schema) walker.Action {
-        if schema.Extra == nil {
-            schema.Extra = make(map[string]any)
-        }
-        schema.Extra["x-processed"] = true
-        return walker.Continue
-    }),
-)
-```
-
-**Filtering Pattern:**
-
-```go
-walker.Walk(result,
+var operations, schemas int
+err := walker.Walk(result,
     walker.WithPathHandler(func(wc *walker.WalkContext, pi *parser.PathItem) walker.Action {
         if strings.HasPrefix(wc.PathTemplate, "/internal") {
-            return walker.SkipChildren  // Skip internal endpoints
+            return walker.SkipChildren
         }
+        return walker.Continue
+    }),
+    walker.WithOperationHandler(func(wc *walker.WalkContext, op *parser.Operation) walker.Action {
+        operations++
+        return walker.Continue
+    }),
+    walker.WithSchemaHandler(func(wc *walker.WalkContext, s *parser.Schema) walker.Action {
+        schemas++
         return walker.Continue
     }),
 )
 ```
 
-### 14.4 Cycle Detection
-
-The walker automatically detects circular schema references and provides notifications via `WithSchemaSkippedHandler`:
-
-```go
-walker.Walk(result,
-    walker.WithMaxSchemaDepth(50), // WithMaxDepth is deprecated; prefer WithMaxSchemaDepth
-    walker.WithSchemaSkippedHandler(func(wc *walker.WalkContext, reason string, schema *parser.Schema) {
-        if reason == "cycle" {
-            fmt.Printf("Circular reference at: %s\n", wc.JSONPath)
-        }
-    }),
-)
-```
-
-### 14.5 Use Cases
-
-The walker package enables several common patterns:
-
-| Use Case | Handlers | Flow Control |
-|----------|----------|--------------|
-| API Statistics | Operation, Schema, Parameter | Continue |
-| Security Audit | Operation, Schema, Path | Continue, Stop |
-| Vendor Extensions | Schema, Operation, Path | Continue, SkipChildren |
-| Public API Filter | Path, Operation | SkipChildren |
-| Documentation Gen | Info, Server, Operation, Response | Continue |
-| Reference Analysis | Schema, SchemaSkipped | Continue |
-
-### 14.6 Recent Enhancements (v1.38-v1.46)
-
-The walker has gained several powerful features:
-
-- **Reference Tracking** - `WithRefHandler()` and `WithMapRefTracking()` for comprehensive `$ref` detection
-- **Parent Tracking** - `WithParentTracking()` provides type-safe ancestor access via `ParentInfo`
-- **Post-Visit Hooks** - `WithSchemaPostHandler()`, `WithOperationPostHandler()`, etc. for bottom-up processing
-- **Built-in Collectors** - `CollectSchemas()` and `CollectOperations()` reduce boilerplate
-
-For comprehensive documentation, examples, and performance considerations, see the [Walker Deep Dive](packages/walker.md).
+The CLI exposes six queries built on the walker as `oastools walk` (see the [CLI reference](cli-reference.md)); the MCP server has those and two more, for `$ref`s and headers. The [walker deep dive](packages/walker.md) has the full handler reference, the visit order and more patterns.
 
 ---
 
@@ -1663,90 +1165,26 @@ For comprehensive documentation, examples, and performance considerations, see t
 
 > **Links:** [MCP Server Guide](mcp-server.md) | [Claude Code Plugin](claude-code-plugin.md) | [Model Context Protocol](https://modelcontextprotocol.io/)
 
-oastools includes a built-in [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server that exposes all toolkit capabilities to AI-assisted development environments such as Claude Code, Cursor, and other MCP-compatible clients. The server communicates over stdio transport and is launched via the CLI.
+`oastools mcp` starts a [Model Context Protocol](https://modelcontextprotocol.io/) server over stdio, so an MCP client (Claude Code, Cursor and others) can call oastools as a set of tools. The server is `internal/mcpserver`, built on the Go MCP SDK.
 
-```bash
-oastools mcp
-```
+It registers 17 tools:
 
-### 15.1 Tool Categories
+- nine that run an operation: `validate`, `parse`, `fix`, `convert`, `diff`, `join`, `overlay_apply`, `overlay_validate` and `generate`
+- eight that query a document through the [walker](#14-walker-package): `walk_operations`, `walk_schemas`, `walk_parameters`, `walk_responses`, `walk_security`, `walk_paths`, `walk_refs` and `walk_headers`
 
-The MCP server provides 17 tools organized into two categories.
+A tool that reads an OpenAPI document takes it as exactly one of `file`, `url` or `content`; `diff` and `join` take several of these. Each is read through one function, which parses it once and caches the result for the session. The overlay tools read the overlay itself separately, without the cache. A `file` input may name any regular file the server's process can read, so run the server with the access you would give the agent using it.
 
-**Core Tools** (9 tools):
+Configuration is by `OASTOOLS_*` environment variables, which an MCP client sets in the `env` field of its server entry. The Go MCP SDK does not support MCP's `initializationOptions`, so environment variables are the only way to pass settings. A changed variable takes effect when the server restarts.
 
-| Tool | Description |
-|------|-------------|
-| `validate` | Validate OAS documents with error/warning counts and JSON path locations |
-| `parse` | Parse OAS with structural summary (title, version, path/operation/schema counts) |
-| `fix` | Auto-fix common issues with dry-run support |
-| `convert` | Convert between OAS versions with issue tracking |
-| `diff` | Compare specs with breaking change detection and severity levels |
-| `join` | Merge multiple specs with configurable collision strategies |
-| `overlay_apply` | Apply Overlay documents using JSONPath expressions |
-| `overlay_validate` | Validate Overlay document structure and JSONPath syntax |
-| `generate` | Generate Go client/server/types code |
+The safety controls. The address filter, the inline size limit, the pagination limits and the cache are configurable by the environment variables listed in the MCP server guide; the output and error rules are fixed.
 
-**Walk Tools** (8 tools):
+- **Private addresses.** A URL that resolves to a private, loopback, link-local, multicast or unspecified address (and several reserved ranges, including cloud metadata addresses) is refused, and each redirect is resolved and checked again. `OASTOOLS_ALLOW_PRIVATE_IPS=true` allows them for an internal API.
+- **Inline size.** Inline content above 10 MiB is refused before it is parsed.
+- **Pagination.** The tools that list results page them with `offset` and `limit`, and `limit` is capped at 1,000. A join takes at most 20 documents.
+- **Parsed-spec cache.** A file is cached under its absolute path and modification time, so an edited file is parsed again. Every entry also expires after a TTL (file, URL and inline content each have their own), and a background sweep removes expired ones.
+- **Output and errors.** An output path is cleaned and refused if it is a symlink (see [Security Considerations](#21-security-considerations)), a generated package name must match `[a-z][a-z0-9_]*`, and absolute paths under common system and home directories (`/home`, `/Users`, `/tmp`, `/var` and a few others) are replaced by `<path>` in error messages.
 
-| Tool | Description |
-|------|-------------|
-| `walk_operations` | Filter by method, path, tag, operationId, deprecated status |
-| `walk_schemas` | Filter by name, type, component/inline location |
-| `walk_parameters` | Filter by location, name, path pattern, method |
-| `walk_responses` | Filter by status code, path, method |
-| `walk_security` | Filter by security scheme name or type |
-| `walk_paths` | Filter by path pattern with glob support |
-| `walk_refs` | Query `$ref` references ranked by count with target filtering |
-| `walk_headers` | Query response, component and encoding headers |
-
-### 15.2 Key Capabilities
-
-**Pagination:** All tools support `offset`/`limit` parameters (default limit: 100, maximum: 1000) for handling large specifications.
-
-**Group-By Aggregation:** Most walk tools support a `group_by` parameter (all except `walk_security`) that returns distribution counts instead of individual items. For example, `walk_operations` with `group_by=method` returns a count of operations per HTTP method.
-
-**Detail Mode:** Walk tools support a `detail` flag that returns full nested objects instead of summary tables (default limit: 25 items in detail mode).
-
-**Spec Caching:** Parsed specifications are cached within MCP sessions with TTL-based expiration. File entries auto-invalidate on modification, URL entries expire based on configurable TTLs, and a background sweeper removes expired entries.
-
-### 15.3 Configuration
-
-The MCP server is configured via environment variables, since the Go MCP SDK does not support `initializationOptions`. MCP clients set these via their `env` field in server configuration.
-
-**Cache Configuration:**
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `OASTOOLS_CACHE_ENABLED` | `true` | Enable/disable spec caching |
-| `OASTOOLS_CACHE_MAX_SIZE` | `10` | Maximum cached specifications |
-| `OASTOOLS_CACHE_FILE_TTL` | `15m` | File spec expiration |
-| `OASTOOLS_CACHE_URL_TTL` | `5m` | URL-fetched spec expiration |
-| `OASTOOLS_CACHE_CONTENT_TTL` | `15m` | Inline content spec expiration |
-| `OASTOOLS_CACHE_SWEEP_INTERVAL` | `60s` | Background cleanup frequency |
-
-**Behavior Defaults:**
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `OASTOOLS_WALK_LIMIT` | `100` | Default result limit |
-| `OASTOOLS_WALK_DETAIL_LIMIT` | `25` | Detail mode result limit |
-| `OASTOOLS_VALIDATE_STRICT` | `false` | Enable strict validation |
-| `OASTOOLS_VALIDATE_NO_WARNINGS` | `false` | Suppress validation warnings |
-| `OASTOOLS_JOIN_PATH_STRATEGY` | — | Default path collision strategy |
-| `OASTOOLS_JOIN_SCHEMA_STRATEGY` | — | Default schema collision strategy |
-
-### 15.4 Security
-
-The MCP server implements several security measures:
-
-- **Error sanitization** — Filesystem paths are stripped from error messages to prevent information disclosure
-- **Output path sanitization** — Generated output paths are validated against path traversal, with symlink checks
-- **SSRF protection** — Blocks resolution of private, loopback, and link-local IP addresses (opt-out via `OASTOOLS_ALLOW_PRIVATE_IPS`)
-- **Input size bounds** — Inline content limited to 10 MiB (configurable via `OASTOOLS_MAX_INLINE_SIZE`)
-- **Pagination safety** — Limit parameter capped at 1000 (`OASTOOLS_MAX_LIMIT`)
-- **Join spec bounds** — Maximum 20 specs per join operation (`OASTOOLS_MAX_JOIN_SPECS`)
-- **Package name validation** — Generated package names validated against `^[a-z][a-z0-9_]*$`
+The tool parameters, the environment variable table and the client setup for each editor are in the [MCP server guide](mcp-server.md).
 
 ---
 
@@ -1754,112 +1192,84 @@ The MCP server implements several security measures:
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/oaserrors)
 
-The oaserrors package provides structured error types that integrate with Go's standard error handling mechanisms.
+### 16.1 Failed Parse and Parse with Faults
 
-### 16.1 Error Types
+A parse ends in one of two ways, and a caller has to check both.
 
-| Type | Description | Sentinel |
-|------|-------------|----------|
-| `ParseError` | YAML/JSON parsing failures | `ErrParse` |
-| `ReferenceError` | `$ref` resolution failures | `ErrReference` |
-| `ValidationError` | Specification violations | `ErrValidation` |
-| `ResourceLimitError` | Resource exhaustion | `ErrResourceLimit` |
-| `ConversionError` | Version conversion failures | `ErrConversion` |
-| `ConfigError` | Invalid configuration | `ErrConfig` |
+**The parse fails.** `parser.ParseWithOptions` returns an error and no `ParseResult` when nothing usable could be read: the input cannot be opened or is over the size limit, the YAML or JSON is malformed, a YAML mapping repeats a key, or the document declares neither `swagger` nor `openapi`.
 
-### 16.2 Specialized Sentinels
-
-| Sentinel | Matches | Condition |
-|----------|---------|-----------|
-| `ErrCircularReference` | `ReferenceError` | `IsCircular == true` |
-| `ErrPathTraversal` | `ReferenceError` | `IsPathTraversal == true` |
-
-### 16.3 Usage with errors.Is
+**The parse succeeds with faults.** A document that can be read is returned, and what is wrong with it is listed in `ParseResult.Errors`. A value of the wrong type (`title: 5`) is one entry, reported at its full path (the first 1,000 are listed, then one more entry says how many were left out), and the field is left empty while the rest of the document is kept. `ParseResult.InvalidTypeError()` returns the first such entry, or nil. With `ValidateStructure` set, the parser's structure check adds its findings to `Errors` as well. A `$ref` that cannot be resolved is not an error: it is recorded as text in `ParseResult.Warnings`, and the reference is left as written.
 
 ```go
 result, err := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
 if err != nil {
-    if errors.Is(err, oaserrors.ErrPathTraversal) {
-        log.Fatal("Security: path traversal blocked")
-    }
-    if errors.Is(err, oaserrors.ErrCircularReference) {
-        log.Println("Warning: circular reference detected")
-        // May still be usable
-    }
-    if errors.Is(err, oaserrors.ErrParse) {
-        log.Fatal("Failed to parse document")
-    }
+    log.Fatal(err) // nothing could be read: there is no ParseResult
+}
+if err := result.InvalidTypeError(); err != nil {
+    fmt.Println("a value has the wrong type:", err)
+}
+for _, e := range result.Errors {
+    fmt.Println("parse error:", e)
 }
 ```
 
-### 16.4 Usage with errors.As
+A document missing a value cannot be written back or enforced as written, so each package that writes a document or enforces one refuses such a result at its parsed entry point:
+
+| Package | Refuses a `ParseResult` with |
+|---------|------------------------------|
+| [converter](#7-converter-package) (`ConvertParsed`) | any entry in `Errors` |
+| [joiner](#8-joiner-package) (`JoinParsed`) | any entry in `Errors` |
+| [generator](#11-generator-package) (`GenerateParsed`) | any entry in `Errors` |
+| [differ](#10-differ-package) (`DiffParsed`) | a wrong-typed value (`InvalidTypeError`) |
+| [fixer](#6-fixer-package) (`FixParsed`) | a wrong-typed value |
+| [overlay](#9-overlay-package) (`ApplyParsed`, `DryRun`) | a wrong-typed value |
+| [httpvalidator](#13-http-validator-package) (`New`) | a wrong-typed value |
+
+The [validator](#5-validator-package) refuses nothing: it reports the parse errors with its own findings.
+
+### 16.2 Error Types and Sentinels
+
+`oaserrors` defines six error types, each matched by a sentinel through `errors.Is`, and two sentinels for a particular kind of `ReferenceError`:
+
+| Type | Sentinel | Meaning |
+|------|----------|---------|
+| `ParseError` | `ErrParse` | YAML or JSON could not be parsed |
+| `ReferenceError` | `ErrReference` | a `$ref` could not be resolved |
+| `ReferenceError` with `IsCircular` | `ErrCircularReference` | the `$ref` leads back to itself |
+| `ReferenceError` with `IsPathTraversal` | `ErrPathTraversal` | a file `$ref` leaves the base directory |
+| `ValidationError` | `ErrValidation` | a specification violation |
+| `ResourceLimitError` | `ErrResourceLimit` | a depth, size or count limit was reached |
+| `ConversionError` | `ErrConversion` | a conversion failed |
+| `ConfigError` | `ErrConfig` | invalid configuration or input options |
+
+Each type except `ResourceLimitError` keeps the underlying error in `Cause` and returns it from `Unwrap()`, so `errors.Is` and `errors.As` see through it.
+
+Which code returns them:
+
+- `parser.RefResolver` (`Resolve`, `ResolveLocal`, `ResolveExternal`, `ResolveHTTP`, `ResolveAllRefs`) returns `ReferenceError` and `ResourceLimitError`. During a parse the same failures become warning text, as 16.1 says, so test for them when driving the resolver directly.
+- Every `builder.BuilderError` and `builder.ConstraintError` matches `ErrConfig`.
+- `ParseError`, `ValidationError` and `ConversionError` are not returned by any oastools package. A failed parse is a wrapped error with a `parser:` prefix, and validation and conversion findings are issues in the result, not errors.
 
 ```go
-var refErr *oaserrors.ReferenceError
-if errors.As(err, &refErr) {
-    fmt.Printf("Failed ref: %s (type: %s)\n", refErr.Ref, refErr.RefType)
-    if refErr.IsCircular {
-        fmt.Println("Circular reference detected")
-    }
+r := parser.NewRefResolver("/srv/specs", 0, 0, 0) // 0 means the default limit
+err := r.ResolveAllRefs(doc)
+if errors.Is(err, oaserrors.ErrPathTraversal) {
+    log.Fatal("a $ref leaves the base directory")
 }
-
-var valErr *oaserrors.ValidationError
-if errors.As(err, &valErr) {
-    fmt.Printf("Validation error at %s: %s\n", valErr.Path, valErr.Message)
-    if valErr.SpecRef != "" {
-        fmt.Printf("See: %s\n", valErr.SpecRef)
-    }
-}
-```
-
-### 16.5 Error Chaining
-
-All error types support chaining via the `Cause` field and `Unwrap()` method.
-
-```go
-var refErr *oaserrors.ReferenceError
-if errors.As(err, &refErr) {
-    if errors.Is(refErr.Cause, os.ErrNotExist) {
-        fmt.Println("Referenced file does not exist")
-    }
-}
-```
-
-### 16.6 Structured Error Locality
-
-Error and warning types in the [builder](#12-builder-package), [joiner](#8-joiner-package), and [overlay](#9-overlay-package) packages implement the `HasLocation()` and `Location()` methods for programmatic error handling with source context. This enables IDE-friendly error reporting and structured handling of non-fatal issues.
-
-**BuilderError:**
-
-```go
-var builderErr *builder.BuilderError
-if errors.As(err, &builderErr) {
-    if builderErr.HasLocation() {
-        fmt.Printf("Error at %s: %s\n", builderErr.Location(), builderErr.Message)
-        // Output: Error at POST /users: duplicate operationId "createUser"
-    }
-}
-```
-
-**JoinWarning:**
-
-```go
-for _, w := range result.StructuredWarnings {
-    if w.HasLocation() {
-        fmt.Printf("%s: %s\n", w.Location(), w.Message)
-        // Output: users.yaml:42:5: schema 'User' collision resolved
-    }
+var limit *oaserrors.ResourceLimitError
+if errors.As(err, &limit) {
+    fmt.Printf("limit %s reached: %d\n", limit.ResourceType, limit.Limit)
 }
 ```
 
-**ApplyWarning (Overlay):**
+### 16.3 Locations on Issues and Warnings
+
+Findings and some errors carry a location through `HasLocation()` and `Location()`: validator and converter issues, `fixer.Fix`, `differ.Change`, `joiner.JoinWarning`, `overlay.ApplyWarning`, `builder.BuilderError` and `builder.ConstraintError`. For the first five, `HasLocation()` reports a line from a source map, and `Location()` gives `file:line:column` then, and the document path otherwise. An overlay warning's location is its action (`action[2]`), and a builder error's is the operation, path or component it is about.
 
 ```go
-for _, w := range result.StructuredWarnings {
-    if w.HasLocation() {
-        fmt.Printf("%s: %s\n", w.Location(), w.Message)
-        // Output: action[2]: target matched no nodes
-    }
+var be *builder.BuilderError
+if errors.As(err, &be) && be.HasLocation() {
+    fmt.Printf("%s: %s\n", be.Location(), be.Message)
 }
 ```
 
@@ -1867,30 +1277,28 @@ for _, w := range result.StructuredWarnings {
 
 ## 17. Performance Analysis
 
-oastools includes comprehensive benchmarking infrastructure and has undergone targeted optimization to achieve significant performance improvements.
+Each subsection names the benchmark that measures the mechanism. The only figures given are the ones in 17.1 and 17.2; [17.9](#179-running-benchmarks) says how to produce the rest and which of them to trust.
 
 ### 17.1 Pre-Parsed Workflow Optimization
 
-The most significant performance gain comes from the parse-once pattern. When the same document undergoes multiple operations, parsing once and passing the result to subsequent operations eliminates redundant work.
+Every package that reads a document also accepts a `parser.ParseResult`, so a document used by several operations is parsed once. The table compares each operation reading a file with the same operation given a parse result.
 
-| Operation | Standard | Pre-Parsed | Speedup |
-|-----------|----------|------------|---------|
+| Operation | From a file | Pre-parsed | Speedup |
+|-----------|-------------|------------|---------|
 | [Validate](#5-validator-package) | 142 μs | 5.6 μs | 25x |
 | [Convert](#7-converter-package) (2.0 to 3.0) | 140 μs | 6.6 μs | 21x |
-| [Join](#8-joiner-package) (2 docs) | 205 μs | 3.8 μs | 54x |
+| [Join](#8-joiner-package) (two documents) | 205 μs | 3.8 μs | 54x |
 | [Diff](#10-differ-package) | 415 μs | 14.6 μs | 28x |
 | [Fix](#6-fixer-package) | 140 μs | 3.9 μs | 36x |
-| [Apply](#9-overlay-package) (overlay) | 258 μs | 30.5 μs | 8x |
+| [Overlay apply](#9-overlay-package) | 258 μs | 30.5 μs | 8x |
 
-Measured on the small benchmark fixture (Apple M4, Go 1.26). The gain is smaller on a larger document, where the operation itself is a larger share of the work: validation is 17x faster pre-parsed on the large fixture.
-
-**Usage Pattern:**
+Measured on the small benchmark fixture (Apple M4, Go 1.26). The ratios are the claim; the times depend on the machine. The gain is smaller on a larger document, where the operation itself is a larger share of the work: validation is 17x faster pre-parsed on the large fixture.
 
 ```go
-// Parse once
-parsed, _ := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
-
-// Reuse for multiple operations
+parsed, err := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
+if err != nil {
+    log.Fatal(err)
+}
 valResult, _ := validator.ValidateWithOptions(validator.WithParsed(*parsed))
 fixResult, _ := fixer.FixWithOptions(fixer.WithParsed(*parsed))
 convResult, _ := converter.ConvertWithOptions(
@@ -1899,278 +1307,152 @@ convResult, _ := converter.ConvertWithOptions(
 )
 ```
 
-### 17.2 JSON Marshaling Optimization
+The pre-parsed path is measured by `BenchmarkValidateParsed`, `BenchmarkConvertParsedOAS2ToOAS3`, `BenchmarkJoinParsed`, the `Parsed` case of `BenchmarkDiff`, `BenchmarkFixParsed` and `BenchmarkApplyParsed`.
 
-Version 1.7.0 introduced optimized JSON marshaling that eliminates double-marshal patterns across all 29 custom JSON marshalers in the [parser package](#4-parser-package).
+### 17.2 One Decode per Parse
 
-| Improvement | Before | After |
-|-------------|--------|-------|
-| Performance | Baseline | 25-32% faster |
-| Allocations | Baseline | 29-37% fewer |
+A parse decodes the input into a generic `map[string]any`. The version is read from that map, the type check reads it, `$ref` resolution works on it, and the generated `decodeFromMap` methods build the typed document from it, so the typed document is never a second decode of the bytes. JSON input is not also read as YAML unless a source map or key order is asked for, since only those two need line positions or the order of keys.
 
-### 17.3 DeepCopy Optimization
+Parse cost of real documents (Apple M4, Go 1.26, `BenchmarkCorpus_ParseBytes`):
 
-Version 1.20.0 replaced JSON marshal/unmarshal with code-generated `DeepCopy()` methods.
+| Document | Format | Time | Allocations |
+|----------|--------|------|-------------|
+| GitHub | JSON | 133 ms | 0.91M |
+| Stripe | YAML | 174 ms | 1.94M |
+| Microsoft Graph | YAML | 1.21 s | 14.7M |
 
-| Improvement | Before | After |
-|-------------|--------|-------|
-| Deep copy speed | Baseline | ~37x faster |
-| Type preservation | No | Yes |
-| Memory efficiency | Baseline | Significantly better |
+`BenchmarkCorpus_ParseBytes` parses each [corpus](#18-real-world-validation) document from memory and needs the `corpus` build tag. `BenchmarkParseCore` parses the small, medium and large fixtures from memory; it is quick, but its fixtures are too small to show a cost that grows with nesting or with the number of schemas.
 
-### 17.4 HTTP Validator Performance
+### 17.3 Generated Deep Copy
 
-The [httpvalidator package](#13-http-validator-package) is optimized for high-throughput scenarios.
+The parser's document types have `DeepCopy()` methods generated from their fields (`parser/zz_generated_deepcopy.go`). It keeps the Go type of each `any` field, so an OAS 3.1 `type: [string, "null"]` stays a slice and a schema-or-bool field stays a `*Schema`, a `[]*Schema` or a `bool`. A JSON round trip would lose both and drop fields tagged `json:"-"`. Measured by `BenchmarkDeepCopy`.
 
-| Operation | Time | Memory | Allocations |
-|-----------|------|--------|-------------|
-| Path matching (small spec) | 210 ns | 528 B | 8 |
-| Path matching (large spec) | 502 ns | 528 B | 8 |
-| With JSON body | 455 ns | 1.5 KB | 16 |
-| Response validation | 110 ns | 256 B | 2 |
+### 17.4 JSON Marshaling
 
-### 17.5 Benchmark Reliability
+Go's `encoding/json` cannot inline a map, so each parser type with an `Extra` map has a hand-written `MarshalJSON`. A value with no `Extra` entries takes a fast path through standard marshaling. One with entries builds a single map of its set fields, merges `Extra` into it and marshals once. Measured by `BenchmarkMarshalOAS3Document` (and `BenchmarkMarshalOAS3DocumentYAML` for YAML).
 
-File-based benchmarks can vary ±50% due to I/O variance. For reliable regression detection, use I/O-isolated benchmarks.
+### 17.5 Buffer Pools
 
-**Reliable Benchmarks:**
+Five `sync.Pool`s exist, in three packages, each internal to its package:
 
-| Package | Benchmark | Measures |
-|---------|-----------|----------|
-| [parser](#4-parser-package) | `BenchmarkParseCore` | Parsing logic only |
-| [joiner](#8-joiner-package) | `BenchmarkJoinParsed` | Joining logic only |
-| [validator](#5-validator-package) | `BenchmarkValidateParsed` | Validation logic only |
-| [fixer](#6-fixer-package) | `BenchmarkFixParsed` | Fixing logic only |
-| [converter](#7-converter-package) | `BenchmarkConvertParsed*` | Conversion logic only |
-| [differ](#10-differ-package) | `BenchmarkDiff/Parsed` | Diffing logic only |
-| [walker](#14-walker-package) | `BenchmarkWalk/Parsed` | Walking logic only |
+- **parser** (`parser/pool.go`): `bytes.Buffer`s for the fast marshaling path, starting at 4 KB. A buffer grown past 1 MB is left for the garbage collector rather than returned. Measured by `BenchmarkMarshalBufferPool`.
+- **generator** (`generator/pool.go`): buffers for template output, in 8, 32 and 64 KB tiers; template execution takes the 32 KB tier. Measured by `BenchmarkTemplateBuffer_WithPool`.
+- **walker** (`walker/context.go`): the `WalkContext` passed to each handler is taken from a pool and cleared on release, so a handler must not keep it after returning. Measured by `BenchmarkWalk_WithPooling`.
 
-### 17.6 Memory Optimization: sync.Pool (v1.45.0)
+Each pool resets what it hands out.
 
-The parser and generator packages use `sync.Pool` to reduce GC pressure:
+### 17.6 Mutable Input for the Fixer
 
-**Marshal Buffer Pool** (parser):
+The fixer copies its input before changing it, so the caller's document is untouched. `fixer.WithMutableInput(true)` (or `Fixer.MutableInput`) hands ownership to the fixer, which then changes the document in place and skips the copy. Use it when the caller made its own copy or chains fixer passes; the original must not be used afterwards. `BenchmarkFixParsed` measures the default, copying path; no benchmark measures the mutable path separately.
 
-- Reuses `bytes.Buffer` for JSON/YAML marshaling
-- Up to 36% fewer allocations for large documents
-- 78x faster buffer acquisition vs allocation
+### 17.7 Validator Reference Lookups on Demand
 
-**Template Buffer Pool** (generator):
+A validator message about a reusable component can name the operations that use it. The validator does not work this out up front. On the first lookup under a component it reads the document once, recording only direct references, then searches those references backwards from the component (`validator/ref_tracker.go`). A run with no such issue pays nothing, and one with issues costs one pass plus one search per component asked about, instead of following every operation to every schema it reaches. `BenchmarkValidateParsedSchemaRing` measures it on a document whose operations all reach a ring of schemas, with and without an issue under a component.
 
-- Tiered pools (8KB/32KB/64KB) based on operation count
-- Prevents oversized allocations during code generation
+### 17.8 Walker Pruning
 
-**Design Decisions:**
+Before a walk, the walker computes which kinds of node its registered handlers can be called for (`walker/prune.go`), and it skips any subtree in which none of them could be called. A walk with only an operation handler does not descend into schemas, examples or media types. Measured by `BenchmarkWalkOperationsOnly`, on a document whose bulk lies where the walk has no handler, and by `BenchmarkWalkSchemaOnly` and `BenchmarkWalkNoHandlers`.
 
-- All pools are internal (package-private)
-- Reset-on-get pattern ensures clean state
-- Size guards prevent memory leaks from oversized objects
-- 7 planned pools were cut (YAGNI) due to use-after-put risks
+### 17.9 Running Benchmarks
 
-Capacity decisions are data-driven from corpus analysis of 10 real-world OpenAPI specs (19,147 operations, 360,577 schemas).
+`make bench` runs the benchmarks of parser, validator, fixer, httpvalidator, converter, joiner, differ, generator and builder with `-benchmem` (`make bench-overlay` runs the overlay ones, and walker's run with `go test -bench=. -benchmem ./walker`); `make bench-corpus` runs the corpus benchmarks, which need the `corpus` build tag and the downloaded corpus (`make corpus-download`) and use a lot of memory.
 
-### 17.7 ⚡ JSON Fast-Path (v1.47.0)
+Two rules apply when reading results:
 
-The parser now automatically uses an optimized path for JSON input that bypasses YAML AST overhead.
+- **Prefer the benchmarks that do no file I/O.** A benchmark that reads a file on every iteration (`BenchmarkParse`, `BenchmarkJoin`) varies with filesystem state; the `*Core`, `*Bytes` and `*Parsed` benchmarks do not.
+- **Trust allocations per operation over time per operation.** The benchmark files committed under `benchmarks/` are produced in CI, which runs each package in its own job, and the jobs land on machines with different CPUs: the file for the release this paper describes was measured on four CPU models. Time is not comparable across those files; allocations are. To compare two revisions for time, run both on one machine, alternating which runs first over several rounds, and compare with `benchstat`.
 
-| Metric                   | Standard Path | JSON Fast-Path | Improvement    |
-|--------------------------|---------------|----------------|----------------|
-| Parse time (large specs) | ~2.5s         | ~0.3s          | ~88% reduction |
-| Memory allocation        | ~750MB        | ~50MB          | ~93% reduction |
-
-The fast-path activates automatically when:
-
-- ✅ Input is detected as JSON format
-- ✅ Source map building is disabled
-- ✅ Order preservation is disabled
-
-### 17.8 🚀 PathBuilder Optimization (v1.48.0-v1.48.1)
-
-A new internal `pathutil` package provides efficient incremental path building using push/pop semantics, eliminating allocations during recursive document traversal.
-
-| Operation              | fmt.Sprintf | PathBuilder | Improvement    |
-|------------------------|-------------|-------------|----------------|
-| Deep path building     | ~1-2μs      | ~200-300ns  | ~6-8x faster   |
-| Path without String()  | ~200-300ns  | ~20-50ns    | ~4-10x faster  |
-| SchemaRef building     | ~30-50ns    | ~5-10ns     | ~5x faster     |
-
-The v1.48.1 release migrated the validator, fixer, builder, and joiner packages to use `pathutil` for all internal ref string building, reducing hot path allocations by ~5-15%.
-
-### 17.9 ⚠️ Mutable Input Mode (v1.48.0)
-
-The fixer's `WithMutableInput(true)` option eliminates defensive copying when chaining multiple fix passes:
-
-| Scenario           | Standard | WithMutableInput   | Improvement  |
-|--------------------|----------|--------------------|--------------|
-| Chained fix passes | 2× copy  | 1× copy            | 50% memory   |
-| Large spec fixes   | Baseline | 10-30% less memory | Significant  |
-
-### 17.10 🔍 Streaming Extension Extraction (v1.49.0)
-
-Vendor extension extraction was optimized with a `bytes.Contains` pre-check for `"x-` before expensive JSON parsing. This eliminates allocations entirely for documents without vendor extensions.
-
-| Scenario | Before | After | Improvement |
-|----------|--------|-------|-------------|
-| No extensions (common case) | ~2,818 ns | ~186 ns | 15x faster |
-| Allocations (no extensions) | Baseline | 0 | Zero-alloc |
-
-### 17.11 🧠 Direct Map-to-Struct Decoding (v1.51.0)
-
-Reference resolution previously used a `map → JSON bytes → struct` roundtrip that doubled peak memory. Code-generated `decodeFromMap` methods now decode `map[string]any` directly to typed structs for all 29 OAS types, eliminating the intermediate `[]byte` allocation. Combined with a `ShallowCopy` optimization that skips deep copy for non-circular references, this significantly reduces memory usage when resolving references in large specifications.
+The published results are on the [benchmarks page](benchmarks.md).
 
 ---
 
 ## 18. Real-World Validation
 
-The oastools test suite runs against a corpus of 24 public API documents spanning OAS 2.0 through 3.2, JSON and YAML, and sizes from 2 KB to 45 MB (Microsoft Graph).
+oastools is checked against a corpus of 24 public API documents, from a 2 KB OpenAPI Initiative example to Microsoft Graph at 45 MB.
 
 ### 18.1 Test Corpus
 
-The list is `internal/corpustest/sources.json`. Each document from GitHub is pinned to a commit, and every document carries a sha256 that the download verifies, so a comparison between two revisions of oastools is never a comparison between two revisions of an upstream document. Four documents are OAS 2.0 (Petstore, Harbor, Docker Engine, Kubernetes), nine are 3.0, seven are 3.1 and four are 3.2. Docker Engine and GitHub each appear in two versions pinned to one commit.
+The list is `internal/corpustest/sources.json`. Every entry carries a sha256 that the download verifies, and each document taken from a GitHub repository is pinned to a commit, so a comparison between two revisions of oastools is never a comparison between two revisions of an upstream document.
 
-### 18.2 Corpus Access
+| Version | Count | Documents |
+|---------|-------|-----------|
+| OAS 2.0 | 4 | Petstore, Harbor, Docker Engine, Kubernetes |
+| OAS 3.0 | 9 | Petstore 3.0, PayPal Invoicing, Box, Plaid, Asana, DigitalOcean, Stripe, GitHub, Microsoft Graph |
+| OAS 3.1 | 7 | Petstore 3.1, Scalar Galaxy, US National Weather Service, Adyen Checkout, Discord, OpenAI, GitHub (next) |
+| OAS 3.2 | 4 | two OpenAPI Initiative flight examples, Train Travel, Docker Engine |
 
-Five small documents are committed under `testdata/corpus/vendored/`. The rest are downloaded into a local cache:
+Docker Engine and GitHub each appear twice, both versions pinned to one commit. Five small documents (the three Petstores and the two flight examples) are committed under `testdata/corpus/vendored/`; the rest are downloaded into a local cache.
+
+### 18.2 Records
+
+Each document has a record in `testdata/corpus/records/`: a text file of what oastools reports for it. A record starts with the document's manifest entry and then has one section per step, each starting from one parse:
+
+- `parse`: errors, warnings, the path, operation and schema counts, and the sha256 of the document written back
+- `validate (strict)`: every error and warning
+- `fix`, with the default fix types and with all of them: the fixes, and the output read back
+- `convert`: one section for each of 2.0, 3.0.3, 3.1.0 and 3.2.0 whose minor version differs from the document's, with the issues and the output parsed and validated again
+- `generate`: counts, issues, and one sha256 over the generated Go files
+- `diff with itself`
+- `join with itself`: collisions, warnings, counts, and what differ reports between the source and the join
+
+A step the code refuses records the refusal. A list longer than 40 lines is summarized by kind with a sha256 over the full list, so any change to any line changes the record. The format is described in `testdata/corpus/records/README.md`.
 
 ```bash
-make corpus-download   # fetch what is missing, replace a stale download, verify every checksum
-make corpus-update     # move each pin to its branch head and rewrite the list
-make corpus-check      # compare what seven commands report with testdata/corpus/records/
-make corpus-record     # rewrite those records after a change in behavior
+make corpus-download   # fetch what is missing, verify every checksum
+make corpus-check      # compare each cached document's record with the committed one
+make corpus-record     # rewrite the records after an intended change in behavior
 ```
 
-### 18.3 Testing Coverage
-
-The corpus exercises key functionality across packages. [Parser](#4-parser-package) testing covers format detection (JSON and YAML), reference resolution (local and external), version detection ([2.0](https://spec.openapis.org/oas/v2.0.html) through [3.2](https://spec.openapis.org/oas/v3.2.0.html)), large document handling, and circular reference detection. [Validator](#5-validator-package) testing covers structural validation, semantic validation, strict mode validation, and source map integration. [Converter](#7-converter-package) testing covers OAS 2.0 to 3.x upgrade, OAS 3.x to 2.0 downgrade, and issue tracking. [Joiner](#8-joiner-package) testing covers multi-document merging, collision handling, and reference rewriting. [Differ](#10-differ-package) testing covers breaking change detection and change categorization. [Generator](#11-generator-package) testing covers client generation, server generation, security code generation, and OAuth2 flow generation.
+A change in what oastools does to a document shows up as a diff of its record, which is reviewed with the code change. CI has only the five committed documents, so on every pull request it compares their records; `make corpus-check` compares all 24 where the downloaded documents are present.
 
 ---
 
 ## 19. CLI Reference
 
-oastools provides a comprehensive command-line interface for all major operations.
-
 ### 19.1 Installation
 
-**Homebrew:**
-
 ```bash
-brew install erraggy/oastools/oastools
-```
-
-**Go Install:**
-
-```bash
-go install github.com/erraggy/oastools/cmd/oastools@latest
+brew install erraggy/oastools/oastools                       # Homebrew (macOS, Linux)
+go install github.com/erraggy/oastools/cmd/oastools@latest  # Go 1.26 or later
 ```
 
 ### 19.2 Commands
 
-**Parse:**
+| Command | Purpose | Example |
+|---------|---------|---------|
+| `validate` | Validate a document against the version it declares | `oastools validate --strict openapi.yaml` |
+| `fix` | Fix common errors | `oastools fix --prune-schemas -o fixed.yaml openapi.yaml` |
+| `convert` | Convert between OAS versions | `oastools convert -t 3.1.0 -o openapi.yaml swagger.yaml` |
+| `diff` | Compare two documents | `oastools diff --breaking v1.yaml v2.yaml` |
+| `generate` | Generate a Go client, server or types (`-o` is required) | `oastools generate --client -o ./client openapi.yaml` |
+| `join` | Join several documents | `oastools join --path-strategy fail --schema-strategy rename-right -o merged.yaml users.yaml orders.yaml` |
+| `overlay` | Apply (`apply`) or check (`validate`) an Overlay | `oastools overlay apply -s openapi.yaml -o production.yaml changes.yaml` |
+| `parse` | Parse a document and print its structure | `oastools parse --resolve-refs openapi.yaml` |
+| `walk` | Query operations, schemas, parameters, responses, security schemes or paths | `oastools walk operations --method get openapi.yaml` |
+| `mcp` | Start the [MCP server](#15-mcp-server) over stdio | `oastools mcp` |
+| `version` | Print the version | `oastools version` |
+
+A command that reads one document takes a file path, a URL, or `-` for stdin (`overlay apply` takes `-s -`), and a command that writes a document keeps the input's format (JSON or YAML). Flags belong to their command: there are no global flags, and `-q` (quiet, for pipelines) is accepted by `validate`, `fix`, `convert`, `join`, `parse`, `walk` and the `overlay` subcommands; `diff` and `generate` have none. `join` takes a separate strategy for each kind of collision: `-path-strategy`, `-schema-strategy`, `-component-strategy` and `-extension-strategy`.
 
 ```bash
-oastools parse openapi.yaml
-oastools parse --resolve-refs openapi.yaml
-oastools parse --source-map openapi.yaml
+oastools fix -q api.yaml | oastools convert -q -t 3.1.0 - | oastools validate -q -
 ```
 
-**Validate:**
+### 19.3 Exit Codes
 
-```bash
-oastools validate openapi.yaml
-oastools validate --strict openapi.yaml
-oastools validate -q openapi.yaml  # Quiet mode
-```
+Every command exits 0 on success and 1 on failure. `validate`, `parse` and `overlay validate` exit 1 when the document or overlay has errors. Three more exit 1 for a result a script should notice: `diff --breaking` when it finds a breaking change, `fix` when the document still has errors no fix covers (the fixed document is still written), and `convert` when it reports a critical issue (with `--strict`, any warning too).
 
-**Fix:**
-
-```bash
-oastools fix openapi.yaml
-oastools fix --infer openapi.yaml  # With type inference
-oastools fix --prune-schemas openapi.yaml  # Remove unused schemas
-oastools fix -o fixed.yaml openapi.yaml  # Output to file
-```
-
-**Convert:**
-
-```bash
-oastools convert -t 3.1.0 swagger.yaml
-oastools convert -t 2.0 openapi.yaml  # Downgrade
-oastools convert -t 3.1.0 -o converted.yaml swagger.yaml
-```
-
-**Join:**
-
-```bash
-oastools join api1.yaml api2.yaml api3.yaml
-oastools join --strategy accept-left *.yaml
-oastools join -o combined.yaml users.yaml orders.yaml
-```
-
-**Overlay:**
-
-```bash
-oastools overlay apply -s openapi.yaml changes.yaml
-oastools overlay apply --dry-run -s openapi.yaml changes.yaml
-oastools overlay apply --strict -s openapi.yaml changes.yaml
-```
-
-**Diff:**
-
-```bash
-oastools diff v1.yaml v2.yaml
-oastools diff --breaking v1.yaml v2.yaml  # Breaking changes only
-oastools diff --format json v1.yaml v2.yaml
-```
-
-**Generate:**
-
-```bash
-oastools generate -client -p petstore openapi.yaml
-oastools generate -server -server-all -p petstore openapi.yaml
-oastools generate -client -server -oauth2-flows -p petstore openapi.yaml
-oastools generate -client -security-enforce -credential-mgmt -p petstore openapi.yaml
-```
-
-**Walk (v1.50.0+):**
-
-```bash
-oastools walk operations openapi.yaml                  # List all operations
-oastools walk operations --method GET openapi.yaml     # Filter by method
-oastools walk schemas --type object openapi.yaml       # Filter schemas by type
-oastools walk parameters --in query openapi.yaml       # Filter by location
-oastools walk responses --status 2xx openapi.yaml      # Wildcard status codes
-oastools walk security openapi.yaml                    # List security schemes
-oastools walk paths --path '/pets/*' openapi.yaml      # Glob pattern matching
-```
-
-Walk subcommands support `--format` (text/json/yaml), `--detail` for full output, `--extension` for vendor extension filtering, and `--resolve-refs` for `$ref` resolution.
-
-**MCP (v1.51.0+):**
-
-```bash
-oastools mcp  # Start MCP server over stdio
-```
-
-The MCP command launches a [Model Context Protocol](https://modelcontextprotocol.io/) server that exposes all oastools capabilities as tools. See [§15. MCP Server](#15-mcp-server) for details.
-
-### 19.3 Global Flags
-
-| Flag | Description |
-|------|-------------|
-| `-h, --help` | Show help |
-| `-v, --version` | Show version |
-| `-q, --quiet` | Suppress informational output |
-| `--no-color` | Disable colored output |
+Every flag, output format and example is in the [CLI reference](cli-reference.md).
 
 ---
 
 ## 20. API Design Patterns
 
-oastools provides two complementary API styles for different use cases.
+### 20.1 Two API Styles
 
-### 20.1 Functional Options Pattern
+Most packages offer their operations in two forms.
 
-Best for one-off operations with explicit configuration.
+**Functional options**, for a single call with its configuration written beside it:
 
 ```go
 result, err := parser.ParseWithOptions(
@@ -2180,11 +1462,7 @@ result, err := parser.ParseWithOptions(
 )
 ```
 
-**Advantages:** Self-documenting, compile-time safety, easy to extend.
-
-### 20.2 Struct-Based Pattern
-
-Best for batch processing with shared configuration.
+**A configured struct**, for many calls with one configuration:
 
 ```go
 p := parser.New()
@@ -2193,248 +1471,191 @@ p.ValidateStructure = true
 
 for _, file := range files {
     result, err := p.Parse(file)
-    // Process result
+    // ...
 }
 ```
 
-**Advantages:** Reusable configuration, lower allocation overhead for multiple operations.
+`New()` sets the defaults, and the exported fields are the same settings the options set.
 
-### 20.3 Pre-Parsed Pattern
+### 20.2 Parse Once
 
-Best for pipeline processing where multiple operations apply to the same document.
+Every package that reads a document has an entry point taking a `parser.ParseResult`: `ValidateParsed`, `FixParsed`, `ConvertParsed`, `JoinParsed`, `DiffParsed`, `GenerateParsed`, `ApplyParsed`, `httpvalidator.New`, or the `WithParsed` option (`WithSourceParsed` and `WithTargetParsed` in `differ`, `WithSpecParsed` in `overlay`). A file path or bytes passed to the convenience form are parsed and handed to the same entry point. [17.1](#171-pre-parsed-workflow-optimization) gives the cost this saves.
 
-```go
-parsed, _ := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
+### 20.3 Chaining with ToParseResult
 
-// All subsequent operations skip parsing
-valResult, _ := validator.ValidateWithOptions(validator.WithParsed(*parsed))
-fixResult, _ := fixer.FixWithOptions(fixer.WithParsed(*parsed))
-genResult, _ := generator.GenerateWithOptions(
-    generator.WithParsed(*parsed),
-    generator.WithClient(true),
-)
-```
-
-### 20.4 Error Handling Pattern
-
-Consistent error handling across all packages using [oaserrors](#16-error-handling-with-oaserrors).
+The results of `validator`, `fixer`, `converter`, `joiner`, `differ` and `overlay` have a `ToParseResult()` method, so the output of one step is the input of the next without being written and parsed again:
 
 ```go
-result, err := someOperation()
+parsed, err := parser.ParseWithOptions(parser.WithFilePath("swagger.yaml"))
 if err != nil {
-    // Check category with errors.Is
-    if errors.Is(err, oaserrors.ErrParse) {
-        // Handle parse error
-    }
-    
-    // Extract details with errors.As
-    var refErr *oaserrors.ReferenceError
-    if errors.As(err, &refErr) {
-        fmt.Printf("Failed ref: %s\n", refErr.Ref)
-    }
-    
     return err
 }
+fixed, err := fixer.FixWithOptions(fixer.WithParsed(*parsed))
+if err != nil {
+    return err
+}
+converted, err := converter.ConvertWithOptions(
+    converter.WithParsed(*fixed.ToParseResult()),
+    converter.WithTargetVersion("3.1.0"),
+)
+if err != nil {
+    return err
+}
+report, err := validator.ValidateWithOptions(validator.WithParsed(*converted.ToParseResult()))
 ```
+
+### 20.4 Refusals at the Parsed Entry Point
+
+A package that refuses a document does so in its parsed entry point (`ConvertParsed`, `JoinParsed`, `GenerateParsed`, `DiffParsed`, `FixParsed`, `ApplyParsed`, `httpvalidator.New`), not in the wrapper that reads a file. A caller holding a `ParseResult`, one reading from stdin and one passing a path all meet the same check. [16.1](#161-failed-parse-and-parse-with-faults) lists what each package refuses.
+
+### 20.5 Results Hold Findings, Errors Mean Failure
+
+An operation returns an error when it could not run, refused its input, or was told to fail on a finding (the converter's strict mode). What it found is in its result: `ValidationResult.Errors` and `Warnings`, `ConversionResult.Issues`, `FixResult.Fixes`, `DiffResult.Changes`, `JoinResult.StructuredWarnings`. A document that fails validation is a successful call with `Valid` set to false. See [Error Handling](#16-error-handling-with-oaserrors) for the error types.
 
 ---
 
 ## 21. Security Considerations
 
-oastools incorporates several security measures to protect against common vulnerabilities.
+oastools reads documents it cannot trust. The [security policy](https://github.com/erraggy/oastools/blob/main/SECURITY.md) names the areas of most interest (crashes, hangs or unbounded memory on a crafted document; `$ref` resolution that reads unintended files or makes unintended requests; injection into generated code; the MCP server) and says how to report a vulnerability privately. This section takes each surface in turn: the defence and where it lives.
 
-### 21.1 Path Traversal Protection
+### 21.1 References
 
-External file references are validated to prevent path traversal attacks.
-
-```go
-resolver := parser.NewRefResolver("/base/path", 0, 0, 0)
-// Attempting to resolve "../../../etc/passwd" will fail with ErrPathTraversal
-```
-
-The resolver ensures resolved paths remain within the allowed base directory, even on Windows with path variations.
-
-### 21.2 HTTP Reference Control
-
-Remote URL resolution is disabled by default and requires explicit opt-in.
+**Files.** A file `$ref` resolves only inside a directory the caller named, and reads go through `os.OpenRoot`, so neither `..` nor a symlink leaves it (`parser/resolver.go`, `readConfined`). `Parse` uses the directory of the file it was given. Bytes, a reader and a URL have no location of their own, so `ParseBytes` and `ParseReader` resolve file refs only under `WithBaseDir` (or `Parser.BaseDir`), an empty `BaseDir` refuses every file ref, and a document fetched by URL resolves none (GitHub security advisory GHSA-g5qm-38v2-7wx4). A ref that names a path outside the base with `..` fails with a `ReferenceError` matching `oaserrors.ErrPathTraversal`. A ref that reaches outside through a symlink is refused by `os.OpenRoot` with a plain read error. During a parse either one is a warning naming the ref.
 
 ```go
 result, err := parser.ParseWithOptions(
-    parser.WithFilePath("api.yaml"),
-    parser.WithResolveHTTPRefs(true),  // Explicit opt-in required
+    parser.WithBytes(data),
+    parser.WithResolveRefs(true),
+    parser.WithBaseDir("/srv/specs"), // without this, every file $ref is refused
 )
 ```
 
-### 21.3 Resource Limits
+**HTTP.** HTTP and HTTPS refs are resolved only with `WithResolveHTTPRefs(true)`. A relative ref inside a fetched document resolves against that document's URL, on the same host. The parser does not filter addresses itself; a caller that needs that passes a client with `WithHTTPClient`, as the MCP server does.
 
-Configurable limits prevent resource exhaustion.
+**Bounds.** Every expansion has a limit (`parser/resolver.go`, `parser/parser.go`):
 
-| Limit | Default | Purpose |
-|-------|---------|---------|
-| `MaxRefDepth` | 100 | Prevents stack overflow from deep/circular refs |
-| `MaxCachedDocuments` | 100 | Limits memory usage for external docs |
-| `MaxFileSize` | 10 MB | Prevents memory exhaustion from large files |
+| Limit | Default | Bounds |
+|-------|---------|--------|
+| Input size (`MaxInputSize`) | 100 MiB | the primary document, from any source |
+| `MaxFileSize` | 10 MiB | each external file or URL a `$ref` reads |
+| `MaxRefDepth` | 100 | nested `$ref` resolution |
+| `MaxCachedDocuments` | 100 | external documents held during resolution |
+| `MaxResolvedNodes` | 5,000,000 | values resolution may walk, since inlining a shared `$ref` at every use can grow a small document exponentially |
 
-### 21.4 PKCE for OAuth2
+When resolution reaches `MaxResolvedNodes` the document is returned with its refs as written and a warning. A file or URL that failed to load is remembered for the rest of the pass, so one dead reference used many times costs one attempt.
 
-Generated OAuth2 code uses [PKCE (RFC 7636)](https://datatracker.ietf.org/doc/html/rfc7636) for authorization code flows, preventing authorization code interception attacks.
+### 21.2 YAML
 
-```go
-// Generated code includes PKCE support
-verifier, challenge := GeneratePKCE()
-authURL := oauth2Client.GetAuthorizationURLWithPKCE(state, challenge)
-```
+The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse builds its map with the library's own pairwise check switched off. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
 
-### 21.5 Credential Management
+### 21.3 Generated Code
 
-Generated credential management systems avoid hardcoding secrets.
+Text from a specification reaches generated Go as a string literal through `quote` (`strconv.Quote`) or `tagLiteral`, as a comment through `oneLine`, or as an identifier through the naming functions, so a description or a name cannot close a string or a comment (GitHub security advisory GHSA-6r5q-pr6q-c6hm). `generator/injection_test.go` places a hostile value at each specification site in turn and parses every generated file with `go/parser`. A property, query parameter or discriminator name that `encoding/json` cannot carry in a struct tag is refused, not sanitized, since `encoding/json` would otherwise send the field under its Go name. A generated file name containing a path separator is refused when files are written.
 
-```go
-// Credential chain allows secure secret retrieval
-provider := NewCredentialChain(
-    NewEnvCredentialProvider("API_KEY"),
-    NewVaultCredentialProvider(vaultClient),
-)
-```
+Generated OAuth 2.0 code includes PKCE helpers ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)), and generated clients default to an `http.Client` with a 30-second timeout.
 
-### 21.6 Security Hardening (v1.52.0)
+### 21.4 Overlays
 
-Version 1.52.0 introduced a comprehensive security audit addressing 7 High and 19 Medium severity findings across five attack surfaces.
+A value an overlay places into a document is copied at every placement, since a shared map becomes a cycle once a later action edits it, and a cycle would end the process with a stack overflow. Before modifying anything, JSONPath evaluation collects its matches and handles descendants before ancestors, so an update that adds nodes cannot match its own additions. Recursive descent stops at a depth of 500.
 
-**MCP Server:**
+### 21.5 HTTP Validator
 
-- Output path sanitization with `filepath.Clean`, `..` traversal rejection, and symlink checks
-- SSRF protection blocking private, loopback, and link-local IP addresses (opt-out via `OASTOOLS_ALLOW_PRIVATE_IPS`)
-- Input size bounds (10 MiB inline content limit)
-- Pagination safety (limit capped at 1000)
-- Error sanitization stripping filesystem paths from error messages
+Request and response bodies are read up to 10 MiB by default (`WithMaxBodySize`), and a larger body is reported as an error. Compiled `pattern` expressions are cached up to 1,000 entries, after which the cache is cleared. Patterns are compiled with Go's `regexp`, whose matching time is linear in the input.
 
-**Parser & Resolver:**
+### 21.6 MCP Server
 
-- Input size limit of 100 MiB (configurable via parser option)
-- HTTP fetch response size wrapped with `io.LimitReader`
-- Redirect safety with custom `CheckRedirect` validation
-- Same-origin enforcement for relative reference resolution
+The server fetches URLs through a client that refuses private, loopback, link-local and reserved addresses, on the first request and on every redirect, unless `OASTOOLS_ALLOW_PRIVATE_IPS` is set (`internal/mcpserver/safeclient.go`). Inline content is limited to 10 MiB, `limit` to 1,000 and a join to 20 documents. The convert, fix, join and overlay_apply tools write through `pathutil.WriteFile` (below). The generate tool cleans the output directory and refuses a symlink there, then writes each file with `os.WriteFile`, so that check and the write are two steps. A `file` input may name any regular file the server's process can read. A generated package name must match `[a-z][a-z0-9_]*`, and absolute paths under common system and home directories are replaced by `<path>` in error messages. See [MCP Server](#15-mcp-server).
 
-**HTTP Validator:**
+### 21.7 Output Paths
 
-- Body size limits (10 MiB default, configurable via `WithMaxBodySize()`)
-- Concurrent pattern cache replaced with `sync.Map` and 1000-entry size cap
-- `additionalProperties: false` enforcement for unexpected properties
-- Error sanitization using `%q` formatting and 200-character truncation for user-supplied values
+The CLI's `convert`, `fix`, `join` and `overlay apply` clean the `-o` path and refuse it if it is a symlink (`RejectSymlinkOutput` in `cmd/oastools/commands/common.go`), and `join` refuses an output path that names one of its inputs. The check and the write are two steps.
 
-**Generator:**
-
-- Path traversal prevention with `[a-z0-9_]` allowlist and `filepath.Base` safety
-- Comment injection prevention through `cleanDescription` sanitization
-- Generated clients default to `&http.Client{Timeout: 30 * time.Second}`
-- OAuth2/OIDC URL scheme validation in generated code
-- Discriminator JSON name escaping
-
-**Cross-Cutting:**
-
-- Symlink safety via `os.Lstat` checks before file writes
-- JSONPath recursion depth cap at 500
-- Stdlib replacement sweep for hand-rolled form parsing
-- Dependency update: `go-sdk` v1.3.0 → v1.3.1 (case-sensitive JSON unmarshaling security patch)
+The MCP server's writes go through `internal/pathutil`: `SanitizeOutputPath` cleans the path and refuses a symlink, and `WriteFile` opens the parent directory with `os.OpenRoot`, opens the file without truncating it, and compares it with an `Lstat` of the name before truncating, so a symlink put in place between the check and the write is refused.
 
 ---
 
 ## 22. Conclusion
 
-oastools represents a comprehensive solution for OpenAPI tooling in the Go ecosystem. Its strengths lie in several key areas.
+oastools reads, checks, changes and produces OpenAPI documents in Go, from OAS 2.0 through 3.2.1 and the Overlay Specification 1.0.0. The packages can be used alone or together, and they pass a single `parser.ParseResult` between them, so a pipeline parses once.
 
-**Complete OAS Coverage:** Supporting versions [2.0](https://spec.openapis.org/oas/v2.0.html) through [3.2.1](https://spec.openapis.org/oas/v3.2.1.html) ensures compatibility with both legacy and cutting-edge specifications, including the latest [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core.html) alignment and streaming capabilities.
+The design choices that matter to a user:
 
-**Native Overlay Support:** First-class implementation of the [OpenAPI Overlay Specification v1.0.0](https://spec.openapis.org/overlay/v1.0.0.html) enables declarative transformations that integrate throughout the toolkit.
+- **What the document says is kept.** A value of the wrong type is reported at its path instead of coerced, an empty value the author wrote is written back, and a conversion that cannot carry something reports it rather than approximating it.
+- **Each rule has one owner.** Reference reading, media type choice, parameter merging, case folding and naming rules each live in one internal package that the others call, so two packages cannot disagree about them.
+- **Untrusted input is bounded.** File references stay in a named directory, HTTP references are opt-in, every expansion has a limit, and generated code quotes every string it takes from a specification.
+- **Behavior is recorded.** What seven commands report for each of 24 public documents is committed as text, and a change in behavior shows up as a diff.
 
-**Performance Optimization:** The parse-once pattern, code-generated deep copy methods, JSON fast-path, and streaming extension extraction deliver 8-54x speedups for common workflows with up to 93% memory reduction for large JSON specifications.
-
-**Security-First Design:** Comprehensive [OAuth2](https://datatracker.ietf.org/doc/html/rfc6749), [PKCE](https://datatracker.ietf.org/doc/html/rfc7636), and OIDC support in generated clients, combined with v1.52.0 security hardening across the MCP server, parser, validator, and generator, addresses both code generation security and runtime protection.
-
-**AI-Assisted Development:** The built-in [MCP server](#15-mcp-server) exposes all 17 tools over the [Model Context Protocol](https://modelcontextprotocol.io/), enabling AI development environments to query, validate, transform, and generate code from OpenAPI specifications with configurable caching and pagination.
-
-**Minimal Dependencies:** Only `go.yaml.in/yaml/v4`, `golang.org/x/text`, `golang.org/x/tools`, and `github.com/modelcontextprotocol/go-sdk` are required, minimizing attack surface and build complexity.
-
-**Battle-Tested Quality:** A corpus of 24 public API documents, from Microsoft Graph to Petstore, is run through parse, validate, fix, convert, generate, diff and join, and what each reports is recorded. CI compares the records of the five committed documents on every change, and `make corpus-check` compares all 24 where the downloaded ones are present.
-
-The modular architecture allows teams to adopt individual packages as needed while benefiting from seamless integration when using multiple components together. Whether parsing a simple specification, querying API structure with the walk command, validating runtime HTTP traffic, integrating with AI tools via MCP, or generating complete client/server implementations with security, oastools provides the foundation for robust API development in Go.
+The module requires `go.yaml.in/yaml/v4`, `golang.org/x/text`, `golang.org/x/tools` and `github.com/modelcontextprotocol/go-sdk`, with `github.com/stretchr/testify` for tests.
 
 ---
 
 ## 23. References
 
-### OpenAPI Initiative Specifications
+### 23.1 OpenAPI Initiative Specifications
 
 1. **OpenAPI Specification v2.0.** OpenAPI Initiative. [https://spec.openapis.org/oas/v2.0.html](https://spec.openapis.org/oas/v2.0.html)
-
 2. **OpenAPI Specification v3.0.0.** OpenAPI Initiative. [https://spec.openapis.org/oas/v3.0.0.html](https://spec.openapis.org/oas/v3.0.0.html)
-
 3. **OpenAPI Specification v3.0.3.** OpenAPI Initiative. [https://spec.openapis.org/oas/v3.0.3.html](https://spec.openapis.org/oas/v3.0.3.html)
-
 4. **OpenAPI Specification v3.0.4.** OpenAPI Initiative. [https://spec.openapis.org/oas/v3.0.4.html](https://spec.openapis.org/oas/v3.0.4.html)
-
 5. **OpenAPI Specification v3.1.0.** OpenAPI Initiative. [https://spec.openapis.org/oas/v3.1.0.html](https://spec.openapis.org/oas/v3.1.0.html)
-
 6. **OpenAPI Specification v3.1.2.** OpenAPI Initiative. [https://spec.openapis.org/oas/v3.1.2.html](https://spec.openapis.org/oas/v3.1.2.html)
-
 7. **OpenAPI Specification v3.2.0.** OpenAPI Initiative. [https://spec.openapis.org/oas/v3.2.0.html](https://spec.openapis.org/oas/v3.2.0.html)
+8. **OpenAPI Specification v3.2.1.** OpenAPI Initiative. [https://spec.openapis.org/oas/v3.2.1.html](https://spec.openapis.org/oas/v3.2.1.html)
+9. **OpenAPI Overlay Specification v1.0.0.** OpenAPI Initiative. [https://spec.openapis.org/overlay/v1.0.0.html](https://spec.openapis.org/overlay/v1.0.0.html)
 
-8. **OpenAPI Overlay Specification v1.0.0.** OpenAPI Initiative. [https://spec.openapis.org/overlay/v1.0.0.html](https://spec.openapis.org/overlay/v1.0.0.html)
+oastools reads every OAS release from 2.0 through 3.2.1: 2.0, 3.0.0 through 3.0.4, 3.1.0 through 3.1.2, 3.2.0 and 3.2.1. The entries above are the latest of each series and the first of each.
 
-### JSON Schema
+### 23.2 JSON Schema
 
-9. **JSON Schema: A Media Type for Describing JSON Documents (Draft 2020-12).** [https://json-schema.org/draft/2020-12/json-schema-core.html](https://json-schema.org/draft/2020-12/json-schema-core.html)
+10. **JSON Schema: A Media Type for Describing JSON Documents (Draft 2020-12).** [https://json-schema.org/draft/2020-12/json-schema-core.html](https://json-schema.org/draft/2020-12/json-schema-core.html)
 
-### IETF RFCs
+### 23.3 IETF RFCs
 
-10. **RFC 9535: JSONPath: Query Expressions for JSON.** IETF. [https://datatracker.ietf.org/doc/html/rfc9535](https://datatracker.ietf.org/doc/html/rfc9535)
+11. **RFC 3339: Date and Time on the Internet: Timestamps.** IETF. [https://datatracker.ietf.org/doc/html/rfc3339](https://datatracker.ietf.org/doc/html/rfc3339)
+12. **RFC 3986: Uniform Resource Identifier (URI): Generic Syntax.** IETF. [https://datatracker.ietf.org/doc/html/rfc3986](https://datatracker.ietf.org/doc/html/rfc3986)
+13. **RFC 6749: The OAuth 2.0 Authorization Framework.** IETF. [https://datatracker.ietf.org/doc/html/rfc6749](https://datatracker.ietf.org/doc/html/rfc6749)
+14. **RFC 6901: JavaScript Object Notation (JSON) Pointer.** IETF. [https://datatracker.ietf.org/doc/html/rfc6901](https://datatracker.ietf.org/doc/html/rfc6901)
+15. **RFC 7636: Proof Key for Code Exchange by OAuth Public Clients (PKCE).** IETF. [https://datatracker.ietf.org/doc/html/rfc7636](https://datatracker.ietf.org/doc/html/rfc7636)
+16. **RFC 8628: OAuth 2.0 Device Authorization Grant.** IETF. [https://datatracker.ietf.org/doc/html/rfc8628](https://datatracker.ietf.org/doc/html/rfc8628)
+17. **RFC 9110: HTTP Semantics.** IETF. [https://datatracker.ietf.org/doc/html/rfc9110](https://datatracker.ietf.org/doc/html/rfc9110)
+18. **RFC 9535: JSONPath: Query Expressions for JSON.** IETF. [https://datatracker.ietf.org/doc/html/rfc9535](https://datatracker.ietf.org/doc/html/rfc9535)
 
-11. **RFC 7636: Proof Key for Code Exchange (PKCE).** IETF. [https://datatracker.ietf.org/doc/html/rfc7636](https://datatracker.ietf.org/doc/html/rfc7636)
+RFC 3339 governs httpvalidator's `date-time` format check, RFC 3986 the URI grammar in `internal/uriref`, RFC 6901 every local `$ref`, RFC 9110 the case rules for header names, media types and methods, and RFC 9535 the overlay JSONPath (a subset). RFC 6749 and 7636 describe the OAuth 2.0 flows the generator writes clients for. RFC 8628 describes the device flow that OAS 3.2 declares and the validator checks; the generator writes no client for it.
 
-12. **RFC 6749: The OAuth 2.0 Authorization Framework.** IETF. [https://datatracker.ietf.org/doc/html/rfc6749](https://datatracker.ietf.org/doc/html/rfc6749)
+### 23.4 Go
 
-13. **RFC 3986: Uniform Resource Identifier (URI): Generic Syntax.** IETF. [https://datatracker.ietf.org/doc/html/rfc3986](https://datatracker.ietf.org/doc/html/rfc3986)
+19. **The Go Programming Language Specification.** [https://go.dev/ref/spec](https://go.dev/ref/spec)
+20. **Go 1.26 Release Notes.** [https://go.dev/doc/go1.26](https://go.dev/doc/go1.26)
 
-14. **RFC 6570: URI Template.** IETF. [https://datatracker.ietf.org/doc/html/rfc6570](https://datatracker.ietf.org/doc/html/rfc6570)
-
-### Go Language
-
-15. **The Go Programming Language Specification.** [https://go.dev/ref/spec](https://go.dev/ref/spec)
-
-16. **Go 1.26 Release Notes.** [https://go.dev/doc/go1.26](https://go.dev/doc/go1.26)
-
-### oastools Documentation
-
-17. **oastools GitHub Repository.** [https://github.com/erraggy/oastools](https://github.com/erraggy/oastools)
-
-18. **oastools API Documentation.** [https://pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)
-
-19. **oastools GitHub Pages.** [https://erraggy.github.io/oastools/](https://erraggy.github.io/oastools/)
-
-### Package Documentation
-
-| Package | pkg.go.dev | Deep Dive |
-|---------|------------|-----------|
-| parser | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/parser) | [Deep Dive](packages/parser.md) |
-| validator | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/validator) | [Deep Dive](packages/validator.md) |
-| fixer | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/fixer) | [Deep Dive](packages/fixer.md) |
-| converter | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/converter) | [Deep Dive](packages/converter.md) |
-| joiner | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/joiner) | [Deep Dive](packages/joiner.md) |
-| overlay | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/overlay) | [Deep Dive](packages/overlay.md) |
-| differ | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/differ) | [Deep Dive](packages/differ.md) |
-| generator | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/generator) | [Deep Dive](packages/generator.md) |
-| builder | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/builder) | [Deep Dive](packages/builder.md) |
-| httpvalidator | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator) | [Deep Dive](packages/httpvalidator.md) |
-| walker | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/walker) | [Deep Dive](packages/walker.md) |
-| oaserrors | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/oaserrors) | — |
-
-### Model Context Protocol
+### 23.5 Model Context Protocol
 
 21. **Model Context Protocol Specification.** [https://modelcontextprotocol.io/](https://modelcontextprotocol.io/)
-
 22. **Go MCP SDK.** [https://github.com/modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go-sdk)
+
+### 23.6 oastools Documentation
+
+23. **oastools GitHub Repository.** [https://github.com/erraggy/oastools](https://github.com/erraggy/oastools)
+24. **oastools API Documentation.** [https://pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)
+25. **oastools Documentation Site.** [https://erraggy.github.io/oastools/](https://erraggy.github.io/oastools/)
+26. **Security Policy.** [https://github.com/erraggy/oastools/blob/main/SECURITY.md](https://github.com/erraggy/oastools/blob/main/SECURITY.md)
+
+### 23.7 Package Documentation
+
+| Package | API | Deep dive |
+|---------|-----|-----------|
+| parser | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/parser) | [parser deep dive](packages/parser.md) |
+| validator | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/validator) | [validator deep dive](packages/validator.md) |
+| fixer | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/fixer) | [fixer deep dive](packages/fixer.md) |
+| converter | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/converter) | [converter deep dive](packages/converter.md) |
+| joiner | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/joiner) | [joiner deep dive](packages/joiner.md) |
+| overlay | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/overlay) | [overlay deep dive](packages/overlay.md) |
+| differ | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/differ) | [differ deep dive](packages/differ.md) |
+| generator | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/generator) | [generator deep dive](packages/generator.md) |
+| builder | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/builder) | [builder deep dive](packages/builder.md) |
+| httpvalidator | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator) | [httpvalidator deep dive](packages/httpvalidator.md) |
+| walker | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/walker) | [walker deep dive](packages/walker.md) |
+| oaserrors | [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/oaserrors) | none |
 
 ---
 
-*For the latest features, updates, and documentation, visit the [GitHub repository](https://github.com/erraggy/oastools) or the [documentation site](https://erraggy.github.io/oastools/).*
+*For the latest documentation, visit the [GitHub repository](https://github.com/erraggy/oastools) or the [documentation site](https://erraggy.github.io/oastools/).*
