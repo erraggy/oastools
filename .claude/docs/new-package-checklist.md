@@ -21,7 +21,7 @@ When adding a new package, ensure:
 
 4. **Documentation**
    - Update README.md
-   - Update benchmarks.md
+   - Add the package to the `Benchmarks` workflow matrix (`.github/workflows/benchmark.yml`) and to `make bench`
    - Update developer-guide.md
    - Update mkdocs.yml
    - Update CLAUDE.md (Public API list)
