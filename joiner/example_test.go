@@ -385,8 +385,8 @@ func Example_templateFunctions() {
 
 // Example_preParsedSourceNames demonstrates setting meaningful source names
 // when joining pre-parsed documents. This is the recommended workflow for
-// high-performance joining (150x faster than file-based joining) while
-// maintaining clear collision reports.
+// joining without reading each file again, while maintaining clear collision
+// reports.
 func Example_preParsedSourceNames() {
 	// Simulate fetching API specs from multiple microservices
 	// In practice, these would come from HTTP endpoints or a database
@@ -433,7 +433,7 @@ paths:
 		log.Fatal(err)
 	}
 
-	// Join pre-parsed documents (150x faster than file-based)
+	// Join pre-parsed documents
 	j := joiner.New(joiner.DefaultConfig())
 	result, err := j.JoinParsed([]parser.ParseResult{*usersResult, *ordersResult})
 	if err != nil {

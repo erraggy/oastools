@@ -47,7 +47,7 @@ func BenchmarkOperation(b *testing.B) {
 | fixer | `BenchmarkFixParsed` |
 | converter | `BenchmarkConvertParsed*` |
 | differ | `BenchmarkDiff/Parsed` |
-| walker | `BenchmarkWalk/Parsed` |
+| walker | `BenchmarkWalkSmallDocument`, `BenchmarkWalkMediumDocument` |
 
 See [BENCHMARK_UPDATE_PROCESS.md](../../BENCHMARK_UPDATE_PROCESS.md) for detailed guidance.
 
