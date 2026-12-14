@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -446,6 +447,9 @@ func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	}
 	if root.Kind == 0 {
 		return nil, &root, nil // an empty document
+	}
+	if err := yamlutil.UniqueKeys(&root); err != nil {
+		return nil, nil, err
 	}
 	retagKeysAsText(&root)
 	var out map[string]any

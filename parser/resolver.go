@@ -14,6 +14,7 @@ import (
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/oaserrors"
 	"go.yaml.in/yaml/v4"
 )
@@ -326,7 +327,7 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 
 		// Parse the external document
 		var extDoc map[string]any
-		if err := yaml.Unmarshal(data, &extDoc); err != nil {
+		if err := yamlutil.Unmarshal(data, &extDoc); err != nil {
 			return nil, r.failLoad(filePath, fmt.Errorf("failed to parse external file %s: %w", filePath, err))
 		}
 
@@ -407,7 +408,7 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 
 		// Parse the document (YAML parser handles both YAML and JSON)
 		var extDoc map[string]any
-		if err := yaml.Unmarshal(data, &extDoc); err != nil {
+		if err := yamlutil.Unmarshal(data, &extDoc); err != nil {
 			return nil, r.failLoad(urlStr, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
 		}
 

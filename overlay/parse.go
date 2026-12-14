@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -16,8 +17,8 @@ import (
 func ParseOverlay(data []byte) (*Overlay, error) {
 	var o Overlay
 
-	// yaml.Unmarshal handles both YAML and JSON
-	if err := yaml.Unmarshal(data, &o); err != nil {
+	// YAML decoding handles both YAML and JSON
+	if err := yamlutil.Unmarshal(data, &o); err != nil {
 		return nil, &ParseError{Cause: err}
 	}
 

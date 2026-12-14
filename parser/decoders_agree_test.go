@@ -598,3 +598,46 @@ paths:
 		})
 	}
 }
+
+// A mapping that repeats a key is refused before the YAML library builds an
+// error for each pair of repeats, which costs the square of their number.
+func TestRepeatedKeyIsRefusedCheaply(t *testing.T) {
+	doc := []byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+x-a:
+` + strings.Repeat("  k: 1\n", 5000))
+	for _, opts := range [][]Option{nil, {WithSourceMap(true)}, {WithResolveRefs(true)}} {
+		_, err := ParseWithOptions(append([]Option{WithBytes(doc)}, opts...)...)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, `line 7: mapping key "k" already defined at line 6`)
+		assert.Less(t, len(err.Error()), 2000)
+	}
+	allocated := testing.AllocsPerRun(3, func() { _, _ = ParseWithOptions(WithBytes(doc)) })
+	assert.Less(t, allocated, float64(20*5000), "allocations for 5000 repeats of one key")
+}
+
+// A file a $ref names is read with the same check.
+func TestRepeatedKeyInAReferencedFileIsRefusedCheaply(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "shared.yaml"), []byte("Pet:\n"+strings.Repeat("  type: object\n", 5000)), 0o600))
+	main := filepath.Join(dir, "openapi.yaml")
+	require.NoError(t, os.WriteFile(main, []byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pet: {$ref: "shared.yaml#/Pet"}
+`), 0o600))
+	var result *ParseResult
+	allocated := testing.AllocsPerRun(1, func() {
+		var err error
+		result, err = ParseWithOptions(WithFilePath(main), WithResolveRefs(true))
+		require.NoError(t, err)
+	})
+	assert.Less(t, allocated, float64(20*5000))
+	require.NotEmpty(t, result.Warnings)
+	assert.Contains(t, strings.Join(result.Warnings, "\n"), `mapping key "type" already defined at line 2`)
+}
