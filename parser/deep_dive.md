@@ -770,7 +770,7 @@ For most use cases, this overhead is negligible compared to the benefits of dete
 ## Best Practices
 
 1. **Parse once, use many** - Cache ParseResult for operations like validate, convert, diff
-2. **Use pre-parsed methods** - `ValidateParsed()`, `ConvertParsed()`, etc. are 9-150x faster
+2. **Use pre-parsed methods** - `ValidateParsed()`, `ConvertParsed()`, etc. are 8-54x faster
 3. **Check warnings for circular refs** - They indicate unresolved references
 4. **Enable HTTP refs carefully** - Only for trusted sources; use `WithInsecureSkipVerify` sparingly
 5. **Use DeepCopy for mutations** - Never modify the original parsed document

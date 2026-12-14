@@ -332,7 +332,7 @@ result, err := validator.ValidateWithOptions(
 **Validating Pre-Parsed Documents:**
 
 ```go
-// Parse once, validate multiple times (30x faster)
+// Parse once, validate multiple times (25x faster)
 parseResult, err := parser.ParseWithOptions(
     parser.WithFilePath("openapi.yaml"),
     parser.WithValidateStructure(true),
@@ -799,7 +799,7 @@ result, err := joiner.JoinWithOptions(
 )
 ```
 
-**Joining Pre-Parsed Documents (154x faster):**
+**Joining Pre-Parsed Documents (54x faster):**
 
 ```go
 // Parse documents once
@@ -1022,7 +1022,7 @@ fmt.Printf("Summary: %d breaking, %d warnings, %d info\n",
     result.BreakingCount, result.WarningCount, result.InfoCount)
 ```
 
-**Diffing Pre-Parsed Documents (81x faster):**
+**Diffing Pre-Parsed Documents (28x faster):**
 
 ```go
 // Parse documents once
@@ -1854,19 +1854,19 @@ if err != nil {
     log.Fatal(err)
 }
 
-// Validate (31x faster than validator.Validate)
+// Validate (25x faster than validator.Validate)
 valResult, _ := validator.ValidateWithOptions(
     validator.WithParsed(*parseResult),
     validator.WithIncludeWarnings(true),
 )
 
-// Convert (47x faster than converter.Convert)
+// Convert (21x faster than converter.Convert)
 convResult, _ := converter.ConvertWithOptions(
     converter.WithParsed(*parseResult),
     converter.WithTargetVersion("3.0.3"),
 )
 
-// Diff against another parsed document (81x faster than differ.Diff)
+// Diff against another parsed document (28x faster than differ.Diff)
 targetResult, _ := parser.ParseWithOptions(parser.WithFilePath("api-v2.yaml"))
 diffResult, _ := differ.DiffWithOptions(
     differ.WithSourceParsed(*parseResult),

@@ -37,7 +37,7 @@ The validator supports OAS 2.0 through OAS 3.2.1, automatically adapting its rul
 
 Understanding the distinction between parsing and validation is important. The parser converts YAML or JSON into structured Go types, performing basic syntax checking but minimal semantic validation. The validator then examines the parsed structure for specification compliance.
 
-This separation allows you to parse a document (which might have validation errors) to understand its structure, then validate it to identify issues. It also enables the 30x performance improvement when using `ValidateParsed` on pre-parsed documents.
+This separation allows you to parse a document (which might have validation errors) to understand its structure, then validate it to identify issues. It also enables the 25x performance improvement when using `ValidateParsed` on pre-parsed documents.
 
 ### Severity Levels
 
@@ -230,7 +230,7 @@ func main() {
 
 ### High-Performance Validation with Pre-Parsed Documents
 
-When integrating validation into a pipeline that also uses other oastools packages, parse once and reuse the result for 30x faster validation:
+When integrating validation into a pipeline that also uses other oastools packages, parse once and reuse the result for 25x faster validation:
 
 ```go
 package main
@@ -254,7 +254,7 @@ func main() {
         log.Fatalf("Parse failed: %v", err)
     }
     
-    // Validate using pre-parsed document (30x faster)
+    // Validate using pre-parsed document (25x faster)
     start := time.Now()
     valResult, err := validator.ValidateWithOptions(
         validator.WithParsed(*parseResult),
@@ -884,7 +884,7 @@ type Validator struct {
 | Option | Description |
 |--------|-------------|
 | `WithFilePath(string)` | Input file path or URL |
-| `WithParsed(ParseResult)` | Pre-parsed document (30x faster) |
+| `WithParsed(ParseResult)` | Pre-parsed document (25x faster) |
 | `WithIncludeWarnings(bool)` | Include best practice warnings |
 | `WithStrictMode(bool)` | Add checks beyond the specification |
 | `WithValidateStructure(bool)` | Enable/disable parser structure validation (default: true) |

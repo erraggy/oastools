@@ -1737,7 +1737,7 @@ strategy (`SchemaStrategy = StrategyDeduplicateEquivalent`) and to the
 
 ### High-Performance Joining with Pre-Parsed Documents
 
-For integration with other oastools packages, use pre-parsed documents for 154x faster performance:
+For integration with other oastools packages, use pre-parsed documents for 54x faster performance:
 
 ```go
 package main
@@ -1780,7 +1780,7 @@ func main() {
         parsed = append(parsed, *p)
     }
     
-    // Join using pre-parsed documents (154x faster)
+    // Join using pre-parsed documents (54x faster)
     start := time.Now()
     result, err := joiner.JoinWithOptions(
         joiner.WithParsed(parsed...),
@@ -1980,7 +1980,7 @@ type JoinerConfig struct {
 | Option | Description |
 |--------|-------------|
 | `WithFilePaths(paths ...string)` | Input file paths or URLs |
-| `WithParsed(docs ...ParseResult)` | Pre-parsed documents (154x faster) |
+| `WithParsed(docs ...ParseResult)` | Pre-parsed documents (54x faster) |
 | `WithConfig(JoinerConfig)` | Full configuration object |
 | `WithPathStrategy(CollisionStrategy)` | Strategy for path collisions |
 | `WithSchemaStrategy(CollisionStrategy)` | Strategy for schema collisions |
@@ -2135,7 +2135,7 @@ Note: Join warnings are converted to string warnings in the resulting ParseResul
 
 **Enable semantic deduplication** when consolidating APIs that likely share common schemas (addresses, pagination, error responses).
 
-**Use the parse-once pattern** when integrating with validation or other processing for 154x performance improvement.
+**Use the parse-once pattern** when integrating with validation or other processing for a 54x performance improvement.
 
 **Use collision handlers** when you need conditional logic, audit logging, or custom schema merging beyond what built-in strategies provide. Start with observe-only handlers (`ContinueWithStrategy()`) to understand collision patterns before implementing custom resolution logic.
 

@@ -26,7 +26,7 @@ The [`differ`](https://pkg.go.dev/github.com/erraggy/oastools/differ) package pr
 
 ## Overview
 
-The differ supports comparing OAS 2.0 and OAS 3.x documents, offering two operational modes: simple semantic diffing and breaking change detection with severity classification. It integrates seamlessly with the parse-once pattern, delivering 81x faster performance when working with pre-parsed documents.
+The differ supports comparing OAS 2.0 and OAS 3.x documents, offering two operational modes: simple semantic diffing and breaking change detection with severity classification. It integrates seamlessly with the parse-once pattern, delivering 28x faster performance when working with pre-parsed documents.
 
 ## Key Concepts
 
@@ -254,7 +254,7 @@ Summary: 1 breaking, 0 warnings, 2 info
 
 See also: [Parsed documents example](https://pkg.go.dev/github.com/erraggy/oastools/differ#example-package-Parsed) on pkg.go.dev
 
-When processing multiple comparisons or integrating with other oastools packages, use pre-parsed documents for 81x faster performance:
+When processing multiple comparisons or integrating with other oastools packages, use pre-parsed documents for 28x faster performance:
 
 ```go
 package main
@@ -672,7 +672,7 @@ result, _ := differ.DiffWithOptions(
 
 **Pin to specific major versions** based on severity levels—Critical and Error changes warrant major version bumps.
 
-**Use the parse-once pattern** when comparing multiple documents or integrating with other packages for 81x performance improvement.
+**Use the parse-once pattern** when comparing multiple documents or integrating with other packages for a 28x performance improvement.
 
 [↑ Back to top](#top)
 
