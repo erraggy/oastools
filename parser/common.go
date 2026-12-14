@@ -11,7 +11,9 @@ type Info struct {
 	Version        string   `yaml:"version" json:"version"`
 	// OAS 3.1+ additions
 	Summary string `yaml:"summary,omitempty" json:"summary,omitempty"`
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	// and any other fields not explicitly defined in the struct
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
@@ -21,7 +23,9 @@ type Contact struct {
 	Name  string `yaml:"name,omitempty" json:"name,omitempty"`
 	URL   string `yaml:"url,omitempty" json:"url,omitempty"`
 	Email string `yaml:"email,omitempty" json:"email,omitempty"`
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -30,7 +34,9 @@ type License struct {
 	Name       string `yaml:"name" json:"name"`
 	URL        string `yaml:"url,omitempty" json:"url,omitempty"`
 	Identifier string `yaml:"identifier,omitempty" json:"identifier,omitempty"` // OAS 3.1+
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -38,7 +44,9 @@ type License struct {
 type ExternalDocs struct {
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 	URL         string `yaml:"url" json:"url"`
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -57,7 +65,9 @@ type Tag struct {
 	// (OAS 3.2+).
 	Kind string `yaml:"kind,omitempty" json:"kind,omitempty"` // OAS 3.2+
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -71,7 +81,9 @@ type Server struct {
 	// document it appears in (OAS 3.2+).
 	Name string `yaml:"name,omitempty" json:"name,omitempty"` // OAS 3.2+
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
@@ -80,7 +92,9 @@ type ServerVariable struct {
 	Enum        []string `yaml:"enum,omitempty" json:"enum,omitempty"`
 	Default     string   `yaml:"default" json:"default"`
 	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 
 	// DefaultAbsent records that the document wrote no string `default`. The field
@@ -104,6 +118,8 @@ type Reference struct {
 	Ref         string `yaml:"$ref" json:"$ref"`
 	Summary     string `yaml:"summary,omitempty" json:"summary,omitempty"`         // OAS 3.1+
 	Description string `yaml:"description,omitempty" json:"description,omitempty"` // OAS 3.1+
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }

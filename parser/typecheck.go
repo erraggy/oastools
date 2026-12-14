@@ -89,11 +89,10 @@ type faults struct {
 	datesRead bool
 	// unlisted counts the faults dropped past maxTypeFaults.
 	unlisted int
-	// rounded holds the positions of integer fields whose JSON number is too
-	// large for the float64 it was decoded into to hold exactly. It is collected
-	// only while exactInts is set, which is for a JSON document's first check.
-	rounded   [][]faultSeg
-	exactInts bool
+	// rounded holds the positions of integer fields whose number was decoded
+	// into a float64 of 2^53 or more, where a float64 no longer holds every
+	// integer, so the number written may be another one.
+	rounded [][]faultSeg
 }
 
 type faultSeg struct {
@@ -343,7 +342,6 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 		}
 	}
 	warning, coerced := readInfoVersionAsText(data, root, raw)
-	f.exactInts = root == nil
 	run()
 	if rounded := f.rounded; rounded != nil && readExactIntegers(data, raw, rounded) {
 		// A number that was rounded past the int limit was reported, and is
@@ -377,9 +375,11 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 
 // readExactIntegers replaces, in data, each number at one of the given positions
 // by the int its JSON literal names, and reports whether it replaced any. raw is
-// the JSON data was decoded from. Only a document holding an integer field of
-// 2^53 or more pays for this second read, and only a literal written as plain
-// digits is replaced: `9007199254740993.0` stays the float64 nearest to it.
+// the document's bytes; it replaces nothing when they are not JSON, and YAML
+// decodes an integer written in digits exactly in the first place. Only a document
+// holding an integer field of 2^53 or more pays for this second read, and only a
+// literal written as plain digits is replaced: `9007199254740993.0` stays the
+// float64 nearest to it.
 func readExactIntegers(data map[string]any, raw []byte, positions [][]faultSeg) bool {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -395,8 +395,16 @@ func readExactIntegers(data map[string]any, raw []byte, positions [][]faultSeg) 
 		if !ok || !isObject {
 			continue
 		}
-		if n, err := strconv.Atoi(literal.String()); err == nil {
+		n, err := strconv.Atoi(literal.String())
+		switch {
+		case err == nil:
 			holder[last.key] = n
+			replaced = true
+		case errors.Is(err, strconv.ErrRange) && holder[last.key] == float64(math.MinInt):
+			// An integer just below the int limit was rounded up onto it, where
+			// it would pass for the limit itself. The next float64 down is out
+			// of range, as the number written is, so the check reports it.
+			holder[last.key] = math.Nextafter(float64(math.MinInt), math.Inf(-1))
 			replaced = true
 		}
 	}
@@ -633,7 +641,7 @@ func faultInt(m map[string]any, key string, f *faults) {
 	}
 	switch n := v.(type) {
 	case float64:
-		if f.exactInts && (n >= 1<<53 || n <= -(1<<53)) {
+		if n >= 1<<53 || n <= -(1<<53) {
 			f.rounded = append(f.rounded, append(slices.Clone(f.segs), faultSeg{key: key}))
 		}
 		if n == math.Trunc(n) && n >= float64(math.MinInt) && n < -float64(math.MinInt) {
@@ -818,14 +826,14 @@ func faultPaths(m map[string]any, key string, f *faults) {
 		return
 	}
 	for k, item := range sub {
-		if isExtensionKey(k) {
-			continue
-		}
 		f.push(k)
-		if im, ok := item.(map[string]any); ok {
-			checkPathItem(im, f)
-		} else {
+		if im, ok := item.(map[string]any); !ok {
+			// An extension here is reported too: Paths has nowhere to keep a
+			// value that is no object, so without the report it would be left
+			// out of the document unseen (#611).
 			f.wrong("object", item)
+		} else if !isExtensionKey(k) {
+			checkPathItem(im, f)
 		}
 		f.pop()
 	}
@@ -851,14 +859,13 @@ func faultCallbacks(m map[string]any, key string, f *faults) {
 			checkReference(em, f)
 		} else {
 			for expr, item := range em {
-				if isExtensionKey(expr) {
-					continue
-				}
 				f.push(expr)
-				if im, ok := item.(map[string]any); ok {
-					checkPathItem(im, f)
-				} else {
+				if im, ok := item.(map[string]any); !ok {
+					// As in faultPaths: a Callback has nowhere to keep an
+					// extension that is no object (#611).
 					f.wrong("object", item)
+				} else if !isExtensionKey(expr) {
+					checkPathItem(im, f)
 				}
 				f.pop()
 			}

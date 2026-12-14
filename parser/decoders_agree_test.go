@@ -21,40 +21,16 @@ import (
 // types' own UnmarshalJSON or UnmarshalYAML methods, which a caller decoding
 // into OAS2Document or OAS3Document reaches, and with decodeFromMap, which every
 // parse uses. ok is false for bytes that are no OpenAPI document or that carry a
-// wrong-typed value, since such a document is only ever built from the map.
-func decodeBothWays(data []byte) (fromStruct, fromMap any, ok bool) {
-	p := New()
-	var (
-		raw    map[string]any
-		tc     typeCheck
-		ver    string
-		err    error
-		isJSON = detectFormatFromContent(data) == SourceFormatJSON
-	)
-	if isJSON {
-		if err = json.Unmarshal(data, &raw); err != nil {
-			return nil, nil, false
-		}
-		if ver, err = p.detectVersion(raw); err != nil {
-			return nil, nil, false
-		}
-		tc = checkDocumentTypes(raw, ver, nil, data)
-	} else {
-		var root *yaml.Node
-		if raw, root, err = decodeYAMLMap(data); err != nil {
-			return nil, nil, false
-		}
-		if ver, err = p.detectVersion(raw); err != nil {
-			return nil, nil, false
-		}
-		tc = checkDocumentTypes(raw, ver, root, data)
-	}
-	if len(tc.faults) > 0 {
-		return nil, nil, false
+// wrong-typed value, since such a document is only ever built from the map. err
+// is an unmarshal method refusing a document the parse reads without a fault.
+func decodeBothWays(data []byte) (fromStruct, fromMap any, ok bool, err error) {
+	tc, ver, isJSON, ok := checkedDocument(data)
+	if !ok {
+		return nil, nil, false, nil
 	}
 	fromMap, oasVersion, err := decodeDocumentFromMap(tc.data, ver)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, false, err
 	}
 	unmarshal := yaml.Unmarshal
 	if isJSON {
@@ -67,10 +43,36 @@ func decodeBothWays(data []byte) (fromStruct, fromMap any, ok bool) {
 		doc := &OAS3Document{OASVersion: oasVersion}
 		fromStruct, err = doc, unmarshal(data, doc)
 	}
-	if err != nil {
-		return nil, nil, false
+	return fromStruct, fromMap, true, err
+}
+
+// checkedDocument decodes data into the generic map and runs the type check, as
+// a parse does. ok is false when data is no document of a version the parser
+// reads, or holds a value of the wrong type.
+func checkedDocument(data []byte) (tc typeCheck, version string, isJSON, ok bool) {
+	p := New()
+	var raw map[string]any
+	var root *yaml.Node
+	isJSON = detectFormatFromContent(data) == SourceFormatJSON
+	if isJSON {
+		if json.Unmarshal(data, &raw) != nil {
+			return tc, "", isJSON, false
+		}
+	} else {
+		var err error
+		if raw, root, err = decodeYAMLMap(data); err != nil {
+			return tc, "", isJSON, false
+		}
 	}
-	return fromStruct, fromMap, true
+	version, err := p.detectVersion(raw)
+	if err != nil {
+		return tc, "", isJSON, false
+	}
+	if _, known := ParseVersion(version); !known {
+		return tc, "", isJSON, false
+	}
+	tc = checkDocumentTypes(raw, version, root, data)
+	return tc, version, isJSON, len(tc.faults) == 0
 }
 
 // differences lists up to limit places where a and b differ, each as a path
@@ -223,8 +225,9 @@ func committedDocuments(t *testing.T) []string {
 			return err
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "node_modules", "site", "records":
+			// A directory named with a dot holds tooling or another checkout, not
+			// this repository's documents.
+			if name := d.Name(); path != root && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "site") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -255,16 +258,17 @@ func TestDecodersAgreeOnEveryCommittedDocument(t *testing.T) {
 		}
 		data, err := os.ReadFile(path)
 		require.NoError(t, err)
-		fromStruct, fromMap, ok := decodeBothWays(data)
+		fromStruct, fromMap, ok, refused := decodeBothWays(data)
 		if !ok {
 			continue
 		}
 		compared++
 		rel, err := filepath.Rel(root, path)
 		require.NoError(t, err)
+		require.NoError(t, refused, "%s: an unmarshal method refuses a document the parse reads", rel)
 		assert.Empty(t, differences(fromStruct, fromMap, 5), "%s: the unmarshal methods (first) and decodeFromMap (second) disagree", rel)
 	}
-	assert.Greater(t, compared, 200, "too few documents were compared for the walk to have found the repository")
+	assert.Greater(t, compared, 100, "too few documents were compared for the walk to have found the repository")
 }
 
 // TestDifferencesReportsWhatDiffers checks the comparison itself, since a
@@ -342,6 +346,9 @@ paths:
           "{$request.body#/url}":
       security:
         - a:
+        -
+        - b: []
+security: [null]
 webhooks:
   hook:
 `},
@@ -366,9 +373,10 @@ components:
 		{"blank server variables and scopes", `
 openapi: 3.0.3
 info: {title: t, version: "1"}
+x-blank: &blank {b: }
 servers:
   - url: https://{a}.example.com
-    variables: {a: }
+    variables: {a: , <<: *blank}
 paths: {}
 components:
   securitySchemes:
@@ -435,8 +443,9 @@ components:
 		require.NoError(t, err, name)
 		for format, data := range map[string][]byte{"yaml": []byte(document), "json": asJSON} {
 			t.Run(name+"/"+format, func(t *testing.T) {
-				fromStruct, fromMap, ok := decodeBothWays(data)
+				fromStruct, fromMap, ok, err := decodeBothWays(data)
 				require.True(t, ok, "the document was not decoded")
+				require.NoError(t, err)
 				assert.Empty(t, differences(fromStruct, fromMap, 40), "the unmarshal methods (first) and decodeFromMap (second) disagree")
 			})
 		}
@@ -522,12 +531,70 @@ func TestLargeJSONNumbersThatAreNoInt(t *testing.T) {
 		t.Skip("the integers do not fit this platform's int")
 	}
 	result, err := ParseWithOptions(WithBytes([]byte(`{"openapi":"3.0.3","info":{"title":"t","version":"1"},"paths":{},
- "components":{"schemas":{"A":{"maxLength":9223372036854775808,"maxItems":1e16}}}}`)))
+ "components":{"schemas":{"A":{"maxLength":9223372036854775808,"minLength":-9223372036854775809,"maxItems":1e16}}}}`)))
 	require.NoError(t, err)
-	require.Len(t, result.Errors, 1)
-	assert.ErrorContains(t, result.Errors[0], "components.schemas.A.maxLength")
+	require.Len(t, result.Errors, 2)
+	assert.EqualError(t, result.Errors[0], "parser: invalid type at 'components.schemas.A.maxLength': expected integer, got number")
+	assert.EqualError(t, result.Errors[1], "parser: invalid type at 'components.schemas.A.minLength': expected integer, got number")
 	schema := result.Document.(*OAS3Document).Components.Schemas["A"]
 	assert.Nil(t, schema.MaxLength)
+	assert.Nil(t, schema.MinLength)
 	require.NotNil(t, schema.MaxItems)
 	assert.Equal(t, 10000000000000000, *schema.MaxItems)
+}
+
+// A security requirement written with no value still makes authentication
+// optional, so it keeps its place in the list.
+func TestBlankSecurityRequirementIsKept(t *testing.T) {
+	for format, spec := range map[string]string{
+		"json": `{"openapi":"3.0.3","info":{"title":"t","version":"1"},"security":[null,{"k":[]}],"paths":{}}`,
+		"yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+security:
+  -
+  - k: []
+paths: {}
+`,
+	} {
+		for _, resolve := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/resolve=%v", format, resolve), func(t *testing.T) {
+				result, doc := parseOAS3(t, spec, WithResolveRefs(resolve))
+				assert.Empty(t, result.Errors)
+				assert.Equal(t, []SecurityRequirement{nil, {"k": []string{}}}, doc.Security)
+			})
+		}
+	}
+}
+
+// Paths and a Callback hold path items only, so an extension whose value is no
+// object cannot be kept and is reported (#611).
+func TestExtensionThatPathsCannotHoldIsReported(t *testing.T) {
+	for format, spec := range map[string]string{
+		"json": `{"openapi":"3.0.3","info":{"title":"t","version":"1"},"paths":{"x-p":1,"/a":{"post":{"responses":{"200":{"description":"d"}},
+ "callbacks":{"c":{"x-cb":"text","{$request.body#/url}":{}}}}}}}`,
+		"yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  x-p: 1
+  /a:
+    post:
+      responses:
+        "200": {description: d}
+      callbacks:
+        c:
+          x-cb: text
+          "{$request.body#/url}": {}
+`,
+	} {
+		t.Run(format, func(t *testing.T) {
+			result, doc := parseOAS3(t, spec)
+			require.Len(t, result.Errors, 2)
+			assert.EqualError(t, result.Errors[0], "parser: invalid type at 'paths./a.post.callbacks.c.x-cb': expected object, got string")
+			assert.EqualError(t, result.Errors[1], "parser: invalid type at 'paths.x-p': expected object, got number")
+			require.Error(t, result.InvalidTypeError())
+			assert.Contains(t, doc.Paths, "/a")
+		})
+	}
 }

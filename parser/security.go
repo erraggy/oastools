@@ -36,7 +36,9 @@ type SecurityScheme struct {
 	// document for the scheme (OAS 3.2+).
 	OAuth2MetadataURL string `yaml:"oauth2MetadataUrl,omitempty" json:"oauth2MetadataUrl,omitempty"` // OAS 3.2+
 
-	// Extra captures specification extensions (fields starting with "x-")
+	// Extra holds each key of the object that has no field here: the specification
+	// extensions (keys starting with "x-") and any key the specification does not
+	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
 }
 

@@ -260,6 +260,31 @@ func TestExtractUndeclaredScanAgreesWithDecoding(t *testing.T) {
 	}
 }
 
+// The scan answers false only for an object whose keys are all declared, which
+// is what spares the common object a decode, and true for whatever it does not
+// read.
+func TestMayHoldUndeclaredKey(t *testing.T) {
+	for data, want := range map[string]bool{
+		`{}`:          false,
+		` { } `:       false,
+		`{"name": 1}`: false,
+		"{\"name\"\r\n:\t1 ,\r\"value\" : [ { \"unknown\" : \"}\" } ] }": false,
+		`{"name": "a\\", "value": "\"]"}`:                                false,
+		`{"desc": {"a": "\\\""}, "tags": []}`:                            false,
+		`"name"`:                                                         false,
+		`[{"unknown": 1}]`:                                               false,
+		`{"unknown": 1}`:                                                 true,
+		`{"name": 1, "x-a": 2}`:                                          true,
+		`{"n\u0061me": 1}`:                                               true,
+		`{"name" 1}`:                                                     true,
+		`{"name"`:                                                        true,
+		`{name: 1}`:                                                      true,
+		`{"name": 1`:                                                     true,
+	} {
+		assert.Equal(t, want, mayHoldUndeclaredKey([]byte(data), declaresNameAndValue), data)
+	}
+}
+
 // Integration test: Round-trip through MarshalWithExtras and ExtractUndeclared
 func TestMarshalUnmarshalRoundTrip(t *testing.T) {
 	extra := map[string]any{

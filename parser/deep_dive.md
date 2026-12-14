@@ -70,10 +70,18 @@ validator reads some undefined keys from `Extra` to report them, such as
 A key is matched exactly as written. `MaxLength` is not `maxLength`: it sets no
 field and is kept in `Extra`.
 
-The types' own `UnmarshalJSON` methods, which `json.Unmarshal` into a parser
-type reaches, keep the same keys. They differ from a parse in one way:
-`encoding/json` matches a field name ignoring case, so there `MaxLength` also
-sets the field.
+The types' own `UnmarshalJSON` and `UnmarshalYAML` methods, which
+`json.Unmarshal` or `yaml.Unmarshal` into a parser type reaches, keep the same
+keys. They are not a parse, though, and each library applies its own rules to
+the values:
+
+- `encoding/json` matches a field name ignoring case, so there `MaxLength` also
+  sets the field.
+- `encoding/json` returns an error for a value of the wrong type, and for
+  `3.0` in an integer field, where a parse reports the first in
+  `ParseResult.Errors` and reads the second as 3.
+- The YAML library reads `title: 5` as the text `"5"`, where a parse reports
+  it.
 
 ### Discriminator Dialects
 

@@ -35,17 +35,21 @@ func (sv *ServerVariable) UnmarshalYAML(node *yaml.Node) error {
 //
 // A variable written with no value (`port:`) never reaches
 // ServerVariable.UnmarshalYAML, which is what records that no default was
-// written, so it is recorded here.
+// written, so it is recorded here. The variables are read a second time into a
+// generic map to find those, which lets the YAML library resolve anchors and
+// merge keys as it did for the first read.
 func (s *Server) UnmarshalYAML(node *yaml.Node) error {
 	type Alias Server
 	var alias Alias
-	if err := node.Decode(&alias); err != nil {
+	var written struct {
+		Variables map[string]any `yaml:"variables"`
+	}
+	if err := errors.Join(node.Decode(&alias), node.Decode(&written)); err != nil {
 		return err
 	}
 	*s = Server(alias)
-	variables := unwrapYAMLNode(childValueNode(unwrapYAMLNode(node), "variables"))
-	for name, variable := range s.Variables {
-		if value := unwrapYAMLNode(childValueNode(variables, name)); value != nil && value.Kind == yaml.ScalarNode && value.Tag == "!!null" {
+	for name, value := range written.Variables {
+		if variable, ok := s.Variables[name]; ok && value == nil {
 			variable.DefaultAbsent = true
 			s.Variables[name] = variable
 		}

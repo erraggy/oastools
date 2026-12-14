@@ -379,6 +379,11 @@ func decodeSecurityRequirements(arr []any) []SecurityRequirement {
 				}
 			}
 			result = append(result, sr)
+		} else if item == nil {
+			// An entry written with no value is a requirement naming no scheme,
+			// which makes authentication optional. Leaving it out would make
+			// the requirements after it mandatory.
+			result = append(result, nil)
 		}
 	}
 	return result

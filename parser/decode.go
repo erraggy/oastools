@@ -3,8 +3,9 @@ package parser
 import "fmt"
 
 // decodeDocumentFromMap builds the version-specific document from the generic
-// map a parse decoded the bytes into. Every parse uses it, so the bytes are read
-// once and no option changes which decoder built a document (#810).
+// map a parse decoded the bytes into. Every parse uses it, so the typed document
+// costs no second decode of the bytes and no option changes which decoder built
+// it (#810).
 func decodeDocumentFromMap(data map[string]any, version string) (any, OASVersion, error) {
 	v, ok := ParseVersion(version)
 	if !ok {
