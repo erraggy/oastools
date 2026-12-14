@@ -161,7 +161,7 @@ func TestRepeatedKeysAreRefusedCheaply(t *testing.T) {
 // of up to smallMapping keys.
 func TestUniqueKeysAllocatesNothingForSmallMappings(t *testing.T) {
 	var root yaml.Node
-	require.NoError(t, yaml.Unmarshal([]byte(manyKeys(smallMapping, -1)), &root))
+	require.NoError(t, yaml.Unmarshal([]byte(manyKeys(16, -1)), &root))
 	assert.Zero(t, testing.AllocsPerRun(10, func() { checked = UniqueKeys(&root) }))
 	assert.NoError(t, checked)
 }
@@ -206,6 +206,12 @@ func TestErrorShortensALongKey(t *testing.T) {
 	var dup *DuplicateKeyError
 	require.ErrorAs(t, err, &dup)
 	assert.Equal(t, strings.Repeat("k", maxKeyText)+"...", dup.Keys[0].Key)
+
+	// A character the cut would split is left out whole.
+	split := strings.Repeat("k", maxKeyText-1) + "é" + long
+	err = Unmarshal([]byte(split+": 1\n"+split+": 2\n"), &out)
+	require.ErrorAs(t, err, &dup)
+	assert.Equal(t, strings.Repeat("k", maxKeyText-1)+"...", dup.Keys[0].Key)
 }
 
 // repeats is how often the tests of cost write one key. It is small enough that
