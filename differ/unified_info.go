@@ -7,7 +7,8 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// diffExtrasUnified compares Extra maps (specification extensions with x- prefix)
+// diffExtrasUnified compares Extra maps: extensions and any other key the type
+// has no field for.
 func (d *Differ) diffExtrasUnified(source, target map[string]any, path string, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
 		return

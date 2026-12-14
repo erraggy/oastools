@@ -6,7 +6,8 @@ import (
 	"github.com/erraggy/oastools/internal/httputil"
 )
 
-// extractExtensionsFromMap collects x-* keys from a map into an extension map.
+// extractExtensionsFromMap collects x-* keys from a map into an extension map,
+// for Responses, whose other keys are responses.
 // Returns nil if no extensions found (not an empty map).
 func extractExtensionsFromMap(m map[string]any) map[string]any {
 	var extra map[string]any

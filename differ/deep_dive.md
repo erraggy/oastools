@@ -571,7 +571,7 @@ INFO severity (non-breaking):
 
 ## Extension Field Coverage
 
-The differ tracks changes to custom extension fields at commonly-used locations:
+The differ reports a change to any key an object holds that the specification does not define, an `x-` extension or otherwise, at these locations:
 
 **Diffed Locations:** Document level, Info, Server, PathItem, Operation, Parameter, RequestBody, Responses, Response, Header, Link, MediaType, Schema, SecurityScheme, Tag, Components
 

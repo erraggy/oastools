@@ -561,7 +561,7 @@ Both extension copies copy the values the parsers decode (maps, slices and scala
 | `WithFilePath(path)` | File path or URL to parse |
 | `WithBytes(data []byte)` | Parse from byte slice |
 | `WithReader(r io.Reader)` | Parse from an io.Reader |
-| `WithResolveRefs(bool)` | Enable `$ref` resolution (default: true) |
+| `WithResolveRefs(bool)` | Enable `$ref` resolution (default: false) |
 | `WithBaseDir(dir string)` | Directory file refs resolve against for `WithBytes` and `WithReader` (default: none, file refs refused) |
 | `WithResolveHTTPRefs(bool)` | Enable HTTP/HTTPS ref resolution (default: false) |
 | `WithValidateStructure(bool)` | Validate document structure during parsing |

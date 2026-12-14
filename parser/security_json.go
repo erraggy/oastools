@@ -66,7 +66,7 @@ func (ss *SecurityScheme) MarshalJSON() ([]byte, error) {
 		m["oauth2MetadataUrl"] = ss.OAuth2MetadataURL
 	}
 
-	// Add Extra fields (spec extensions must start with "x-")
+	// Add every key the type has no field for
 	for k, v := range ss.Extra {
 		m[k] = v
 	}
@@ -75,7 +75,8 @@ func (ss *SecurityScheme) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for SecurityScheme.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (ss *SecurityScheme) UnmarshalJSON(data []byte) error {
 	type Alias SecurityScheme
 	if err := json.Unmarshal(data, (*Alias)(ss)); err != nil {
@@ -116,7 +117,7 @@ func (of *OAuthFlows) MarshalJSON() ([]byte, error) {
 		m["deviceAuthorization"] = of.DeviceAuthorization
 	}
 
-	// Add Extra fields (spec extensions must start with "x-")
+	// Add every key the type has no field for
 	for k, v := range of.Extra {
 		m[k] = v
 	}
@@ -125,7 +126,8 @@ func (of *OAuthFlows) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for OAuthFlows.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (of *OAuthFlows) UnmarshalJSON(data []byte) error {
 	type Alias OAuthFlows
 	if err := json.Unmarshal(data, (*Alias)(of)); err != nil {
@@ -165,7 +167,7 @@ func (of *OAuthFlow) MarshalJSON() ([]byte, error) {
 		m["deviceAuthorizationUrl"] = of.DeviceAuthorizationURL
 	}
 
-	// Add Extra fields (spec extensions must start with "x-")
+	// Add every key the type has no field for
 	for k, v := range of.Extra {
 		m[k] = v
 	}
@@ -174,7 +176,8 @@ func (of *OAuthFlow) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for OAuthFlow.
-// This captures unknown fields (specification extensions like x-*) in the Extra map.
+// This keeps each key the type has no field for, an extension or any other, in
+// the Extra map.
 func (of *OAuthFlow) UnmarshalJSON(data []byte) error {
 	type Alias OAuthFlow
 	if err := json.Unmarshal(data, (*Alias)(of)); err != nil {

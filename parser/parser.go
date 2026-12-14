@@ -141,7 +141,10 @@ type ParseResult struct {
 	SourceFormat SourceFormat
 	// Version is the detected OAS version string (e.g., "2.0", "3.0.3", "3.1.0")
 	Version string
-	// Data contains the raw parsed data as a map, potentially with resolved $refs
+	// Data contains the raw parsed data as a map, potentially with resolved $refs.
+	// It shares the values of Extra and of the fields that hold any value
+	// (example, default, enum) with Document, so a change to one through the
+	// document changes it here.
 	Data map[string]any
 	// Document contains the version-specific parsed document:
 	// - *OAS2Document for OpenAPI 2.0

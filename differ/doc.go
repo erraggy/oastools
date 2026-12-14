@@ -438,8 +438,9 @@ compared separately to avoid cyclic comparison issues.
 # Extension (x-*) Field Coverage
 
 The OpenAPI Specification allows custom extension fields (starting with "x-")
-at many levels of the document. The differ detects and reports changes to
-extensions at commonly-used locations:
+at many levels of the document. The differ reports a change to any key an object
+holds that the specification does not define, an extension or otherwise, at these
+locations:
 
 Extensions ARE diffed for these types:
   - Document level (OAS2Document, OAS3Document)
