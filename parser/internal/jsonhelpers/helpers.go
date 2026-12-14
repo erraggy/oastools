@@ -6,6 +6,7 @@
 package jsonhelpers
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"reflect"
@@ -169,20 +170,38 @@ func ExtractUndeclared(data []byte, declared func(key []byte) bool) map[string]a
 	if !mayHoldUndeclaredKey(data, declared) {
 		return nil
 	}
-	var m map[string]any
+	// Only the values to keep are decoded, each alone, so that one that cannot
+	// be decoded does not cost the others.
+	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil
 	}
 	var extra map[string]any
-	for k, v := range m {
+	for k, raw := range m {
 		if !declared([]byte(k)) {
 			if extra == nil {
 				extra = make(map[string]any)
 			}
-			extra[k] = v
+			extra[k] = decodeKept(raw)
 		}
 	}
 	return extra
+}
+
+// decodeKept decodes one value to keep. A number too large for a float64, such
+// as 1e400, is kept as the json.Number that spells it, along with the other
+// numbers of the value it is in.
+func decodeKept(raw json.RawMessage) any {
+	var v any
+	if err := json.Unmarshal(raw, &v); err == nil {
+		return v
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return nil
+	}
+	return v
 }
 
 // mayHoldUndeclaredKey scans the keys of the JSON object in data and reports

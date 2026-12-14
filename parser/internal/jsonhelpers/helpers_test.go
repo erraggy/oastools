@@ -380,3 +380,13 @@ func BenchmarkExtractUndeclared_ExtensionTextInAValue(b *testing.B) {
 		ExtractUndeclared(data, declaresOperationKeys)
 	}
 }
+
+// A value that cannot be decoded into a float64 does not cost the other keys.
+func TestExtractUndeclaredKeepsKeysBesideANumberOutOfRange(t *testing.T) {
+	extra := ExtractUndeclared([]byte(`{"name": "n", "limit": 1e400, "label": "kept", "within": {"a": [1e400, 2]}}`), declaresNameAndValue)
+	assert.Equal(t, map[string]any{
+		"limit":  json.Number("1e400"),
+		"label":  "kept",
+		"within": map[string]any{"a": []any{json.Number("1e400"), json.Number("2")}},
+	}, extra)
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -444,6 +445,9 @@ components:
 		require.NoError(t, err, name)
 		for format, data := range map[string][]byte{"yaml": []byte(document), "json": asJSON} {
 			t.Run(name+"/"+format, func(t *testing.T) {
+				if strconv.IntSize == 32 && strings.Contains(document, "9007199254740993") {
+					t.Skip("the document holds integers a 32-bit int cannot")
+				}
 				fromStruct, fromMap, ok, err := decodeBothWays(data)
 				require.True(t, ok, "the document was not decoded")
 				require.NoError(t, err)
@@ -704,4 +708,30 @@ components:
 	assert.Empty(t, result.Errors)
 	assert.Equal(t, "2020-01-02", doc.Info.Title)
 	assert.Equal(t, map[string]any{"p": "v", "k": "q", "q": "w"}, doc.Extra["x-m"])
+}
+
+// A large integer at every level of a deeply nested schema is read exactly, at
+// a cost in proportion to the document: the positions share what they have in
+// common instead of each holding its whole path.
+func TestLargeIntegersAtEveryDepthAreReadCheaply(t *testing.T) {
+	if strconv.IntSize == 32 {
+		t.Skip("the document holds integers a 32-bit int cannot")
+	}
+	const depth = 1000
+	doc := []byte(`{"openapi":"3.0.3","info":{"title":"t","version":"1"},"paths":{},"components":{"schemas":{"A":` +
+		strings.Repeat(`{"maxLength":9007199254740993,"properties":{"p":`, depth) + `{}` + strings.Repeat(`}}`, depth) + `}}}`)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := ParseWithOptions(WithBytes(doc))
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	require.Empty(t, result.Errors)
+	schema := result.Document.(*OAS3Document).Components.Schemas["A"]
+	for range depth - 1 {
+		require.NotNil(t, schema.MaxLength)
+		require.EqualValues(t, int64(9007199254740993), *schema.MaxLength)
+		schema = schema.Properties["p"]
+	}
+	// A path held for each of the numbers would be 48 MB of positions alone.
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20), "bytes allocated for %d nested schemas", depth)
 }

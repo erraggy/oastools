@@ -93,7 +93,7 @@ type faults struct {
 	// rounded holds the positions of integer fields whose number was decoded
 	// into a float64 of 2^53 or more, where a float64 no longer holds every
 	// integer, so the number written may be another one.
-	rounded [][]faultSeg
+	rounded *dateNode
 }
 
 type faultSeg struct {
@@ -102,6 +102,30 @@ type faultSeg struct {
 	isIdx bool
 	// date is this position in faults.dates, once something under it needed one.
 	date *dateNode
+	// rounded is this position in faults.rounded, likewise.
+	rounded *dateNode
+}
+
+// addRounded records the field named key at the current position in rounded,
+// which shares what positions have in common as dates does: a document nested
+// thousands deep with such a number at each level would otherwise hold a path
+// for each of them.
+func (f *faults) addRounded(key string) {
+	if f.rounded == nil {
+		f.rounded = &dateNode{}
+	}
+	node, from := f.rounded, 0
+	for i := len(f.segs) - 1; i >= 0; i-- {
+		if f.segs[i].rounded != nil {
+			node, from = f.segs[i].rounded, i+1
+			break
+		}
+	}
+	for i := from; i < len(f.segs); i++ {
+		node = node.child(f.segs[i])
+		f.segs[i].rounded = node
+	}
+	node.child(faultSeg{key: key}).here = true
 }
 
 // dateNode is a position in the document on the way to a date to be read as
@@ -381,57 +405,62 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 // holding an integer field of 2^53 or more pays for this second read, and only a
 // literal written as plain digits is replaced: `9007199254740993.0` stays the
 // float64 nearest to it.
-func readExactIntegers(data map[string]any, raw []byte, positions [][]faultSeg) bool {
+func readExactIntegers(data map[string]any, raw []byte, positions *dateNode) bool {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var literals any
 	if err := dec.Decode(&literals); err != nil {
 		return false
 	}
+	return exactIntegers(positions, data, literals)
+}
+
+// exactIntegers walks data and literals, two decodings of one document, along
+// the positions under at, and replaces the numbers at those marked.
+func exactIntegers(at *dateNode, data, literals any) bool {
 	replaced := false
-	for _, at := range positions {
-		last := at[len(at)-1]
-		literal, ok := valueAt(literals, at).(json.Number)
-		holder, isObject := valueAt(data, at[:len(at)-1]).(map[string]any)
-		if !ok || !isObject {
-			continue
+	if holder, ok := data.(map[string]any); ok {
+		written, _ := literals.(map[string]any)
+		for key, next := range at.keys {
+			if next.here && exactInteger(holder, key, written[key]) {
+				replaced = true
+			}
+			if exactIntegers(next, holder[key], written[key]) {
+				replaced = true
+			}
 		}
-		n, err := strconv.Atoi(literal.String())
-		switch {
-		case err == nil:
-			holder[last.key] = n
-			replaced = true
-		case errors.Is(err, strconv.ErrRange) && holder[last.key] == float64(math.MinInt):
-			// An integer just below the int limit was rounded up onto it, where
-			// it would pass for the limit itself. The next float64 down is out
-			// of range, as the number written is, so the check reports it.
-			holder[last.key] = math.Nextafter(float64(math.MinInt), math.Inf(-1))
-			replaced = true
+	}
+	if items, ok := data.([]any); ok {
+		written, _ := literals.([]any)
+		for i, next := range at.items {
+			if i < len(items) && i < len(written) && exactIntegers(next, items[i], written[i]) {
+				replaced = true
+			}
 		}
 	}
 	return replaced
 }
 
-// valueAt follows a position from a decoded document's root, returning nil when
-// the document has nothing there.
-func valueAt(root any, at []faultSeg) any {
-	for _, seg := range at {
-		switch v := root.(type) {
-		case map[string]any:
-			if seg.isIdx {
-				return nil
-			}
-			root = v[seg.key]
-		case []any:
-			if !seg.isIdx || seg.idx >= len(v) {
-				return nil
-			}
-			root = v[seg.idx]
-		default:
-			return nil
-		}
+// exactInteger replaces holder[key] by the int that written names, and reports
+// whether it replaced it.
+func exactInteger(holder map[string]any, key string, written any) bool {
+	literal, ok := written.(json.Number)
+	if !ok {
+		return false
 	}
-	return root
+	n, err := strconv.Atoi(literal.String())
+	switch {
+	case err == nil:
+		holder[key] = n
+		return true
+	case errors.Is(err, strconv.ErrRange) && holder[key] == float64(math.MinInt):
+		// An integer just below the int limit was rounded up onto it, where
+		// it would pass for the limit itself. The next float64 down is out
+		// of range, as the number written is, so the check reports it.
+		holder[key] = math.Nextafter(float64(math.MinInt), math.Inf(-1))
+		return true
+	}
+	return false
 }
 
 // decodeYAMLMap decodes a YAML document into map[string]any, with each object key
@@ -647,7 +676,7 @@ func faultInt(m map[string]any, key string, f *faults) {
 	switch n := v.(type) {
 	case float64:
 		if n >= 1<<53 || n <= -(1<<53) {
-			f.rounded = append(f.rounded, append(slices.Clone(f.segs), faultSeg{key: key}))
+			f.addRounded(key)
 		}
 		if n == math.Trunc(n) && n >= float64(math.MinInt) && n < -float64(math.MinInt) {
 			return
