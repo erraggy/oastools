@@ -25,7 +25,7 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 		if c.isOAS30(result.SourceOASVersion) {
 			c.rewriteNullable(schema, result, path)
 		}
-		fixSchemaExclusiveMinMaxForOAS31(c, schema, result, path, make(map[*parser.Schema]bool))
+		fixSchemaExclusiveMinMaxForOAS31(c, schema, result, path)
 		tupleToPrefixItems(c, schema, result, path)
 	} else {
 		c.fixSchemaExclusiveMinMaxForOAS30(schema, result, path)

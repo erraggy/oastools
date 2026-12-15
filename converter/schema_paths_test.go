@@ -1,0 +1,192 @@
+package converter
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+// The per-schema passes write a path out only for an issue, so walking schemas
+// that report nothing costs no allocation per schema. Writing a path for every
+// schema visited would cost at least one each.
+func TestSchemaPassesWritePathsOnlyForIssues(t *testing.T) {
+	tests := []struct {
+		name string
+		pass func(c *Converter, schema *parser.Schema, result *ConversionResult)
+	}{
+		{
+			name: "exclusive bounds for 3.1",
+			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
+				fixSchemaExclusiveMinMaxForOAS31(c, schema, result, "components.schemas.Clean")
+			},
+		},
+		{
+			name: "features OAS 2.0 lacks",
+			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
+				walkSchemaFeatures(c, schema, result, "definitions.Clean")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			schema, schemas := cleanSchemaTree(200)
+			c := New()
+
+			var issues []ConversionIssue
+			allocs := testing.AllocsPerRun(10, func() {
+				result := &ConversionResult{SourceOASVersion: parser.OASVersion310}
+				tt.pass(c, schema, result)
+				issues = result.Issues
+			})
+			assert.Empty(t, issues)
+			assert.Less(t, allocs, float64(schemas)/10, "%d schemas", schemas)
+		})
+	}
+}
+
+// The paths the per-schema passes report spell each keyword the way the rest
+// of the converter does: a key after its keyword and a dot however it is
+// spelled, a single schema-or-bool schema as the keyword alone, and a tuple
+// element and a list element with their position.
+func TestSchemaPassesSpellNestedPaths(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    string
+		target  string
+		message string
+		want    []string
+	}{
+		{
+			name:    "exclusive bounds from OAS 2.0",
+			target:  "3.1.0",
+			message: "but no 'minimum' value",
+			spec: `swagger: "2.0"
+info:
+  title: t
+  version: "1"
+paths: {}
+definitions:
+  a.b:
+    type: object
+    properties:
+      "":
+        type: number
+        exclusiveMinimum: true
+      c.d:
+        type: array
+        items:
+          type: number
+          exclusiveMinimum: true
+      tuple:
+        type: array
+        items:
+          - type: string
+          - type: number
+            exclusiveMinimum: true
+        additionalItems:
+          type: number
+          exclusiveMinimum: true
+      composed:
+        allOf:
+          - not:
+              type: number
+              exclusiveMinimum: true
+`,
+			want: []string{
+				"components.schemas.a.b.properties.",
+				"components.schemas.a.b.properties.c.d.items",
+				"components.schemas.a.b.properties.composed.allOf[0].not",
+				"components.schemas.a.b.properties.tuple.additionalItems",
+				"components.schemas.a.b.properties.tuple.items[1]",
+			},
+		},
+		{
+			name:    "exclusive bounds from OAS 3.0",
+			target:  "3.1.0",
+			message: "but no 'maximum' value",
+			spec: `openapi: 3.0.3
+info:
+  title: t
+  version: "1"
+paths: {}
+components:
+  schemas:
+    a.b:
+      type: object
+      additionalProperties:
+        type: number
+        exclusiveMaximum: true
+      properties:
+        "":
+          anyOf:
+            - type: number
+              exclusiveMaximum: true
+`,
+			want: []string{
+				"components.schemas.a.b.additionalProperties",
+				"components.schemas.a.b.properties..anyOf[0]",
+			},
+		},
+		{
+			name:    "features OAS 2.0 lacks",
+			target:  "2.0",
+			message: "Schema uses 'writeOnly'",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths: {}
+components:
+  schemas:
+    a.b:
+      type: object
+      properties:
+        "":
+          writeOnly: true
+        c.d:
+          type: array
+          prefixItems:
+            - writeOnly: true
+          items:
+            writeOnly: true
+      dependentSchemas:
+        e.f:
+          if:
+            writeOnly: true
+      $defs:
+        "":
+          oneOf:
+            - writeOnly: true
+`,
+			want: []string{
+				"components.schemas.a.b.$defs..oneOf[0]",
+				"components.schemas.a.b.dependentSchemas.e.f.if",
+				"components.schemas.a.b.properties.",
+				"components.schemas.a.b.properties.c.d.items",
+				"components.schemas.a.b.properties.c.d.prefixItems[0]",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			result, err := New().ConvertParsed(*parsed, tt.target)
+			require.NoError(t, err)
+
+			var paths []string
+			for _, issue := range result.Issues {
+				if strings.Contains(issue.Message, tt.message) {
+					paths = append(paths, issue.Path)
+				}
+			}
+			slices.Sort(paths)
+			assert.Equal(t, tt.want, paths)
+		})
+	}
+}
