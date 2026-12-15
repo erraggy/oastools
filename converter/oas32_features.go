@@ -6,9 +6,10 @@ package converter
 
 import (
 	"fmt"
-	"strconv"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -23,6 +24,10 @@ import (
 // Severity is Warning because these are additive annotations, unlike `query` and
 // `additionalOperations`, which describe an operation the target cannot express and
 // are Critical where the OAS 2.0 path finds them.
+//
+// The walk carries where it stands as a [docpath.Path] from the document root,
+// and writes it out only for an issue, since most of what it visits reports
+// nothing.
 func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *ConversionResult) {
 	target := result.TargetVersion
 
@@ -31,20 +36,25 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 	// orderings in eight runs of the full-field fixture. Sorting what this pass
 	// appended costs one sort of a short slice and leaves the walks readable, where
 	// ordering every map's keys would allocate on documents that report nothing.
-	// The ordered-slice comment on the Tag fields below is the same concern, caught
+	// The fixed order of the Tag fields below is the same concern, caught
 	// earlier and solved locally.
 	first := len(result.Issues)
 	defer func() { sortIssuesByLocation(result.Issues[first:]) }()
 
 	// The oas32Reporter used here and passed into the downstream detectors.
-	report := func(path, field string) {
-		c.addIssueWithContext(result, path,
+	report := func(at *docpath.Path, field string) {
+		c.addIssueWithContext(result, at.String(),
 			fmt.Sprintf("'%s' is OAS 3.2+ only and has no equivalent in OAS %s", field, target),
 			fmt.Sprintf("The field is preserved in the output, which is no longer a valid OAS %s document; remove it or keep the target at 3.2", target))
 	}
 
+	at := &docpath.Path{}
+	at.Grow(oas32PathDepth)
+
 	if doc.Self != "" {
-		report("$self", "$self")
+		at.Field("$self")
+		report(at, "$self")
+		at.Pop()
 	}
 
 	// An OAS 2.0 document holds its source's servers under x-servers alone, where
@@ -52,7 +62,9 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 	if result.TargetOASVersion != parser.OASVersion20 {
 		for i, server := range doc.Servers {
 			if server != nil && server.Name != "" {
-				report("servers["+strconv.Itoa(i)+"]", "name")
+				at.At("servers", i)
+				report(at, "name")
+				at.Pop()
 			}
 		}
 	}
@@ -61,81 +73,113 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		if tag == nil {
 			continue
 		}
-		tagPath := "tags[" + strconv.Itoa(i) + "]"
-		// An ordered slice, not a map literal: report appends to result.Issues, and
-		// Go randomizes map iteration, so a map here would reorder the output between
-		// runs for no reason.
-		for _, f := range []struct {
-			name    string
-			present bool
-		}{
-			{"summary", tag.Summary != ""},
-			{"parent", tag.Parent != ""},
-			{"kind", tag.Kind != ""},
-		} {
-			if f.present {
-				report(tagPath, f.name)
-			}
+		at.At("tags", i)
+		// Each field in turn rather than a map literal: report appends to
+		// result.Issues, and Go randomizes map iteration, so a map here would
+		// reorder the output between runs for no reason.
+		if tag.Summary != "" {
+			report(at, "summary")
 		}
+		if tag.Parent != "" {
+			report(at, "parent")
+		}
+		if tag.Kind != "" {
+			report(at, "kind")
+		}
+		at.Pop()
 	}
 
 	for name, item := range doc.Paths {
-		c.detectOAS32PathItemFeatures(item, "paths."+name, report)
+		at.Child("paths", name)
+		c.detectOAS32PathItemFeatures(item, at, report)
+		at.Pop()
 	}
 	for name, item := range doc.Webhooks {
-		c.detectOAS32PathItemFeatures(item, "webhooks."+name, report)
+		at.Child("webhooks", name)
+		c.detectOAS32PathItemFeatures(item, at, report)
+		at.Pop()
 	}
 
 	if doc.Components == nil {
 		return
 	}
 	comp := doc.Components
+	at.Field("components")
 
 	if len(comp.MediaTypes) > 0 {
-		report("components.mediaTypes", "mediaTypes")
+		at.Field("mediaTypes")
+		report(at, "mediaTypes")
+		at.Pop()
 	}
 	for name, mt := range comp.MediaTypes {
 		// The section is 3.2-only, but so is anything 3.2 added inside it, and
 		// reporting only the container would understate what the target loses.
-		c.detectOAS32MediaTypeFeatures(mt, "components.mediaTypes."+name, report)
+		at.Child("mediaTypes", name)
+		c.detectOAS32MediaTypeFeatures(mt, at, report)
+		at.Pop()
 	}
 	for name, item := range comp.PathItems {
-		c.detectOAS32PathItemFeatures(item, "components.pathItems."+name, report)
+		at.Child("pathItems", name)
+		c.detectOAS32PathItemFeatures(item, at, report)
+		at.Pop()
 	}
 	for name, schema := range comp.Schemas {
-		c.detectOAS32SchemaFeatures(schema, "components.schemas."+name, report, make(map[*parser.Schema]bool))
+		at.Child("schemas", name)
+		c.detectOAS32SchemaFeatures(schema, at, report, make(map[*parser.Schema]bool))
+		at.Pop()
 	}
 	for name, ex := range comp.Examples {
-		detectOAS32ExampleFeatures(ex, "components.examples."+name, report)
+		at.Child("examples", name)
+		detectOAS32ExampleFeatures(ex, at, report)
+		at.Pop()
 	}
 	for name, param := range comp.Parameters {
-		c.detectOAS32ParameterFeatures(param, "components.parameters."+name, report)
+		at.Child("parameters", name)
+		c.detectOAS32ParameterFeatures(param, at, report)
+		at.Pop()
 	}
 	for name, header := range comp.Headers {
-		c.detectOAS32HeaderFeatures(header, "components.headers."+name, report)
+		at.Child("headers", name)
+		c.detectOAS32HeaderFeatures(header, at, report)
+		at.Pop()
 	}
 	for name, rb := range comp.RequestBodies {
 		if rb != nil {
-			c.detectOAS32ContentFeatures(rb.Content, "components.requestBodies."+name, report)
+			at.Child("requestBodies", name)
+			c.detectOAS32ContentFeatures(rb.Content, at, report)
+			at.Pop()
 		}
 	}
 	for name, resp := range comp.Responses {
-		c.detectOAS32ResponseFeatures(resp, "components.responses."+name, report)
+		at.Child("responses", name)
+		c.detectOAS32ResponseFeatures(resp, at, report)
+		at.Pop()
 	}
 	for name, scheme := range comp.SecuritySchemes {
-		detectOAS32SecuritySchemeFeatures(scheme, "components.securitySchemes."+name, report)
+		at.Child("securitySchemes", name)
+		detectOAS32SecuritySchemeFeatures(scheme, at, report)
+		at.Pop()
 	}
 	for name, link := range comp.Links {
-		detectOAS32LinkFeatures(link, "components.links."+name, report)
+		at.Child("links", name)
+		detectOAS32LinkFeatures(link, at, report)
+		at.Pop()
 	}
 }
 
-// oas32Reporter records one 3.2-only field at one location.
-type oas32Reporter func(path, field string)
+// oas32PathDepth is the room detectOAS32Features makes in its path up front,
+// enough for a media type's schema a few levels deep under an operation. A
+// deeper walk grows it.
+const oas32PathDepth = 16
 
+// oas32Reporter records one 3.2-only field at the location at describes. at
+// holds that location only while the call runs.
+type oas32Reporter func(at *docpath.Path, field string)
+
+// detectOAS32PathItemFeatures walks the Path Item at locates.
 func (c *Converter) detectOAS32PathItemFeatures(
 	item *parser.PathItem,
-	prefix string,
+	at *docpath.Path,
 	report oas32Reporter,
 ) {
 	if item == nil {
@@ -143,7 +187,9 @@ func (c *Converter) detectOAS32PathItemFeatures(
 	}
 
 	for i, param := range item.Parameters {
-		c.detectOAS32ParameterFeatures(param, prefix+".parameters["+strconv.Itoa(i)+"]", report)
+		at.At("parameters", i)
+		c.detectOAS32ParameterFeatures(param, at, report)
+		at.Pop()
 	}
 
 	// The 3.2 methods have to be reported here, not left to the loop below: that
@@ -151,10 +197,10 @@ func (c *Converter) detectOAS32PathItemFeatures(
 	// would convert to 3.0 with no warning at all. The OAS 2.0 path reports both as
 	// Critical of its own accord, since a lost operation is not a lost annotation.
 	if item.Query != nil {
-		report(prefix, "query")
+		report(at, "query")
 	}
 	if len(item.AdditionalOperations) > 0 {
-		report(prefix, "additionalOperations")
+		report(at, "additionalOperations")
 	}
 
 	// Listed rather than taken from [parser.GetOperations], which is version-aware
@@ -165,10 +211,16 @@ func (c *Converter) detectOAS32PathItemFeatures(
 	// walking, and a `summary` inside a `query` would be lost with no warning. That
 	// is why no version is taken here at all. Mirrors validator/oas32_gate.go.
 	for _, entry := range oas32PathItemOperations {
-		c.detectOAS32OperationFeatures(entry.get(item), prefix+"."+entry.method, report)
+		if op := entry.get(item); op != nil {
+			at.Field(entry.method)
+			c.detectOAS32OperationFeatures(op, at, report)
+			at.Pop()
+		}
 	}
 	for method, op := range item.AdditionalOperations {
-		c.detectOAS32OperationFeatures(op, prefix+".additionalOperations."+method, report)
+		at.Child("additionalOperations", method)
+		c.detectOAS32OperationFeatures(op, at, report)
+		at.Pop()
 	}
 }
 
@@ -191,121 +243,154 @@ var oas32PathItemOperations = []struct {
 
 // detectOAS32OperationFeatures walks one operation's parameters, request body and
 // responses.
-func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, opPath string, report oas32Reporter) {
+func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpath.Path, report oas32Reporter) {
 	if op == nil {
 		return
 	}
 	for i, param := range op.Parameters {
-		c.detectOAS32ParameterFeatures(param, opPath+".parameters["+strconv.Itoa(i)+"]", report)
+		at.At("parameters", i)
+		c.detectOAS32ParameterFeatures(param, at, report)
+		at.Pop()
 	}
 	if op.RequestBody != nil {
-		c.detectOAS32ContentFeatures(op.RequestBody.Content, opPath+".requestBody", report)
+		at.Field("requestBody")
+		c.detectOAS32ContentFeatures(op.RequestBody.Content, at, report)
+		at.Pop()
 	}
 	if op.Responses == nil {
 		return
 	}
 	for code, resp := range op.Responses.Codes {
-		c.detectOAS32ResponseFeatures(resp, opPath+".responses."+code, report)
+		at.Child("responses", code)
+		c.detectOAS32ResponseFeatures(resp, at, report)
+		at.Pop()
 	}
 }
 
 // detectOAS32ParameterFeatures reports `in: "querystring"`, new in 3.2.
 // https://spec.openapis.org/oas/v3.2.0.html#parameter-in
-func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, prefix string, report oas32Reporter) {
+func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, at *docpath.Path, report oas32Reporter) {
 	if param == nil || param.Ref != "" {
 		return
 	}
 	if param.In == parser.ParamInQueryString {
-		report(prefix, `in: "querystring"`)
+		report(at, `in: "querystring"`)
 	}
 	for name, ex := range param.Examples {
-		detectOAS32ExampleFeatures(ex, prefix+".examples."+name, report)
+		at.Child("examples", name)
+		detectOAS32ExampleFeatures(ex, at, report)
+		at.Pop()
 	}
-	c.detectOAS32ContentFeatures(param.Content, prefix, report)
+	c.detectOAS32ContentFeatures(param.Content, at, report)
 }
 
-func (c *Converter) detectOAS32HeaderFeatures(header *parser.Header, prefix string, report oas32Reporter) {
+func (c *Converter) detectOAS32HeaderFeatures(header *parser.Header, at *docpath.Path, report oas32Reporter) {
 	if header == nil || header.Ref != "" {
 		return
 	}
 	for name, ex := range header.Examples {
-		detectOAS32ExampleFeatures(ex, prefix+".examples."+name, report)
+		at.Child("examples", name)
+		detectOAS32ExampleFeatures(ex, at, report)
+		at.Pop()
 	}
-	c.detectOAS32ContentFeatures(header.Content, prefix, report)
+	c.detectOAS32ContentFeatures(header.Content, at, report)
 }
 
 // detectOAS32ResponseFeatures reports the Response Object's `summary`.
 // https://spec.openapis.org/oas/v3.2.0.html#response-object
-func (c *Converter) detectOAS32ResponseFeatures(resp *parser.Response, prefix string, report oas32Reporter) {
+func (c *Converter) detectOAS32ResponseFeatures(resp *parser.Response, at *docpath.Path, report oas32Reporter) {
 	if resp == nil || resp.Ref != "" {
 		return
 	}
 	if resp.Summary != "" {
-		report(prefix, "summary")
+		report(at, "summary")
 	}
-	c.detectOAS32ContentFeatures(resp.Content, prefix, report)
+	c.detectOAS32ContentFeatures(resp.Content, at, report)
 	for name, header := range resp.Headers {
-		c.detectOAS32HeaderFeatures(header, prefix+".headers."+name, report)
+		at.Child("headers", name)
+		c.detectOAS32HeaderFeatures(header, at, report)
+		at.Pop()
 	}
 	for name, link := range resp.Links {
-		detectOAS32LinkFeatures(link, prefix+".links."+name, report)
+		at.Child("links", name)
+		detectOAS32LinkFeatures(link, at, report)
+		at.Pop()
 	}
 }
 
 // detectOAS32LinkFeatures reports the `name` of the one Server Object that is not
 // part of a servers list.
 // https://spec.openapis.org/oas/v3.2.0.html#link-object
-func detectOAS32LinkFeatures(link *parser.Link, prefix string, report oas32Reporter) {
+func detectOAS32LinkFeatures(link *parser.Link, at *docpath.Path, report oas32Reporter) {
 	if link == nil || link.Ref != "" {
 		return
 	}
 	if link.Server != nil && link.Server.Name != "" {
-		report(prefix+".server", "name")
+		at.Field("server")
+		report(at, "name")
+		at.Pop()
 	}
 }
 
-func (c *Converter) detectOAS32ContentFeatures(content map[string]*parser.MediaType, prefix string, report oas32Reporter) {
+// detectOAS32ContentFeatures walks the content map of the object at locates.
+func (c *Converter) detectOAS32ContentFeatures(content map[string]*parser.MediaType, at *docpath.Path, report oas32Reporter) {
 	for mediaType, mt := range content {
-		c.detectOAS32MediaTypeFeatures(mt, prefix+".content."+mediaType, report)
+		at.Child("content", mediaType)
+		c.detectOAS32MediaTypeFeatures(mt, at, report)
+		at.Pop()
 	}
 }
 
 // detectOAS32MediaTypeFeatures reports the sequential-media-type fields.
 // https://spec.openapis.org/oas/v3.2.0.html#media-type-object
-func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, prefix string, report oas32Reporter) {
+func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpath.Path, report oas32Reporter) {
 	if mt == nil {
 		return
 	}
 	// A request body converted to OAS 2.0 has these reported as dropped already.
 	if !c.reportedMedia[mt] {
 		if mt.ItemSchema != nil {
-			report(prefix, "itemSchema")
+			report(at, "itemSchema")
 		}
 		if mt.ItemEncoding != nil {
-			report(prefix, "itemEncoding")
+			report(at, "itemEncoding")
 		}
 		if len(mt.PrefixEncoding) > 0 {
-			report(prefix, "prefixEncoding")
+			report(at, "prefixEncoding")
 		}
 	}
 	for name, ex := range mt.Examples {
-		detectOAS32ExampleFeatures(ex, prefix+".examples."+name, report)
+		at.Child("examples", name)
+		detectOAS32ExampleFeatures(ex, at, report)
+		at.Pop()
 	}
 	// The ordinary schema as well as the 3.2 itemSchema beside it: only itemSchema
 	// was walked, so a 3.2 field in the schema every 3.0 document already has went
 	// unreported. Issue #423.
 	if mt.Schema != nil {
-		c.detectOAS32SchemaFeatures(mt.Schema, prefix+".schema", report, make(map[*parser.Schema]bool))
+		at.Field("schema")
+		c.detectOAS32SchemaFeatures(mt.Schema, at, report, make(map[*parser.Schema]bool))
+		at.Pop()
 	}
 	if mt.ItemSchema != nil {
-		c.detectOAS32SchemaFeatures(mt.ItemSchema, prefix+".itemSchema", report, make(map[*parser.Schema]bool))
+		at.Field("itemSchema")
+		c.detectOAS32SchemaFeatures(mt.ItemSchema, at, report, make(map[*parser.Schema]bool))
+		at.Pop()
 	}
 	for name, enc := range mt.Encoding {
-		detectOAS32EncodingFeatures(enc, prefix+".encoding."+name, report, nil, 0)
+		at.Child("encoding", name)
+		detectOAS32EncodingFeatures(enc, at, report, nil, 0)
+		at.Pop()
 	}
-	detectOAS32EncodingFeatures(mt.ItemEncoding, prefix+".itemEncoding", report, nil, 0)
+	if mt.ItemEncoding != nil {
+		at.Field("itemEncoding")
+		detectOAS32EncodingFeatures(mt.ItemEncoding, at, report, nil, 0)
+		at.Pop()
+	}
 	for i, enc := range mt.PrefixEncoding {
-		detectOAS32EncodingFeatures(enc, prefix+".prefixEncoding["+strconv.Itoa(i)+"]", report, nil, 0)
+		at.At("prefixEncoding", i)
+		detectOAS32EncodingFeatures(enc, at, report, nil, 0)
+		at.Pop()
 	}
 }
 
@@ -325,18 +410,18 @@ const maxEncodingNestingDepth = 100
 // walk goes exponential in depth long before the bound is reached. It stays nil
 // until an encoding actually nests, so a document without nesting allocates
 // nothing.
-func detectOAS32EncodingFeatures(enc *parser.Encoding, prefix string, report oas32Reporter, visited map[*parser.Encoding]bool, depth int) {
+func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report oas32Reporter, visited map[*parser.Encoding]bool, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return
 	}
 	if len(enc.Encoding) > 0 {
-		report(prefix, "encoding")
+		report(at, "encoding")
 	}
 	if enc.ItemEncoding != nil {
-		report(prefix, "itemEncoding")
+		report(at, "itemEncoding")
 	}
 	if len(enc.PrefixEncoding) > 0 {
-		report(prefix, "prefixEncoding")
+		report(at, "prefixEncoding")
 	}
 
 	// Nothing below to reach, so nothing can repeat: an encoding that does not
@@ -351,48 +436,58 @@ func detectOAS32EncodingFeatures(enc *parser.Encoding, prefix string, report oas
 	visited[enc] = true
 
 	for name, nested := range enc.Encoding {
-		detectOAS32EncodingFeatures(nested, prefix+".encoding."+name, report, visited, depth+1)
+		at.Child("encoding", name)
+		detectOAS32EncodingFeatures(nested, at, report, visited, depth+1)
+		at.Pop()
 	}
-	detectOAS32EncodingFeatures(enc.ItemEncoding, prefix+".itemEncoding", report, visited, depth+1)
+	if enc.ItemEncoding != nil {
+		at.Field("itemEncoding")
+		detectOAS32EncodingFeatures(enc.ItemEncoding, at, report, visited, depth+1)
+		at.Pop()
+	}
 	for i, nested := range enc.PrefixEncoding {
-		detectOAS32EncodingFeatures(nested, prefix+".prefixEncoding["+strconv.Itoa(i)+"]", report, visited, depth+1)
+		at.At("prefixEncoding", i)
+		detectOAS32EncodingFeatures(nested, at, report, visited, depth+1)
+		at.Pop()
 	}
 }
 
 // detectOAS32ExampleFeatures reports `dataValue` and `serializedValue`.
 // https://spec.openapis.org/oas/v3.2.0.html#fixed-fields-15
-func detectOAS32ExampleFeatures(ex *parser.Example, prefix string, report oas32Reporter) {
+func detectOAS32ExampleFeatures(ex *parser.Example, at *docpath.Path, report oas32Reporter) {
 	if ex == nil || ex.Ref != "" {
 		return
 	}
 	if ex.DataValue != nil {
-		report(prefix, "dataValue")
+		report(at, "dataValue")
 	}
 	if ex.SerializedValue != "" {
-		report(prefix, "serializedValue")
+		report(at, "serializedValue")
 	}
 }
 
 // detectOAS32SecuritySchemeFeatures reports the scheme and OAuth flow additions.
 // https://spec.openapis.org/oas/v3.2.0.html#security-scheme-object
-func detectOAS32SecuritySchemeFeatures(scheme *parser.SecurityScheme, prefix string, report oas32Reporter) {
+func detectOAS32SecuritySchemeFeatures(scheme *parser.SecurityScheme, at *docpath.Path, report oas32Reporter) {
 	if scheme == nil || scheme.Ref != "" {
 		return
 	}
 	if scheme.Deprecated {
-		report(prefix, "deprecated")
+		report(at, "deprecated")
 	}
 	if scheme.OAuth2MetadataURL != "" {
-		report(prefix, "oauth2MetadataUrl")
+		report(at, "oauth2MetadataUrl")
 	}
 	if scheme.Flows == nil {
 		return
 	}
+	at.Field("flows")
+	defer at.Pop()
 	if scheme.Flows.DeviceAuthorization != nil {
-		report(prefix+".flows", oas3FlowDeviceAuthorization)
+		report(at, oas3FlowDeviceAuthorization)
 	}
 	// Ordered for the same reason as the tag fields above.
-	for _, f := range []struct {
+	for _, f := range [...]struct {
 		name string
 		flow *parser.OAuthFlow
 	}{
@@ -403,19 +498,21 @@ func detectOAS32SecuritySchemeFeatures(scheme *parser.SecurityScheme, prefix str
 		{oas3FlowDeviceAuthorization, scheme.Flows.DeviceAuthorization},
 	} {
 		if f.flow != nil && f.flow.DeviceAuthorizationURL != "" {
-			report(prefix+".flows."+f.name, "deviceAuthorizationUrl")
+			at.Field(f.name)
+			report(at, "deviceAuthorizationUrl")
+			at.Pop()
 		}
 	}
 }
 
 // detectOAS32SchemaFeatures reports `discriminator.defaultMapping` and
-// `xml.nodeType` on a Schema Object and its nested schemas.
+// `xml.nodeType` on the Schema Object at locates and on its nested schemas.
 //
 // A schema with a `$ref` is skipped for the same reason walkSchemaFeatures skips
 // one: the definition it names is walked at the top level.
 func (c *Converter) detectOAS32SchemaFeatures(
 	schema *parser.Schema,
-	prefix string,
+	at *docpath.Path,
 	report oas32Reporter,
 	visited map[*parser.Schema]bool,
 ) {
@@ -425,65 +522,67 @@ func (c *Converter) detectOAS32SchemaFeatures(
 	visited[schema] = true
 
 	if schema.Discriminator != nil && schema.Discriminator.DefaultMapping != "" {
-		report(prefix+".discriminator", "defaultMapping")
+		at.Field("discriminator")
+		report(at, "defaultMapping")
+		at.Pop()
 	}
 	if schema.XML != nil && schema.XML.NodeType != "" {
-		report(prefix+".xml", "nodeType")
+		at.Field("xml")
+		report(at, "nodeType")
+		at.Pop()
 	}
 
-	for name, prop := range schema.Properties {
-		c.detectOAS32SchemaFeatures(prop, prefix+".properties."+name, report, visited)
+	named := func(keyword string, schemas map[string]*parser.Schema) {
+		for name, sub := range schemas {
+			at.Child(keyword, name)
+			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			at.Pop()
+		}
 	}
-	for pattern, prop := range schema.PatternProperties {
-		c.detectOAS32SchemaFeatures(prop, prefix+".patternProperties."+pattern, report, visited)
+	listed := func(keyword string, schemas []*parser.Schema) {
+		for i, sub := range schemas {
+			at.At(keyword, i)
+			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			at.Pop()
+		}
 	}
-	for name, def := range schema.Defs {
-		c.detectOAS32SchemaFeatures(def, prefix+".$defs."+name, report, visited)
+	// A schema-or-bool field holds a schema, a list of them, or a boolean, and
+	// only the first two have anything to walk.
+	schemaOrBool := func(keyword string, value any) {
+		for i, sub := range schemautil.SchemaOrBoolSchemas(value) {
+			at.At(keyword, i)
+			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			at.Pop()
+		}
 	}
-	for name, dep := range schema.DependentSchemas {
-		c.detectOAS32SchemaFeatures(dep, prefix+".dependentSchemas."+name, report, visited)
-	}
-	for i, s := range schema.AllOf {
-		c.detectOAS32SchemaFeatures(s, prefix+".allOf["+strconv.Itoa(i)+"]", report, visited)
-	}
-	for i, s := range schema.AnyOf {
-		c.detectOAS32SchemaFeatures(s, prefix+".anyOf["+strconv.Itoa(i)+"]", report, visited)
-	}
-	for i, s := range schema.OneOf {
-		c.detectOAS32SchemaFeatures(s, prefix+".oneOf["+strconv.Itoa(i)+"]", report, visited)
-	}
-	for i, s := range schema.PrefixItems {
-		c.detectOAS32SchemaFeatures(s, prefix+".prefixItems["+strconv.Itoa(i)+"]", report, visited)
-	}
-
-	// Schema-or-bool fields decode to *Schema, []*Schema, or bool; only the first
-	// two need walking.
-	for field, value := range map[string]any{
-		fieldAdditionalProperties:  schema.AdditionalProperties,
-		fieldItems:                 schema.Items,
-		fieldAdditionalItems:       schema.AdditionalItems,
-		fieldUnevaluatedProperties: schema.UnevaluatedProperties,
-		fieldUnevaluatedItems:      schema.UnevaluatedItems,
-	} {
-		switch v := value.(type) {
-		case *parser.Schema:
-			c.detectOAS32SchemaFeatures(v, prefix+"."+field, report, visited)
-		case []*parser.Schema:
-			for i, s := range v {
-				c.detectOAS32SchemaFeatures(s, prefix+"."+field+"["+strconv.Itoa(i)+"]", report, visited)
-			}
+	single := func(keyword string, sub *parser.Schema) {
+		if sub != nil {
+			at.Field(keyword)
+			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			at.Pop()
 		}
 	}
 
-	for field, s := range map[string]*parser.Schema{
-		"not":           schema.Not,
-		"contains":      schema.Contains,
-		"propertyNames": schema.PropertyNames,
-		"if":            schema.If,
-		"then":          schema.Then,
-		"else":          schema.Else,
-		"contentSchema": schema.ContentSchema,
-	} {
-		c.detectOAS32SchemaFeatures(s, prefix+"."+field, report, visited)
-	}
+	named("properties", schema.Properties)
+	named("patternProperties", schema.PatternProperties)
+	named("$defs", schema.Defs)
+	named("dependentSchemas", schema.DependentSchemas)
+	listed("allOf", schema.AllOf)
+	listed("anyOf", schema.AnyOf)
+	listed("oneOf", schema.OneOf)
+	listed(fieldPrefixItems, schema.PrefixItems)
+
+	schemaOrBool(fieldAdditionalProperties, schema.AdditionalProperties)
+	schemaOrBool(fieldItems, schema.Items)
+	schemaOrBool(fieldAdditionalItems, schema.AdditionalItems)
+	schemaOrBool(fieldUnevaluatedProperties, schema.UnevaluatedProperties)
+	schemaOrBool(fieldUnevaluatedItems, schema.UnevaluatedItems)
+
+	single("not", schema.Not)
+	single("contains", schema.Contains)
+	single("propertyNames", schema.PropertyNames)
+	single("if", schema.If)
+	single("then", schema.Then)
+	single("else", schema.Else)
+	single("contentSchema", schema.ContentSchema)
 }

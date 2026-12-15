@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -294,14 +296,16 @@ func cyclicEncoding(cycling int) *parser.Encoding {
 func TestDetectOAS32EncodingFeaturesTerminatesOnACycle(t *testing.T) {
 	for _, cycling := range []int{1, 2, 3} {
 		var reported []string
-		report := func(path, field string) {
-			reported = append(reported, path+": "+field)
+		report := func(at *docpath.Path, field string) {
+			reported = append(reported, at.String()+": "+field)
 		}
+		var at docpath.Path
+		at.Field("content.x")
 
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			detectOAS32EncodingFeatures(cyclicEncoding(cycling), "content.x", report, nil, 0)
+			detectOAS32EncodingFeatures(cyclicEncoding(cycling), &at, report, nil, 0)
 		}()
 		select {
 		case <-done:
@@ -329,11 +333,174 @@ func TestDetectOAS32EncodingFeaturesStopsAtTheDepthBound(t *testing.T) {
 	}
 
 	var reported int
-	report := func(string, string) { reported++ }
-	detectOAS32EncodingFeatures(head, "content.x", report, nil, 0)
+	report := func(*docpath.Path, string) { reported++ }
+	var at docpath.Path
+	at.Field("content.x")
+	detectOAS32EncodingFeatures(head, &at, report, nil, 0)
 
 	// Every link but the last holds a nested encoding to report, and the head
 	// sits at depth 0, so the bound admits one more link than it names.
 	assert.Equal(t, maxEncodingNestingDepth+1, reported,
 		"the walk should stop at the nesting bound rather than following all %d links", links)
+}
+
+// cleanSchemaTree returns a schema holding width properties, each with nested
+// schemas in several keywords, none of which uses a 3.2 field, and the number
+// of schemas in it.
+func cleanSchemaTree(width int) (*parser.Schema, int) {
+	root := &parser.Schema{Type: "object", Properties: make(map[string]*parser.Schema, width)}
+	for i := range width {
+		root.Properties[fmt.Sprintf("p%d.x", i)] = &parser.Schema{
+			Type:  "array",
+			Items: &parser.Schema{Type: "string"},
+			AllOf: []*parser.Schema{{Type: "string"}, {MinLength: new(int)}},
+			Not:   &parser.Schema{Type: "null"},
+		}
+	}
+	return root, 1 + 5*width
+}
+
+// A path is written out only for an issue, so walking schemas that report
+// nothing costs no allocation per schema. Writing a path for every schema
+// visited would cost at least one each.
+func TestDetectOAS32FeaturesWritesNoPathForCleanSchemas(t *testing.T) {
+	component, inComponent := cleanSchemaTree(100)
+	body, inBody := cleanSchemaTree(100)
+	doc := &parser.OAS3Document{
+		Paths: parser.Paths{
+			"/items": &parser.PathItem{Post: &parser.Operation{
+				RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
+					"application/json": {Schema: body},
+				}},
+			}},
+		},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Clean": component}},
+	}
+	c := New()
+	schemas := inComponent + inBody
+
+	var issues []ConversionIssue
+	allocs := testing.AllocsPerRun(10, func() {
+		result := &ConversionResult{TargetVersion: "3.1.0"}
+		c.detectOAS32Features(doc, result)
+		issues = result.Issues
+	})
+	assert.Empty(t, issues)
+	assert.Less(t, allocs, float64(schemas)/10, "%d schemas", schemas)
+}
+
+// The path written for a nested schema spells each keyword the way the rest
+// of the converter does: a key after its keyword and a dot however it is
+// spelled, a single schema-or-bool schema as the keyword alone, and a tuple
+// element and a list element with their position.
+func TestDetectOAS32FeaturesSpellsNestedPaths(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+		want []string
+	}{
+		{
+			name: "empty and dotted keys",
+			spec: `openapi: 3.2.0
+info:
+  title: t
+  version: "1"
+paths: {}
+components:
+  schemas:
+    a.b:
+      properties:
+        "":
+          xml:
+            nodeType: element
+        c.d:
+          patternProperties:
+            "^x\\.":
+              xml:
+                nodeType: text
+`,
+			want: []string{
+				"components.schemas.a.b.properties..xml",
+				`components.schemas.a.b.properties.c.d.patternProperties.^x\..xml`,
+			},
+		},
+		{
+			name: "items as one schema and as a tuple",
+			spec: `openapi: 3.2.0
+info:
+  title: t
+  version: "1"
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                properties:
+                  one:
+                    items:
+                      xml:
+                        nodeType: element
+                  tuple:
+                    items:
+                      - type: string
+                      - xml:
+                          nodeType: attribute
+                    prefixItems:
+                      - discriminator:
+                          propertyName: k
+                          defaultMapping: "#/components/schemas/X"
+`,
+			want: []string{
+				"paths./p.get.responses.200.content.application/json.schema.properties.one.items.xml",
+				"paths./p.get.responses.200.content.application/json.schema.properties.tuple.items[1].xml",
+				"paths./p.get.responses.200.content.application/json.schema.properties.tuple.prefixItems[0].discriminator",
+			},
+		},
+		{
+			name: "single subschemas under a webhook",
+			spec: `openapi: 3.2.0
+info:
+  title: t
+  version: "1"
+webhooks:
+  ev.t:
+    post:
+      requestBody:
+        content:
+          text/plain:
+            schema:
+              not:
+                xml:
+                  nodeType: cdata
+              if:
+                contentSchema:
+                  xml:
+                    nodeType: element
+`,
+			want: []string{
+				"webhooks.ev.t.post.requestBody.content.text/plain.schema.if.contentSchema.xml",
+				"webhooks.ev.t.post.requestBody.content.text/plain.schema.not.xml",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			result, err := New().ConvertParsed(*parsed, "3.1.0")
+			require.NoError(t, err)
+
+			var paths []string
+			for _, issue := range result.Issues {
+				if strings.Contains(issue.Message, "is OAS 3.2+ only") {
+					paths = append(paths, issue.Path)
+				}
+			}
+			assert.Equal(t, tt.want, paths)
+		})
+	}
 }
