@@ -402,7 +402,8 @@ func TestUnsetAt(t *testing.T) {
 }
 
 // A struct reached by value, which cannot be read in place, has its fields
-// read through reflect and its references found all the same.
+// read through reflect, and the references it points to are found all the
+// same.
 func TestWalkRefsOfAStructByValue(t *testing.T) {
 	schema := parser.Schema{
 		Ref:        "#/components/schemas/A",
@@ -479,11 +480,11 @@ func TestNamesFoldedPathRemembersNothingOfATree(t *testing.T) {
 	doc := wideDocument(512)
 	paths, renames := parser.Paths{"/a": nil}, map[string]string{"/a": "/v1/a"}
 
+	named := false
 	detecting := testing.AllocsPerRun(10, func() {
-		if namesFoldedPath(doc, paths, renames) {
-			panic("no reference names a folded path")
-		}
+		named = named || namesFoldedPath(doc, paths, renames)
 	})
+	require.False(t, named, "no reference names a folded path")
 	remembering := testing.AllocsPerRun(10, func() {
 		walkRefs(doc, func(*string) bool { return true })
 	})

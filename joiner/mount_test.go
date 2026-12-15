@@ -1975,37 +1975,77 @@ paths:
 // Copies made after the arrays that hold them have grown share nothing with
 // the earlier ones, which stay as they were, or with what they copy.
 func TestMountCopiesStayApartWhenTheirArraysGrow(t *testing.T) {
-	source := []*parser.Server{
+	const count = 12
+	// Servers are cut to their bases only when every one of them has a url, so
+	// the list with a nil entry is only ever stated whole.
+	cut := []*parser.Server{
 		{URL: "https://a.example.com/v1", Variables: map[string]parser.ServerVariable{"v": {Default: "x"}}},
-		nil,
+		{URL: "https://b.example.com/v1"},
 	}
-	item := &parser.PathItem{Summary: "pets"}
-	copies := newMountCopies(1, len(source))
+	whole := []*parser.Server{cut[0], nil, cut[1]}
+	bases := []string{"https://a.example.com", "https://b.example.com"}
+	copies := newMountCopies(1, 1)
 
-	inArray := copies.pathItem(item)
-	listed := copies.serverList(source, []string{"https://a.example.com"})
-	alone := copies.pathItem(item)
-	own := copies.serverList(source, nil)
+	items := make([]*parser.PathItem, count)
+	lists := make([][]*parser.Server, count)
+	for i := range count {
+		items[i] = copies.pathItem(&parser.PathItem{Summary: strconv.Itoa(i)})
+		if i%2 == 0 {
+			lists[i] = copies.serverList(cut, bases)
+		} else {
+			lists[i] = copies.serverList(whole, nil)
+		}
+	}
 
-	for _, copied := range []*parser.PathItem{inArray, alone} {
-		assert.NotSame(t, item, copied)
-		assert.Equal(t, item, copied)
+	urls := func(servers []*parser.Server) []string {
+		var urls []string
+		for _, server := range servers {
+			if server == nil {
+				urls = append(urls, "")
+				continue
+			}
+			urls = append(urls, server.URL)
+		}
+		return urls
 	}
-	assert.NotSame(t, inArray, alone)
-	assert.Equal(t, "https://a.example.com", listed[0].URL)
-	assert.Nil(t, listed[1])
-	assert.Equal(t, len(listed), cap(listed), "an append to the list cannot write past it")
-	assert.Equal(t, "https://a.example.com/v1", own[0].URL)
-	assert.Nil(t, own[1])
-	for _, list := range [][]*parser.Server{listed, own} {
-		assert.NotSame(t, source[0], list[0])
-		list[0].Variables["v"] = parser.ServerVariable{Default: "changed"}
+	wantCut := []string{"https://a.example.com", "https://b.example.com"}
+	wantWhole := []string{"https://a.example.com/v1", "", "https://b.example.com/v1"}
+	check := func(i int) {
+		assert.Equal(t, strconv.Itoa(i), items[i].Summary)
+		assert.Equal(t, len(lists[i]), cap(lists[i]), "an append to the list cannot write past it")
+		if i%2 == 0 {
+			assert.Equal(t, wantCut, urls(lists[i]))
+		} else {
+			assert.Equal(t, wantWhole, urls(lists[i]))
+		}
+		assert.Equal(t, "x", lists[i][0].Variables["v"].Default)
 	}
-	assert.Equal(t, "x", source[0].Variables["v"].Default)
+	for i := range count {
+		check(i)
+		assert.NotSame(t, cut[0], lists[i][0])
+		for j := range i {
+			assert.NotSame(t, items[j], items[i])
+			assert.NotSame(t, lists[j][0], lists[i][0])
+		}
+	}
+
+	// Changing every copy but the last two, one of each kind, leaves those and
+	// the source alone.
+	for i := range count - 2 {
+		items[i].Summary = "changed"
+		lists[i][0].URL = "changed"
+		lists[i][0].Variables["v"] = parser.ServerVariable{Default: "changed"}
+		lists[i] = append(lists[i], &parser.Server{URL: "appended"})
+	}
+	check(count - 2)
+	check(count - 1)
+	assert.Equal(t, wantWhole, urls(whole))
+	assert.Equal(t, "x", cut[0].Variables["v"].Default)
 }
 
 // The copies for the path items of one document are allocated together, so what
-// a mount allocates does not grow with each path item.
+// a mount allocates does not grow with each path item. The copies are kept, as
+// a join keeps them, so none can stay on the stack.
 func TestPlacingUnderServersAllocatesPerDocument(t *testing.T) {
 	const pathCount = 64
 	doc := &parser.OAS3Document{
@@ -2016,15 +2056,20 @@ func TestPlacingUnderServersAllocatesPerDocument(t *testing.T) {
 		doc.Paths["/p"+strconv.Itoa(i)] = &parser.PathItem{Get: &parser.Operation{}}
 	}
 	bases := []string{"https://a.example.com", "https://b.example.com"}
+	kept := make([]*parser.PathItem, 0, pathCount)
 
 	allocs := testing.AllocsPerRun(10, func() {
+		kept = kept[:0]
 		place := placeUnderServers(doc, "/v1", bases)
 		for key, item := range doc.Paths {
-			placed, folded := place(key, item)
-			if !folded || len(placed.Servers) != 2 {
-				panic("every path item is folded under both servers")
+			if placed, folded := place(key, item); folded {
+				kept = append(kept, placed)
 			}
 		}
 	})
+	require.Len(t, kept, pathCount)
+	for _, placed := range kept {
+		assert.Len(t, placed.Servers, 2)
+	}
 	assert.Less(t, allocs, float64(pathCount)/2)
 }

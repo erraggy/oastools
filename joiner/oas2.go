@@ -62,9 +62,9 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 	root := rootExtensions
 	root.withhold = serversExtension
 
-	// The paths, the definitions and the origins are sized for every name the documents hold, so
-	// those maps do not grow as the merge fills them. Colliding names make this
-	// an overestimate.
+	// The paths, the definitions and the origins are sized for every name the
+	// documents hold, so those maps do not grow as the merge fills them.
+	// Colliding names make this an overestimate.
 	pathCount, definitionCount, names := 0, 0, 0
 	for _, source := range sources {
 		pathCount += len(source.Paths)

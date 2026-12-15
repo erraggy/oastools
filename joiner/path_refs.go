@@ -186,8 +186,10 @@ func (w *refWalk) fields(t reflect.Type) []refField {
 // corpus, parsed that way, only Microsoft Graph, at about 340,000 objects,
 // passes the budget, and the deepest $ref in any of them is a dozen objects
 // down. A document parsed with its references resolved holds each target at
-// every use, and several of them pass it. They are variables so a test can
-// lower them.
+// every use, and several of them pass it. Objects built in Go to hold one
+// another many times over are the worst case: each is gone into once for every
+// way to it, up to the budget, before any is remembered. They are variables so
+// a test can lower them.
 var (
 	detectBudget = 1 << 18
 	detectDepth  = 1 << 12
