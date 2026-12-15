@@ -2071,5 +2071,5 @@ func TestPlacingUnderServersAllocatesPerDocument(t *testing.T) {
 	for _, placed := range kept {
 		assert.Len(t, placed.Servers, 2)
 	}
-	assert.Less(t, allocs, float64(pathCount)/2)
+	assert.LessOrEqual(t, allocs, 8.0, "the arrays are made once, at the size the document needs")
 }
