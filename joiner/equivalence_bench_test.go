@@ -156,43 +156,6 @@ func BenchmarkCompareSchemas(b *testing.B) {
 	})
 }
 
-// BenchmarkComparePath benchmarks the path builder schema comparison uses.
-func BenchmarkComparePath(b *testing.B) {
-	b.Run("ComparePathSlice", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			path := &comparePath{segments: make([]string, 0, 8)}
-			path.push("properties")
-			path.push("user")
-			path.push("address")
-			path.push("street")
-			_ = path.String()
-			path.pop()
-			path.pop()
-			path.pop()
-			path.pop()
-		}
-	})
-
-	b.Run("ComparePathSliceDeep", func(b *testing.B) {
-		// Simulate deep recursion pattern
-		b.ReportAllocs()
-		for b.Loop() {
-			path := &comparePath{segments: make([]string, 0, 8)}
-			// Simulate going 5 levels deep and back up
-			for i := range 5 {
-				path.push("level")
-				if i == 4 {
-					_ = path.String() // Only materialize at deepest level
-				}
-			}
-			for range 5 {
-				path.pop()
-			}
-		}
-	})
-}
-
 // BenchmarkCompareSchemasDifferences benchmarks comparison when schemas differ.
 func BenchmarkCompareSchemasDifferences(b *testing.B) {
 	b.Run("SingleDifference", func(b *testing.B) {

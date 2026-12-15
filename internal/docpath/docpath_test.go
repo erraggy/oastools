@@ -184,3 +184,23 @@ func TestWritingAllocatesOnce(t *testing.T) {
 	}), 0)
 	assert.InDelta(t, 1, testing.AllocsPerRun(100, func() { _ = IndexSuffix(123456) }), 0)
 }
+
+// A path of one field or one key is written as that string, with no
+// allocation.
+func TestOneSegmentAllocatesNothing(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps []step
+		want  string
+	}{
+		{name: "field", steps: list(field("type")), want: "type"},
+		{name: "key", steps: list(key("/pets")), want: "/pets"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := build(tt.steps...)
+			assert.Equal(t, tt.want, p.String())
+			assert.InDelta(t, 0, testing.AllocsPerRun(100, func() { _ = p.String() }), 0)
+		})
+	}
+}

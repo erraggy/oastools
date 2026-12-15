@@ -5,28 +5,23 @@ import (
 	"strings"
 )
 
-// noIndex is the index of a segment that names no position.
-const noIndex = -1
-
-// kind says which of a segment's parts it writes.
-type kind uint8
-
+// The at of a segment is its position when zero or more. A negative at names
+// no position and says instead which of the segment's parts it writes, which
+// keeps a segment to two strings and an int.
 const (
 	// fieldOnly writes the field.
-	fieldOnly kind = iota
+	fieldOnly = -1 - iota
 	// keyOnly writes the key.
 	keyOnly
 	// fieldAndKey writes the field, a dot, and the key.
 	fieldAndKey
 )
 
-// segment is one step of a Path. An index of zero or more is written after
-// the field in brackets.
+// segment is one step of a Path.
 type segment struct {
 	field string
 	key   string
-	index int
-	kind  kind
+	at    int
 }
 
 // Path is the way to where a walk stands. See the package documentation.
@@ -50,7 +45,7 @@ func (p *Path) Grow(n int) {
 // Field pushes a fixed field name, such as items or responses.
 func (p *Path) Field(name string) {
 	if p != nil {
-		p.segs = append(p.segs, segment{field: name, index: noIndex})
+		p.segs = append(p.segs, segment{field: name, at: fieldOnly})
 	}
 }
 
@@ -58,7 +53,7 @@ func (p *Path) Field(name string) {
 // property name, written exactly as given.
 func (p *Path) Key(key string) {
 	if p != nil {
-		p.segs = append(p.segs, segment{key: key, index: noIndex, kind: keyOnly})
+		p.segs = append(p.segs, segment{key: key, at: keyOnly})
 	}
 }
 
@@ -66,7 +61,7 @@ func (p *Path) Key(key string) {
 // field.key. An empty key is still written, after its dot.
 func (p *Path) Child(field, key string) {
 	if p != nil {
-		p.segs = append(p.segs, segment{field: field, key: key, index: noIndex, kind: fieldAndKey})
+		p.segs = append(p.segs, segment{field: field, key: key, at: fieldAndKey})
 	}
 }
 
@@ -76,7 +71,7 @@ func (p *Path) Child(field, key string) {
 // own.
 func (p *Path) At(field string, i int) {
 	if p != nil {
-		p.segs = append(p.segs, segment{field: field, index: max(i, noIndex)})
+		p.segs = append(p.segs, segment{field: field, at: max(i, fieldOnly)})
 	}
 }
 
@@ -88,10 +83,18 @@ func (p *Path) Pop() {
 }
 
 // String writes the path with its segments joined by dots. The empty path is
-// the empty string.
+// the empty string, and a path of one field or one key is that string itself.
 func (p *Path) String() string {
 	if p == nil || len(p.segs) == 0 {
 		return ""
+	}
+	if len(p.segs) == 1 {
+		switch s := &p.segs[0]; s.at {
+		case fieldOnly:
+			return s.field
+		case keyOnly:
+			return s.key
+		}
 	}
 	n := len(p.segs) - 1
 	for i := range p.segs {
@@ -158,23 +161,19 @@ func indexLen(i int) int {
 }
 
 func (s *segment) len() int {
-	var n int
-	switch s.kind {
+	switch s.at {
 	case fieldOnly:
-		n = len(s.field)
+		return len(s.field)
 	case keyOnly:
-		n = len(s.key)
+		return len(s.key)
 	case fieldAndKey:
-		n = len(s.field) + 1 + len(s.key)
+		return len(s.field) + 1 + len(s.key)
 	}
-	if s.index >= 0 {
-		n += indexLen(s.index)
-	}
-	return n
+	return len(s.field) + indexLen(s.at)
 }
 
 func (s *segment) write(b *strings.Builder) {
-	switch s.kind {
+	switch s.at {
 	case fieldOnly:
 		b.WriteString(s.field)
 	case keyOnly:
@@ -183,9 +182,9 @@ func (s *segment) write(b *strings.Builder) {
 		b.WriteString(s.field)
 		b.WriteByte('.')
 		b.WriteString(s.key)
-	}
-	if s.index >= 0 {
+	default:
+		b.WriteString(s.field)
 		var buf [maxIndexLen]byte
-		b.Write(appendIndex(buf[:0], s.index))
+		b.Write(appendIndex(buf[:0], s.at))
 	}
 }

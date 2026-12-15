@@ -5,34 +5,13 @@ import (
 	"maps"
 	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
-
-// comparePath is a stack-based path builder that minimizes allocations.
-// Instead of creating a new string on each recursive call, it appends
-// segments to a slice and only builds the full string when needed.
-type comparePath struct {
-	segments []string
-}
-
-func (p *comparePath) push(segment string) {
-	p.segments = append(p.segments, segment)
-}
-
-func (p *comparePath) pop() {
-	if len(p.segments) > 0 {
-		p.segments = p.segments[:len(p.segments)-1]
-	}
-}
-
-func (p *comparePath) String() string {
-	return strings.Join(p.segments, ".")
-}
 
 // EquivalenceMode defines how deeply to compare schemas
 type EquivalenceMode string
@@ -419,8 +398,8 @@ func compareSchemas(left, right *parser.Schema, opts CompareOptions, leftView, r
 		right:   rightView,
 	}
 
-	// Use stack-based path builder to minimize allocations
-	path := &comparePath{segments: make([]string, 0, 8)}
+	path := &docpath.Path{}
+	path.Grow(8)
 
 	// A bare-boolean operand settles the comparison on its own. compareDeep
 	// repeats this for nested positions; running it here too is what covers
@@ -510,49 +489,49 @@ type compareState struct {
 //
 // Only invoked when the caller has elected to include documentation in
 // equivalence (Docs == EquivalenceDocsInclude).
-func compareDocFields(left, right *parser.Schema, path *comparePath, result *EquivalenceResult) {
+func compareDocFields(left, right *parser.Schema, path *docpath.Path, result *EquivalenceResult) {
 	if left.Title != right.Title {
-		path.push("title")
+		path.Field("title")
 		result.Differences = append(result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Title,
 			RightValue:  right.Title,
 			Description: "title mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	if left.Description != right.Description {
-		path.push("description")
+		path.Field("description")
 		result.Differences = append(result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Description,
 			RightValue:  right.Description,
 			Description: "description mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	if !reflect.DeepEqual(left.Example, right.Example) {
-		path.push("example")
+		path.Field("example")
 		result.Differences = append(result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Example,
 			RightValue:  right.Example,
 			Description: "example mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	if !reflect.DeepEqual(left.Examples, right.Examples) {
-		path.push("examples")
+		path.Field("examples")
 		result.Differences = append(result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Examples,
 			RightValue:  right.Examples,
 			Description: "examples mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// $comment, externalDocs and deprecated are documentation and advisory rather
@@ -571,22 +550,22 @@ func compareDocFields(left, right *parser.Schema, path *comparePath, result *Equ
 
 // record appends one field difference at path. The existing comparisons above
 // spell this out inline; new ones use this so the check is the line you read.
-func (r *EquivalenceResult) record(path *comparePath, field string, left, right any, description string) {
-	path.push(field)
+func (r *EquivalenceResult) record(path *docpath.Path, field string, left, right any, description string) {
+	path.Field(field)
 	r.Differences = append(r.Differences, SchemaDifference{
 		Path:        path.String(),
 		LeftValue:   left,
 		RightValue:  right,
 		Description: description,
 	})
-	path.pop()
+	path.Pop()
 }
 
 // compareSchemaMaps compares two name-keyed schema maps deeply.
 func compareSchemaMaps(
 	field string,
 	left, right map[string]*parser.Schema,
-	path *comparePath,
+	path *docpath.Path,
 	st *compareState,
 ) {
 	if !equalPropertyNames(left, right) {
@@ -596,15 +575,15 @@ func compareSchemaMaps(
 	if left == nil {
 		return
 	}
-	path.push(field)
+	path.Field(field)
 	for name, leftValue := range left {
 		// A nil entry needs no guard here: compareDeep checks its own operands and
 		// records at this path.
-		path.push(name)
+		path.Key(name)
 		compareDeep(leftValue, right[name], path, st)
-		path.pop()
+		path.Pop()
 	}
-	path.pop()
+	path.Pop()
 }
 
 // compareStructuralSchemaFields compares the Schema fields that affect what a
@@ -616,7 +595,7 @@ func compareSchemaMaps(
 // equivalent and merged. internal/driftguard is what keeps this list complete.
 func compareStructuralSchemaFields(
 	left, right *parser.Schema,
-	path *comparePath,
+	path *docpath.Path,
 	st *compareState,
 ) {
 	// JSON Schema identity and dialect: these decide what a $ref or $dynamicRef
@@ -720,9 +699,9 @@ func compareStructuralSchemaFields(
 			continue
 		}
 		if c.left != nil {
-			path.push(c.name)
+			path.Field(c.name)
 			compareDeep(c.left, c.right, path, st)
-			path.pop()
+			path.Pop()
 		}
 	}
 }
@@ -792,74 +771,74 @@ func equalStringSliceMaps(left, right map[string][]string) bool {
 //
 // When compareDocs is true, documentation metadata (title, description,
 // example, examples) is also compared.
-func compareCommonFields(left, right *parser.Schema, path *comparePath, st *compareState) {
+func compareCommonFields(left, right *parser.Schema, path *docpath.Path, st *compareState) {
 	if st.docs {
 		compareDocFields(left, right, path, st.result)
 	}
 
 	// Compare type
 	if !equalTypes(left.Type, right.Type) {
-		path.push("type")
+		path.Field("type")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Type,
 			RightValue:  right.Type,
 			Description: "type mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare format
 	if left.Format != right.Format {
-		path.push("format")
+		path.Field("format")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Format,
 			RightValue:  right.Format,
 			Description: "format mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare required arrays (order-independent)
 	if !equalStringSlices(left.Required, right.Required) {
-		path.push("required")
+		path.Field("required")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Required,
 			RightValue:  right.Required,
 			Description: "required fields mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare enum (order matters for enum)
 	if !reflect.DeepEqual(left.Enum, right.Enum) {
-		path.push("enum")
+		path.Field("enum")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Enum,
 			RightValue:  right.Enum,
 			Description: "enum values mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare property names (shallow - don't compare nested schemas)
 	if !equalPropertyNames(left.Properties, right.Properties) {
-		path.push("properties")
+		path.Field("properties")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   getPropertyNames(left.Properties),
 			RightValue:  getPropertyNames(right.Properties),
 			Description: "property names mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 }
 
 // compareShallow compares only the top-level properties of schemas
-func compareShallow(left, right *parser.Schema, path *comparePath, st *compareState) {
+func compareShallow(left, right *parser.Schema, path *docpath.Path, st *compareState) {
 	compareCommonFields(left, right, path, st)
 }
 
@@ -870,7 +849,7 @@ func compareShallow(left, right *parser.Schema, path *comparePath, st *compareSt
 //
 // `true` and `false` are opposite schemas — one accepts every instance, the
 // other none — and neither is equivalent to an object schema.
-func equalBoolForms(left, right *parser.Schema, path *comparePath, result *EquivalenceResult) bool {
+func equalBoolForms(left, right *parser.Schema, path *docpath.Path, result *EquivalenceResult) bool {
 	leftBool, leftIsBool := left.IsBool()
 	rightBool, rightIsBool := right.IsBool()
 	if !leftIsBool && !rightIsBool {
@@ -912,7 +891,7 @@ func boolDifferenceValue(value, ok bool) any {
 // compareItemsSchemas and comparePolymorphicSchemas — so the check cannot be
 // added to one and forgotten in the others. Pass an empty field when the caller
 // has already pushed the path segment.
-func compareBoolOperands(field string, left, right any, path *comparePath, result *EquivalenceResult) bool {
+func compareBoolOperands(field string, left, right any, path *docpath.Path, result *EquivalenceResult) bool {
 	leftBool, leftIsBool := boolSchemaOperand(left)
 	rightBool, rightIsBool := boolSchemaOperand(right)
 	if !leftIsBool && !rightIsBool {
@@ -924,8 +903,8 @@ func compareBoolOperands(field string, left, right any, path *comparePath, resul
 
 	description := "boolean value mismatch"
 	if field != "" {
-		path.push(field)
-		defer path.pop()
+		path.Field(field)
+		defer path.Pop()
 		description = field + " " + description
 	}
 	result.Differences = append(result.Differences, SchemaDifference{
@@ -954,7 +933,7 @@ func boolSchemaOperand(v any) (value bool, ok bool) {
 }
 
 // compareDeep recursively compares all schema properties
-func compareDeep(left, right *parser.Schema, path *comparePath, st *compareState) {
+func compareDeep(left, right *parser.Schema, path *docpath.Path, st *compareState) {
 	// Everything below dereferences both operands, and a nested schema can
 	// legitimately be nil. Guarded here rather than at the fourteen call sites so a
 	// new nested walk cannot miss it, and recorded at the caller's path, which
@@ -997,14 +976,14 @@ func compareDeep(left, right *parser.Schema, path *comparePath, st *compareState
 
 	// Compare pattern (deep only)
 	if left.Pattern != right.Pattern {
-		path.push("pattern")
+		path.Field("pattern")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Pattern,
 			RightValue:  right.Pattern,
 			Description: "pattern mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare xml. It decides the element name, namespace, and node kind a value
@@ -1012,136 +991,136 @@ func compareDeep(left, right *parser.Schema, path *comparePath, st *compareState
 	// Calling them equivalent let deduplication merge them and change the wire
 	// format; the structural hash omitted xml too, so each gap hid the other.
 	if !equalXMLObjects(left.XML, right.XML) {
-		path.push("xml")
+		path.Field("xml")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.XML,
 			RightValue:  right.XML,
 			Description: "xml metadata mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare const
 	if !reflect.DeepEqual(left.Const, right.Const) {
-		path.push("const")
+		path.Field("const")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Const,
 			RightValue:  right.Const,
 			Description: "const value mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare numeric constraints
 	if !equalutil.EqualPtr(left.Minimum, right.Minimum) {
-		path.push("minimum")
+		path.Field("minimum")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Minimum,
 			RightValue:  right.Minimum,
 			Description: "minimum constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 	if !equalutil.EqualPtr(left.Maximum, right.Maximum) {
-		path.push("maximum")
+		path.Field("maximum")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Maximum,
 			RightValue:  right.Maximum,
 			Description: "maximum constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare string constraints
 	if !equalutil.EqualPtr(left.MinLength, right.MinLength) {
-		path.push("minLength")
+		path.Field("minLength")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.MinLength,
 			RightValue:  right.MinLength,
 			Description: "minLength constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 	if !equalutil.EqualPtr(left.MaxLength, right.MaxLength) {
-		path.push("maxLength")
+		path.Field("maxLength")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.MaxLength,
 			RightValue:  right.MaxLength,
 			Description: "maxLength constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare array constraints
 	if !equalutil.EqualPtr(left.MinItems, right.MinItems) {
-		path.push("minItems")
+		path.Field("minItems")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.MinItems,
 			RightValue:  right.MinItems,
 			Description: "minItems constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 	if !equalutil.EqualPtr(left.MaxItems, right.MaxItems) {
-		path.push("maxItems")
+		path.Field("maxItems")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.MaxItems,
 			RightValue:  right.MaxItems,
 			Description: "maxItems constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 	if left.UniqueItems != right.UniqueItems {
-		path.push("uniqueItems")
+		path.Field("uniqueItems")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.UniqueItems,
 			RightValue:  right.UniqueItems,
 			Description: "uniqueItems constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare object constraints
 	if !equalutil.EqualPtr(left.MinProperties, right.MinProperties) {
-		path.push("minProperties")
+		path.Field("minProperties")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.MinProperties,
 			RightValue:  right.MinProperties,
 			Description: "minProperties constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 	if !equalutil.EqualPtr(left.MaxProperties, right.MaxProperties) {
-		path.push("maxProperties")
+		path.Field("maxProperties")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.MaxProperties,
 			RightValue:  right.MaxProperties,
 			Description: "maxProperties constraint mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare properties recursively (property names already checked by compareCommonFields)
 	if equalPropertyNames(left.Properties, right.Properties) && left.Properties != nil {
-		path.push("properties")
+		path.Field("properties")
 		for name, leftProp := range left.Properties {
 			rightProp := right.Properties[name]
-			path.push(name)
+			path.Key(name)
 			compareDeep(leftProp, rightProp, path, st)
-			path.pop()
+			path.Pop()
 		}
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare the structural fields that are not written out above (issue #410).
@@ -1154,140 +1133,140 @@ func compareDeep(left, right *parser.Schema, path *comparePath, st *compareState
 	compareAdditionalPropertiesSchemas(left.AdditionalProperties, right.AdditionalProperties, path, st)
 
 	// Compare composition (allOf, anyOf, oneOf)
-	path.push("allOf")
+	path.Field("allOf")
 	compareSchemaArrays(left.AllOf, right.AllOf, path, st)
-	path.pop()
-	path.push("anyOf")
+	path.Pop()
+	path.Field("anyOf")
 	compareSchemaArrays(left.AnyOf, right.AnyOf, path, st)
-	path.pop()
-	path.push("oneOf")
+	path.Pop()
+	path.Field("oneOf")
 	compareSchemaArrays(left.OneOf, right.OneOf, path, st)
-	path.pop()
+	path.Pop()
 
 	// Compare not
 	if (left.Not == nil) != (right.Not == nil) {
-		path.push("not")
+		path.Field("not")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Not != nil,
 			RightValue:  right.Not != nil,
 			Description: "not schema presence mismatch",
 		})
-		path.pop()
+		path.Pop()
 	} else if left.Not != nil && right.Not != nil {
-		path.push("not")
+		path.Field("not")
 		compareDeep(left.Not, right.Not, path, st)
-		path.pop()
+		path.Pop()
 	}
 
 	// JSON Schema 2020-12 fields
 
 	// Compare unevaluatedProperties (can be bool or *Schema)
-	path.push("unevaluatedProperties")
+	path.Field("unevaluatedProperties")
 	comparePolymorphicSchemas(left.UnevaluatedProperties, right.UnevaluatedProperties, path, st)
-	path.pop()
+	path.Pop()
 
 	// Compare unevaluatedItems (can be bool or *Schema)
-	path.push("unevaluatedItems")
+	path.Field("unevaluatedItems")
 	comparePolymorphicSchemas(left.UnevaluatedItems, right.UnevaluatedItems, path, st)
-	path.pop()
+	path.Pop()
 
 	// Compare contentEncoding
 	if left.ContentEncoding != right.ContentEncoding {
-		path.push("contentEncoding")
+		path.Field("contentEncoding")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.ContentEncoding,
 			RightValue:  right.ContentEncoding,
 			Description: "contentEncoding mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare contentMediaType
 	if left.ContentMediaType != right.ContentMediaType {
-		path.push("contentMediaType")
+		path.Field("contentMediaType")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.ContentMediaType,
 			RightValue:  right.ContentMediaType,
 			Description: "contentMediaType mismatch",
 		})
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare contentSchema
 	if (left.ContentSchema == nil) != (right.ContentSchema == nil) {
-		path.push("contentSchema")
+		path.Field("contentSchema")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.ContentSchema != nil,
 			RightValue:  right.ContentSchema != nil,
 			Description: "contentSchema presence mismatch",
 		})
-		path.pop()
+		path.Pop()
 	} else if left.ContentSchema != nil && right.ContentSchema != nil {
-		path.push("contentSchema")
+		path.Field("contentSchema")
 		compareDeep(left.ContentSchema, right.ContentSchema, path, st)
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare prefixItems
-	path.push("prefixItems")
+	path.Field("prefixItems")
 	compareSchemaArrays(left.PrefixItems, right.PrefixItems, path, st)
-	path.pop()
+	path.Pop()
 
 	// Compare contains
 	if (left.Contains == nil) != (right.Contains == nil) {
-		path.push("contains")
+		path.Field("contains")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.Contains != nil,
 			RightValue:  right.Contains != nil,
 			Description: "contains schema presence mismatch",
 		})
-		path.pop()
+		path.Pop()
 	} else if left.Contains != nil && right.Contains != nil {
-		path.push("contains")
+		path.Field("contains")
 		compareDeep(left.Contains, right.Contains, path, st)
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare propertyNames
 	if (left.PropertyNames == nil) != (right.PropertyNames == nil) {
-		path.push("propertyNames")
+		path.Field("propertyNames")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left.PropertyNames != nil,
 			RightValue:  right.PropertyNames != nil,
 			Description: "propertyNames schema presence mismatch",
 		})
-		path.pop()
+		path.Pop()
 	} else if left.PropertyNames != nil && right.PropertyNames != nil {
-		path.push("propertyNames")
+		path.Field("propertyNames")
 		compareDeep(left.PropertyNames, right.PropertyNames, path, st)
-		path.pop()
+		path.Pop()
 	}
 
 	// Compare dependentSchemas
 	if !equalPropertyNames(left.DependentSchemas, right.DependentSchemas) {
-		path.push("dependentSchemas")
+		path.Field("dependentSchemas")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   getPropertyNames(left.DependentSchemas),
 			RightValue:  getPropertyNames(right.DependentSchemas),
 			Description: "dependentSchemas keys mismatch",
 		})
-		path.pop()
+		path.Pop()
 	} else if left.DependentSchemas != nil && right.DependentSchemas != nil {
-		path.push("dependentSchemas")
+		path.Field("dependentSchemas")
 		for name, leftSchema := range left.DependentSchemas {
 			rightSchema := right.DependentSchemas[name]
-			path.push(name)
+			path.Key(name)
 			compareDeep(leftSchema, rightSchema, path, st)
-			path.pop()
+			path.Pop()
 		}
-		path.pop()
+		path.Pop()
 	}
 }
 
@@ -1400,11 +1379,11 @@ func getPropertyNames(properties map[string]*parser.Schema) []string {
 	return names
 }
 
-func compareItemsSchemas(left, right any, path *comparePath, st *compareState) {
+func compareItemsSchemas(left, right any, path *docpath.Path, st *compareState) {
 	compareSchemaOrBool("items", left, right, path, st)
 }
 
-func compareAdditionalPropertiesSchemas(left, right any, path *comparePath, st *compareState) {
+func compareAdditionalPropertiesSchemas(left, right any, path *docpath.Path, st *compareState) {
 	compareSchemaOrBool("additionalProperties", left, right, path, st)
 }
 
@@ -1414,21 +1393,21 @@ func compareAdditionalPropertiesSchemas(left, right any, path *comparePath, st *
 // The keyword is a parameter because additionalProperties and additionalItems are
 // the same shape but not the same field: reusing the additionalProperties path for
 // additionalItems reported an item difference under an object keyword.
-func compareSchemaOrBool(field string, left, right any, path *comparePath, st *compareState) {
+func compareSchemaOrBool(field string, left, right any, path *docpath.Path, st *compareState) {
 	// Both nil
 	if left == nil && right == nil {
 		return
 	}
 	// One nil
 	if left == nil || right == nil {
-		path.push(field)
+		path.Field(field)
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
 			LeftValue:   left != nil,
 			RightValue:  right != nil,
 			Description: field + " presence mismatch",
 		})
-		path.pop()
+		path.Pop()
 		return
 	}
 
@@ -1442,9 +1421,9 @@ func compareSchemaOrBool(field string, left, right any, path *comparePath, st *c
 	if leftIsSchema && rightIsSchema {
 		// A typed nil passes the interface nil checks above and asserts cleanly.
 		// compareDeep catches it and records at this path.
-		path.push(field)
+		path.Field(field)
 		compareDeep(leftSchema, rightSchema, path, st)
-		path.pop()
+		path.Pop()
 		return
 	}
 
@@ -1453,25 +1432,25 @@ func compareSchemaOrBool(field string, left, right any, path *comparePath, st *c
 	leftTuple, leftIsTuple := left.([]*parser.Schema)
 	rightTuple, rightIsTuple := right.([]*parser.Schema)
 	if leftIsTuple && rightIsTuple {
-		path.push(field)
+		path.Field(field)
 		compareSchemaArrays(leftTuple, rightTuple, path, st)
-		path.pop()
+		path.Pop()
 		return
 	}
 
 	// Type mismatch
-	path.push(field)
+	path.Field(field)
 	st.result.Differences = append(st.result.Differences, SchemaDifference{
 		Path:        path.String(),
 		LeftValue:   fmt.Sprintf("%T", left),
 		RightValue:  fmt.Sprintf("%T", right),
 		Description: field + " type mismatch",
 	})
-	path.pop()
+	path.Pop()
 }
 
 // comparePolymorphicSchemas compares schema fields that can be bool or *Schema (e.g., unevaluatedProperties, unevaluatedItems)
-func comparePolymorphicSchemas(left, right any, path *comparePath, st *compareState) {
+func comparePolymorphicSchemas(left, right any, path *docpath.Path, st *compareState) {
 	// Both nil
 	if left == nil && right == nil {
 		return
@@ -1508,7 +1487,7 @@ func comparePolymorphicSchemas(left, right any, path *comparePath, st *compareSt
 	})
 }
 
-func compareSchemaArrays(left, right []*parser.Schema, path *comparePath, st *compareState) {
+func compareSchemaArrays(left, right []*parser.Schema, path *docpath.Path, st *compareState) {
 	if len(left) != len(right) {
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
@@ -1520,9 +1499,8 @@ func compareSchemaArrays(left, right []*parser.Schema, path *comparePath, st *co
 	}
 
 	for i := range left {
-		// Use strconv.Itoa instead of fmt.Sprintf for better performance
-		path.push("[" + strconv.Itoa(i) + "]")
+		path.At("", i)
 		compareDeep(left[i], right[i], path, st)
-		path.pop()
+		path.Pop()
 	}
 }
