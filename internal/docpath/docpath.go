@@ -96,12 +96,8 @@ func (p *Path) String() string {
 			return s.key
 		}
 	}
-	n := len(p.segs) - 1
-	for i := range p.segs {
-		n += p.segs[i].len()
-	}
 	var b strings.Builder
-	b.Grow(n)
+	b.Grow(p.size())
 	for i := range p.segs {
 		if i > 0 {
 			b.WriteByte('.')
@@ -111,18 +107,30 @@ func (p *Path) String() string {
 	return b.String()
 }
 
+// size is the length String writes for a path that has a segment: every
+// segment, and a dot between each two.
+func (p *Path) size() int {
+	n := len(p.segs) - 1
+	for i := range p.segs {
+		n += p.segs[i].len()
+	}
+	return n
+}
+
+// sizeUnder is the length Under writes for a path that has a segment: base,
+// a dot, and what String writes.
+func (p *Path) sizeUnder(base string) int {
+	return len(base) + 1 + p.size()
+}
+
 // Under writes base followed by every segment, each after a dot. With no
 // segments it returns base itself.
 func (p *Path) Under(base string) string {
 	if p == nil || len(p.segs) == 0 {
 		return base
 	}
-	n := len(base) + len(p.segs)
-	for i := range p.segs {
-		n += p.segs[i].len()
-	}
 	var b strings.Builder
-	b.Grow(n)
+	b.Grow(p.sizeUnder(base))
 	b.WriteString(base)
 	for i := range p.segs {
 		b.WriteByte('.')

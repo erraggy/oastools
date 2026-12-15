@@ -204,3 +204,39 @@ func TestOneSegmentAllocatesNothing(t *testing.T) {
 		})
 	}
 }
+
+// The length worked out before writing is the length written, so the buffer is
+// neither grown nor left with room to spare.
+func TestSizeIsTheLengthWritten(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps []step
+	}{
+		{name: "fields", steps: list(field("paths"), field("get"))},
+		{name: "keys", steps: list(field("paths"), key("/v1.0/pets"), field("get"))},
+		{name: "a field and a key", steps: list(field("a"), child("properties", "name"))},
+		{name: "a field and an empty key", steps: list(field("a"), child("properties", ""))},
+		{name: "one digit", steps: list(field("a"), at("allOf", 9))},
+		{name: "two digits", steps: list(field("a"), at("allOf", 10))},
+		{name: "the last of two digits", steps: list(field("a"), at("allOf", 99))},
+		{name: "three digits", steps: list(field("a"), at("allOf", 100))},
+		{name: "a position of its own", steps: list(field("allOf"), at("", 0))},
+		{name: "no position", steps: list(field("a"), at("items", -1))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := build(tt.steps...)
+			assert.Equal(t, len(p.String()), p.size())
+			assert.Equal(t, len(p.Under("base")), p.sizeUnder("base"))
+		})
+	}
+}
+
+// Growing a path that holds segments keeps them.
+func TestGrowKeepsWhatIsHeld(t *testing.T) {
+	p := build(field("paths"), key("/pets"))
+	p.Grow(64)
+	p.Field("get")
+	assert.Equal(t, "paths./pets.get", p.String())
+	assert.GreaterOrEqual(t, cap(p.segs), 64)
+}
