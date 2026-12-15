@@ -79,7 +79,7 @@ func (c *Converter) fixSchemaExclusiveMinMaxForOAS30(schema *parser.Schema, resu
 // use cannot hold. The converted document states a different boundary from the
 // source, so it is a change in meaning rather than a rounding detail.
 func (c *Converter) reportInexactBound(exact bool, field string, source any, converted float64, result *ConversionResult, path string) {
-	if exact || result == nil {
+	if exact {
 		return
 	}
 	c.addIssueWithContext(result, path,

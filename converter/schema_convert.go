@@ -342,18 +342,12 @@ func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *Conv
 // fixSchemaExclusiveMinMaxForOAS31 recursively converts boolean exclusiveMaximum/exclusiveMinimum
 // to OAS 3.1+ numeric semantics (number replaces boolean+maximum pair).
 // Schemas with a $ref are skipped -- they are resolved separately.
-// When result is non-nil, warnings are emitted for malformed constraints (true with no bound).
+// Warnings are emitted for malformed constraints (true with no bound).
 func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
 	if schema == nil {
 		return
 	}
-	// A nil path records nothing, which is all a walk with nowhere to report
-	// needs.
-	var at *docpath.Path
-	if result != nil {
-		at = &docpath.Path{}
-	}
-	fixExclusiveBoundsOAS31(c, schema, result, path, at, make(map[*parser.Schema]bool))
+	fixExclusiveBoundsOAS31(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool))
 }
 
 // fixExclusiveBoundsOAS31 is fixSchemaExclusiveMinMaxForOAS31 for the schema at
@@ -369,11 +363,9 @@ func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *Conver
 			schema.ExclusiveMaximum = *schema.Maximum
 			schema.Maximum = nil
 		} else if v {
-			if result != nil {
-				c.addIssueWithContext(result, at.Under(base),
-					"Schema has 'exclusiveMaximum: true' but no 'maximum' value; constraint dropped in OAS 3.1 conversion",
-					"Add a 'maximum' value to preserve this exclusive boundary in OAS 3.1")
-			}
+			c.addIssueWithContext(result, at.Under(base),
+				"Schema has 'exclusiveMaximum: true' but no 'maximum' value; constraint dropped in OAS 3.1 conversion",
+				"Add a 'maximum' value to preserve this exclusive boundary in OAS 3.1")
 			schema.ExclusiveMaximum = nil
 		} else {
 			// false -- remove the no-op keyword
@@ -385,11 +377,9 @@ func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *Conver
 			schema.ExclusiveMinimum = *schema.Minimum
 			schema.Minimum = nil
 		} else if v {
-			if result != nil {
-				c.addIssueWithContext(result, at.Under(base),
-					"Schema has 'exclusiveMinimum: true' but no 'minimum' value; constraint dropped in OAS 3.1 conversion",
-					"Add a 'minimum' value to preserve this exclusive boundary in OAS 3.1")
-			}
+			c.addIssueWithContext(result, at.Under(base),
+				"Schema has 'exclusiveMinimum: true' but no 'minimum' value; constraint dropped in OAS 3.1 conversion",
+				"Add a 'minimum' value to preserve this exclusive boundary in OAS 3.1")
 			schema.ExclusiveMinimum = nil
 		} else {
 			schema.ExclusiveMinimum = nil

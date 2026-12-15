@@ -1016,7 +1016,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 
 	t.Run("nil schema returns nil", func(t *testing.T) {
 		c := newConverter()
-		assert.Nil(t, c.convertOAS2SchemaToOAS3(nil, parser.OASVersion310, nil, ""))
+		assert.Nil(t, c.convertOAS2SchemaToOAS3(nil, parser.OASVersion310, &ConversionResult{}, ""))
 	})
 
 	t.Run("does not mutate original schema", func(t *testing.T) {
@@ -1071,17 +1071,20 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 		assert.Nil(t, converted.AllOf[0].Maximum, "allOf member Maximum should be nil after conversion")
 	})
 
-	t.Run("nil result is safe for schema conversion", func(t *testing.T) {
+	t.Run("OAS 3.1 boolean exclusive with no minimum emits warning", func(t *testing.T) {
 		c := newConverter()
+		result := &ConversionResult{TargetOASVersion: parser.OASVersion310}
 		schema := &parser.Schema{
 			Type:             "integer",
-			ExclusiveMaximum: true,
-			// Maximum intentionally nil -- would emit warning but result is nil
+			ExclusiveMinimum: true,
+			// Minimum intentionally nil
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, nil, "")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, "test")
 		require.NotNil(t, converted)
-		assert.Nil(t, converted.ExclusiveMaximum, "ExclusiveMaximum should be nil even with nil result")
+		assert.Nil(t, converted.ExclusiveMinimum, "ExclusiveMinimum should be nil when no Minimum present")
+		assert.Equal(t, 1, countIssuesContaining(result.Issues, "exclusiveMinimum: true"),
+			"should emit warning about dropped exclusiveMinimum constraint")
 	})
 }
 
