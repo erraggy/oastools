@@ -3,6 +3,7 @@ package joiner
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1971,9 +1972,9 @@ paths:
 	}
 }
 
-// A copy that does not fit where the copies of a document are kept is made on
-// its own, and still shares nothing with the one it copies.
-func TestMountCopiesOutgrowTheirArrays(t *testing.T) {
+// Copies made after the arrays that hold them have grown share nothing with
+// the earlier ones, which stay as they were, or with what they copy.
+func TestMountCopiesStayApartWhenTheirArraysGrow(t *testing.T) {
 	source := []*parser.Server{
 		{URL: "https://a.example.com/v1", Variables: map[string]parser.ServerVariable{"v": {Default: "x"}}},
 		nil,
@@ -2001,4 +2002,29 @@ func TestMountCopiesOutgrowTheirArrays(t *testing.T) {
 		list[0].Variables["v"] = parser.ServerVariable{Default: "changed"}
 	}
 	assert.Equal(t, "x", source[0].Variables["v"].Default)
+}
+
+// The copies for the path items of one document are allocated together, so what
+// a mount allocates does not grow with each path item.
+func TestPlacingUnderServersAllocatesPerDocument(t *testing.T) {
+	const pathCount = 64
+	doc := &parser.OAS3Document{
+		Servers: []*parser.Server{{URL: "https://a.example.com/v1"}, {URL: "https://b.example.com/v1"}},
+		Paths:   make(parser.Paths, pathCount),
+	}
+	for i := range pathCount {
+		doc.Paths["/p"+strconv.Itoa(i)] = &parser.PathItem{Get: &parser.Operation{}}
+	}
+	bases := []string{"https://a.example.com", "https://b.example.com"}
+
+	allocs := testing.AllocsPerRun(10, func() {
+		place := placeUnderServers(doc, "/v1", bases)
+		for key, item := range doc.Paths {
+			placed, folded := place(key, item)
+			if !folded || len(placed.Servers) != 2 {
+				panic("every path item is folded under both servers")
+			}
+		}
+	})
+	assert.Less(t, allocs, float64(pathCount)/2)
 }

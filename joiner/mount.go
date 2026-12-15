@@ -576,8 +576,8 @@ func statesOwnServers(item *parser.PathItem) (itemLevel, operationLevel bool) {
 // mountCopies holds the copies placeUnderServers makes for the path items of
 // one document, allocated together rather than one by one. Each path item still
 // gets its own PathItem and its own Server objects: the arrays are only where
-// they live. A full array is never grown, since pointers into it are held, so a
-// copy that does not fit is allocated on its own.
+// they live. An array that grows leaves the copies already handed out where
+// they are, in the array it grew from.
 type mountCopies struct {
 	items   []parser.PathItem
 	servers []parser.Server
@@ -594,9 +594,6 @@ func newMountCopies(items, servers int) mountCopies {
 
 // pathItem returns a copy of item that shares everything it holds.
 func (c *mountCopies) pathItem(item *parser.PathItem) *parser.PathItem {
-	if len(c.items) == cap(c.items) {
-		return new(*item)
-	}
 	c.items = append(c.items, *item)
 	return &c.items[len(c.items)-1]
 }
@@ -606,10 +603,6 @@ func (c *mountCopies) pathItem(item *parser.PathItem) *parser.PathItem {
 // server are a deep copy, and the list's capacity is its length, so appending
 // to it cannot write into the list of another path item.
 func (c *mountCopies) serverList(servers []*parser.Server, bases []string) []*parser.Server {
-	n := len(servers)
-	if len(c.lists)+n > cap(c.lists) || len(c.servers)+n > cap(c.servers) {
-		return mountedServers(servers, bases)
-	}
 	start := len(c.lists)
 	for _, server := range servers {
 		if server == nil {
@@ -622,14 +615,6 @@ func (c *mountCopies) serverList(servers []*parser.Server, bases []string) []*pa
 		c.lists = append(c.lists, copied)
 	}
 	stated := c.lists[start:len(c.lists):len(c.lists)]
-	cutToBases(stated, bases)
-	return stated
-}
-
-// mountedServers returns a document's servers as a path item states them, as
-// mountCopies.serverList does, in a list and servers of their own.
-func mountedServers(servers []*parser.Server, bases []string) []*parser.Server {
-	stated := copyServers(servers)
 	cutToBases(stated, bases)
 	return stated
 }

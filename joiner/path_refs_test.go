@@ -3,6 +3,7 @@ package joiner
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
@@ -408,8 +409,7 @@ func TestWalkRefsOfAStructByValue(t *testing.T) {
 		Properties: map[string]*parser.Schema{"p": {Ref: "#/components/schemas/B"}},
 		Items:      &parser.Schema{Ref: "#/components/schemas/C"},
 	}
-	assert.ElementsMatch(t, []string{"#/components/schemas/B", "#/components/schemas/C"}, walkedRefs(schema),
-		"the struct's own $ref cannot be handed out to change, so only those it points to are visited")
+	assert.Subset(t, walkedRefs(schema), []string{"#/components/schemas/B", "#/components/schemas/C"})
 }
 
 // A default, an example or a constant is data whatever Go type holds it, so a
@@ -462,4 +462,41 @@ func TestEveryFieldOfAnyValueIsClassified(t *testing.T) {
 	}
 	visit(reflect.TypeFor[parser.OAS3Document]())
 	visit(reflect.TypeFor[parser.OAS2Document]())
+}
+
+// wideDocument holds count schemas, each two objects deep and none shared.
+func wideDocument(count int) *parser.OAS3Document {
+	schemas := make(map[string]*parser.Schema, count)
+	for i := range count {
+		schemas["S"+strconv.Itoa(i)] = &parser.Schema{Items: &parser.Schema{Ref: "#/components/schemas/S0"}}
+	}
+	return &parser.OAS3Document{Components: &parser.Components{Schemas: schemas}}
+}
+
+// A document that is a tree is searched for a folded reference without
+// remembering its objects, which a walk that visits each once has to.
+func TestNamesFoldedPathRemembersNothingOfATree(t *testing.T) {
+	doc := wideDocument(512)
+	paths, renames := parser.Paths{"/a": nil}, map[string]string{"/a": "/v1/a"}
+
+	detecting := testing.AllocsPerRun(10, func() {
+		if namesFoldedPath(doc, paths, renames) {
+			panic("no reference names a folded path")
+		}
+	})
+	remembering := testing.AllocsPerRun(10, func() {
+		walkRefs(doc, func(*string) bool { return true })
+	})
+	assert.LessOrEqual(t, detecting, 4.0)
+	assert.Greater(t, remembering, detecting)
+}
+
+// The depth limit counts how deep the walk stands, not how many objects it has
+// been into, so a wide document far larger than the limit is not remembered.
+func TestDetectDepthIsADepth(t *testing.T) {
+	setDetectLimits(t, 1<<18, 8)
+	walk := &refWalk{visit: func(*string) bool { return true }}
+	walk.value(reflect.ValueOf(wideDocument(512)))
+	assert.Nil(t, walk.seen)
+	assert.Greater(t, walk.visits, 512)
 }

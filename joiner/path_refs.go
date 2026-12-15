@@ -152,11 +152,12 @@ func holdsObjects(t reflect.Type) bool {
 type refWalk struct {
 	// visit returns false to end the walk.
 	visit func(ref *string) bool
-	// seen holds every object the walk has been into. A walk that only detects
-	// leaves it nil until visits passes detectBudget or depth passes
-	// detectDepth.
+	// seen holds the objects the walk has been into since it began to remember
+	// them. walkRefs remembers from the start. A walk that only detects leaves
+	// it nil until visits passes detectBudget or depth reaches detectDepth.
 	seen map[unsafe.Pointer]struct{}
-	// visits counts the objects gone into, and depth the ones being gone into.
+	// visits counts the objects gone into while seen is nil, and depth the
+	// objects the walk is inside of.
 	visits, depth int
 	stopped       bool
 	// lastType and lastFields hold the struct type looked up last, which is
@@ -176,15 +177,17 @@ func (w *refWalk) fields(t reflect.Type) []refField {
 
 // detectBudget is how many objects a walk that only detects goes into before it
 // starts to remember them, and detectDepth how deep it goes before it does. A
-// parsed document is a tree, or shares a few objects, so remembering every
-// object is a map entry per object that changes no answer: visiting an object
-// twice reports the same references twice. Only a cycle needs remembering, to
-// end, and remembering from either limit on bounds it: each object is then gone
-// into at most once more. The depth ends a cycle before its recursion grows the
-// stack by the whole budget. Of the documents in the test corpus only Microsoft
-// Graph, at about 340,000 objects, passes the budget, and the deepest $ref in
-// any of them is a dozen objects down. They are variables so a test can lower
-// them.
+// document parsed without resolving its references is a tree, so remembering
+// every object is a map entry per object that changes no answer: visiting an
+// object twice reports the same references twice. Only a cycle needs
+// remembering, to end, and remembering from either limit on bounds it: each
+// object is then gone into at most once more. The depth ends a cycle before its
+// recursion grows the stack by the whole budget. Of the documents in the test
+// corpus, parsed that way, only Microsoft Graph, at about 340,000 objects,
+// passes the budget, and the deepest $ref in any of them is a dozen objects
+// down. A document parsed with its references resolved holds each target at
+// every use, and several of them pass it. They are variables so a test can
+// lower them.
 var (
 	detectBudget = 1 << 18
 	detectDepth  = 1 << 12
