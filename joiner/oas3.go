@@ -52,6 +52,19 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	baseDoc = sources[0]
 	result.root.servers = baseDoc.Servers
 
+	// Sized for every name the documents hold, so the maps the merge fills do
+	// not grow on the way. Colliding names make this an overestimate.
+	pathCount, schemaCount, names := 0, 0, 0
+	for _, source := range sources {
+		pathCount += len(source.Paths)
+		names += len(source.Paths) + len(source.Webhooks) + len(source.Extra)
+		if source.Components != nil {
+			schemaCount += len(source.Components.Schemas)
+			names += componentNames(source.Components)
+		}
+	}
+	result.origins = make(map[originKey]schemaOrigin, names)
+
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
 		OpenAPI:           baseDoc.OpenAPI,
@@ -59,7 +72,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		JSONSchemaDialect: baseDoc.JSONSchemaDialect,
 		Self:              joinedSelf(baseDoc, &docs[0]),
 		Servers:           copyServers(baseDoc.Servers),
-		Paths:             make(parser.Paths),
+		Paths:             make(parser.Paths, pathCount),
 		Webhooks:          make(map[string]*parser.PathItem),
 		Components:        &parser.Components{},
 		Security:          copySecurityRequirements(baseDoc.Security),
@@ -72,7 +85,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	if joined.Components == nil {
 		joined.Components = &parser.Components{}
 	}
-	joined.Components.Schemas = make(map[string]*parser.Schema)
+	joined.Components.Schemas = make(map[string]*parser.Schema, schemaCount)
 	joined.Components.Responses = make(map[string]*parser.Response)
 	joined.Components.Parameters = make(map[string]*parser.Parameter)
 	joined.Components.Examples = make(map[string]*parser.Example)
@@ -705,4 +718,12 @@ func mergeMap[T any](j *Joiner, target, source map[string]T, section string, col
 		}
 	}
 	return nil
+}
+
+// componentNames counts the names a Components object holds, in every section
+// the merge records an origin for.
+func componentNames(c *parser.Components) int {
+	return len(c.Schemas) + len(c.Responses) + len(c.Parameters) + len(c.Examples) +
+		len(c.RequestBodies) + len(c.Headers) + len(c.SecuritySchemes) + len(c.Links) +
+		len(c.Callbacks) + len(c.CallbackRefs) + len(c.PathItems) + len(c.MediaTypes) + len(c.Extra)
 }

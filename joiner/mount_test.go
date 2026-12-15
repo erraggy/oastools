@@ -1814,3 +1814,191 @@ func TestCollisionReportPlacesAFoldedPath(t *testing.T) {
 		assert.Equal(t, 10, event.RightLine, name)
 	}
 }
+
+// Each path item a mount places states servers of its own: a change to one
+// path item's servers, or to its list, reaches no other path item and no source.
+func TestMountedServersAreEachPathItemsOwn(t *testing.T) {
+	tests := []struct {
+		name          string
+		first, second string
+	}{
+		{
+			name: "folded under the servers' path",
+			first: `openapi: 3.0.3
+info:
+  title: First
+  version: "1"
+servers:
+  - url: https://{region}.a.example.com/v1
+    x-team: pets
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+  - url: https://a.example.com/v1
+paths:
+  /pets:
+    get:
+      responses:
+        "200":
+          description: ok
+  /cats:
+    get:
+      responses:
+        "200":
+          description: ok
+  /dogs:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+			second: `openapi: 3.0.3
+info:
+  title: Second
+  version: "1"
+servers:
+  - url: https://b.example.com/v2
+paths:
+  /birds:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+		},
+		{
+			name: "whole, under one prefix on different hosts",
+			first: `openapi: 3.0.3
+info:
+  title: First
+  version: "1"
+servers:
+  - url: https://{region}.a.example.com/v1
+    x-team: pets
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+  - url: https://a.example.com/v1
+paths:
+  /pets:
+    get:
+      responses:
+        "200":
+          description: ok
+  /cats:
+    get:
+      responses:
+        "200":
+          description: ok
+  /dogs:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+			second: `openapi: 3.0.3
+info:
+  title: Second
+  version: "1"
+servers:
+  - url: https://b.example.com/v1
+paths:
+  /birds:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			first := parseMounted(t, "first.yaml", tt.first)
+			second := parseMounted(t, "second.yaml", tt.second)
+			firstBefore := first.Document.(*parser.OAS3Document).DeepCopy()
+			secondBefore := second.Document.(*parser.OAS3Document).DeepCopy()
+
+			result, err := joinDefault(first, second)
+			require.NoError(t, err)
+			joined := result.Document.(*parser.OAS3Document)
+			require.Len(t, joined.Paths, 4)
+
+			// No two path items, and no path item and source, share a server.
+			owners := map[*parser.Server]string{}
+			for _, source := range []*parser.OAS3Document{first.Document.(*parser.OAS3Document), second.Document.(*parser.OAS3Document)} {
+				for _, server := range source.Servers {
+					owners[server] = "a source"
+				}
+			}
+			for _, key := range maputil.SortedKeys(joined.Paths) {
+				for _, server := range joined.Paths[key].Servers {
+					owner, shared := owners[server]
+					require.False(t, shared, "%s shares a server with %s", key, owner)
+					owners[server] = key
+				}
+			}
+
+			want := map[string][]*parser.Server{}
+			for key, item := range joined.Paths {
+				want[key] = copyServers(item.Servers)
+			}
+			for _, key := range maputil.SortedKeys(joined.Paths) {
+				item := joined.Paths[key]
+				changed := copyServers(item.Servers)
+				for _, server := range item.Servers {
+					server.URL += "/changed"
+					server.Description = "changed"
+					if server.Variables != nil {
+						server.Variables["region"] = parser.ServerVariable{Default: "changed"}
+					}
+					if server.Extra != nil {
+						server.Extra["x-team"] = "changed"
+					}
+				}
+				item.Servers = append(item.Servers, &parser.Server{URL: "https://appended.example.com"})
+				for other, servers := range want {
+					if other != key {
+						assert.Equal(t, servers, joined.Paths[other].Servers, "changing %s changed %s", key, other)
+					}
+				}
+				item.Servers = changed
+			}
+			assert.True(t, firstBefore.Equals(first.Document.(*parser.OAS3Document)), "the first source is left as it was")
+			assert.True(t, secondBefore.Equals(second.Document.(*parser.OAS3Document)), "the second source is left as it was")
+		})
+	}
+}
+
+// A copy that does not fit where the copies of a document are kept is made on
+// its own, and still shares nothing with the one it copies.
+func TestMountCopiesOutgrowTheirArrays(t *testing.T) {
+	source := []*parser.Server{
+		{URL: "https://a.example.com/v1", Variables: map[string]parser.ServerVariable{"v": {Default: "x"}}},
+		nil,
+	}
+	item := &parser.PathItem{Summary: "pets"}
+	copies := newMountCopies(1, len(source))
+
+	inArray := copies.pathItem(item)
+	listed := copies.serverList(source, []string{"https://a.example.com"})
+	alone := copies.pathItem(item)
+	own := copies.serverList(source, nil)
+
+	for _, copied := range []*parser.PathItem{inArray, alone} {
+		assert.NotSame(t, item, copied)
+		assert.Equal(t, item, copied)
+	}
+	assert.NotSame(t, inArray, alone)
+	assert.Equal(t, "https://a.example.com", listed[0].URL)
+	assert.Nil(t, listed[1])
+	assert.Equal(t, len(listed), cap(listed), "an append to the list cannot write past it")
+	assert.Equal(t, "https://a.example.com/v1", own[0].URL)
+	assert.Nil(t, own[1])
+	for _, list := range [][]*parser.Server{listed, own} {
+		assert.NotSame(t, source[0], list[0])
+		list[0].Variables["v"] = parser.ServerVariable{Default: "changed"}
+	}
+	assert.Equal(t, "x", source[0].Variables["v"].Default)
+}

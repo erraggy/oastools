@@ -62,6 +62,17 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 	root := rootExtensions
 	root.withhold = serversExtension
 
+	// Sized for every name the documents hold, so the maps the merge fills do
+	// not grow on the way. Colliding names make this an overestimate.
+	pathCount, definitionCount, names := 0, 0, 0
+	for _, source := range sources {
+		pathCount += len(source.Paths)
+		definitionCount += len(source.Definitions)
+		names += len(source.Paths) + len(source.Definitions) + len(source.Parameters) +
+			len(source.Responses) + len(source.SecurityDefinitions) + len(source.Extra)
+	}
+	result.origins = make(map[originKey]schemaOrigin, names)
+
 	// Create the joined document starting with the base
 	joined := &parser.OAS2Document{
 		Swagger:             baseDoc.Swagger,
@@ -71,8 +82,8 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		Schemes:             copyStringSlice(baseDoc.Schemes),
 		Consumes:            copyStringSlice(baseDoc.Consumes),
 		Produces:            copyStringSlice(baseDoc.Produces),
-		Paths:               make(parser.Paths),
-		Definitions:         make(map[string]*parser.Schema),
+		Paths:               make(parser.Paths, pathCount),
+		Definitions:         make(map[string]*parser.Schema, definitionCount),
 		Parameters:          make(map[string]*parser.Parameter),
 		Responses:           make(map[string]*parser.Response),
 		SecurityDefinitions: make(map[string]*parser.SecurityScheme),
