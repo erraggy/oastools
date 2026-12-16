@@ -150,7 +150,8 @@
 // OAS dialect schema id of its version, which the 3.1.0 through 3.2.0 texts
 // give as https://spec.openapis.org/oas/3.1/dialect/base and the 3.2.1 text as
 // a URI of the form https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD,
-// every id of which counts as that default. So a document stating none and
+// every id of which counts as that default (only the form of the date is
+// checked). So a document stating none and
 // one stating its version's id agree, and so do two documents of one minor
 // version that each state none or their version's id. Any other two ids are
 // compared exactly. A later document whose dialect differs adds a
@@ -508,8 +509,11 @@
 // identifier below OAS 3.1, and a server's name and a tag's summary, parent
 // and kind below OAS 3.2 (OAS 2.0 has none of them). A server's name is left
 // out of the root servers and of the servers the join states on a document's
-// path items. A later document's $self is never written below OAS 3.2 either,
-// and is reported as described under "Extensions on the Root and Components".
+// path items. $self is never written below OAS 3.2 either, the first
+// document's included: a document that wrote one is reported by a
+// WarnFieldNotInVersion warning, except a later OAS 3.2 document, whose $self
+// gets the WarnSelfDropped warning described under "Extensions on the Root and
+// Components" instead.
 // What a document has left out is reported in one WarnFieldNotInVersion
 // warning per field. A warning names each value once, the first ten in
 // bytewise order and a count of the rest, and its Context holds every name:
@@ -523,6 +527,24 @@
 // OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0)". A tag
 // field is reported the same way, "kind on tags 'a', 'b' of hooks.yaml is not
 // kept: ...", once for each field.
+//
+// A reference into webhooks the join leaves out is not rewritten, so it names
+// nothing in the joined document. Joined after a 3.0.3 document,
+//
+//	# links.yaml: openapi: 3.1.0
+//	paths:
+//	  /l:
+//	    get:
+//	      responses:
+//	        "200":
+//	          description: ok
+//	          links:
+//	            toHook: {operationRef: '#/webhooks/hook/post'}
+//	webhooks:
+//	  hook: {post: {responses: {"200": {description: ok}}}}
+//
+// gives a document whose operationRef names no operation, which validate does
+// not report.
 //
 // components.pathItems (OAS 3.1) and components.mediaTypes (OAS 3.2) are
 // carried as written whatever version the joined document declares, since a
