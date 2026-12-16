@@ -123,14 +123,14 @@ actions:
 					require.NoError(t, err)
 					require.NotNil(t, result)
 					if result.IsError {
-					text := ""
-					if len(result.Content) > 0 {
-						if c, ok := result.Content[0].(*mcp.TextContent); ok {
-							text = c.Text
+						text := ""
+						if len(result.Content) > 0 {
+							if c, ok := result.Content[0].(*mcp.TextContent); ok {
+								text = c.Text
+							}
 						}
+						require.Fail(t, call.tool+" failed", text)
 					}
-					require.Fail(t, call.tool+" failed", text)
-				}
 					if call.keeps == "" {
 						return
 					}
