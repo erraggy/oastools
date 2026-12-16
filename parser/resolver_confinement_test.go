@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/erraggy/oastools/oaserrors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -292,4 +294,31 @@ func TestResolveHTTPRefs_RepeatedKeyIsRefusedCheaply(t *testing.T) {
 	warnings := strings.Join(res.Warnings, "\n")
 	assert.Contains(t, warnings, `mapping key "type" already defined at line 2`)
 	assert.Less(t, len(warnings), 4000)
+}
+
+func TestResolveExternal_DotDotPrefixedFileNameIsInsideBase(t *testing.T) {
+	base := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(base, "..dots.yaml"), []byte("X:\n  type: string\n"), 0o600))
+
+	r := NewRefResolver(base, 0, 0, 0)
+	got, err := r.ResolveExternal("./..dots.yaml#/X")
+	require.NoError(t, err, "a file whose name begins with two dots is inside the base")
+	assert.Equal(t, "string", got.(map[string]any)["type"])
+}
+
+func TestResolveExternal_SymlinkEscapeIsPathTraversal(t *testing.T) {
+	outside := t.TempDir()
+	writeSecret(t, filepath.Join(outside, "secret.yaml"))
+	base := t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret.yaml"), filepath.Join(base, "link.yaml")))
+
+	r := NewRefResolver(base, 0, 0, 0)
+	_, err := r.ResolveExternal("./link.yaml#/X")
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, oaserrors.ErrPathTraversal), "Expected ErrPathTraversal, got: %v", err)
+	assert.True(t, errors.Is(err, oaserrors.ErrReference), "Expected ErrReference, got: %v", err)
+	var refErr *oaserrors.ReferenceError
+	require.True(t, errors.As(err, &refErr), "Expected *oaserrors.ReferenceError, got %T", err)
+	assert.True(t, refErr.IsPathTraversal)
+	assert.NotContains(t, err.Error(), confinementSecret)
 }

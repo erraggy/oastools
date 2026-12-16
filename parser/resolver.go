@@ -333,7 +333,7 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 	// This properly handles all cases including different volumes on Windows
 	// (filepath.Rel returns an error when paths are on different drives)
 	relPath, err := filepath.Rel(absBase, absPath)
-	if err != nil || strings.HasPrefix(relPath, "..") {
+	if err != nil || isOutsideBase(relPath) {
 		return nil, &oaserrors.ReferenceError{
 			Ref:             ref,
 			RefType:         refTypeFile,
@@ -369,6 +369,14 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		// The size is checked as the file is read.
 		data, err = readConfined(absBase, relPath, r.maxFileSize)
 		if err != nil {
+			if isConfinedPathEscape(err) {
+				return nil, r.failLoad(key, &oaserrors.ReferenceError{
+					Ref:             ref,
+					RefType:         refTypeFile,
+					IsPathTraversal: true,
+					Cause:           err,
+				})
+			}
 			return nil, r.failLoad(key, fmt.Errorf("failed to read external file %s: %w", key, err))
 		}
 	}
@@ -481,6 +489,19 @@ func (r *RefResolver) mergeOnce(name string, entry *cacheEntry) bool {
 	r.buildExternalSourceMap(name, entry.data)
 	entry.mappedInto = r.SourceMap
 	return true
+}
+
+// isOutsideBase reports whether rel, as returned by filepath.Rel, points
+// outside the base directory. ".." is the parent directory; a name such as
+// "..dots.yaml" is a file inside the base.
+func isOutsideBase(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// isConfinedPathEscape reports whether err was returned by os.Root because the
+// requested name resolves outside the root, for example through a symlink.
+func isConfinedPathEscape(err error) bool {
+	return strings.Contains(err.Error(), "path escapes from parent")
 }
 
 // ResolveHTTP resolves HTTP/HTTPS URL references
