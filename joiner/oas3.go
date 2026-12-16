@@ -290,8 +290,8 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	}
 	// The merge writes into a non-nil Components as well, which is written as
 	// `components: {}` even when empty, so it is kept only when a document wrote
-	// one or the join put something in it (#788).
-	if componentNames(joined.Components) == 0 && !slices.ContainsFunc(sources, func(doc *parser.OAS3Document) bool {
+	// one, which is also the only way the merge puts anything in it (#788).
+	if !slices.ContainsFunc(sources, func(doc *parser.OAS3Document) bool {
 		return doc.Components != nil
 	}) {
 		joined.Components = nil

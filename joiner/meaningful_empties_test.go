@@ -467,9 +467,9 @@ func TestJoinEmptyWebhooksVersionFromParseResult(t *testing.T) {
 	assert.Empty(t, joined.Webhooks)
 }
 
-// A join writes `components` only when a document wrote one, even empty, or
-// the join put something in it, and a 2.0 join writes no empty definitions,
-// parameters, responses or securityDefinitions (#788).
+// A join writes `components` only when a document wrote one, even empty, and
+// a 2.0 join writes no empty definitions, parameters, responses or
+// securityDefinitions (#788).
 func TestJoinComponentsPresence(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -646,6 +646,44 @@ components:
 }`,
 		},
 		{
+			name: "first declares empty",
+			specs: []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths: {}
+components: {}
+`, `openapi: 3.0.3
+info:
+  title: B
+  version: "1"
+paths:
+  /b:
+    get:
+      responses:
+        "200":
+          description: ok
+`},
+			wantYAML: `openapi: 3.0.3
+info:
+    title: A
+    version: "1"
+paths:
+    /b:
+        get:
+            responses:
+                "200":
+                    description: ok
+components: {}
+`,
+			wantJSON: `{
+  "openapi": "3.0.3",
+  "info": {"title": "A", "version": "1"},
+  "paths": {"/b": {"get": {"responses": {"200": {"description": "ok"}}}}},
+  "components": {}
+}`,
+		},
+		{
 			name: "2.0 documents declaring none",
 			specs: []string{`swagger: "2.0"
 info:
@@ -718,4 +756,32 @@ paths:
 			assert.JSONEq(t, tt.wantJSON, string(jsonOut))
 		})
 	}
+}
+
+// A document that writes only an empty map inside components still wrote
+// components, so the joined document keeps a components object (#788).
+func TestJoinKeepsComponentsHoldingAnEmptyMap(t *testing.T) {
+	docs := make([]parser.ParseResult, 0, 2)
+	for _, spec := range []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths: {}
+`, `openapi: 3.0.3
+info:
+  title: B
+  version: "1"
+paths: {}
+components:
+  schemas: {}
+`} {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+		require.NoError(t, err)
+		docs = append(docs, *parsed)
+	}
+	result, err := JoinWithOptions(WithParsed(docs...))
+	require.NoError(t, err)
+	joined, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok, "document is %T", result.Document)
+	assert.NotNil(t, joined.Components)
 }
