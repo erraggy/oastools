@@ -128,6 +128,7 @@ func (c requestBench) check(tb testing.TB, v *Validator, result *RequestValidati
 		require.Len(tb, result.Errors, 1)
 		assert.Equal(tb, "request.path", result.Errors[0].Path)
 		assert.Contains(tb, result.Errors[0].Message, "no matching path found")
+		require.Empty(tb, c.refused, "a request that matches no path has no refusals to check")
 		return
 	}
 	require.Empty(tb, result.Errors)
@@ -417,7 +418,7 @@ func benchListUsersResponseHeaders() http.Header {
 }
 
 // checkBenchListUsersResponse asserts that benchListUsersResponse is valid,
-// and that a response refusing each type the schema declares is refused.
+// and that a response breaking each type the schema declares is refused.
 func checkBenchListUsersResponse(tb testing.TB, v *Validator) {
 	tb.Helper()
 	req := benchListUsersSmall.request(tb)
