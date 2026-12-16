@@ -144,6 +144,25 @@
 // relative $self names a base only with where each document was fetched from.
 // A document is given one of the two warnings at most.
 //
+// A jsonSchemaDialect is taken from the first document the same way, from OAS
+// 3.1 on, and written only when the first document wrote one. Dialects are
+// compared as they take effect. A document stating none is read against the
+// OAS dialect schema id of its version, which the 3.1.0 through 3.2.0 texts
+// give as https://spec.openapis.org/oas/3.1/dialect/base and the 3.2.1 text as
+// a URI of the form https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD,
+// every id of which counts as that default. So a document stating none and
+// one stating its version's id agree, and so do two documents of one minor
+// version that each state none or their version's id. Any other two ids are
+// compared exactly. A later document whose dialect differs adds a
+// WarnDialectChanged warning when it holds a schema that declares no $schema,
+// which the joined document's dialect now governs: its jsonSchemaDialect is
+// dropped, or when it states none, its schemas are read against another
+// dialect than its version's default. A document before OAS 3.1 has no
+// jsonSchemaDialect, and counts as stating none in a document of the joined
+// document's version, so its schemas are read against that version's default
+// dialect. Below OAS 3.1 the joined document keeps none, and the
+// WarnFieldNotInVersion warning is the only one given.
+//
 // # Advanced Collision Handling
 //
 // The rename strategies preserve both colliding schemas by renaming one and
@@ -481,6 +500,56 @@
 // document wrote one, even empty: a join of documents that have no components
 // writes none, and a document's `components: {}` is kept.
 //
+// # Documents of Different Versions
+//
+// The joined document declares the first document's version, and what that
+// version does not define is not written, whichever document wrote it, the
+// first included: webhooks, jsonSchemaDialect, info.summary and a license's
+// identifier below OAS 3.1, and a server's name and a tag's summary, parent
+// and kind below OAS 3.2 (OAS 2.0 has none of them). A server's name is left
+// out of the root servers and of the servers the join states on a document's
+// path items. A later document's $self is never written below OAS 3.2 either,
+// and is reported as described under "Extensions on the Root and Components".
+// What a document has left out is reported in one WarnFieldNotInVersion
+// warning per field. A warning names each value once, the first ten in
+// bytewise order and a count of the rest, and its Context holds every name:
+//
+//	# first.yaml: openapi: 3.0.3          # hooks.yaml: openapi: 3.1.0
+//	paths:                                webhooks:
+//	  /pets: {get: ...}                     ping: {post: ...}
+//
+// The joined document is OAS 3.0.3 with /pets and no webhooks, and the warning
+// says "webhooks 'ping' of hooks.yaml is not kept: the joined document declares
+// OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0)". A tag
+// field is reported the same way, "kind on tags 'a', 'b' of hooks.yaml is not
+// kept: ...", once for each field.
+//
+// components.pathItems (OAS 3.1) and components.mediaTypes (OAS 3.2) are
+// carried as written whatever version the joined document declares, since a
+// path item or media type that is a $ref to an entry of either would resolve
+// to nothing were the map left out.
+//
+// Inside a path item, an operation and a schema, values are carried as the
+// later document wrote them, whatever version they need: an OAS 3.2 query
+// operation or additionalOperations, a 3.1 schema's type list, the name of a
+// server a path item or operation states itself. So are the fields inside a
+// components entry: a security scheme, example, response, parameter, header,
+// request body, link, callback, path item or media type keeps every field it
+// was written with:
+//
+//	# later.yaml: openapi: 3.2.0          # joined with a 3.0.3 document: openapi: 3.0.3
+//	components:                           components:
+//	  securitySchemes:                      securitySchemes:
+//	    k: {type: apiKey, name: k,            k: {type: apiKey, name: k,
+//	        in: header, deprecated: true}         in: header, deprecated: true}
+//	  examples:                             examples:
+//	    e: {dataValue: {id: 1}}               e: {dataValue: {id: 1}}
+//
+// deprecated on a security scheme and dataValue on an example came with OAS
+// 3.2, so the joined document uses them at a version that does not define
+// them. Join documents of one version, or convert them to it first, when the
+// joined document has to validate at its declared version.
+//
 // # Where Paths Are Served
 //
 // A path key is the end of a URL. The start is the host, basePath and schemes of
@@ -730,6 +799,10 @@
 //   - WarnServersExtensionDropped: The root x-servers of an OAS 2.0 document was
 //     not kept, since the documents with paths did not all state it alike or
 //     the join moved where they are served
+//   - WarnFieldNotInVersion: A document wrote a field the joined document's
+//     version does not define, which the joined document does not carry
+//   - WarnDialectChanged: A later document's schemas are read against another
+//     jsonSchemaDialect than their own
 //   - WarnOverlayAction: An action of an overlay applied with the join was
 //     skipped, since its target matched no node or it failed
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")

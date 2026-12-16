@@ -34,6 +34,47 @@ The joiner supports OAS 2.0 documents merging with other 2.0 documents, and all 
 
 The joined document writes `paths`, `webhooks` and `components` only when a document wrote one, even empty: a join of documents that have no `components` writes none, and a document's `components: {}` is kept.
 
+### Documents of Different Versions
+
+The joined document declares the first document's version, and what that version does not define is not written, whichever document wrote it, the first included: `webhooks`, `jsonSchemaDialect`, `info.summary` and a license's `identifier` below OAS 3.1, and a server's `name` and a tag's `summary`, `parent` and `kind` below OAS 3.2 (OAS 2.0 has none of them). A server's `name` is left out of the root `servers` and of the servers the join states on a document's path items. A later document's `$self` is never written below OAS 3.2 either, and is reported as described under [Extensions on the Root and Components](#extensions-on-the-root-and-components).
+
+What a document has left out is reported in one `WarnFieldNotInVersion` warning per field. A warning names each value once, the first ten in bytewise order and a count of the rest, and its `Context` holds every name. The version each field came in with is read from one table, `fieldVersions` in `joiner/field_versions.go`, taken from the specification texts, and a test fails for a new parser field the table does not name:
+
+```yaml
+# first.yaml                    # hooks.yaml
+openapi: 3.0.3                  openapi: 3.1.0
+paths:                          webhooks:
+  /pets: {get: ...}               ping: {post: ...}
+```
+
+The joined document is OAS 3.0.3 with `/pets` and no `webhooks`, and the warning reads:
+
+```text
+webhooks 'ping' of hooks.yaml is not kept: the joined document declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0)
+```
+
+A tag field is reported once per field, naming the tags:
+
+```text
+kind on tags 'a', 'b' of hooks.yaml is not kept: the joined document declares OpenAPI 3.0.3, which has no kind on a Tag Object (introduced in OpenAPI 3.2.0)
+```
+
+`components.pathItems` (OAS 3.1) and `components.mediaTypes` (OAS 3.2) are carried as written whatever version the joined document declares, since a path item or media type that is a `$ref` to an entry of either would resolve to nothing were the map left out.
+
+Inside a path item, an operation and a schema, values are carried as the later document wrote them, whatever version they need: an OAS 3.2 `query` operation or `additionalOperations`, a 3.1 schema's `type` list, the `name` of a server a path item or operation states itself. So are the fields inside a components entry: a security scheme, example, response, parameter, header, request body, link, callback, path item or media type keeps every field it was written with:
+
+```yaml
+# later.yaml (3.2.0)                         # joined with a 3.0.3 document (3.0.3)
+components:                                  components:
+  securitySchemes:                             securitySchemes:
+    k: {type: apiKey, name: k,                   k: {type: apiKey, name: k,
+        in: header, deprecated: true}                in: header, deprecated: true}
+  examples:                                    examples:
+    e: {dataValue: {id: 1}}                      e: {dataValue: {id: 1}}
+```
+
+`deprecated` on a security scheme and `dataValue` on an example came with OAS 3.2, so the joined document uses them at a version that does not define them. Join documents of one version, or convert them to it first, when the joined document has to validate at its declared version.
+
 [↑ Back to top](#top)
 
 ## Key Concepts
@@ -109,6 +150,14 @@ $self: https://a.example.com/api      paths: {/pets: {$ref: ./pets.yaml#/item}}
 - Only `$ref` and `operationRef` are read; an `externalValue` or a `$dynamicRef` is not, so a relative one goes unreported.
 - A `$ref` inside a schema with its own `$id` resolves against that `$id`, not against `$self`, and is counted all the same.
 - The document is read as it was given, so a reference in something the join did not take from it, such as a path another document won under the path strategy, is still counted.
+
+A `jsonSchemaDialect` is taken from the first document the same way, from OAS 3.1 on, and written only when the first document wrote one. Dialects are compared as they take effect. A document stating none is read against the OAS dialect schema id of its version, which the 3.1.0 through 3.2.0 texts give as `https://spec.openapis.org/oas/3.1/dialect/base` and the 3.2.1 text as a URI of the form `https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD`, every id of which counts as that default. So a document stating none and one stating its version's id agree, and so do two documents of one minor version that each state none or their version's id. Any other two ids are compared exactly. A later document whose dialect differs adds a `WarnDialectChanged` warning when it holds a schema that declares no `$schema`, which the joined document's dialect now governs. One whose `jsonSchemaDialect` the join drops is told so:
+
+```text
+jsonSchemaDialect 'https://example.com/b' of second.yaml dropped: the joined document keeps 'https://example.com/a' from first.yaml, and the schemas in second.yaml were written against the one dropped
+```
+
+A later document stating none gets the same category of warning when its default differs from the joined document's dialect, placed at the line of the first such schema's first key. A document before OAS 3.1 has no `jsonSchemaDialect`, and counts as stating none in a document of the joined document's version, so its schemas are read against that version's default dialect. Below OAS 3.1 the joined document keeps none, and the `WarnFieldNotInVersion` warning is the only one given.
 
 ### Where Paths Are Served
 
