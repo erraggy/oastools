@@ -964,7 +964,7 @@ From Go, the same output comes from `generator.GenerateWithOptions` with `WithFi
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/builder) | [Deep Dive](packages/builder.md)
 
-The builder package constructs an OpenAPI document in Go, with schemas generated from Go types by reflection. It writes OAS 2.0 (`BuildOAS2`) or 3.x (`BuildOAS3`), and `FromDocument` and `FromOAS2Document` start from an existing document, adding to a copy of it (or, with `WithOwnedDocument(true)`, to the document itself). `ServerBuilder` extends it into a runnable HTTP server.
+The builder package constructs an OpenAPI document in Go, with schemas generated from Go types by reflection. It writes OAS 2.0 (`BuildOAS2`) or 3.x (`BuildOAS3`), and `FromDocument` and `FromOAS2Document` start from an existing document, adding to a copy of it (or, with `WithOwnedDocument(true)`, working on the document itself). `ServerBuilder` extends it into a runnable HTTP server.
 
 ### 12.1 Schemas from Go Types
 

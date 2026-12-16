@@ -823,8 +823,9 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 // This allows modifying an existing document by adding operations, webhooks
 // and components. The builder works on a deep copy, so doc is left as given,
 // unless WithOwnedDocument(true) is among opts: then the builder works on doc
-// itself and saves the copy, and what the builder does reaches doc (see
-// WithOwnedDocument). Any other option configures the builder as for New.
+// itself and saves the copy, and some of what the builder does reaches doc
+// (WithOwnedDocument says what). Any other option configures the builder as
+// for New.
 //
 // A build writes every field of doc back: what the builder adds is merged into
 // the paths, webhooks and the components it manages (schemas, responses,
@@ -906,8 +907,9 @@ func takeMap[M ~map[K]V, K comparable, V any](dst, src M, owned bool) M {
 // This allows modifying an existing document by adding operations and
 // definitions. The builder works on a deep copy, so doc is left as given,
 // unless WithOwnedDocument(true) is among opts: then the builder works on doc
-// itself and saves the copy, and what the builder does reaches doc (see
-// WithOwnedDocument). Any other option configures the builder as for New.
+// itself and saves the copy, and some of what the builder does reaches doc
+// (WithOwnedDocument says what). Any other option configures the builder as
+// for New.
 //
 // A build writes every field of doc back: what the builder adds is merged into
 // the paths, definitions, parameters, responses and security definitions, and

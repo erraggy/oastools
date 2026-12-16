@@ -95,9 +95,10 @@
 // The builder works on a deep copy of the document, so the document given is
 // left as it was. A caller that will not use the document again can skip the
 // copy, which is most of what FromDocument costs, with WithOwnedDocument(true).
-// The builder then works on the document itself, so what it does reaches that
-// document: AddOperation adds to its paths and Path Items, SetTitle changes its
-// Info, and a built document shares its objects:
+// The builder then works on the document itself: an operation added at a path
+// the document holds goes into its Path Item, and a built document shares its
+// objects. Read the result from the built document; WithOwnedDocument says
+// which of the builder's writes reach the given document:
 //
 //	b := builder.FromDocument(parsedDoc, builder.WithOwnedDocument(true))
 //

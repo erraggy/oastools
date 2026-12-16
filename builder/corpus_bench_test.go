@@ -11,6 +11,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/corpustest"
 	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/require"
 )
 
 // BenchmarkCorpus_FromDocument benchmarks making a builder from a corpus
@@ -28,35 +29,27 @@ func BenchmarkCorpus_FromDocument(b *testing.B) {
 
 	for _, name := range []string{"Stripe", "GitHub", "DockerEngineSwagger"} {
 		spec := corpustest.GetByName(name)
-		if spec == nil {
-			b.Fatalf("%s spec not found", name)
-		}
+		require.NotNil(b, spec, name)
 		for _, mode := range modes {
 			b.Run(name+"/"+mode.name, func(b *testing.B) {
 				corpustest.SkipIfNotCached(b, *spec)
 				parsed, err := parser.ParseWithOptions(parser.WithFilePath(spec.GetLocalPath()))
-				if err != nil {
-					b.Fatalf("Failed to parse %s: %v", name, err)
-				}
+				require.NoError(b, err)
 
 				if doc, ok := parsed.OAS2Document(); ok {
 					b.ReportAllocs()
 					for b.Loop() {
-						if _, err := FromOAS2Document(doc, mode.opts...).BuildOAS2(); err != nil {
-							b.Fatal(err)
-						}
+						_, err := FromOAS2Document(doc, mode.opts...).BuildOAS2()
+						require.NoError(b, err)
 					}
 					return
 				}
 				doc, ok := parsed.OAS3Document()
-				if !ok {
-					b.Fatalf("%s is neither OAS 2.0 nor OAS 3.x", name)
-				}
+				require.True(b, ok, "%s is neither OAS 2.0 nor OAS 3.x", name)
 				b.ReportAllocs()
 				for b.Loop() {
-					if _, err := FromDocument(doc, mode.opts...).BuildOAS3(); err != nil {
-						b.Fatal(err)
-					}
+					_, err := FromDocument(doc, mode.opts...).BuildOAS3()
+					require.NoError(b, err)
 				}
 			})
 		}

@@ -709,7 +709,7 @@ The builder works on a deep copy of the document, so `existingDoc` is left as it
 spec := builder.FromDocument(existingDoc, builder.WithOwnedDocument(true))
 ```
 
-The builder then works on `existingDoc` itself, so what it does reaches that document: `AddOperation` adds to its paths and to the Path Items it holds, `SetTitle` changes its `Info`, a registered type is added to its `components.schemas`, and the built document shares its objects. Read the result from the built document, and leave `existingDoc` alone while the builder is in use. `FromOAS2Document` takes the same option.
+The builder then works on `existingDoc` itself. An operation added at a path `existingDoc` holds goes into its Path Item, an entry added to its paths or webhooks or to a component map it has goes into that map, and the built document shares its objects. Some writes do not reach it: a map `existingDoc` lacks (all of `components`, say) is made new and held only by the built document, and a schema registered after semantic deduplication is not added to its map. Read the result from the built document, and leave `existingDoc` alone while the builder is in use. `WithOwnedDocument` lists which writes reach the given document, and `FromOAS2Document` takes the same option.
 
 ### Building OAS 2.0 (Swagger) Documents
 

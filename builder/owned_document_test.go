@@ -1,8 +1,15 @@
 package builder
 
 import (
+	"go/ast"
+	goparser "go/parser"
+	"go/printer"
+	"go/token"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -294,13 +301,21 @@ func TestFromDocumentOwnedWorksOnTheGivenDocument(t *testing.T) {
 	})
 }
 
-// wideOAS3Document returns a document with count paths and count schemas.
+// wideOAS3Document returns a document with count entries in each map
+// FromDocument takes: paths, webhooks, and the schemas, responses, parameters
+// and security schemes of components.
 func wideOAS3Document(count int) *parser.OAS3Document {
 	doc := &parser.OAS3Document{
-		OpenAPI:    "3.1.0",
-		Info:       &parser.Info{Title: "Wide", Version: "1.0.0"},
-		Paths:      make(parser.Paths, count),
-		Components: &parser.Components{Schemas: make(map[string]*parser.Schema, count)},
+		OpenAPI:  "3.1.0",
+		Info:     &parser.Info{Title: "Wide", Version: "1.0.0"},
+		Paths:    make(parser.Paths, count),
+		Webhooks: make(map[string]*parser.PathItem, count),
+		Components: &parser.Components{
+			Schemas:         make(map[string]*parser.Schema, count),
+			Responses:       make(map[string]*parser.Response, count),
+			Parameters:      make(map[string]*parser.Parameter, count),
+			SecuritySchemes: make(map[string]*parser.SecurityScheme, count),
+		},
 	}
 	for i := range count {
 		name := "S" + strconv.Itoa(i)
@@ -308,23 +323,32 @@ func wideOAS3Document(count int) *parser.OAS3Document {
 			Type:       "object",
 			Properties: map[string]*parser.Schema{"id": {Type: "string"}},
 		}
+		doc.Components.Responses[name] = &parser.Response{Description: "ok"}
+		doc.Components.Parameters[name] = &parser.Parameter{Name: name, In: "query"}
+		doc.Components.SecuritySchemes[name] = &parser.SecurityScheme{Type: "apiKey", Name: name, In: "header"}
 		doc.Paths["/p"+strconv.Itoa(i)] = &parser.PathItem{Get: &parser.Operation{
 			OperationID: "get" + name,
 			Responses: &parser.Responses{Codes: map[string]*parser.Response{
 				"200": {Description: "ok"},
 			}},
 		}}
+		doc.Webhooks["hook"+name] = &parser.PathItem{Post: &parser.Operation{OperationID: "on" + name}}
 	}
 	return doc
 }
 
-// wideOAS2Document is wideOAS3Document for OAS 2.0.
+// wideOAS2Document returns a document with count entries in each map
+// FromOAS2Document takes: paths, definitions, parameters, responses and
+// security definitions.
 func wideOAS2Document(count int) *parser.OAS2Document {
 	doc := &parser.OAS2Document{
-		Swagger:     "2.0",
-		Info:        &parser.Info{Title: "Wide", Version: "1.0.0"},
-		Paths:       make(parser.Paths, count),
-		Definitions: make(map[string]*parser.Schema, count),
+		Swagger:             "2.0",
+		Info:                &parser.Info{Title: "Wide", Version: "1.0.0"},
+		Paths:               make(parser.Paths, count),
+		Definitions:         make(map[string]*parser.Schema, count),
+		Parameters:          make(map[string]*parser.Parameter, count),
+		Responses:           make(map[string]*parser.Response, count),
+		SecurityDefinitions: make(map[string]*parser.SecurityScheme, count),
 	}
 	for i := range count {
 		name := "S" + strconv.Itoa(i)
@@ -332,6 +356,9 @@ func wideOAS2Document(count int) *parser.OAS2Document {
 			Type:       "object",
 			Properties: map[string]*parser.Schema{"id": {Type: "string"}},
 		}
+		doc.Parameters[name] = &parser.Parameter{Name: name, In: "query", Type: "string"}
+		doc.Responses[name] = &parser.Response{Description: "ok"}
+		doc.SecurityDefinitions[name] = &parser.SecurityScheme{Type: "apiKey", Name: name, In: "header"}
 		doc.Paths["/p"+strconv.Itoa(i)] = &parser.PathItem{Get: &parser.Operation{
 			OperationID: "get" + name,
 			Responses: &parser.Responses{Codes: map[string]*parser.Response{
@@ -371,4 +398,253 @@ func TestFromDocumentOwnedMakesNoCopy(t *testing.T) {
 		assert.Greater(t, copying, float64(5*count), "the copy allocates for each path and schema")
 		assert.LessOrEqual(t, owning, 16.0, "the builder takes the document as given")
 	})
+}
+
+// takeMapSites returns, for each call of takeMap in builder.go, the name of
+// the function holding it and the document map it takes, such as
+// "FromDocument doc.Paths".
+func takeMapSites(t *testing.T) []string {
+	t.Helper()
+	fset := token.NewFileSet()
+	file, err := goparser.ParseFile(fset, "builder.go", nil, 0)
+	require.NoError(t, err)
+	var sites []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == "takeMap" {
+				var src strings.Builder
+				require.NoError(t, printer.Fprint(&src, fset, call.Args[1]))
+				sites = append(sites, fn.Name.Name+" "+src.String())
+			}
+			return true
+		})
+	}
+	return sites
+}
+
+// With WithOwnedDocument(true), what the builder adds to a map it takes from
+// the document goes into the document's own map, whether the document filled
+// that map or wrote it empty. Every map FromDocument and FromOAS2Document
+// take has a case, and a map taken with no case fails the test.
+func TestFromDocumentOwnedAddsToTheGivenMaps(t *testing.T) {
+	type Owner struct {
+		Name string `json:"name"`
+	}
+	ok := WithResponse(http.StatusOK, struct{}{})
+	cases := map[string]struct {
+		add func(b *Builder)
+		in3 func(doc *parser.OAS3Document) []string
+		in2 func(doc *parser.OAS2Document) []string
+		key string
+	}{
+		"FromDocument doc.Paths": {
+			add: func(b *Builder) { b.AddOperation(http.MethodGet, "/added", WithOperationID("added"), ok) },
+			in3: func(doc *parser.OAS3Document) []string { return slices.Collect(maps.Keys(doc.Paths)) },
+			key: "/added",
+		},
+		"FromDocument doc.Webhooks": {
+			add: func(b *Builder) { b.AddWebhook("added", http.MethodPost, WithOperationID("added"), ok) },
+			in3: func(doc *parser.OAS3Document) []string { return slices.Collect(maps.Keys(doc.Webhooks)) },
+			key: "added",
+		},
+		"FromDocument doc.Components.Schemas": {
+			add: func(b *Builder) { b.RegisterTypeAs("added", Owner{}) },
+			in3: func(doc *parser.OAS3Document) []string { return slices.Collect(maps.Keys(doc.Components.Schemas)) },
+			key: "added",
+		},
+		"FromDocument doc.Components.Responses": {
+			add: func(b *Builder) { b.AddResponse("added", "added", nil) },
+			in3: func(doc *parser.OAS3Document) []string { return slices.Collect(maps.Keys(doc.Components.Responses)) },
+			key: "added",
+		},
+		"FromDocument doc.Components.Parameters": {
+			add: func(b *Builder) { b.AddParameter("added", "query", "added", 0) },
+			in3: func(doc *parser.OAS3Document) []string { return slices.Collect(maps.Keys(doc.Components.Parameters)) },
+			key: "added",
+		},
+		"FromDocument doc.Components.SecuritySchemes": {
+			add: func(b *Builder) { b.AddAPIKeySecurityScheme("added", "query", "added", "") },
+			in3: func(doc *parser.OAS3Document) []string {
+				return slices.Collect(maps.Keys(doc.Components.SecuritySchemes))
+			},
+			key: "added",
+		},
+		"FromOAS2Document doc.Paths": {
+			add: func(b *Builder) { b.AddOperation(http.MethodGet, "/added", WithOperationID("added"), ok) },
+			in2: func(doc *parser.OAS2Document) []string { return slices.Collect(maps.Keys(doc.Paths)) },
+			key: "/added",
+		},
+		"FromOAS2Document doc.Definitions": {
+			add: func(b *Builder) { b.RegisterTypeAs("added", Owner{}) },
+			in2: func(doc *parser.OAS2Document) []string { return slices.Collect(maps.Keys(doc.Definitions)) },
+			key: "added",
+		},
+		"FromOAS2Document doc.Parameters": {
+			add: func(b *Builder) { b.AddParameter("added", "query", "added", 0) },
+			in2: func(doc *parser.OAS2Document) []string { return slices.Collect(maps.Keys(doc.Parameters)) },
+			key: "added",
+		},
+		"FromOAS2Document doc.Responses": {
+			add: func(b *Builder) { b.AddResponse("added", "added", nil) },
+			in2: func(doc *parser.OAS2Document) []string { return slices.Collect(maps.Keys(doc.Responses)) },
+			key: "added",
+		},
+		"FromOAS2Document doc.SecurityDefinitions": {
+			add: func(b *Builder) { b.AddAPIKeySecurityScheme("added", "query", "added", "") },
+			in2: func(doc *parser.OAS2Document) []string { return slices.Collect(maps.Keys(doc.SecurityDefinitions)) },
+			key: "added",
+		},
+	}
+	sites := takeMapSites(t)
+	require.ElementsMatch(t, slices.Collect(maps.Keys(cases)), sites, "every takeMap site needs a case")
+
+	documents := []struct {
+		name string
+		oas3 func() *parser.OAS3Document
+		oas2 func() *parser.OAS2Document
+	}{
+		{name: "filled maps", oas3: fullOAS3Document, oas2: fullOAS2Document},
+		{
+			name: "maps written empty",
+			oas3: func() *parser.OAS3Document {
+				return &parser.OAS3Document{
+					OpenAPI:  "3.1.0",
+					Info:     &parser.Info{Title: "Empty", Version: "1.0.0"},
+					Paths:    parser.Paths{},
+					Webhooks: map[string]*parser.PathItem{},
+					Components: &parser.Components{
+						Schemas:         map[string]*parser.Schema{},
+						Responses:       map[string]*parser.Response{},
+						Parameters:      map[string]*parser.Parameter{},
+						SecuritySchemes: map[string]*parser.SecurityScheme{},
+					},
+				}
+			},
+			oas2: func() *parser.OAS2Document {
+				return &parser.OAS2Document{
+					Swagger:             "2.0",
+					Info:                &parser.Info{Title: "Empty", Version: "1.0.0"},
+					Paths:               parser.Paths{},
+					Definitions:         map[string]*parser.Schema{},
+					Parameters:          map[string]*parser.Parameter{},
+					Responses:           map[string]*parser.Response{},
+					SecurityDefinitions: map[string]*parser.SecurityScheme{},
+				}
+			},
+		},
+	}
+	for _, document := range documents {
+		for _, site := range sites {
+			t.Run(document.name+" "+site, func(t *testing.T) {
+				c := cases[site]
+				var held []string
+				if c.in3 != nil {
+					given := document.oas3()
+					c.add(FromDocument(given, WithOwnedDocument(true)))
+					held = c.in3(given)
+				} else {
+					given := document.oas2()
+					c.add(FromOAS2Document(given, WithOwnedDocument(true)))
+					held = c.in2(given)
+				}
+				assert.Contains(t, held, c.key)
+			})
+		}
+	}
+}
+
+// The other options configure a builder made from a document as they
+// configure one made with New, whether or not it owns the document.
+func TestFromDocumentTakesTheOtherOptions(t *testing.T) {
+	type Address struct {
+		City string `json:"city"`
+	}
+	type Location struct {
+		City string `json:"city"`
+	}
+	tests := []struct {
+		name string
+		opts []BuilderOption
+		use  func(b *Builder)
+	}{
+		{
+			name: "naming strategy",
+			opts: []BuilderOption{WithSchemaNaming(SchemaNamingPascalCase)},
+			use:  func(b *Builder) { b.RegisterType(Address{}) },
+		},
+		{
+			name: "semantic deduplication",
+			opts: []BuilderOption{WithSemanticDeduplication(true)},
+			use: func(b *Builder) {
+				b.RegisterType(Address{})
+				b.RegisterType(Location{})
+			},
+		},
+		{
+			name: "template error",
+			opts: []BuilderOption{WithSchemaNameTemplate("{{")},
+			use:  func(b *Builder) { b.RegisterType(Address{}) },
+		},
+	}
+	// schemaNames builds b and returns the names of its schemas, or the
+	// build's error.
+	schemaNames := func(b *Builder) ([]string, error) {
+		if b.version == parser.OASVersion20 {
+			built, err := b.BuildOAS2()
+			if err != nil {
+				return nil, err
+			}
+			return slices.Sorted(maps.Keys(built.Definitions)), nil
+		}
+		built, err := b.BuildOAS3()
+		if err != nil {
+			return nil, err
+		}
+		return slices.Sorted(maps.Keys(built.Components.Schemas)), nil
+	}
+	for _, tt := range tests {
+		for _, mode := range modes {
+			t.Run(tt.name+" "+mode.name, func(t *testing.T) {
+				opts := append(slices.Clone(tt.opts), WithOwnedDocument(mode.owned))
+				info := &parser.Info{Title: "Places", Version: "1.0.0"}
+				for _, pair := range []struct {
+					name    string
+					version parser.OASVersion
+					fromD   *Builder
+				}{
+					{
+						name:    "OAS 3",
+						version: parser.OASVersion310,
+						fromD:   FromDocument(&parser.OAS3Document{OpenAPI: "3.1.0", Info: info}, opts...),
+					},
+					{
+						name:    "OAS 2",
+						version: parser.OASVersion20,
+						fromD:   FromOAS2Document(&parser.OAS2Document{Swagger: "2.0", Info: info}, opts...),
+					},
+				} {
+					fromNew := New(pair.version, tt.opts...)
+					fromNew.SetInfo(info)
+					tt.use(fromNew)
+					tt.use(pair.fromD)
+					want, wantErr := schemaNames(fromNew)
+					got, gotErr := schemaNames(pair.fromD)
+					assert.Equal(t, want, got, pair.name)
+					if wantErr == nil {
+						assert.NoError(t, gotErr, pair.name)
+					} else {
+						assert.EqualError(t, gotErr, wantErr.Error(), pair.name)
+					}
+				}
+			})
+		}
+	}
 }

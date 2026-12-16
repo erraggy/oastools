@@ -220,7 +220,7 @@ components:
 	}
 }
 
-// A document with a blank entry in every map and list it can hold builds,
+// A document with a blank entry in each map and list the builder reads builds,
 // deduplicates, writes and serves after the builder adds to each kind of
 // entry, and the blank entries the builder did not touch stay blank.
 func TestBlankEntriesEverywhere(t *testing.T) {

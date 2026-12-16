@@ -295,21 +295,37 @@ func WithSemanticDeduplication(enabled bool) BuilderOption {
 
 // WithOwnedDocument tells FromDocument and FromOAS2Document, when owned is
 // true, that the caller hands the given document over to the builder, so the
-// builder uses the document itself instead of a deep copy of it (#769). The
-// copy is the default, and it is most of what FromDocument costs, since it
+// builder works on the document itself instead of a deep copy of it (#769).
+// The copy is the default, and it is most of what FromDocument costs, since it
 // allocates for every object the document holds.
 //
-// With it, the caller gives up the document: nothing the builder does is kept
-// from it. AddOperation adds to the Path Items it holds and to its paths map,
-// SetTitle and the other Info setters change its Info, RegisterType and the
-// Add methods for components add to its component maps, AddTag and AddServer
-// may write into the arrays behind its tags and servers, deduplication
-// rewrites the references in it, and every document a build returns shares
-// its objects. Read the result through the built document rather than the one
-// given, and do not change the given document while the builder is in use.
-// FromDocument and FromOAS2Document themselves do not change it.
+// With it, the caller gives up the given document and reads the result from
+// the built document only. Some of what the builder does reaches the given
+// document and some does not:
+//   - An object the document holds is changed in place. AddOperation and
+//     AddWebhook at a path or webhook the document holds add to its Path
+//     Item, SetTitle and the other setters of one Info field change its Info
+//     when it has one, and a build with semantic deduplication rewrites each
+//     reference in its objects to a schema the deduplication folded.
+//   - An entry the builder adds to the paths, webhooks, schemas, responses,
+//     parameters or security schemes (in OAS 2.0 the paths, definitions,
+//     parameters, responses and security definitions) goes into the
+//     document's map when the document has one, written empty included. Where
+//     the document has none, such as a document with no components, the
+//     builder makes its own map, and only the built document holds it.
+//     Semantic deduplication replaces the builder's schema map, so a schema
+//     registered after it does not go into the document's.
+//   - AddTag and AddServer may write into the arrays behind its tags and
+//     servers.
+//   - A document a build returns shares the given document's objects.
 //
-// New ignores it, since there is no document to own.
+// A document built in Go can hold one Path Item under two paths. With the
+// option, an operation added at one of those paths is added at both, since
+// the builder adds to the Path Item itself. A parsed document never shares
+// one.
+//
+// FromDocument and FromOAS2Document themselves do not change the given
+// document. New ignores the option, since there is no document to own.
 //
 // Example:
 //
