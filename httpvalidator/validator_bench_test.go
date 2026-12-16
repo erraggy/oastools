@@ -13,9 +13,9 @@ import (
 
 // Benchmark fixtures
 const (
-	smallOAS3Path  = "../testdata/bench/small-oas3.yaml"
-	mediumOAS3Path = "../testdata/bench/medium-oas3.yaml"
-	largeOAS3Path  = "../testdata/bench/large-oas3.yaml"
+	benchSmallOAS3Path  = "../testdata/bench/small-oas3.yaml"
+	benchMediumOAS3Path = "../testdata/bench/medium-oas3.yaml"
+	benchLargeOAS3Path  = "../testdata/bench/large-oas3.yaml"
 )
 
 // requestBench is a request a benchmark sends and what validating it has to
@@ -44,18 +44,31 @@ type requestBench struct {
 	// and for each a file fixture's benchmark names, so a check that is
 	// skipped fails the benchmark. A path parameter's required: true has
 	// none, since a request without it matches no path.
-	refused []refusal
+	refused []benchRefusal
 }
 
-// refusal is a request validation has to refuse, with every error at
-// location and the first containing message. An empty target or a nil
-// headers is the case's own; an empty body is no body.
-type refusal struct {
-	target   string
-	headers  map[string]string
-	body     string
-	location string
-	message  string
+// benchRefusal is a request or response validation has to refuse with one
+// error, at path and containing message. In a request, an empty target or a
+// nil headers is the case's own; an empty body is no body.
+type benchRefusal struct {
+	target  string
+	headers map[string]string
+	body    string
+	path    string
+	message string
+}
+
+// checkBenchRefusals validates each refusal with validate, which returns
+// whether it was valid and the errors it gave.
+func checkBenchRefusals(tb testing.TB, refusals []benchRefusal, validate func(benchRefusal) (bool, []ValidationError)) {
+	tb.Helper()
+	for _, r := range refusals {
+		valid, errs := validate(r)
+		require.False(tb, valid, "%s %v with body %.60q is refused", r.target, r.headers, r.body)
+		require.Len(tb, errs, 1, "%s %v with body %.60q", r.target, r.headers, r.body)
+		assert.Equal(tb, r.path, errs[0].Path, "%s %v with body %.60q", r.target, r.headers, r.body)
+		assert.Contains(tb, errs[0].Message, r.message, "%s %v with body %.60q", r.target, r.headers, r.body)
+	}
 }
 
 func (c requestBench) parse(tb testing.TB) *parser.ParseResult {
@@ -77,8 +90,8 @@ func (c requestBench) validator(tb testing.TB) *Validator {
 	return v
 }
 
-// newRequest builds a request; a body is sent as JSON.
-func newRequest(method, target string, headers map[string]string, body string) (*http.Request, error) {
+// newBenchRequest builds a request; a body is sent as JSON.
+func newBenchRequest(method, target string, headers map[string]string, body string) (*http.Request, error) {
 	var req *http.Request
 	var err error
 	if body == "" {
@@ -100,7 +113,7 @@ func newRequest(method, target string, headers map[string]string, body string) (
 
 func (c requestBench) request(tb testing.TB) *http.Request {
 	tb.Helper()
-	req, err := newRequest(c.method, c.target, c.headers, c.body)
+	req, err := newBenchRequest(c.method, c.target, c.headers, c.body)
 	require.NoError(tb, err)
 	return req
 }
@@ -133,25 +146,23 @@ func (c requestBench) checkRefused(tb testing.TB, v *Validator) {
 	if len(c.refused) > 0 {
 		require.NotNil(tb, v, "a request with refusals is checked against a Validator")
 	}
-	for _, r := range c.refused {
-		target, headers := r.target, r.headers
-		if target == "" {
-			target = c.target
+	refusals := make([]benchRefusal, len(c.refused))
+	for i, r := range c.refused {
+		if r.target == "" {
+			r.target = c.target
 		}
-		if headers == nil {
-			headers = c.headers
+		if r.headers == nil {
+			r.headers = c.headers
 		}
-		req, err := newRequest(c.method, target, headers, r.body)
+		refusals[i] = r
+	}
+	checkBenchRefusals(tb, refusals, func(r benchRefusal) (bool, []ValidationError) {
+		req, err := newBenchRequest(c.method, r.target, r.headers, r.body)
 		require.NoError(tb, err)
 		result, err := v.ValidateRequest(req)
 		require.NoError(tb, err)
-		require.False(tb, result.Valid, "%s %s %v with body %.60q is refused", c.method, target, headers, r.body)
-		require.NotEmpty(tb, result.Errors)
-		for _, e := range result.Errors {
-			assert.True(tb, strings.HasPrefix(e.Path, r.location), "%s %s: error at %s: %s", c.method, target, e.Path, e.Message)
-		}
-		assert.Contains(tb, result.Errors[0].Message, r.message, "%s %s with body %.60q", c.method, target, r.body)
-	}
+		return result.Valid, result.Errors
+	})
 }
 
 // run checks the request once and then times validating it. A request with
@@ -172,7 +183,7 @@ func (c requestBench) run(b *testing.B) {
 		return
 	}
 	for b.Loop() {
-		req, err := newRequest(c.method, c.target, c.headers, c.body)
+		req, err := newBenchRequest(c.method, c.target, c.headers, c.body)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -182,80 +193,74 @@ func (c requestBench) run(b *testing.B) {
 	}
 }
 
-const (
-	query = string(LocationQuery)
-	path  = string(LocationPath)
-	body  = string(LocationRequestBody)
-)
-
 var (
-	listUsersSmall = requestBench{
-		name: "SmallOAS3", specPath: smallOAS3Path,
+	benchListUsersSmall = requestBench{
+		name: "SmallOAS3", specPath: benchSmallOAS3Path,
 		method: http.MethodGet, target: "/users", wantPath: "/users",
 	}
 
 	validateRequestBenches = []requestBench{
-		listUsersSmall,
+		benchListUsersSmall,
 		{
-			name: "MediumOAS3", specPath: mediumOAS3Path,
+			name: "MediumOAS3", specPath: benchMediumOAS3Path,
 			method: http.MethodGet, target: "/users", wantPath: "/users",
 		},
 		{
-			name: "LargeOAS3", specPath: largeOAS3Path,
+			name: "LargeOAS3", specPath: benchLargeOAS3Path,
 			method: http.MethodGet, target: "/resource1", wantPath: "/resource1",
 		},
 	}
 
 	pathMatchingBenches = []requestBench{
 		{
-			name: "SmallOAS3", specPath: smallOAS3Path,
+			name: "SmallOAS3", specPath: benchSmallOAS3Path,
 			method: http.MethodGet, target: "/users/123", wantPath: "/users/{id}",
 		},
 		{
-			name: "MediumOAS3", specPath: mediumOAS3Path,
+			name: "MediumOAS3", specPath: benchMediumOAS3Path,
 			method: http.MethodGet, target: "/users/123", wantPath: "/users/{userId}",
 		},
 		{
-			name: "LargeOAS3", specPath: largeOAS3Path,
+			name: "LargeOAS3", specPath: benchLargeOAS3Path,
 			method: http.MethodGet, target: "/resource20/123", wantPath: "/resource20/{id}",
 		},
 	}
 
 	noMatchingPathBenches = []requestBench{
-		{name: "SmallOAS3", specPath: smallOAS3Path, method: http.MethodGet, target: "/api/users/123"},
-		{name: "MediumOAS3", specPath: mediumOAS3Path, method: http.MethodGet, target: "/api/users/123"},
-		{name: "LargeOAS3", specPath: largeOAS3Path, method: http.MethodGet, target: "/api/users/123"},
+		{name: "SmallOAS3", specPath: benchSmallOAS3Path, method: http.MethodGet, target: "/api/users/123"},
+		{name: "MediumOAS3", specPath: benchMediumOAS3Path, method: http.MethodGet, target: "/api/users/123"},
+		{name: "LargeOAS3", specPath: benchLargeOAS3Path, method: http.MethodGet, target: "/api/users/123"},
 	}
 
 	withParamsBench = requestBench{
-		name: "WithParams", specPath: mediumOAS3Path,
+		name: "WithParams", specPath: benchMediumOAS3Path,
 		method: http.MethodGet, target: "/users?limit=10&offset=20&sort=name", wantPath: "/users",
 		wantQuery: map[string]any{"limit": int64(10), "offset": int64(20), "sort": "name"},
-		refused: []refusal{
-			{target: "/users?limit=ten&offset=20&sort=name", location: query, message: "expected type integer"},
-			{target: "/users?limit=10&offset=twenty&sort=name", location: query, message: "expected type integer"},
-			{target: "/users?limit=10&offset=20&sort=size", location: query, message: "not one of the allowed values"},
+		refused: []benchRefusal{
+			{target: "/users?limit=ten&offset=20&sort=name", path: "query.limit", message: "expected type integer but got string"},
+			{target: "/users?limit=10&offset=twenty&sort=name", path: "query.offset", message: "expected type integer but got string"},
+			{target: "/users?limit=10&offset=20&sort=size", path: "query.sort", message: "value size is not one of the allowed values"},
 		},
 	}
 
 	withBodyBench = requestBench{
-		name: "WithBody", specPath: smallOAS3Path,
+		name: "WithBody", specPath: benchSmallOAS3Path,
 		method: http.MethodPost, target: "/users", wantPath: "/users",
 		body: `{"name":"John Doe","email":"john@example.com"}`,
-		refused: []refusal{
-			{location: body, message: "request body is required"},
-			{body: `[]`, location: body, message: "expected type object"},
-			{body: `{"email":"john@example.com"}`, location: body, message: `required property "name"`},
-			{body: `{"name":5}`, location: body, message: "expected type string"},
+		refused: []benchRefusal{
+			{path: "requestBody", message: "request body is required but missing"},
+			{body: `[]`, path: "requestBody", message: "expected type object but got array"},
+			{body: `{"email":"john@example.com"}`, path: "requestBody.name", message: `required property "name" is missing`},
+			{body: `{"name":5}`, path: "requestBody.name", message: "expected type string but got number"},
 		},
 	}
 
 	strictModeBench = requestBench{
-		name: "StrictMode", specPath: mediumOAS3Path, strict: true,
+		name: "StrictMode", specPath: benchMediumOAS3Path, strict: true,
 		method: http.MethodGet, target: "/users?limit=10", wantPath: "/users",
 		wantQuery: map[string]any{"limit": int64(10)},
-		refused: []refusal{
-			{target: "/users?limit=10&extra=1", location: query, message: `unknown query parameter "extra"`},
+		refused: []benchRefusal{
+			{target: "/users?limit=10&extra=1", path: "query.extra", message: `unknown query parameter "extra"`},
 		},
 	}
 
@@ -307,13 +312,13 @@ paths:
 			"sort":   "name",
 			"active": true,
 		},
-		refused: []refusal{
-			{target: "/users?page=0", location: query, message: "less than minimum 1"},
-			{target: "/users?limit=0", location: query, message: "less than minimum 1"},
-			{target: "/users?limit=101", location: query, message: "exceeds maximum 100"},
-			{target: "/users?ids=1,x", location: query, message: "expected type integer"},
-			{target: "/users?sort=size", location: query, message: "not one of the allowed values"},
-			{target: "/users?active=maybe", location: query, message: "expected type boolean"},
+		refused: []benchRefusal{
+			{target: "/users?page=0", path: "query.page", message: "value 0 is less than minimum 1"},
+			{target: "/users?limit=0", path: "query.limit", message: "value 0 is less than minimum 1"},
+			{target: "/users?limit=101", path: "query.limit", message: "value 101 exceeds maximum 100"},
+			{target: "/users?ids=1,x", path: "query.ids[1]", message: "expected type integer but got string"},
+			{target: "/users?sort=size", path: "query.sort", message: "value size is not one of the allowed values"},
+			{target: "/users?active=maybe", path: "query.active", message: "expected type boolean but got string"},
 		},
 	}
 
@@ -376,79 +381,78 @@ paths:
 		"zip": "12345"
 	}
 }`,
-		refused: []refusal{
-			{location: body, message: "request body is required"},
-			{body: `[]`, location: body, message: "expected type object"},
-			{body: `{"name": "a", "email": "a@example.com", "extra": 1}`, location: body, message: `additional property "extra"`},
-			{body: `{"name": "a"}`, location: body, message: `required property "email"`},
-			{body: `{"email": "a@example.com"}`, location: body, message: `required property "name"`},
-			{body: `{"name": 5, "email": "a@example.com"}`, location: body, message: "expected type string"},
-			{body: `{"name": "", "email": "a@example.com"}`, location: body, message: "less than minimum 1"},
-			{body: `{"name": "a", "email": 5}`, location: body, message: "expected type string"},
-			{body: `{"name": "a", "email": "not an address"}`, location: body, message: "not a valid email address"},
-			{body: `{"name": "a", "email": "a@example.com", "age": 1.5}`, location: body, message: "must be an integer"},
-			{body: `{"name": "a", "email": "a@example.com", "age": -1}`, location: body, message: "less than minimum 0"},
-			{body: `{"name": "a", "email": "a@example.com", "tags": "go"}`, location: body, message: "expected type array"},
-			{body: `{"name": "a", "email": "a@example.com", "tags": ["go", "go"]}`, location: body, message: "must be unique"},
-			{body: `{"name": "a", "email": "a@example.com", "tags": [5]}`, location: body, message: "expected type string"},
-			{body: `{"name": "a", "email": "a@example.com", "address": "x"}`, location: body, message: "expected type object"},
-			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x"}}`, location: body, message: `required property "zip"`},
-			{body: `{"name": "a", "email": "a@example.com", "address": {"street": 1, "city": "x", "zip": "12345"}}`, location: body, message: "expected type string"},
-			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": 1, "zip": "12345"}}`, location: body, message: "expected type string"},
-			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x", "zip": 12345}}`, location: body, message: "expected type string"},
-			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x", "zip": "1"}}`, location: body, message: "pattern"},
+		refused: []benchRefusal{
+			{path: "requestBody", message: "request body is required but missing"},
+			{body: `[]`, path: "requestBody", message: "expected type object but got array"},
+			{body: `{"name": "a", "email": "a@example.com", "extra": 1}`, path: "requestBody.extra", message: `additional property "extra" is not allowed`},
+			{body: `{"name": "a"}`, path: "requestBody.email", message: `required property "email" is missing`},
+			{body: `{"email": "a@example.com"}`, path: "requestBody.name", message: `required property "name" is missing`},
+			{body: `{"name": 5, "email": "a@example.com"}`, path: "requestBody.name", message: "expected type string but got number"},
+			{body: `{"name": "", "email": "a@example.com"}`, path: "requestBody.name", message: "string length 0 is less than minimum 1"},
+			{body: `{"name": "a", "email": 5}`, path: "requestBody.email", message: "expected type string but got number"},
+			{body: `{"name": "a", "email": "not an address"}`, path: "requestBody.email", message: `"not an address" is not a valid email address`},
+			{body: `{"name": "a", "email": "a@example.com", "age": 1.5}`, path: "requestBody.age", message: "value must be an integer, got 1.5"},
+			{body: `{"name": "a", "email": "a@example.com", "age": -1}`, path: "requestBody.age", message: "value -1 is less than minimum 0"},
+			{body: `{"name": "a", "email": "a@example.com", "tags": "go"}`, path: "requestBody.tags", message: "expected type array but got string"},
+			{body: `{"name": "a", "email": "a@example.com", "tags": ["go", "go"]}`, path: "requestBody.tags", message: "array items must be unique"},
+			{body: `{"name": "a", "email": "a@example.com", "tags": [5]}`, path: "requestBody.tags[0]", message: "expected type string but got number"},
+			{body: `{"name": "a", "email": "a@example.com", "address": "x"}`, path: "requestBody.address", message: "expected type object but got string"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x"}}`, path: "requestBody.address.zip", message: `required property "zip" is missing`},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": 1, "city": "x", "zip": "12345"}}`, path: "requestBody.address.street", message: "expected type string but got number"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": 1, "zip": "12345"}}`, path: "requestBody.address.city", message: "expected type string but got number"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x", "zip": 12345}}`, path: "requestBody.address.zip", message: "expected type string but got number"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x", "zip": "1"}}`, path: "requestBody.address.zip", message: `string does not match pattern "^[0-9]{5}$"`},
 		},
 	}
 )
 
-// listUsersResponse is a 200 response to GET /users in the small fixture,
+// benchListUsersResponse is a 200 response to GET /users in the small fixture,
 // whose schema is an array of objects.
-const listUsersResponse = `[{"id":"1","name":"John"}]`
+const benchListUsersResponse = `[{"id":"1","name":"John"}]`
 
-func listUsersResponseHeaders() http.Header {
+func benchListUsersResponseHeaders() http.Header {
 	headers := http.Header{}
 	headers.Set("Content-Type", "application/json")
 	return headers
 }
 
-// checkListUsersResponse asserts that listUsersResponse is valid and that
-// a body of the wrong type and a property of the wrong type are refused.
-func checkListUsersResponse(tb testing.TB, v *Validator) {
+// checkBenchListUsersResponse asserts that benchListUsersResponse is valid,
+// and that a response refusing each type the schema declares is refused.
+func checkBenchListUsersResponse(tb testing.TB, v *Validator) {
 	tb.Helper()
-	req := listUsersSmall.request(tb)
-	result, err := v.ValidateResponseData(req, http.StatusOK, listUsersResponseHeaders(), []byte(listUsersResponse))
+	req := benchListUsersSmall.request(tb)
+	result, err := v.ValidateResponseData(req, http.StatusOK, benchListUsersResponseHeaders(), []byte(benchListUsersResponse))
 	require.NoError(tb, err)
 	require.Empty(tb, result.Errors)
 	require.True(tb, result.Valid)
 	assert.Equal(tb, "/users", result.MatchedPath)
 	assert.Equal(tb, http.MethodGet, result.MatchedMethod)
 
-	for _, refused := range []struct{ body, message string }{
-		{`{"users":[]}`, "expected type array"},
-		{`["John"]`, "expected type object"},
-		{`[{"id":1,"name":"John"}]`, "expected type string"},
-		{`[{"id":"1","name":5}]`, "expected type string"},
-	} {
-		result, err := v.ValidateResponseData(req, http.StatusOK, listUsersResponseHeaders(), []byte(refused.body))
-		require.NoError(tb, err)
-		require.False(tb, result.Valid, "response %s is refused", refused.body)
-		require.NotEmpty(tb, result.Errors)
-		for _, e := range result.Errors {
-			assert.True(tb, strings.HasPrefix(e.Path, string(LocationResponse)), "error at %s: %s", e.Path, e.Message)
-		}
-		assert.Contains(tb, result.Errors[0].Message, refused.message)
+	refusals := []benchRefusal{
+		{body: `{"users":[]}`, path: "response.body", message: "expected type array but got object"},
+		{body: `["John"]`, path: "response.body[0]", message: "expected type object but got string"},
+		{body: `[{"id":1,"name":"John"}]`, path: "response.body[0].id", message: "expected type string but got number"},
+		{body: `[{"id":"1","name":5}]`, path: "response.body[0].name", message: "expected type string but got number"},
 	}
+	checkBenchRefusals(tb, refusals, func(r benchRefusal) (bool, []ValidationError) {
+		result, err := v.ValidateResponseData(req, http.StatusOK, benchListUsersResponseHeaders(), []byte(r.body))
+		require.NoError(tb, err)
+		return result.Valid, result.Errors
+	})
 }
 
-// arrayLen is the length of each array the numeric benchmarks send.
-const arrayLen = 1000
+// benchArrayLen is the length of each array the numeric benchmarks send.
+const benchArrayLen = 1000
 
-// numberArray spells a JSON array of arrayLen numbers, the ith being
-// element(i).
-func numberArray(element func(i int) string) string {
+// benchLastElement names the last element of such an array in an error path.
+var benchLastElement = "requestBody[" + strconv.Itoa(benchArrayLen-1) + "]"
+
+// benchNumberArray spells a JSON array of benchArrayLen numbers, the ith
+// being element(i).
+func benchNumberArray(element func(i int) string) string {
 	var sb strings.Builder
 	sb.WriteByte('[')
-	for i := range arrayLen {
+	for i := range benchArrayLen {
 		if i > 0 {
 			sb.WriteByte(',')
 		}
@@ -458,11 +462,11 @@ func numberArray(element func(i int) string) string {
 	return sb.String()
 }
 
-// withLast returns the array numberArray spells with its last element
-// replaced by last.
-func withLast(element func(i int) string, last string) string {
-	return numberArray(func(i int) string {
-		if i == arrayLen-1 {
+// benchArrayWithLast returns the array benchNumberArray spells with its
+// last element replaced by last.
+func benchArrayWithLast(element func(i int) string, last string) string {
+	return benchNumberArray(func(i int) string {
+		if i == benchArrayLen-1 {
 			return last
 		}
 		return element(i)
@@ -470,9 +474,12 @@ func withLast(element func(i int) string, last string) string {
 }
 
 var (
-	halves   = func(i int) string { return strconv.Itoa(i) + ".5" }
-	quarters = func(i int) string { return strconv.FormatFloat(float64(i)*0.5, 'f', -1, 64) }
-	wholes   = strconv.Itoa
+	// benchPointFives yields 0.5, 1.5, 2.5 and so on.
+	benchPointFives = func(i int) string { return strconv.Itoa(i) + ".5" }
+	// benchHalfSteps yields 0, 0.5, 1, 1.5 and so on.
+	benchHalfSteps = func(i int) string { return strconv.FormatFloat(float64(i)*0.5, 'f', -1, 64) }
+	// benchIntegers yields 0, 1, 2 and so on.
+	benchIntegers = strconv.Itoa
 
 	numberBenches = []requestBench{
 		{
@@ -497,10 +504,10 @@ paths:
 `,
 			method: http.MethodGet, target: "/number?value=42.5", wantPath: "/number",
 			wantQuery: map[string]any{"value": 42.5},
-			refused: []refusal{
-				{target: "/number?value=x", location: query, message: "expected type number"},
-				{target: "/number?value=-0.5", location: query, message: "less than minimum 0"},
-				{target: "/number?value=100.5", location: query, message: "exceeds maximum 100"},
+			refused: []benchRefusal{
+				{target: "/number?value=x", path: "query.value", message: "expected type number but got string"},
+				{target: "/number?value=-0.5", path: "query.value", message: "value -0.5 is less than minimum 0"},
+				{target: "/number?value=100.5", path: "query.value", message: "value 100.5 exceeds maximum 100"},
 			},
 		},
 		{
@@ -524,9 +531,9 @@ paths:
 `,
 			method: http.MethodGet, target: "/integer?value=1500", wantPath: "/integer",
 			wantQuery: map[string]any{"value": int64(1500)},
-			refused: []refusal{
-				{target: "/integer?value=1500.5", location: query, message: "expected type integer"},
-				{target: "/integer?value=1501", location: query, message: "not a multiple of 5"},
+			refused: []benchRefusal{
+				{target: "/integer?value=1500.5", path: "query.value", message: "expected type integer but got string"},
+				{target: "/integer?value=1501", path: "query.value", message: "value 1501 is not a multiple of 5"},
 			},
 		},
 		{
@@ -553,10 +560,10 @@ paths:
 `,
 			method: http.MethodGet, target: "/large?value=9007199254740998", wantPath: "/large",
 			wantQuery: map[string]any{"value": int64(9007199254740998)},
-			refused: []refusal{
-				{target: "/large?value=9007199254740998.5", location: query, message: "expected type integer"},
-				{target: "/large?value=9007199254740995", location: query, message: "less than minimum"},
-				{target: "/large?value=9007199254741001", location: query, message: "exceeds maximum"},
+			refused: []benchRefusal{
+				{target: "/large?value=9007199254740998.5", path: "query.value", message: "expected type integer but got string"},
+				{target: "/large?value=9007199254740995", path: "query.value", message: "value 9007199254740995 is less than minimum"},
+				{target: "/large?value=9007199254741001", path: "query.value", message: "value 9007199254741001 exceeds maximum"},
 			},
 		},
 		{
@@ -582,13 +589,13 @@ paths:
 `,
 			method: http.MethodGet, target: "/decimal?value=19.99", wantPath: "/decimal",
 			wantQuery: map[string]any{"value": 19.99},
-			refused: []refusal{
-				{target: "/decimal?value=x", location: query, message: "expected type number"},
-				{target: "/decimal?value=1000000000000.0701", location: query, message: "not a multiple of 0.01"},
+			refused: []benchRefusal{
+				{target: "/decimal?value=x", path: "query.value", message: "expected type number but got string"},
+				{target: "/decimal?value=1000000000000.0701", path: "query.value", message: "is not a multiple of 0.01"},
 			},
 		},
 		{
-			name: "NumberArrayMinMax1000",
+			name: "NumberArrayMinMax" + strconv.Itoa(benchArrayLen),
 			specYAML: `openapi: 3.0.3
 info:
   title: Number array bounds benchmark
@@ -611,17 +618,17 @@ paths:
           description: Stored
 `,
 			method: http.MethodPost, target: "/numbers", wantPath: "/numbers",
-			body: numberArray(halves),
-			refused: []refusal{
-				{location: body, message: "request body is required"},
-				{body: `{}`, location: body, message: "expected type array"},
-				{body: withLast(halves, `"x"`), location: body, message: "expected type number"},
-				{body: withLast(halves, "-0.5"), location: body, message: "less than minimum 0"},
-				{body: withLast(halves, "1000.5"), location: body, message: "exceeds maximum 1000"},
+			body: benchNumberArray(benchPointFives),
+			refused: []benchRefusal{
+				{path: "requestBody", message: "request body is required but missing"},
+				{body: `{}`, path: "requestBody", message: "expected type array but got object"},
+				{body: benchArrayWithLast(benchPointFives, `"x"`), path: benchLastElement, message: "expected type number but got string"},
+				{body: benchArrayWithLast(benchPointFives, "-0.5"), path: benchLastElement, message: "value -0.5 is less than minimum 0"},
+				{body: benchArrayWithLast(benchPointFives, "1000.5"), path: benchLastElement, message: "value 1000.5 exceeds maximum 1000"},
 			},
 		},
 		{
-			name: "NumberArrayMultipleOf1000",
+			name: "NumberArrayMultipleOf" + strconv.Itoa(benchArrayLen),
 			specYAML: `openapi: 3.0.3
 info:
   title: Number array multipleOf benchmark
@@ -643,16 +650,16 @@ paths:
           description: Stored
 `,
 			method: http.MethodPost, target: "/multiples", wantPath: "/multiples",
-			body: numberArray(quarters),
-			refused: []refusal{
-				{location: body, message: "request body is required"},
-				{body: `{}`, location: body, message: "expected type array"},
-				{body: withLast(quarters, `"x"`), location: body, message: "expected type number"},
-				{body: withLast(quarters, "499.25"), location: body, message: "not a multiple of 0.5"},
+			body: benchNumberArray(benchHalfSteps),
+			refused: []benchRefusal{
+				{path: "requestBody", message: "request body is required but missing"},
+				{body: `{}`, path: "requestBody", message: "expected type array but got object"},
+				{body: benchArrayWithLast(benchHalfSteps, `"x"`), path: benchLastElement, message: "expected type number but got string"},
+				{body: benchArrayWithLast(benchHalfSteps, "499.25"), path: benchLastElement, message: "value 499.25 is not a multiple of 0.5"},
 			},
 		},
 		{
-			name: "UniqueItems1000",
+			name: "UniqueItems" + strconv.Itoa(benchArrayLen),
 			specYAML: `openapi: 3.0.3
 info:
   title: Unique items benchmark
@@ -674,12 +681,12 @@ paths:
           description: Stored
 `,
 			method: http.MethodPost, target: "/unique", wantPath: "/unique",
-			body: numberArray(wholes),
-			refused: []refusal{
-				{location: body, message: "request body is required"},
-				{body: `{}`, location: body, message: "expected type array"},
-				{body: withLast(wholes, `"x"`), location: body, message: "expected type number"},
-				{body: withLast(wholes, "0"), location: body, message: "must be unique"},
+			body: benchNumberArray(benchIntegers),
+			refused: []benchRefusal{
+				{path: "requestBody", message: "request body is required but missing"},
+				{body: `{}`, path: "requestBody", message: "expected type array but got object"},
+				{body: benchArrayWithLast(benchIntegers, `"x"`), path: benchLastElement, message: "expected type number but got string"},
+				{body: benchArrayWithLast(benchIntegers, "0"), path: "requestBody", message: "array items must be unique"},
 			},
 		},
 	}
@@ -725,16 +732,16 @@ paths:
 			method: http.MethodGet, target: "/pets/7?limit=10&ids=1|2|3", wantPath: "/pets/{petId}",
 			headers:   map[string]string{"X-Page-Size": "20"},
 			wantQuery: map[string]any{"limit": int64(10), "ids": []any{int64(1), int64(2), int64(3)}},
-			refused: []refusal{
-				{target: "/pets/x?limit=10", location: path, message: "expected type integer"},
-				{target: "/pets/0?limit=10", location: path, message: "less than minimum 1"},
-				{target: "/pets/7?limit=x", location: query, message: "expected type integer"},
-				{target: "/pets/7?limit=0", location: query, message: "less than minimum 1"},
-				{target: "/pets/7?limit=101", location: query, message: "exceeds maximum 100"},
-				{target: "/pets/7?ids=1|x", location: query, message: "expected type integer"},
-				{headers: map[string]string{}, location: "header", message: `required header parameter "X-Page-Size"`},
-				{headers: map[string]string{"X-Page-Size": "x"}, location: "header", message: "expected type integer"},
-				{headers: map[string]string{"X-Page-Size": "51"}, location: "header", message: "exceeds maximum 50"},
+			refused: []benchRefusal{
+				{target: "/pets/x?limit=10", path: "path.petId", message: "expected type integer but got string"},
+				{target: "/pets/0?limit=10", path: "path.petId", message: "value 0 is less than minimum 1"},
+				{target: "/pets/7?limit=x", path: "query.limit", message: "expected type integer but got string"},
+				{target: "/pets/7?limit=0", path: "query.limit", message: "value 0 is less than minimum 1"},
+				{target: "/pets/7?limit=101", path: "query.limit", message: "value 101 exceeds maximum 100"},
+				{target: "/pets/7?ids=1|x", path: "query.ids[1]", message: "expected type integer but got string"},
+				{headers: map[string]string{}, path: "header.X-Page-Size", message: `required header parameter "X-Page-Size" is missing`},
+				{headers: map[string]string{"X-Page-Size": "x"}, path: "header.X-Page-Size", message: "expected type integer but got string"},
+				{headers: map[string]string{"X-Page-Size": "51"}, path: "header.X-Page-Size", message: "value exceeds maximum 50"},
 			},
 		},
 		{
@@ -772,12 +779,12 @@ components:
 `,
 			method: http.MethodGet, target: "/pets/7?limit=10", wantPath: "/pets/{petId}",
 			wantQuery: map[string]any{"limit": int64(10)},
-			refused: []refusal{
-				{target: "/pets/x?limit=10", location: path, message: "expected type integer"},
-				{target: "/pets/0?limit=10", location: path, message: "less than minimum 1"},
-				{target: "/pets/7?limit=x", location: query, message: "expected type integer"},
-				{target: "/pets/7?limit=0", location: query, message: "less than minimum 1"},
-				{target: "/pets/7?limit=101", location: query, message: "exceeds maximum 100"},
+			refused: []benchRefusal{
+				{target: "/pets/x?limit=10", path: "path.petId", message: "expected type integer but got string"},
+				{target: "/pets/0?limit=10", path: "path.petId", message: "value 0 is less than minimum 1"},
+				{target: "/pets/7?limit=x", path: "query.limit", message: "expected type integer but got string"},
+				{target: "/pets/7?limit=0", path: "query.limit", message: "value 0 is less than minimum 1"},
+				{target: "/pets/7?limit=101", path: "query.limit", message: "value 101 exceeds maximum 100"},
 			},
 		},
 	}
@@ -809,7 +816,7 @@ func TestBenchmarkRequestsAreWhatTheirNamesSay(t *testing.T) {
 	}
 
 	t.Run("ValidateResponse", func(t *testing.T) {
-		checkListUsersResponse(t, listUsersSmall.validator(t))
+		checkBenchListUsersResponse(t, benchListUsersSmall.validator(t))
 	})
 }
 
@@ -835,12 +842,12 @@ func BenchmarkValidateRequestWithBody(b *testing.B) {
 // BenchmarkValidateResponse benchmarks validating a response body against
 // its operation's schema.
 func BenchmarkValidateResponse(b *testing.B) {
-	v := listUsersSmall.validator(b)
-	checkListUsersResponse(b, v)
+	v := benchListUsersSmall.validator(b)
+	checkBenchListUsersResponse(b, v)
 
-	req := listUsersSmall.request(b)
-	headers := listUsersResponseHeaders()
-	body := []byte(listUsersResponse)
+	req := benchListUsersSmall.request(b)
+	headers := benchListUsersResponseHeaders()
+	body := []byte(benchListUsersResponse)
 
 	b.ReportAllocs()
 	for b.Loop() {
@@ -857,7 +864,7 @@ func BenchmarkValidateStrictMode(b *testing.B) {
 
 // BenchmarkValidateRequestWithOptions benchmarks the functional options API.
 func BenchmarkValidateRequestWithOptions(b *testing.B) {
-	c := listUsersSmall
+	c := benchListUsersSmall
 
 	b.Run("FilePath/SmallOAS3", func(b *testing.B) {
 		req := c.request(b)
