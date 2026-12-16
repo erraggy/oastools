@@ -14,14 +14,17 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// TestToolsTakeBlankEntries calls every tool on documents holding a blank
-// entry in each map of pointers, once each with the options that select the
-// tool's own code: the libraries behind the tools are run over the same
+// TestToolsTakeBlankEntries calls every tool the server registers, but those
+// named in its skipped list, on the OAS 3.2 and OAS 2.0 documents of
+// internal/blanktest, which hold a blank entry in each map of pointers. Each
+// tool is called with the options that select its own code, some twice with
+// different options: the libraries behind the tools are run over the same
 // documents in internal/blanktest. A key written with no value reaches a tool
 // as a nil value. Every call has to succeed, and a tool that returns a
-// document it is meant to keep as it is (fix, a conversion within OAS 3 or
-// within OAS 2.0, a join with a document holding no blank entry, and an
-// overlay that does not touch them) has to keep each blank entry.
+// document it is meant to keep as it is (fix, a join with a document holding
+// no blank entry, and an overlay that does not touch them) has to keep each
+// blank entry, as convert does in each field its target version defines. A
+// new tool is called here or named in skipped with the reason.
 func TestToolsTakeBlankEntries(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs every tool over documents of several megabytes")
