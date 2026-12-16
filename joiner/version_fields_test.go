@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
+	"github.com/erraggy/oastools/validator"
 )
 
 // parseDocs parses each spec, naming the documents doc0.yaml, doc1.yaml and on.
@@ -40,7 +42,7 @@ func TestJoinWritesOnlyWhatTheVersionDefines(t *testing.T) {
 		wantWarnings []string
 	}{
 		{
-			name: "3.1 webhooks, path items and dialect into a 3.0 result",
+			name: "3.1 webhooks and dialect into a 3.0 result",
 			specs: []string{`openapi: 3.0.3
 info:
   title: A
@@ -99,7 +101,7 @@ components:
 			},
 		},
 		{
-			name: "3.2 media types and tag fields into a 3.1 result",
+			name: "3.2 tag fields into a 3.1 result",
 			specs: []string{`openapi: 3.1.0
 info:
   title: A
@@ -628,4 +630,114 @@ tags:
 		"webhooks doc1.yaml warning map[declared_version:3.0.3 introduced_in:3.1.0 names:[ping]]",
 		"tags[1] doc1.yaml warning map[declared_version:3.0.3 introduced_in:3.2.0 names:[pets]]",
 	}, got)
+}
+
+// components.pathItems and components.mediaTypes are carried whatever version
+// the joined document declares, so a $ref to an entry of either still
+// resolves in it.
+func TestJoinCarriesTheComponentsAReferenceNames(t *testing.T) {
+	tests := []struct {
+		name  string
+		specs []string
+	}{
+		{
+			name: "a path item into a 3.0 result",
+			specs: []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+paths:
+  /b:
+    $ref: '#/components/pathItems/B'
+components:
+  pathItems:
+    B:
+      get:
+        responses:
+          "200":
+            description: ok
+`},
+		},
+		{
+			name: "a media type into a 3.1 result",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+paths: {}
+`, `openapi: 3.2.0
+info:
+  title: M
+  version: "1"
+paths:
+  /m:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              $ref: '#/components/mediaTypes/Json'
+components:
+  mediaTypes:
+    Json:
+      schema:
+        type: object
+`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := JoinWithOptions(WithParsed(parseDocs(t, tt.specs...)...))
+			require.NoError(t, err)
+			data, err := yaml.Marshal(result.Document)
+			require.NoError(t, err)
+			var written map[string]any
+			require.NoError(t, yaml.Unmarshal(data, &written))
+			refs := refsIn(written)
+			require.NotEmpty(t, refs)
+			for _, ref := range refs {
+				_, found := pathutil.ResolvePointer(written, ref)
+				assert.True(t, found, "%s names nothing in the joined document", ref)
+			}
+
+			reparsed, err := parser.ParseWithOptions(parser.WithBytes(data))
+			require.NoError(t, err)
+			validated, err := validator.ValidateWithOptions(validator.WithParsed(*reparsed))
+			require.NoError(t, err)
+			for _, issue := range validated.Errors {
+				assert.NotContains(t, issue.Message, "$ref", "%s", issue)
+			}
+		})
+	}
+}
+
+// refsIn returns every $ref value in v, a decoded document.
+func refsIn(v any) []string {
+	var refs []string
+	switch v := v.(type) {
+	case map[string]any:
+		for key, value := range v {
+			if ref, ok := value.(string); ok && key == "$ref" {
+				refs = append(refs, ref)
+				continue
+			}
+			refs = append(refs, refsIn(value)...)
+		}
+	case []any:
+		for _, value := range v {
+			refs = append(refs, refsIn(value)...)
+		}
+	}
+	return refs
 }

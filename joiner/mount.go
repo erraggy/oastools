@@ -638,11 +638,12 @@ func cutToBases(servers []*parser.Server, bases []string) {
 // path. Each path item then states its own document's servers. A document whose
 // servers share one fixed path has that path folded into its keys when the
 // documents differ in it, so equal keys under different prefixes stay apart.
-// The first document's view carries the servers the joined document states.
-func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseResult, result *JoinResult) {
+// The first document's view carries the servers the joined document states,
+// and serversFrom is the index of the document that wrote them.
+func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseResult, result *JoinResult) (serversFrom int) {
 	served := servedDocs(len(sources), func(i int) parser.Paths { return sources[i].Paths })
 	if len(served) == 0 {
-		return
+		return 0
 	}
 	lead := sources[served[0]]
 	same := true
@@ -652,7 +653,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 	if same {
 		base := sources[0]
 		if sameServers(base.Servers, lead.Servers) {
-			return
+			return 0
 		}
 		if len(base.Servers) > 0 {
 			result.AddWarning(newUnservedBaseWarning(sourceName(docs[0].SourcePath, 0), "servers"))
@@ -660,8 +661,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		stated := *base
 		stated.Servers = lead.Servers
 		sources[0] = &stated
-		result.rootServersFrom = served[0]
-		return
+		return served[0]
 	}
 
 	mounts := make([]serverMount, len(sources))
@@ -721,6 +721,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		Message:  "the documents name different servers, so each document's servers are stated on its own path items and the joined document has none of its own",
 		Severity: severity.SeverityWarning,
 	})
+	return 0
 }
 
 // placement is where a path item of a document whose servers go onto its path

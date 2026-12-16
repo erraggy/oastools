@@ -292,11 +292,6 @@ type JoinResult struct {
 	// writtenKeys holds, per document, the key each of its folded paths was
 	// written under. A document that folded none has no entries.
 	writtenKeys []map[string]string
-	// declared is the version the joined document declares, as written.
-	declared string
-	// rootServersFrom is the index of the document that wrote the joined
-	// document's root servers.
-	rootServersFrom int
 	// root is what the joined document states at its root about where paths
 	// are served.
 	root rootLocation

@@ -36,7 +36,6 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	result := &JoinResult{
 		Version:       declared,
 		OASVersion:    version,
-		declared:      declared,
 		SourceFormat:  docs[0].SourceFormat,
 		Warnings:      make([]string, 0),
 		firstFilePath: docs[0].SourcePath,
@@ -50,7 +49,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 	// Before anything reads a source, since this replaces every one when the
 	// joined document's servers would misstate where a path is served.
-	j.mountOAS3(sources, docs, result)
+	rootServersFrom := j.mountOAS3(sources, docs, result)
 	baseDoc = sources[0]
 	result.root.servers = baseDoc.Servers
 
@@ -217,8 +216,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 		// Merge components
 		if oas3Doc.Components != nil {
-			components := j.componentsInVersion(oas3Doc.Components, ctx, result)
-			if err := j.mergeOAS3Components(joined.Components, components, ctx, result, graphs); err != nil {
+			if err := j.mergeOAS3Components(joined.Components, oas3Doc.Components, ctx, result, graphs); err != nil {
 				return nil, err
 			}
 		}
@@ -314,7 +312,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		joined.Components = nil
 	}
 
-	j.rootInVersion(joined.Info, joined.ExternalDocs, joined.Servers, docs, result.rootServersFrom, result)
+	j.rootInVersion(joined.Info, joined.ExternalDocs, joined.Servers, docs, rootServersFrom, result)
 
 	result.Stats = parser.GetDocumentStats(joined)
 

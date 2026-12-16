@@ -2,7 +2,6 @@ package joiner
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -65,9 +64,9 @@ func statedVersion(doc parser.ParseResult) string {
 	return doc.OASVersion.String()
 }
 
-// sourceName names a document in a warning: its source path, or its position
-// among the documents joined when it has none, as the WarnGenericSourceName
-// warning names it. Only warnings use it: renaming, the namespace prefix, the
+// sourceName names a document in a warning or an error message: its source
+// path, or its position among the documents joined when it has none, as the
+// WarnGenericSourceName warning names it. Renaming, the namespace prefix, the
 // collision handler and the collision report read the source path as given.
 func sourceName(path string, index int) string {
 	if path != "" {
@@ -101,7 +100,7 @@ func (j *Joiner) withheld(field string, names []string, at string, introduced pa
 		path:       field,
 		names:      names,
 		sourceFile: ctx.name(),
-		declared:   result.declared,
+		declared:   result.Version,
 		introduced: introduced,
 		line:       line,
 		column:     col,
@@ -128,43 +127,6 @@ func (j *Joiner) keepDialect(dialect string, ctx documentContext, result *JoinRe
 	return false
 }
 
-// componentsCarried holds the components maps fieldVersions gives a version
-// that the joined document keeps whatever version it declares: a path item or
-// media type references an entry of either by $ref, which would resolve to
-// nothing in the joined document were the map left out. Writing each such
-// entry in place of the references to it is what lifts the exception.
-var componentsCarried = map[string]bool{"pathItems": true, "mediaTypes": true}
-
-// componentsInVersion returns source without the maps the joined document's
-// version does not define, other than those componentsCarried names, and
-// reports the entries left out. source is returned as given when it holds
-// none of them.
-func (j *Joiner) componentsInVersion(source *parser.Components, ctx documentContext, result *JoinResult) *parser.Components {
-	value := reflect.ValueOf(source).Elem()
-	var view *parser.Components
-	for _, field := range newerFields[reflect.TypeFor[parser.Components]()].fields {
-		f := value.Field(field.index)
-		if componentsCarried[field.name] || result.OASVersion >= field.introduced || isUnset(f) {
-			continue
-		}
-		if view == nil {
-			copied := *source
-			view = &copied
-		}
-		names := make([]string, 0, f.Len())
-		for _, key := range f.MapKeys() {
-			names = append(names, key.String())
-		}
-		slices.Sort(names)
-		j.withheldEntries("components."+field.name, names, field.introduced, ctx, result)
-		reflect.ValueOf(view).Elem().Field(field.index).SetZero()
-	}
-	if view == nil {
-		return source
-	}
-	return view
-}
-
 // objectInVersion clears from object, a pointer to one object of the joined
 // document that the document ctx names wrote at path ("info",
 // "info.license"), each field the joined document's version does not define,
@@ -182,7 +144,7 @@ func (j *Joiner) objectInVersion(object any, path string, ctx documentContext, r
 			path:       at,
 			names:      []string{field.name},
 			sourceFile: ctx.name(),
-			declared:   result.declared,
+			declared:   result.Version,
 			introduced: field.introduced,
 			line:       line,
 			column:     col,
@@ -246,7 +208,7 @@ func (c clearedFields) report(j *Joiner, path, noun, object string, ctx document
 			path:       at,
 			names:      names,
 			sourceFile: ctx.name(),
-			declared:   result.declared,
+			declared:   result.Version,
 			introduced: cleared.field.introduced,
 			line:       line,
 			column:     col,
