@@ -18,88 +18,6 @@ const (
 	largeOAS3Path  = "../testdata/bench/large-oas3.yaml"
 )
 
-// paramsAndBodySpec declares a query parameter of each kind the deserializer
-// reads, and a request body whose schema uses nested objects, arrays and
-// keyword checks, for the benchmarks the bench fixtures have no operation for.
-const paramsAndBodySpec = `openapi: 3.0.3
-info:
-  title: Parameter and schema benchmark
-  version: 1.0.0
-paths:
-  /users:
-    get:
-      parameters:
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-        - name: tags
-          in: query
-          style: form
-          explode: false
-          schema:
-            type: array
-            items:
-              type: string
-        - name: sort
-          in: query
-          schema:
-            type: string
-            enum: [name, created]
-        - name: active
-          in: query
-          schema:
-            type: boolean
-      responses:
-        '200':
-          description: OK
-    post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [name, email]
-              properties:
-                name:
-                  type: string
-                  minLength: 1
-                email:
-                  type: string
-                  format: email
-                age:
-                  type: integer
-                  minimum: 0
-                tags:
-                  type: array
-                  uniqueItems: true
-                  items:
-                    type: string
-                address:
-                  type: object
-                  required: [street, city, zip]
-                  properties:
-                    street:
-                      type: string
-                    city:
-                      type: string
-                    zip:
-                      type: string
-                      pattern: '^[0-9]{5}$'
-      responses:
-        '201':
-          description: Created
-`
-
 // requestBench is a request a benchmark sends and what validating it has to
 // give. Each benchmark checks its request once before timing it, and
 // TestBenchmarkRequestsAreWhatTheirNamesSay checks every one under go test,
@@ -111,9 +29,10 @@ type requestBench struct {
 	specYAML string
 	strict   bool
 
-	method string
-	target string
-	body   string
+	method  string
+	target  string
+	headers map[string]string
+	body    string
 
 	// wantPath is the template the request matches. Empty means the request
 	// matches no path, and validating it reports that alone.
@@ -121,16 +40,21 @@ type requestBench struct {
 	// wantQuery holds the query parameters validation deserializes.
 	wantQuery map[string]any
 	// refused are requests to the same operation that validation has to
-	// refuse, so the check shows the values are validated and not skipped.
+	// refuse: one for each keyword and parameter an inline document declares,
+	// and for each a file fixture's benchmark names, so a check that is
+	// skipped fails the benchmark. A path parameter's required: true has
+	// none, since a request without it matches no path.
 	refused []refusal
 }
 
 // refusal is a request validation has to refuse, with every error at
-// location and the first naming what was violated.
+// location and the first containing message. An empty target or a nil
+// headers is the case's own; an empty body is no body.
 type refusal struct {
 	target   string
+	headers  map[string]string
 	body     string
-	location ValidationLocation
+	location string
 	message  string
 }
 
@@ -153,21 +77,31 @@ func (c requestBench) validator(tb testing.TB) *Validator {
 	return v
 }
 
-func (c requestBench) request(tb testing.TB) *http.Request {
-	tb.Helper()
-	return c.requestWithBody(tb, c.body)
+// newRequest builds a request; a body is sent as JSON.
+func newRequest(method, target string, headers map[string]string, body string) (*http.Request, error) {
+	var req *http.Request
+	var err error
+	if body == "" {
+		req, err = http.NewRequest(method, target, nil)
+	} else {
+		req, err = http.NewRequest(method, target, strings.NewReader(body))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	return req, nil
 }
 
-func (c requestBench) requestWithBody(tb testing.TB, body string) *http.Request {
+func (c requestBench) request(tb testing.TB) *http.Request {
 	tb.Helper()
-	if body == "" {
-		req, err := http.NewRequest(c.method, c.target, nil)
-		require.NoError(tb, err)
-		return req
-	}
-	req, err := http.NewRequest(c.method, c.target, strings.NewReader(body))
+	req, err := newRequest(c.method, c.target, c.headers, c.body)
 	require.NoError(tb, err)
-	req.Header.Set("Content-Type", "application/json")
 	return req
 }
 
@@ -200,20 +134,23 @@ func (c requestBench) checkRefused(tb testing.TB, v *Validator) {
 		require.NotNil(tb, v, "a request with refusals is checked against a Validator")
 	}
 	for _, r := range c.refused {
-		target := r.target
+		target, headers := r.target, r.headers
 		if target == "" {
 			target = c.target
 		}
-		probe := c
-		probe.target = target
-		result, err := v.ValidateRequest(probe.requestWithBody(tb, r.body))
+		if headers == nil {
+			headers = c.headers
+		}
+		req, err := newRequest(c.method, target, headers, r.body)
 		require.NoError(tb, err)
-		require.False(tb, result.Valid, "%s %s with body %.40q is refused", c.method, target, r.body)
+		result, err := v.ValidateRequest(req)
+		require.NoError(tb, err)
+		require.False(tb, result.Valid, "%s %s %v with body %.60q is refused", c.method, target, headers, r.body)
 		require.NotEmpty(tb, result.Errors)
 		for _, e := range result.Errors {
-			assert.True(tb, strings.HasPrefix(e.Path, string(r.location)), "error at %s: %s", e.Path, e.Message)
+			assert.True(tb, strings.HasPrefix(e.Path, r.location), "%s %s: error at %s: %s", c.method, target, e.Path, e.Message)
 		}
-		assert.Contains(tb, result.Errors[0].Message, r.message)
+		assert.Contains(tb, result.Errors[0].Message, r.message, "%s %s with body %.60q", c.method, target, r.body)
 	}
 }
 
@@ -235,13 +172,21 @@ func (c requestBench) run(b *testing.B) {
 		return
 	}
 	for b.Loop() {
-		req, _ := http.NewRequest(c.method, c.target, strings.NewReader(c.body))
-		req.Header.Set("Content-Type", "application/json")
+		req, err := newRequest(c.method, c.target, c.headers, c.body)
+		if err != nil {
+			b.Fatal(err)
+		}
 		if _, err := v.ValidateRequest(req); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
+
+const (
+	query = string(LocationQuery)
+	path  = string(LocationPath)
+	body  = string(LocationRequestBody)
+)
 
 var (
 	listUsersSmall = requestBench{
@@ -286,6 +231,11 @@ var (
 		name: "WithParams", specPath: mediumOAS3Path,
 		method: http.MethodGet, target: "/users?limit=10&offset=20&sort=name", wantPath: "/users",
 		wantQuery: map[string]any{"limit": int64(10), "offset": int64(20), "sort": "name"},
+		refused: []refusal{
+			{target: "/users?limit=ten&offset=20&sort=name", location: query, message: "expected type integer"},
+			{target: "/users?limit=10&offset=twenty&sort=name", location: query, message: "expected type integer"},
+			{target: "/users?limit=10&offset=20&sort=size", location: query, message: "not one of the allowed values"},
+		},
 	}
 
 	withBodyBench = requestBench{
@@ -293,7 +243,10 @@ var (
 		method: http.MethodPost, target: "/users", wantPath: "/users",
 		body: `{"name":"John Doe","email":"john@example.com"}`,
 		refused: []refusal{
-			{body: `{"email":"john@example.com"}`, location: LocationRequestBody, message: "name"},
+			{location: body, message: "request body is required"},
+			{body: `[]`, location: body, message: "expected type object"},
+			{body: `{"email":"john@example.com"}`, location: body, message: `required property "name"`},
+			{body: `{"name":5}`, location: body, message: "expected type string"},
 		},
 	}
 
@@ -301,22 +254,116 @@ var (
 		name: "StrictMode", specPath: mediumOAS3Path, strict: true,
 		method: http.MethodGet, target: "/users?limit=10", wantPath: "/users",
 		wantQuery: map[string]any{"limit": int64(10)},
+		refused: []refusal{
+			{target: "/users?limit=10&extra=1", location: query, message: `unknown query parameter "extra"`},
+		},
 	}
 
 	parameterDeserializationBench = requestBench{
-		name: "ParameterDeserialization", specYAML: paramsAndBodySpec,
-		method: http.MethodGet, target: "/users?page=1&limit=10&tags=foo,bar,baz&sort=name&active=true", wantPath: "/users",
+		name: "ParameterDeserialization",
+		specYAML: `openapi: 3.0.3
+info:
+  title: Parameter deserialization benchmark
+  version: 1.0.0
+paths:
+  /users:
+    get:
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: ids
+          in: query
+          explode: false
+          schema:
+            type: array
+            items:
+              type: integer
+        - name: sort
+          in: query
+          schema:
+            enum: [name, created]
+        - name: active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: OK
+`,
+		method: http.MethodGet, target: "/users?page=1&limit=10&ids=1,2,3&sort=name&active=true", wantPath: "/users",
 		wantQuery: map[string]any{
 			"page":   int64(1),
 			"limit":  int64(10),
-			"tags":   []any{"foo", "bar", "baz"},
+			"ids":    []any{int64(1), int64(2), int64(3)},
 			"sort":   "name",
 			"active": true,
+		},
+		refused: []refusal{
+			{target: "/users?page=0", location: query, message: "less than minimum 1"},
+			{target: "/users?limit=0", location: query, message: "less than minimum 1"},
+			{target: "/users?limit=101", location: query, message: "exceeds maximum 100"},
+			{target: "/users?ids=1,x", location: query, message: "expected type integer"},
+			{target: "/users?sort=size", location: query, message: "not one of the allowed values"},
+			{target: "/users?active=maybe", location: query, message: "expected type boolean"},
 		},
 	}
 
 	schemaValidationBench = requestBench{
-		name: "SchemaValidation", specYAML: paramsAndBodySpec,
+		name: "SchemaValidation",
+		specYAML: `openapi: 3.0.3
+info:
+  title: Schema validation benchmark
+  version: 1.0.0
+paths:
+  /users:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, email]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                email:
+                  type: string
+                  format: email
+                age:
+                  type: integer
+                  minimum: 0
+                tags:
+                  type: array
+                  uniqueItems: true
+                  items:
+                    type: string
+                address:
+                  type: object
+                  required: [street, city, zip]
+                  properties:
+                    street:
+                      type: string
+                    city:
+                      type: string
+                    zip:
+                      type: string
+                      pattern: '^[0-9]{5}$'
+      responses:
+        '201':
+          description: Created
+`,
 		method: http.MethodPost, target: "/users", wantPath: "/users",
 		body: `{
 	"name": "John Doe",
@@ -330,15 +377,32 @@ var (
 	}
 }`,
 		refused: []refusal{
-			{
-				body:     `{"name": "John Doe", "email": "john@example.com", "address": {"street": "1", "city": "x", "zip": "1"}}`,
-				location: LocationRequestBody, message: "pattern",
-			},
+			{location: body, message: "request body is required"},
+			{body: `[]`, location: body, message: "expected type object"},
+			{body: `{"name": "a", "email": "a@example.com", "extra": 1}`, location: body, message: `additional property "extra"`},
+			{body: `{"name": "a"}`, location: body, message: `required property "email"`},
+			{body: `{"email": "a@example.com"}`, location: body, message: `required property "name"`},
+			{body: `{"name": 5, "email": "a@example.com"}`, location: body, message: "expected type string"},
+			{body: `{"name": "", "email": "a@example.com"}`, location: body, message: "less than minimum 1"},
+			{body: `{"name": "a", "email": 5}`, location: body, message: "expected type string"},
+			{body: `{"name": "a", "email": "not an address"}`, location: body, message: "not a valid email address"},
+			{body: `{"name": "a", "email": "a@example.com", "age": 1.5}`, location: body, message: "must be an integer"},
+			{body: `{"name": "a", "email": "a@example.com", "age": -1}`, location: body, message: "less than minimum 0"},
+			{body: `{"name": "a", "email": "a@example.com", "tags": "go"}`, location: body, message: "expected type array"},
+			{body: `{"name": "a", "email": "a@example.com", "tags": ["go", "go"]}`, location: body, message: "must be unique"},
+			{body: `{"name": "a", "email": "a@example.com", "tags": [5]}`, location: body, message: "expected type string"},
+			{body: `{"name": "a", "email": "a@example.com", "address": "x"}`, location: body, message: "expected type object"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x"}}`, location: body, message: `required property "zip"`},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": 1, "city": "x", "zip": "12345"}}`, location: body, message: "expected type string"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": 1, "zip": "12345"}}`, location: body, message: "expected type string"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x", "zip": 12345}}`, location: body, message: "expected type string"},
+			{body: `{"name": "a", "email": "a@example.com", "address": {"street": "1", "city": "x", "zip": "1"}}`, location: body, message: "pattern"},
 		},
 	}
 )
 
-// listUsersResponse is a 200 response to GET /users in the small fixture.
+// listUsersResponse is a 200 response to GET /users in the small fixture,
+// whose schema is an array of objects.
 const listUsersResponse = `[{"id":"1","name":"John"}]`
 
 func listUsersResponseHeaders() http.Header {
@@ -347,14 +411,377 @@ func listUsersResponseHeaders() http.Header {
 	return headers
 }
 
-func checkListUsersResponse(tb testing.TB, result *ResponseValidationResult, err error) {
+// checkListUsersResponse asserts that listUsersResponse is valid and that
+// a body of the wrong type and a property of the wrong type are refused.
+func checkListUsersResponse(tb testing.TB, v *Validator) {
 	tb.Helper()
+	req := listUsersSmall.request(tb)
+	result, err := v.ValidateResponseData(req, http.StatusOK, listUsersResponseHeaders(), []byte(listUsersResponse))
 	require.NoError(tb, err)
 	require.Empty(tb, result.Errors)
 	require.True(tb, result.Valid)
 	assert.Equal(tb, "/users", result.MatchedPath)
 	assert.Equal(tb, http.MethodGet, result.MatchedMethod)
+
+	for _, refused := range []struct{ body, message string }{
+		{`{"users":[]}`, "expected type array"},
+		{`["John"]`, "expected type object"},
+		{`[{"id":1,"name":"John"}]`, "expected type string"},
+		{`[{"id":"1","name":5}]`, "expected type string"},
+	} {
+		result, err := v.ValidateResponseData(req, http.StatusOK, listUsersResponseHeaders(), []byte(refused.body))
+		require.NoError(tb, err)
+		require.False(tb, result.Valid, "response %s is refused", refused.body)
+		require.NotEmpty(tb, result.Errors)
+		for _, e := range result.Errors {
+			assert.True(tb, strings.HasPrefix(e.Path, string(LocationResponse)), "error at %s: %s", e.Path, e.Message)
+		}
+		assert.Contains(tb, result.Errors[0].Message, refused.message)
+	}
 }
+
+// arrayLen is the length of each array the numeric benchmarks send.
+const arrayLen = 1000
+
+// numberArray spells a JSON array of arrayLen numbers, the ith being
+// element(i).
+func numberArray(element func(i int) string) string {
+	var sb strings.Builder
+	sb.WriteByte('[')
+	for i := range arrayLen {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		sb.WriteString(element(i))
+	}
+	sb.WriteByte(']')
+	return sb.String()
+}
+
+// withLast returns the array numberArray spells with its last element
+// replaced by last.
+func withLast(element func(i int) string, last string) string {
+	return numberArray(func(i int) string {
+		if i == arrayLen-1 {
+			return last
+		}
+		return element(i)
+	})
+}
+
+var (
+	halves   = func(i int) string { return strconv.Itoa(i) + ".5" }
+	quarters = func(i int) string { return strconv.FormatFloat(float64(i)*0.5, 'f', -1, 64) }
+	wholes   = strconv.Itoa
+
+	numberBenches = []requestBench{
+		{
+			name: "NumberMinMax",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Number bounds benchmark
+  version: 1.0.0
+paths:
+  /number:
+    get:
+      parameters:
+        - name: value
+          in: query
+          schema:
+            type: number
+            minimum: 0
+            maximum: 100
+      responses:
+        '200':
+          description: OK
+`,
+			method: http.MethodGet, target: "/number?value=42.5", wantPath: "/number",
+			wantQuery: map[string]any{"value": 42.5},
+			refused: []refusal{
+				{target: "/number?value=x", location: query, message: "expected type number"},
+				{target: "/number?value=-0.5", location: query, message: "less than minimum 0"},
+				{target: "/number?value=100.5", location: query, message: "exceeds maximum 100"},
+			},
+		},
+		{
+			name: "IntegerMultipleOf",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Integer multipleOf benchmark
+  version: 1.0.0
+paths:
+  /integer:
+    get:
+      parameters:
+        - name: value
+          in: query
+          schema:
+            type: integer
+            multipleOf: 5
+      responses:
+        '200':
+          description: OK
+`,
+			method: http.MethodGet, target: "/integer?value=1500", wantPath: "/integer",
+			wantQuery: map[string]any{"value": int64(1500)},
+			refused: []refusal{
+				{target: "/integer?value=1500.5", location: query, message: "expected type integer"},
+				{target: "/integer?value=1501", location: query, message: "not a multiple of 5"},
+			},
+		},
+		{
+			// float64 holds only even integers above 2^53, and rounds 2^53+3
+			// up to the minimum (2^53+4) and 2^53+9 down to the maximum (2^53+8).
+			name: "LargeIntegerMinMax",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Large integer bounds benchmark
+  version: 1.0.0
+paths:
+  /large:
+    get:
+      parameters:
+        - name: value
+          in: query
+          schema:
+            type: integer
+            minimum: 9007199254740996
+            maximum: 9007199254741000
+      responses:
+        '200':
+          description: OK
+`,
+			method: http.MethodGet, target: "/large?value=9007199254740998", wantPath: "/large",
+			wantQuery: map[string]any{"value": int64(9007199254740998)},
+			refused: []refusal{
+				{target: "/large?value=9007199254740998.5", location: query, message: "expected type integer"},
+				{target: "/large?value=9007199254740995", location: query, message: "less than minimum"},
+				{target: "/large?value=9007199254741001", location: query, message: "exceeds maximum"},
+			},
+		},
+		{
+			// In float64, 19.99 / 0.01 is 1998.9999999999998, and
+			// 1000000000000.0701 / 0.01 is the whole 100000000000007.
+			name: "DecimalMultipleOf",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Decimal multipleOf benchmark
+  version: 1.0.0
+paths:
+  /decimal:
+    get:
+      parameters:
+        - name: value
+          in: query
+          schema:
+            type: number
+            multipleOf: 0.01
+      responses:
+        '200':
+          description: OK
+`,
+			method: http.MethodGet, target: "/decimal?value=19.99", wantPath: "/decimal",
+			wantQuery: map[string]any{"value": 19.99},
+			refused: []refusal{
+				{target: "/decimal?value=x", location: query, message: "expected type number"},
+				{target: "/decimal?value=1000000000000.0701", location: query, message: "not a multiple of 0.01"},
+			},
+		},
+		{
+			name: "NumberArrayMinMax1000",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Number array bounds benchmark
+  version: 1.0.0
+paths:
+  /numbers:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: number
+                minimum: 0
+                maximum: 1000
+      responses:
+        '204':
+          description: Stored
+`,
+			method: http.MethodPost, target: "/numbers", wantPath: "/numbers",
+			body: numberArray(halves),
+			refused: []refusal{
+				{location: body, message: "request body is required"},
+				{body: `{}`, location: body, message: "expected type array"},
+				{body: withLast(halves, `"x"`), location: body, message: "expected type number"},
+				{body: withLast(halves, "-0.5"), location: body, message: "less than minimum 0"},
+				{body: withLast(halves, "1000.5"), location: body, message: "exceeds maximum 1000"},
+			},
+		},
+		{
+			name: "NumberArrayMultipleOf1000",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Number array multipleOf benchmark
+  version: 1.0.0
+paths:
+  /multiples:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: number
+                multipleOf: 0.5
+      responses:
+        '204':
+          description: Stored
+`,
+			method: http.MethodPost, target: "/multiples", wantPath: "/multiples",
+			body: numberArray(quarters),
+			refused: []refusal{
+				{location: body, message: "request body is required"},
+				{body: `{}`, location: body, message: "expected type array"},
+				{body: withLast(quarters, `"x"`), location: body, message: "expected type number"},
+				{body: withLast(quarters, "499.25"), location: body, message: "not a multiple of 0.5"},
+			},
+		},
+		{
+			name: "UniqueItems1000",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Unique items benchmark
+  version: 1.0.0
+paths:
+  /unique:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              uniqueItems: true
+              items:
+                type: number
+      responses:
+        '204':
+          description: Stored
+`,
+			method: http.MethodPost, target: "/unique", wantPath: "/unique",
+			body: numberArray(wholes),
+			refused: []refusal{
+				{location: body, message: "request body is required"},
+				{body: `{}`, location: body, message: "expected type array"},
+				{body: withLast(wholes, `"x"`), location: body, message: "expected type number"},
+				{body: withLast(wholes, "0"), location: body, message: "must be unique"},
+			},
+		},
+	}
+
+	getParamsBenches = []requestBench{
+		{
+			// OAS 2.0 puts a non-body parameter's constraints on the
+			// parameter object.
+			name: "OAS2",
+			specYAML: `swagger: "2.0"
+info:
+  title: OAS 2.0 parameter benchmark
+  version: 1.0.0
+paths:
+  /pets/{petId}:
+    get:
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          type: integer
+          minimum: 1
+        - name: limit
+          in: query
+          type: integer
+          minimum: 1
+          maximum: 100
+        - name: ids
+          in: query
+          type: array
+          collectionFormat: pipes
+          items:
+            type: integer
+        - name: X-Page-Size
+          in: header
+          required: true
+          type: integer
+          maximum: 50
+      responses:
+        '200':
+          description: OK
+`,
+			method: http.MethodGet, target: "/pets/7?limit=10&ids=1|2|3", wantPath: "/pets/{petId}",
+			headers:   map[string]string{"X-Page-Size": "20"},
+			wantQuery: map[string]any{"limit": int64(10), "ids": []any{int64(1), int64(2), int64(3)}},
+			refused: []refusal{
+				{target: "/pets/x?limit=10", location: path, message: "expected type integer"},
+				{target: "/pets/0?limit=10", location: path, message: "less than minimum 1"},
+				{target: "/pets/7?limit=x", location: query, message: "expected type integer"},
+				{target: "/pets/7?limit=0", location: query, message: "less than minimum 1"},
+				{target: "/pets/7?limit=101", location: query, message: "exceeds maximum 100"},
+				{target: "/pets/7?ids=1|x", location: query, message: "expected type integer"},
+				{headers: map[string]string{}, location: "header", message: `required header parameter "X-Page-Size"`},
+				{headers: map[string]string{"X-Page-Size": "x"}, location: "header", message: "expected type integer"},
+				{headers: map[string]string{"X-Page-Size": "51"}, location: "header", message: "exceeds maximum 50"},
+			},
+		},
+		{
+			name: "OAS3RefParam",
+			specYAML: `openapi: 3.0.3
+info:
+  title: Referenced parameter benchmark
+  version: 1.0.0
+paths:
+  /pets/{petId}:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+    get:
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+components:
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+`,
+			method: http.MethodGet, target: "/pets/7?limit=10", wantPath: "/pets/{petId}",
+			wantQuery: map[string]any{"limit": int64(10)},
+			refused: []refusal{
+				{target: "/pets/x?limit=10", location: path, message: "expected type integer"},
+				{target: "/pets/0?limit=10", location: path, message: "less than minimum 1"},
+				{target: "/pets/7?limit=x", location: query, message: "expected type integer"},
+				{target: "/pets/7?limit=0", location: query, message: "less than minimum 1"},
+				{target: "/pets/7?limit=101", location: query, message: "exceeds maximum 100"},
+			},
+		},
+	}
+)
 
 // TestBenchmarkRequestsAreWhatTheirNamesSay checks each benchmark's request
 // under go test, so a fixture edit that stops one matching shows up without
@@ -382,18 +809,12 @@ func TestBenchmarkRequestsAreWhatTheirNamesSay(t *testing.T) {
 	}
 
 	t.Run("ValidateResponse", func(t *testing.T) {
-		v := listUsersSmall.validator(t)
-		result, err := v.ValidateResponseData(listUsersSmall.request(t), http.StatusOK, listUsersResponseHeaders(), []byte(listUsersResponse))
-		checkListUsersResponse(t, result, err)
-
-		result, err = v.ValidateResponseData(listUsersSmall.request(t), http.StatusOK, listUsersResponseHeaders(), []byte(`{"users":[]}`))
-		require.NoError(t, err)
-		assert.False(t, result.Valid, "the response body is validated")
+		checkListUsersResponse(t, listUsersSmall.validator(t))
 	})
 }
 
-// BenchmarkValidateRequest benchmarks validating a GET with no parameters
-// against documents of three sizes.
+// BenchmarkValidateRequest benchmarks validating a GET that sends no
+// parameters against documents of three sizes.
 func BenchmarkValidateRequest(b *testing.B) {
 	for _, c := range validateRequestBenches {
 		b.Run(c.name, c.run)
@@ -415,12 +836,11 @@ func BenchmarkValidateRequestWithBody(b *testing.B) {
 // its operation's schema.
 func BenchmarkValidateResponse(b *testing.B) {
 	v := listUsersSmall.validator(b)
+	checkListUsersResponse(b, v)
+
 	req := listUsersSmall.request(b)
 	headers := listUsersResponseHeaders()
 	body := []byte(listUsersResponse)
-
-	result, err := v.ValidateResponseData(req, http.StatusOK, headers, body)
-	checkListUsersResponse(b, result, err)
 
 	b.ReportAllocs()
 	for b.Loop() {
@@ -494,291 +914,6 @@ func BenchmarkParameterDeserialization(b *testing.B) {
 func BenchmarkSchemaValidation(b *testing.B) {
 	schemaValidationBench.run(b)
 }
-
-// numbersSpec declares one operation per numeric keyword #683 measures. The
-// bounds on /large lie above 2^53, where float64 holds only even integers,
-// so a comparison through float64 accepts values an exact one refuses.
-const numbersSpec = `openapi: 3.0.3
-info:
-  title: Numeric keyword benchmark
-  version: 1.0.0
-paths:
-  /number:
-    get:
-      parameters:
-        - name: value
-          in: query
-          required: true
-          schema:
-            type: number
-            minimum: 0
-            maximum: 100
-      responses:
-        '200':
-          description: OK
-  /integer:
-    get:
-      parameters:
-        - name: value
-          in: query
-          required: true
-          schema:
-            type: integer
-            multipleOf: 5
-      responses:
-        '200':
-          description: OK
-  /large:
-    get:
-      parameters:
-        - name: value
-          in: query
-          required: true
-          schema:
-            type: integer
-            minimum: 9007199254740996
-            maximum: 9007199254741000
-      responses:
-        '200':
-          description: OK
-  /decimal:
-    get:
-      parameters:
-        - name: value
-          in: query
-          required: true
-          schema:
-            type: number
-            multipleOf: 0.01
-      responses:
-        '200':
-          description: OK
-  /numbers:
-    post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: array
-              items:
-                type: number
-                minimum: 0
-                maximum: 1000
-      responses:
-        '204':
-          description: Stored
-  /multiples:
-    post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: array
-              items:
-                type: number
-                multipleOf: 0.5
-      responses:
-        '204':
-          description: Stored
-  /unique:
-    post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: array
-              uniqueItems: true
-              items:
-                type: number
-      responses:
-        '204':
-          description: Stored
-`
-
-// oas2ParamsSpec declares an OAS 2.0 GET whose parameters carry their
-// constraints on the parameter object, as OAS 2.0 requires.
-const oas2ParamsSpec = `swagger: "2.0"
-info:
-  title: OAS 2.0 parameter benchmark
-  version: 1.0.0
-paths:
-  /pets/{petId}:
-    get:
-      parameters:
-        - name: petId
-          in: path
-          required: true
-          type: integer
-          minimum: 1
-        - name: limit
-          in: query
-          type: integer
-          minimum: 1
-          maximum: 100
-        - name: tags
-          in: query
-          type: array
-          collectionFormat: csv
-          items:
-            type: string
-        - name: X-Request-ID
-          in: header
-          type: string
-      responses:
-        '200':
-          description: OK
-`
-
-// refParamSpec declares an OAS 3.0 GET whose parameters are $refs to
-// components.parameters.
-const refParamSpec = `openapi: 3.0.3
-info:
-  title: Referenced parameter benchmark
-  version: 1.0.0
-paths:
-  /pets/{petId}:
-    parameters:
-      - $ref: '#/components/parameters/PetId'
-    get:
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-      responses:
-        '200':
-          description: OK
-components:
-  parameters:
-    PetId:
-      name: petId
-      in: path
-      required: true
-      schema:
-        type: integer
-        minimum: 1
-    Limit:
-      name: limit
-      in: query
-      schema:
-        type: integer
-        minimum: 1
-        maximum: 100
-`
-
-// numberArray spells a JSON array of n numbers, the ith being element(i).
-func numberArray(n int, element func(i int) string) string {
-	var sb strings.Builder
-	sb.WriteByte('[')
-	for i := range n {
-		if i > 0 {
-			sb.WriteByte(',')
-		}
-		sb.WriteString(element(i))
-	}
-	sb.WriteByte(']')
-	return sb.String()
-}
-
-// withLast returns the array numberArray spells with its last element
-// replaced by last.
-func withLast(n int, element func(i int) string, last string) string {
-	return numberArray(n, func(i int) string {
-		if i == n-1 {
-			return last
-		}
-		return element(i)
-	})
-}
-
-var (
-	halves   = func(i int) string { return strconv.Itoa(i) + ".5" }
-	quarters = func(i int) string { return strconv.FormatFloat(float64(i)*0.5, 'f', -1, 64) }
-	wholes   = strconv.Itoa
-
-	numberBenches = []requestBench{
-		{
-			name: "NumberMinMax", specYAML: numbersSpec,
-			method: http.MethodGet, target: "/number?value=42.5", wantPath: "/number",
-			wantQuery: map[string]any{"value": 42.5},
-			refused: []refusal{
-				{target: "/number?value=100.5", location: LocationQuery, message: "exceeds maximum"},
-			},
-		},
-		{
-			name: "IntegerMultipleOf", specYAML: numbersSpec,
-			method: http.MethodGet, target: "/integer?value=1500", wantPath: "/integer",
-			wantQuery: map[string]any{"value": int64(1500)},
-			refused: []refusal{
-				{target: "/integer?value=1501", location: LocationQuery, message: "not a multiple of 5"},
-			},
-		},
-		{
-			// 2^53+5 and 2^53+9 round to the bounds in float64.
-			name: "LargeIntegerMinMax", specYAML: numbersSpec,
-			method: http.MethodGet, target: "/large?value=9007199254740998", wantPath: "/large",
-			wantQuery: map[string]any{"value": int64(9007199254740998)},
-			refused: []refusal{
-				{target: "/large?value=9007199254740995", location: LocationQuery, message: "less than minimum"},
-				{target: "/large?value=9007199254741001", location: LocationQuery, message: "exceeds maximum"},
-			},
-		},
-		{
-			// 19.99 / 0.01 is 1998.9999999999998 in float64, and
-			// 1000000000000.0701 / 0.01 is the whole 100000000000007.
-			name: "DecimalMultipleOf", specYAML: numbersSpec,
-			method: http.MethodGet, target: "/decimal?value=19.99", wantPath: "/decimal",
-			wantQuery: map[string]any{"value": 19.99},
-			refused: []refusal{
-				{target: "/decimal?value=1000000000000.0701", location: LocationQuery, message: "not a multiple of 0.01"},
-			},
-		},
-		{
-			name: "NumberArrayMinMax1000", specYAML: numbersSpec,
-			method: http.MethodPost, target: "/numbers", wantPath: "/numbers",
-			body: numberArray(1000, halves),
-			refused: []refusal{
-				{body: withLast(1000, halves, "1000.5"), location: LocationRequestBody, message: "exceeds maximum"},
-			},
-		},
-		{
-			name: "NumberArrayMultipleOf1000", specYAML: numbersSpec,
-			method: http.MethodPost, target: "/multiples", wantPath: "/multiples",
-			body: numberArray(1000, quarters),
-			refused: []refusal{
-				{body: withLast(1000, quarters, "499.25"), location: LocationRequestBody, message: "not a multiple of 0.5"},
-			},
-		},
-		{
-			name: "UniqueItems1000", specYAML: numbersSpec,
-			method: http.MethodPost, target: "/unique", wantPath: "/unique",
-			body: numberArray(1000, wholes),
-			refused: []refusal{
-				{body: withLast(1000, wholes, "0"), location: LocationRequestBody, message: "must be unique"},
-			},
-		},
-	}
-
-	getParamsBenches = []requestBench{
-		{
-			name: "OAS2", specYAML: oas2ParamsSpec,
-			method: http.MethodGet, target: "/pets/7?limit=10&tags=a,b,c", wantPath: "/pets/{petId}",
-			wantQuery: map[string]any{"limit": int64(10), "tags": []any{"a", "b", "c"}},
-			refused: []refusal{
-				{target: "/pets/7?limit=101", location: LocationQuery, message: "exceeds maximum"},
-			},
-		},
-		{
-			name: "OAS3RefParam", specYAML: refParamSpec,
-			method: http.MethodGet, target: "/pets/7?limit=10", wantPath: "/pets/{petId}",
-			wantQuery: map[string]any{"limit": int64(10)},
-			refused: []refusal{
-				{target: "/pets/0?limit=10", location: LocationPath, message: "less than minimum"},
-				{target: "/pets/7?limit=101", location: LocationQuery, message: "exceeds maximum"},
-			},
-		},
-	}
-)
 
 // BenchmarkValidateRequestNumbers benchmarks each numeric keyword #683
 // measures, including the two a float64 shortcut gets wrong: an integer above
