@@ -188,10 +188,10 @@ func (d serversDecision) apply(joined *parser.OAS2Document, result *JoinResult) 
 	}
 }
 
-// statesSelf reports whether doc is of a version that has $self, which is OAS
-// 3.2 or later, as documentVersion reads it.
-func statesSelf(doc *parser.OAS3Document, parsed *parser.ParseResult) bool {
-	return documentVersion(doc, parsed) >= selfIntroduced
+// statesSelf reports whether the document parsed holds is of a version that
+// has $self, which is OAS 3.2 or later, as documentVersion reads it.
+func statesSelf(parsed *parser.ParseResult) bool {
+	return documentVersion(parsed) >= selfIntroduced
 }
 
 // joinedSelf is the $self the joined document keeps: the first document's,
@@ -205,7 +205,12 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 	return first.Self
 }
 
-// checkSelf warns when a later document's $self differs from the one the
+// checkSelf reports a $self the joined document does not keep. Below OAS 3.2
+// the joined document has none, so one a document wrote is reported as a field
+// the version does not define, unless a later OAS 3.2 document wrote it,
+// which the WarnSelfDropped warning below reports instead.
+//
+// It also warns when a later document's $self differs from the one the
 // joined document keeps. The later one is dropped, though relative references
 // in its document were written against it. $self has that meaning from OAS 3.2
 // on, so an earlier document's is not warned about, and counts as none.
@@ -219,11 +224,15 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 // only in those two cases, so a join that keeps no $self, or one absolute
 // $self, pays nothing.
 func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentContext, result *JoinResult) {
+	states := statesSelf(ctx.result)
+	if source.Self != "" && result.OASVersion < selfIntroduced && (ctx.docIndex == 0 || !states) {
+		j.withheld("$self", []string{source.Self}, "$.$self", selfIntroduced, ctx, result)
+	}
 	if ctx.docIndex == 0 {
 		return
 	}
 	own := ""
-	if statesSelf(source, ctx.result) {
+	if states {
 		own = source.Self
 	}
 	if own == joined.Self {

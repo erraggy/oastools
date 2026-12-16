@@ -413,6 +413,12 @@ components:
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2025-09-170"), wantChange: true},
 		{name: "an id with a misplaced dash is not of the 3.2 form", a: spec("3.2.1", ""),
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/202-509-17"), wantChange: true},
+		{name: "an id with a digit for the second dash is not of the 3.2 form", a: spec("3.2.1", ""),
+			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2026-2-06x"), wantChange: true},
+		{name: "an id with a letter for the first dash is not of the 3.2 form", a: spec("3.2.1", ""),
+			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2026x02-26"), wantChange: true},
+		{name: "an id with a letter for a digit is not of the 3.2 form", a: spec("3.2.1", ""),
+			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2026-02-2x"), wantChange: true},
 	}
 	for _, tt := range pairs {
 		for _, order := range [][2]string{{tt.a, tt.b}, {tt.b, tt.a}} {
@@ -425,4 +431,40 @@ components:
 			})
 		}
 	}
+}
+
+// A later document's dialect is the one its openapi field's version reads it
+// against: a document built in Go whose openapi field says 3.0.3 has no
+// jsonSchemaDialect, whatever its parse result says, so its schemas were
+// written against the default dialect.
+func TestLaterDocumentsDialectFollowsItsOpenAPIField(t *testing.T) {
+	first := parseDocs(t, `openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+jsonSchemaDialect: https://example.com/a
+paths: {}
+`)[0]
+	later := parser.ParseResult{
+		SourcePath: "built.yaml",
+		OASVersion: parser.OASVersion310,
+		Document: &parser.OAS3Document{
+			OpenAPI: "3.0.3",
+			Info:    &parser.Info{Title: "B", Version: "1"},
+			Paths:   parser.Paths{},
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"Pet": {Type: "object"},
+			}},
+		},
+	}
+	result, err := JoinWithOptions(WithParsed(first, later))
+	require.NoError(t, err)
+	changed := result.StructuredWarnings.ByCategory(WarnDialectChanged)
+	got := make([]string, 0, len(changed))
+	for _, w := range changed {
+		got = append(got, w.Message)
+	}
+	assert.Equal(t, []string{"built.yaml has no jsonSchemaDialect of its own, so its schemas that declare no " +
+		"$schema are read against the jsonSchemaDialect 'https://example.com/a' the joined document keeps from " +
+		"doc0.yaml, not the default dialect they were written against"}, got)
 }

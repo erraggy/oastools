@@ -9,12 +9,10 @@ import (
 	"github.com/erraggy/oastools/walker"
 )
 
-// documentVersion returns the version doc declares, read from parsed, the
-// parse result it came in, as declaredVersion reads every document's.
-func documentVersion(doc *parser.OAS3Document, parsed *parser.ParseResult) parser.OASVersion {
-	if parsed == nil {
-		return doc.OASVersion
-	}
+// documentVersion returns the version a document declares, read from parsed,
+// the parse result it came in, as declaredVersion reads every document's: the
+// text of its openapi field decides.
+func documentVersion(parsed *parser.ParseResult) parser.OASVersion {
 	_, version := declaredVersion(*parsed)
 	return version
 }
@@ -51,8 +49,6 @@ func (d dialectOf) id() (id string, isDefault bool) {
 	switch {
 	case d.stated == "":
 		return byVersion, true
-	case d.stated == dialectBase31:
-		id = dialectBase31
 	case isDialect32(d.stated):
 		id = dialect32
 	default:
@@ -62,7 +58,8 @@ func (d dialectOf) id() (id string, isDefault bool) {
 }
 
 // isDialect32 reports whether id has the form the 3.2.1 text gives its OAS
-// dialect schema id: dialect32Prefix and a date, YYYY-MM-DD.
+// dialect schema id: dialect32Prefix and a date, YYYY-MM-DD. Only the form of
+// the date is checked, not that it names a day or a published dialect.
 func isDialect32(id string) bool {
 	date, ok := strings.CutPrefix(id, dialect32Prefix)
 	if !ok || len(date) != len("YYYY-MM-DD") {
@@ -124,7 +121,7 @@ func (j *Joiner) checkDialect(joined, source *parser.OAS3Document, ctx documentC
 	kept := dialectOf{stated: joined.JSONSchemaDialect, version: result.OASVersion}
 	own := dialectOf{version: result.OASVersion}
 	ownText := ""
-	if version := documentVersion(source, ctx.result); version >= dialectIntroduced {
+	if version := documentVersion(ctx.result); version >= dialectIntroduced {
 		own = dialectOf{stated: source.JSONSchemaDialect, version: version}
 		ownText = statedVersion(*ctx.result)
 	}
@@ -141,7 +138,7 @@ func (j *Joiner) checkDialect(joined, source *parser.OAS3Document, ctx documentC
 		return
 	}
 	line, col := j.getLocation(ctx.filePath, at)
-	result.AddWarning(newDialectAppliedWarning(joined.JSONSchemaDialect, result.declared, ownText,
+	result.AddWarning(newDialectAppliedWarning(joined.JSONSchemaDialect, result.Version, ownText,
 		sourceName(result.firstFilePath, 0), ctx.name(), line, col))
 }
 

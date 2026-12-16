@@ -126,10 +126,19 @@ func TestMountedServersLeaveTheSourcesNames(t *testing.T) {
 	assert.Equal(t, "prod", servers[0].Name)
 }
 
+// categorized returns each warning of result as its category and message.
+func categorized(result *JoinResult) []string {
+	got := make([]string, 0, len(result.StructuredWarnings))
+	for _, w := range result.StructuredWarnings {
+		got = append(got, string(w.Category)+": "+w.Message)
+	}
+	return got
+}
+
 // The joined document's $self is the first document's only when the version
 // the joined document declares has $self: a document built in Go whose parse
-// result says OAS 3.2 but whose openapi field declares 3.1 states none, as a
-// 3.1 document does.
+// result says OAS 3.2 but whose openapi field declares 3.1 holds a $self its
+// version does not define, which is not kept and is reported.
 func TestFirstDocumentsSelfFollowsTheDeclaredVersion(t *testing.T) {
 	first := parser.ParseResult{
 		SourcePath: "first.yaml",
@@ -148,6 +157,88 @@ func TestFirstDocumentsSelfFollowsTheDeclaredVersion(t *testing.T) {
 	}
 	result, err := JoinWithOptions(WithParsed(first, second))
 	require.NoError(t, err)
-	assert.Empty(t, result.StructuredWarnings)
+	assert.Equal(t, []string{
+		"field_not_in_version: $self 'https://api.example.com/openapi' of first.yaml is not kept: the joined " +
+			"document declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0)",
+	}, categorized(result))
 	assert.Empty(t, result.Document.(*parser.OAS3Document).Self)
+}
+
+// Below OAS 3.2 the joined document has no $self, so one a document wrote is
+// reported once: as a field the version does not define, or, for a later OAS
+// 3.2 document, by the WarnSelfDropped warning alone. A document's version is
+// the one its openapi field states, so a document built in Go whose parse
+// result says otherwise is read by its field.
+func TestSelfBelowItsVersionIsReported(t *testing.T) {
+	spec := func(version, title, self string) string {
+		return "openapi: " + version + `
+info:
+  title: ` + title + `
+  version: "1"
+$self: ` + self + `
+paths: {}
+`
+	}
+	builtIn := func(openapi string, parsed parser.OASVersion, self string) parser.ParseResult {
+		return parser.ParseResult{
+			SourcePath: "built.yaml",
+			OASVersion: parsed,
+			Document: &parser.OAS3Document{
+				OpenAPI: openapi, Info: &parser.Info{Title: "C", Version: "1"}, Paths: parser.Paths{}, Self: self,
+			},
+		}
+	}
+	tests := []struct {
+		name string
+		docs func(t *testing.T) []parser.ParseResult
+		want []string
+	}{
+		{
+			name: "two 3.1 documents",
+			docs: func(t *testing.T) []parser.ParseResult {
+				return parseDocs(t, spec("3.1.0", "A", "https://a.example.com/openapi"), spec("3.1.0", "B", "https://b.example.com/openapi"))
+			},
+			want: []string{
+				"field_not_in_version: $self 'https://a.example.com/openapi' of doc0.yaml is not kept: the joined " +
+					"document declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0)",
+				"field_not_in_version: $self 'https://b.example.com/openapi' of doc1.yaml is not kept: the joined " +
+					"document declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0)",
+			},
+		},
+		{
+			name: "a later 3.2 document into a 3.1 result",
+			docs: func(t *testing.T) []parser.ParseResult {
+				return parseDocs(t, spec("3.1.0", "A", "https://a.example.com/openapi"), spec("3.2.0", "B", "https://b.example.com/openapi"))
+			},
+			want: []string{
+				"version_mismatch: joining documents with different minor versions: doc0.yaml (3.1.0) and doc1.yaml " +
+					"(3.2.0). Result will use version 3.1.0",
+				"field_not_in_version: $self 'https://a.example.com/openapi' of doc0.yaml is not kept: the joined " +
+					"document declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0)",
+				"self_dropped: $self 'https://b.example.com/openapi' of doc1.yaml dropped: the joined document " +
+					"keeps no $self from doc0.yaml, and relative references in doc1.yaml were written against the one dropped",
+			},
+		},
+		{
+			name: "a later document whose openapi field says 3.1 and parse result 3.2",
+			docs: func(t *testing.T) []parser.ParseResult {
+				first := parseDocs(t, spec("3.1.0", "A", "https://a.example.com/openapi"))[0]
+				return []parser.ParseResult{first, builtIn("3.1.0", parser.OASVersion320, "https://c.example.com/openapi")}
+			},
+			want: []string{
+				"field_not_in_version: $self 'https://a.example.com/openapi' of doc0.yaml is not kept: the joined " +
+					"document declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0)",
+				"field_not_in_version: $self 'https://c.example.com/openapi' of built.yaml is not kept: the joined " +
+					"document declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0)",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := JoinWithOptions(WithParsed(tt.docs(t)...))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, categorized(result))
+			assert.Empty(t, result.Document.(*parser.OAS3Document).Self)
+		})
+	}
 }
