@@ -6,18 +6,25 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
 
 	"github.com/erraggy/oastools/internal/blanktest"
+	"github.com/erraggy/oastools/parser"
 )
 
 // TestToolsTakeBlankEntries calls every tool on documents holding a blank
-// entry in each map of pointers. A key written with no value reaches a tool as
-// a nil value, and no tool may fail on one with anything but a result.
+// entry in each map of pointers, once each with the options that select the
+// tool's own code: the libraries behind the tools are run over the same
+// documents in internal/blanktest. A key written with no value reaches a tool
+// as a nil value. Every call has to succeed, and a tool that returns a
+// document it is meant to keep as it is (fix, a conversion within OAS 3 or
+// within OAS 2.0, a join with a document holding no blank entry, and an
+// overlay that does not touch them) has to keep each blank entry.
 func TestToolsTakeBlankEntries(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs every entry point over documents of several megabytes")
+		t.Skip("runs every tool over documents of several megabytes")
 	}
 	plainOAS3 := `openapi: 3.2.0
 info:
@@ -44,9 +51,11 @@ paths:
 	docs := map[string]struct {
 		doc   any
 		plain string
+		// within is a conversion target in the document's own version family.
+		within string
 	}{
-		"OAS 3.2": {blanktest.OAS3(), plainOAS3},
-		"OAS 2.0": {blanktest.OAS2(), plainOAS2},
+		"OAS 3.2": {blanktest.OAS3(), plainOAS3, "3.1"},
+		"OAS 2.0": {blanktest.OAS2(), plainOAS2, "2.0"},
 	}
 	overlayDoc := `overlay: 1.0.0
 info:
@@ -56,55 +65,55 @@ actions:
   - target: $.info
     update:
       description: d
-  - target: $..blankProperties
-    remove: true
 `
 	for name, tc := range docs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			data, err := yaml.Marshal(tc.doc)
 			require.NoError(t, err)
+			built := blanktest.Count(tc.doc)
+			for _, field := range blanktest.Fields(tc.doc) {
+				require.Positive(t, built[field], "the input holds no blank entry in %s", field)
+			}
+			want := blanktest.AsParsed(built)
+			parsed, err := parser.ParseWithOptions(parser.WithBytes(data))
+			require.NoError(t, err)
+			require.Equal(t, want, blanktest.Count(parsed.Document), "the input does not hold the blank entries it should")
+
 			blank := map[string]any{"content": string(data)}
 			plain := map[string]any{"content": tc.plain}
-
 			calls := []struct {
 				tool string
 				args map[string]any
+				// keeps names the output field holding a document that has to
+				// keep every blank entry.
+				keeps string
 			}{
-				{"validate", map[string]any{"spec": blank, "strict": true}},
-				{"parse", map[string]any{"spec": blank, "full": true}},
-				{"parse", map[string]any{"spec": blank, "full": true, "resolve_refs": true}},
-				{"fix", map[string]any{"spec": blank, "fix_schema_names": true, "fix_duplicate_operationids": true, "prune": true, "stub_missing_refs": true, "include_document": true}},
-				{"fix", map[string]any{"spec": blank, "fix_schema_names": true, "fix_duplicate_operationids": true, "prune": true, "stub_missing_refs": true, "dry_run": true}},
-				{"diff", map[string]any{"base": blank, "revision": plain}},
-				{"diff", map[string]any{"base": plain, "revision": blank}},
-				{"diff", map[string]any{"base": blank, "revision": blank}},
-				{"join", map[string]any{"specs": []any{blank, plain}}},
-				{"join", map[string]any{"specs": []any{plain, blank}, "semantic_dedup": true}},
-				{"join", map[string]any{"specs": []any{blank, blank}, "path_strategy": "accept-left", "schema_strategy": "rename", "semantic_dedup": true}},
-				{"overlay_apply", map[string]any{"spec": blank, "overlay": map[string]any{"content": overlayDoc}}},
-				{"generate", map[string]any{"spec": blank, "types": true, "output_dir": t.TempDir()}},
-				{"generate", map[string]any{"spec": blank, "client": true, "output_dir": t.TempDir()}},
-				{"generate", map[string]any{"spec": blank, "server": true, "output_dir": t.TempDir()}},
-				{"walk_operations", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}},
-				{"walk_operations", map[string]any{"spec": blank, "group_by": "tag"}},
-				{"walk_schemas", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}},
-				{"walk_schemas", map[string]any{"spec": blank, "group_by": "type"}},
-				{"walk_parameters", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}},
-				{"walk_parameters", map[string]any{"spec": blank, "group_by": "name"}},
-				{"walk_responses", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}},
-				{"walk_responses", map[string]any{"spec": blank, "group_by": "status_code"}},
-				{"walk_security", map[string]any{"spec": blank, "detail": true}},
-				{"walk_paths", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}},
-				{"walk_paths", map[string]any{"spec": blank, "group_by": "segment"}},
-				{"walk_refs", map[string]any{"spec": blank, "detail": true}},
-				{"walk_refs", map[string]any{"spec": blank, "group_by": "node_type"}},
-				{"walk_headers", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}},
-				{"walk_headers", map[string]any{"spec": blank, "group_by": "name"}},
-				{"convert", map[string]any{"spec": blank, "target": "2.0"}},
-				{"convert", map[string]any{"spec": blank, "target": "3.0"}},
-				{"convert", map[string]any{"spec": blank, "target": "3.1"}},
-				{"convert", map[string]any{"spec": blank, "target": "3.2"}},
+				{"validate", map[string]any{"spec": blank, "strict": true}, ""},
+				{"parse", map[string]any{"spec": blank, "full": true, "resolve_refs": true}, ""},
+				{"fix", map[string]any{"spec": blank, "include_document": true}, "document"},
+				{"fix", map[string]any{"spec": blank, "fix_schema_names": true, "fix_duplicate_operationids": true, "prune": true, "stub_missing_refs": true, "dry_run": true}, ""},
+				{"convert", map[string]any{"spec": blank, "target": tc.within}, "document"},
+				{"diff", map[string]any{"base": blank, "revision": plain}, ""},
+				{"join", map[string]any{"specs": []any{blank, plain}, "path_strategy": "accept-left", "schema_strategy": "accept-left"}, "document"},
+				{"join", map[string]any{"specs": []any{plain, blank}, "schema_strategy": "deduplicate-or-rename", "semantic_dedup": true, "dedup_scope": "generated-only"}, ""},
+				{"overlay_apply", map[string]any{"spec": blank, "overlay": map[string]any{"content": overlayDoc}}, "document"},
+				{"generate", map[string]any{"spec": blank, "types": true, "client": true, "server": true, "output_dir": t.TempDir()}, ""},
+				{"walk_operations", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}, ""},
+				{"walk_operations", map[string]any{"spec": blank, "group_by": "tag"}, ""},
+				{"walk_schemas", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}, ""},
+				{"walk_schemas", map[string]any{"spec": blank, "group_by": "type"}, ""},
+				{"walk_parameters", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}, ""},
+				{"walk_parameters", map[string]any{"spec": blank, "group_by": "name"}, ""},
+				{"walk_responses", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}, ""},
+				{"walk_responses", map[string]any{"spec": blank, "group_by": "status_code"}, ""},
+				{"walk_security", map[string]any{"spec": blank, "detail": true}, ""},
+				{"walk_paths", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}, ""},
+				{"walk_paths", map[string]any{"spec": blank, "group_by": "segment"}, ""},
+				{"walk_refs", map[string]any{"spec": blank, "detail": true}, ""},
+				{"walk_refs", map[string]any{"spec": blank, "group_by": "node_type"}, ""},
+				{"walk_headers", map[string]any{"spec": blank, "detail": true, "resolve_refs": true}, ""},
+				{"walk_headers", map[string]any{"spec": blank, "group_by": "name"}, ""},
 			}
 
 			session := startTestSession(t)
@@ -113,6 +122,23 @@ actions:
 					result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: call.tool, Arguments: call.args})
 					require.NoError(t, err)
 					require.NotNil(t, result)
+					if result.IsError {
+					text := ""
+					if len(result.Content) > 0 {
+						if c, ok := result.Content[0].(*mcp.TextContent); ok {
+							text = c.Text
+						}
+					}
+					require.Fail(t, call.tool+" failed", text)
+				}
+					if call.keeps == "" {
+						return
+					}
+					document, ok := unmarshalStructured(t, result)[call.keeps].(string)
+					require.True(t, ok, "%s returned no %s", call.tool, call.keeps)
+					out, err := parser.ParseWithOptions(parser.WithBytes([]byte(document)))
+					require.NoError(t, err)
+					assert.Equal(t, want, blanktest.Count(out.Document), "%s does not keep the blank entries", call.tool)
 				})
 			}
 		})

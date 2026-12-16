@@ -7,14 +7,14 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// Each map of pointers gets two entries: BlankKey with a nil value and
-// FilledKey with a filled object, so the maps inside that object are reached
+// Each map of pointers gets two entries: blankKey with a nil value and
+// filledKey with a filled object, so the maps inside that object are reached
 // too. A key under Paths or a Callback has to begin with a slash, a key under
 // Responses has to be a status code, and a key under content has to be a
 // media type, so those maps take their own spelling.
 const (
-	BlankKey  = "blank"
-	FilledKey = "filled"
+	blankKey  = "blank"
+	filledKey = "filled"
 )
 
 // schemaOrBool names the fields declared as any that hold a schema.
@@ -27,9 +27,12 @@ var schemaOrBool = map[string]bool{
 }
 
 // skippedOperations names the Path Item fields left nil. Every operation is
-// handled alike once reached, and filling all ten multiplies the size of the
-// document by five, so Get, Post and AdditionalOperations stand for them.
+// handled alike once reached, filling one fills every field an Operation has
+// (a request body under get included), and filling all ten multiplies the
+// size of the document by five, so Get and AdditionalOperations stand for
+// them.
 var skippedOperations = map[string]bool{
+	"Post":    true,
 	"Put":     true,
 	"Delete":  true,
 	"Options": true,
@@ -55,6 +58,7 @@ var (
 func OAS3() *parser.OAS3Document {
 	doc := &parser.OAS3Document{}
 	fill(reflect.ValueOf(doc).Elem(), map[reflect.Type]bool{})
+	clearAdditionalItems(reflect.ValueOf(doc))
 	doc.OpenAPI = "3.2.0"
 	doc.OASVersion = parser.OASVersion320
 	doc.Info = &parser.Info{Title: "blank", Version: "1"}
@@ -72,22 +76,52 @@ func OAS2() *parser.OAS2Document {
 	return doc
 }
 
-// Keys returns the key a map of type t, held in the field named field, takes
+// clearAdditionalItems removes additionalItems from every schema reachable from
+// v. No OAS 3 version has the keyword: 3.0 leaves it out of the Schema Object
+// and 2020-12 replaced it, so a conversion within OAS 3 drops it.
+func clearAdditionalItems(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			clearAdditionalItems(v.Elem())
+		}
+	case reflect.Struct:
+		if v.Type() == schemaType {
+			v.FieldByName("AdditionalItems").SetZero()
+		}
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				clearAdditionalItems(v.Field(i))
+			}
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			clearAdditionalItems(v.Index(i))
+		}
+	case reflect.Map:
+		iter := v.MapRange()
+		for iter.Next() {
+			clearAdditionalItems(iter.Value())
+		}
+	}
+}
+
+// keys returns the key a map of type t, held in the field named field, takes
 // for its blank entry and for its filled one.
-func Keys(t reflect.Type, field string) (blank, filled string) {
+func keys(t reflect.Type, field string) (blank, filled string) {
 	switch {
 	case t == pathsType || t == callbackType:
-		return "/" + BlankKey, "/" + FilledKey
+		return "/" + blankKey, "/" + filledKey
 	case field == "Codes":
 		return "204", "200"
 	case field == "Content":
-		return "application/" + BlankKey, "application/json"
+		return "application/" + blankKey, "application/json"
 	}
-	return BlankKey + field, FilledKey + field
+	return blankKey + field, filledKey + field
 }
 
-// PointerMap reports whether t is a map whose values are pointers.
-func PointerMap(t reflect.Type) bool {
+// pointerMap reports whether t is a map whose values are pointers.
+func pointerMap(t reflect.Type) bool {
 	return t.Kind() == reflect.Map && t.Elem().Kind() == reflect.Pointer
 }
 
@@ -123,8 +157,8 @@ func fill(v reflect.Value, onPath map[reflect.Type]bool) {
 func fillField(v reflect.Value, name string, onPath map[reflect.Type]bool) {
 	t := v.Type()
 	switch {
-	case PointerMap(t):
-		blank, filled := Keys(t, name)
+	case pointerMap(t):
+		blank, filled := keys(t, name)
 		m := reflect.MakeMap(t)
 		m.SetMapIndex(reflect.ValueOf(blank).Convert(t.Key()), reflect.Zero(t.Elem()))
 		elem := reflect.New(t.Elem().Elem())
@@ -154,20 +188,19 @@ func fillField(v reflect.Value, name string, onPath map[reflect.Type]bool) {
 	}
 }
 
-// fillMaps gives each map of pointers in the struct v a blank entry and a
-// filled one holding a zero value, and fills nothing else. A schema is always
-// on the path when its schema-or-bool fields are reached, so this is how a
-// schema under items or additionalProperties holds blank entries of its own.
+// fillMaps gives each map of pointers in the struct v one blank entry and
+// fills nothing else. A schema is always on the path when its schema-or-bool
+// fields are reached, so this is how a schema under items or
+// additionalProperties holds blank entries of its own.
 func fillMaps(v reflect.Value) {
 	for i := range v.NumField() {
 		f := v.Type().Field(i)
-		if !f.IsExported() || !PointerMap(f.Type) {
+		if !f.IsExported() || !pointerMap(f.Type) {
 			continue
 		}
-		blank, filled := Keys(f.Type, f.Name)
+		blank, _ := keys(f.Type, f.Name)
 		m := reflect.MakeMap(f.Type)
 		m.SetMapIndex(reflect.ValueOf(blank).Convert(f.Type.Key()), reflect.Zero(f.Type.Elem()))
-		m.SetMapIndex(reflect.ValueOf(filled).Convert(f.Type.Key()), reflect.New(f.Type.Elem().Elem()))
 		v.Field(i).Set(m)
 	}
 }
@@ -178,7 +211,7 @@ func fillValue(v reflect.Value, name string, onPath map[reflect.Type]bool) {
 	switch {
 	case v.Kind() == reflect.Struct:
 		fill(v, onPath)
-	case PointerMap(v.Type()):
+	case pointerMap(v.Type()):
 		if full(onPath, v.Type()) {
 			v.Set(reflect.MakeMap(v.Type()))
 			return
@@ -195,4 +228,113 @@ func fillValue(v reflect.Value, name string, onPath map[reflect.Type]bool) {
 // the document five times larger.
 func full(onPath map[reflect.Type]bool, t reflect.Type) bool {
 	return onPath[t]
+}
+
+// Count returns, for each map of pointers reachable from doc, the number of
+// nil values it holds, keyed by the struct type and field holding the map
+// ("Components.Schemas") or by "Callback" for the entries of a Callback. A
+// pointer reached twice is counted once.
+func Count(doc any) map[string]int {
+	counts := make(map[string]int)
+	seen := make(map[uintptr]bool)
+	var visit func(v reflect.Value, key string)
+	visit = func(v reflect.Value, key string) {
+		switch v.Kind() {
+		case reflect.Pointer:
+			if v.IsNil() || seen[v.Pointer()] {
+				return
+			}
+			seen[v.Pointer()] = true
+			visit(v.Elem(), key)
+		case reflect.Interface:
+			if !v.IsNil() {
+				visit(v.Elem(), key)
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				if f := v.Type().Field(i); f.IsExported() {
+					visit(v.Field(i), v.Type().Name()+"."+f.Name)
+				}
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				visit(v.Index(i), key)
+			}
+		case reflect.Map:
+			if !pointerMap(v.Type()) {
+				return
+			}
+			if v.Type() == callbackType {
+				key = "Callback"
+			}
+			iter := v.MapRange()
+			for iter.Next() {
+				if iter.Value().IsNil() {
+					counts[key]++
+					continue
+				}
+				visit(iter.Value(), key)
+			}
+		}
+	}
+	visit(reflect.ValueOf(doc), "")
+	return counts
+}
+
+// Fields returns every key Count can report for a document of the type of
+// doc: each field holding a map of pointers in a struct type the document can
+// reach, and "Callback" where a Callback can be reached.
+func Fields(doc any) []string {
+	var fields []string
+	seen := make(map[reflect.Type]bool)
+	var visit func(t reflect.Type)
+	visit = func(t reflect.Type) {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map {
+			if t == callbackType && !seen[t] {
+				seen[t] = true
+				fields = append(fields, "Callback")
+			}
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct || seen[t] {
+			return
+		}
+		seen[t] = true
+		for i := range t.NumField() {
+			f := t.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			if pointerMap(f.Type) {
+				fields = append(fields, t.Name()+"."+f.Name)
+			}
+			if f.Type.Kind() == reflect.Interface && schemaOrBool[f.Name] {
+				visit(schemaType)
+			}
+			visit(f.Type)
+		}
+	}
+	visit(reflect.TypeOf(doc))
+	return fields
+}
+
+// AsParsed returns the counts a parse of what counts was taken from keeps. A
+// parse reads a status code written with no value as an empty Response, and a
+// blank Reference under CallbackRefs is written as a blank callbacks entry,
+// which a parse reads as a blank Callback.
+func AsParsed(counts map[string]int) map[string]int {
+	parsed := make(map[string]int, len(counts))
+	for field, n := range counts {
+		switch field {
+		case "Responses.Codes":
+			continue
+		case "Components.CallbackRefs":
+			parsed["Components.Callbacks"] += n
+		case "Operation.CallbackRefs":
+			parsed["Operation.Callbacks"] += n
+		default:
+			parsed[field] += n
+		}
+	}
+	return parsed
 }
