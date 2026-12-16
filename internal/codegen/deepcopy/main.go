@@ -453,9 +453,9 @@ func (in *{{.Name}}) DeepCopyInto(out *{{.Name}}) {
 	if in.{{.Name}} != nil {
 		out.{{.Name}} = make({{.Type}}, len(in.{{.Name}}))
 		for k, v := range in.{{.Name}} {
-			if v != nil {
-				out.{{.Name}}[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.{{.Name}}[k] = v.DeepCopy()
 		}
 	}
 {{else}}

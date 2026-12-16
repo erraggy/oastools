@@ -645,3 +645,63 @@ func TestFix_SetsInternalMutableInput(t *testing.T) {
 		assert.True(t, f.MutableInput, "MutableInput should be untouched when Fix() fails before save/restore")
 	})
 }
+
+// TestFixParsedKeepsBlankEntries checks that the fixer's copy of a document
+// keeps each key written with no value.
+func TestFixParsedKeepsBlankEntries(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "OAS 3.1",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Blank:
+components:
+  schemas:
+    Blank:
+webhooks:
+  hook:
+`,
+		},
+		{
+			name: "OAS 2.0",
+			spec: `swagger: "2.0"
+info:
+  title: t
+  version: "1"
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+definitions:
+  Blank:
+parameters:
+  Param:
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			want, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			result, err := New().FixParsed(*source)
+			require.NoError(t, err)
+			assert.Equal(t, want.Document, result.Document)
+		})
+	}
+}
