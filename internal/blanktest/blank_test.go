@@ -106,10 +106,10 @@ var inputs = sync.OnceValue(func() []input {
 	}
 	refs2 := map[string]int{"OAS2Document.Definitions": 1, "OAS2Document.Parameters": 2, "OAS2Document.Responses": 1, "OAS2Document.SecurityDefinitions": 1}
 	all = append(all,
-		input{"refs OAS 3.2", parse([]byte(blanktest.RefsOAS3), false), refs3, true, refsNames, true, false},
-		input{"refs OAS 3.2 resolved", parse([]byte(blanktest.RefsOAS3), true), nil, false, refsNames, false, false},
-		input{"refs OAS 2.0", parse([]byte(blanktest.RefsOAS2), false), refs2, true, refsNames, true, false},
-		input{"refs OAS 2.0 resolved", parse([]byte(blanktest.RefsOAS2), true), nil, false, refsNames, false, false},
+		input{"refs OAS 3.2", parse([]byte(refsOAS3), false), refs3, true, refsNames, true, false},
+		input{"refs OAS 3.2 resolved", parse([]byte(refsOAS3), true), nil, false, refsNames, false, false},
+		input{"refs OAS 2.0", parse([]byte(refsOAS2), false), refs2, true, refsNames, true, false},
+		input{"refs OAS 2.0 resolved", parse([]byte(refsOAS2), true), nil, false, refsNames, false, false},
 	)
 	return all
 })
@@ -299,10 +299,13 @@ func sweepConvert(t *testing.T, in input) {
 			require.NoError(t, err)
 			// A conversion between OAS 2.0 and OAS 3 rebuilds the document in
 			// the other version's shape, so only one within a version family
-			// is held to the count.
+			// is held to the count, and only for the fields the target
+			// version defines.
 			within := (target == "2.0") == (in.base.OASVersion == parser.OASVersion20)
-			if within {
-				keeps(t, in, "a conversion to "+target, result.Document)
+			if within && in.keeps {
+				version := result.TargetOASVersion
+				assert.Equal(t, blanktest.CountAt(in.base.Document, version), blanktest.CountAt(result.Document, version),
+					"a conversion to %s does not keep the blank entries", target)
 			}
 			writes(t, in, "a conversion to "+target, result.Document, false)
 		})
@@ -637,4 +640,32 @@ func walkEverything() []walker.Option {
 		walker.WithParentTracking(),
 		walker.WithMapRefTracking(),
 	}
+}
+
+// TestCountAtLeavesOutWhatTheVersionLacks checks that CountAt leaves out the
+// fields a version does not define, and what they lead to, and counts the rest.
+func TestCountAtLeavesOutWhatTheVersionLacks(t *testing.T) {
+	doc := blanktest.OAS3()
+	all := blanktest.Count(doc)
+	at30 := blanktest.CountAt(doc, parser.OASVersion303)
+	at31 := blanktest.CountAt(doc, parser.OASVersion310)
+	at32 := blanktest.CountAt(doc, parser.OASVersion320)
+	for _, field := range []string{"OAS3Document.Webhooks", "Components.PathItems", "Schema.Defs"} {
+		assert.Positive(t, all[field], field)
+		assert.Zero(t, at30[field], field)
+		assert.Positive(t, at31[field], field)
+	}
+	for _, field := range []string{"Components.MediaTypes", "PathItem.AdditionalOperations", "Encoding.Encoding"} {
+		assert.Positive(t, all[field], field)
+		assert.Zero(t, at31[field], field)
+		assert.Positive(t, at32[field], field)
+	}
+	for _, field := range []string{"OAS3Document.Paths", "Components.Schemas", "Schema.Properties", "Encoding.Headers"} {
+		assert.Positive(t, at30[field], field)
+	}
+	// Each version leaves out the schemas under the keywords it lacks, and
+	// 3.2 still leaves out those under additionalItems.
+	assert.Less(t, at30["Schema.Properties"], at31["Schema.Properties"])
+	assert.Less(t, at31["Schema.Properties"], at32["Schema.Properties"])
+	assert.Less(t, at32["Schema.Properties"], all["Schema.Properties"])
 }

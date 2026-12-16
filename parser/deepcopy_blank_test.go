@@ -78,3 +78,16 @@ func TestBlankEntriesRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// TestDeepCopyKeepsANilDependentRequiredEntry checks that a copy of a
+// dependentRequired entry holding nil keeps the key and the nil, and that an
+// empty list stays an empty list.
+func TestDeepCopyKeepsANilDependentRequiredEntry(t *testing.T) {
+	schema := &parser.Schema{DependentRequired: map[string][]string{"blank": nil, "empty": {}, "filled": {"a"}}}
+	copied := schema.DeepCopy()
+	require.Contains(t, copied.DependentRequired, "blank")
+	assert.Nil(t, copied.DependentRequired["blank"])
+	assert.NotNil(t, copied.DependentRequired["empty"])
+	assert.Empty(t, copied.DependentRequired["empty"])
+	assert.Equal(t, []string{"a"}, copied.DependentRequired["filled"])
+}

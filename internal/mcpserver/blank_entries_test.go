@@ -51,7 +51,8 @@ paths:
 	docs := map[string]struct {
 		doc   any
 		plain string
-		// within is a conversion target in the document's own version family.
+		// within is a conversion target in the document's own version family,
+		// below the document's own version where the family has one.
 		within string
 	}{
 		"OAS 3.2": {blanktest.OAS3(), plainOAS3, "3.1"},
@@ -138,8 +139,30 @@ actions:
 					require.True(t, ok, "%s returned no %s", call.tool, call.keeps)
 					out, err := parser.ParseWithOptions(parser.WithBytes([]byte(document)))
 					require.NoError(t, err)
+					if call.tool == "convert" {
+						// A conversion keeps only the fields its target version defines.
+						assert.Equal(t, blanktest.CountAt(parsed.Document, out.OASVersion), blanktest.CountAt(out.Document, out.OASVersion),
+							"a conversion to %s does not keep the blank entries", tc.within)
+						return
+					}
 					assert.Equal(t, want, blanktest.Count(out.Document), "%s does not keep the blank entries", call.tool)
 				})
+			}
+
+			// Every tool the server registers is called above or named here.
+			skipped := map[string]string{
+				"overlay_validate": "takes an overlay document alone, with no OAS document to hold a blank entry",
+			}
+			called := make(map[string]bool, len(calls))
+			for _, call := range calls {
+				called[call.tool] = true
+			}
+			tools, err := session.ListTools(context.Background(), &mcp.ListToolsParams{})
+			require.NoError(t, err)
+			require.NotEmpty(t, tools.Tools)
+			for _, tool := range tools.Tools {
+				_, skip := skipped[tool.Name]
+				assert.True(t, called[tool.Name] || skip, "the sweep neither calls %s nor names it in skipped", tool.Name)
 			}
 		})
 	}

@@ -1,7 +1,6 @@
 package parser_test
 
 import (
-	"encoding/json"
 	goast "go/ast"
 	goparser "go/parser"
 	"go/token"
@@ -41,15 +40,23 @@ func pointerMarshalers(t *testing.T) map[string][]string {
 			if !ok {
 				continue
 			}
-			typeName := star.X.(*goast.Ident).Name
+			ident, ok := star.X.(*goast.Ident)
+			require.Truef(t, ok, "%s: the receiver of %s is not a plain type name", fset.Position(fn.Pos()), fn.Name.Name)
+			typeName := ident.Name
 			found[typeName] = append(found[typeName], fn.Name.Name)
 		}
 	}
 	return found
 }
 
-// parserTypes returns every struct type reachable from the two document
-// types, by name.
+// typeRoots are the types parserTypes starts from.
+var typeRoots = []reflect.Type{
+	reflect.TypeFor[parser.OAS3Document](),
+	reflect.TypeFor[parser.OAS2Document](),
+}
+
+// parserTypes returns every struct type of this package reachable from
+// typeRoots, by name.
 func parserTypes() map[string]reflect.Type {
 	types := make(map[string]reflect.Type)
 	var visit func(reflect.Type)
@@ -68,21 +75,24 @@ func parserTypes() map[string]reflect.Type {
 			visit(t.Field(i).Type)
 		}
 	}
-	visit(reflect.TypeFor[parser.OAS3Document]())
-	visit(reflect.TypeFor[parser.OAS2Document]())
+	for _, root := range typeRoots {
+		visit(root)
+	}
 	return types
 }
 
 // TestMarshalersWriteANilPointerAsNull calls every MarshalYAML and MarshalJSON
-// declared on a pointer receiver with a nil receiver, as a blank map entry
-// held in an any reaches it, and checks each writes null.
+// declared on a pointer receiver with a nil receiver and checks each writes
+// null. encoding/json writes null for a nil pointer without calling the
+// method, but yaml/v4 calls MarshalYAML on a nil pointer held in an any, which
+// is how a blank map entry reaches it, so that path is checked for YAML too.
 func TestMarshalersWriteANilPointerAsNull(t *testing.T) {
 	types := parserTypes()
 	marshalers := pointerMarshalers(t)
 	require.NotEmpty(t, marshalers)
 	for typeName, methods := range marshalers {
 		typ, ok := types[typeName]
-		require.Truef(t, ok, "%s is not reachable from a document type; add it to parserTypes", typeName)
+		require.Truef(t, ok, "%s is not reachable from typeRoots; add a type it is reachable from to typeRoots", typeName)
 		for _, method := range methods {
 			t.Run(typeName+"."+method, func(t *testing.T) {
 				nilPointer := reflect.Zero(reflect.PointerTo(typ))
@@ -91,9 +101,6 @@ func TestMarshalersWriteANilPointerAsNull(t *testing.T) {
 				require.True(t, out[1].IsNil(), "error")
 				if method == "MarshalJSON" {
 					assert.Equal(t, "null", string(out[0].Bytes()))
-					written, err := json.Marshal(map[string]any{"k": nilPointer.Interface()})
-					require.NoError(t, err)
-					assert.JSONEq(t, `{"k": null}`, string(written))
 					return
 				}
 				assert.True(t, out[0].IsNil())

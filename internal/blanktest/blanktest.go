@@ -58,7 +58,6 @@ var (
 func OAS3() *parser.OAS3Document {
 	doc := &parser.OAS3Document{}
 	fill(reflect.ValueOf(doc).Elem(), map[reflect.Type]bool{})
-	clearAdditionalItems(reflect.ValueOf(doc))
 	doc.OpenAPI = "3.2.0"
 	doc.OASVersion = parser.OASVersion320
 	doc.Info = &parser.Info{Title: "blank", Version: "1"}
@@ -76,34 +75,37 @@ func OAS2() *parser.OAS2Document {
 	return doc
 }
 
-// clearAdditionalItems removes additionalItems from every schema reachable from
-// v. No OAS 3 version has the keyword: 3.0 leaves it out of the Schema Object
-// and 2020-12 replaced it, so a conversion within OAS 3 drops it.
-func clearAdditionalItems(v reflect.Value) {
-	switch v.Kind() {
-	case reflect.Pointer, reflect.Interface:
-		if !v.IsNil() {
-			clearAdditionalItems(v.Elem())
-		}
-	case reflect.Struct:
-		if v.Type() == schemaType {
-			v.FieldByName("AdditionalItems").SetZero()
-		}
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
-				clearAdditionalItems(v.Field(i))
-			}
-		}
-	case reflect.Slice:
-		for i := range v.Len() {
-			clearAdditionalItems(v.Index(i))
-		}
-	case reflect.Map:
-		iter := v.MapRange()
-		for iter.Next() {
-			clearAdditionalItems(iter.Value())
-		}
+// introduced names each field of an OAS 3 type that holds blank entries, or
+// leads to a value that does, and that a later OAS 3 version added, with the
+// version that added it. A conversion to an earlier version has no place to
+// write such a field.
+var introduced = map[string]parser.OASVersion{
+	"OAS3Document.Webhooks":         parser.OASVersion310,
+	"Components.PathItems":          parser.OASVersion310,
+	"Schema.Defs":                   parser.OASVersion310,
+	"Schema.DependentSchemas":       parser.OASVersion310,
+	"Schema.PatternProperties":      parser.OASVersion310,
+	"Schema.UnevaluatedItems":       parser.OASVersion310,
+	"Schema.UnevaluatedProperties":  parser.OASVersion310,
+	"Components.MediaTypes":         parser.OASVersion320,
+	"PathItem.AdditionalOperations": parser.OASVersion320,
+	"MediaType.ItemSchema":          parser.OASVersion320,
+	"MediaType.ItemEncoding":        parser.OASVersion320,
+	"MediaType.PrefixEncoding":      parser.OASVersion320,
+	"Encoding.Encoding":             parser.OASVersion320,
+	"Encoding.ItemEncoding":         parser.OASVersion320,
+	"Encoding.PrefixEncoding":       parser.OASVersion320,
+}
+
+// definedAt reports whether a document of OAS version holds the field key
+// ("Type.Field"). No OAS 3 Schema Object has additionalItems: 3.0 leaves it
+// out and the 2020-12 dialect of 3.1 replaced it with prefixItems and items.
+func definedAt(key string, version parser.OASVersion) bool {
+	if key == "Schema.AdditionalItems" {
+		return version == parser.OASVersion20
 	}
+	since, ok := introduced[key]
+	return !ok || version >= since
 }
 
 // keys returns the key a map of type t, held in the field named field, takes
@@ -235,6 +237,18 @@ func full(onPath map[reflect.Type]bool, t reflect.Type) bool {
 // ("Components.Schemas") or by "Callback" for the entries of a Callback. A
 // pointer reached twice is counted once.
 func Count(doc any) map[string]int {
+	return count(doc, func(string) bool { return true })
+}
+
+// CountAt returns Count of doc leaving out every field a document of OAS
+// version does not define, and everything reached through one. It is what a
+// conversion of doc to version can keep.
+func CountAt(doc any, version parser.OASVersion) map[string]int {
+	return count(doc, func(key string) bool { return definedAt(key, version) })
+}
+
+// count is Count, reading only the fields keep accepts.
+func count(doc any, keep func(key string) bool) map[string]int {
 	counts := make(map[string]int)
 	seen := make(map[uintptr]bool)
 	var visit func(v reflect.Value, key string)
@@ -252,8 +266,9 @@ func Count(doc any) map[string]int {
 			}
 		case reflect.Struct:
 			for i := range v.NumField() {
-				if f := v.Type().Field(i); f.IsExported() {
-					visit(v.Field(i), v.Type().Name()+"."+f.Name)
+				f := v.Type().Field(i)
+				if key := v.Type().Name() + "." + f.Name; f.IsExported() && keep(key) {
+					visit(v.Field(i), key)
 				}
 			}
 		case reflect.Slice:

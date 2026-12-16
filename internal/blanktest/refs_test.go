@@ -1,9 +1,9 @@
-package blanktest
+package blanktest_test
 
-// RefsOAS3 is an OAS 3.2 document whose every kind of component is written
-// blank and reached by a $ref, each from the place a reference to that kind is
-// written: a reference to a blank entry resolves to nothing.
-const RefsOAS3 = `openapi: 3.2.0
+// refsOAS3 is an OAS 3.2 document whose every kind of component is written
+// blank and used from the place that kind is used: by a $ref, or for a security
+// scheme by a security requirement naming it. Either resolves to nothing.
+const refsOAS3 = `openapi: 3.2.0
 info:
   title: refs
   version: "1"
@@ -77,9 +77,9 @@ components:
     M:
 `
 
-// RefsOAS2 is the OAS 2.0 counterpart of RefsOAS3, for the kinds of
+// refsOAS2 is the OAS 2.0 counterpart of refsOAS3, for the kinds of
 // definition OAS 2.0 has.
-const RefsOAS2 = `swagger: "2.0"
+const refsOAS2 = `swagger: "2.0"
 info:
   title: refs
   version: "1"
