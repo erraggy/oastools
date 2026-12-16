@@ -755,8 +755,13 @@ func TestWebhookCollisionNamesTheFirstByName(t *testing.T) {
 		}
 		return d
 	}
+	parsed31 := func(sourcePath string) parser.ParseResult {
+		pr := parsedAs(doc(), sourcePath)
+		pr.Version, pr.OASVersion = "3.1.0", parser.OASVersion310
+		return pr
+	}
 	for range 20 {
-		_, err := joinDefault(parsedAs(doc(), "first.yaml"), parsedAs(doc(), "second.yaml"))
+		_, err := joinDefault(parsed31("first.yaml"), parsed31("second.yaml"))
 		var collision *CollisionError
 		require.ErrorAs(t, err, &collision)
 		assert.Equal(t, "a", collision.Key)
@@ -1693,12 +1698,15 @@ func TestRefusedSchemaCollisionNamesTheFirstByName(t *testing.T) {
 	names := []string{"Zebra", "Mango", "Alpha", "Quince", "Delta", "Kiwi", "Banana", "Yam"}
 	oas3 := func(id string) parser.ParseResult {
 		doc := openAPIAt(nil, "/"+id, id)
+		doc.OpenAPI, doc.OASVersion = "3.1.0", parser.OASVersion310
 		doc.Components = &parser.Components{Schemas: map[string]*parser.Schema{}, PathItems: map[string]*parser.PathItem{}}
 		for _, name := range names {
 			doc.Components.Schemas[name] = &parser.Schema{Type: "string", Description: id}
 			doc.Components.PathItems[name] = &parser.PathItem{Description: id}
 		}
-		return parsedAs(doc, id+".yaml")
+		pr := parsedAs(doc, id+".yaml")
+		pr.Version, pr.OASVersion = "3.1.0", parser.OASVersion310
+		return pr
 	}
 	oas2 := func(id string) parser.ParseResult {
 		doc := swaggerAt("api.example.com", nil, "/"+id, id)

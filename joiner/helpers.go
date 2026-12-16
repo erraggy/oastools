@@ -153,7 +153,7 @@ func (j *Joiner) mergePathsMap(
 					result.AddWarning(NewHandlerErrorWarning(
 						jsonPath,
 						fmt.Sprintf("collision handler error: %v; using %s strategy", handlerErr, strategy),
-						ctx.filePath, line, col,
+						ctx.name(), line, col,
 					))
 					// Fall through to strategy handling below
 				} else {
@@ -189,10 +189,10 @@ func (j *Joiner) mergePathsMap(
 				target[path] = pathItem
 				result.recordOrigin(sectionPaths, path, ctx)
 				line, col := j.getLocation(ctx.filePath, rightAt)
-				result.AddWarning(pathCollisionWarning(path, "overwritten", leftSource, ctx.filePath, line, col, apart))
+				result.AddWarning(pathCollisionWarning(path, "overwritten", left.name(), ctx.name(), line, col, apart))
 			} else {
 				line, col := j.getLocation(ctx.filePath, rightAt)
-				result.AddWarning(pathCollisionWarning(path, "kept existing value", leftSource, ctx.filePath, line, col, apart))
+				result.AddWarning(pathCollisionWarning(path, "kept existing value", left.name(), ctx.name(), line, col, apart))
 			}
 		} else {
 			target[path] = pathItem
@@ -317,8 +317,9 @@ func (j *Joiner) applyPathResolution(
 	// Record message as warning if provided
 	if resolution.Message != "" {
 		line, col := collision.RightLocation.position()
-		result.AddWarning(NewHandlerResolutionWarning(collision.JSONPath, resolution.Message, ctx.filePath, line, col))
+		result.AddWarning(NewHandlerResolutionWarning(collision.JSONPath, resolution.Message, ctx.name(), line, col))
 	}
+	leftName := result.originOf(sectionPaths, collision.Name).name()
 
 	pathItem, ok := collision.RightValue.(*parser.PathItem)
 	if !ok {
@@ -335,7 +336,7 @@ func (j *Joiner) applyPathResolution(
 		// Keep existing (left), discard incoming (right) - no action needed
 		j.recordPathCollisionEvent(result, collision, resolutionKeptLeft)
 		line, col := collision.RightLocation.position()
-		result.AddWarning(pathCollisionWarning(collision.Name, "kept existing value", collision.LeftSource, ctx.filePath, line, col, apart))
+		result.AddWarning(pathCollisionWarning(collision.Name, "kept existing value", leftName, ctx.name(), line, col, apart))
 		return true, nil
 
 	case ResolutionAcceptRight:
@@ -344,7 +345,7 @@ func (j *Joiner) applyPathResolution(
 		result.recordOrigin(sectionPaths, collision.Name, ctx)
 		j.recordPathCollisionEvent(result, collision, resolutionKeptRight)
 		line, col := collision.RightLocation.position()
-		result.AddWarning(pathCollisionWarning(collision.Name, "overwritten", collision.LeftSource, ctx.filePath, line, col, apart))
+		result.AddWarning(pathCollisionWarning(collision.Name, "overwritten", leftName, ctx.name(), line, col, apart))
 		return true, nil
 
 	case ResolutionRename:
@@ -355,7 +356,7 @@ func (j *Joiner) applyPathResolution(
 		// Keep left, discard right (treat as equivalent)
 		j.recordPathCollisionEvent(result, collision, resolutionDeduplicated)
 		line, col := collision.RightLocation.position()
-		result.AddWarning(pathCollisionWarning(collision.Name, "deduplicated (kept existing value)", collision.LeftSource, ctx.filePath, line, col, apart))
+		result.AddWarning(pathCollisionWarning(collision.Name, "deduplicated (kept existing value)", leftName, ctx.name(), line, col, apart))
 		return true, nil
 
 	case ResolutionFail:

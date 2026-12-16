@@ -94,7 +94,8 @@ func (j *Joiner) mergeExtensions(target *map[string]any, source map[string]any, 
 		}
 
 		result.CollisionCount++
-		leftSource := result.originOf(on.section, key).filePath
+		left := result.originOf(on.section, key)
+		leftSource := left.filePath
 		path := on.prefix + key
 		if err := j.handleCollision(key, on.section, strategy, leftSource, ctx.filePath); err != nil {
 			var collision *CollisionError
@@ -108,14 +109,14 @@ func (j *Joiner) mergeExtensions(target *map[string]any, source map[string]any, 
 		line, col := j.locate(ctx.filePath, on, key)
 		if j.shouldOverwrite(strategy) {
 			place(key)
-			result.AddWarning(NewExtensionCollisionWarning(key, on.label, path, "overwritten", leftSource, ctx.filePath, line, col))
+			result.AddWarning(NewExtensionCollisionWarning(key, on.label, path, "overwritten", left.name(), ctx.name(), line, col))
 		} else {
-			result.AddWarning(NewExtensionCollisionWarning(key, on.label, path, "kept existing value", leftSource, ctx.filePath, line, col))
+			result.AddWarning(NewExtensionCollisionWarning(key, on.label, path, "kept existing value", left.name(), ctx.name(), line, col))
 		}
 	}
 	if len(unrecognized) > 0 {
 		line, col := j.locate(ctx.filePath, on, unrecognized[0])
-		result.AddWarning(NewUnrecognizedKeysDroppedWarning(unrecognized, on.label, on.prefix+unrecognized[0], ctx.filePath, line, col))
+		result.AddWarning(NewUnrecognizedKeysDroppedWarning(unrecognized, on.label, on.prefix+unrecognized[0], ctx.name(), line, col))
 	}
 	return nil
 }
@@ -165,7 +166,7 @@ func decideRootServers(sources []*parser.OAS2Document, docs []parser.ParseResult
 	}
 	for i, source := range sources {
 		if list, ok := source.Extra[serversExtension]; ok && (decision.from < 0 || !equalutil.JSONEqual(list, decision.list)) {
-			decision.dropped = append(decision.dropped, docs[i].SourcePath)
+			decision.dropped = append(decision.dropped, sourceName(docs[i].SourcePath, i))
 		}
 	}
 	return decision
@@ -188,20 +189,17 @@ func (d serversDecision) apply(joined *parser.OAS2Document, result *JoinResult) 
 }
 
 // statesSelf reports whether doc is of a version that has $self, which is OAS
-// 3.2 or later. The version is the document's own, or that of the parse result
-// it came in, for a document built in Go.
+// 3.2 or later, as documentVersion reads it.
 func statesSelf(doc *parser.OAS3Document, parsed *parser.ParseResult) bool {
-	version := doc.OASVersion
-	if version == parser.Unknown && parsed != nil {
-		version = parsed.OASVersion
-	}
-	return version >= parser.OASVersion320
+	return documentVersion(doc, parsed) >= selfIntroduced
 }
 
 // joinedSelf is the $self the joined document keeps: the first document's,
-// when the first document is of a version that has $self.
-func joinedSelf(first *parser.OAS3Document, parsed *parser.ParseResult) string {
-	if !statesSelf(first, parsed) {
+// when version, the one the joined document declares, has $self. Below that,
+// $self is no field of the first document, which is read as stating none, as
+// a later document of such a version is.
+func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
+	if version < selfIntroduced {
 		return ""
 	}
 	return first.Self
@@ -233,17 +231,17 @@ func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentCont
 			return
 		}
 		if example, count := relativeRefs(source); count > 0 {
-			result.AddWarning(NewSameRelativeSelfWarning(example, count, own, result.firstFilePath, ctx.filePath))
+			result.AddWarning(NewSameRelativeSelfWarning(example, count, own, sourceName(result.firstFilePath, 0), ctx.name()))
 		}
 		return
 	}
 	if own != "" {
 		line, col := j.getLocation(ctx.filePath, "$.$self")
-		result.AddWarning(NewSelfDroppedWarning(own, joined.Self, result.firstFilePath, ctx.filePath, line, col))
+		result.AddWarning(NewSelfDroppedWarning(own, joined.Self, sourceName(result.firstFilePath, 0), ctx.name(), line, col))
 		return
 	}
 	if example, count := relativeRefs(source); count > 0 {
-		result.AddWarning(NewRelativeRefsRebasedWarning(example, count, joined.Self, result.firstFilePath, ctx.filePath))
+		result.AddWarning(NewRelativeRefsRebasedWarning(example, count, joined.Self, sourceName(result.firstFilePath, 0), ctx.name()))
 	}
 }
 

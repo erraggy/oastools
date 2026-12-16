@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/severity"
+	"github.com/erraggy/oastools/parser"
 )
 
 // WarningCategory identifies the type of warning.
@@ -78,6 +79,17 @@ const (
 	// WarnOverlayAction indicates an action of a pre-join, per-document or
 	// post-join overlay was skipped: its target matched no node, or it failed.
 	WarnOverlayAction WarningCategory = "overlay_action"
+	// WarnFieldNotInVersion indicates a document wrote a field of the root,
+	// info, license, a server or a tag that the joined document's OAS version
+	// does not define, which the joined document does not carry. The package
+	// documentation lists the fields, under "Documents of Different Versions".
+	WarnFieldNotInVersion WarningCategory = "field_not_in_version"
+	// WarnDialectChanged indicates a later document's schemas are read in the
+	// joined document against another dialect than their own: its
+	// jsonSchemaDialect differs from the one the joined document keeps from the
+	// first document and was dropped, or it states none and the first's now
+	// governs them.
+	WarnDialectChanged WarningCategory = "dialect_changed"
 )
 
 // contextFirstFile and contextSecondFile are the Context keys naming the
@@ -96,7 +108,9 @@ type JoinWarning struct {
 	Path string
 	// Message is a human-readable description.
 	Message string
-	// SourceFile is the file that triggered the warning.
+	// SourceFile is the file that triggered the warning: its source path, or
+	// "document N", its position among the documents joined, when it was
+	// given none.
 	SourceFile string
 	// Line is the 1-based line number (0 if unknown).
 	Line int
@@ -345,6 +359,55 @@ func NewUnrecognizedKeysDroppedWarning(keys []string, object, path, sourceFile s
 			"object": object,
 		},
 	}
+}
+
+// fieldNotInVersion describes what a WarnFieldNotInVersion warning reports.
+type fieldNotInVersion struct {
+	// subject names what is not kept, as the start of the message
+	// ("webhooks 'ping'", "summary and kind on tag 'pets'"), and plural says
+	// whether it takes "are".
+	subject string
+	plural  bool
+	// missing names what the declared version has no place for.
+	missing string
+	// path is the dot-joined path of what is not kept in sourceFile, and names
+	// the entries or fields left out, in order.
+	path       string
+	names      []string
+	sourceFile string
+	// declared is the version the joined document declares, as written, and
+	// introduced the first version defining what is not kept.
+	declared     string
+	introduced   parser.OASVersion
+	line, column int
+}
+
+// newFieldNotInVersionWarning creates a WarnFieldNotInVersion warning.
+func newFieldNotInVersionWarning(f fieldNotInVersion) *JoinWarning {
+	verb := "is"
+	if f.plural {
+		verb = "are"
+	}
+	return &JoinWarning{
+		Category: WarnFieldNotInVersion,
+		Path:     f.path,
+		Message: fmt.Sprintf("%s of %s %s not kept: the joined document declares OpenAPI %s, which has no %s "+
+			"(introduced in OpenAPI %s)", f.subject, f.sourceFile, verb, f.declared, f.missing, f.introduced),
+		SourceFile: f.sourceFile,
+		Line:       f.line,
+		Column:     f.column,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"names":            f.names,
+			"declared_version": f.declared,
+			"introduced_in":    f.introduced.String(),
+		},
+	}
+}
+
+// quotedList quotes each name and separates them with commas.
+func quotedList(names []string) string {
+	return "'" + strings.Join(names, "', '") + "'"
 }
 
 // newSchemesNotStatedWarning reports the paths of sourceFile, in sorted order,

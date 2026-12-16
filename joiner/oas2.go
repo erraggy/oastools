@@ -33,13 +33,15 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		sources[i] = oas2Doc
 	}
 
+	declared, version := declaredVersion(docs[0])
 	result := &JoinResult{
-		Version:       docs[0].Version,
-		OASVersion:    docs[0].OASVersion,
+		Version:       declared,
+		OASVersion:    version,
+		declared:      declared,
 		SourceFormat:  docs[0].SourceFormat,
 		Warnings:      make([]string, 0),
 		firstFilePath: docs[0].SourcePath,
-		scope:         newRenameScope(len(docs), docs[0].OASVersion),
+		scope:         newRenameScope(len(docs), version),
 	}
 
 	// Initialize collision report if enabled
@@ -67,7 +69,7 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS2Document{
-		Swagger:             baseDoc.Swagger,
+		Swagger:             declared,
 		Info:                copyInfo(baseDoc.Info),
 		Host:                baseDoc.Host,
 		BasePath:            baseDoc.BasePath,
@@ -82,7 +84,7 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		Security:            copySecurityRequirements(baseDoc.Security),
 		Tags:                copyTags(baseDoc.Tags),
 		ExternalDocs:        copyExternalDocs(baseDoc.ExternalDocs),
-		OASVersion:          baseDoc.OASVersion,
+		OASVersion:          version,
 	}
 
 	// Before any merging, so a rename is checked against the names every
@@ -153,6 +155,8 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		}
 	}
 
+	j.rootInVersion(joined.Info, joined.ExternalDocs, nil, docs, 0, result)
+
 	result.Stats = parser.GetDocumentStats(joined)
 
 	return result, nil
@@ -185,7 +189,7 @@ func (j *Joiner) mergeOAS2Document(joined *parser.OAS2Document, oas2Doc *parser.
 	}
 
 	// Merge arrays and metadata
-	j.mergeOAS2Arrays(joined, oas2Doc, ctx)
+	j.mergeOAS2Arrays(joined, oas2Doc, ctx, result)
 
 	return nil
 }
@@ -217,7 +221,7 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 			result.scope.registerRight(ctx.docIndex, name, effectiveName)
 
 			line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.definitions.%s", name))
-			result.AddWarning(NewNamespacePrefixWarning(name, effectiveName, sectionDefinition, ctx.filePath, line, col))
+			result.AddWarning(NewNamespacePrefixWarning(name, effectiveName, sectionDefinition, ctx.name(), line, col))
 		}
 
 		if _, exists := joined.Definitions[effectiveName]; exists {
@@ -226,7 +230,8 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 
 			// The left side is whichever document contributed the definition now under
 			// this name, which is the first only until something replaces it.
-			leftSource := result.originOf(sectionDefinitions, effectiveName).filePath
+			left := result.originOf(sectionDefinitions, effectiveName)
+			leftSource, leftName := left.filePath, left.name()
 
 			// Invoke collision handler if configured for schemas
 			if j.shouldInvokeHandler(CollisionTypeSchema) {
@@ -251,7 +256,7 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 					result.AddWarning(NewHandlerErrorWarning(
 						collision.JSONPath,
 						fmt.Sprintf("collision handler error: %v; using %s strategy", handlerErr, schemaStrategy),
-						ctx.filePath, line, col,
+						ctx.name(), line, col,
 					))
 					// Fall through to strategy switch below
 				} else {
@@ -293,7 +298,7 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 					if eqResult.Equivalent {
 						// Schemas are equivalent, keep existing and skip
 						line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.definitions.%s", name))
-						result.AddWarning(NewSchemaDedupWarning(effectiveName, sectionDefinition, ctx.filePath, line, col))
+						result.AddWarning(NewSchemaDedupWarning(effectiveName, sectionDefinition, ctx.name(), line, col))
 						j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, schemaStrategy, resolutionDeduplicated, "")
 						continue
 					}
@@ -327,7 +332,7 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 				result.scope.registerLeft(ctx.docIndex, effectiveName, newName)
 
 				line, col := j.getLocation(leftOrigin.filePath, fmt.Sprintf("$.definitions.%s", effectiveName))
-				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionDefinition, leftOrigin.filePath, line, col, true))
+				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionDefinition, leftOrigin.name(), line, col, true))
 				j.recordCollisionEvent(result, effectiveName, leftOrigin.filePath, ctx.filePath, schemaStrategy, resolutionRenamed, newName)
 
 			case StrategyDeduplicateOrRename:
@@ -352,6 +357,7 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 					label:       sectionDefinition,
 					leftSource:  leftSource,
 					rightSource: ctx.filePath,
+					rightName:   ctx.name(),
 					line:        line,
 					column:      col,
 				})
@@ -371,7 +377,7 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 				result.scope.registerRight(ctx.docIndex, name, newName)
 
 				line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.definitions.%s", name))
-				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionDefinition, ctx.filePath, line, col, false))
+				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionDefinition, ctx.name(), line, col, false))
 				j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, schemaStrategy, resolutionRenamed, newName)
 
 			default:
@@ -383,10 +389,10 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 				if j.shouldOverwrite(schemaStrategy) {
 					joined.Definitions[effectiveName] = schema
 					result.recordOrigin(sectionDefinitions, effectiveName, ctx)
-					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "overwritten", "definitions", leftSource, ctx.filePath, line, col))
+					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "overwritten", "definitions", leftName, ctx.name(), line, col))
 					j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, schemaStrategy, resolutionKeptRight, "")
 				} else {
-					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "kept existing value", "definitions", leftSource, ctx.filePath, line, col))
+					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "kept existing value", "definitions", leftName, ctx.name(), line, col))
 					j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, schemaStrategy, resolutionKeptLeft, "")
 				}
 			}
@@ -415,14 +421,17 @@ func (j *Joiner) mergeOAS2Components(joined, source *parser.OAS2Document, ctx do
 }
 
 // mergeOAS2Arrays merges array fields and handles metadata
-func (j *Joiner) mergeOAS2Arrays(joined, source *parser.OAS2Document, ctx documentContext) {
+func (j *Joiner) mergeOAS2Arrays(joined, source *parser.OAS2Document, ctx documentContext, result *JoinResult) {
 	if j.config.MergeArrays && ctx.docIndex > 0 {
 		joined.Consumes = j.mergeUniqueStrings(joined.Consumes, source.Consumes)
 		joined.Produces = j.mergeUniqueStrings(joined.Produces, source.Produces)
 		joined.Security = append(joined.Security, copySecurityRequirements(source.Security)...)
 	}
 
+	// The first document's tags are copied with the joined document.
+	merged := 0
 	if ctx.docIndex > 0 {
+		merged = len(joined.Tags)
 		joined.Tags = j.mergeTags(joined.Tags, source.Tags)
 
 		// host, basePath and schemes are settled by mountOAS2 before the merge.
@@ -430,6 +439,7 @@ func (j *Joiner) mergeOAS2Arrays(joined, source *parser.OAS2Document, ctx docume
 		// Info object is always taken from the first document
 		// Additional info sections from subsequent documents are ignored
 	}
+	j.tagFieldsInVersion(joined.Tags[merged:], source.Tags, ctx, result)
 }
 
 // mergeUniqueStrings merges two string slices, removing duplicates

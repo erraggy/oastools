@@ -195,7 +195,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 			if len(stated) > 0 {
 				if unstated := pathsReferencedAway(source.Paths); len(unstated) > 0 {
 					schemesMoved = true
-					result.AddWarning(newSchemesNotStatedWarning(docs[i].SourcePath, stated, unstated))
+					result.AddWarning(newSchemesNotStatedWarning(sourceName(docs[i].SourcePath, i), stated, unstated))
 				}
 			}
 
@@ -227,12 +227,12 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 			}
 			sources[i] = &mounted
 			if len(unfollowed) > 0 {
-				result.AddWarning(newPathServersDroppedWarning(docs[i].SourcePath, prefix, sortedServersObjects(unfollowed)))
+				result.AddWarning(newPathServersDroppedWarning(sourceName(docs[i].SourcePath, i), prefix, sortedServersObjects(unfollowed)))
 			}
 
 			result.recordFolded(i, len(sources), renames)
 			if len(renames) > 0 {
-				result.AddWarning(newPrefixFoldedWarning(docs[i].SourcePath, "basePath", source.BasePath))
+				result.AddWarning(newPrefixFoldedWarning(sourceName(docs[i].SourcePath, i), "basePath", source.BasePath))
 			}
 		}
 	}
@@ -267,7 +267,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 		lost = append(lost, "schemes")
 	}
 	if len(lost) > 0 {
-		result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, lost...))
+		result.AddWarning(newUnservedBaseWarning(sourceName(docs[0].SourcePath, 0), lost...))
 	}
 	stated := *base
 	stated.Host, stated.BasePath, stated.Schemes = host, basePath, schemes
@@ -655,11 +655,12 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 			return
 		}
 		if len(base.Servers) > 0 {
-			result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, "servers"))
+			result.AddWarning(newUnservedBaseWarning(sourceName(docs[0].SourcePath, 0), "servers"))
 		}
 		stated := *base
 		stated.Servers = lead.Servers
 		sources[0] = &stated
+		result.rootServersFrom = served[0]
 		return
 	}
 
@@ -672,6 +673,13 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 
 	for _, i := range served {
 		source, mount := sources[i], mounts[i]
+		// The servers are stated on path items, so what the joined document's
+		// version does not define is left out of them first.
+		if servers, copied := j.serversCopiedInVersion(source.Servers, documentContext{filePath: docs[i].SourcePath, docIndex: i}, result); copied {
+			view := *source
+			view.Servers = servers
+			source = &view
+		}
 		prefix := ""
 		if !onePrefix {
 			prefix = mount.prefix
@@ -693,14 +701,14 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 
 		result.recordFolded(i, len(sources), renames)
 		if len(renames) > 0 {
-			result.AddWarning(newPrefixFoldedWarning(docs[i].SourcePath, "server path", prefix))
+			result.AddWarning(newPrefixFoldedWarning(sourceName(docs[i].SourcePath, i), "server path", prefix))
 		}
 	}
 	if base := sources[0]; len(base.Servers) > 0 {
 		// The joined document states no servers: the path items of a first
 		// document with paths state them, and those of one without serve nothing.
 		if served[0] != 0 {
-			result.AddWarning(newUnservedBaseWarning(docs[0].SourcePath, "servers"))
+			result.AddWarning(newUnservedBaseWarning(sourceName(docs[0].SourcePath, 0), "servers"))
 		}
 		stated := *base
 		stated.Servers = nil

@@ -32,13 +32,15 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		sources[i] = oas3Doc
 	}
 
+	declared, version := declaredVersion(docs[0])
 	result := &JoinResult{
-		Version:       docs[0].Version,
-		OASVersion:    docs[0].OASVersion,
+		Version:       declared,
+		OASVersion:    version,
+		declared:      declared,
 		SourceFormat:  docs[0].SourceFormat,
 		Warnings:      make([]string, 0),
 		firstFilePath: docs[0].SourcePath,
-		scope:         newRenameScope(len(docs), docs[0].OASVersion),
+		scope:         newRenameScope(len(docs), version),
 	}
 
 	// Initialize collision report if enabled
@@ -57,10 +59,10 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
-		OpenAPI:           baseDoc.OpenAPI,
+		OpenAPI:           declared,
 		Info:              copyInfo(baseDoc.Info),
 		JSONSchemaDialect: baseDoc.JSONSchemaDialect,
-		Self:              joinedSelf(baseDoc, &docs[0]),
+		Self:              joinedSelf(baseDoc, version),
 		Servers:           copyServers(baseDoc.Servers),
 		Paths:             make(parser.Paths, capacity.paths),
 		Webhooks:          make(map[string]*parser.PathItem),
@@ -68,7 +70,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		Security:          copySecurityRequirements(baseDoc.Security),
 		Tags:              copyTags(baseDoc.Tags),
 		ExternalDocs:      copyExternalDocs(baseDoc.ExternalDocs),
-		OASVersion:        baseDoc.OASVersion,
+		OASVersion:        version,
 	}
 
 	// Initialize component maps
@@ -125,16 +127,27 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 			return nil, err
 		}
 		j.checkSelf(joined, oas3Doc, ctx, result)
+		// Only the first document's jsonSchemaDialect is copied into the joined
+		// document, but every one written below OAS 3.1 is reported.
+		if !j.keepDialect(oas3Doc.JSONSchemaDialect, ctx, result) && i == 0 {
+			joined.JSONSchemaDialect = ""
+		}
+		j.checkDialect(joined, oas3Doc, ctx, result)
 
 		// Merge webhooks (OAS 3.1+)
 		// In name order, so the collision reported is the same on every run.
-		for _, name := range maputil.SortedKeys(oas3Doc.Webhooks) {
+		webhooks := oas3Doc.Webhooks
+		if !j.keepWebhooks(webhooks, ctx, result) {
+			webhooks = nil
+		}
+		for _, name := range maputil.SortedKeys(webhooks) {
 			webhook := oas3Doc.Webhooks[name]
 			existingWebhook, exists := joined.Webhooks[name]
 			if exists {
 				jsonPath := fmt.Sprintf("$.webhooks.%s", name)
 				result.CollisionCount++
-				leftSource := result.originOf(sectionWebhooks, name).filePath
+				left := result.originOf(sectionWebhooks, name)
+				leftSource, leftName := left.filePath, left.name()
 
 				// Invoke collision handler if registered and applicable
 				if j.collisionHandler != nil && j.shouldInvokeHandler(CollisionTypeWebhook) {
@@ -158,7 +171,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 						result.AddWarning(NewHandlerErrorWarning(
 							jsonPath,
 							fmt.Sprintf("collision handler error: %v; using %s strategy", handlerErr, pathStrategy),
-							ctx.filePath, line, col,
+							ctx.name(), line, col,
 						))
 						// Fall through to strategy handling below
 					} else {
@@ -191,10 +204,10 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 					joined.Webhooks[name] = webhook
 					result.recordOrigin(sectionWebhooks, name, ctx)
 					line, col := j.getLocation(ctx.filePath, jsonPath)
-					result.AddWarning(NewWebhookCollisionWarning(name, "overwritten", leftSource, ctx.filePath, line, col))
+					result.AddWarning(NewWebhookCollisionWarning(name, "overwritten", leftName, ctx.name(), line, col))
 				} else {
 					line, col := j.getLocation(ctx.filePath, jsonPath)
-					result.AddWarning(NewWebhookCollisionWarning(name, "kept existing value", leftSource, ctx.filePath, line, col))
+					result.AddWarning(NewWebhookCollisionWarning(name, "kept existing value", leftName, ctx.name(), line, col))
 				}
 			} else {
 				joined.Webhooks[name] = webhook
@@ -204,7 +217,8 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 		// Merge components
 		if oas3Doc.Components != nil {
-			if err := j.mergeOAS3Components(joined.Components, oas3Doc.Components, ctx, result, graphs); err != nil {
+			components := j.componentsInVersion(oas3Doc.Components, ctx, result)
+			if err := j.mergeOAS3Components(joined.Components, components, ctx, result, graphs); err != nil {
 				return nil, err
 			}
 		}
@@ -217,10 +231,13 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 			joined.Security = append(joined.Security, copySecurityRequirements(oas3Doc.Security)...)
 		}
 
-		// Merge tags
+		// Merge tags. The first document's are copied with the joined document.
+		merged := 0
 		if i > 0 {
+			merged = len(joined.Tags)
 			joined.Tags = j.mergeTags(joined.Tags, oas3Doc.Tags)
 		}
+		j.tagFieldsInVersion(joined.Tags[merged:], oas3Doc.Tags, ctx, result)
 
 		// Info object is always taken from the first document
 		// Additional info sections from subsequent documents are ignored
@@ -282,7 +299,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	// OAS 3.0 has no webhooks field, so an empty one is cleared from a result
 	// that takes a 3.0 version from its first document. The version is the parse
 	// result's, since a document built in Go carries none of its own.
-	if (len(joined.Webhooks) == 0 && result.OASVersion < parser.OASVersion310) ||
+	if (len(joined.Webhooks) == 0 && result.OASVersion < webhooksIntroduced) ||
 		!slices.ContainsFunc(sources, func(doc *parser.OAS3Document) bool {
 			return doc.Webhooks != nil
 		}) {
@@ -296,6 +313,8 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	}) {
 		joined.Components = nil
 	}
+
+	j.rootInVersion(joined.Info, joined.ExternalDocs, joined.Servers, docs, result.rootServersFrom, result)
 
 	result.Stats = parser.GetDocumentStats(joined)
 
@@ -367,7 +386,7 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 			result.scope.registerRight(ctx.docIndex, name, effectiveName)
 
 			line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.components.schemas.%s", name))
-			result.AddWarning(NewNamespacePrefixWarning(name, effectiveName, sectionSchema, ctx.filePath, line, col))
+			result.AddWarning(NewNamespacePrefixWarning(name, effectiveName, sectionSchema, ctx.name(), line, col))
 		}
 
 		if _, exists := target[effectiveName]; exists {
@@ -376,7 +395,8 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 
 			// The left side is whichever document contributed the schema now under
 			// this name, which is the first only until something replaces it.
-			leftSource := result.originOf(sectionSchemas, effectiveName).filePath
+			left := result.originOf(sectionSchemas, effectiveName)
+			leftSource, leftName := left.filePath, left.name()
 
 			// Invoke collision handler if configured
 			if j.shouldInvokeHandler(CollisionTypeSchema) {
@@ -401,7 +421,7 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 					result.AddWarning(NewHandlerErrorWarning(
 						collision.JSONPath,
 						fmt.Sprintf("collision handler error: %v; using %s strategy", handlerErr, strategy),
-						ctx.filePath, line, col,
+						ctx.name(), line, col,
 					))
 					// Fall through to strategy switch below
 				} else {
@@ -443,7 +463,7 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 					if eqResult.Equivalent {
 						// Schemas are equivalent, keep existing and skip
 						line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.components.schemas.%s", name))
-						result.AddWarning(NewSchemaDedupWarning(effectiveName, sectionSchema, ctx.filePath, line, col))
+						result.AddWarning(NewSchemaDedupWarning(effectiveName, sectionSchema, ctx.name(), line, col))
 						j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, strategy, resolutionDeduplicated, "")
 						continue
 					}
@@ -477,7 +497,7 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 				result.scope.registerLeft(ctx.docIndex, effectiveName, newName)
 
 				line, col := j.getLocation(leftOrigin.filePath, fmt.Sprintf("$.components.schemas.%s", effectiveName))
-				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionSchema, leftOrigin.filePath, line, col, true))
+				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionSchema, leftOrigin.name(), line, col, true))
 				j.recordCollisionEvent(result, effectiveName, leftOrigin.filePath, ctx.filePath, strategy, resolutionRenamed, newName)
 
 			case StrategyDeduplicateOrRename:
@@ -501,6 +521,7 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 					label:       sectionSchema,
 					leftSource:  leftSource,
 					rightSource: ctx.filePath,
+					rightName:   ctx.name(),
 					line:        line,
 					column:      col,
 				})
@@ -520,7 +541,7 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 				result.scope.registerRight(ctx.docIndex, name, newName)
 
 				line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.components.schemas.%s", name))
-				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionSchema, ctx.filePath, line, col, false))
+				result.AddWarning(NewSchemaRenamedWarning(effectiveName, newName, sectionSchema, ctx.name(), line, col, false))
 				j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, strategy, resolutionRenamed, newName)
 
 			default:
@@ -532,11 +553,11 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 					target[effectiveName] = schema
 					result.recordOrigin(sectionSchemas, effectiveName, ctx)
 					line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.components.schemas.%s", name))
-					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "overwritten", "components.schemas", leftSource, ctx.filePath, line, col))
+					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "overwritten", "components.schemas", leftName, ctx.name(), line, col))
 					j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, strategy, resolutionKeptRight, "")
 				} else {
 					line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.components.schemas.%s", name))
-					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "kept existing value", "components.schemas", leftSource, ctx.filePath, line, col))
+					result.AddWarning(NewSchemaCollisionWarning(effectiveName, "kept existing value", "components.schemas", leftName, ctx.name(), line, col))
 					j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, strategy, resolutionKeptLeft, "")
 				}
 			}
@@ -674,7 +695,7 @@ func mergeMap[T any](j *Joiner, target, source map[string]T, section string, col
 					result.AddWarning(NewHandlerErrorWarning(
 						jsonPath,
 						fmt.Sprintf("collision handler error: %v; using %s strategy", handlerErr, strategy),
-						ctx.filePath, line, col,
+						ctx.name(), line, col,
 					))
 					// Fall through to strategy handling below
 				} else {
