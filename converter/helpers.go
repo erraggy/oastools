@@ -139,6 +139,12 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 			"Header not found in components.headers")
 		return nil
 	}
+	if header == nil {
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("Unresolved header ref: %s", ref),
+			"The header is written blank in components.headers, so there is nothing to inline")
+		return nil
+	}
 	c.addIssue(result, path,
 		fmt.Sprintf("Inlined component header ref %s", ref), SeverityInfo)
 	inlined := header.DeepCopy()

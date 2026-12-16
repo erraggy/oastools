@@ -297,6 +297,28 @@ components:
       schema: {type: string}
 `,
 		},
+		{
+			// The name is written blank, so it resolves to nothing to inline.
+			name: "name written blank",
+			source: `openapi: 3.0.3
+info:
+  title: t
+  version: "1.0.0"
+paths:
+  /a:
+    get:
+      operationId: a
+      responses:
+        "200":
+          description: OK
+          headers:
+            X-H:
+              $ref: '#/components/headers/H'
+components:
+  headers:
+    H:
+`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, headers := convertHeaderFixture(t, tc.source, "2.0")
