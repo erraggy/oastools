@@ -393,6 +393,10 @@ func (s *ServerBuilder) buildRoutes() []operationRoute {
 	routes := make([]operationRoute, 0, len(s.paths)*2)
 
 	for path, pathItem := range s.paths {
+		// A path written blank has no operation to route.
+		if pathItem == nil {
+			continue
+		}
 		routes = append(routes, s.routesFromPathItem(path, pathItem)...)
 	}
 

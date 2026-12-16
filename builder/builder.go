@@ -410,9 +410,10 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 		b.webhooksAdded[name] = struct{}{}
 	}
 
-	// Get or create PathItem for webhook
-	pathItem, exists := b.webhooks[name]
-	if !exists {
+	// Get or create PathItem for webhook. A webhook written blank holds nil,
+	// which is no Path Item to add to.
+	pathItem := b.webhooks[name]
+	if pathItem == nil {
 		pathItem = &parser.PathItem{}
 		b.webhooks[name] = pathItem
 	}
@@ -789,9 +790,10 @@ func (b *Builder) WriteFile(path string) error {
 	return nil
 }
 
-// getOrCreatePathItem gets or creates a PathItem for the given path.
+// getOrCreatePathItem gets or creates a PathItem for the given path. A path
+// written blank holds nil, which is no Path Item to add to.
 func (b *Builder) getOrCreatePathItem(path string) *parser.PathItem {
-	if pathItem, exists := b.paths[path]; exists {
+	if pathItem := b.paths[path]; pathItem != nil {
 		return pathItem
 	}
 	pathItem := &parser.PathItem{}
