@@ -469,6 +469,10 @@
 // (security, and the consumes and produces of OAS 2.0). It uses the info object
 // from the first document; subsequent info sections are ignored.
 //
+// The joined document writes paths, webhooks and components only when a
+// document wrote one, even empty: a join of documents that have no components
+// writes none, and a document's `components: {}` is kept.
+//
 // # Where Paths Are Served
 //
 // A path key is the end of a URL. The start is the host, basePath and schemes of

@@ -66,5 +66,5 @@ collisions 1: 1 reported by a collision warning, 0 not reported
 warnings 1
   warning path_collision paths./flights/search: path '/flights/search' kept existing value: <corpus>/vendored/flight-query-3.2.json -> <corpus>/vendored/flight-query-3.2.json
 paths 1  operations 0  schemas 0
-output sha256 413bdb52d702a673858d03372efbdc59c8277355f6db4d0fb889a0e99b1144ca
+output sha256 96b12bb66528b2f0014d0bd60e9637e14c58b77444256fbf85a85b32301a673a
 changes from source 0

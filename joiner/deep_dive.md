@@ -32,6 +32,8 @@ When organizations maintain multiple API specifications—whether from different
 
 The joiner supports OAS 2.0 documents merging with other 2.0 documents, and all OAS 3.x versions together (3.0.x, 3.1.x, 3.2.x). It uses the version and format (JSON or YAML) from the first document as the result format, ensuring consistency in the output.
 
+The joined document writes `paths`, `webhooks` and `components` only when a document wrote one, even empty: a join of documents that have no `components` writes none, and a document's `components: {}` is kept.
+
 [↑ Back to top](#top)
 
 ## Key Concepts

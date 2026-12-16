@@ -2,6 +2,7 @@ package joiner
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -464,4 +465,257 @@ func TestJoinEmptyWebhooksVersionFromParseResult(t *testing.T) {
 	require.True(t, ok, "document is %T", result.Document)
 	assert.NotNil(t, joined.Webhooks)
 	assert.Empty(t, joined.Webhooks)
+}
+
+// A join writes `components` only when a document wrote one, even empty, or
+// the join put something in it, and a 2.0 join writes no empty definitions,
+// parameters, responses or securityDefinitions (#788).
+func TestJoinComponentsPresence(t *testing.T) {
+	tests := []struct {
+		name  string
+		specs []string
+		// wantYAML and wantJSON are the whole joined document as written.
+		wantYAML string
+		wantJSON string
+	}{
+		{
+			name: "3.0 documents declaring none",
+			specs: []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `openapi: 3.0.3
+info:
+  title: B
+  version: "1"
+paths:
+  /b:
+    get:
+      responses:
+        "200":
+          description: ok
+`},
+			wantYAML: `openapi: 3.0.3
+info:
+    title: A
+    version: "1"
+paths:
+    /a:
+        get:
+            responses:
+                "200":
+                    description: ok
+    /b:
+        get:
+            responses:
+                "200":
+                    description: ok
+`,
+			wantJSON: `{
+  "openapi": "3.0.3",
+  "info": {"title": "A", "version": "1"},
+  "paths": {
+    "/a": {"get": {"responses": {"200": {"description": "ok"}}}},
+    "/b": {"get": {"responses": {"200": {"description": "ok"}}}}
+  }
+}`,
+		},
+		{
+			name: "3.1 documents declaring none",
+			specs: []string{`openapi: 3.1.0
+info:
+  title: A
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+webhooks:
+  ping:
+    post:
+      responses:
+        "200":
+          description: ok
+`},
+			wantYAML: `openapi: 3.1.0
+info:
+    title: A
+    version: "1"
+paths:
+    /a:
+        get:
+            responses:
+                "200":
+                    description: ok
+webhooks:
+    ping:
+        post:
+            responses:
+                "200":
+                    description: ok
+`,
+			wantJSON: `{
+  "openapi": "3.1.0",
+  "info": {"title": "A", "version": "1"},
+  "paths": {"/a": {"get": {"responses": {"200": {"description": "ok"}}}}},
+  "webhooks": {"ping": {"post": {"responses": {"200": {"description": "ok"}}}}}
+}`,
+		},
+		{
+			name: "second declares empty",
+			specs: []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `openapi: 3.0.3
+info:
+  title: B
+  version: "1"
+paths: {}
+components: {}
+`},
+			wantYAML: `openapi: 3.0.3
+info:
+    title: A
+    version: "1"
+paths:
+    /a:
+        get:
+            responses:
+                "200":
+                    description: ok
+components: {}
+`,
+			wantJSON: `{
+  "openapi": "3.0.3",
+  "info": {"title": "A", "version": "1"},
+  "paths": {"/a": {"get": {"responses": {"200": {"description": "ok"}}}}},
+  "components": {}
+}`,
+		},
+		{
+			name: "first declares schemas",
+			specs: []string{`openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: object
+`, `openapi: 3.0.3
+info:
+  title: B
+  version: "1"
+paths: {}
+`},
+			wantYAML: `openapi: 3.0.3
+info:
+    title: A
+    version: "1"
+paths: {}
+components:
+    schemas:
+        Pet:
+            type: object
+`,
+			wantJSON: `{
+  "openapi": "3.0.3",
+  "info": {"title": "A", "version": "1"},
+  "paths": {},
+  "components": {"schemas": {"Pet": {"type": "object"}}}
+}`,
+		},
+		{
+			name: "2.0 documents declaring none",
+			specs: []string{`swagger: "2.0"
+info:
+  title: A
+  version: "1"
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+`, `swagger: "2.0"
+info:
+  title: B
+  version: "1"
+paths:
+  /b:
+    get:
+      responses:
+        "200":
+          description: ok
+`},
+			wantYAML: `swagger: "2.0"
+info:
+    title: A
+    version: "1"
+paths:
+    /a:
+        get:
+            responses:
+                "200":
+                    description: ok
+    /b:
+        get:
+            responses:
+                "200":
+                    description: ok
+`,
+			wantJSON: `{
+  "swagger": "2.0",
+  "info": {"title": "A", "version": "1"},
+  "paths": {
+    "/a": {"get": {"responses": {"200": {"description": "ok"}}}},
+    "/b": {"get": {"responses": {"200": {"description": "ok"}}}}
+  }
+}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docs := make([]parser.ParseResult, 0, len(tt.specs))
+			for i, spec := range tt.specs {
+				pr, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+				require.NoError(t, err)
+				require.Empty(t, pr.Errors)
+				pr.SourcePath = fmt.Sprintf("doc%d.yaml", i)
+				docs = append(docs, *pr)
+			}
+
+			result, err := JoinWithOptions(WithParsed(docs...))
+			require.NoError(t, err)
+			assert.Empty(t, result.Warnings)
+
+			yamlOut, err := yaml.Marshal(result.Document)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantYAML, string(yamlOut))
+			jsonOut, err := json.Marshal(result.Document)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.wantJSON, string(jsonOut))
+		})
+	}
 }
