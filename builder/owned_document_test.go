@@ -371,8 +371,9 @@ func wideOAS2Document(count int) *parser.OAS2Document {
 }
 
 // A builder that owns its document allocates the same few objects whatever
-// the document holds, where a copy allocates for every object in it. Each
-// builder is kept, so none can stay on the stack.
+// the document holds, where a copy allocates for every object in it and for
+// little else: the deep copy is the only copy. Each result is kept, so none
+// can stay on the stack.
 func TestFromDocumentOwnedMakesNoCopy(t *testing.T) {
 	const count = 256
 
@@ -383,9 +384,13 @@ func TestFromDocumentOwnedMakesNoCopy(t *testing.T) {
 		require.NotSame(t, doc, kept.source3)
 		owning := testing.AllocsPerRun(10, func() { kept = FromDocument(doc, WithOwnedDocument(true)) })
 		require.Same(t, doc, kept.source3)
+		var copied *parser.OAS3Document
+		deepCopyAllocs := testing.AllocsPerRun(10, func() { copied = doc.DeepCopy() })
+		require.NotNil(t, copied)
 
 		assert.Greater(t, copying, float64(5*count), "the copy allocates for each path and schema")
 		assert.LessOrEqual(t, owning, 16.0, "the builder takes the document as given")
+		assert.LessOrEqual(t, copying, deepCopyAllocs+owning+8, "the copy is the only copy")
 	})
 
 	t.Run("OAS 2", func(t *testing.T) {
@@ -395,9 +400,13 @@ func TestFromDocumentOwnedMakesNoCopy(t *testing.T) {
 		require.NotSame(t, doc, kept.source2)
 		owning := testing.AllocsPerRun(10, func() { kept = FromOAS2Document(doc, WithOwnedDocument(true)) })
 		require.Same(t, doc, kept.source2)
+		var copied *parser.OAS2Document
+		deepCopyAllocs := testing.AllocsPerRun(10, func() { copied = doc.DeepCopy() })
+		require.NotNil(t, copied)
 
 		assert.Greater(t, copying, float64(5*count), "the copy allocates for each path and schema")
 		assert.LessOrEqual(t, owning, 16.0, "the builder takes the document as given")
+		assert.LessOrEqual(t, copying, deepCopyAllocs+owning+8, "the copy is the only copy")
 	})
 }
 
@@ -732,6 +741,98 @@ func TestFromDocumentTakesTheOtherOptions(t *testing.T) {
 						tt.check(t, got, err)
 					})
 				}
+			})
+		}
+	}
+}
+
+// A document a build returns shares the maps and objects of the builder that
+// built it, so an owned builder made from it writes into that builder.
+func TestFromDocumentOwnedWritesIntoTheBuilderThatBuiltIt(t *testing.T) {
+	first := FromDocument(fullOAS3Document())
+	built, err := first.BuildOAS3()
+	require.NoError(t, err)
+
+	second := FromDocument(built, WithOwnedDocument(true))
+	second.AddOperation(http.MethodPost, "/pets", WithOperationID("addPet"), WithResponse(http.StatusOK, struct{}{}))
+	second.AddOperation(http.MethodGet, "/owners", WithOperationID("listOwners"), WithResponse(http.StatusOK, struct{}{}))
+
+	require.NotNil(t, first.paths["/pets"].Post)
+	assert.Equal(t, "addPet", first.paths["/pets"].Post.OperationID)
+	assert.Contains(t, first.paths, "/owners")
+}
+
+// What a builder adds after a build reaches the document that build returned,
+// whether the source's schema map was filled or written empty.
+func TestBuildResultSeesLaterAdditions(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "filled",
+			spec: `openapi: 3.1.0
+info:
+  title: Pets
+  version: 1.0.0
+components:
+  schemas:
+    Pet:
+      type: object
+`,
+		},
+		{
+			name: "written empty",
+			spec: `openapi: 3.1.0
+info:
+  title: Pets
+  version: 1.0.0
+components:
+  schemas: {}
+`,
+		},
+		{
+			name: "OAS 2.0 filled",
+			spec: `swagger: '2.0'
+info:
+  title: Pets
+  version: 1.0.0
+paths: {}
+definitions:
+  Pet:
+    type: object
+`,
+		},
+		{
+			name: "OAS 2.0 written empty",
+			spec: `swagger: '2.0'
+info:
+  title: Pets
+  version: 1.0.0
+paths: {}
+definitions: {}
+`,
+		},
+	}
+	type Owner struct {
+		Name string `json:"name"`
+	}
+	for _, tt := range tests {
+		for _, mode := range modes {
+			t.Run(tt.name+" "+mode.name, func(t *testing.T) {
+				b := fromSpec(t, tt.spec, mode.owned)
+				var schemas map[string]*parser.Schema
+				if b.version == parser.OASVersion20 {
+					built, err := b.BuildOAS2()
+					require.NoError(t, err)
+					schemas = built.Definitions
+				} else {
+					built, err := b.BuildOAS3()
+					require.NoError(t, err)
+					schemas = built.Components.Schemas
+				}
+				b.RegisterTypeAs("Owner", Owner{})
+				assert.Contains(t, schemas, "Owner")
 			})
 		}
 	}

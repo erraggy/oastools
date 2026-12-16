@@ -429,7 +429,8 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 // package documentation for the full list of rules checked).
 //
 // The built document shares its maps and objects with the builder, so a
-// caller that builds again should not modify an earlier result.
+// caller that builds again should not modify an earlier result, and what the
+// builder adds afterwards can reach an earlier result.
 //
 // Beyond that the builder does not perform OAS specification validation. Use
 // the validator package to validate built documents.
@@ -498,7 +499,8 @@ func (b *Builder) BuildOAS2() (*parser.OAS2Document, error) {
 // package documentation for the full list of rules checked).
 //
 // The built document shares its maps and objects with the builder, so a
-// caller that builds again should not modify an earlier result.
+// caller that builds again should not modify an earlier result, and what the
+// builder adds afterwards can reach an earlier result.
 //
 // Beyond that the builder does not perform OAS specification validation. Use
 // the validator package to validate built documents.

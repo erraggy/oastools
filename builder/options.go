@@ -325,12 +325,9 @@ func WithSemanticDeduplication(enabled bool) BuilderOption {
 // one.
 //
 // A change to an object the given document shares with another document
-// reaches that document too. A document joiner.JoinParsed returns shares its
-// sources' objects, and a document a build returns shares the maps and objects
-// of the builder that built it. converter.ConvertParsed returns the source
-// document itself when it is already at the target version, as does the fixer
-// given WithMutableInput(true). ParseResult.Copy, a conversion to another
-// version and a fix without WithMutableInput share nothing with their input.
+// reaches that document too, so give the builder a document only when nothing
+// else still reads it or anything it holds. A document a build returns shares
+// the maps and objects of the builder that built it.
 //
 // FromDocument and FromOAS2Document themselves do not change the given
 // document. New ignores the option, since there is no document to own.

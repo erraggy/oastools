@@ -98,10 +98,10 @@
 // The builder then works on the document itself: an operation added at a path
 // the document holds goes into its Path Item, and a built document shares its
 // objects. A change to an object the document shares with another document
-// reaches that one too: a joined document shares its sources' objects, and a
-// built document shares the maps of the builder that built it. Read the result
-// from the built document; WithOwnedDocument says which of the builder's
-// writes reach the given document and which producers share:
+// reaches that one too, and a built document shares the maps and objects of
+// the builder that built it. Read the result from the built document;
+// WithOwnedDocument says which of the builder's writes reach the given
+// document:
 //
 //	b := builder.FromDocument(parsedDoc, builder.WithOwnedDocument(true))
 //
