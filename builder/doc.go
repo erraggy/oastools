@@ -92,6 +92,15 @@
 //	b.AddOperation(http.MethodPost, "/users", ...)
 //	newDoc, _ := b.BuildOAS2()
 //
+// The builder works on a deep copy of the document, so the document given is
+// left as it was. A caller that will not use the document again can skip the
+// copy, which is most of what FromDocument costs, with WithOwnedDocument(true).
+// The builder then works on the document itself, so what it does reaches that
+// document: AddOperation adds to its paths and Path Items, SetTitle changes its
+// Info, and a built document shares its objects:
+//
+//	b := builder.FromDocument(parsedDoc, builder.WithOwnedDocument(true))
+//
 // # Webhooks (OAS 3.1+)
 //
 // For OAS 3.1+ specifications, webhooks can be added using AddWebhook. A build

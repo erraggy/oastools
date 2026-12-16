@@ -8,7 +8,8 @@ import (
 )
 
 // BuilderOption configures a Builder instance.
-// Options are applied when creating a new Builder with New().
+// Options are applied when creating a new Builder with New(), FromDocument()
+// or FromOAS2Document().
 type BuilderOption func(*builderConfig)
 
 // SchemaFieldProcessor is called for each struct field during schema generation.
@@ -42,6 +43,7 @@ type builderConfig struct {
 	templateError         error // Stores template parse errors for Build() to return
 	semanticDeduplication bool  // Enable semantic schema deduplication
 	schemaFieldProcessor  SchemaFieldProcessor
+	ownedDocument         bool // FromDocument and FromOAS2Document use the given document, not a copy
 }
 
 // defaultBuilderConfig returns a new builderConfig with default values.
@@ -49,12 +51,22 @@ type builderConfig struct {
 // produces "package.TypeName" format, and GenericNamingUnderscore replaces
 // brackets with underscores.
 //
-// This function is used by New() when processing BuilderOptions.
+// This function is used by newBuilderConfig when processing BuilderOptions.
 func defaultBuilderConfig() *builderConfig {
 	return &builderConfig{
 		namingStrategy: SchemaNamingDefault,
 		genericConfig:  DefaultGenericNamingConfig(),
 	}
+}
+
+// newBuilderConfig returns the default configuration with opts applied in
+// order.
+func newBuilderConfig(opts []BuilderOption) *builderConfig {
+	cfg := defaultBuilderConfig()
+	for _, opt := range opts {
+		opt(cfg)
+	}
+	return cfg
 }
 
 // WithSchemaNaming sets a built-in schema naming strategy.
@@ -278,6 +290,35 @@ func WithGenericApplyBaseCasing(apply bool) BuilderOption {
 func WithSemanticDeduplication(enabled bool) BuilderOption {
 	return func(cfg *builderConfig) {
 		cfg.semanticDeduplication = enabled
+	}
+}
+
+// WithOwnedDocument tells FromDocument and FromOAS2Document, when owned is
+// true, that the caller hands the given document over to the builder, so the
+// builder uses the document itself instead of a deep copy of it (#769). The
+// copy is the default, and it is most of what FromDocument costs, since it
+// allocates for every object the document holds.
+//
+// With it, the caller gives up the document: nothing the builder does is kept
+// from it. AddOperation adds to the Path Items it holds and to its paths map,
+// SetTitle and the other Info setters change its Info, RegisterType and the
+// Add methods for components add to its component maps, AddTag and AddServer
+// may write into the arrays behind its tags and servers, deduplication
+// rewrites the references in it, and every document a build returns shares
+// its objects. Read the result through the built document rather than the one
+// given, and do not change the given document while the builder is in use.
+// FromDocument and FromOAS2Document themselves do not change it.
+//
+// New ignores it, since there is no document to own.
+//
+// Example:
+//
+//	parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
+//	doc, _ := parsed.OAS3Document()
+//	spec := builder.FromDocument(doc, builder.WithOwnedDocument(true))
+func WithOwnedDocument(owned bool) BuilderOption {
+	return func(cfg *builderConfig) {
+		cfg.ownedDocument = owned
 	}
 }
 

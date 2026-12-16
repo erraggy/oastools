@@ -221,6 +221,7 @@ result, err := spec.BuildResult()
 | Custom templates | `builder.WithSchemaNameTemplate("API{{pascal .Type}}")` |
 | Deduplication | `builder.WithSemanticDeduplication(true)` |
 | From existing doc | `builder.FromDocument(existingDoc)` |
+| From a doc not used again | `builder.FromDocument(existingDoc, builder.WithOwnedDocument(true))` |
 
 ---
 
