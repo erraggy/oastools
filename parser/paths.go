@@ -191,6 +191,9 @@ func (r *Responses) defaultValue() (any, bool) {
 // varies between runs of the same binary makes any diff of the output useless
 // (#425).
 func (r *Responses) MarshalYAML() (any, error) {
+	if r == nil {
+		return nil, nil
+	}
 	out := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 
 	appendPair := func(key string, value any) error {

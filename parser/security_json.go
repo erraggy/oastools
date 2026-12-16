@@ -11,6 +11,9 @@ import (
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (ss *SecurityScheme) MarshalJSON() ([]byte, error) {
+	if ss == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(ss.Extra) == 0 {
 		type Alias SecurityScheme
@@ -91,6 +94,9 @@ func (ss *SecurityScheme) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (of *OAuthFlows) MarshalJSON() ([]byte, error) {
+	if of == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(of.Extra) == 0 {
 		type Alias OAuthFlows
@@ -142,6 +148,9 @@ func (of *OAuthFlows) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (of *OAuthFlow) MarshalJSON() ([]byte, error) {
+	if of == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(of.Extra) == 0 {
 		type Alias OAuthFlow

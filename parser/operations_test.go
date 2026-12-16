@@ -79,3 +79,13 @@ webhooks:
 	}
 	assert.NotContains(t, joined, "paths.webhooks", "a webhook is not under paths")
 }
+
+// A path written with no value is held as a nil Path Item, which has no
+// operations at any version, and no operation of it is additional.
+func TestNilPathItemHasNoOperations(t *testing.T) {
+	for _, version := range []OASVersion{OASVersion20, OASVersion300, OASVersion310, OASVersion320} {
+		assert.Empty(t, GetOperations(nil, version), version.String())
+	}
+	assert.Equal(t, "get", OperationPathSegment(nil, "get", nil))
+	assert.Equal(t, "PURGE", OperationPathSegment(nil, "PURGE", &Operation{}))
+}

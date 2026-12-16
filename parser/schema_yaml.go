@@ -196,6 +196,9 @@ func yamlKindName(k yaml.Kind) string {
 // case that permits nothing. Every other field is dropped, since a boolean
 // schema has no keywords.
 func (s *Schema) MarshalYAML() (any, error) {
+	if s == nil {
+		return nil, nil
+	}
 	if b, ok := s.IsBool(); ok {
 		return b, nil
 	}
@@ -209,6 +212,9 @@ func (s *Schema) MarshalYAML() (any, error) {
 // document is not silently rewritten into the OAS 3.x object form. Mapping and
 // Extra have no representation in that form and are dropped.
 func (d *Discriminator) MarshalYAML() (any, error) {
+	if d == nil {
+		return nil, nil
+	}
 	if d.StringForm {
 		return d.PropertyName, nil
 	}

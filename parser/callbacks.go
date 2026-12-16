@@ -92,6 +92,9 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 // CallbackRefs back into the single `callbacks` object and writing a non-nil
 // empty Security, Consumes or Produces as `[]`, which the omitempty tags drop.
 func (o *Operation) MarshalYAML() (any, error) {
+	if o == nil {
+		return nil, nil
+	}
 	type Alias Operation
 	out, err := marshalYAMLWithCallbackRefs((*Alias)(o), o.Callbacks, o.CallbackRefs, operationYAMLOrder)
 	emptySecurity := o.Security != nil && len(o.Security) == 0
@@ -141,6 +144,9 @@ func (c *Components) UnmarshalYAML(node *yaml.Node) error {
 // MarshalYAML implements custom YAML marshaling for Components, merging
 // CallbackRefs back into the single `callbacks` object.
 func (c *Components) MarshalYAML() (any, error) {
+	if c == nil {
+		return nil, nil
+	}
 	type Alias Components
 	return marshalYAMLWithCallbackRefs((*Alias)(c), c.Callbacks, c.CallbackRefs, componentsYAMLOrder)
 }

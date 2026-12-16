@@ -13,6 +13,9 @@ import (
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (s *Schema) MarshalJSON() ([]byte, error) {
+	if s == nil {
+		return []byte("null"), nil
+	}
 	// The bare-boolean form has no keywords, so it round-trips as the scalar it
 	// came from rather than as an object. See Schema.BoolForm.
 	if b, ok := s.IsBool(); ok {
@@ -195,6 +198,9 @@ func promoteSchemaOrBool(v any) (any, error) {
 // When StringForm is set the OAS 2.0 bare-string form is emitted instead, so a
 // 2.0 document is not silently rewritten into the OAS 3.x object form.
 func (d *Discriminator) MarshalJSON() ([]byte, error) {
+	if d == nil {
+		return []byte("null"), nil
+	}
 	// OAS 2.0: a bare string naming the property. Mapping and Extra have no
 	// representation in this form and are dropped.
 	if d.StringForm {
@@ -254,6 +260,9 @@ func (d *Discriminator) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (x *XML) MarshalJSON() ([]byte, error) {
+	if x == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(x.Extra) == 0 {
 		type Alias XML
