@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -880,26 +879,25 @@ func FromDocument(doc *parser.OAS3Document, opts ...BuilderOption) *Builder {
 	b.tags = doc.Tags
 	b.security = doc.Security
 	b.externalDocs = doc.ExternalDocs
-	owned := cfg.ownedDocument
-	b.paths = takeMap(b.paths, doc.Paths, owned)
-	b.webhooks = takeMap(b.webhooks, doc.Webhooks, owned)
+	b.paths = takeMap(b.paths, doc.Paths)
+	b.webhooks = takeMap(b.webhooks, doc.Webhooks)
 	if doc.Components != nil {
-		b.schemas = takeMap(b.schemas, doc.Components.Schemas, owned)
-		b.responses = takeMap(b.responses, doc.Components.Responses, owned)
-		b.parameters = takeMap(b.parameters, doc.Components.Parameters, owned)
-		b.securitySchemes = takeMap(b.securitySchemes, doc.Components.SecuritySchemes, owned)
+		b.schemas = takeMap(b.schemas, doc.Components.Schemas)
+		b.responses = takeMap(b.responses, doc.Components.Responses)
+		b.parameters = takeMap(b.parameters, doc.Components.Parameters)
+		b.securitySchemes = takeMap(b.securitySchemes, doc.Components.SecuritySchemes)
 	}
 	return b
 }
 
 // takeMap returns the map a builder made from a document keeps: the
-// document's own map when the builder owns the document and it has one, and
-// otherwise dst holding a copy of its entries.
-func takeMap[M ~map[K]V, K comparable, V any](dst, src M, owned bool) M {
-	if owned && src != nil {
+// document's own map when it has one, and dst otherwise. Unless
+// WithOwnedDocument is set the document is the builder's own deep copy, so no
+// one else holds the map.
+func takeMap[M ~map[K]V, K comparable, V any](dst, src M) M {
+	if src != nil {
 		return src
 	}
-	maps.Copy(dst, src)
 	return dst
 }
 
@@ -936,12 +934,11 @@ func FromOAS2Document(doc *parser.OAS2Document, opts ...BuilderOption) *Builder 
 	b.tags = doc.Tags
 	b.security = doc.Security
 	b.externalDocs = doc.ExternalDocs
-	owned := cfg.ownedDocument
-	b.paths = takeMap(b.paths, doc.Paths, owned)
-	b.schemas = takeMap(b.schemas, doc.Definitions, owned)
-	b.parameters = takeMap(b.parameters, doc.Parameters, owned)
-	b.responses = takeMap(b.responses, doc.Responses, owned)
-	b.securitySchemes = takeMap(b.securitySchemes, doc.SecurityDefinitions, owned)
+	b.paths = takeMap(b.paths, doc.Paths)
+	b.schemas = takeMap(b.schemas, doc.Definitions)
+	b.parameters = takeMap(b.parameters, doc.Parameters)
+	b.responses = takeMap(b.responses, doc.Responses)
+	b.securitySchemes = takeMap(b.securitySchemes, doc.SecurityDefinitions)
 	return b
 }
 
