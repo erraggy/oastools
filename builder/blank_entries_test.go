@@ -68,6 +68,7 @@ paths:
 		for _, mode := range modes {
 			t.Run(tt.name+" "+mode.name, func(t *testing.T) {
 				b := fromSpec(t, tt.spec, mode.owned)
+				requireBlank(t, b.paths, "/pets")
 				b.AddOperation(http.MethodPost, "/pets", WithOperationID("addPet"), WithResponse(http.StatusOK, struct{}{}))
 
 				var paths parser.Paths
@@ -90,8 +91,8 @@ paths:
 	}
 }
 
-// A webhook added under a name an owned document wrote blank goes into a new
-// Path Item. The default copy holds no blank webhook (#827).
+// A webhook added under a name the document wrote blank goes into a new Path
+// Item.
 func TestAddWebhookAtABlankWebhook(t *testing.T) {
 	spec := `openapi: 3.1.0
 info:
@@ -100,20 +101,23 @@ info:
 webhooks:
   petAdded:
 `
-	b := fromSpec(t, spec, true)
-	require.Contains(t, b.webhooks, "petAdded")
-	require.Nil(t, b.webhooks["petAdded"])
-	b.AddWebhook("petAdded", http.MethodPost, WithOperationID("onPetAdded"), WithResponse(http.StatusOK, struct{}{}))
-	built, err := b.BuildOAS3()
-	require.NoError(t, err)
-	require.NotNil(t, built.Webhooks["petAdded"])
-	require.NotNil(t, built.Webhooks["petAdded"].Post)
-	assert.Equal(t, "onPetAdded", built.Webhooks["petAdded"].Post.OperationID)
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
+			b := fromSpec(t, spec, mode.owned)
+			requireBlank(t, b.webhooks, "petAdded")
+			b.AddWebhook("petAdded", http.MethodPost, WithOperationID("onPetAdded"), WithResponse(http.StatusOK, struct{}{}))
+			built, err := b.BuildOAS3()
+			require.NoError(t, err)
+			require.NotNil(t, built.Webhooks["petAdded"])
+			require.NotNil(t, built.Webhooks["petAdded"].Post)
+			assert.Equal(t, "onPetAdded", built.Webhooks["petAdded"].Post.OperationID)
+		})
+	}
 }
 
-// An owned document's blank webhook the builder did not touch is written back
-// blank.
-func TestOwnedDocumentKeepsABlankWebhook(t *testing.T) {
+// A blank webhook the builder did not touch is written back blank, whether the
+// builder owns the document or copies it.
+func TestBuilderKeepsABlankWebhook(t *testing.T) {
 	spec := `openapi: 3.1.0
 info:
   title: Pets
@@ -121,12 +125,25 @@ info:
 webhooks:
   untouched:
 `
-	b := fromSpec(t, spec, true)
-	b.AddWebhook("petAdded", http.MethodPost, WithOperationID("onPetAdded"), WithResponse(http.StatusOK, struct{}{}))
-	built, err := b.BuildOAS3()
-	require.NoError(t, err)
-	assert.Contains(t, built.Webhooks, "untouched")
-	assert.Nil(t, built.Webhooks["untouched"])
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
+			b := fromSpec(t, spec, mode.owned)
+			requireBlank(t, b.webhooks, "untouched")
+			b.AddWebhook("petAdded", http.MethodPost, WithOperationID("onPetAdded"), WithResponse(http.StatusOK, struct{}{}))
+			built, err := b.BuildOAS3()
+			require.NoError(t, err)
+			assert.Contains(t, built.Webhooks, "untouched")
+			assert.Nil(t, built.Webhooks["untouched"])
+		})
+	}
+}
+
+// requireBlank fails unless m holds key with a nil value, which is how the
+// builder holds an entry the document wrote blank in either mode.
+func requireBlank[V any](t *testing.T, m map[string]*V, key string) {
+	t.Helper()
+	require.Contains(t, m, key)
+	require.Nil(t, m[key])
 }
 
 // A server built from a document with a blank path routes the other paths and
@@ -172,7 +189,9 @@ paths:
 	for _, tt := range tests {
 		for _, mode := range modes {
 			t.Run(tt.name+" "+mode.name, func(t *testing.T) {
-				server := FromBuilder(fromSpec(t, tt.spec, mode.owned))
+				b := fromSpec(t, tt.spec, mode.owned)
+				requireBlank(t, b.paths, "/blank")
+				server := FromBuilder(b)
 				server.Handle(http.MethodGet, "/pets", func(_ context.Context, _ *Request) Response {
 					return JSON(http.StatusOK, map[string]string{})
 				})
@@ -196,9 +215,8 @@ type BlankEmbedder struct {
 	Name string `json:"name"`
 }
 
-// A type that embeds itself, registered under the name of a schema an owned
-// document wrote blank, is generated from its fields. The default copy holds
-// no blank schema (#827).
+// A type that embeds itself, registered under the name of a schema the
+// document wrote blank, is generated from its fields.
 func TestRegisterTypeEmbeddingItselfOverABlankSchema(t *testing.T) {
 	spec := `openapi: 3.1.0
 info:
@@ -208,15 +226,18 @@ components:
   schemas:
     builder.BlankEmbedder:
 `
-	b := fromSpec(t, spec, true)
-	require.Contains(t, b.schemas, "builder.BlankEmbedder")
-	require.Nil(t, b.schemas["builder.BlankEmbedder"])
-	ref := b.RegisterType(BlankEmbedder{})
-	assert.Equal(t, "#/components/schemas/builder.BlankEmbedder", ref.Ref)
-	built, err := b.BuildOAS3()
-	require.NoError(t, err)
-	require.NotNil(t, built.Components.Schemas["builder.BlankEmbedder"])
-	assert.Contains(t, built.Components.Schemas["builder.BlankEmbedder"].Properties, "name")
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
+			b := fromSpec(t, spec, mode.owned)
+			requireBlank(t, b.schemas, "builder.BlankEmbedder")
+			ref := b.RegisterType(BlankEmbedder{})
+			assert.Equal(t, "#/components/schemas/builder.BlankEmbedder", ref.Ref)
+			built, err := b.BuildOAS3()
+			require.NoError(t, err)
+			require.NotNil(t, built.Components.Schemas["builder.BlankEmbedder"])
+			assert.Contains(t, built.Components.Schemas["builder.BlankEmbedder"].Properties, "name")
+		})
+	}
 }
 
 // isNilEntry reports whether entry is a nil pointer or a nil map, which is
@@ -363,6 +384,9 @@ securityDefinitions:
 	for _, tt := range tests {
 		for _, mode := range modes {
 			t.Run(tt.name+" "+mode.name, func(t *testing.T) {
+				parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+				require.NoError(t, err)
+				want := blankEntries(parsed.Document)
 				b := fromSpec(t, tt.spec, mode.owned, WithSemanticDeduplication(true))
 				var held []string
 				if b.source2 != nil {
@@ -370,6 +394,7 @@ securityDefinitions:
 				} else {
 					held = blankEntries(b.source3)
 				}
+				assert.ElementsMatch(t, want, held, "the builder holds every blank entry the document wrote")
 				b.RegisterTypeAs("Owner", Owner{})
 				b.AddParameter("Q", "query", "q", 0)
 				b.AddResponse("Gone", "gone", nil)
@@ -377,7 +402,7 @@ securityDefinitions:
 				b.AddTag("owners")
 				b.AddOperation(http.MethodGet, "/owners", WithOperationID("listOwners"), WithResponse(http.StatusOK, Owner{}))
 
-				_, err := b.MarshalYAML()
+				_, err = b.MarshalYAML()
 				require.NoError(t, err)
 				_, err = b.MarshalJSON()
 				require.NoError(t, err)
