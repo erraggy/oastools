@@ -9,17 +9,16 @@
 ```go
 func BenchmarkOperation(b *testing.B) {
     // Setup (parsing, creating instances, etc.)
-    source, _ := parser.ParseWithOptions(
+    source, err := parser.ParseWithOptions(
         parser.WithFilePath("file.yaml"),
         parser.WithValidateStructure(true),
     )
+    require.NoError(b, err)
 
     b.ReportAllocs()
     for b.Loop() {  // ✅ Modern Go 1.24+ pattern
         _, err := Operation(source)
-        if err != nil {
-            b.Fatal(err)
-        }
+        require.NoError(b, err)
     }
 }
 ```

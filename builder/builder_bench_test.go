@@ -309,8 +309,8 @@ func BenchmarkBuilderFormParams(b *testing.B) {
 
 // BenchmarkBuilderFromDocument benchmarks making a builder from a document
 // with 256 entries in each map the builder takes and building it, with the
-// default copy and with WithOwnedDocument(true). Nothing in the loop writes through the builder, so
-// the owned document is the same at every iteration.
+// default copy and with WithOwnedDocument(true). Nothing in the loop writes
+// through the builder, so the owned document is the same at every iteration.
 func BenchmarkBuilderFromDocument(b *testing.B) {
 	const count = 256
 	oas3, oas2 := wideOAS3Document(count), wideOAS2Document(count)

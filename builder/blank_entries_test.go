@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -12,18 +14,18 @@ import (
 )
 
 // fromSpec parses spec and makes a builder from it with FromDocument or
-// FromOAS2Document, owning the document when owned is set.
-func fromSpec(t *testing.T, spec string, owned bool) *Builder {
+// FromOAS2Document and opts, owning the document when owned is set.
+func fromSpec(t *testing.T, spec string, owned bool, opts ...BuilderOption) *Builder {
 	t.Helper()
 	result, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
 	require.NoError(t, err)
 	require.Empty(t, result.Errors)
 	if doc, ok := result.OAS2Document(); ok {
-		return FromOAS2Document(doc, WithOwnedDocument(owned))
+		return FromOAS2Document(doc, append(opts, WithOwnedDocument(owned))...)
 	}
 	doc, ok := result.OAS3Document()
 	require.True(t, ok)
-	return FromDocument(doc, WithOwnedDocument(owned))
+	return FromDocument(doc, append(opts, WithOwnedDocument(owned))...)
 }
 
 // modes names the two ways a builder takes its document.
@@ -220,9 +222,49 @@ components:
 	}
 }
 
+// isNilEntry reports whether entry is a nil pointer or a nil map, which is
+// what a blank entry decodes to.
+func isNilEntry(entry reflect.Value) bool {
+	return (entry.Kind() == reflect.Pointer || entry.Kind() == reflect.Map) && entry.IsNil()
+}
+
+// blankEntries returns where v, a document, holds nil in a map or list at its
+// top level or in its components, such as "Paths./blank",
+// "Components.Schemas.Blank", "Tags[0]" or "Security[0]".
+func blankEntries(v any) []string {
+	var found []string
+	var visit func(value reflect.Value, prefix string)
+	visit = func(value reflect.Value, prefix string) {
+		for i := range value.NumField() {
+			field, name := value.Field(i), prefix+value.Type().Field(i).Name
+			switch field.Kind() {
+			case reflect.Map:
+				for _, key := range field.MapKeys() {
+					if entry := field.MapIndex(key); isNilEntry(entry) {
+						found = append(found, name+"."+key.String())
+					}
+				}
+			case reflect.Slice:
+				for j := range field.Len() {
+					if entry := field.Index(j); isNilEntry(entry) {
+						found = append(found, name+"["+strconv.Itoa(j)+"]")
+					}
+				}
+			case reflect.Pointer:
+				if name == "Components" && !field.IsNil() {
+					visit(field.Elem(), "Components.")
+				}
+			}
+		}
+	}
+	visit(reflect.ValueOf(v).Elem(), "")
+	return found
+}
+
 // A document with a blank entry in each map and list the builder reads builds,
 // deduplicates, writes and serves after the builder adds to each kind of
-// entry, and the blank entries the builder did not touch stay blank.
+// entry, and every blank entry the builder holds in a map or list at the top
+// level or in components, and did not touch, is written back blank.
 func TestBlankEntriesEverywhere(t *testing.T) {
 	type Owner struct {
 		Name string `json:"name"`
@@ -324,8 +366,13 @@ securityDefinitions:
 	for _, tt := range tests {
 		for _, mode := range modes {
 			t.Run(tt.name+" "+mode.name, func(t *testing.T) {
-				b := fromSpec(t, tt.spec, mode.owned)
-				b.dedupeEnabled = true
+				b := fromSpec(t, tt.spec, mode.owned, WithSemanticDeduplication(true))
+				var held []string
+				if b.source2 != nil {
+					held = blankEntries(b.source2)
+				} else {
+					held = blankEntries(b.source3)
+				}
 				b.RegisterTypeAs("Owner", Owner{})
 				b.AddParameter("Q", "query", "q", 0)
 				b.AddResponse("Gone", "gone", nil)
@@ -340,17 +387,18 @@ securityDefinitions:
 				_, err = FromBuilder(b).BuildServer()
 				require.NoError(t, err)
 
+				var written []string
 				if b.version == parser.OASVersion20 {
 					built, err := b.BuildOAS2()
 					require.NoError(t, err)
-					assert.Nil(t, built.Paths["/blank"])
-					assert.Contains(t, built.Paths, "/blank")
-					return
+					written = blankEntries(built)
+				} else {
+					built, err := b.BuildOAS3()
+					require.NoError(t, err)
+					written = blankEntries(built)
 				}
-				built, err := b.BuildOAS3()
-				require.NoError(t, err)
-				assert.Nil(t, built.Paths["/blank"])
-				assert.Contains(t, built.Paths, "/blank")
+				assert.Contains(t, held, "Paths./blank")
+				assert.Subset(t, written, held)
 			})
 		}
 	}

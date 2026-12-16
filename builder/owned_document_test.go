@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -561,88 +562,175 @@ func TestFromDocumentOwnedAddsToTheGivenMaps(t *testing.T) {
 	}
 }
 
-// The other options configure a builder made from a document as they
-// configure one made with New, whether or not it owns the document.
+// OptionAddress and OptionPage are the types TestFromDocumentTakesTheOtherOptions
+// registers.
+type OptionAddress struct {
+	City string `json:"city"`
+}
+
+// OptionLocation has the shape of OptionAddress.
+type OptionLocation struct {
+	City string `json:"city"`
+}
+
+// OptionPage is a generic type, named by the generic naming options.
+type OptionPage[T any] struct {
+	Items []T `json:"items"`
+}
+
+// Every option configures a builder made from a document as it configures one
+// made with New, whether or not it owns the document. Each field of
+// builderConfig has a case, and a field with none fails the test.
 func TestFromDocumentTakesTheOtherOptions(t *testing.T) {
-	type Address struct {
-		City string `json:"city"`
-	}
-	type Location struct {
-		City string `json:"city"`
+	describe := func(_ *parser.Schema, _ reflect.StructField) *parser.Schema {
+		return &parser.Schema{Type: "string", Description: "processed"}
 	}
 	tests := []struct {
-		name string
-		opts []BuilderOption
-		use  func(b *Builder)
+		name   string
+		fields []string
+		opts   []BuilderOption
+		use    func(b *Builder)
+		check  func(t *testing.T, schemas map[string]*parser.Schema, err error)
 	}{
 		{
-			name: "naming strategy",
-			opts: []BuilderOption{WithSchemaNaming(SchemaNamingPascalCase)},
-			use:  func(b *Builder) { b.RegisterType(Address{}) },
-		},
-		{
-			name: "semantic deduplication",
-			opts: []BuilderOption{WithSemanticDeduplication(true)},
-			use: func(b *Builder) {
-				b.RegisterType(Address{})
-				b.RegisterType(Location{})
+			name:   "naming strategy",
+			fields: []string{"namingStrategy"},
+			opts:   []BuilderOption{WithSchemaNaming(SchemaNamingPascalCase)},
+			use:    func(b *Builder) { b.RegisterType(OptionAddress{}) },
+			check: func(t *testing.T, schemas map[string]*parser.Schema, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"BuilderOptionAddress"}, slices.Sorted(maps.Keys(schemas)))
 			},
 		},
 		{
-			name: "template error",
-			opts: []BuilderOption{WithSchemaNameTemplate("{{")},
-			use:  func(b *Builder) { b.RegisterType(Address{}) },
+			name:   "naming template",
+			fields: []string{"namingTemplate"},
+			opts:   []BuilderOption{WithSchemaNameTemplate("T_{{.Type}}")},
+			use:    func(b *Builder) { b.RegisterType(OptionAddress{}) },
+			check: func(t *testing.T, schemas map[string]*parser.Schema, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"T_OptionAddress"}, slices.Sorted(maps.Keys(schemas)))
+			},
+		},
+		{
+			name:   "template error",
+			fields: []string{"templateError"},
+			opts:   []BuilderOption{WithSchemaNameTemplate("{{")},
+			use:    func(b *Builder) { b.RegisterType(OptionAddress{}) },
+			check: func(t *testing.T, _ map[string]*parser.Schema, err error) {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "configuration error")
+			},
+		},
+		{
+			name:   "naming function",
+			fields: []string{"namingFunc"},
+			opts: []BuilderOption{WithSchemaNameFunc(func(ctx SchemaNameContext) string {
+				return "F_" + ctx.Type
+			})},
+			use: func(b *Builder) { b.RegisterType(OptionAddress{}) },
+			check: func(t *testing.T, schemas map[string]*parser.Schema, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"F_OptionAddress"}, slices.Sorted(maps.Keys(schemas)))
+			},
+		},
+		{
+			name:   "type naming function",
+			fields: []string{"typeNameFunc"},
+			opts: []BuilderOption{WithSchemaTypeNameFunc(func(t reflect.Type) (string, bool) {
+				return "TN_" + t.Name(), true
+			})},
+			use: func(b *Builder) { b.RegisterType(OptionAddress{}) },
+			check: func(t *testing.T, schemas map[string]*parser.Schema, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"TN_OptionAddress"}, slices.Sorted(maps.Keys(schemas)))
+			},
+		},
+		{
+			name:   "generic naming",
+			fields: []string{"genericConfig"},
+			opts:   []BuilderOption{WithSchemaNaming(SchemaNamingTypeOnly), WithGenericNaming(GenericNamingOf)},
+			use:    func(b *Builder) { b.RegisterType(OptionPage[OptionAddress]{}) },
+			check: func(t *testing.T, schemas map[string]*parser.Schema, err error) {
+				require.NoError(t, err)
+				assert.Contains(t, schemas, "OptionPageOfOptionAddress")
+			},
+		},
+		{
+			name:   "semantic deduplication",
+			fields: []string{"semanticDeduplication"},
+			opts:   []BuilderOption{WithSemanticDeduplication(true)},
+			use: func(b *Builder) {
+				b.RegisterType(OptionAddress{})
+				b.RegisterType(OptionLocation{})
+			},
+			check: func(t *testing.T, schemas map[string]*parser.Schema, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"builder.OptionAddress"}, slices.Sorted(maps.Keys(schemas)))
+			},
+		},
+		{
+			name:   "field processor",
+			fields: []string{"schemaFieldProcessor"},
+			opts:   []BuilderOption{WithSchemaFieldProcessor(describe)},
+			use:    func(b *Builder) { b.RegisterType(OptionAddress{}) },
+			check: func(t *testing.T, schemas map[string]*parser.Schema, err error) {
+				require.NoError(t, err)
+				require.Contains(t, schemas, "builder.OptionAddress")
+				require.Contains(t, schemas["builder.OptionAddress"].Properties, "city")
+				assert.Equal(t, "processed", schemas["builder.OptionAddress"].Properties["city"].Description)
+			},
 		},
 	}
-	// schemaNames builds b and returns the names of its schemas, or the
-	// build's error.
-	schemaNames := func(b *Builder) ([]string, error) {
+
+	covered := []string{"ownedDocument"}
+	for _, tt := range tests {
+		covered = append(covered, tt.fields...)
+	}
+	var fields []string
+	for field := range reflect.TypeFor[builderConfig]().Fields() {
+		fields = append(fields, field.Name)
+	}
+	require.ElementsMatch(t, fields, slices.Compact(slices.Sorted(slices.Values(covered))),
+		"every builderConfig field needs a case")
+
+	// schemas builds b and returns its schemas, or the build's error.
+	schemas := func(b *Builder) (map[string]*parser.Schema, error) {
 		if b.version == parser.OASVersion20 {
 			built, err := b.BuildOAS2()
 			if err != nil {
 				return nil, err
 			}
-			return slices.Sorted(maps.Keys(built.Definitions)), nil
+			return built.Definitions, nil
 		}
 		built, err := b.BuildOAS3()
 		if err != nil {
 			return nil, err
 		}
-		return slices.Sorted(maps.Keys(built.Components.Schemas)), nil
+		if built.Components == nil {
+			return nil, nil
+		}
+		return built.Components.Schemas, nil
 	}
+	info := func() *parser.Info { return &parser.Info{Title: "Places", Version: "1.0.0"} }
 	for _, tt := range tests {
 		for _, mode := range modes {
 			t.Run(tt.name+" "+mode.name, func(t *testing.T) {
 				opts := append(slices.Clone(tt.opts), WithOwnedDocument(mode.owned))
-				info := &parser.Info{Title: "Places", Version: "1.0.0"}
-				for _, pair := range []struct {
-					name    string
-					version parser.OASVersion
-					fromD   *Builder
+				for _, made := range []struct {
+					name string
+					b    *Builder
 				}{
-					{
-						name:    "OAS 3",
-						version: parser.OASVersion310,
-						fromD:   FromDocument(&parser.OAS3Document{OpenAPI: "3.1.0", Info: info}, opts...),
-					},
-					{
-						name:    "OAS 2",
-						version: parser.OASVersion20,
-						fromD:   FromOAS2Document(&parser.OAS2Document{Swagger: "2.0", Info: info}, opts...),
-					},
+					{name: "New OAS 3", b: New(parser.OASVersion310, tt.opts...).SetInfo(info())},
+					{name: "New OAS 2", b: New(parser.OASVersion20, tt.opts...).SetInfo(info())},
+					{name: "FromDocument", b: FromDocument(&parser.OAS3Document{OpenAPI: "3.1.0", Info: info()}, opts...)},
+					{name: "FromOAS2Document", b: FromOAS2Document(&parser.OAS2Document{Swagger: "2.0", Info: info()}, opts...)},
 				} {
-					fromNew := New(pair.version, tt.opts...)
-					fromNew.SetInfo(info)
-					tt.use(fromNew)
-					tt.use(pair.fromD)
-					want, wantErr := schemaNames(fromNew)
-					got, gotErr := schemaNames(pair.fromD)
-					assert.Equal(t, want, got, pair.name)
-					if wantErr == nil {
-						assert.NoError(t, gotErr, pair.name)
-					} else {
-						assert.EqualError(t, gotErr, wantErr.Error(), pair.name)
-					}
+					t.Run(made.name, func(t *testing.T) {
+						tt.use(made.b)
+						got, err := schemas(made.b)
+						tt.check(t, got, err)
+					})
 				}
 			})
 		}
