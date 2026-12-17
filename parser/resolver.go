@@ -565,8 +565,9 @@ func unescapeJSONPointer(token string) string {
 // When the resolved document would hold more values than the node limit, nest
 // deeper than the depth limit, or name more external documents than the cache
 // holds, doc is left exactly as written. The values are counted before anything
-// is copied, a $ref left in place counting as one; a document past both the node
-// and the depth limit reports the node limit. The cache limit counts every
+// is copied, a $ref left in place counting as one, and followed only as deep as
+// the depth limit, a value past it counting as one; a document past both limits
+// reports the node limit when that count passes it. The cache limit counts every
 // distinct document the references name, whether it loads or not.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
@@ -595,8 +596,8 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 
 	// Count first, building nothing. The node limit is reported when the count
 	// passes it, and the depth limit otherwise: the count stops at the node
-	// limit, but never at the depth limit, so which one a document passes does
-	// not depend on where the walk was.
+	// limit, and at the depth limit counts each value past it as one, so which
+	// limit a document passes does not depend on where the walk was.
 	_, err := p.resolveRoot(doc)
 	switch {
 	case err != nil:

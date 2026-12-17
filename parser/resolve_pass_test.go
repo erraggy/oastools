@@ -26,7 +26,10 @@ import (
 //
 // It also tracks the depth each value would sit at, the way the depth limit
 // measures it: a value one level below its parent, and the target that
-// replaces a $ref one level below where the $ref sat.
+// replaces a $ref one level below where the $ref sat. With a cut, it counts
+// the values the way the node limit counts them when the document passes the
+// depth limit: following the document only to the cut, with a value past it
+// counted as one.
 type refOracle struct {
 	r        *RefResolver
 	root     map[string]any
@@ -34,6 +37,24 @@ type refOracle struct {
 	path     []map[string]any
 	maxDepth int
 	circular bool
+
+	cut    int
+	values int64
+}
+
+// cutCount returns how many values the document holds, followed only to the
+// depth cut, with file references read against baseDir.
+func cutCount(root map[string]any, baseDir string, cut int) int64 {
+	o := newRefOracle(root, baseDir)
+	o.cut = cut
+	o.resolve()
+	return o.values
+}
+
+// past counts a value at depth, and reports whether it lies past the cut.
+func (o *refOracle) past(depth int) bool {
+	o.values++
+	return o.cut > 0 && depth > o.cut
 }
 
 func newRefOracle(root map[string]any, baseDir string) *refOracle {
@@ -53,6 +74,9 @@ func (o *refOracle) resolve() any {
 
 func (o *refOracle) walk(node any, depth int) any {
 	o.maxDepth = max(o.maxDepth, depth)
+	if o.past(depth) {
+		return node
+	}
 	switch v := node.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(v))
@@ -80,17 +104,24 @@ func (o *refOracle) walk(node any, depth int) any {
 
 func (o *refOracle) ref(ref map[string]any, depth int) any {
 	o.maxDepth = max(o.maxDepth, depth)
+	if o.cut > 0 && depth > o.cut {
+		o.values++
+		return ref
+	}
 	written, _ := refOf(ref)
 	if written == "#" {
 		o.circular = true
+		o.values++
 		return deepCopyJSONValue(ref)
 	}
 	target := o.target(written)
 	if target == nil {
+		o.values++
 		return deepCopyJSONValue(ref)
 	}
 	if slices.ContainsFunc(o.path, func(m map[string]any) bool { return mapID(m) == mapID(target) }) {
 		o.circular = true
+		o.values++
 		return deepCopyJSONValue(ref)
 	}
 	o.path = append(o.path, target)
@@ -196,6 +227,16 @@ func requireMatchesOracle(t *testing.T, baseDir string, source Option) {
 		tooDeep, err := ParseWithOptions(source, WithResolveRefs(true), WithMaxRefDepth(o.maxDepth-1))
 		require.NoError(t, err)
 		assert.Equal(t, "ref_depth", limitWarning(tooDeep))
+
+		// Past both limits, the node limit is reported when the values to the
+		// depth limit, each one past it counting as one, pass it.
+		cut := cutCount(written.Data, baseDir, o.maxDepth-1)
+		both, err := ParseWithOptions(source, WithResolveRefs(true), WithMaxRefDepth(o.maxDepth-1), WithMaxResolvedNodes(cut-1))
+		require.NoError(t, err)
+		assert.Equal(t, "resolved_nodes", limitWarning(both), "%d values to the depth limit", cut)
+		depthOnly, err := ParseWithOptions(source, WithResolveRefs(true), WithMaxRefDepth(o.maxDepth-1), WithMaxResolvedNodes(cut))
+		require.NoError(t, err)
+		assert.Equal(t, "ref_depth", limitWarning(depthOnly), "%d values to the depth limit", cut)
 	}
 }
 
@@ -357,9 +398,8 @@ func TestResolvePastTheNodeLimitBuildsNothing(t *testing.T) {
 }
 
 // When a document passes both limits, the node limit is the one reported, on
-// every run; the depth limit is reported when the count stays within the node
-// limit. The schemas here lead to no cycle, so the count is the whole resolved
-// document.
+// every run, when the values within the depth limit, each value past it
+// counting as one, pass it; the depth limit is reported otherwise.
 func TestResolveBothLimitsReportOneLimit(t *testing.T) {
 	spec := []byte(`
 openapi: 3.0.3
@@ -385,7 +425,7 @@ components:
 				result := requireStableResolution(t, WithBytes(spec), WithMaxRefDepth(depth), WithMaxResolvedNodes(nodes))
 				want := ""
 				switch {
-				case values > nodes:
+				case cutCount(written.Data, "", depth) > nodes:
 					want = "resolved_nodes"
 				case o.maxDepth > depth:
 					want = "ref_depth"

@@ -200,8 +200,11 @@
 //
 // The values are counted before anything is copied, as the resolved document
 // would hold them. A $ref left in place is one value, whatever keys are
-// written beside it. When a document passes both the node limit and the depth
-// limit, the node limit is the one reported.
+// written beside it. The count follows the document only as deep as the depth
+// limit, and a value past it counts as one, so a document past both limits
+// reports the node limit when the values within the depth limit pass it, and
+// the depth limit otherwise. Either way the count stops at the node limit, so
+// what a document costs to refuse is bounded by it.
 //
 // The external document limit counts every distinct document the references
 // name, whether it loads or not: a document holding {$ref: './a.yaml'} and

@@ -27,9 +27,10 @@ import (
 // its own stack, so a long chain of references costs no Go stack.
 //
 // The second step counts the values the resolved document would hold and how
-// deep it would nest, building nothing. It stops expanding at the depth limit
-// and stops counting past the node limit, so its recursion and its work are both
-// bounded.
+// deep it would nest, building nothing. It follows the document only to the
+// depth limit, counting a value past it as one, and stops past the node limit.
+// Every value it visits is counted, so its work is bounded by the node limit and
+// its recursion by the depth limit.
 //
 // The third step runs only when the count passed neither limit. It walks the
 // document again by the same rule, builds each replacement and applies them
@@ -53,10 +54,6 @@ type resolvePass struct {
 
 	// building is set for the third step; until then the walk only counts.
 	building bool
-	// expanding holds the targets being expanded around the current use (the
-	// cyclic targets being copied and the links of a chain being followed),
-	// innermost last: a $ref to one of them closes a cycle.
-	expanding []unsafe.Pointer
 	// replacements holds what each $ref the document holds is replaced by.
 	replacements []replacement
 	// nodes counts the values the resolved document holds, and tooDeep records
@@ -84,6 +81,10 @@ type targetInfo struct {
 	cyclic bool
 	// resolved is set once the target has been resolved in place.
 	resolved bool
+	// expanding is set while the target is being expanded around the current use
+	// (a cyclic target being copied, or a link of a chain being followed): a $ref
+	// to it then closes a cycle.
+	expanding bool
 	// size and height are how many values the target's expansion holds and how
 	// many levels it has below the target. They are kept for a target that is
 	// not cyclic.
@@ -359,6 +360,14 @@ func (p *resolvePass) deep(depth int) bool {
 	return false
 }
 
+// counted reports whether a target that leads to no cycle, met at depth, is
+// counted by its size: always when building, and when counting only if its
+// expansion stays within the depth limit. One that would pass it is walked
+// instead, so the values past the limit count as the walk counts them.
+func (p *resolvePass) counted(info *targetInfo, depth int) bool {
+	return p.building || depth+info.height <= p.r.maxRefDepth
+}
+
 // resolveRoot resolves doc, which may itself be an object holding a $ref, and
 // returns what replaces it.
 func (p *resolvePass) resolveRoot(doc map[string]any) (any, error) {
@@ -380,11 +389,10 @@ func (p *resolvePass) resolveInPlace(node any, depth int) error {
 	}
 	switch v := node.(type) {
 	case map[string]any:
-		if info := p.infoFor(v); info != nil && !info.cyclic {
+		if info := p.infoFor(v); info != nil && !info.cyclic && p.counted(info, depth) {
 			// A target that is not cyclic is counted by its size wherever it is
 			// met, and resolved in place the first time.
 			if !p.building {
-				p.deep(depth + info.height)
 				return p.count(info.size - 1)
 			}
 			if info.resolved {
@@ -438,7 +446,7 @@ func sameNode(val any, ref map[string]any) bool {
 // place.
 func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
 	if p.deep(depth) {
-		return ref, nil
+		return ref, p.count(1)
 	}
 	written, _ := refOf(ref)
 	target := p.targets[written]
@@ -446,29 +454,31 @@ func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
 		p.circular = p.circular || written == "#"
 		return p.leave(ref), p.count(1)
 	}
-	id := mapID(target)
-	if slices.Contains(p.expanding, id) {
+	info := p.infoFor(target)
+	if info.expanding {
 		p.circular = true
 		return p.leave(ref), p.count(1)
 	}
 	if _, ok := refOf(target); ok {
 		// A target that is itself a $ref is followed to the end of the chain.
-		p.expanding = append(p.expanding, id)
+		info.expanding = true
 		val, err := p.replace(target, depth+1)
-		p.expanding = p.expanding[:len(p.expanding)-1]
+		info.expanding = false
 		return val, err
 	}
-	info := p.infoFor(target)
 	if !info.cyclic {
-		p.deep(depth + 1 + info.height)
+		if !p.counted(info, depth+1) {
+			_, _, err := p.expandCopy(target, depth+1)
+			return target, err
+		}
 		if err := p.count(info.size); err != nil {
 			return nil, err
 		}
 		return target, p.ensureResolved(target, info)
 	}
-	p.expanding = append(p.expanding, id)
+	info.expanding = true
 	val, _, err := p.expandCopy(target, depth+1)
-	p.expanding = p.expanding[:len(p.expanding)-1]
+	info.expanding = false
 	return val, err
 }
 
@@ -505,9 +515,8 @@ func (p *resolvePass) expandCopy(node any, depth int) (any, bool, error) {
 	}
 	switch v := node.(type) {
 	case map[string]any:
-		if info := p.infoFor(v); info != nil && !info.cyclic {
+		if info := p.infoFor(v); info != nil && !info.cyclic && p.counted(info, depth) {
 			// A target that is not cyclic expands the same wherever it is.
-			p.deep(depth + info.height)
 			if err := p.count(info.size - 1); err != nil {
 				return nil, false, err
 			}

@@ -215,7 +215,7 @@ A resolved document shares values between the places that use one target. In `Pa
 
 When the resolved document would hold more than `MaxResolvedNodes` values, nest deeper than `MaxRefDepth`, or need more external documents than `MaxCachedDocuments`, it is returned exactly as written, with one warning naming the limit, never partly inlined. A `$ref` to itself (`A: {$ref: '#/components/schemas/A'}`) stays as written, while 30 schemas that each refer twice to the one before describe 2^30 values and hit the node limit.
 
-The values are counted before anything is copied, as the resolved document would hold them. A `$ref` left in place is one value, whatever keys are written beside it. When a document passes both the node limit and the depth limit, the node limit is the one reported.
+The values are counted before anything is copied, as the resolved document would hold them. A `$ref` left in place is one value, whatever keys are written beside it. The count follows the document only as deep as `MaxRefDepth`, and a value past it counts as one, so a document past both limits reports the node limit when the values within the depth limit pass it, and the depth limit otherwise. Either way the count stops at the node limit, so what a document costs to refuse is bounded by it.
 
 The external document limit counts every distinct document the references name, whether it loads or not. This document names two:
 
