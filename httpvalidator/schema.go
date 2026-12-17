@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -342,13 +343,18 @@ func (v *SchemaValidator) validateArray(arr []any, schema *parser.Schema, path s
 	// items schema: the single-schema form constrains every element, while the
 	// OAS 2.0 tuple form constrains each position by the schema at its own
 	// index and hands the positions past its end to additionalItems.
+	// Each element's path is path[i], spelled in one buffer that keeps path.
+	var itemPath []byte
 	for i, item := range arr {
 		itemSchema := itemSchemaAt(schema, i)
 		if itemSchema == nil {
 			continue
 		}
-		itemPath := fmt.Sprintf("%s[%d]", path, i)
-		errors = append(errors, v.Validate(item, itemSchema, itemPath)...)
+		if itemPath == nil {
+			itemPath = append(make([]byte, 0, len(path)+24), path...)
+		}
+		itemPath = append(strconv.AppendInt(append(itemPath[:len(path)], '['), int64(i), 10), ']')
+		errors = append(errors, v.Validate(item, itemSchema, string(itemPath))...)
 	}
 
 	// additionalItems: false caps the array at the length of the tuple. The

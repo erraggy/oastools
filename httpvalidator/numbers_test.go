@@ -496,3 +496,33 @@ func TestUniqueItemsOnNumbersAllocatesLittle(t *testing.T) {
 	})
 	assert.Less(t, allocs, 50.0)
 }
+
+// Each element of an array is reported at its own index, at any depth, and
+// checking an element in range costs only the spelling of its path (#683).
+func TestArrayItemPathsAndCost(t *testing.T) {
+	v := NewSchemaValidator()
+	schema := &parser.Schema{
+		Type: "array",
+		Items: &parser.Schema{
+			Type:  "array",
+			Items: &parser.Schema{Type: "number", Minimum: floatPtr(0), Maximum: floatPtr(1000)},
+		},
+	}
+	errs := v.Validate([]any{[]any{1.0}, []any{2.0, -1.0}, []any{}, []any{3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 1001.0}}, schema, "body")
+	paths := make([]string, 0, len(errs))
+	for _, e := range errs {
+		paths = append(paths, e.Path)
+	}
+	assert.Equal(t, []string{"body[1][1]", "body[3][9]"}, paths)
+
+	flat := schema.Items.(*parser.Schema)
+	arr := make([]any, 1000)
+	for i := range arr {
+		arr[i] = float64(i) + 0.5
+	}
+	require.Empty(t, v.Validate(arr, flat, "body"))
+	allocs := testing.AllocsPerRun(20, func() {
+		_ = v.Validate(arr, flat, "body")
+	})
+	assert.LessOrEqual(t, allocs, float64(len(arr)+2), "one path per element")
+}
