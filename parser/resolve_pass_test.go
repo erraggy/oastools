@@ -396,6 +396,127 @@ components:
 	}
 }
 
+// writeFiles writes each named file into dir.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+}
+
+// The external document limit counts every distinct document the references
+// name, whether it loads or not, so whether it is met never depends on the
+// order the references are read in. Once it is met the document comes back as
+// written, with the limit as its only warning.
+func TestResolveDocumentLimitCountsEveryDocumentNamed(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		limit int
+		// want is what components.schemas.A resolves to, or "" for a document
+		// that comes back as written.
+		want    string
+		warning string
+	}{
+		{
+			name: "a loaded and a missing document pass a limit of one",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    M: {$ref: './missing.yaml'}
+`,
+				"a.yaml": `type: string
+`,
+			},
+			limit:   1,
+			warning: "cached_documents",
+		},
+		{
+			name: "within the limit a missing document is reported and the rest resolves",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    M: {$ref: './missing.yaml'}
+`,
+				"a.yaml": `type: string
+`,
+			},
+			limit:   2,
+			want:    `{type: string}`,
+			warning: "missing.yaml",
+		},
+		{
+			name: "three documents on a cycle and a missing one pass a limit of three",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: './a.yaml'}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    Missing1: {$ref: './missing.yaml'}
+    Missing2: {$ref: './missing.yaml#/x'}
+`,
+				"a.yaml": `
+type: object
+properties:
+  b: {$ref: './b.yaml'}
+`,
+				"b.yaml": `
+type: object
+properties:
+  a: {$ref: './a.yaml'}
+  c: {$ref: './c.yaml'}
+`,
+				"c.yaml": `
+type: object
+properties:
+  a: {$ref: './a.yaml'}
+`,
+			},
+			limit:   3,
+			warning: "cached_documents",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, tt.files)
+			path := filepath.Join(dir, "openapi.yaml")
+			plain, err := ParseWithOptions(WithFilePath(path))
+			require.NoError(t, err)
+
+			result := requireStableResolution(t, WithFilePath(path), WithMaxCachedDocuments(tt.limit))
+			require.Len(t, result.Warnings, 1)
+			assert.Contains(t, result.Warnings[0], tt.warning)
+			if tt.want == "" {
+				assert.Equal(t, plain.Data, result.Data, "the document must come back exactly as written")
+				return
+			}
+			assert.Equal(t, yamlValue(t, tt.want), at(t, result.Data, "components", "schemas", "A"))
+		})
+	}
+}
+
 // A target declared deeper than any place that uses it is held to the depth
 // limit where it is declared: it is counted by its size there, not walked, so
 // its own depth is checked there.
@@ -471,14 +592,6 @@ defs:
 	require.NoError(t, NewRefResolver("", 0, 0, 0).ResolveAllRefs(doc))
 	assert.Equal(t, yamlValue(t, `{type: object, properties: {b: {type: string}}}`), any(doc))
 	assert.Equal(t, newRefOracle(written, "").resolve(), any(doc))
-}
-
-// writeFiles writes each named file into dir.
-func writeFiles(t *testing.T, dir string, files map[string]string) {
-	t.Helper()
-	for name, content := range files {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
-	}
 }
 
 // The source maps of the external documents a parse reads are merged in path

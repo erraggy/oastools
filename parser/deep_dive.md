@@ -214,12 +214,23 @@ When the resolved document would hold more than `MaxResolvedNodes` values, nest 
 
 The values are counted before anything is copied, as the resolved document would hold them. A `$ref` left in place is one value, whatever keys are written beside it. When a document passes both the node limit and the depth limit, the node limit is the one reported.
 
+The external document limit counts every distinct document the references name, whether it loads or not. This document names two:
+
+```yaml
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    M: {$ref: './missing.yaml'}
+```
+
+With `WithMaxCachedDocuments(1)` it is returned as written with the `cached_documents` warning; with `WithMaxCachedDocuments(2)`, `A` resolves and the warning says `missing.yaml` could not be read.
+
 ### Resource Limits
 
 | Limit | Default | Description |
 |-------|---------|-------------|
 | `MaxRefDepth` | 100 | Maximum nested `$ref` resolution depth |
-| `MaxCachedDocuments` | 100 | Maximum external documents to cache |
+| `MaxCachedDocuments` | 100 | Maximum distinct external documents the references may name, loaded or not |
 | `MaxResolvedNodes` | 5,000,000 | Maximum values a resolved document may hold; beyond it the document is returned as written with a warning |
 | `MaxFileSize` | 10MB | Maximum file size for external references |
 

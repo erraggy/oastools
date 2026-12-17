@@ -55,7 +55,8 @@ type Parser struct {
 	// inlined $ref counting as a level. When exceeded, the document is returned
 	// as written, with a warning. Default: 100
 	MaxRefDepth int
-	// MaxCachedDocuments is the maximum number of external documents to cache.
+	// MaxCachedDocuments is the maximum number of distinct external documents
+	// the references may name, loaded or not.
 	// Default: 100
 	MaxCachedDocuments int
 	// MaxResolvedNodes is the maximum number of values the resolved document

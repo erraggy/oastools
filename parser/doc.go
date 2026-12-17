@@ -188,6 +188,12 @@
 // written beside it. When a document passes both the node limit and the depth
 // limit, the node limit is the one reported.
 //
+// The external document limit counts every distinct document the references
+// name, whether it loads or not: a document holding {$ref: './a.yaml'} and
+// {$ref: './missing.yaml'} names two, so a limit of one returns it as written,
+// and a limit of two resolves a.yaml and reports that missing.yaml could not be
+// read.
+//
 // # Circular Reference Handling
 //
 // The parser resolves non-circular references normally even when circular

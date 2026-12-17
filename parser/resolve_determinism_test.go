@@ -2,8 +2,6 @@ package parser
 
 import (
 	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -487,35 +485,4 @@ defs:
 	at(t, doc, "a", "properties", "tags").(map[string]any)["type"] = "changed"
 	assert.Equal(t, "array", at(t, doc, "b", "properties", "tags", "type"))
 	assert.Equal(t, "array", at(t, doc, "defs", "Pet", "properties", "tags", "type"))
-}
-
-// More external documents than may be cached leaves the document as written,
-// with the limit as its only warning: which references were read before it was
-// met is a matter of order, so none of them is reported.
-func TestResolveIsStable_CacheLimit(t *testing.T) {
-	dir := t.TempDir()
-	var spec strings.Builder
-	spec.WriteString(`openapi: 3.0.3
-info: {title: t, version: "1"}
-paths: {}
-components:
-  schemas:
-`)
-	for i := range 6 {
-		name := fmt.Sprintf("s%d.yaml", i)
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("type: string\n"), 0o600))
-		fmt.Fprintf(&spec, "    S%d: {$ref: './%s'}\n", i, name)
-	}
-	spec.WriteString("    Broken: {$ref: './missing.yaml'}\n")
-	path := filepath.Join(dir, "openapi.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(spec.String()), 0o600))
-
-	plain, err := ParseWithOptions(WithFilePath(path))
-	require.NoError(t, err)
-
-	result := requireStableResolution(t, WithFilePath(path), WithMaxCachedDocuments(3))
-	assert.Equal(t, plain.Data, result.Data, "the document must come back exactly as written")
-	require.Len(t, result.Warnings, 1)
-	assert.Contains(t, result.Warnings[0], "cached_documents")
-	assert.False(t, hasCircularWarning(result))
 }

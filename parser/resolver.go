@@ -309,21 +309,15 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 	if entry, ok := r.documents[filePath]; ok {
 		doc = entry.doc
 	} else {
-		// Enforce cache size limit to prevent memory exhaustion
-		if len(r.documents) >= r.maxCachedDocuments {
-			return nil, &oaserrors.ResourceLimitError{
-				ResourceType: "cached_documents",
-				Limit:        int64(r.maxCachedDocuments),
-				Actual:       int64(len(r.documents)),
-				Message:      "too many external references",
-			}
+		if failed, ok := r.failedLoads[filePath]; ok {
+			return nil, failed
+		}
+		if err := r.checkDocumentLimit(); err != nil {
+			return nil, err
 		}
 
 		// Load the external document and check size after reading
 		// (combines stat + read into a single ReadFile syscall)
-		if failed, ok := r.failedLoads[filePath]; ok {
-			return nil, failed
-		}
 		data, err := readConfined(absBase, relPath, r.maxFileSize)
 		if err != nil {
 			return nil, r.failLoad(filePath, fmt.Errorf("failed to read external file %s: %w", filePath, err))
@@ -384,18 +378,14 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 	}
 
 	if !cacheValid {
-		// Enforce cache size limit to prevent memory exhaustion
-		if len(r.documents) >= r.maxCachedDocuments {
-			return nil, &oaserrors.ResourceLimitError{
-				ResourceType: "cached_documents",
-				Limit:        int64(r.maxCachedDocuments),
-				Actual:       int64(len(r.documents)),
-				Message:      "too many external references",
-			}
-		}
-
 		if failed, ok := r.failedLoads[urlStr]; ok {
 			return nil, failed
+		}
+		// A document fetched again once its cache entry expires is not a new one.
+		if !ok {
+			if err := r.checkDocumentLimit(); err != nil {
+				return nil, err
+			}
 		}
 
 		// Fetch the URL content
@@ -573,10 +563,11 @@ func unescapeJSONPointer(token string) string {
 // a schema that refers to itself is inlined once there.
 //
 // When the resolved document would hold more values than the node limit, nest
-// deeper than the depth limit, or need more external documents than the cache
+// deeper than the depth limit, or name more external documents than the cache
 // holds, doc is left exactly as written. The values are counted before anything
 // is copied, a $ref left in place counting as one; a document past both the node
-// and the depth limit reports the node limit.
+// and the depth limit reports the node limit. The cache limit counts every
+// distinct document the references name, whether it loads or not.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
 // ref order and at most 1000 of them, with a count of any others, and then the
@@ -664,6 +655,22 @@ func (r *RefResolver) listRefErrors() []error {
 		list = append(list, fmt.Errorf("%d more unresolved references are not listed", more))
 	}
 	return list
+}
+
+// checkDocumentLimit refuses to read one more external document once as many
+// as the limit allows have been named. A document that failed to load counts as
+// well as one that loaded, so whether the limit is met depends only on how many
+// distinct documents the references name, never on the order they are read in.
+func (r *RefResolver) checkDocumentLimit() error {
+	if named := len(r.documents) + len(r.failedLoads); named >= r.maxCachedDocuments {
+		return &oaserrors.ResourceLimitError{
+			ResourceType: "cached_documents",
+			Limit:        int64(r.maxCachedDocuments),
+			Actual:       int64(named) + 1,
+			Message:      "too many external references",
+		}
+	}
+	return nil
 }
 
 // failLoad records err as the outcome of loading key for the rest of the pass.
