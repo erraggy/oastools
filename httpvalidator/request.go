@@ -312,12 +312,9 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		}
 	} else {
 		// OAS 2.0: Find body parameter
-		for _, param := range v.getParameters(pathTemplate, operation) {
-			if param.In == "body" {
-				bodySchema = param.Schema
-				bodyRequired = param.Required
-				break
-			}
+		if body := v.getParametersByLocation(pathTemplate, operation, parser.ParamInBody); len(body) > 0 {
+			bodySchema = body[0].Schema
+			bodyRequired = body[0].Required
 		}
 	}
 
