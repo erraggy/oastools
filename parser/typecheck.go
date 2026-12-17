@@ -343,9 +343,6 @@ type typeCheck struct {
 	data map[string]any
 	// faults are the wrong-typed values, in a stable order.
 	faults []error
-	// dates are the positions whose dates data holds as text, so a document read
-	// again from its bytes has to read those the same way.
-	dates *dateNode
 	// warnings are for values read as another type than written.
 	warnings []string
 }
@@ -375,8 +372,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 		f = faults{segs: f.segs[:0]}
 		run()
 	}
-	dates := f.dates
-	if dates != nil && root != nil {
+	if dates := f.dates; dates != nil && root != nil {
 		// Only a document with a date in a string field pays for decoding again,
 		// and only those dates are read as text: a date in a field that holds any
 		// value stays what the decoder made it.
@@ -392,7 +388,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 	// The checks range over maps, so the order they find faults in changes from
 	// run to run; listed sorts them by message, which carries the path.
 	errs := f.listed()
-	checked := typeCheck{data: data, faults: errs, dates: dates}
+	checked := typeCheck{data: data, faults: errs}
 	if coerced {
 		checked.warnings = []string{warning}
 	}

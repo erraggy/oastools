@@ -3,13 +3,15 @@ package parser
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -20,8 +22,8 @@ import (
 )
 
 const (
-	// MaxRefDepth is the maximum depth allowed for nested $ref resolution
-	// This prevents stack overflow from deeply nested (but non-circular) references
+	// MaxRefDepth is the maximum depth the document ResolveAllRefs resolves may
+	// nest to, each inlined $ref counting as a level.
 	MaxRefDepth = 100
 
 	// MaxCachedDocuments is the maximum number of external documents to cache
@@ -33,9 +35,10 @@ const (
 	// Set to 10MB which should be sufficient for most OpenAPI documents
 	MaxFileSize = 10 * 1024 * 1024 // 10MB
 
-	// MaxResolvedNodes is the maximum number of values ResolveAllRefs may walk.
-	// Inlining a $ref copies its target at every use, so a document of a few
-	// kilobytes can expand exponentially; this bounds the work.
+	// MaxResolvedNodes is the maximum number of values the document
+	// ResolveAllRefs resolves may hold. Inlining a $ref copies its target at
+	// every use, so a document of a few kilobytes can expand exponentially;
+	// this bounds the work.
 	MaxResolvedNodes = 5_000_000
 	// maxRefErrors is how many unresolved refs ResolveAllRefs lists.
 	maxRefErrors = 1000
@@ -55,8 +58,6 @@ type cacheEntry struct {
 type RefResolver struct {
 	// visited tracks visited refs to prevent circular reference loops
 	visited map[string]bool
-	// resolving tracks refs currently being resolved in the recursion stack
-	resolving map[string]bool
 	// failedLoads remembers, for one ResolveAllRefs pass, documents that could
 	// not be loaded, so many refs into one unreachable file or URL cost one
 	// attempt and not one each.
@@ -64,9 +65,9 @@ type RefResolver struct {
 	// refErrors holds, for each ref that could not be resolved during
 	// ResolveAllRefs, why. A ref is written once however often it is reached.
 	refErrors map[string]error
-	// nodesVisited counts values walked by ResolveAllRefs, and maxNodes bounds it.
-	nodesVisited int64
-	maxNodes     int64
+	// maxNodes bounds how many values the document ResolveAllRefs resolves may
+	// hold.
+	maxNodes int64
 	// documents caches loaded external documents with timestamps for TTL expiration
 	documents map[string]*cacheEntry
 	// cacheTTL is the time-to-live for cached HTTP documents.
@@ -89,10 +90,14 @@ type RefResolver struct {
 	SourceMap *SourceMap
 	// ExternalSourceMaps caches source maps for external documents
 	ExternalSourceMaps map[string]*SourceMap
+	// loadedSourceMaps lists the external documents a ResolveAllRefs pass has
+	// loaded, whose source maps it merges once it ends. It is nil outside a pass.
+	loadedSourceMaps []string
 	// ShallowCopy controls whether resolved $ref content is deep-copied.
-	// When true, resolved content shares references with the original map,
-	// which is safe when the consumer creates independent struct copies
-	// (e.g., decodeDocumentFromMap). When false (default), every resolved
+	// When true, a target is shared by every place that refers to it, which is
+	// safe when the consumer creates independent struct copies (e.g.,
+	// decodeDocumentFromMap); a shared value never holds a cycle, since a $ref
+	// that closes one is left in place. When false (default), every resolved
 	// $ref is deep-copied to prevent shared mutation.
 	ShallowCopy bool
 	// maxRefDepth is the maximum depth allowed for nested $ref resolution.
@@ -112,7 +117,6 @@ type RefResolver struct {
 func NewRefResolver(baseDir string, maxRefDepth, maxCachedDocs int, maxFileSize int64) *RefResolver {
 	r := &RefResolver{
 		visited:   make(map[string]bool),
-		resolving: make(map[string]bool),
 		documents: make(map[string]*cacheEntry),
 		baseDir:   baseDir,
 	}
@@ -128,7 +132,6 @@ func NewRefResolver(baseDir string, maxRefDepth, maxCachedDocs int, maxFileSize 
 func NewRefResolverWithHTTP(baseDir, baseURL string, fetcher HTTPFetcher, maxRefDepth, maxCachedDocs int, maxFileSize int64) *RefResolver {
 	r := &RefResolver{
 		visited:   make(map[string]bool),
-		resolving: make(map[string]bool),
 		documents: make(map[string]*cacheEntry),
 		baseDir:   baseDir,
 		baseURL:   baseURL,
@@ -156,8 +159,9 @@ func (r *RefResolver) applyLimitDefaults(maxRefDepth, maxCachedDocs int, maxFile
 	r.maxNodes = MaxResolvedNodes
 }
 
-// SetMaxResolvedNodes sets the most values ResolveAllRefs may walk before it
-// fails with a resource limit error. A value of 0 or less restores the default.
+// SetMaxResolvedNodes sets the most values the document ResolveAllRefs resolves
+// may hold; past it, ResolveAllRefs leaves the document as written and fails
+// with a resource limit error. A value of 0 or less restores the default.
 func (r *RefResolver) SetMaxResolvedNodes(n int64) {
 	if n <= 0 {
 		n = MaxResolvedNodes
@@ -557,20 +561,86 @@ func unescapeJSONPointer(token string) string {
 	return token
 }
 
-// ResolveAllRefs walks through the entire document and resolves all $ref references.
+// ResolveAllRefs replaces each $ref in doc with what it refers to, in place.
+//
+// What doc resolves to depends on the document alone, never on the order a map
+// is ranged in. A $ref is replaced by its target as written, itself resolved by
+// the same rule, and any keys beside the $ref are dropped. A $ref to a target
+// that is itself a $ref follows the chain. A $ref met while its target is
+// already being expanded around it closes a cycle and is left exactly as
+// written, as is "#" (the whole document); HasCircularRefs then reports true.
+// Expanding a component where the document declares it is not expanding it, so
+// a schema that refers to itself is inlined once there.
+//
+// When the resolved document would hold more values than the node limit, nest
+// deeper than the depth limit, or need more external documents than the cache
+// holds, doc is left exactly as written.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
 // ref order and at most 1000 of them, with a count of any others, and then the
-// error that stopped resolution, if one did.
+// limit that stopped resolution, if one did. The cache limit is reported alone,
+// since which refs were read before it is a matter of order.
 func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
-	// Reset circular ref flag for each resolution pass
 	r.hasCircularRefs = false
 	r.refErrors = nil
-	r.nodesVisited = 0
 	r.failedLoads = make(map[string]error)
-	defer func() { r.failedLoads = nil }()
-	err := r.resolveRefsRecursive(doc, doc, 0)
-	return errors.Join(append(r.listRefErrors(), err)...)
+	r.loadedSourceMaps = []string{}
+	defer func() {
+		r.failedLoads = nil
+		r.mergeLoadedSourceMaps()
+	}()
+
+	p := &resolvePass{
+		r:       r,
+		root:    doc,
+		targets: make(map[string]map[string]any),
+		info:    make(map[unsafe.Pointer]int),
+	}
+	if err := p.scan(doc, 0, -1, &expansion{}); err != nil {
+		return err
+	}
+
+	var rootVal any
+	var err error
+	if ref, ok := refNode(any(doc)); ok {
+		rootVal, err = p.replace(ref, 0, true)
+	} else {
+		err = p.resolveInPlace(doc, 0, true)
+	}
+	switch {
+	case err != nil:
+		return errors.Join(append(r.listRefErrors(), err)...)
+	case p.tooDeep:
+		return errors.Join(append(r.listRefErrors(), &oaserrors.ResourceLimitError{
+			ResourceType: "ref_depth",
+			Limit:        int64(r.maxRefDepth),
+			Actual:       int64(r.maxRefDepth) + 1,
+			Message:      "structure too deeply nested",
+		})...)
+	}
+
+	p.apply(!r.ShallowCopy)
+	if m, ok := rootVal.(map[string]any); ok && !sameNode(m, doc) {
+		if !r.ShallowCopy {
+			m, _ = deepCopyJSONValue(m).(map[string]any)
+		}
+		clear(doc)
+		maps.Copy(doc, m)
+	}
+	r.hasCircularRefs = p.circular
+	return errors.Join(r.listRefErrors()...)
+}
+
+// mergeLoadedSourceMaps merges the source maps of the external documents a pass
+// loaded, in path order, so a location two of them share comes out the same on
+// every run.
+func (r *RefResolver) mergeLoadedSourceMaps() {
+	paths := r.loadedSourceMaps
+	r.loadedSourceMaps = nil
+	slices.Sort(paths)
+	for _, path := range paths {
+		r.SourceMap.Merge(r.ExternalSourceMaps[path])
+	}
 }
 
 // listRefErrors returns the recorded errors as ResolveAllRefs describes them.
@@ -598,167 +668,22 @@ func (r *RefResolver) failLoad(key string, err error) error {
 	return err
 }
 
-// recordRefError notes why ref could not be resolved, the first time it fails,
-// and reports whether resolution can go on. A resource limit stops it:
-// continuing would repeat the same failure for every remaining ref. describe is
-// called only for an error that is kept.
-func (r *RefResolver) recordRefError(ref string, cause error, describe func() error) error {
-	var limit *oaserrors.ResourceLimitError
-	if errors.As(cause, &limit) {
-		return describe()
-	}
+// recordRefError notes why ref could not be resolved, the first time it fails.
+// describe is called only for an error that is kept.
+func (r *RefResolver) recordRefError(ref string, describe func() error) {
 	if _, seen := r.refErrors[ref]; !seen {
 		if r.refErrors == nil {
 			r.refErrors = make(map[string]error)
 		}
 		r.refErrors[ref] = describe()
 	}
-	return nil
 }
 
-// resolveRefsRecursive recursively walks through the document structure and resolves $ref
-func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
-	// Prevent stack overflow from deeply nested structures
-	if depth > r.maxRefDepth {
-		return &oaserrors.ResourceLimitError{
-			ResourceType: "ref_depth",
-			Limit:        int64(r.maxRefDepth),
-			Actual:       int64(depth),
-			Message:      "structure too deeply nested",
-		}
-	}
-	r.nodesVisited++
-	if r.nodesVisited > r.maxNodes {
-		return &oaserrors.ResourceLimitError{
-			ResourceType: "resolved_nodes",
-			Limit:        r.maxNodes,
-			Actual:       r.nodesVisited,
-			Message:      "$ref expansion is too large",
-		}
-	}
-	rootMap, ok := root.(map[string]any)
-	if !ok {
-		return fmt.Errorf("invalid root type: expected map[string]any, got %T", root)
-	}
-	switch v := current.(type) {
-	case map[string]any:
-		// Check if this object has a $ref field
-		if ref, ok := v[jsonKeyRef].(string); ok {
-			// Check for $ref pointing to document root (always circular). "#/" is
-			// the member named "" rather than the root, and resolves as any pointer.
-			if ref == "#" {
-				// Leave the $ref in place - resolving it would create infinite recursion
-				r.hasCircularRefs = true
-				return nil
-			}
-
-			// Check if we're already resolving this reference (circular dependency)
-			if r.resolving[ref] {
-				// Leave the $ref in place rather than trying to expand it infinitely
-				// This allows circular references to exist in the document
-				r.hasCircularRefs = true
-				return nil
-			}
-
-			// Mark this ref as being resolved.
-			// IMPORTANT: We must keep this ref marked as "resolving" until AFTER we've
-			// finished recursively processing the resolved content. This prevents infinite
-			// loops when a schema references itself (e.g., Node.next -> Node).
-			r.resolving[ref] = true
-
-			// Resolve the reference
-			resolved, err := r.Resolve(rootMap, ref)
-			if err != nil {
-				delete(r.resolving, ref)
-				return r.recordRefError(ref, err, func() error {
-					return fmt.Errorf("failed to resolve $ref %s: %w", ref, err)
-				})
-			}
-			resolvedMap, ok := resolved.(map[string]any)
-			if !ok {
-				delete(r.resolving, ref)
-				return r.recordRefError(ref, nil, func() error {
-					return fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved)
-				})
-			}
-
-			// An object that is its own target has nothing to copy over itself, and
-			// clearing its siblings first would lose them. It is a loop, left as
-			// written.
-			if reflect.ValueOf(resolvedMap).UnsafePointer() == reflect.ValueOf(v).UnsafePointer() {
-				r.hasCircularRefs = true
-				delete(r.resolving, ref)
-				return nil
-			}
-
-			// Replace the current object with the resolved content. The source $ref
-			// stays through the copy, since the target may contain this very
-			// object (a schema that refers to itself) and has to see it as written.
-			// Whether the target is itself a reference is read first, because the
-			// copy overwrites the key: a target that is a reference keeps its own
-			// $ref, which the recursion below follows to the end of the chain, and
-			// deleting it would leave an empty object whenever the target had not
-			// been expanded yet (the order is the map's), with a loop through
-			// references going unnoticed.
-			// Note: This modifies the map in place
-			_, targetIsReference := resolvedMap[jsonKeyRef]
-			for k := range v {
-				if k != jsonKeyRef {
-					delete(v, k)
-				}
-			}
-			// Copy resolved content into the target map.
-			// When ShallowCopy is true, references are shared — this is safe when
-			// the consumer (decodeDocumentFromMap) creates independent struct copies
-			// from the map data. When false, deep copy prevents shared mutation and
-			// circular Go pointer chains that would cause yaml.Marshal to loop.
-			for k, val := range resolvedMap {
-				if r.ShallowCopy {
-					v[k] = val
-				} else {
-					v[k] = deepCopyJSONValue(val)
-				}
-			}
-			if !targetIsReference {
-				delete(v, jsonKeyRef)
-			}
-
-			// Continue resolving in the newly resolved content
-			// Keep ref in resolving map during this recursive call to detect self-references
-			err = r.resolveRefsRecursive(root, v, depth+1)
-			delete(r.resolving, ref)
-			return err
-		}
-
-		// Recursively process all values in the map
-		for _, val := range v {
-			if err := r.resolveRefsRecursive(root, val, depth+1); err != nil {
-				return err
-			}
-		}
-
-	case []any:
-		// Recursively process all items in the array
-		for _, item := range v {
-			if err := r.resolveRefsRecursive(root, item, depth+1); err != nil {
-				return err
-			}
-		}
-	}
-
-	return nil
-}
-
-// isNodeLimitError reports whether err is the MaxResolvedNodes limit.
-func isNodeLimitError(err error) bool {
-	var lim *oaserrors.ResourceLimitError
-	return errors.As(err, &lim) && lim.ResourceType == "resolved_nodes"
-}
-
-// HasCircularRefs returns whether the last call to ResolveAllRefs detected circular references.
-// When true, the resolver left circular $ref strings in place (unresolved) while
-// resolving all non-circular references normally. The resolved data does NOT contain
-// Go pointer cycles and can be safely serialized.
+// HasCircularRefs returns whether the last call to ResolveAllRefs left a $ref in
+// place because it closes a cycle (or is "#"), while resolving all other
+// references normally. The resolved data does NOT contain Go pointer cycles and
+// can be safely serialized. It is false when a limit left the document as
+// written.
 func (r *RefResolver) HasCircularRefs() bool {
 	return r.hasCircularRefs
 }
@@ -812,6 +737,10 @@ func (r *RefResolver) buildExternalSourceMap(path string, data []byte) {
 		r.ExternalSourceMaps = make(map[string]*SourceMap)
 	}
 	r.ExternalSourceMaps[path] = extMap
+	if r.loadedSourceMaps != nil {
+		r.loadedSourceMaps = append(r.loadedSourceMaps, path)
+		return
+	}
 	r.SourceMap.Merge(extMap)
 }
 

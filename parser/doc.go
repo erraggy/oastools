@@ -123,29 +123,72 @@
 // file references are refused unless the caller names a directory with
 // [WithBaseDir] or [Parser.BaseDir].
 //
+// # What a Reference Resolves To
+//
+// What a document resolves to depends on the document alone, never on the order
+// a map is ranged in, so every parse of it gives the same result. Each $ref is
+// replaced by its target as written, itself resolved by the same rule, and the
+// keys written beside the $ref are dropped. Given:
+//
+//	paths:
+//	  /node:
+//	    get:
+//	      responses:
+//	        "200":
+//	          description: ok
+//	          content:
+//	            application/json:
+//	              schema: {$ref: '#/components/schemas/Node'}
+//	components:
+//	  schemas:
+//	    Node:
+//	      type: object
+//	      properties:
+//	        next: {$ref: '#/components/schemas/Node', description: the next node}
+//	    Chain: {$ref: '#/components/schemas/Name'}
+//	    Name: {type: string}
+//
+// resolution gives, case by case:
+//
+//   - A self-reference: a $ref met while its target is already being expanded
+//     around it closes a cycle and is left exactly as written, siblings
+//     included. The response schema becomes Node with next left as
+//     {$ref: '#/components/schemas/Node', description: the next node}.
+//   - Where a schema is declared is not inside its own expansion, so
+//     components.schemas.Node gets Node inlined once at next, and the $ref is
+//     left one level further down.
+//   - A cycle through several schemas (A to B to C to A) is unrolled from
+//     wherever it is entered until it returns to a schema already on the way.
+//   - A chain: Chain becomes {type: string}, the end of the chain.
+//   - Keys beside a $ref that is replaced, such as a description, are dropped,
+//     whatever the OAS version. In OAS 3.1 they carry meaning (a Reference
+//     Object's summary and description override the target's, and a Schema
+//     Object's other keywords apply beside its $ref), so
+//     {$ref: '#/components/schemas/Name', description: a name} resolves to
+//     {type: string}, losing the description.
+//   - A schema used in many places resolves to the same value at each.
+//   - A schema that leads to a cycle without being on one is inlined at each
+//     use, holding the cycle unrolled as above.
+//   - "#" (the whole document) is never inlined.
+//
+// A $ref left in place adds a warning that circular references were found.
+//
 // # Bounded Resolution
 //
 // Inlining copies a $ref's target at every use, so a small document can expand
-// exponentially. Resolution stops after [MaxResolvedNodes] values (see
-// [WithMaxResolvedNodes]); the document is then returned with its references
-// unresolved and a warning in result.Warnings.
+// exponentially. When the resolved document would hold more than
+// [MaxResolvedNodes] values (see [WithMaxResolvedNodes]), would nest deeper than
+// the reference depth limit (see [WithMaxRefDepth]), or would need more external
+// documents than may be cached, the document is returned exactly as written,
+// with a warning in result.Warnings naming the limit. It is never returned
+// partly inlined.
 //
 // # Circular Reference Handling
 //
 // The parser resolves non-circular references normally even when circular
-// references exist in the document. Only the circular $ref nodes themselves
-// remain unresolved (preserving the "$ref" key); all other references are
-// fully inlined.
-//
-// Circular references are detected when:
-//   - A $ref points to an ancestor in the current resolution path
-//   - The resolution depth exceeds MaxRefDepth (default: 100)
-//
-// When circular references are detected:
-//   - Non-circular $ref nodes are resolved normally
-//   - Circular $ref nodes are left unresolved (preserves the "$ref" key)
-//   - A warning is added to result.Warnings
-//   - The document remains valid for most operations
+// references exist in the document. Only the $ref nodes that close a cycle
+// remain unresolved (as written, "$ref" key included); all other references
+// are fully inlined, and a warning is added to result.Warnings.
 //
 // To check for circular reference warnings after parsing:
 //

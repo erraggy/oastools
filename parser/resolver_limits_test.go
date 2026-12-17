@@ -12,10 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/erraggy/oastools/oaserrors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.yaml.in/yaml/v4"
 )
 
 // A resolver is allowed to be used for several documents, and its node budget
@@ -63,9 +61,7 @@ func TestResolveHTTPRefs_DeadURLIsTriedOncePerPass(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, res.Warnings)
 
-	// One attempt for the shallow pass and one for the deep copy retry.
-	assert.LessOrEqual(t, int(hits.Load()), 2, "30 refs to one dead URL")
-	assert.GreaterOrEqual(t, int(hits.Load()), 1)
+	assert.Equal(t, 1, int(hits.Load()), "30 refs to one dead URL")
 }
 
 func TestResolveAllRefs_ReportsEachDistinctRefAndDropsTheMemo(t *testing.T) {
@@ -84,9 +80,9 @@ func TestResolveAllRefs_ReportsEachDistinctRefAndDropsTheMemo(t *testing.T) {
 }
 
 // fullyConnectedSchemas returns a document of n schemas that each reference
-// every other one. The shallow pass fails on it with ref_depth after a few
-// hundred values, because sharing resolved maps builds pointer cycles; the deep
-// copy pass then walks tens of thousands.
+// every other one. Every schema is on a cycle with every other, so each use is
+// expanded until it meets a schema already being expanded around it, and the
+// resolved document grows with n factorial.
 func fullyConnectedSchemas(n int) string {
 	var b strings.Builder
 	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n")
@@ -101,38 +97,25 @@ func fullyConnectedSchemas(n int) string {
 	return b.String()
 }
 
-// The deep copy retry can hit the node limit after the shallow pass failed for
-// another reason. It must return the document as written, as the shallow pass
-// does, not one that is partly inlined.
-func TestResolveRefs_NodeLimitInTheDeepRetryReturnsTheDocumentAsWritten(t *testing.T) {
-	const limit = 1000
-	spec := []byte(fullyConnectedSchemas(3))
-
-	// The premise: the shallow pass stops on ref_depth, under the limit, so the
-	// deep pass is the one that meets it. Without this the test could pass by
-	// exercising the other branch.
-	var raw map[string]any
-	require.NoError(t, yaml.Unmarshal(spec, &raw))
-	shallow := NewRefResolver(".", 0, 0, 0)
-	shallow.ShallowCopy = true
-	shallow.SetMaxResolvedNodes(limit)
-	err := shallow.ResolveAllRefs(raw)
-	var depth *oaserrors.ResourceLimitError
-	require.ErrorAs(t, err, &depth)
-	require.Equal(t, "ref_depth", depth.ResourceType, "the shallow pass must fail on depth, not on the limit")
-	require.Less(t, shallow.nodesVisited, int64(limit))
+// A document whose expansion passes the node limit comes back exactly as
+// written, not partly inlined.
+func TestResolveRefs_NodeLimitReturnsTheDocumentAsWritten(t *testing.T) {
+	spec := []byte(fullyConnectedSchemas(5))
 
 	plain, err := ParseWithOptions(WithBytes(spec))
 	require.NoError(t, err)
 	want, err := json.Marshal(plain.Document)
 	require.NoError(t, err)
 
-	limited, err := ParseWithOptions(WithBytes(spec), WithResolveRefs(true), WithMaxResolvedNodes(limit))
+	limited, err := ParseWithOptions(WithBytes(spec), WithResolveRefs(true), WithMaxResolvedNodes(1000))
 	require.NoError(t, err)
 	got, err := json.Marshal(limited.Document)
 	require.NoError(t, err)
 
-	require.Contains(t, strings.Join(limited.Warnings, "\n"), "resolved_nodes")
+	warnings := strings.Join(limited.Warnings, "\n")
+	require.Contains(t, warnings, "resolved_nodes")
+	assert.NotContains(t, warnings, "Circular references detected",
+		"a document left as written has no reference left in place by resolution")
 	assert.True(t, string(want) == string(got), "the document must come back exactly as written")
 }
 

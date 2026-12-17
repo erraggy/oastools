@@ -173,18 +173,44 @@ External `$ref` values are resolved when `ResolveRefs` is enabled:
 
 A local reference is read as the JSON Pointer its fragment denotes (RFC 6901): as written first, then percent-decoded, so `#/components/schemas/P%65t` and `#%2Fcomponents%2Fschemas%2FPet` both resolve, and so does a pointer into a schema (`#/components/schemas/Pet/properties/name`). Only `#` is the document root; `#/` names the member `""`.
 
-### Circular Reference Handling
+### What a Reference Resolves To
 
-When circular references are detected:
+What a document resolves to depends on the document alone, never on the order a map is ranged in, so every parse gives the same result. Each `$ref` is replaced by its target as written, itself resolved by the same rule, and keys written beside the `$ref` are dropped.
 
-- The `$ref` node is left unresolved (preserves the `"$ref"` key)
-- A warning is added to `result.Warnings`
-- The document remains valid for most operations
+```yaml
+paths:
+  /node:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Node'}
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        next: {$ref: '#/components/schemas/Node', description: the next node}
+    Chain: {$ref: '#/components/schemas/Name'}
+    Name: {type: string}
+```
 
-Detection triggers:
+- **A self-reference**: a `$ref` met while its target is already being expanded around it closes a cycle and is left exactly as written, siblings included. The response schema becomes `Node` with `next` left as `{$ref: '#/components/schemas/Node', description: the next node}`.
+- **Where a schema is declared** is not inside its own expansion, so `components.schemas.Node` gets `Node` inlined once at `next`, with the `$ref` left one level further down.
+- **A cycle through several schemas** (`A` to `B` to `C` to `A`) is unrolled from wherever it is entered until it returns to a schema already on the way.
+- **A chain**: `Chain` becomes `{type: string}`, the end of the chain.
+- **Keys beside a `$ref`** that is replaced, such as a `description`, are dropped, whatever the OAS version. In OAS 3.1 they carry meaning (a Reference Object's `summary` and `description` override the target's, and a Schema Object's other keywords apply beside its `$ref`), so `{$ref: '#/components/schemas/Name', description: a name}` resolves to `{type: string}`, losing the description.
+- **A target used in many places** resolves to the same value at each. With `ResolveRefs`, a target that is not on a cycle and leads to none is one value shared by every place in `ParseResult.Data`.
+- **A target that leads to a cycle without being on one** is inlined at each use, holding the cycle unrolled as above.
+- **`#`** (the whole document) is never inlined.
 
-- A `$ref` points to an ancestor in the current resolution path
-- Resolution depth exceeds `MaxRefDepth` (default: 100)
+A `$ref` left in place adds the circular references warning to `result.Warnings`.
+
+### Bounded Resolution
+
+When the resolved document would hold more than `MaxResolvedNodes` values, nest deeper than `MaxRefDepth`, or need more external documents than `MaxCachedDocuments`, it is returned exactly as written, with one warning naming the limit, never partly inlined. A `$ref` to itself (`A: {$ref: '#/components/schemas/A'}`) stays as written, while 30 schemas that each refer twice to the one before describe 2^30 values and hit the node limit.
 
 ### Resource Limits
 
@@ -192,7 +218,7 @@ Detection triggers:
 |-------|---------|-------------|
 | `MaxRefDepth` | 100 | Maximum nested `$ref` resolution depth |
 | `MaxCachedDocuments` | 100 | Maximum external documents to cache |
-| `MaxResolvedNodes` | 5,000,000 | Maximum values reference resolution may walk; beyond it the document is returned unresolved with a warning |
+| `MaxResolvedNodes` | 5,000,000 | Maximum values a resolved document may hold; beyond it the document is returned as written with a warning |
 | `MaxFileSize` | 10MB | Maximum file size for external references |
 
 [Back to top](#top)
@@ -572,7 +598,7 @@ Both extension copies copy the values the parsers decode (maps, slices and scala
 | `WithHTTPClient(client *http.Client)` | Custom HTTP client for remote refs |
 | `WithMaxRefDepth(n)` | Max nested ref depth (default: 100) |
 | `WithMaxCachedDocuments(n)` | Max cached external docs (default: 100) |
-| `WithMaxResolvedNodes(n)` | Max values reference resolution may walk (default: 5,000,000) |
+| `WithMaxResolvedNodes(n)` | Max values a resolved document may hold (default: 5,000,000) |
 | `WithMaxFileSize(n)` | Max file size in bytes (default: 10MB) |
 | `WithMaxInputSize(size int)` | Max input size in bytes; a file path must name a regular file or a pipe |
 | `WithSourceName(name string)` | Override source name for bytes/reader input |
