@@ -464,3 +464,217 @@ func TestOneDeepRefBesideManyParameterRefs(t *testing.T) {
 	assert.Less(t, overhead(20), 400.0)
 	assert.Less(t, overhead(2000), 400.0)
 }
+
+// Past the visit budget a schema shared by two entries is visited under one of
+// them only, so a deep $ref it holds is replaced in a whole copy of the
+// document, and never in the source.
+func TestSharedDeepRefSitePastTheVisitBudget(t *testing.T) {
+	original := refVisitBudget
+	t.Cleanup(func() { refVisitBudget = original })
+	refVisitBudget = 1
+
+	tests := []struct {
+		name, target, want string
+		build              func(site *parser.Schema) parser.ParseResult
+	}{
+		{
+			name: "OAS 3.0 to 2.0", target: "2.0", want: "#/definitions/T/properties/id",
+			build: func(site *parser.Schema) parser.ParseResult {
+				return oas3WithSharedSite(site, "#/components/schemas/T/properties/id")
+			},
+		},
+		{
+			name: "OAS 3.0 to 3.1", target: "3.1.0", want: "#/components/schemas/T/properties/id",
+			build: func(site *parser.Schema) parser.ParseResult {
+				return oas3WithSharedSite(site, "#/components/schemas/T/properties/id")
+			},
+		},
+		{
+			name: "OAS 2.0 to 3.0", target: "3.0.3", want: "#/components/schemas/T/properties/id",
+			build: func(site *parser.Schema) parser.ParseResult {
+				site.Ref = "#/definitions/T/properties/id"
+				doc := &parser.OAS2Document{
+					Swagger: "2.0",
+					Info:    &parser.Info{Title: "t", Version: "1"},
+					Paths:   parser.Paths{},
+					Definitions: map[string]*parser.Schema{
+						"T": {Type: "object", Properties: map[string]*parser.Schema{"id": {Type: "integer"}}},
+						"A": {Type: "object", Properties: map[string]*parser.Schema{"s": site}},
+						"B": {Type: "object", Properties: map[string]*parser.Schema{"s": site}},
+					},
+					OASVersion: parser.OASVersion20,
+				}
+				return parser.ParseResult{Document: doc, Version: "2.0", OASVersion: parser.OASVersion20}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			site := &parser.Schema{}
+			parsed := tt.build(site)
+			written := site.Ref
+			before := documentText(t, parsed.Document)
+			res, err := ConvertWithOptions(WithParsed(parsed), WithTargetVersion(tt.target))
+			require.NoError(t, err)
+			assert.Equal(t, written, site.Ref, "the source's $ref is left as written")
+			assert.Equal(t, before, documentText(t, parsed.Document))
+			for _, name := range []string{"A", "B"} {
+				var holder *parser.Schema
+				switch doc := res.Document.(type) {
+				case *parser.OAS2Document:
+					holder = doc.Definitions[name]
+				case *parser.OAS3Document:
+					holder = doc.Components.Schemas[name]
+				}
+				require.NotNil(t, holder, name)
+				assert.Equal(t, tt.want, holder.Properties["s"].Ref, name)
+			}
+			assertNoMarks(t, res.Document)
+		})
+	}
+}
+
+// oas3WithSharedSite returns an OAS 3.0 document whose schemas A and B hold
+// site as one property, with site's $ref set to ref.
+func oas3WithSharedSite(site *parser.Schema, ref string) parser.ParseResult {
+	site.Ref = ref
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info:    &parser.Info{Title: "t", Version: "1"},
+		Paths:   parser.Paths{},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"T": {Type: "object", Properties: map[string]*parser.Schema{"id": {Type: "integer"}}},
+			"A": {Type: "object", Properties: map[string]*parser.Schema{"s": site}},
+			"B": {Type: "object", Properties: map[string]*parser.Schema{"s": site}},
+		}},
+		OASVersion: parser.OASVersion303,
+	}
+	return parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
+}
+
+// The reader takes each components map for its own name. Every map entryOf
+// names has a row here, each map holds an entry X unlike the others, and the
+// reader has to find the one in the map the pointer names.
+func TestDocReaderReadsEachComponentsMap(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {type: object, additionalProperties: false}
+  responses:
+    X: {description: response}
+  parameters:
+    X: {name: parameter, in: query, schema: {type: string}}
+  examples:
+    X: {summary: example, value: 1}
+  requestBodies:
+    X: {description: body, content: {application/json: {schema: {type: object}}}}
+  headers:
+    X: {description: header, schema: {type: integer}}
+  securitySchemes:
+    X: {type: apiKey, name: key, in: header}
+  links:
+    X: {operationId: op, description: link}
+  callbacks:
+    X: {"{$request.body#/url}": {post: {description: callback, responses: {"200": {description: ok}}}}}
+  pathItems:
+    X: {summary: path item}
+  mediaTypes:
+    X: {schema: {type: boolean}}
+`)))
+	require.NoError(t, err)
+	require.Empty(t, parsed.Errors)
+	rows := map[string]string{
+		"schemas":         "/components/schemas/X/additionalProperties",
+		"responses":       "/components/responses/X/description",
+		"parameters":      "/components/parameters/X/name",
+		"examples":        "/components/examples/X/summary",
+		"requestBodies":   "/components/requestBodies/X/description",
+		"headers":         "/components/headers/X/description",
+		"securitySchemes": "/components/securitySchemes/X/name",
+		"links":           "/components/links/X/description",
+		"callbacks":       "/components/callbacks/X/{$request.body#~1url}/post/description",
+		"pathItems":       "/components/pathItems/X/summary",
+		"mediaTypes":      "/components/mediaTypes/X/schema/type",
+	}
+	for _, field := range oas3ComponentMaps {
+		require.Contains(t, rows, field, "a row for every components map entryOf names")
+	}
+	pointers := make([]string, 0, 2*len(rows))
+	for _, pointer := range rows {
+		pointers = append(pointers, pointer, strings.TrimSuffix(pointer, pointer[strings.LastIndex(pointer, "/"):]))
+	}
+	assertReaderAgrees(t, parsed.Document, pointers)
+	for field, pointer := range rows {
+		got, found := newDocReader(parsed.Document).find(pointerTokens(pointer))
+		assert.True(t, found, field)
+		assert.NotNil(t, got, field)
+	}
+}
+
+// A boolean schema under any components map is found where the conversion puts
+// it, or reported where it has no place; each is told to be a boolean by
+// reading the map its $ref names.
+func TestDeepRefsToBooleansUnderComponentsMaps(t *testing.T) {
+	tests := []struct {
+		name, target, spec string
+		// want is the converted $ref, "" for a target the output does not hold.
+		want string
+	}{
+		{
+			name:   "request body",
+			target: "2.0",
+			spec: `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  requestBodies:
+    B: {content: {application/json: {schema: {type: object, additionalProperties: false}}}}
+  schemas:
+    Use: {type: object, properties: {p: {$ref: "#/components/requestBodies/B/content/application~1json/schema/additionalProperties"}}}
+`,
+			want: "#/parameters/B/schema/additionalProperties",
+		},
+		{
+			name:   "header",
+			target: "2.0",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  headers:
+    H: {schema: {type: object, additionalProperties: false}}
+  schemas:
+    Use: {type: object, properties: {p: {$ref: "#/components/headers/H/schema/additionalProperties"}}}
+`,
+		},
+		{
+			name:   "media type",
+			target: "2.0",
+			spec: `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  mediaTypes:
+    M: {schema: {type: object, additionalProperties: false}}
+  schemas:
+    Use: {type: object, properties: {p: {$ref: "#/components/mediaTypes/M/schema/additionalProperties"}}}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := convertSpecText(t, tt.spec, tt.target)
+			assert.Equal(t, tt.want, refsOf(t, res)["p"])
+			if tt.want == "" {
+				assert.Contains(t, issueText(res), "names something that is not in the converted document")
+			}
+			assertNoMarks(t, res.Document)
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/erraggy/oastools/parser"
 	"go.yaml.in/yaml/v4"
@@ -19,6 +20,13 @@ const (
 	mapParameters = "parameters"
 	mapResponses  = "responses"
 )
+
+// oas3ComponentMaps names the maps of an OAS 3.x components object, each of
+// whose entries is an entry.
+var oas3ComponentMaps = []string{
+	"schemas", mapResponses, mapParameters, "examples", "requestBodies", "headers",
+	"securitySchemes", "links", "callbacks", "pathItems", "mediaTypes",
+}
 
 // docEntry is one entry of a document: the map of the document, or of its
 // components, holding it (field, under components when component is set), and
@@ -45,12 +53,8 @@ func entryOf(doc any, tokens []string) (docEntry, int, bool) {
 		if len(tokens) >= 2 && (tokens[0] == "paths" || tokens[0] == "webhooks") {
 			return docEntry{field: tokens[0], name: tokens[1]}, 2, true
 		}
-		if len(tokens) >= 3 && tokens[0] == "components" {
-			switch tokens[1] {
-			case "schemas", mapResponses, mapParameters, "examples", "requestBodies", "headers",
-				"securitySchemes", "links", "callbacks", "pathItems", "mediaTypes":
-				return docEntry{component: true, field: tokens[1], name: tokens[2]}, 3, true
-			}
+		if len(tokens) >= 3 && tokens[0] == "components" && slices.Contains(oas3ComponentMaps, tokens[1]) {
+			return docEntry{component: true, field: tokens[1], name: tokens[2]}, 3, true
 		}
 	}
 	return docEntry{}, 0, false
