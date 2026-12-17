@@ -104,13 +104,6 @@ func isComponentPointer(rest string) bool {
 	return false
 }
 
-// hasDeepRef reports whether any $ref of doc is a deep one. It allocates nothing
-// per node.
-func hasDeepRef(doc any) bool {
-	deep, _ := surveyRefs(doc)
-	return deep
-}
-
 // surveyRefs reports whether any $ref of doc is a deep one, and whether doc, as
 // only one built in Go can, holds a cycle or shares path items without bound.
 func surveyRefs(doc any) (deep, endless bool) {

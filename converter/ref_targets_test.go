@@ -1471,3 +1471,9 @@ func TestPointerKeyEscapesTokens(t *testing.T) {
 	assert.Equal(t, "/paths/~1pets~1{id}/a~0b//~01", pointerKey(tokens))
 	assert.Equal(t, tokens, pointerTokens(pointerKey(tokens)))
 }
+
+// hasDeepRef reports whether any $ref of doc is a deep one.
+func hasDeepRef(doc any) bool {
+	deep, _ := surveyRefs(doc)
+	return deep
+}
