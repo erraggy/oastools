@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -40,6 +41,14 @@ type refOracle struct {
 
 	cut    int
 	values int64
+	// capped stops the resolution once it holds more than MaxResolvedNodes
+	// values, which is all a caller needs to know of a larger one.
+	capped bool
+}
+
+// over reports whether a capped resolution has passed MaxResolvedNodes.
+func (o *refOracle) over() bool {
+	return o.capped && o.values > MaxResolvedNodes
 }
 
 // cutCount returns how many values the document holds, followed only to the
@@ -54,7 +63,7 @@ func cutCount(root map[string]any, baseDir string, cut int) int64 {
 // past counts a value at depth, and reports whether it lies past the cut.
 func (o *refOracle) past(depth int) bool {
 	o.values++
-	return o.cut > 0 && depth > o.cut
+	return o.cut > 0 && depth > o.cut || o.over()
 }
 
 func newRefOracle(root map[string]any, baseDir string) *refOracle {
@@ -104,6 +113,9 @@ func (o *refOracle) walk(node any, depth int) any {
 
 func (o *refOracle) ref(ref map[string]any, depth int) any {
 	o.maxDepth = max(o.maxDepth, depth)
+	if o.over() {
+		return ref
+	}
 	if o.cut > 0 && depth > o.cut {
 		o.values++
 		return ref
@@ -193,8 +205,9 @@ func requireMatchesOracle(t *testing.T, baseDir string, source Option) {
 	require.NoError(t, err)
 
 	o := newRefOracle(written.Data, baseDir)
+	o.capped = true
 	want := o.resolve()
-	if m, ok := want.(map[string]any); ok && countValues(m) > MaxResolvedNodes {
+	if o.over() {
 		t.Skip("the oracle's result passes the default node limit")
 	}
 
@@ -379,6 +392,12 @@ func TestResolveSearchUsesNoRecursionPerLink(t *testing.T) {
 // resolveAllocBound bounds what resolving a document that passes the node
 // limit may allocate.
 const resolveAllocBound = 400
+
+// diamondBytesBound bounds the bytes resolving diamonds(12, 50) in place may
+// allocate. Resolving it takes about 14 KB; walking a target a second time where
+// the document declares it takes about 25 KB, and walking one at every use
+// about 160 MB.
+const diamondBytesBound = 20 << 10
 
 // A document that will come back as written is only counted: nothing is
 // copied, so a fan-out that passes the node limit costs no more than reading
@@ -762,4 +781,104 @@ type: integer
 		// a.yaml holds type on its first line, b.yaml on its third.
 		require.Equal(t, 3, result.SourceMap.Get("$.type").Line)
 	}
+}
+
+// pureChain returns a document whose schemas P0 to P{links-1} each refer to the
+// next, with the last one a string, and which uses P0 at sites places.
+func pureChain(links, sites int) (doc map[string]any, uses map[string]any) {
+	schemas := make(map[string]any, links+1)
+	for i := range links {
+		schemas[fmt.Sprintf("P%d", i)] = map[string]any{"$ref": fmt.Sprintf("#/components/schemas/P%d", i+1)}
+	}
+	schemas[fmt.Sprintf("P%d", links)] = map[string]any{"type": "string"}
+	uses = make(map[string]any, sites)
+	for i := range sites {
+		uses[fmt.Sprintf("p%d", i)] = map[string]any{"$ref": "#/components/schemas/P0"}
+	}
+	schemas["Uses"] = map[string]any{"type": "object", "properties": uses}
+	return map[string]any{"openapi": "3.0.3", "components": map[string]any{"schemas": schemas}}, uses
+}
+
+// A chain of references that leads to no cycle is read once in a pass, not
+// once per use: every use is replaced by the schema the chain ends at.
+func TestResolveReadsAChainOnce(t *testing.T) {
+	doc, uses := pureChain(90, 50)
+	r := NewRefResolver("", 0, 0, 0)
+	require.NoError(t, r.ResolveAllRefs(doc))
+	assert.Zero(t, r.LinksFollowed())
+	for name, use := range uses {
+		assert.Equal(t, map[string]any{"type": "string"}, use, name)
+	}
+}
+
+// A chain that would pass the depth limit is refused on depth, and the document
+// comes back as written.
+func TestResolveChainOfReferencesPastTheDepthLimit(t *testing.T) {
+	doc, uses := pureChain(30, 3)
+	r := NewRefResolver("", 20, 0, 0)
+	err := r.ResolveAllRefs(doc)
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "ref_depth", limit.ResourceType)
+	for name, use := range uses {
+		assert.Equal(t, map[string]any{"$ref": "#/components/schemas/P0"}, use, name)
+	}
+}
+
+// A schema holding a $ref to the whole document leads to no cycle through it,
+// since "#" is never inlined, so it is shared by every use like any other.
+func TestResolveSharesASchemaReferringToTheDocument(t *testing.T) {
+	result := requireStableResolution(t, WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: object, properties: {doc: {$ref: '#'}}}
+    B: {type: object, properties: {one: {$ref: '#/components/schemas/A'}, two: {$ref: '#/components/schemas/A'}}}
+`)))
+	one, ok := at(t, result.Data, "components", "schemas", "B", "properties", "one").(map[string]any)
+	require.True(t, ok)
+	two, ok := at(t, result.Data, "components", "schemas", "B", "properties", "two").(map[string]any)
+	require.True(t, ok)
+	assert.True(t, mapID(one) == mapID(two), "both uses of A are one value")
+}
+
+// diamonds returns a document whose schemas D0 to D{n-1} each refer twice to
+// the next, which no cycle runs through, and which uses D0 at sites places.
+func diamonds(n, sites int) map[string]any {
+	schemas := make(map[string]any, n+2)
+	for i := range n {
+		next := map[string]any{"$ref": fmt.Sprintf("#/components/schemas/D%d", i+1)}
+		schemas[fmt.Sprintf("D%d", i)] = map[string]any{"type": "object", "properties": map[string]any{
+			"a": next, "b": map[string]any{"$ref": next["$ref"]},
+		}}
+	}
+	schemas[fmt.Sprintf("D%d", n)] = map[string]any{"type": "string"}
+	uses := make(map[string]any, sites)
+	for i := range sites {
+		uses[fmt.Sprintf("u%d", i)] = map[string]any{"$ref": "#/components/schemas/D0"}
+	}
+	schemas["Uses"] = map[string]any{"type": "object", "properties": uses}
+	return map[string]any{"openapi": "3.0.3", "components": map[string]any{"schemas": schemas}}
+}
+
+// A target that leads to no cycle is resolved in place once however many uses
+// and paths reach it, so resolving a document whose expansion doubles at every
+// level allocates in proportion to the document as written.
+func TestResolveResolvesEachTargetOnce(t *testing.T) {
+	docs := []map[string]any{diamonds(12, 50)}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	r := NewRefResolver("", 0, 0, 0)
+	r.ShallowCopy = true
+	require.NoError(t, r.ResolveAllRefs(docs[0]))
+	runtime.ReadMemStats(&after)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(diamondBytesBound))
+	assert.Equal(t, "string", at(t, docs[0], "components", "schemas", "D11", "properties", "a", "type"))
+	use, ok := at(t, docs[0], "components", "schemas", "Uses", "properties", "u0").(map[string]any)
+	require.True(t, ok)
+	declared, ok := at(t, docs[0], "components", "schemas", "D0").(map[string]any)
+	require.True(t, ok)
+	assert.True(t, mapID(use) == mapID(declared), "the use is the schema declared")
 }

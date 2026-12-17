@@ -204,8 +204,11 @@
 // written beside it. The count follows the document only as deep as the depth
 // limit, and a value past it counts as one, so a document past both limits
 // reports the node limit when the values within the depth limit pass it, and
-// the depth limit otherwise. Either way the count stops at the node limit, so
-// what a document costs to refuse is bounded by it.
+// the depth limit otherwise. Either way the count stops at the node limit,
+// and it reads one value for each value it counts, except that a chain of
+// references (a $ref to a $ref) that leads to a cycle or would pass the depth
+// limit is followed one link at a time at each use, so a use of one costs up
+// to the depth limit in links.
 //
 // The external document limit counts the distinct documents the references
 // name that load; one that fails to load is reported and not counted. A

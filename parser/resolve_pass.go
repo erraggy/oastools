@@ -29,8 +29,10 @@ import (
 // The second step counts the values the resolved document would hold and how
 // deep it would nest, building nothing. It follows the document only to the
 // depth limit, counting a value past it as one, and stops past the node limit.
-// Every value it visits is counted, so its work is bounded by the node limit and
-// its recursion by the depth limit.
+// It reads one value for each value it counts, so its work is bounded by the
+// node limit and its recursion by the depth limit, except that a chain of
+// references that leads to a cycle or would pass the depth limit is followed
+// one link at a time; any other chain is read once in a pass, in chainEnd.
 //
 // The third step runs only when the count passed neither limit. It walks the
 // document again by the same rule, builds each replacement and applies them
@@ -51,11 +53,17 @@ type resolvePass struct {
 	edges []searchEdge
 	// stack is the search's stack, of positions in infos.
 	stack []int
+	// links holds the links of the chain chainEnd is reading.
+	links []int
 
 	// building is set for the third step; until then the walk only counts.
 	building bool
 	// replacements holds what each $ref the document holds is replaced by.
 	replacements []replacement
+	// refs counts the $refs the search has read; rootRefs is how many the
+	// document itself holds, which bounds how many replacements the document
+	// as written needs.
+	refs, rootRefs int
 	// nodes counts the values the resolved document holds, and tooDeep records
 	// that it would nest past the depth limit.
 	nodes    int64
@@ -81,6 +89,9 @@ type targetInfo struct {
 	cyclic bool
 	// resolved is set once the target has been resolved in place.
 	resolved bool
+	// last is where a chain of references starting at the target ends, plus two:
+	// zero until it is worked out, and one for a chain that ends in no target.
+	last int
 	// expanding is set while the target is being expanded around the current use
 	// (a cyclic target being copied, or a link of a chain being followed): a $ref
 	// to it then closes a cycle.
@@ -190,6 +201,7 @@ func (p *resolvePass) search(doc map[string]any) error {
 	if err := p.collect(doc, 0, &root); err != nil {
 		return err
 	}
+	p.rootRefs = p.refs
 	// The document's own references come first in edges, before the search
 	// reads any target.
 	for i, end := 0, len(p.edges); i < end; i++ {
@@ -230,6 +242,7 @@ func (p *resolvePass) collect(node any, depth int, acc *expansion) error {
 // collectRef reads the $ref ref, met at depth. One that is left as written is a
 // value of its own; any other is an edge to its target.
 func (p *resolvePass) collectRef(ref string, depth int, acc *expansion) error {
+	p.refs++
 	if ref == "#" {
 		acc.value(depth)
 		return nil
@@ -454,13 +467,28 @@ func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
 		p.circular = p.circular || written == "#"
 		return p.leave(ref), p.count(1)
 	}
-	info := p.infoFor(target)
+	at := p.info[mapID(target)]
+	info := &p.infos[at]
 	if info.expanding {
 		p.circular = true
 		return p.leave(ref), p.count(1)
 	}
 	if _, ok := refOf(target); ok {
+		// A chain that leads to no cycle and stays within the depth limit ends
+		// at the target it leads to, which is counted and shared like any other
+		// target that leads to no cycle. No link of it can be on the way, since
+		// none is on a cycle.
+		if !info.cyclic && p.counted(info, depth+1) {
+			if end := p.chainEnd(at); end >= 0 {
+				last := &p.infos[end]
+				if err := p.count(last.size); err != nil {
+					return nil, err
+				}
+				return p.maps[end], p.ensureResolved(p.maps[end], last)
+			}
+		}
 		// A target that is itself a $ref is followed to the end of the chain.
+		p.r.linksFollowed++
 		info.expanding = true
 		val, err := p.replace(target, depth+1)
 		info.expanding = false
@@ -480,6 +508,36 @@ func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
 	val, _, err := p.expandCopy(target, depth+1)
 	info.expanding = false
 	return val, err
+}
+
+// chainEnd returns the position of the target a chain of references starting
+// at the target at leads to, or -1 when the chain ends in a $ref that is left as
+// written. It is called only for a chain that leads to no cycle, and it keeps
+// what it finds for every link, so each link is read once in a pass.
+func (p *resolvePass) chainEnd(at int) int {
+	links := p.links[:0]
+	end := -1
+	for cur := at; ; {
+		t := &p.infos[cur]
+		if t.last > 0 {
+			end = t.last - 2
+			break
+		}
+		if _, ok := refOf(p.maps[cur]); !ok {
+			end = cur
+			break
+		}
+		links = append(links, cur)
+		if t.first == t.end {
+			break
+		}
+		cur = p.edges[t.first].to
+	}
+	for _, link := range links {
+		p.infos[link].last = end + 2
+	}
+	p.links = links[:0]
+	return end
 }
 
 // leave returns ref, an object holding a $ref that is left in place, as written.
