@@ -203,16 +203,7 @@ func pointerKey(tokens []string) string {
 func appendPointerKey(dst []byte, tokens []string) []byte {
 	for _, token := range tokens {
 		dst = append(dst, '/')
-		for i := range len(token) {
-			switch token[i] {
-			case '~':
-				dst = append(dst, "~0"...)
-			case '/':
-				dst = append(dst, "~1"...)
-			default:
-				dst = append(dst, token[i])
-			}
-		}
+		dst = pathutil.AppendEscapedRefToken(dst, token)
 	}
 	return dst
 }

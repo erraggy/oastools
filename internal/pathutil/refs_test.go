@@ -1,6 +1,7 @@
 package pathutil
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,8 +38,23 @@ func TestEscapeRefToken(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, EscapeRefToken(tt.input))
+			assert.Equal(t, "#/"+tt.want, string(AppendEscapedRefToken([]byte("#/"), tt.input)))
 		})
 	}
+}
+
+// A name needing no escape is returned as it is, and one needing it costs its
+// string alone, however long.
+func TestEscapeRefTokenAllocations(t *testing.T) {
+	for _, name := range []string{"Pet", strings.Repeat("Pet", 100)} {
+		assert.Zero(t, testing.AllocsPerRun(10, func() { _ = EscapeRefToken(name) }), name)
+	}
+	for _, name := range []string{"a~b/c", "/pets/{id}/owners", strings.Repeat("x/", 20), strings.Repeat("~x/", 100)} {
+		var escaped string
+		assert.Equal(t, 1.0, testing.AllocsPerRun(10, func() { escaped = EscapeRefToken(name) }), name)
+		assert.Equal(t, name, UnescapeRefToken(escaped))
+	}
+	assert.Equal(t, strings.Repeat("~0x~1", 100), EscapeRefToken(strings.Repeat("~x/", 100)))
 }
 
 func TestUnescapeRefToken(t *testing.T) {

@@ -1459,17 +1459,18 @@ func TestPointerSpellingsAgreeWithTheReader(t *testing.T) {
 	assert.Equal(t, "decoded", value)
 }
 
-// A pointer key escapes a token as a JSON Pointer does, so a token holding "/"
-// or "~" is still one token.
-func TestPointerKeyEscapesTokens(t *testing.T) {
-	tokens := []string{"paths", "/pets/{id}", "a~b", "", "~1"}
-	want := ""
-	for _, token := range tokens {
-		want += "/" + pathutil.EscapeRefToken(token)
+// A pointer key reads back as the tokens it was built from, so a token holding
+// "/" or "~", or none at all, is still one token.
+func TestPointerKeyKeepsEachToken(t *testing.T) {
+	for _, tokens := range [][]string{
+		{"paths", "/pets/{id}", "a~b", "", "~1"},
+		{""},
+		{"components", "schemas", "Pet"},
+	} {
+		assert.Equal(t, tokens, pointerTokens(pointerKey(tokens)))
+		assert.Equal(t, pointerKey(tokens), string(appendPointerKey(nil, tokens)))
 	}
-	assert.Equal(t, want, pointerKey(tokens))
-	assert.Equal(t, "/paths/~1pets~1{id}/a~0b//~01", pointerKey(tokens))
-	assert.Equal(t, tokens, pointerTokens(pointerKey(tokens)))
+	assert.Equal(t, "/a//b", pointerKey([]string{"a", "", "b"}))
 }
 
 // hasDeepRef reports whether any $ref of doc is a deep one.
