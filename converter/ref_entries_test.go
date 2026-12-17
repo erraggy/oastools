@@ -437,8 +437,8 @@ func TestDecodedValueOfWhatJSONCannotWrite(t *testing.T) {
 	assert.Equal(t, "number", got.(map[string]any)["type"])
 }
 
-// Restoring a deep $ref reads the references to component parameters only when
-// it removes one, so a document of many costs no more than one of few.
+// Restoring a deep $ref costs nothing for each $ref to a component parameter,
+// so a document of many costs no more than one of few.
 func TestOneDeepRefBesideManyParameterRefs(t *testing.T) {
 	overhead := func(operations int) float64 {
 		convert := func(ref string) float64 {

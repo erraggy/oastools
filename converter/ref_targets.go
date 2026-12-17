@@ -553,8 +553,14 @@ func refSpeller(doc *docReader) func(key string) string {
 
 // goneRefs returns the parameter and response references whose target the
 // converted document does not hold, reporting each. A parameter is removed, and
-// can itself be a target, marked or named as a component, so removals are
-// followed through.
+// can itself be a marked target, so removals are followed through.
+//
+// A $ref naming a component parameter needs no following here. The conversion
+// follows it along the chain (followParam): where the chain ends at a
+// placeholder whose target it cannot find, the $ref is written as that
+// placeholder and is a referrer of its own; where the target is written where
+// the output keeps nothing, the component is written out whole and stays; and
+// where the target is a parameter OAS 2.0 cannot hold, the $ref is dropped.
 func goneRefs(moved *movedRefs, doc any, report func(path []string, original string, writtenAt []string)) map[goneRef]bool {
 	type referrer struct {
 		path      []string
@@ -593,26 +599,6 @@ func goneRefs(moved *movedRefs, doc any, report func(path []string, original str
 			waiting[target] = append(waiting[target], r)
 		}
 	})
-	// naming holds the parameter references to each component parameter. Most
-	// conversions remove none, so it is gathered only once one is removed.
-	var naming map[string][]*referrer
-	gatherNaming := func() {
-		naming = make(map[string][]*referrer)
-		visitRefNodes(doc, func(path []string, n refNode) {
-			if n.kind != refKindParameter || n.ref == nil || moved.standsIn(*n.ref) {
-				return
-			}
-			if name, ok := componentParameterName(*n.ref); ok {
-				naming[name] = append(naming[name], &referrer{
-					at:        goneRef{*n.ref, n.kind},
-					original:  *n.ref,
-					marks:     marksOf(n, nil),
-					path:      slices.Clone(path),
-					writtenAt: []string{strings.Join(path, ".")},
-				})
-			}
-		})
-	}
 	for target, referrers := range waiting {
 		if holders[target] == 0 {
 			queue = append(queue, referrers...)
@@ -632,37 +618,8 @@ func goneRefs(moved *movedRefs, doc any, report func(path []string, original str
 				queue = append(queue, waiting[target]...)
 			}
 		}
-		// A removed component parameter is no longer there to be named.
-		if r.at.kind == refKindParameter && isComponentParameterPath(r.path) {
-			if naming == nil {
-				gatherNaming()
-			}
-			name := r.path[len(r.path)-1]
-			queue = append(queue, naming[name]...)
-			delete(naming, name)
-		}
 	}
 	return gone
-}
-
-// componentParameterName returns the component parameter a $ref names.
-func componentParameterName(ref string) (string, bool) {
-	for _, prefix := range [...]string{pathutil.RefPrefixParameters3, pathutil.RefPrefixParameters} {
-		if token, ok := pathutil.CutRefPrefix(ref, prefix); ok && !strings.Contains(token, "/") {
-			return pathutil.DecodeRefToken(token), true
-		}
-	}
-	return "", false
-}
-
-func isComponentParameterPath(path []string) bool {
-	switch len(path) {
-	case 2:
-		return path[0] == "parameters"
-	case 3:
-		return path[0] == "components" && path[1] == "parameters"
-	}
-	return false
 }
 
 // quoteOriginals puts back, in issues written during the conversion, each $ref a
