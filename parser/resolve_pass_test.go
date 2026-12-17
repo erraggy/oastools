@@ -3,8 +3,11 @@ package parser
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -580,6 +583,7 @@ properties:
 			},
 			limit:    3,
 			wantType: "object",
+			warning:  "missing.yaml",
 		},
 		{
 			name: "three documents on a cycle and a missing one pass a limit of two",
@@ -643,6 +647,9 @@ properties:
 				return
 			}
 			assert.Equal(t, tt.wantType, at(t, result.Data, "components", "schemas", "A", "type"))
+			for _, w := range result.Warnings {
+				assert.NotContains(t, w, "cached_documents")
+			}
 		})
 	}
 }
@@ -673,6 +680,131 @@ components:
 	for i := range MaxCachedDocuments {
 		assert.Equal(t, "string", at(t, result.Data, "components", "schemas", fmt.Sprintf("S%d", i), "type"))
 	}
+}
+
+// A chain of references across files ends at a schema whose own references
+// are resolved too.
+func TestResolveChainAcrossFilesResolvesItsEnd(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    U: {properties: {x: {$ref: './link.yaml'}}}
+`,
+		"link.yaml": `$ref: './end.yaml'
+`,
+		"end.yaml": `
+type: object
+properties:
+  a: {$ref: './leaf.yaml'}
+`,
+		"leaf.yaml": `type: integer
+`,
+	})
+	result := requireStableResolution(t, WithFilePath(filepath.Join(dir, "openapi.yaml")))
+	assert.Empty(t, result.Warnings)
+	assert.Equal(t, yamlValue(t, `{type: integer}`), at(t, result.Data, "components", "schemas", "U", "properties", "x", "properties", "a"))
+}
+
+// The external document limit holds for documents fetched over HTTP as it does
+// for files: the documents that load are counted, and one that fails to load
+// is reported and not counted.
+func TestResolveDocumentLimitOverHTTP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/a.yaml":
+			_, _ = w.Write([]byte(`type: string
+`))
+		case "/b.yaml":
+			_, _ = w.Write([]byte(`type: integer
+`))
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+	fetch := func(url string) ([]byte, string, error) {
+		resp, err := server.Client().Get(url) //nolint:noctx // test server
+		if err != nil {
+			return nil, "", err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			return nil, "", fmt.Errorf("status %d", resp.StatusCode)
+		}
+		body, err := io.ReadAll(resp.Body)
+		return body, resp.Header.Get("Content-Type"), err
+	}
+
+	tests := []struct {
+		name  string
+		names []string
+		limit int
+		// want is what each schema resolves to, or nil for a document that
+		// comes back as written.
+		want map[string]any
+	}{
+		{
+			name:  "a missing document does not count toward the limit",
+			names: []string{"a", "b", "missing"},
+			limit: 2,
+			want: map[string]any{
+				"a":       map[string]any{"type": "string"},
+				"b":       map[string]any{"type": "integer"},
+				"missing": map[string]any{"$ref": server.URL + "/missing.yaml"},
+			},
+		},
+		{
+			name:  "two documents that load pass a limit of one",
+			names: []string{"a", "b", "missing"},
+			limit: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for range resolveRuns {
+				schemas := make(map[string]any, len(tt.names))
+				for _, name := range tt.names {
+					schemas[name] = map[string]any{"$ref": server.URL + "/" + name + ".yaml"}
+				}
+				doc := map[string]any{"components": map[string]any{"schemas": schemas}}
+
+				err := NewRefResolverWithHTTP("", server.URL, fetch, 0, tt.limit, 0).ResolveAllRefs(doc)
+				require.Error(t, err)
+				if tt.want == nil {
+					assert.Contains(t, err.Error(), "cached_documents")
+					for _, name := range tt.names {
+						assert.Equal(t, map[string]any{"$ref": server.URL + "/" + name + ".yaml"}, schemas[name])
+					}
+					continue
+				}
+				assert.NotContains(t, err.Error(), "cached_documents")
+				assert.Contains(t, err.Error(), "missing.yaml")
+				assert.Equal(t, tt.want, schemas)
+			}
+		})
+	}
+}
+
+// A chain that ends in a $ref to the whole document leaves that $ref as
+// written at each use, and reports a circular reference.
+func TestResolveChainToTheDocumentIsCircular(t *testing.T) {
+	result := requireStableResolution(t, WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Self: {$ref: '#'}
+    Link: {$ref: '#/components/schemas/Self'}
+    Use: {type: object, properties: {doc: {$ref: '#/components/schemas/Link'}}}
+`)))
+	assert.True(t, hasCircularWarning(result))
+	assert.Equal(t, map[string]any{"$ref": "#"}, at(t, result.Data, "components", "schemas", "Use", "properties", "doc"))
 }
 
 // A target declared deeper than any place that uses it is held to the depth
