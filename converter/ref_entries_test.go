@@ -678,3 +678,29 @@ components:
 		})
 	}
 }
+
+// Putting the deep $refs back into the issues costs nothing for an issue that
+// quotes none, so ten deep $refs beside 2,000 issues cost about ten times one.
+func TestDeepRefsCostLittleBesideManyIssues(t *testing.T) {
+	convert := func(refs int) (float64, int) {
+		doc := schemaDocument(2000, "")
+		use := &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{}}
+		for i := range refs {
+			use.Properties[fmt.Sprintf("p%d", i)] = &parser.Schema{Ref: fmt.Sprintf("#/components/schemas/S%d/properties/id", i)}
+		}
+		doc.Components.Schemas["Use"] = use
+		parsed := parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
+		c := New()
+		var issues int
+		allocs := testing.AllocsPerRun(3, func() {
+			res, err := c.ConvertParsed(parsed, "2.0")
+			require.NoError(t, err)
+			issues = len(res.Issues)
+		})
+		return allocs, issues
+	}
+	one, issues := convert(1)
+	ten, _ := convert(10)
+	require.GreaterOrEqual(t, issues, 2000)
+	assert.Less(t, ten-one, 9*200.0)
+}

@@ -34,7 +34,9 @@ const (
 type movedRefs struct {
 	// markPrefix begins each mark key, and marks numbers the exact keys made.
 	markPrefix string
-	marks      map[string]int
+	// placeholderPrefix begins each placeholder.
+	placeholderPrefix string
+	marks             map[string]int
 	// copied holds the mark keys on copies, which a $ref goes to only where the
 	// object itself is not in the output.
 	copied map[string]bool
@@ -254,6 +256,7 @@ func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked 
 		booleans:     make(map[int]booleanSlot),
 	}
 	placeholderPrefix := prefixes[1]
+	moved.placeholderPrefix = placeholderPrefix
 
 	// The marks and placeholders are written to a copy of each entry holding a
 	// deep $ref or what one names, which leaves the source as it was.
@@ -676,9 +679,17 @@ func (m *movedRefs) quoteOriginals(issues []ConversionIssue) {
 		pairs = append(pairs, placeholder, m.originals[m.placeholders[placeholder]])
 	}
 	replacer := strings.NewReplacer(pairs...)
+	// A replacer allocates even for text it leaves as it is, and few issues
+	// quote a placeholder.
+	quote := func(text string) string {
+		if !strings.Contains(text, m.placeholderPrefix) {
+			return text
+		}
+		return replacer.Replace(text)
+	}
 	for i := range issues {
-		issues[i].Message = replacer.Replace(issues[i].Message)
-		issues[i].Context = replacer.Replace(issues[i].Context)
+		issues[i].Message = quote(issues[i].Message)
+		issues[i].Context = quote(issues[i].Context)
 	}
 }
 
