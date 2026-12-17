@@ -294,7 +294,6 @@ func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked 
 			// For a boolean, the schema holding it is what gets marked.
 			if _, boolean := source.at(tokens).(bool); boolean && len(tokens) > 1 {
 				want(tokens[:len(tokens)-1])
-				enter(tokens[:len(tokens)-1])
 			}
 		}
 	}}

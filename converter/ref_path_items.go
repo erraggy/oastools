@@ -42,9 +42,6 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 
 	var output *docReader
 	var items map[string]bool
-	// dropped are emptied once every verdict is reached, since output reads the
-	// document an entry at a time.
-	var dropped []*parser.PathItem
 	for _, pattern := range maputil.SortedKeys(paths) {
 		item := paths[pattern]
 		if item == nil || !strings.HasPrefix(item.Ref, "#") {
@@ -78,15 +75,12 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		case i < 0:
 			c.addIssue(result, path,
 				fmt.Sprintf("Path item $ref %q names no object in the converted document; dropped", item.Ref), SeverityCritical)
-			dropped = append(dropped, item)
+			item.Ref = ""
 		case !items[pointerKey(spellings[i])]:
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Path item $ref %q names no converted path item", item.Ref),
 				"What it names, such as the content of an extension, is not converted as a path item")
 		}
-	}
-	for _, item := range dropped {
-		item.Ref = ""
 	}
 }
 
