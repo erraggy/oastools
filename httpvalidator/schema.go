@@ -351,7 +351,12 @@ func (v *SchemaValidator) validateArray(arr []any, schema *parser.Schema, path s
 			continue
 		}
 		if itemPath == nil {
-			itemPath = append(make([]byte, 0, len(path)+24), path...)
+			// Room for path, the brackets and the digits of the last index.
+			size := len(path) + 3
+			for last := len(arr) - 1; last >= 10; last /= 10 {
+				size++
+			}
+			itemPath = append(make([]byte, 0, size), path...)
 		}
 		itemPath = append(strconv.AppendInt(append(itemPath[:len(path)], '['), int64(i), 10), ']')
 		errors = append(errors, v.Validate(item, itemSchema, string(itemPath))...)
