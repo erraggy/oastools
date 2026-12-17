@@ -1201,7 +1201,7 @@ result, _ := v.ValidateRequest(req)
 - Selective validation (validate only critical paths or methods)
 - Asynchronous response validation (log failures without blocking the response)
 
-**Update validators when specifications change.** If your specification is updated at runtime (dynamic API configurations), recreate the Validator with the new specification. Validators are immutable once created.
+**Update validators when specifications change.** If your specification is updated at runtime (dynamic API configurations), recreate the Validator with the new specification. A Validator reads its specification when it is created, so treat the specification as fixed from then on.
 
 [↑ Back to top](#top)
 

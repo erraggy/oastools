@@ -77,16 +77,15 @@ type validationFlags struct {
 
 // New creates a new HTTP Validator from a parsed OpenAPI specification.
 // It refuses a specification holding a value of the wrong type, since it could not
-// enforce what that value says. The validator pre-compiles path matchers for efficient matching.
+// enforce what that value says.
 //
-// New reads the document's paths and reusable parameters once, and resolves
-// each operation's parameters then: the path item's merged with the
-// operation's own, each $ref followed. A change to the document after New that
-// edits a parameter list, or a listed parameter's $ref, name or location, is
-// not seen by the Validator, so create a new one after such a change. A change
-// to a listed parameter's other fields, such as its schema, is seen, and an
-// operation that New did not see has its parameters resolved when a request
-// reaches it.
+// Treat the document as fixed once New returns, and create a new Validator to
+// validate against an edited one. New compiles a matcher for each path and
+// resolves each operation's parameters (the path item's merged with the
+// operation's own, each $ref followed), so a later edit to the paths, to a
+// path item or to a parameter list reaches the Validator partly or not at all.
+// One Validator may validate requests and responses from many goroutines at
+// once.
 //
 // Returns an error if the parsed result is nil or contains invalid path templates.
 func New(parsed *parser.ParseResult) (*Validator, error) {
