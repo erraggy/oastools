@@ -187,7 +187,11 @@
 // resolved document in place, through any of those, should take
 // [OAS3Document.DeepCopy] or [OAS2Document.DeepCopy] first, or the change
 // shows at every use. The fixer, converter, joiner and overlay packages never
-// write through a shared value.
+// write through a shared value, but two of their results hand the shared values
+// on: converting to the same version returns the source's own Document, and a
+// joined document's schemas are the sources' own, enum, example, default and
+// extension values included. A caller editing either result in place should
+// take DeepCopy first as well.
 //
 // # Bounded Resolution
 //
