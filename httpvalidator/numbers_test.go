@@ -408,3 +408,91 @@ func TestMultipleOfAllocatesNothing(t *testing.T) {
 		assert.Zero(t, allocs, "%v multipleOf %v", tc.value, tc.divisor)
 	}
 }
+
+// uniqueItems compares numbers by value whatever Go type they arrive as, and
+// keys those a float64 holds exactly by that float64 (#683).
+func TestUniqueItemsComparesNumbersByValue(t *testing.T) {
+	type count int
+	for _, tc := range []struct {
+		name string
+		arr  []any
+		dup  bool
+	}{
+		{"distinct numbers", []any{1.0, 2.0, int64(3), uint64(4)}, false},
+		{"float and int64", []any{int64(1), 2.0, 1.0}, true},
+		{"zero and negative zero", []any{0.0, math.Copysign(0, -1)}, true},
+		{"int8 and float", []any{int8(3), 3.0}, true},
+		{"named integer type and uint64", []any{count(7), uint64(7)}, true},
+		{"float32 and float64 of the same value", []any{float32(0.5), 0.5}, true},
+		{"float32 and float64 of different values", []any{float32(0.1), 0.1}, false},
+		{"2^60 as int64 and float64", []any{int64(1 << 60), float64(1 << 60)}, true},
+		{"integer past 2^53 and the float64 it rounds to", []any{int64(two53 + 1), float64(two53)}, false},
+		{"integer past 2^53 as int64 and uint64", []any{int64(two53 + 1), uint64(two53 + 1)}, true},
+		{"largest uint64 and 2^64", []any{uint64(math.MaxUint64), 18446744073709551616.0}, false},
+		{"negative integers", []any{int64(-5), -5.0}, true},
+		{"number and its spelling", []any{"1", 1.0}, false},
+		{"arrays of the same numbers", []any{[]any{1.0, 2.0}, []any{int64(1), int64(2)}}, true},
+		{"objects of the same number", []any{map[string]any{"a": 1.0}, map[string]any{"a": int64(1)}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.dup, hasDuplicates(tc.arr))
+		})
+	}
+}
+
+// A body array of numbers decodes each one to a float64, so 1e3 and 1000 are
+// the same item.
+func TestUniqueItemsFromRequests(t *testing.T) {
+	checkRequestNumberCases(t, []requestNumberCase{
+		{
+			name: "body integers written two ways",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {type: array, uniqueItems: true, items: {type: integer}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n",
+			body:   `[1e3, 7, 1000]`,
+			want:   []string{"requestBody: array items must be unique"},
+		},
+		{
+			name: "query integers past 2^53 a float64 would make equal",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      parameters:
+        - name: v
+          in: query
+          explode: false
+          schema: {type: array, uniqueItems: true, items: {type: integer}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n?v=9007199254740992,9007199254740993",
+			want:   []string{},
+		},
+	})
+}
+
+// Checking 1000 distinct numbers for a duplicate costs only the growth of one
+// map, not an allocation per number (#683).
+func TestUniqueItemsOnNumbersAllocatesLittle(t *testing.T) {
+	arr := make([]any, 1000)
+	for i := range arr {
+		arr[i] = float64(i) + 0.5
+	}
+	require.False(t, hasDuplicates(arr))
+	allocs := testing.AllocsPerRun(20, func() {
+		_ = hasDuplicates(arr)
+	})
+	assert.Less(t, allocs, 50.0)
+}

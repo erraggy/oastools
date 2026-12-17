@@ -756,12 +756,41 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 	return false
 }
 
+// floatKey returns v as a float64 when v is a number other than NaN that a
+// float64 holds exactly, whatever its Go type.
+func floatKey(v any) (float64, bool) {
+	if f, exact := exactFloat(v); exact {
+		return f, !math.IsNaN(f)
+	}
+	n := equalutil.ExactNumber(v)
+	if n == nil {
+		return 0, false
+	}
+	f, accuracy := n.Float64()
+	return f, accuracy == big.Exact
+}
+
 // hasDuplicates reports whether two elements are the same JSON value.
 func hasDuplicates(arr []any) bool {
 	seen := make(map[string]bool) // unsized, as a duplicate may end the scan early
+	// A number a float64 holds exactly is keyed by that float64: two such
+	// numbers are the same JSON value exactly when they are equal float64
+	// values, and no other value is the same as one. Any other number, and NaN,
+	// is keyed as before.
+	var numbers map[float64]struct{}
 	var key []byte
 	var unkeyed []any
 	for _, item := range arr {
+		if f, exact := floatKey(item); exact {
+			if _, dup := numbers[f]; dup {
+				return true
+			}
+			if numbers == nil {
+				numbers = make(map[float64]struct{})
+			}
+			numbers[f] = struct{}{}
+			continue
+		}
 		var ok bool
 		if key, ok = equalutil.AppendJSONKey(key[:0], item); !ok {
 			if slices.ContainsFunc(unkeyed, func(other any) bool { return equalutil.JSONEqual(item, other) }) {
