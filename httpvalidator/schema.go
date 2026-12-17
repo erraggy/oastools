@@ -215,55 +215,39 @@ func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path s
 // validateNumber validates numeric constraints.
 func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path string) []ValidationError {
 	// A type-only schema costs nothing more, however many numbers it types.
-	// OAS 3.1 gives an exclusive bound as a number of its own; nil here for the
-	// 3.0 boolean form, which qualifies minimum or maximum instead.
-	var above, below *big.Float
-	if schema.ExclusiveMinimum != nil {
-		above = equalutil.ExactNumber(schema.ExclusiveMinimum)
-	}
-	if schema.ExclusiveMaximum != nil {
-		below = equalutil.ExactNumber(schema.ExclusiveMaximum)
-	}
 	if schema.Minimum == nil && schema.Maximum == nil && schema.MultipleOf == nil &&
-		above == nil && below == nil {
+		schema.ExclusiveMinimum == nil && schema.ExclusiveMaximum == nil {
 		return nil
 	}
 
 	var errors []ValidationError
 
-	// Named in messages after "value", and left out when redacting.
-	shown := ""
-	if !v.redactValues {
-		shown = fmt.Sprintf(" %v", n)
+	// shown names the value in messages after "value", and is empty when
+	// redacting. It is spelled only for a message, since a valid number has none.
+	shown := func() string {
+		if v.redactValues {
+			return ""
+		}
+		return fmt.Sprintf(" %v", n)
 	}
 
-	// Compared without rounding: a large integer has no float64 of its own.
-	// order is nil for NaN, which no bound rejects.
-	var exact *big.Float
-	if schema.Minimum != nil || schema.Maximum != nil || above != nil || below != nil {
-		exact = equalutil.ExactNumber(n)
-	}
-	order := func(bound float64) (int, bool) {
-		if exact == nil || math.IsNaN(bound) {
-			return 0, false
-		}
-		return exact.Cmp(big.NewFloat(bound)), true
-	}
+	// Each bound is compared without rounding: a large integer has no float64 of
+	// its own. ok is false for NaN, which no bound rejects.
 
 	// minimum
 	if schema.Minimum != nil {
 		excl := isExclusiveMinimum(schema)
-		cmp, ok := order(*schema.Minimum)
+		cmp, ok := compareToBound(n, *schema.Minimum)
 		if ok && excl && cmp <= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s must be greater than %v", shown, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), *schema.Minimum),
 				Severity: SeverityError,
 			})
 		} else if ok && !excl && cmp < 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s is less than minimum %v", shown, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s is less than minimum %v", shown(), *schema.Minimum),
 				Severity: SeverityError,
 			})
 		}
@@ -272,35 +256,42 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// maximum
 	if schema.Maximum != nil {
 		excl := isExclusiveMaximum(schema)
-		cmp, ok := order(*schema.Maximum)
+		cmp, ok := compareToBound(n, *schema.Maximum)
 		if ok && excl && cmp >= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s must be less than %v", shown, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s must be less than %v", shown(), *schema.Maximum),
 				Severity: SeverityError,
 			})
 		} else if ok && !excl && cmp > 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s exceeds maximum %v", shown, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s exceeds maximum %v", shown(), *schema.Maximum),
 				Severity: SeverityError,
 			})
 		}
 	}
 
-	if exact != nil && above != nil && exact.Cmp(above) <= 0 {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("value%s must be greater than %v", shown, schema.ExclusiveMinimum),
-			Severity: SeverityError,
-		})
+	// OAS 3.1 gives an exclusive bound as a number of its own. The 3.0 boolean
+	// form, which qualifies minimum or maximum instead, is no number, so it
+	// orders nothing here.
+	if schema.ExclusiveMinimum != nil {
+		if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
+			errors = append(errors, ValidationError{
+				Path:     path,
+				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), schema.ExclusiveMinimum),
+				Severity: SeverityError,
+			})
+		}
 	}
-	if exact != nil && below != nil && exact.Cmp(below) >= 0 {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("value%s must be less than %v", shown, schema.ExclusiveMaximum),
-			Severity: SeverityError,
-		})
+	if schema.ExclusiveMaximum != nil {
+		if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
+			errors = append(errors, ValidationError{
+				Path:     path,
+				Message:  fmt.Sprintf("value%s must be less than %v", shown(), schema.ExclusiveMaximum),
+				Severity: SeverityError,
+			})
+		}
 	}
 
 	// multipleOf
@@ -308,7 +299,7 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 		if !isMultipleOf(n, *schema.MultipleOf) {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s is not a multiple of %v", shown, *schema.MultipleOf),
+				Message:  fmt.Sprintf("value%s is not a multiple of %v", shown(), *schema.MultipleOf),
 				Severity: SeverityError,
 			})
 		}

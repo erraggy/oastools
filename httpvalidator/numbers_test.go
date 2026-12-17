@@ -1,0 +1,284 @@
+package httpvalidator
+
+import (
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// 2^53, past which a float64 no longer holds every integer.
+const two53 = 1 << 53
+
+func floatPtr(f float64) *float64 { return &f }
+
+// numberCase is a value, a schema and the messages validating the one against
+// the other gives, at the path "v".
+type numberCase struct {
+	name   string
+	value  any
+	schema *parser.Schema
+	want   []string
+}
+
+func checkNumberCases(t *testing.T, cases []numberCase) {
+	t.Helper()
+	v := NewSchemaValidator()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			errs := v.Validate(tc.value, tc.schema, "v")
+			got := make([]string, 0, len(errs))
+			for _, e := range errs {
+				assert.Equal(t, "v", e.Path)
+				got = append(got, e.Message)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// Each bound is compared without rounding, whatever Go type the value and the
+// bound arrive as (#683).
+func TestNumberBoundsAreExact(t *testing.T) {
+	checkNumberCases(t, []numberCase{
+		// float64 rounds 2^53+3 up to the minimum, 2^53+4.
+		{"integer past 2^53 below a minimum it rounds onto", int64(two53 + 3),
+			&parser.Schema{Minimum: floatPtr(two53 + 4)},
+			[]string{"value 9007199254740995 is less than minimum 9.007199254740996e+15"}},
+		// and 2^53+5 down to the maximum, 2^53+4.
+		{"integer past 2^53 above a maximum it rounds onto", int64(two53 + 5),
+			&parser.Schema{Maximum: floatPtr(two53 + 4)},
+			[]string{"value 9007199254740997 exceeds maximum 9.007199254740996e+15"}},
+		{"integer at 2^53 on its bounds", int64(two53),
+			&parser.Schema{Minimum: floatPtr(two53), Maximum: floatPtr(two53)}, []string{}},
+		{"integer at 2^53+1 between bounds float64 holds", int64(two53 + 1),
+			&parser.Schema{Minimum: floatPtr(two53), Maximum: floatPtr(two53 + 2)}, []string{}},
+		{"integer at 2^53+1 above an exclusive maximum of 2^53", int64(two53 + 1),
+			&parser.Schema{Maximum: floatPtr(two53), ExclusiveMaximum: true},
+			[]string{"value 9007199254740993 must be less than 9.007199254740992e+15"}},
+		{"float64 just below 2^53", float64(two53 - 1),
+			&parser.Schema{Minimum: floatPtr(two53)},
+			[]string{"value 9.007199254740991e+15 is less than minimum 9.007199254740992e+15"}},
+		{"negative integer past -2^53 above a maximum it rounds onto", int64(-two53 - 3),
+			&parser.Schema{Maximum: floatPtr(-two53 - 4)},
+			[]string{"value -9007199254740995 exceeds maximum -9.007199254740996e+15"}},
+		{"negative float below a minimum", -0.5,
+			&parser.Schema{Minimum: floatPtr(0)},
+			[]string{"value -0.5 is less than minimum 0"}},
+		{"zero on its bounds", 0.0,
+			&parser.Schema{Minimum: floatPtr(0), Maximum: floatPtr(0)}, []string{}},
+		{"negative zero is zero to an inclusive minimum", math.Copysign(0, -1),
+			&parser.Schema{Minimum: floatPtr(0)}, []string{}},
+		{"negative zero is not above an exclusive minimum of zero", math.Copysign(0, -1),
+			&parser.Schema{Minimum: floatPtr(0), ExclusiveMinimum: true},
+			[]string{"value -0 must be greater than 0"}},
+		{"zero is not below an exclusive maximum of negative zero", 0.0,
+			&parser.Schema{ExclusiveMaximum: math.Copysign(0, -1)},
+			[]string{"value 0 must be less than -0"}},
+		// The largest uint64 is 2^64-1, which float64 rounds to 2^64.
+		{"largest uint64 below an exclusive maximum of 2^64", uint64(math.MaxUint64),
+			&parser.Schema{ExclusiveMaximum: 18446744073709551616.0}, []string{}},
+		{"largest uint64 below a minimum of 2^64", uint64(math.MaxUint64),
+			&parser.Schema{Minimum: floatPtr(18446744073709551616.0)},
+			[]string{"value 18446744073709551615 is less than minimum 1.8446744073709552e+19"}},
+		{"smallest int64 on a minimum of -2^63", int64(math.MinInt64),
+			&parser.Schema{Minimum: floatPtr(-9223372036854775808.0)}, []string{}},
+		{"smallest int64 on an exclusive minimum of -2^63", int64(math.MinInt64),
+			&parser.Schema{ExclusiveMinimum: -9223372036854775808.0},
+			[]string{"value -9223372036854775808 must be greater than -9.223372036854776e+18"}},
+		{"largest int64 below 2^63", int64(math.MaxInt64),
+			&parser.Schema{ExclusiveMaximum: 9223372036854775808.0}, []string{}},
+		{"float below a bound past every integer type", 1e300,
+			&parser.Schema{Minimum: floatPtr(math.Nextafter(1e300, math.Inf(1)))},
+			[]string{"value 1e+300 is less than minimum 1.0000000000000002e+300"}},
+		{"integer below a bound past every integer type", int64(math.MaxInt64),
+			&parser.Schema{Maximum: floatPtr(1e300)}, []string{}},
+		// A Go-built schema may give an exclusive bound as an integer.
+		{"float above an integer exclusive minimum past 2^53", float64(two53 + 2),
+			&parser.Schema{ExclusiveMinimum: int64(two53 + 1)}, []string{}},
+		{"float below an integer exclusive minimum past 2^53", float64(two53),
+			&parser.Schema{ExclusiveMinimum: int64(two53 + 1)},
+			[]string{"value 9.007199254740992e+15 must be greater than 9007199254740993"}},
+		{"integer equal to an integer exclusive minimum past 2^53", int64(two53 + 1),
+			&parser.Schema{ExclusiveMinimum: int64(two53 + 1)},
+			[]string{"value 9007199254740993 must be greater than 9007199254740993"}},
+		{"integer beside a uint64 exclusive maximum", int64(math.MaxInt64),
+			&parser.Schema{ExclusiveMaximum: uint64(1 << 63)}, []string{}},
+		{"float32 on a bound", float32(0.1),
+			&parser.Schema{Maximum: floatPtr(0.1)},
+			[]string{"value 0.1 exceeds maximum 0.1"}},
+		{"int below an int exclusive minimum", -3,
+			&parser.Schema{ExclusiveMinimum: -2}, []string{"value -3 must be greater than -2"}},
+		{"NaN is rejected by no bound", math.NaN(),
+			&parser.Schema{Minimum: floatPtr(0), Maximum: floatPtr(0), ExclusiveMinimum: 1.0}, []string{}},
+		{"a NaN bound rejects nothing", 5.0,
+			&parser.Schema{Minimum: floatPtr(math.NaN()), ExclusiveMaximum: math.NaN()}, []string{}},
+		{"an infinite value above a maximum", math.Inf(1),
+			&parser.Schema{Maximum: floatPtr(math.MaxFloat64)},
+			[]string{"value +Inf exceeds maximum 1.7976931348623157e+308"}},
+	})
+}
+
+// requestNumberCase is a document, a request and the errors validating the
+// request gives, as "path: message".
+type requestNumberCase struct {
+	name   string
+	spec   string
+	target string
+	body   string
+	want   []string
+}
+
+func checkRequestNumberCases(t *testing.T, cases []requestNumberCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := New(mustParse(t, tc.spec))
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			if tc.body != "" {
+				req = httptest.NewRequest(http.MethodPost, tc.target, strings.NewReader(tc.body))
+				req.Header.Set("Content-Type", "application/json")
+			}
+			result, err := v.ValidateRequest(req)
+			require.NoError(t, err)
+			got := make([]string, 0, len(result.Errors))
+			for _, e := range result.Errors {
+				got = append(got, e.Path+": "+e.Message)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// A query or path value arrives as text, so an integer past 2^53 is read
+// exactly, and a body number is whatever the JSON decoder made of it.
+func TestNumberBoundsFromRequests(t *testing.T) {
+	checkRequestNumberCases(t, []requestNumberCase{
+		{
+			name: "query integer past 2^53 below a minimum float64 rounds it onto",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      parameters:
+        - {name: v, in: query, schema: {type: integer, minimum: 9007199254740996}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n?v=9007199254740995",
+			want:   []string{"query.v: value 9007199254740995 is less than minimum 9.007199254740996e+15"},
+		},
+		{
+			name: "path integer past 2^53 on an exclusive maximum",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /n/{v}:
+    get:
+      parameters:
+        - {name: v, in: path, required: true, schema: {type: integer, exclusiveMaximum: 9007199254740994}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n/9007199254740993",
+			want:   []string{},
+		},
+		{
+			name: "query negative integer at its minimum",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      parameters:
+        - {name: v, in: query, schema: {type: integer, minimum: -10, maximum: -1}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n?v=-10",
+			want:   []string{},
+		},
+		{
+			name: "query number written with an exponent",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      parameters:
+        - {name: v, in: query, schema: {type: number, exclusiveMaximum: 1000}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n?v=1e3",
+			want:   []string{"query.v: value 1000 must be less than 1000"},
+		},
+		{
+			name: "body integer written as 1e3 and 3.0",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {type: integer, minimum: 3, maximum: 999}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n",
+			body:   `[1e3, 3.0, 2.0]`,
+			want: []string{
+				"requestBody[0]: value 1000 exceeds maximum 999",
+				"requestBody[2]: value 2 is less than minimum 3",
+			},
+		},
+		{
+			name: "body negative zero against an exclusive minimum of zero",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /n:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {type: number, exclusiveMinimum: 0}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n",
+			body:   `-0`,
+			want:   []string{"requestBody: value -0 must be greater than 0"},
+		},
+	})
+}
+
+// A number in range spells no message, so checking one against its bounds
+// allocates nothing (#683).
+func TestNumberInBoundsAllocatesNothing(t *testing.T) {
+	v := NewSchemaValidator()
+	schema := &parser.Schema{
+		Type:             "number",
+		Minimum:          floatPtr(0),
+		Maximum:          floatPtr(1000),
+		ExclusiveMaximum: 1000.0,
+	}
+	for _, value := range []any{42.5, int64(42), uint64(42)} {
+		require.Empty(t, v.Validate(value, schema, "v"))
+		allocs := testing.AllocsPerRun(100, func() {
+			_ = v.Validate(value, schema, "v")
+		})
+		assert.Zero(t, allocs, "%T", value)
+	}
+}
