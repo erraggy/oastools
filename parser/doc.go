@@ -159,7 +159,10 @@
 //     left one level further down.
 //   - A cycle through several schemas (A to B to C to A) is unrolled from
 //     wherever it is entered until it returns to a schema already on the way.
-//   - A chain: Chain becomes {type: string}, the end of the chain.
+//   - A chain: Chain becomes {type: string}, the end of the chain. Each link
+//     of a chain is on the way as well, so given X: {$ref: Y} and
+//     Y: {properties: {back: {$ref: X}}}, a use of X becomes Y with back left
+//     as {$ref: X}.
 //   - Keys beside a $ref that is replaced, such as a description, are dropped,
 //     whatever the OAS version. In OAS 3.1 they carry meaning (a Reference
 //     Object's summary and description override the target's, and a Schema
@@ -170,8 +173,20 @@
 //   - A schema that leads to a cycle without being on one is inlined at each
 //     use, holding the cycle unrolled as above.
 //   - "#" (the whole document) is never inlined.
+//   - A $ref that names nothing, or names a value that is not an object, is
+//     left exactly as written, with a warning naming it.
 //
 // A $ref left in place adds a warning that circular references were found.
+//
+// A resolved document shares values between the places that use one target.
+// In result.Data, a target that is neither on a cycle nor leads to one is one
+// value at every use. In the typed Document each use has its own Schema, but
+// they share the values the Schema holds as written: the Enum slice, the
+// Example and Default values, and the values in Extra. A caller that changes a
+// resolved document in place, through any of those, should take
+// [OAS3Document.DeepCopy] or [OAS2Document.DeepCopy] first, or the change
+// shows at every use. The fixer, converter, joiner and overlay packages never
+// write through a shared value.
 //
 // # Bounded Resolution
 //
