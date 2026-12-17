@@ -65,3 +65,9 @@ func TestIsParameter(t *testing.T) {
 	assert.False(t, isParameter(nil))
 	assert.False(t, isParameter("x"))
 }
+
+// A nil index teaches nothing, as withInlineParameters promises.
+func TestANilRefIndexTeachesNothing(t *testing.T) {
+	var x *refIndex
+	assert.Nil(t, x.addInlineParameter(nil, "#/paths/~1p/get/parameters/0"))
+}
