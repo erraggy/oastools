@@ -157,7 +157,7 @@ func ValidateRequestWithOptions(req *http.Request, opts ...Option) (*RequestVali
 	}
 
 	// Create validator
-	v, err := New(parsed)
+	v, err := newValidator(parsed, false)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +204,7 @@ func ValidateResponseWithOptions(req *http.Request, resp *http.Response, opts ..
 	}
 
 	// Create validator
-	v, err := New(parsed)
+	v, err := newValidator(parsed, false)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +245,7 @@ func ValidateResponseDataWithOptions(req *http.Request, statusCode int, headers 
 	}
 
 	// Create validator
-	v, err := New(parsed)
+	v, err := newValidator(parsed, false)
 	if err != nil {
 		return nil, err
 	}

@@ -88,6 +88,13 @@ type validationFlags struct {
 //
 // Returns an error if the parsed result is nil or contains invalid path templates.
 func New(parsed *parser.ParseResult) (*Validator, error) {
+	return newValidator(parsed, true)
+}
+
+// newValidator is New. A Validator made to validate a single request or
+// response leaves resolveAll false, so only the operation that request
+// reaches has its parameters resolved, when it reaches it.
+func newValidator(parsed *parser.ParseResult, resolveAll bool) (*Validator, error) {
 	if parsed == nil {
 		return nil, fmt.Errorf("httpvalidator: parsed result cannot be nil")
 	}
@@ -115,7 +122,9 @@ func New(parsed *parser.ParseResult) (*Validator, error) {
 		return nil, err
 	}
 
-	v.initOperationParams()
+	if resolveAll {
+		v.initOperationParams()
+	}
 
 	return v, nil
 }

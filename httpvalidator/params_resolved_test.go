@@ -132,3 +132,32 @@ func TestValidateRequestDoesNotResolveParametersAgain(t *testing.T) {
 	})
 	assert.LessOrEqual(t, allocs, 36.0)
 }
+
+// A one-off validation resolves the parameters of the operation its request
+// reaches, path item's and $ref ones included, and gives what a Validator made
+// by New gives.
+func TestOneOffValidationResolvesTheOperationItReaches(t *testing.T) {
+	parsed := mustParse(t, resolvedParamsSpec)
+	v, err := New(parsed)
+	require.NoError(t, err)
+	for _, target := range []string{"/pets/7?limit=10", "/pets/0?limit=101", "/pets/x"} {
+		newRequest := func() *http.Request {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			req.Header.Set("X-Trace", "t")
+			return req
+		}
+		oneOff, err := ValidateRequestWithOptions(newRequest(), WithParsed(parsed))
+		require.NoError(t, err)
+		reused, err := v.ValidateRequest(newRequest())
+		require.NoError(t, err)
+		assert.ElementsMatch(t, reused.Errors, oneOff.Errors, target)
+		assert.Equal(t, reused.Valid, oneOff.Valid, target)
+	}
+	oneOff, err := ValidateRequestWithOptions(httptest.NewRequest(http.MethodGet, "/pets/0?limit=101", nil), WithParsed(parsed))
+	require.NoError(t, err)
+	paths := make([]string, 0, len(oneOff.Errors))
+	for _, e := range oneOff.Errors {
+		paths = append(paths, e.Path)
+	}
+	assert.ElementsMatch(t, []string{"path.petId", "query.limit", "header.X-Trace"}, paths)
+}
