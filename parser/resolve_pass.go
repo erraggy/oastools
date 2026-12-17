@@ -31,8 +31,8 @@ import (
 // depth limit, counting a value past it as one, and stops past the node limit.
 // It reads one value for each value it counts, so its work is bounded by the
 // node limit and its recursion by the depth limit, except that a chain of
-// references that leads to a cycle or would pass the depth limit is followed
-// one link at a time; any other chain is read once in a pass, in chainEnd.
+// references that leads to a cycle is followed one link at a time; any other
+// chain is read once in a pass, in chainEnd.
 //
 // The third step runs only when the count passed neither limit. It walks the
 // document again by the same rule, builds each replacement and applies them
@@ -89,9 +89,10 @@ type targetInfo struct {
 	cyclic bool
 	// resolved is set once the target has been resolved in place.
 	resolved bool
-	// last is where a chain of references starting at the target ends, plus two:
-	// zero until it is worked out, and one for a chain that ends in no target.
-	last int
+	// last is the position of the last link of the chain of references starting
+	// at the target, plus one, and zero until it is worked out; toLast is how
+	// many links lead to it, the target and the last link included.
+	last, toLast int
 	// expanding is set while the target is being expanded around the current use
 	// (a cyclic target being copied, or a link of a chain being followed): a $ref
 	// to it then closes a cycle.
@@ -474,21 +475,10 @@ func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
 		return p.leave(ref), p.count(1)
 	}
 	if _, ok := refOf(target); ok {
-		// A chain that leads to no cycle and stays within the depth limit ends
-		// at the target it leads to, which is counted and shared like any other
-		// target that leads to no cycle. No link of it can be on the way, since
-		// none is on a cycle.
-		if !info.cyclic && p.counted(info, depth+1) {
-			if end := p.chainEnd(at); end >= 0 {
-				last := &p.infos[end]
-				if err := p.count(last.size); err != nil {
-					return nil, err
-				}
-				return p.maps[end], p.ensureResolved(p.maps[end], last)
-			}
+		if !info.cyclic {
+			return p.replaceChain(at, depth)
 		}
 		// A target that is itself a $ref is followed to the end of the chain.
-		p.r.linksFollowed++
 		info.expanding = true
 		val, err := p.replace(target, depth+1)
 		info.expanding = false
@@ -510,34 +500,68 @@ func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
 	return val, err
 }
 
-// chainEnd returns the position of the target a chain of references starting
-// at the target at leads to, or -1 when the chain ends in a $ref that is left as
-// written. It is called only for a chain that leads to no cycle, and it keeps
-// what it finds for every link, so each link is read once in a pass.
-func (p *resolvePass) chainEnd(at int) int {
-	links := p.links[:0]
-	end := -1
+// replaceChain returns what a $ref to the chain of references starting at the
+// target at, met at depth, is replaced by, when the chain leads to no cycle. It
+// gives what following the chain one link at a time gives, without doing so:
+// the links sit one level apart below depth, and the last one is replaced by
+// the target it leads to, or left as written when it leads to none. No link can
+// be on the way, since none is on a cycle.
+func (p *resolvePass) replaceChain(at, depth int) (any, error) {
+	last, links := p.chainEnd(at)
+	if p.deep(depth + links) {
+		// Some link sits past the depth limit, and the first one that does is
+		// counted as one value.
+		return p.maps[at], p.count(1)
+	}
+	t := &p.infos[last]
+	if t.first == t.end {
+		// The last link refers to "#" or to nothing an object is found at.
+		written, _ := refOf(p.maps[last])
+		p.circular = p.circular || written == "#"
+		return p.leave(p.maps[last]), p.count(1)
+	}
+	end := p.edges[t.first].to
+	target, info := p.maps[end], &p.infos[end]
+	if !p.counted(info, depth+links+1) {
+		_, _, err := p.expandCopy(target, depth+links+1)
+		return target, err
+	}
+	if err := p.count(info.size); err != nil {
+		return nil, err
+	}
+	return target, p.ensureResolved(target, info)
+}
+
+// chainEnd returns the position of the last link of the chain of references
+// starting at the target at, and how many links lead to it, both included. It
+// is called only for a chain that leads to no cycle, and it keeps what it finds
+// for every link, so each link is read once in a pass.
+func (p *resolvePass) chainEnd(at int) (last, links int) {
+	path := p.links[:0]
 	for cur := at; ; {
 		t := &p.infos[cur]
 		if t.last > 0 {
-			end = t.last - 2
+			last, links = t.last-1, t.toLast
 			break
 		}
-		if _, ok := refOf(p.maps[cur]); !ok {
-			end = cur
-			break
-		}
-		links = append(links, cur)
+		path = append(path, cur)
 		if t.first == t.end {
+			last = cur
 			break
 		}
-		cur = p.edges[t.first].to
+		next := p.edges[t.first].to
+		if _, ok := refOf(p.maps[next]); !ok {
+			last = cur
+			break
+		}
+		cur = next
 	}
-	for _, link := range links {
-		p.infos[link].last = end + 2
+	for i := len(path) - 1; i >= 0; i-- {
+		links++
+		p.infos[path[i]].last, p.infos[path[i]].toLast = last+1, links
 	}
-	p.links = links[:0]
-	return end
+	p.links = path[:0]
+	return last, links
 }
 
 // leave returns ref, an object holding a $ref that is left in place, as written.

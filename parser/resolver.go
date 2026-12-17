@@ -64,9 +64,6 @@ type RefResolver struct {
 	// not be loaded, so many refs into one unreachable file or URL cost one
 	// attempt and not one each.
 	failedLoads map[string]error
-	// linksFollowed counts the links of chains of references ResolveAllRefs has
-	// followed one at a time rather than reading their end from the search.
-	linksFollowed int64
 	// refErrors holds, for each ref that could not be resolved during
 	// ResolveAllRefs, why. A ref is written once however often it is reached.
 	refErrors map[string]error

@@ -206,9 +206,10 @@
 // reports the node limit when the values within the depth limit pass it, and
 // the depth limit otherwise. Either way the count stops at the node limit,
 // and it reads one value for each value it counts, except that a chain of
-// references (a $ref to a $ref) that leads to a cycle or would pass the depth
-// limit is followed one link at a time at each use, so a use of one costs up
-// to the depth limit in links.
+// references (a $ref to a $ref) that leads to a cycle is followed one link at a
+// time at each use, so a use of one costs up to the depth limit in links. Any
+// other chain is read once, whether it ends in a schema, in a $ref left as
+// written, or past the depth limit.
 //
 // The external document limit counts the distinct documents the references
 // name that load; one that fails to load is reported and not counted. A

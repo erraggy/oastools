@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/stretchr/testify/assert"
@@ -931,16 +932,41 @@ func pureChain(links, sites int) (doc map[string]any, uses map[string]any) {
 	return map[string]any{"openapi": "3.0.3", "components": map[string]any{"schemas": schemas}}, uses
 }
 
-// A chain of references that leads to no cycle is read once in a pass, not
-// once per use: every use is replaced by the schema the chain ends at.
-func TestResolveReadsAChainOnce(t *testing.T) {
+// Every use of a chain of references that leads to no cycle is replaced by the
+// schema the chain ends at.
+func TestResolveReplacesEachUseOfAChain(t *testing.T) {
 	doc, uses := pureChain(90, 50)
 	r := NewRefResolver("", 0, 0, 0)
 	require.NoError(t, r.ResolveAllRefs(doc))
-	assert.Zero(t, r.LinksFollowed())
 	for name, use := range uses {
 		assert.Equal(t, map[string]any{"type": "string"}, use, name)
 	}
+}
+
+// chainEnd reads each link of a chain once in a pass: asked again, it answers
+// from what it kept, not from the links, so a use of the chain costs the same
+// however long it is.
+func TestChainEndReadsEachLinkOnce(t *testing.T) {
+	doc, _ := pureChain(90, 1)
+	p := &resolvePass{
+		r:       NewRefResolver("", 0, 0, 0),
+		root:    doc,
+		targets: make(map[string]map[string]any),
+		info:    make(map[unsafe.Pointer]int),
+	}
+	require.NoError(t, p.search(doc))
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	first := p.info[mapID(schemas["P1"].(map[string]any))]
+
+	last, links := p.chainEnd(first)
+	assert.Equal(t, mapID(schemas["P89"].(map[string]any)), mapID(p.maps[last]))
+	assert.Equal(t, 89, links)
+
+	middle := p.info[mapID(schemas["P45"].(map[string]any))]
+	p.maps[middle] = map[string]any{"type": "string"}
+	again, againLinks := p.chainEnd(first)
+	assert.Equal(t, last, again)
+	assert.Equal(t, links, againLinks)
 }
 
 // A chain that would pass the depth limit is refused on depth, and the document
