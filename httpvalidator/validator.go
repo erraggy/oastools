@@ -130,19 +130,45 @@ type operationKey struct {
 // operationParameters is what an operation takes: every parameter, and the
 // same parameters by location, each in the order getParameters returns them.
 type operationParameters struct {
-	all  []*parser.Parameter
-	byIn map[string][]*parser.Parameter
+	all                                         []*parser.Parameter
+	path, query, header, cookie, formData, body []*parser.Parameter
 }
+
+// noParameters is what an operation that takes no parameters is given.
+var noParameters = &operationParameters{}
 
 // newOperationParameters groups params by location.
 func newOperationParameters(params []*parser.Parameter) *operationParameters {
-	byIn := make(map[string][]*parser.Parameter)
+	if len(params) == 0 {
+		return noParameters
+	}
+	op := &operationParameters{all: params}
 	for _, p := range params {
-		if p != nil {
-			byIn[p.In] = append(byIn[p.In], p)
+		if list := op.at(p.In); list != nil {
+			*list = append(*list, p)
 		}
 	}
-	return &operationParameters{all: params, byIn: byIn}
+	return op
+}
+
+// at returns the list holding the parameters at location, or nil for a
+// location no version of the specification has.
+func (op *operationParameters) at(location string) *[]*parser.Parameter {
+	switch location {
+	case parser.ParamInPath:
+		return &op.path
+	case parser.ParamInQuery:
+		return &op.query
+	case parser.ParamInHeader:
+		return &op.header
+	case parser.ParamInCookie:
+		return &op.cookie
+	case parser.ParamInFormData:
+		return &op.formData
+	case parser.ParamInBody:
+		return &op.body
+	}
+	return nil
 }
 
 // initOperationParams resolves the parameters of every operation in the
@@ -339,7 +365,10 @@ func (v *Validator) getParameters(pathTemplate string, operation *parser.Operati
 // getParametersByLocation returns parameters filtered by location (path, query,
 // header, cookie). The result is shared, so a caller must not change it.
 func (v *Validator) getParametersByLocation(pathTemplate string, operation *parser.Operation, location string) []*parser.Parameter {
-	return v.parametersOf(pathTemplate, operation).byIn[location]
+	if list := v.parametersOf(pathTemplate, operation).at(location); list != nil {
+		return *list
+	}
+	return nil
 }
 
 // parametersOf returns what New resolved for the operation, or resolves it now
