@@ -311,9 +311,9 @@ func WithMaxResolvedNodes(count int64) Option {
 }
 
 // WithMaxCachedDocuments sets the maximum number of distinct external
-// documents the references may name during reference resolution, counting each
-// one named whether it loads or not. This prevents memory exhaustion from
-// documents with many external references. A document naming more is returned
+// documents that load during reference resolution; one that fails to load is
+// reported and not counted. This prevents memory exhaustion from documents with
+// many external references. A document whose references load more is returned
 // as written, with a warning.
 // A value of 0 means use the default (100).
 // Returns an error if count is negative.

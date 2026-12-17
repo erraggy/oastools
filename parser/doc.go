@@ -41,8 +41,8 @@
 //
 // The parser validates operation IDs, status codes, and HTTP status codes. A
 // file $ref is read only inside the directory the caller named (see Where File
-// References Resolve). Reference resolution caches up to 100 documents by
-// default to prevent memory exhaustion.
+// References Resolve). Reference resolution loads at most 100 external
+// documents by default to prevent memory exhaustion.
 //
 // # Where a problem is reported
 //
@@ -176,7 +176,8 @@
 //   - A $ref that names nothing, or names a value that is not an object, is
 //     left exactly as written, with a warning naming it.
 //
-// A $ref left in place adds a warning that circular references were found.
+// A $ref left in place because it closes a cycle, or because it is "#", adds a
+// warning that circular references were found.
 //
 // A resolved document shares values between the places that use one target.
 // In result.Data, a target that is neither on a cycle nor leads to one is one
@@ -206,11 +207,12 @@
 // the depth limit otherwise. Either way the count stops at the node limit, so
 // what a document costs to refuse is bounded by it.
 //
-// The external document limit counts every distinct document the references
-// name, whether it loads or not: a document holding {$ref: './a.yaml'} and
-// {$ref: './missing.yaml'} names two, so a limit of one returns it as written,
-// and a limit of two resolves a.yaml and reports that missing.yaml could not be
-// read.
+// The external document limit counts the distinct documents the references
+// name that load; one that fails to load is reported and not counted. A
+// document holding {$ref: './a.yaml'}, {$ref: './b.yaml'} and
+// {$ref: './missing.yaml'}, where only missing.yaml is absent, loads two: a
+// limit of one returns it as written, and a limit of two resolves a.yaml and
+// b.yaml and reports that missing.yaml could not be read.
 //
 // # Circular Reference Handling
 //
@@ -239,7 +241,8 @@
 // The parser enforces configurable resource limits to prevent denial-of-service:
 //
 //   - MaxRefDepth: Maximum depth for nested $ref resolution (default: 100)
-//   - MaxCachedDocuments: Maximum external documents to cache (default: 100)
+//   - MaxCachedDocuments: Maximum distinct external documents that load, a
+//     failed one not counted (default: 100)
 //   - MaxFileSize: Maximum file size for external references (default: 10 MiB)
 //   - MaxResolvedNodes: Maximum nodes a resolved document may hold (default:
 //     5,000,000); past it the document is returned as written, with a warning
@@ -250,7 +253,7 @@
 //	result, err := parser.ParseWithOptions(
 //		parser.WithFilePath("openapi.yaml"),
 //		parser.WithMaxRefDepth(50),           // Reduce max depth
-//		parser.WithMaxCachedDocuments(200),   // Allow more cached docs
+//		parser.WithMaxCachedDocuments(200),   // Allow more external documents
 //		parser.WithMaxFileSize(20*1024*1024), // 20MB limit
 //	)
 //

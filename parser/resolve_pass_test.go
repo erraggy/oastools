@@ -444,22 +444,25 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// The external document limit counts every distinct document the references
-// name, whether it loads or not, so whether it is met never depends on the
-// order the references are read in. Once it is met the document comes back as
-// written, with the limit as its only warning.
-func TestResolveDocumentLimitCountsEveryDocumentNamed(t *testing.T) {
+// The external document limit counts the distinct documents the references
+// name that load. One that fails to load is reported and not counted, so the
+// rest of the document still resolves, and since the documents that load are
+// the same whatever order the references are read in, so is the outcome. Once
+// the limit is passed the document comes back as written, with the limit as
+// its only warning.
+func TestResolveDocumentLimitCountsDocumentsThatLoad(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
 		limit int
-		// want is what components.schemas.A resolves to, or "" for a document
-		// that comes back as written.
-		want    string
+		// wantType is the type components.schemas.A resolves to, or "" for a
+		// document that comes back as written.
+		wantType string
+		// warning is held in every warning given.
 		warning string
 	}{
 		{
-			name: "a loaded and a missing document pass a limit of one",
+			name: "a missing document does not count toward the limit",
 			files: map[string]string{
 				"openapi.yaml": `
 openapi: 3.0.3
@@ -471,32 +474,55 @@ components:
     M: {$ref: './missing.yaml'}
 `,
 				"a.yaml": `type: string
+`,
+			},
+			limit:    1,
+			wantType: "string",
+			warning:  "missing.yaml",
+		},
+		{
+			name: "two references into one missing document do not count toward the limit",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    M: {$ref: './missing.yaml'}
+    X: {$ref: './missing.yaml#/x'}
+`,
+				"a.yaml": `type: string
+`,
+			},
+			limit:    2,
+			wantType: "string",
+			warning:  "missing.yaml",
+		},
+		{
+			name: "two documents that load pass a limit of one",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    B: {$ref: './b.yaml'}
+    M: {$ref: './missing.yaml'}
+`,
+				"a.yaml": `type: string
+`,
+				"b.yaml": `type: integer
 `,
 			},
 			limit:   1,
 			warning: "cached_documents",
 		},
 		{
-			name: "within the limit a missing document is reported and the rest resolves",
-			files: map[string]string{
-				"openapi.yaml": `
-openapi: 3.0.3
-info: {title: t, version: "1"}
-paths: {}
-components:
-  schemas:
-    A: {$ref: './a.yaml'}
-    M: {$ref: './missing.yaml'}
-`,
-				"a.yaml": `type: string
-`,
-			},
-			limit:   2,
-			want:    `{type: string}`,
-			warning: "missing.yaml",
-		},
-		{
-			name: "three documents on a cycle and a missing one pass a limit of three",
+			name: "three documents on a cycle and a missing one resolve within a limit of three",
 			files: map[string]string{
 				"openapi.yaml": `
 openapi: 3.0.3
@@ -533,7 +559,48 @@ properties:
   a: {$ref: './a.yaml'}
 `,
 			},
-			limit:   3,
+			limit:    3,
+			wantType: "object",
+		},
+		{
+			name: "three documents on a cycle and a missing one pass a limit of two",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: './a.yaml'}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    Missing1: {$ref: './missing.yaml'}
+    Missing2: {$ref: './missing.yaml#/x'}
+`,
+				"a.yaml": `
+type: object
+properties:
+  b: {$ref: './b.yaml'}
+`,
+				"b.yaml": `
+type: object
+properties:
+  a: {$ref: './a.yaml'}
+  c: {$ref: './c.yaml'}
+`,
+				"c.yaml": `
+type: object
+properties:
+  a: {$ref: './a.yaml'}
+`,
+			},
+			limit:   2,
 			warning: "cached_documents",
 		},
 	}
@@ -546,14 +613,46 @@ properties:
 			require.NoError(t, err)
 
 			result := requireStableResolution(t, WithFilePath(path), WithMaxCachedDocuments(tt.limit))
-			require.Len(t, result.Warnings, 1)
-			assert.Contains(t, result.Warnings[0], tt.warning)
-			if tt.want == "" {
+			for _, w := range result.Warnings {
+				if !strings.Contains(w, "Circular references") {
+					assert.Contains(t, w, tt.warning)
+				}
+			}
+			if tt.wantType == "" {
+				require.Len(t, result.Warnings, 1)
 				assert.Equal(t, plain.Data, result.Data, "the document must come back exactly as written")
 				return
 			}
-			assert.Equal(t, yamlValue(t, tt.want), at(t, result.Data, "components", "schemas", "A"))
+			assert.Equal(t, tt.wantType, at(t, result.Data, "components", "schemas", "A", "type"))
 		})
+	}
+}
+
+// At the default limit, a misspelt reference beside as many documents as the
+// limit allows is reported, and every document that loads is resolved.
+func TestResolveDocumentLimitIgnoresAMisspeltReference(t *testing.T) {
+	dir := t.TempDir()
+	var root strings.Builder
+	root.WriteString(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+`)
+	for i := range MaxCachedDocuments {
+		fmt.Fprintf(&root, "    S%d: {$ref: './s%d.yaml'}\n", i, i)
+		writeFiles(t, dir, map[string]string{fmt.Sprintf("s%d.yaml", i): `type: string
+`})
+	}
+	fmt.Fprintf(&root, "    Typo: {$ref: './s%d.yaml'}\n", MaxCachedDocuments)
+	writeFiles(t, dir, map[string]string{"openapi.yaml": root.String()})
+
+	result, err := ParseWithOptions(WithFilePath(filepath.Join(dir, "openapi.yaml")), WithResolveRefs(true))
+	require.NoError(t, err)
+	require.Len(t, result.Warnings, 1)
+	assert.Contains(t, result.Warnings[0], fmt.Sprintf("s%d.yaml", MaxCachedDocuments))
+	for i := range MaxCachedDocuments {
+		assert.Equal(t, "string", at(t, result.Data, "components", "schemas", fmt.Sprintf("S%d", i), "type"))
 	}
 }
 

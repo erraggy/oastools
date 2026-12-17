@@ -26,8 +26,10 @@ const (
 	// nest to, each inlined $ref counting as a level.
 	MaxRefDepth = 100
 
-	// MaxCachedDocuments is the maximum number of external documents to cache
-	// This prevents memory exhaustion from documents with many external references
+	// MaxCachedDocuments is the maximum number of distinct external documents
+	// that load during one resolution; a document that fails to load is not
+	// counted. This prevents memory exhaustion from documents with many external
+	// references.
 	MaxCachedDocuments = 100
 
 	// MaxFileSize is the maximum size (in bytes) allowed for external reference files
@@ -103,7 +105,8 @@ type RefResolver struct {
 	// maxRefDepth is the maximum depth allowed for nested $ref resolution.
 	// If 0, the package-level MaxRefDepth constant is used.
 	maxRefDepth int
-	// maxCachedDocuments is the maximum number of external documents to cache.
+	// maxCachedDocuments is the maximum number of distinct external documents
+	// that load, failures not counted.
 	// If 0, the package-level MaxCachedDocuments constant is used.
 	maxCachedDocuments int
 	// maxFileSize is the maximum size (in bytes) allowed for external reference files.
@@ -312,9 +315,6 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		if failed, ok := r.failedLoads[filePath]; ok {
 			return nil, failed
 		}
-		if err := r.checkDocumentLimit(); err != nil {
-			return nil, err
-		}
 
 		// Load the external document and check size after reading
 		// (combines stat + read into a single ReadFile syscall)
@@ -327,6 +327,9 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		var extDoc map[string]any
 		if err := yamlutil.Unmarshal(data, &extDoc); err != nil {
 			return nil, r.failLoad(filePath, fmt.Errorf("failed to parse external file %s: %w", filePath, err))
+		}
+		if err := r.checkDocumentLimit(); err != nil {
+			return nil, err
 		}
 
 		// Build source map for external document if enabled
@@ -381,12 +384,6 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 		if failed, ok := r.failedLoads[urlStr]; ok {
 			return nil, failed
 		}
-		// A document fetched again once its cache entry expires is not a new one.
-		if !ok {
-			if err := r.checkDocumentLimit(); err != nil {
-				return nil, err
-			}
-		}
 
 		// Fetch the URL content
 		data, _, err := r.httpFetch(urlStr)
@@ -404,6 +401,12 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 		var extDoc map[string]any
 		if err := yamlutil.Unmarshal(data, &extDoc); err != nil {
 			return nil, r.failLoad(urlStr, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
+		}
+		// A document fetched again once its cache entry expires is not a new one.
+		if !ok {
+			if err := r.checkDocumentLimit(); err != nil {
+				return nil, err
+			}
 		}
 
 		anchorRefs(extDoc, urlStr)
@@ -567,8 +570,8 @@ func unescapeJSONPointer(token string) string {
 // holds, doc is left exactly as written. The values are counted before anything
 // is copied, a $ref left in place counting as one, and followed only as deep as
 // the depth limit, a value past it counting as one; a document past both limits
-// reports the node limit when that count passes it. The cache limit counts every
-// distinct document the references name, whether it loads or not.
+// reports the node limit when that count passes it. The cache limit counts the
+// distinct documents the references name that load.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
 // ref order and at most 1000 of them, with a count of any others, and then the
@@ -658,16 +661,16 @@ func (r *RefResolver) listRefErrors() []error {
 	return list
 }
 
-// checkDocumentLimit refuses to read one more external document once as many
-// as the limit allows have been named. A document that failed to load counts as
-// well as one that loaded, so whether the limit is met depends only on how many
-// distinct documents the references name, never on the order they are read in.
+// checkDocumentLimit refuses an external document that loaded once as many as
+// the limit allows have loaded. A document that fails to load is not counted, so
+// whether the limit is met depends only on how many distinct documents the
+// references name load, never on the order they are read in.
 func (r *RefResolver) checkDocumentLimit() error {
-	if named := len(r.documents) + len(r.failedLoads); named >= r.maxCachedDocuments {
+	if loaded := len(r.documents); loaded >= r.maxCachedDocuments {
 		return &oaserrors.ResourceLimitError{
 			ResourceType: "cached_documents",
 			Limit:        int64(r.maxCachedDocuments),
-			Actual:       int64(named) + 1,
+			Actual:       int64(loaded) + 1,
 			Message:      "too many external references",
 		}
 	}

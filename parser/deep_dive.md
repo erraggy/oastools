@@ -207,7 +207,7 @@ components:
 - **`#`** (the whole document) is never inlined.
 - **A `$ref` that names nothing**, or names a value that is not an object, is left exactly as written, with a warning naming it.
 
-A `$ref` left in place adds the circular references warning to `result.Warnings`.
+A `$ref` left in place because it closes a cycle, or because it is `#`, adds the circular references warning to `result.Warnings`.
 
 A resolved document shares values between the places that use one target. In `ParseResult.Data`, a target that is neither on a cycle nor leads to one is one value at every use. In the typed `Document` each use has its own `Schema`, but they share the values the `Schema` holds as written: the `Enum` slice, the `Example` and `Default` values, and the values in `Extra`. A caller that changes a resolved document in place, through any of those, should take `DeepCopy()` first (see [Safe Document Mutation with DeepCopy](#safe-document-mutation-with-deepcopy)), or the change shows at every use. The `fixer`, `converter`, `joiner` and `overlay` packages never write through a shared value.
 
@@ -217,23 +217,24 @@ When the resolved document would hold more than `MaxResolvedNodes` values, nest 
 
 The values are counted before anything is copied, as the resolved document would hold them. A `$ref` left in place is one value, whatever keys are written beside it. The count follows the document only as deep as `MaxRefDepth`, and a value past it counts as one, so a document past both limits reports the node limit when the values within the depth limit pass it, and the depth limit otherwise. Either way the count stops at the node limit, so what a document costs to refuse is bounded by it.
 
-The external document limit counts every distinct document the references name, whether it loads or not. This document names two:
+The external document limit counts the distinct documents the references name that load; one that fails to load is reported and not counted. Where `a.yaml` and `b.yaml` exist and `missing.yaml` does not, this document loads two:
 
 ```yaml
 components:
   schemas:
     A: {$ref: './a.yaml'}
+    B: {$ref: './b.yaml'}
     M: {$ref: './missing.yaml'}
 ```
 
-With `WithMaxCachedDocuments(1)` it is returned as written with the `cached_documents` warning; with `WithMaxCachedDocuments(2)`, `A` resolves and the warning says `missing.yaml` could not be read.
+With `WithMaxCachedDocuments(1)` it is returned as written with the `cached_documents` warning; with `WithMaxCachedDocuments(2)`, `A` and `B` resolve and the warning says `missing.yaml` could not be read.
 
 ### Resource Limits
 
 | Limit | Default | Description |
 |-------|---------|-------------|
 | `MaxRefDepth` | 100 | Maximum nested `$ref` resolution depth |
-| `MaxCachedDocuments` | 100 | Maximum distinct external documents the references may name, loaded or not |
+| `MaxCachedDocuments` | 100 | Maximum distinct external documents that load; one that fails to load is not counted |
 | `MaxResolvedNodes` | 5,000,000 | Maximum values a resolved document may hold; beyond it the document is returned as written with a warning |
 | `MaxFileSize` | 10MB | Maximum file size for external references |
 
@@ -613,7 +614,7 @@ Both extension copies copy the values the parsers decode (maps, slices and scala
 | `WithUserAgent(ua string)` | Custom User-Agent for HTTP requests |
 | `WithHTTPClient(client *http.Client)` | Custom HTTP client for remote refs |
 | `WithMaxRefDepth(n)` | Max nested ref depth (default: 100) |
-| `WithMaxCachedDocuments(n)` | Max cached external docs (default: 100) |
+| `WithMaxCachedDocuments(n)` | Max distinct external documents that load (default: 100) |
 | `WithMaxResolvedNodes(n)` | Max values a resolved document may hold (default: 5,000,000) |
 | `WithMaxFileSize(n)` | Max file size in bytes (default: 10MB) |
 | `WithMaxInputSize(size int)` | Max input size in bytes; a file path must name a regular file or a pipe |

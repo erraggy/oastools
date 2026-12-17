@@ -56,7 +56,7 @@ type Parser struct {
 	// as written, with a warning. Default: 100
 	MaxRefDepth int
 	// MaxCachedDocuments is the maximum number of distinct external documents
-	// the references may name, loaded or not.
+	// that load, a document that fails to load not counted.
 	// Default: 100
 	MaxCachedDocuments int
 	// MaxResolvedNodes is the maximum number of values the resolved document
