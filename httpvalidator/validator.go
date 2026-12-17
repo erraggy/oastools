@@ -34,7 +34,9 @@ type Validator struct {
 	params paramutil.Resolver
 
 	// operationParams holds the parameters each operation of the document takes,
-	// resolved once by New. It is read-only afterwards.
+	// resolved once by New. It is read-only afterwards. It is nil in a Validator
+	// made for one request, which is never shared: that one records here the
+	// operation its request reaches, when the operation takes parameters.
 	operationParams map[operationKey]*operationParameters
 
 	// pathMatcherSet handles path template matching
@@ -381,12 +383,18 @@ func (v *Validator) getParametersByLocation(pathTemplate string, operation *pars
 }
 
 // parametersOf returns what New resolved for the operation, or resolves it now
-// for an operation New did not see.
+// for an operation New did not see. A Validator made for one request resolves
+// the operation that request reaches once, and reads it from then on.
 func (v *Validator) parametersOf(pathTemplate string, operation *parser.Operation) *operationParameters {
-	if params, ok := v.operationParams[operationKey{path: pathTemplate, op: operation}]; ok {
+	key := operationKey{path: pathTemplate, op: operation}
+	if params, ok := v.operationParams[key]; ok {
 		return params
 	}
-	return newOperationParameters(v.resolveParameters(v.getPathItem(pathTemplate), operation))
+	params := newOperationParameters(v.resolveParameters(v.getPathItem(pathTemplate), operation))
+	if v.operationParams == nil && params != noParameters {
+		v.operationParams = map[operationKey]*operationParameters{key: params}
+	}
+	return params
 }
 
 // resolveParameters merges a path item's parameters with an operation's own

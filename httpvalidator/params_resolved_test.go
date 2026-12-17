@@ -161,3 +161,37 @@ func TestOneOffValidationResolvesTheOperationItReaches(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"path.petId", "query.limit", "header.X-Trace"}, paths)
 }
+
+// A one-off validation costs no more than making a Validator and validating
+// the request with it, though it resolves only the operation it reaches.
+func TestOneOffValidationCostsNoMoreThanAReusedValidator(t *testing.T) {
+	p := oneOffParamsBench
+	parsed := p.parse(t)
+	req := p.request(t)
+
+	result, err := ValidateRequestWithOptions(req, WithParsed(parsed))
+	require.NoError(t, err)
+	require.True(t, result.Valid, "%v", result.Errors)
+
+	oneOff := testing.AllocsPerRun(50, func() {
+		_, _ = ValidateRequestWithOptions(req, WithParsed(parsed))
+	})
+	build := testing.AllocsPerRun(50, func() {
+		_, _ = New(parsed)
+	})
+	v, err := New(parsed)
+	require.NoError(t, err)
+	validate := testing.AllocsPerRun(50, func() {
+		_, _ = v.ValidateRequest(req)
+	})
+	assert.LessOrEqual(t, oneOff, build+validate)
+
+	headers := http.Header{"Content-Type": []string{"application/json"}}
+	oneOffResponse := testing.AllocsPerRun(50, func() {
+		_, _ = ValidateResponseDataWithOptions(req, http.StatusOK, headers, nil, WithParsed(parsed))
+	})
+	validateResponse := testing.AllocsPerRun(50, func() {
+		_, _ = v.ValidateResponseData(req, http.StatusOK, headers, nil)
+	})
+	assert.LessOrEqual(t, oneOffResponse, build+validateResponse)
+}

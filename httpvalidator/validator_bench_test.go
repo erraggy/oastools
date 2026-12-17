@@ -324,6 +324,52 @@ var (
 		},
 	}
 
+	// oneOffParamsBench is a request ValidateRequestWithOptions validates on its
+	// own, to an operation taking path, query and header parameters, one of
+	// them from the path item.
+	oneOffParamsBench = requestBench{
+		name: "OAS3Params",
+		specYAML: `openapi: 3.0.3
+info:
+  title: One-off parameters benchmark
+  version: 1.0.0
+paths:
+  /pets/{petId}:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 100
+        - name: X-Trace
+          in: header
+          required: true
+          schema:
+            type: string
+            maxLength: 8
+      responses:
+        '200':
+          description: OK
+`,
+		method: http.MethodGet, target: "/pets/7?limit=10", wantPath: "/pets/{petId}",
+		headers:   map[string]string{"X-Trace": "abc"},
+		wantQuery: map[string]any{"limit": int64(10)},
+		refused: []benchRefusal{
+			{target: "/pets/0?limit=10", path: "path.petId", message: "value 0 is less than minimum 1"},
+			{target: "/pets/7?limit=101", path: "query.limit", message: "value 101 exceeds maximum 100"},
+			{headers: map[string]string{}, path: "header.X-Trace", message: `required header parameter "X-Trace" is missing`},
+			{headers: map[string]string{"X-Trace": "abcdefghi"}, path: "header.X-Trace", message: "exceeds maximum 8"},
+		},
+	}
+
 	parameterDeserializationBench = requestBench{
 		name: "ParameterDeserialization",
 		specYAML: `openapi: 3.0.3
@@ -879,10 +925,10 @@ func TestBenchmarkRequestsAreWhatTheirNamesSay(t *testing.T) {
 	}
 
 	for _, o := range optionsBenches {
-		t.Run("ValidateRequestWithOptions/"+o.name, func(t *testing.T) {
-			c := benchListUsersSmall
+		t.Run("ValidateRequestWithOptions/"+o.option+"/"+o.bench.name, func(t *testing.T) {
+			c := o.bench
 			result, err := o.setup(t, c)(c.request(t))
-			c.check(t, nil, result, err)
+			c.check(t, c.validator(t), result, err)
 		})
 	}
 
@@ -935,13 +981,16 @@ func BenchmarkValidateStrictMode(b *testing.B) {
 
 // optionsBenches are the calls BenchmarkValidateRequestWithOptions times.
 // setup does what is done once and returns the call that is timed, so
-// TestBenchmarkRequestsAreWhatTheirNamesSay checks the same call.
+// TestBenchmarkRequestsAreWhatTheirNamesSay checks the same call. Each is
+// named by its option and the request it validates.
 var optionsBenches = []struct {
-	name  string
-	setup func(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error)
+	option string
+	bench  requestBench
+	setup  func(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error)
 }{
 	{
-		name: "FilePath/SmallOAS3",
+		option: "FilePath",
+		bench:  benchListUsersSmall,
 		setup: func(_ testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error) {
 			return func(req *http.Request) (*RequestValidationResult, error) {
 				return ValidateRequestWithOptions(req, WithFilePath(c.specPath), WithStrictMode(false))
@@ -949,25 +998,37 @@ var optionsBenches = []struct {
 		},
 	},
 	{
-		name: "Parsed/SmallOAS3",
-		setup: func(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error) {
-			parsed := c.parse(tb)
-			return func(req *http.Request) (*RequestValidationResult, error) {
-				return ValidateRequestWithOptions(req, WithParsed(parsed))
-			}
-		},
+		option: "Parsed",
+		bench:  benchListUsersSmall,
+		setup:  validateWithParsed,
 	},
+	// An operation with parameters, which a one-off Validator resolves for
+	// the request alone.
+	{
+		option: "Parsed",
+		bench:  oneOffParamsBench,
+		setup:  validateWithParsed,
+	},
+}
+
+// validateWithParsed parses c's document once and returns a call that
+// validates a request against it with a Validator of its own.
+func validateWithParsed(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error) {
+	parsed := c.parse(tb)
+	return func(req *http.Request) (*RequestValidationResult, error) {
+		return ValidateRequestWithOptions(req, WithParsed(parsed))
+	}
 }
 
 // BenchmarkValidateRequestWithOptions benchmarks the functional options API.
 func BenchmarkValidateRequestWithOptions(b *testing.B) {
-	c := benchListUsersSmall
 	for _, o := range optionsBenches {
-		b.Run(o.name, func(b *testing.B) {
+		b.Run(o.option+"/"+o.bench.name, func(b *testing.B) {
+			c := o.bench
 			validate := o.setup(b, c)
 			req := c.request(b)
 			result, err := validate(req)
-			c.check(b, nil, result, err)
+			c.check(b, c.validator(b), result, err)
 
 			b.ReportAllocs()
 			for b.Loop() {
