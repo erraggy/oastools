@@ -792,9 +792,19 @@ func TestResolveDocumentLimitOverHTTP(t *testing.T) {
 }
 
 // A chain that ends in a $ref to the whole document leaves that $ref as
-// written at each use, and reports a circular reference.
+// written at each use, and reports a circular reference, also where the
+// document's own walk never meets the last link.
 func TestResolveChainToTheDocumentIsCircular(t *testing.T) {
-	result := requireStableResolution(t, WithBytes([]byte(`
+	tests := []struct {
+		name  string
+		files map[string]string
+		// use is what components.schemas.U.properties.x resolves to.
+		use string
+	}{
+		{
+			name: "the last link is a schema the document declares",
+			files: map[string]string{
+				"openapi.yaml": `
 openapi: 3.0.3
 info: {title: t, version: "1"}
 paths: {}
@@ -802,10 +812,54 @@ components:
   schemas:
     Self: {$ref: '#'}
     Link: {$ref: '#/components/schemas/Self'}
-    Use: {type: object, properties: {doc: {$ref: '#/components/schemas/Link'}}}
-`)))
-	assert.True(t, hasCircularWarning(result))
-	assert.Equal(t, map[string]any{"$ref": "#"}, at(t, result.Data, "components", "schemas", "Use", "properties", "doc"))
+    U: {type: object, properties: {x: {$ref: '#/components/schemas/Link'}}}
+`,
+			},
+			use: `{$ref: '#'}`,
+		},
+		{
+			name: "the last link is another file",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    U: {properties: {x: {$ref: './hashlink.yaml'}}}
+`,
+				"hashlink.yaml": `$ref: '#'
+`,
+			},
+		},
+		{
+			name: "the last link sits beside a $ref that is replaced",
+			files: map[string]string{
+				"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: '#/components/schemas/B', x-l: {$ref: '#'}}
+    B: {type: string}
+    U: {properties: {x: {$ref: '#/components/schemas/A/x-l'}}}
+`,
+			},
+			use: `{$ref: '#'}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, tt.files)
+			result := requireStableResolution(t, WithFilePath(filepath.Join(dir, "openapi.yaml")))
+			assert.True(t, hasCircularWarning(result))
+			if tt.use != "" {
+				assert.Equal(t, yamlValue(t, tt.use), at(t, result.Data, "components", "schemas", "U", "properties", "x"))
+			}
+		})
+	}
 }
 
 // A target declared deeper than any place that uses it is held to the depth
@@ -938,6 +992,20 @@ func TestResolveReplacesEachUseOfAChain(t *testing.T) {
 	doc, uses := pureChain(90, 50)
 	r := NewRefResolver("", 0, 0, 0)
 	require.NoError(t, r.ResolveAllRefs(doc))
+	for name, use := range uses {
+		assert.Equal(t, map[string]any{"type": "string"}, use, name)
+	}
+}
+
+// A use of a chain that leads to no cycle is replaced by the schema it ends at
+// without following its links: a chain far longer than the Go stack could hold
+// one frame per link for resolves under a small stack limit. Passing the limit
+// ends the process, so following the links fails the test.
+func TestResolveReplacesAChainWithoutFollowingIt(t *testing.T) {
+	const links = 200_000
+	doc, uses := pureChain(links, 3)
+	defer debug.SetMaxStack(debug.SetMaxStack(8 << 20))
+	require.NoError(t, NewRefResolver("", links+1000, 0, 0).ResolveAllRefs(doc))
 	for name, use := range uses {
 		assert.Equal(t, map[string]any{"type": "string"}, use, name)
 	}
