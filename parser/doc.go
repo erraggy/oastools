@@ -183,6 +183,11 @@
 // with a warning in result.Warnings naming the limit. It is never returned
 // partly inlined.
 //
+// The values are counted before anything is copied, as the resolved document
+// would hold them. A $ref left in place is one value, whatever keys are
+// written beside it. When a document passes both the node limit and the depth
+// limit, the node limit is the one reported.
+//
 // # Circular Reference Handling
 //
 // The parser resolves non-circular references normally even when circular

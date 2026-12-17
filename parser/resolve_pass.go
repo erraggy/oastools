@@ -16,20 +16,24 @@ import (
 //
 // A pass reads every target as written and changes the document only after
 // every replacement has been worked out, so what a $ref becomes never depends on
-// the order a map is ranged in. It runs in two steps.
+// the order a map is ranged in. It runs in three steps.
 //
 // The first step reads each $ref reachable from the document once, resolves it,
-// and searches the targets for reference cycles (Tarjan's strongly connected
-// components). A target that is on a cycle, or leads to one, is cyclic: what it
-// expands to depends on which targets enclose the use, so each use gets its own
-// copy. Any other target expands to the same thing wherever it is used, so it is
-// resolved once, in place, and every use shares it. Sharing therefore never
-// builds a Go pointer cycle.
+// and searches the targets for reference cycles. A target that is on a cycle, or
+// leads to one, is cyclic: what it expands to depends on which targets enclose
+// the use, so each use gets its own copy. Any other target expands to the same
+// thing wherever it is used, so it is resolved once, in place, and every use
+// shares it. Sharing therefore never builds a Go pointer cycle. The search keeps
+// its own stack, so a long chain of references costs no Go stack.
 //
-// The second step works out each replacement and counts the values the resolved
-// document will hold, against the node and depth limits. The replacements are
-// applied only when neither limit was passed, so a limit leaves the document as
-// written.
+// The second step counts the values the resolved document would hold and how
+// deep it would nest, building nothing. It stops expanding at the depth limit
+// and stops counting past the node limit, so its recursion and its work are both
+// bounded.
+//
+// The third step runs only when the count passed neither limit. It walks the
+// document again by the same rule, builds each replacement and applies them
+// all, so a limit leaves the document as written and costs no copies.
 type resolvePass struct {
 	r    *RefResolver
 	root map[string]any
@@ -37,13 +41,18 @@ type resolvePass struct {
 	// targets holds what each $ref, as written, resolves to; nil when it cannot
 	// be resolved.
 	targets map[string]map[string]any
-	// infos holds what the search found about each target, and info holds the
-	// position in infos of each target, by map identity.
+	// infos holds what the search found about each target, maps holds the target
+	// itself at the same position, and info holds that position, by identity.
 	infos []targetInfo
+	maps  []map[string]any
 	info  map[unsafe.Pointer]int
-	// components is the search's stack, of positions in infos.
-	components []int
+	// edges holds every $ref the search follows, those of each target together.
+	edges []searchEdge
+	// stack is the search's stack, of positions in infos.
+	stack []int
 
+	// building is set for the third step; until then the walk only counts.
+	building bool
 	// expanding holds the targets being expanded around the current use (the
 	// cyclic targets being copied and the links of a chain being followed),
 	// innermost last: a $ref to one of them closes a cycle.
@@ -57,27 +66,42 @@ type resolvePass struct {
 	circular bool
 }
 
+// The colours of the search: a target not yet reached, one whose references are
+// still being followed, and one finished.
+const (
+	unvisited = iota
+	onPath
+	finished
+)
+
 // targetInfo is what a pass knows about one $ref target.
 type targetInfo struct {
-	index, low int
-	onStack    bool
+	// first and end bound the target's references in edges, and next is the
+	// next one the search follows.
+	first, end, next int
+	state            uint8
 	// cyclic is set when the target is on a reference cycle or leads to one.
 	cyclic bool
+	// resolved is set once the target has been resolved in place.
+	resolved bool
 	// size and height are how many values the target's expansion holds and how
 	// many levels it has below the target. They are kept for a target that is
 	// not cyclic.
 	size   int64
 	height int
-	// resolved is set once the target has been resolved in place.
-	resolved bool
 }
 
-// expansion accumulates the size and height of a target's expansion while the
-// search reads it, and whether it reaches a cyclic target.
+// searchEdge is one $ref within a target that resolves to another target, at
+// to in infos, met at depth below the target.
+type searchEdge struct {
+	to, depth int
+}
+
+// expansion accumulates the size and height of a target's own values while the
+// search reads it.
 type expansion struct {
 	size   int64
 	height int
-	cyclic bool
 }
 
 // value counts one value at depth.
@@ -158,24 +182,41 @@ func (p *resolvePass) lookup(ref string) (map[string]any, error) {
 	return target, nil
 }
 
-// scan reads node, at depth below the target owner, for the search: each $ref
-// is an edge from owner to its target. owner is -1 for the document itself.
-func (p *resolvePass) scan(node any, depth int, owner int, acc *expansion) error {
+// search reads the document and every target its references reach, and marks
+// each target cyclic or works out its size and height.
+func (p *resolvePass) search(doc map[string]any) error {
+	var root expansion
+	if err := p.collect(doc, 0, &root); err != nil {
+		return err
+	}
+	// The document's own references come first in edges, before the search
+	// reads any target.
+	for i, end := 0, len(p.edges); i < end; i++ {
+		if err := p.searchFrom(p.edges[i].to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// collect reads node, which sits at depth below the target being read, adding
+// its own values to acc and its $refs to edges.
+func (p *resolvePass) collect(node any, depth int, acc *expansion) error {
 	switch v := node.(type) {
 	case map[string]any:
 		if ref, ok := refOf(v); ok {
-			return p.edge(ref, depth, owner, acc)
+			return p.collectRef(ref, depth, acc)
 		}
 		acc.value(depth)
 		for _, child := range v {
-			if err := p.scan(child, depth+1, owner, acc); err != nil {
+			if err := p.collect(child, depth+1, acc); err != nil {
 				return err
 			}
 		}
 	case []any:
 		acc.value(depth)
 		for _, child := range v {
-			if err := p.scan(child, depth+1, owner, acc); err != nil {
+			if err := p.collect(child, depth+1, acc); err != nil {
 				return err
 			}
 		}
@@ -185,8 +226,9 @@ func (p *resolvePass) scan(node any, depth int, owner int, acc *expansion) error
 	return nil
 }
 
-// edge records the $ref ref, met at depth below owner, for the search.
-func (p *resolvePass) edge(ref string, depth int, owner int, acc *expansion) error {
+// collectRef reads the $ref ref, met at depth. One that is left as written is a
+// value of its own; any other is an edge to its target.
+func (p *resolvePass) collectRef(ref string, depth int, acc *expansion) error {
 	if ref == "#" {
 		acc.value(depth)
 		return nil
@@ -199,63 +241,79 @@ func (p *resolvePass) edge(ref string, depth int, owner int, acc *expansion) err
 		acc.value(depth)
 		return nil
 	}
-	to, seen := p.info[mapID(target)]
-	if !seen {
-		if to, err = p.analyze(target); err != nil {
-			return err
-		}
-		if owner >= 0 && p.infos[to].onStack {
-			p.infos[owner].low = min(p.infos[owner].low, p.infos[to].low)
-		}
-	} else if owner >= 0 && p.infos[to].onStack {
-		p.infos[owner].low = min(p.infos[owner].low, p.infos[to].index)
+	p.edges = append(p.edges, searchEdge{to: p.targetAt(target), depth: depth})
+	return nil
+}
+
+// targetAt returns the position of target in infos, adding it unvisited the
+// first time.
+func (p *resolvePass) targetAt(target map[string]any) int {
+	id := mapID(target)
+	if at, ok := p.info[id]; ok {
+		return at
 	}
-	switch t := &p.infos[to]; {
-	case t.onStack || t.cyclic:
-		// A target still on the stack reaches the one being read, so the two are
-		// on a cycle.
-		acc.cyclic = true
-	default:
-		acc.size = addCapped(acc.size, t.size)
-		acc.height = max(acc.height, depth+1+t.height)
+	at := len(p.infos)
+	p.infos = append(p.infos, targetInfo{})
+	p.maps = append(p.maps, target)
+	p.info[id] = at
+	return at
+}
+
+// searchFrom runs a depth-first search from the target at start. A target is
+// cyclic when one of its references reaches a target still on the search path,
+// which closes a cycle, or one already found cyclic.
+func (p *resolvePass) searchFrom(start int) error {
+	if p.infos[start].state != unvisited {
+		return nil
+	}
+	if err := p.enter(start); err != nil {
+		return err
+	}
+	for len(p.stack) > 0 {
+		at := p.stack[len(p.stack)-1]
+		t := &p.infos[at]
+		if t.next == t.end {
+			t.state = finished
+			p.stack = p.stack[:len(p.stack)-1]
+			continue
+		}
+		e := p.edges[t.next]
+		switch to := &p.infos[e.to]; to.state {
+		case unvisited:
+			// The edge is followed again once the target is finished.
+			if err := p.enter(e.to); err != nil {
+				return err
+			}
+			continue
+		case onPath:
+			t.cyclic = true
+		default:
+			if to.cyclic {
+				t.cyclic = true
+			} else {
+				t.size = addCapped(t.size, to.size)
+				t.height = max(t.height, e.depth+1+to.height)
+			}
+		}
+		t.next++
 	}
 	return nil
 }
 
-// analyze reads target and everything it refers to, and returns the position
-// in infos of what the search found about it.
-func (p *resolvePass) analyze(target map[string]any) (int, error) {
-	at := len(p.infos)
-	p.infos = append(p.infos, targetInfo{index: at, low: at, onStack: true})
-	p.info[mapID(target)] = at
-	p.components = append(p.components, at)
-
+// enter puts the target at onto the search path, reading its own values and
+// references.
+func (p *resolvePass) enter(at int) error {
+	first := len(p.edges)
 	var acc expansion
-	if err := p.scan(target, 0, at, &acc); err != nil {
-		return 0, err
+	p.infos[at].state = onPath
+	if err := p.collect(p.maps[at], 0, &acc); err != nil {
+		return err
 	}
-	info := &p.infos[at]
-	if info.low != info.index {
-		return at, nil
-	}
-	// The target is the first of its component to be read, so the component is
-	// complete: every target above it on the stack belongs to it.
-	first := len(p.components) - 1
-	for p.components[first] != at {
-		first--
-	}
-	members := p.components[first:]
-	p.components = p.components[:first]
-	cyclic := len(members) > 1 || acc.cyclic
-	for _, m := range members {
-		p.infos[m].onStack = false
-		p.infos[m].cyclic = cyclic
-	}
-	if !cyclic {
-		info.size = acc.size
-		info.height = acc.height
-	}
-	return at, nil
+	t := &p.infos[at]
+	t.first, t.end, t.next = first, len(p.edges), first
+	t.size, t.height = acc.size, acc.height
+	p.stack = append(p.stack, at)
+	return nil
 }
 
 // infoFor returns what the search found about m, or nil when m is not a
@@ -268,15 +326,18 @@ func (p *resolvePass) infoFor(m map[string]any) *targetInfo {
 }
 
 // count adds n values to the resolved document, failing once the node limit is
-// passed.
+// passed. Building counts nothing: the count already passed.
 func (p *resolvePass) count(n int64) error {
+	if p.building {
+		return nil
+	}
 	p.nodes = addCapped(p.nodes, n)
 	if p.nodes > p.r.maxNodes {
 		return &oaserrors.ResourceLimitError{
 			ResourceType: "resolved_nodes",
 			Limit:        p.r.maxNodes,
-			// The count stops at the first value past the limit, wherever the
-			// walk was, so it reads the same on every run.
+			// The count stops at the first value past the limit, so it reads the
+			// same on every run.
 			Actual:  p.r.maxNodes + 1,
 			Message: "$ref expansion is too large",
 		}
@@ -285,8 +346,12 @@ func (p *resolvePass) count(n int64) error {
 }
 
 // deep records that a value would sit at depth, noting when that passes the
-// depth limit, and reports whether it does.
+// depth limit, and reports whether it does. Building checks nothing: the count
+// already passed.
 func (p *resolvePass) deep(depth int) bool {
+	if p.building {
+		return false
+	}
 	if depth > p.r.maxRefDepth {
 		p.tooDeep = true
 		return true
@@ -294,59 +359,67 @@ func (p *resolvePass) deep(depth int) bool {
 	return false
 }
 
+// resolveRoot resolves doc, which may itself be an object holding a $ref, and
+// returns what replaces it.
+func (p *resolvePass) resolveRoot(doc map[string]any) (any, error) {
+	if ref, ok := refNode(any(doc)); ok {
+		return p.replace(ref, 0)
+	}
+	return doc, p.resolveInPlace(doc, 0)
+}
+
 // resolveInPlace works out the replacements for the $refs within node, a part
 // of a document or a target that is not cyclic, which sits at depth in the
-// resolved document. counted is false when the caller has already counted what
-// node expands to.
-func (p *resolvePass) resolveInPlace(node any, depth int, counted bool) error {
-	if counted {
-		if err := p.count(1); err != nil {
-			return err
-		}
-		if p.deep(depth) {
-			return nil
-		}
+// resolved document.
+func (p *resolvePass) resolveInPlace(node any, depth int) error {
+	if err := p.count(1); err != nil {
+		return err
+	}
+	if p.deep(depth) {
+		return nil
 	}
 	switch v := node.(type) {
 	case map[string]any:
 		if info := p.infoFor(v); info != nil && !info.cyclic {
+			// A target that is not cyclic is counted by its size wherever it is
+			// met, and resolved in place the first time.
+			if !p.building {
+				p.deep(depth + info.height)
+				return p.count(info.size - 1)
+			}
 			if info.resolved {
-				if counted {
-					p.deep(depth + info.height)
-					return p.count(info.size - 1)
-				}
 				return nil
 			}
 			info.resolved = true
 		}
 		for k, child := range v {
 			if ref, ok := refNode(child); ok {
-				val, err := p.replace(ref, depth+1, counted)
+				val, err := p.replace(ref, depth+1)
 				if err != nil {
 					return err
 				}
-				if !sameNode(val, ref) {
+				if p.building && !sameNode(val, ref) {
 					p.replacements = append(p.replacements, replacement{m: v, key: k, val: val})
 				}
 				continue
 			}
-			if err := p.resolveInPlace(child, depth+1, counted); err != nil {
+			if err := p.resolveInPlace(child, depth+1); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for i, child := range v {
 			if ref, ok := refNode(child); ok {
-				val, err := p.replace(ref, depth+1, counted)
+				val, err := p.replace(ref, depth+1)
 				if err != nil {
 					return err
 				}
-				if !sameNode(val, ref) {
+				if p.building && !sameNode(val, ref) {
 					p.replacements = append(p.replacements, replacement{a: v, i: i, val: val})
 				}
 				continue
 			}
-			if err := p.resolveInPlace(child, depth+1, counted); err != nil {
+			if err := p.resolveInPlace(child, depth+1); err != nil {
 				return err
 			}
 		}
@@ -363,35 +436,33 @@ func sameNode(val any, ref map[string]any) bool {
 // replace returns what the object ref, holding a $ref and sitting at depth in
 // the resolved document, is replaced by: ref as written when it is left in
 // place.
-func (p *resolvePass) replace(ref map[string]any, depth int, counted bool) (any, error) {
-	if counted && p.deep(depth) {
+func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
+	if p.deep(depth) {
 		return ref, nil
 	}
 	written, _ := refOf(ref)
 	target := p.targets[written]
 	if written == "#" || target == nil {
 		p.circular = p.circular || written == "#"
-		return p.leave(ref), p.countIf(counted, 1)
+		return p.leave(ref), p.count(1)
 	}
 	id := mapID(target)
 	if slices.Contains(p.expanding, id) {
 		p.circular = true
-		return p.leave(ref), p.countIf(counted, 1)
+		return p.leave(ref), p.count(1)
 	}
 	if _, ok := refOf(target); ok {
 		// A target that is itself a $ref is followed to the end of the chain.
 		p.expanding = append(p.expanding, id)
-		val, err := p.replace(target, depth+1, counted)
+		val, err := p.replace(target, depth+1)
 		p.expanding = p.expanding[:len(p.expanding)-1]
 		return val, err
 	}
 	info := p.infoFor(target)
 	if !info.cyclic {
-		if counted {
-			p.deep(depth + 1 + info.height)
-			if err := p.count(info.size); err != nil {
-				return nil, err
-			}
+		p.deep(depth + 1 + info.height)
+		if err := p.count(info.size); err != nil {
+			return nil, err
 		}
 		return target, p.ensureResolved(target, info)
 	}
@@ -406,30 +477,25 @@ func (p *resolvePass) replace(ref map[string]any, depth int, counted bool) (any,
 // may be the target of another $ref and be resolved in place, and the copy keeps
 // both the value as written and the resolved document free of cycles.
 func (p *resolvePass) leave(ref map[string]any) any {
-	if len(ref) == 1 {
+	if !p.building || len(ref) == 1 {
 		return ref
 	}
 	return deepCopyJSONValue(ref)
 }
 
-func (p *resolvePass) countIf(counted bool, n int64) error {
-	if !counted {
-		return nil
-	}
-	return p.count(n)
-}
-
-// ensureResolved resolves target, which is not cyclic, in place, once.
+// ensureResolved resolves target, which is not cyclic, in place, once. Counting
+// resolves nothing: the caller counted the target by its size.
 func (p *resolvePass) ensureResolved(target map[string]any, info *targetInfo) error {
-	if info.resolved {
+	if !p.building || info.resolved {
 		return nil
 	}
-	return p.resolveInPlace(target, 0, false)
+	return p.resolveInPlace(target, 0)
 }
 
 // expandCopy returns node, read as written at depth in the resolved document,
 // with each $ref within it replaced, and whether that differs from node. A part
 // that holds no $ref is shared rather than copied, since nothing changes it.
+// Counting copies nothing.
 func (p *resolvePass) expandCopy(node any, depth int) (any, bool, error) {
 	if err := p.count(1); err != nil {
 		return nil, false, err
@@ -453,7 +519,7 @@ func (p *resolvePass) expandCopy(node any, depth int) (any, bool, error) {
 			if err != nil {
 				return nil, false, err
 			}
-			if changed {
+			if changed && p.building {
 				if out == nil {
 					out = maps.Clone(v)
 				}
@@ -470,7 +536,7 @@ func (p *resolvePass) expandCopy(node any, depth int) (any, bool, error) {
 			if err != nil {
 				return nil, false, err
 			}
-			if changed {
+			if changed && p.building {
 				if out == nil {
 					out = slices.Clone(v)
 				}
@@ -489,7 +555,7 @@ func (p *resolvePass) expandCopy(node any, depth int) (any, bool, error) {
 // the document as written may change, so that parent is copied.
 func (p *resolvePass) expandChild(child any, depth int) (any, bool, error) {
 	if ref, ok := refNode(child); ok {
-		val, err := p.replace(ref, depth, true)
+		val, err := p.replace(ref, depth)
 		return val, true, err
 	}
 	return p.expandCopy(child, depth)

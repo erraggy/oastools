@@ -574,7 +574,9 @@ func unescapeJSONPointer(token string) string {
 //
 // When the resolved document would hold more values than the node limit, nest
 // deeper than the depth limit, or need more external documents than the cache
-// holds, doc is left exactly as written.
+// holds, doc is left exactly as written. The values are counted before anything
+// is copied, a $ref left in place counting as one; a document past both the node
+// and the depth limit reports the node limit.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
 // ref order and at most 1000 of them, with a count of any others, and then the
@@ -596,17 +598,15 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 		targets: make(map[string]map[string]any),
 		info:    make(map[unsafe.Pointer]int),
 	}
-	if err := p.scan(doc, 0, -1, &expansion{}); err != nil {
+	if err := p.search(doc); err != nil {
 		return err
 	}
 
-	var rootVal any
-	var err error
-	if ref, ok := refNode(any(doc)); ok {
-		rootVal, err = p.replace(ref, 0, true)
-	} else {
-		err = p.resolveInPlace(doc, 0, true)
-	}
+	// Count first, building nothing. The node limit is reported when the count
+	// passes it, and the depth limit otherwise: the count stops at the node
+	// limit, but never at the depth limit, so which one a document passes does
+	// not depend on where the walk was.
+	_, err := p.resolveRoot(doc)
 	switch {
 	case err != nil:
 		return errors.Join(append(r.listRefErrors(), err)...)
@@ -619,6 +619,12 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 		})...)
 	}
 
+	p.building = true
+	p.circular = false
+	rootVal, err := p.resolveRoot(doc)
+	if err != nil {
+		return errors.Join(append(r.listRefErrors(), err)...)
+	}
 	p.apply(!r.ShallowCopy)
 	if m, ok := rootVal.(map[string]any); ok && !sameNode(m, doc) {
 		if !r.ShallowCopy {

@@ -1,0 +1,513 @@
+package parser
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/erraggy/oastools/oaserrors"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
+)
+
+// refOracle resolves a document by the rule ParseWithOptions documents, the
+// slow way: from the document as written, recursively, keys in sorted order,
+// sharing nothing. A $ref is replaced by its target as written, itself
+// resolved by the same rule; a $ref to a target being expanded around it, to
+// "#", or to nothing an object is found at is left as written.
+//
+// It also tracks the depth each value would sit at, the way the depth limit
+// measures it: a value one level below its parent, and the target that
+// replaces a $ref one level below where the $ref sat.
+type refOracle struct {
+	r        *RefResolver
+	root     map[string]any
+	targets  map[string]map[string]any
+	path     []map[string]any
+	maxDepth int
+	circular bool
+}
+
+func newRefOracle(root map[string]any, baseDir string) *refOracle {
+	return &refOracle{
+		r:       NewRefResolver(baseDir, 0, 0, 0),
+		root:    root,
+		targets: make(map[string]map[string]any),
+	}
+}
+
+func (o *refOracle) resolve() any {
+	if ref, ok := refNode(any(o.root)); ok {
+		return o.ref(ref, 0)
+	}
+	return o.walk(o.root, 0)
+}
+
+func (o *refOracle) walk(node any, depth int) any {
+	o.maxDepth = max(o.maxDepth, depth)
+	switch v := node.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			if ref, ok := refNode(v[k]); ok {
+				out[k] = o.ref(ref, depth+1)
+				continue
+			}
+			out[k] = o.walk(v[k], depth+1)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, child := range v {
+			if ref, ok := refNode(child); ok {
+				out[i] = o.ref(ref, depth+1)
+				continue
+			}
+			out[i] = o.walk(child, depth+1)
+		}
+		return out
+	}
+	return node
+}
+
+func (o *refOracle) ref(ref map[string]any, depth int) any {
+	o.maxDepth = max(o.maxDepth, depth)
+	written, _ := refOf(ref)
+	if written == "#" {
+		o.circular = true
+		return deepCopyJSONValue(ref)
+	}
+	target := o.target(written)
+	if target == nil {
+		return deepCopyJSONValue(ref)
+	}
+	if slices.ContainsFunc(o.path, func(m map[string]any) bool { return mapID(m) == mapID(target) }) {
+		o.circular = true
+		return deepCopyJSONValue(ref)
+	}
+	o.path = append(o.path, target)
+	defer func() { o.path = o.path[:len(o.path)-1] }()
+	if next, ok := refNode(any(target)); ok {
+		return o.ref(next, depth+1)
+	}
+	return o.walk(target, depth+1)
+}
+
+func (o *refOracle) target(ref string) map[string]any {
+	if target, ok := o.targets[ref]; ok {
+		return target
+	}
+	resolved, err := o.r.Resolve(o.root, ref)
+	target, _ := resolved.(map[string]any)
+	if err != nil {
+		target = nil
+	}
+	o.targets[ref] = target
+	return target
+}
+
+// countValues counts the values in v the way resolution counts them against
+// the node limit: an object holding a $ref is one value.
+func countValues(v any) int64 {
+	switch v := v.(type) {
+	case map[string]any:
+		if _, ok := refOf(v); ok {
+			return 1
+		}
+		n := int64(1)
+		for _, child := range v {
+			n += countValues(child)
+		}
+		return n
+	case []any:
+		n := int64(1)
+		for _, child := range v {
+			n += countValues(child)
+		}
+		return n
+	}
+	return 1
+}
+
+func limitWarning(result *ParseResult) string {
+	for _, w := range result.Warnings {
+		for _, limit := range []string{"resolved_nodes", "ref_depth", "cached_documents"} {
+			if strings.Contains(w, limit) {
+				return limit
+			}
+		}
+	}
+	return ""
+}
+
+// requireMatchesOracle parses the document source names with resolution on and
+// requires the result to be what the oracle gives, and the node and depth
+// limits to be exact: the document resolves at each and comes back as written
+// one below it.
+func requireMatchesOracle(t *testing.T, baseDir string, source Option) {
+	t.Helper()
+	written, err := ParseWithOptions(source)
+	if err != nil || written.Data == nil {
+		t.Skipf("not an OpenAPI document: %v", err)
+	}
+	asWritten, err := json.Marshal(written.Data)
+	require.NoError(t, err)
+
+	o := newRefOracle(written.Data, baseDir)
+	want := o.resolve()
+	if m, ok := want.(map[string]any); ok && countValues(m) > MaxResolvedNodes {
+		t.Skip("the oracle's result passes the default node limit")
+	}
+
+	result, err := ParseWithOptions(source, WithResolveRefs(true))
+	require.NoError(t, err)
+	require.Empty(t, limitWarning(result), "%v", result.Warnings)
+	assert.Equal(t, want, any(result.Data))
+	assert.Equal(t, o.circular, hasCircularWarning(result))
+
+	_, err = json.Marshal(result.Data)
+	require.NoError(t, err)
+	_, err = yaml.Marshal(result.Data)
+	require.NoError(t, err)
+
+	n := countValues(result.Data)
+	atLimit, err := ParseWithOptions(source, WithResolveRefs(true), WithMaxResolvedNodes(n))
+	require.NoError(t, err)
+	assert.Empty(t, limitWarning(atLimit), "the document holds %d values", n)
+	below, err := ParseWithOptions(source, WithResolveRefs(true), WithMaxResolvedNodes(n-1))
+	require.NoError(t, err)
+	assert.Equal(t, "resolved_nodes", limitWarning(below))
+	got, err := json.Marshal(below.Data)
+	require.NoError(t, err)
+	assert.JSONEq(t, string(asWritten), string(got), "a limit leaves the document as written")
+
+	if o.maxDepth > 1 {
+		atDepth, err := ParseWithOptions(source, WithResolveRefs(true), WithMaxRefDepth(o.maxDepth))
+		require.NoError(t, err)
+		assert.Empty(t, limitWarning(atDepth), "the document nests %d deep", o.maxDepth)
+		tooDeep, err := ParseWithOptions(source, WithResolveRefs(true), WithMaxRefDepth(o.maxDepth-1))
+		require.NoError(t, err)
+		assert.Equal(t, "ref_depth", limitWarning(tooDeep))
+	}
+}
+
+// Every top-level fixture resolves to what the oracle gives, with exact limits,
+// and to a document JSON and YAML can write, which a Go pointer cycle would make
+// them loop on.
+func TestResolveMatchesOracle_Fixtures(t *testing.T) {
+	var files []string
+	for _, pattern := range []string{"*.yaml", "*.json"} {
+		matches, err := filepath.Glob(filepath.Join("..", "testdata", pattern))
+		require.NoError(t, err)
+		files = append(files, matches...)
+	}
+	require.NotEmpty(t, files)
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			requireMatchesOracle(t, filepath.Dir(file), WithFilePath(file))
+		})
+	}
+}
+
+// referenceGraph returns a small document whose schemas refer to one another at
+// random: chains, cycles, references into the middle of a schema, dangling
+// references, "#", arrays, and keys beside a $ref.
+func referenceGraph(seed uint64) string {
+	rng := rand.New(rand.NewPCG(seed, 7))
+	n := 1 + rng.IntN(5)
+	refTo := func() string {
+		switch k := rng.IntN(20); {
+		case k == 0:
+			return `'#'`
+		case k == 1:
+			return `'#/components/schemas/Missing'`
+		case k < 5:
+			return fmt.Sprintf(`'#/components/schemas/S%d/properties/p0'`, rng.IntN(n))
+		default:
+			return fmt.Sprintf(`'#/components/schemas/S%d'`, rng.IntN(n))
+		}
+	}
+	ref := func() string {
+		if rng.IntN(5) == 0 {
+			return fmt.Sprintf("{$ref: %s, description: beside}", refTo())
+		}
+		return fmt.Sprintf("{$ref: %s}", refTo())
+	}
+	value := func() string {
+		switch rng.IntN(5) {
+		case 0:
+			return "{type: string}"
+		case 1:
+			return fmt.Sprintf("{type: array, items: %s}", ref())
+		case 2:
+			return fmt.Sprintf("{type: object, properties: {q: %s, r: {type: integer}}}", ref())
+		default:
+			return ref()
+		}
+	}
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths:\n")
+	for i := range 1 + rng.IntN(2) {
+		fmt.Fprintf(&b, "  /p%d:\n    get:\n      responses:\n        \"200\":\n          description: ok\n          content:\n            application/json:\n              schema: %s\n", i, ref())
+	}
+	b.WriteString("components:\n  schemas:\n")
+	for i := range n {
+		if rng.IntN(6) == 0 {
+			fmt.Fprintf(&b, "    S%d: %s\n", i, ref())
+			continue
+		}
+		fmt.Fprintf(&b, "    S%d:\n      type: object\n      properties:\n", i)
+		for j := range 1 + rng.IntN(2) {
+			fmt.Fprintf(&b, "        p%d: %s\n", j, value())
+		}
+	}
+	return b.String()
+}
+
+// Seeded generated documents resolve to what the oracle gives, with exact
+// limits.
+func TestResolveMatchesOracle_GeneratedGraphs(t *testing.T) {
+	for seed := range uint64(300) {
+		spec := referenceGraph(seed)
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			requireMatchesOracle(t, "", WithBytes([]byte(spec)))
+		})
+	}
+}
+
+// chainSchemas returns a document whose schemas each refer to the next one, n
+// of them, with the last referring to nothing.
+func chainSchemas(n int) string {
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths: {}\ncomponents:\n  schemas:\n")
+	for i := range n - 1 {
+		fmt.Fprintf(&b, "    S%d: {type: object, properties: {n: {$ref: '#/components/schemas/S%d'}}}\n", i, i+1)
+	}
+	fmt.Fprintf(&b, "    S%d: {type: string}\n", n-1)
+	return b.String()
+}
+
+// A chain a little longer than the depth limit comes back as written, with the
+// depth limit as its only warning, on every run.
+func TestResolveChainPastTheDepthLimitComesBackAsWritten(t *testing.T) {
+	spec := []byte(chainSchemas(30))
+	plain, err := ParseWithOptions(WithBytes(spec))
+	require.NoError(t, err)
+
+	result := requireStableResolution(t, WithBytes(spec), WithMaxRefDepth(20))
+	assert.Equal(t, plain.Data, result.Data)
+	require.Len(t, result.Warnings, 1)
+	assert.Contains(t, result.Warnings[0], "ref_depth")
+}
+
+// The search for cycles keeps its own stack: a chain far longer than the depth
+// limit is read with no Go recursion proportional to its length. The stack
+// limit is far below what one frame per link would need, and passing it ends
+// the process, so recursion fails the test rather than passing it slowly.
+func TestResolveSearchUsesNoRecursionPerLink(t *testing.T) {
+	const links = 200_000
+	schemas := make(map[string]any, links)
+	for i := range links - 1 {
+		schemas[fmt.Sprintf("S%d", i)] = map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"n": map[string]any{"$ref": fmt.Sprintf("#/components/schemas/S%d", i+1)},
+			},
+		}
+	}
+	schemas[fmt.Sprintf("S%d", links-1)] = map[string]any{"type": "string"}
+	doc := map[string]any{"openapi": "3.0.3", "components": map[string]any{"schemas": schemas}}
+
+	defer debug.SetMaxStack(debug.SetMaxStack(8 << 20))
+	err := NewRefResolver("", 0, 0, 0).ResolveAllRefs(doc)
+
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "#/components/schemas/S1", at(t, doc, "components", "schemas", "S0", "properties", "n", "$ref"),
+		"a limit leaves the document as written")
+}
+
+// resolveAllocBound bounds what resolving a document that passes the node
+// limit may allocate.
+const resolveAllocBound = 400
+
+// A document that will come back as written is only counted: nothing is
+// copied, so a fan-out that passes the node limit costs no more than reading
+// the document's references.
+func TestResolvePastTheNodeLimitBuildsNothing(t *testing.T) {
+	doc, ok := yamlValue(t, fullyConnectedSchemas(8)).(map[string]any)
+	require.True(t, ok)
+	allocs := testing.AllocsPerRun(3, func() {
+		r := NewRefResolver("", 0, 0, 0)
+		r.SetMaxResolvedNodes(20_000)
+		err := r.ResolveAllRefs(doc)
+		var limit *oaserrors.ResourceLimitError
+		require.ErrorAs(t, err, &limit)
+	})
+	assert.Less(t, allocs, float64(resolveAllocBound))
+	assert.Equal(t, "#/components/schemas/N1", at(t, doc, "components", "schemas", "N0", "properties", "p1", "$ref"))
+}
+
+// When a document passes both limits, the node limit is the one reported, on
+// every run; the depth limit is reported when the count stays within the node
+// limit. The schemas here lead to no cycle, so the count is the whole resolved
+// document.
+func TestResolveBothLimitsReportOneLimit(t *testing.T) {
+	spec := []byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    T: {properties: {a: {properties: {b: {properties: {c: {properties: {d: {type: string}}}}}}}}}
+    U: {properties: {t: {$ref: '#/components/schemas/T'}}}
+`)
+	full, err := ParseWithOptions(WithBytes(spec), WithResolveRefs(true))
+	require.NoError(t, err)
+	require.Empty(t, limitWarning(full))
+	values := countValues(full.Data)
+	written, err := ParseWithOptions(WithBytes(spec))
+	require.NoError(t, err)
+	o := newRefOracle(written.Data, "")
+	o.resolve()
+
+	for depth := 8; depth <= 11; depth++ {
+		for nodes := values - 8; nodes <= values+2; nodes++ {
+			t.Run(fmt.Sprintf("depth %d nodes %d", depth, nodes), func(t *testing.T) {
+				result := requireStableResolution(t, WithBytes(spec), WithMaxRefDepth(depth), WithMaxResolvedNodes(nodes))
+				want := ""
+				switch {
+				case values > nodes:
+					want = "resolved_nodes"
+				case o.maxDepth > depth:
+					want = "ref_depth"
+				}
+				assert.Equal(t, want, limitWarning(result))
+			})
+		}
+	}
+}
+
+// A target declared deeper than any place that uses it is held to the depth
+// limit where it is declared: it is counted by its size there, not walked, so
+// its own depth is checked there.
+func TestResolveTargetDeclaredDeeperThanItsUse(t *testing.T) {
+	requireMatchesOracle(t, "", WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+x-use: {$ref: '#/x-defs/a/b/c/T'}
+x-defs:
+  a:
+    b:
+      c:
+        T: {type: object, properties: {name: {type: string}}}
+`)))
+}
+
+// A target that leads to no cycle is one value in ParseResult.Data, shared by
+// every place that uses it, including a copy of a schema on a cycle that holds
+// it.
+func TestResolveSharesATargetWithinACopy(t *testing.T) {
+	result := requireStableResolution(t, WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Node'}
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        next: {$ref: '#/components/schemas/Node'}
+        meta:
+          type: object
+          properties:
+            tag: {$ref: '#/components/schemas/Tag'}
+    Tag: {type: string}
+    Meta: {$ref: '#/components/schemas/Node/properties/meta'}
+`)))
+	declared, ok := at(t, result.Data, "components", "schemas", "Node", "properties", "meta").(map[string]any)
+	require.True(t, ok)
+	used, ok := at(t, result.Data, "paths", "/n", "get", "responses", "200", "content", "application/json", "schema", "properties", "meta").(map[string]any)
+	require.True(t, ok)
+	named, ok := at(t, result.Data, "components", "schemas", "Meta").(map[string]any)
+	require.True(t, ok)
+
+	assert.Equal(t, yamlValue(t, `{type: object, properties: {tag: {type: string}}}`), any(used))
+	assert.True(t, mapID(declared) == mapID(used), "the copy of Node shares meta")
+	assert.True(t, mapID(declared) == mapID(named), "Meta is meta")
+}
+
+// A document that is itself an object holding a $ref is replaced by what the
+// $ref resolves to.
+func TestResolveAllRefs_RootReference(t *testing.T) {
+	text := `
+$ref: '#/defs/A'
+defs:
+  A: {type: object, properties: {b: {$ref: '#/defs/B'}}}
+  B: {type: string}
+`
+	doc, ok := yamlValue(t, text).(map[string]any)
+	require.True(t, ok)
+	written, ok := yamlValue(t, text).(map[string]any)
+	require.True(t, ok)
+
+	require.NoError(t, NewRefResolver("", 0, 0, 0).ResolveAllRefs(doc))
+	assert.Equal(t, yamlValue(t, `{type: object, properties: {b: {type: string}}}`), any(doc))
+	assert.Equal(t, newRefOracle(written, "").resolve(), any(doc))
+}
+
+// writeFiles writes each named file into dir.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+}
+
+// The source maps of the external documents a parse reads are merged in path
+// order, so where two of them hold the same path the later file's location
+// wins on every run.
+func TestResolveMergesExternalSourceMapsInPathOrder(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    B: {$ref: './b.yaml'}
+`,
+		"a.yaml": `type: string
+`,
+		"b.yaml": `
+description: b
+type: integer
+`,
+	})
+	path := filepath.Join(dir, "openapi.yaml")
+	for range resolveRuns {
+		result, err := ParseWithOptions(WithFilePath(path), WithResolveRefs(true), WithSourceMap(true))
+		require.NoError(t, err)
+		// a.yaml holds type on its first line, b.yaml on its third.
+		require.Equal(t, 3, result.SourceMap.Get("$.type").Line)
+	}
+}

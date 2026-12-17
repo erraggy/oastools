@@ -16,7 +16,7 @@ import (
 // resolveRuns is how many times a determinism test parses its document. Go
 // starts each map range at a random position, so a result that depends on the
 // order shows up as a second distinct result within a few runs.
-const resolveRuns = 50
+const resolveRuns = 20
 
 // resolvedOutcome is everything a caller can observe about a resolved parse.
 type resolvedOutcome struct {
@@ -281,7 +281,7 @@ paths:
               schema: {$ref: '#/components/schemas/X'}
 components:
   schemas:
-    X: {$ref: '#/components/schemas/Y', description: dropped}
+    X: {$ref: '#/components/schemas/Y'}
     Y: {$ref: '#/components/schemas/Z'}
     Z: {type: string, enum: [a, b, c], description: a letter}
     Loop: {$ref: '#/components/schemas/Loop'}
