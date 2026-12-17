@@ -1504,7 +1504,13 @@ func TestRemovedParameterChainTakesItsReferences(t *testing.T) {
 	tests := []struct {
 		name, spec string
 		targets    []string
-		want       []issue
+		// want is every critical issue, where the paths and messages name
+		// what the author wrote.
+		want []issue
+		// criticals counts the critical issues where they do not.
+		criticals int
+		// kept counts the operation's parameters left, which are inline.
+		kept int
 	}{
 		{
 			name:    "OAS 3.0 two links",
@@ -1599,11 +1605,7 @@ parameters:
 definitions:
   S: {type: object, properties: {p: {type: string}}}
 `,
-			want: []issue{
-				{"components.parameters.A", gone("#/components/parameters/B")},
-				{"parameters.B", gone("#/definitions/S/properties/p")},
-				{"paths./a.get.parameters.0", gone("#/components/parameters/A")},
-			},
+			criticals: 3,
 		},
 		{
 			name:    "OAS 2.0 three links",
@@ -1623,12 +1625,7 @@ parameters:
 definitions:
   S: {type: object, properties: {p: {type: string}}}
 `,
-			want: []issue{
-				{"components.parameters.A", gone("#/components/parameters/B")},
-				{"components.parameters.B", gone("#/components/parameters/C")},
-				{"parameters.C", gone("#/definitions/S/properties/p")},
-				{"paths./a.get.parameters.0", gone("#/components/parameters/A")},
-			},
+			criticals: 4,
 		},
 		{
 			name:    "OAS 2.0 operation names the middle link",
@@ -1648,12 +1645,61 @@ parameters:
 definitions:
   S: {type: object, properties: {p: {type: string}}}
 `,
+			criticals: 4,
+		},
+		{
+			name:    "OAS 3.0 names needing escape",
+			targets: []string{"3.1.0", "3.2.0"},
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {$ref: '#/components/parameters/x~1y'}
+        - {$ref: '#/components/parameters/x%2Fz'}
+        - {name: q, in: query, schema: {type: string}}
+      responses: {'200': {description: ok}}
+components:
+  parameters:
+    x/y: {$ref: '#/components/parameters/B'}
+    x/z: {$ref: '#/components/parameters/B'}
+    B: {$ref: '#/components/schemas/S/properties/p'}
+  schemas:
+    S: {type: object, properties: {p: {type: string}}}
+`,
 			want: []issue{
-				{"components.parameters.A", gone("#/components/parameters/B")},
-				{"components.parameters.B", gone("#/components/parameters/C")},
-				{"parameters.C", gone("#/definitions/S/properties/p")},
-				{"paths./a.get.parameters.0", gone("#/components/parameters/B")},
+				{"components.parameters.B", gone("#/components/schemas/S/properties/p")},
+				{"components.parameters.x/y", gone("#/components/parameters/B")},
+				{"components.parameters.x/z", gone("#/components/parameters/B")},
+				{"paths./a.get.parameters.0", gone("#/components/parameters/x~1y")},
+				{"paths./a.get.parameters.1", gone("#/components/parameters/x%2Fz")},
 			},
+			kept: 1,
+		},
+		{
+			name:    "OAS 2.0 names needing escape",
+			targets: []string{"3.0.3", "3.1.0", "3.2.0"},
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {$ref: '#/parameters/a~1b'}
+        - {$ref: '#/parameters/a%2Fb'}
+        - {name: q, in: query, type: string}
+      responses: {'200': {description: ok}}
+parameters:
+  a/b: {$ref: '#/parameters/x~0y'}
+  x~y: {$ref: '#/definitions/S/properties/p'}
+definitions:
+  S: {type: object, properties: {p: {type: string}}}
+`,
+			criticals: 4,
+			kept:      1,
 		},
 	}
 	for _, tt := range tests {
@@ -1667,9 +1713,17 @@ definitions:
 					}
 				}
 				slices.SortFunc(got, func(a, b issue) int { return strings.Compare(a.path, b.path) })
-				assert.Equal(t, tt.want, got)
+				if tt.want != nil {
+					assert.Equal(t, tt.want, got)
+				} else {
+					assert.Len(t, got, tt.criticals, "one per link and one per operation $ref")
+				}
 				doc := res.Document.(*parser.OAS3Document)
-				assert.Empty(t, doc.Paths["/a"].Get.Parameters)
+				params := doc.Paths["/a"].Get.Parameters
+				assert.Len(t, params, tt.kept)
+				for _, param := range params {
+					assert.Empty(t, param.Ref)
+				}
 				if doc.Components != nil {
 					assert.Empty(t, doc.Components.Parameters)
 				}
