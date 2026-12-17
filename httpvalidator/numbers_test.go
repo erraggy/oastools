@@ -282,3 +282,129 @@ func TestNumberInBoundsAllocatesNothing(t *testing.T) {
 		assert.Zero(t, allocs, "%T", value)
 	}
 }
+
+// multipleOf reads a float as the shortest decimal that spells it, and a whole
+// number at or past 2^53 by its exact binary value too. The decimal reading is
+// worked out without big.Rat where a uint64 holds it (#683).
+func TestMultipleOfIsExact(t *testing.T) {
+	notMultiple := func(value, divisor string) []string {
+		return []string{"value " + value + " is not a multiple of " + divisor}
+	}
+	multipleOf := func(d float64) *parser.Schema { return &parser.Schema{MultipleOf: floatPtr(d)} }
+	checkNumberCases(t, []numberCase{
+		// In float64, 19.99 / 0.01 is 1998.9999999999998, and
+		// 1000000000000.0701 / 0.01 is the whole 100000000000007.
+		{"decimal a float64 quotient misses", 19.99, multipleOf(0.01), []string{}},
+		{"decimal a float64 quotient wrongly finds", 1000000000000.0701, multipleOf(0.01),
+			notMultiple("1.0000000000000701e+12", "0.01")},
+		{"0.3 of 0.1", 0.3, multipleOf(0.1), []string{}},
+		{"divisor that is not an integer", 1.5, multipleOf(0.5), []string{}},
+		{"value finer than the divisor", 1.25, multipleOf(0.5), notMultiple("1.25", "0.5")},
+		{"tiny divisor", 0.0000003, multipleOf(1e-7), []string{}},
+		{"negative integer", int64(-15), multipleOf(5), []string{}},
+		{"negative decimal", -7.5, multipleOf(2.5), []string{}},
+		{"negative decimal off the step", -7.4, multipleOf(2.5), notMultiple("-7.4", "2.5")},
+		{"negative divisor", 6.0, multipleOf(-3), []string{}},
+		{"zero", 0.0, multipleOf(0.01), []string{}},
+		{"negative zero", math.Copysign(0, -1), multipleOf(0.01), []string{}},
+		{"divisor larger than the value", int64(3), multipleOf(5), notMultiple("3", "5")},
+		{"decimal divisor larger than the value", 0.005, multipleOf(0.01), notMultiple("0.005", "0.01")},
+		{"integer past 2^53 of 2", int64(two53 + 1), multipleOf(2), notMultiple("9007199254740993", "2")},
+		{"even integer past 2^53 of 2", int64(two53 + 2), multipleOf(2), []string{}},
+		// float64 holds 2^53+3 as 2^53+4, which 4 divides.
+		{"integer past 2^53 float64 would round onto a multiple", int64(two53 + 3), multipleOf(4),
+			notMultiple("9007199254740995", "4")},
+		{"largest uint64 of 5", uint64(math.MaxUint64), multipleOf(5), []string{}},
+		{"largest uint64 of 2", uint64(math.MaxUint64), multipleOf(2), notMultiple("18446744073709551615", "2")},
+		{"smallest int64 of 2", int64(math.MinInt64), multipleOf(2), []string{}},
+		{"smallest int64 of 3", int64(math.MinInt64), multipleOf(3), notMultiple("-9223372036854775808", "3")},
+		{"1e20 of 3", 1e20, multipleOf(3), notMultiple("1e+20", "3")},
+		// 2^60 is spelled 1.152921504606847e+18, which 1024 does not divide,
+		// while 2^60 itself is a multiple of 1024.
+		{"whole float past 2^53 by its binary value", float64(1 << 60), multipleOf(1024), []string{}},
+		{"divisor at 2^53", float64(1 << 54), multipleOf(two53), []string{}},
+		{"divisor past every integer type", 1e300, multipleOf(1e300), []string{}},
+		{"int of an integer divisor", 35, multipleOf(7), []string{}},
+		{"infinite value", math.Inf(1), multipleOf(1), notMultiple("+Inf", "1")},
+	})
+}
+
+// A query integer arrives as text and is read exactly, and a body number is
+// the float64 the JSON decoder made of it.
+func TestMultipleOfFromRequests(t *testing.T) {
+	checkRequestNumberCases(t, []requestNumberCase{
+		{
+			// float64 rounds 2^53+1 to 2^53, which 3 does not divide.
+			name: "query integer past 2^53",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      parameters:
+        - {name: v, in: query, schema: {type: integer, multipleOf: 3}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n?v=9007199254740993",
+			want:   []string{},
+		},
+		{
+			name: "query decimal",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      parameters:
+        - {name: v, in: query, schema: {type: number, multipleOf: 0.01}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n?v=19.99",
+			want:   []string{},
+		},
+		{
+			name: "body integers written as 1e3 and 3.0",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {type: integer, multipleOf: 3}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n",
+			body:   `[1e3, 3.0, -9]`,
+			want:   []string{"requestBody[0]: value 1000 is not a multiple of 3"},
+		},
+	})
+}
+
+// A multiple in range spells no message and reads both numbers into uint64
+// values, so it allocates nothing (#683).
+func TestMultipleOfAllocatesNothing(t *testing.T) {
+	v := NewSchemaValidator()
+	for _, tc := range []struct {
+		value   any
+		divisor float64
+	}{
+		{int64(1500), 5},
+		{19.99, 0.01},
+		{499.5, 0.5},
+		{uint64(1 << 40), 1024},
+	} {
+		schema := &parser.Schema{Type: "number", MultipleOf: floatPtr(tc.divisor)}
+		require.Empty(t, v.Validate(tc.value, schema, "v"))
+		allocs := testing.AllocsPerRun(100, func() {
+			_ = v.Validate(tc.value, schema, "v")
+		})
+		assert.Zero(t, allocs, "%v multipleOf %v", tc.value, tc.divisor)
+	}
+}

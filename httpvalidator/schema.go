@@ -436,6 +436,9 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 // 2^53 a whole number can be written to more digits than that spelling keeps, so
 // its exact binary value is accepted too.
 func isMultipleOf(n any, divisor float64) bool {
+	if multiple, decided := decimalMultiple(n, divisor); decided {
+		return multiple
+	}
 	return divides(decimalRat(divisor), decimalRat(n)) || divides(wholeRat(divisor), wholeRat(n))
 }
 
