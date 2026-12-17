@@ -131,15 +131,35 @@ func (x *refIndex) withInlineParameters(r paramutil.Resolver, params []*parser.P
 	return r
 }
 
+// resolveParameter follows param's $ref to the parameter it names, teaching the
+// validator's resolver first the inline parameter a $ref into another
+// operation lands on. The rules share the resolver, so each teaching it what
+// it reads keeps every verdict independent of the order the paths are visited
+// in.
+func (v *Validator) resolveParameter(param *parser.Parameter) (*parser.Parameter, bool) {
+	if param != nil && param.Ref != "" {
+		v.paramResolver = v.refs.addInlineParameter(v.paramResolver, param.Ref)
+	}
+	return v.paramResolver.Resolve(param)
+}
+
 // addInlineParameter teaches r the Parameter Object ref lands on. A reusable
 // definition is a component, answered from the set without a walk, so it adds
-// nothing. An entry that is itself a Reference Object is recorded as the
-// reference it is and followed, so a chain that passes through it reaches its
-// parameter; the resolver reports a cycle or a chain too long to follow.
+// nothing, unless it is itself a Reference Object, which is followed. An entry
+// that is a Reference Object is recorded as the reference it is and followed
+// too, so a chain reaches its parameter whatever it passes through; the
+// resolver reports a cycle or a chain too long to follow.
 func (x *refIndex) addInlineParameter(r paramutil.Resolver, ref string) paramutil.Resolver {
+	if x == nil {
+		return r
+	}
 	for range maxInlineHops {
-		if _, known := r[ref]; x == nil || known {
-			return r
+		if known, ok := r[ref]; ok {
+			if known == nil || known.Ref == "" {
+				return r
+			}
+			ref = known.Ref
+			continue
 		}
 		target, found := x.lookup(ref)
 		obj, isObject := target.(map[string]any)
