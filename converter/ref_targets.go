@@ -576,13 +576,16 @@ func goneRefs(moved *movedRefs, doc any, report func(path []string, original str
 			waiting[target] = append(waiting[target], r)
 		}
 	})
-	// naming holds the parameter references to each component parameter. Most
-	// conversions remove none, so it is gathered only once one is removed.
-	var naming map[string][]*referrer
-	gatherNaming := func() {
-		naming = make(map[string][]*referrer)
+	// gatherNaming returns the parameter references to each component
+	// parameter. Most conversions remove none, so it runs only once one is
+	// removed. It returns the map rather than filling one the closure holds,
+	// which would move that variable to the heap on every call of goneRefs.
+	gatherNaming := func() map[string][]*referrer {
+		naming := make(map[string][]*referrer)
 		visitRefNodes(doc, func(path []string, n refNode) {
-			if n.kind != refKindParameter || n.ref == nil || moved.standsIn(*n.ref) {
+			// A parameter node always carries its $ref, and a placeholder never
+			// names a component parameter.
+			if n.kind != refKindParameter {
 				return
 			}
 			if name, ok := componentParameterName(*n.ref); ok {
@@ -595,7 +598,9 @@ func goneRefs(moved *movedRefs, doc any, report func(path []string, original str
 				})
 			}
 		})
+		return naming
 	}
+	var naming map[string][]*referrer
 	for target, referrers := range waiting {
 		if holders[target] == 0 {
 			queue = append(queue, referrers...)
@@ -618,7 +623,7 @@ func goneRefs(moved *movedRefs, doc any, report func(path []string, original str
 		// A removed component parameter is no longer there to be named.
 		if r.at.kind == refKindParameter && isComponentParameterPath(r.path) {
 			if naming == nil {
-				gatherNaming()
+				naming = gatherNaming()
 			}
 			name := r.path[len(r.path)-1]
 			queue = append(queue, naming[name]...)
