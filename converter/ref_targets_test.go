@@ -1088,13 +1088,15 @@ components:
 	requireIssue(t, res, "paths./a.put.parameters[0]", SeverityCritical, "cookie")
 }
 
-func TestUnusedPrefix(t *testing.T) {
-	for data, want := range map[string]string{
-		`{}`:                       "p-",
+func TestUnusedPrefixes(t *testing.T) {
+	for text, want := range map[string]string{
+		``:                         "p-",
 		`p-`:                       "p-x-",
 		`p-x- and p-x-x-x- and p-`: "p-x-x-x-x-",
 	} {
-		assert.Equal(t, want, unusedPrefix([]byte(data), "p-", "x-"), data)
+		doc := &parser.OAS3Document{Info: &parser.Info{Description: text}}
+		got := unusedPrefixes(doc, [2]string{"p-", "q/"}, [2]string{"x-", "y/"})
+		assert.Equal(t, [2]string{want, "q/"}, got, text)
 	}
 }
 
@@ -1214,7 +1216,7 @@ components:
 
 func decodedOutput(t *testing.T, res *ConversionResult) any {
 	t.Helper()
-	_, root := decodedDocument(res.Document)
+	root := decodedValue(res.Document)
 	require.NotNil(t, root)
 	return root
 }
@@ -1310,11 +1312,14 @@ definitions:
 	assert.Empty(t, refsOf(t, res)["p"])
 }
 
-func TestValueAtReadsCanonicalIndexesOnly(t *testing.T) {
+func TestFindValueReadsCanonicalIndexesOnly(t *testing.T) {
 	list := map[string]any{"a": []any{true}}
-	assert.Equal(t, true, valueAt(list, []string{"a", "0"}))
+	value, found := findValue(list, []string{"a", "0"})
+	assert.True(t, found)
+	assert.Equal(t, true, value)
 	for _, token := range []string{"00", "+0", "-0", "1"} {
-		assert.Nil(t, valueAt(list, []string{"a", token}), token)
+		_, found := findValue(list, []string{"a", token})
+		assert.False(t, found, token)
 	}
 }
 
@@ -1439,15 +1444,16 @@ components:
 
 // A member holding null is there, so its spelling as written is the one read.
 func TestNullMemberIsAValue(t *testing.T) {
-	assert.True(t, namesValue(map[string]any{"a": nil}, []string{"a"}))
-	assert.False(t, namesValue(map[string]any{"a": nil}, []string{"b"}))
+	reader := newDocReader(map[string]any{"a": nil})
+	assert.True(t, reader.has([]string{"a"}))
+	assert.False(t, reader.has([]string{"b"}))
 }
 
 // A spelling that is no pointer as written is read decoded, even where a member
 // happens to be named that way.
 func TestPointerSpellingsAgreeWithTheReader(t *testing.T) {
 	source := map[string]any{"a~%30": "literal", "a~": "decoded"}
-	assert.Equal(t, [][]string{{"a~"}}, pointerSpellingsOf("#/a~%30", source))
+	assert.Equal(t, [][]string{{"a~"}}, pointerSpellingsOf("#/a~%30", newDocReader(source)))
 	value, found := pathutil.ResolvePointer(source, "#/a~%30")
 	require.True(t, found)
 	assert.Equal(t, "decoded", value)

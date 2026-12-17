@@ -40,8 +40,11 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		paths = doc.Paths
 	}
 
-	var output any
+	var output *docReader
 	var items map[string]bool
+	// dropped are emptied once every verdict is reached, since output reads the
+	// document an entry at a time.
+	var dropped []*parser.PathItem
 	for _, pattern := range maputil.SortedKeys(paths) {
 		item := paths[pattern]
 		if item == nil || !strings.HasPrefix(item.Ref, "#") {
@@ -56,7 +59,7 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		// The walk does not enter an extension, so what it calls a path item is
 		// one that was converted.
 		if items == nil {
-			_, output = decodedDocument(result.Document)
+			output = newDocReader(result.Document)
 			items = make(map[string]bool)
 			visitRefNodes(result.Document, func(at []string, n refNode) {
 				if n.kind == refKindPathItem {
@@ -68,19 +71,22 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		path := "paths." + pattern
 		spellings := pointerSpellingsOf(item.Ref, output)
 		i := slices.IndexFunc(spellings, func(tokens []string) bool {
-			_, object := valueAt(output, tokens).(map[string]any)
+			_, object := output.at(tokens).(map[string]any)
 			return object
 		})
 		switch {
 		case i < 0:
 			c.addIssue(result, path,
 				fmt.Sprintf("Path item $ref %q names no object in the converted document; dropped", item.Ref), SeverityCritical)
-			item.Ref = ""
+			dropped = append(dropped, item)
 		case !items[pointerKey(spellings[i])]:
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Path item $ref %q names no converted path item", item.Ref),
 				"What it names, such as the content of an extension, is not converted as a path item")
 		}
+	}
+	for _, item := range dropped {
+		item.Ref = ""
 	}
 }
 

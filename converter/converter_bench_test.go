@@ -220,3 +220,35 @@ func BenchmarkConvertOAS30ToOAS31(b *testing.B) {
 		}
 	})
 }
+
+// BenchmarkConvertParsedDeepRef benchmarks converting a parsed document holding
+// one $ref past a component, against the same document without it (#707).
+func BenchmarkConvertParsedDeepRef(b *testing.B) {
+	for _, target := range []string{"3.1.0", "2.0"} {
+		for _, ref := range []string{"", "#/components/schemas/User/properties/id"} {
+			name := target + "/none"
+			if ref != "" {
+				name = target + "/deep_ref"
+			}
+			b.Run(name, func(b *testing.B) {
+				parseResult, err := parser.ParseWithOptions(parser.WithFilePath(mediumOAS3Path))
+				if err != nil {
+					b.Fatalf("Failed to parse: %v", err)
+				}
+				if ref != "" {
+					doc := parseResult.Document.(*parser.OAS3Document)
+					doc.Components.Schemas["DeepRefBenchmark"] = &parser.Schema{Ref: ref}
+				}
+				c := New()
+				c.IncludeInfo = true
+
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := c.ConvertParsed(*parseResult, target); err != nil {
+						b.Fatalf("Failed to convert: %v", err)
+					}
+				}
+			})
+		}
+	}
+}
