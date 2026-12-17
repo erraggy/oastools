@@ -195,3 +195,117 @@ func TestOneOffValidationCostsNoMoreThanAReusedValidator(t *testing.T) {
 	})
 	assert.LessOrEqual(t, oneOffResponse, build+validateResponse)
 }
+
+// A path item or parameter entry written with no value is nil in the
+// document. New passes over it, and the operations beside it keep their
+// parameters.
+func TestNewWithBlankPathItemsAndParameters(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		spec   string
+		target string
+		want   []string
+	}{
+		{
+			name: "blank path item",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /blank:
+  /pets:
+    get:
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, maximum: 10}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/blank",
+			want:   []string{"/blank.get: method GET not allowed for path /blank"},
+		},
+		{
+			name: "operation beside a blank path item",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /blank:
+  /pets:
+    get:
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, maximum: 10}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/pets?limit=11",
+			want:   []string{"query.limit: value 11 exceeds maximum 10"},
+		},
+		{
+			name: "blank parameter entries",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets/{petId}:
+    parameters:
+      -
+      - {name: petId, in: path, required: true, schema: {type: integer, minimum: 1}}
+    get:
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, maximum: 10}}
+        -
+      responses: {"200": {description: ok}}
+`,
+			target: "/pets/0?limit=11",
+			want:   []string{"path.petId: value 0 is less than minimum 1", "query.limit: value 11 exceeds maximum 10"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := New(mustParse(t, tc.spec))
+			require.NoError(t, err)
+			result, err := v.ValidateRequest(httptest.NewRequest(http.MethodGet, tc.target, nil))
+			require.NoError(t, err)
+			got := make([]string, 0, len(result.Errors))
+			for _, e := range result.Errors {
+				got = append(got, e.Path+": "+e.Message)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// One operation reached under two paths takes each path item's parameters
+// where it is reached through that path.
+func TestOperationSharedByTwoPathsTakesEachPathItemsParameters(t *testing.T) {
+	parsed := mustParse(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a/{x}:
+    parameters:
+      - {name: x, in: path, required: true, schema: {type: integer, maximum: 5}}
+    get:
+      responses: {"200": {description: ok}}
+  /b/{x}:
+    parameters:
+      - {name: x, in: path, required: true, schema: {type: integer, minimum: 100}}
+`)
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	doc.Paths["/b/{x}"].Get = doc.Paths["/a/{x}"].Get
+
+	v, err := New(parsed)
+	require.NoError(t, err)
+	for target, want := range map[string][]string{
+		"/a/3":   {},
+		"/a/7":   {"path.x: value 7 exceeds maximum 5"},
+		"/b/3":   {"path.x: value 3 is less than minimum 100"},
+		"/b/300": {},
+	} {
+		result, err := v.ValidateRequest(httptest.NewRequest(http.MethodGet, target, nil))
+		require.NoError(t, err)
+		got := make([]string, 0, len(result.Errors))
+		for _, e := range result.Errors {
+			got = append(got, e.Path+": "+e.Message)
+		}
+		assert.Equal(t, want, got, target)
+	}
+}

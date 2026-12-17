@@ -112,6 +112,10 @@ func TestNumberBoundsAreExact(t *testing.T) {
 		{"float32 on a bound", float32(0.1),
 			&parser.Schema{Maximum: floatPtr(0.1)},
 			[]string{"value 0.1 exceeds maximum 0.1"}},
+		// float64 rounds the int 2^53+1 down onto the maximum, 2^53.
+		{"int past 2^53 above a maximum it rounds onto", int(two53 + 1),
+			&parser.Schema{Maximum: floatPtr(two53)},
+			[]string{"value 9007199254740993 exceeds maximum 9.007199254740992e+15"}},
 		{"int below an int exclusive minimum", -3,
 			&parser.Schema{ExclusiveMinimum: -2}, []string{"value -3 must be greater than -2"}},
 		{"NaN is rejected by no bound", math.NaN(),
@@ -325,6 +329,17 @@ func TestMultipleOfIsExact(t *testing.T) {
 		{"divisor at 2^53", float64(1 << 54), multipleOf(two53), []string{}},
 		{"divisor past every integer type", 1e300, multipleOf(1e300), []string{}},
 		{"int of an integer divisor", 35, multipleOf(7), []string{}},
+		{"integer of itself", int64(10), multipleOf(10), []string{}},
+		{"integer zero", int64(0), multipleOf(10), []string{}},
+		{"float zero of a larger divisor", 0.0, multipleOf(100), []string{}},
+		// The divisor's spelling 1.152921504606847e+18 does not divide 2^61 or
+		// 3*2^60, while 2^60 itself divides both.
+		{"integer of a divisor past 2^53", int64(1 << 61), multipleOf(1 << 60), []string{}},
+		{"uint64 of a divisor past 2^53", uint64(3 << 60), multipleOf(1 << 60), []string{}},
+		{"integer of a divisor past every integer type", int64(7), multipleOf(1e300),
+			notMultiple("7", "1e+300")},
+		{"largest uint64 of a divisor past it", uint64(math.MaxUint64), multipleOf(1e100),
+			notMultiple("18446744073709551615", "1e+100")},
 		{"infinite value", math.Inf(1), multipleOf(1), notMultiple("+Inf", "1")},
 	})
 }
@@ -347,6 +362,23 @@ paths:
       responses: {"200": {description: ok}}
 `,
 			target: "/n?v=9007199254740993",
+			want:   []string{},
+		},
+		{
+			// The divisor, 2^60, is spelled 1.152921504606847e+18, which does
+			// not divide 2^61.
+			name: "query integer of a divisor past 2^53",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /n:
+    get:
+      parameters:
+        - {name: v, in: query, schema: {type: integer, multipleOf: 1152921504606846976}}
+      responses: {"200": {description: ok}}
+`,
+			target: "/n?v=2305843009213693952",
 			want:   []string{},
 		},
 		{
