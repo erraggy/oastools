@@ -558,3 +558,23 @@ func TestArrayItemPathsAndCost(t *testing.T) {
 	})
 	assert.LessOrEqual(t, allocs, float64(len(arr)+2), "one path per element")
 }
+
+// Deciding that a value is not a multiple allocates nothing where the decimal
+// reading fits a uint64 (#683).
+func TestNotAMultipleIsDecidedWithoutAllocating(t *testing.T) {
+	for _, tc := range []struct {
+		value   any
+		divisor float64
+	}{
+		{int64(7), 5},
+		{int64(-3), 2},
+		{1.25, 0.5},
+		{uint64(1001), 10},
+	} {
+		require.False(t, isMultipleOf(tc.value, tc.divisor))
+		allocs := testing.AllocsPerRun(100, func() {
+			_ = isMultipleOf(tc.value, tc.divisor)
+		})
+		assert.Zero(t, allocs, "%v multipleOf %v", tc.value, tc.divisor)
+	}
+}

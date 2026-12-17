@@ -309,3 +309,94 @@ paths:
 		assert.Equal(t, want, got, target)
 	}
 }
+
+// Many goroutines requesting an operation added after New get the answers a
+// Validator made from the edited document gives.
+func TestOperationAddedAfterNewConcurrently(t *testing.T) {
+	parsed := mustParse(t, resolvedParamsSpec)
+	v, err := New(parsed)
+	require.NoError(t, err)
+
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	doc.Paths["/pets/{petId}"].Delete = &parser.Operation{
+		Parameters: []*parser.Parameter{{Ref: "#/components/parameters/Limit"}},
+		Responses:  &parser.Responses{Codes: map[string]*parser.Response{"204": {Description: "Deleted"}}},
+	}
+	fresh, err := New(parsed)
+	require.NoError(t, err)
+
+	targets := []string{"/pets/7?limit=10", "/pets/0?limit=10", "/pets/7?limit=500", "/pets/0?limit=500"}
+	want := make(map[string][]ValidationError, len(targets))
+	for _, target := range targets {
+		result, err := fresh.ValidateRequest(httptest.NewRequest(http.MethodDelete, target, nil))
+		require.NoError(t, err)
+		want[target] = result.Errors
+	}
+
+	const goroutines = 16
+	var wg sync.WaitGroup
+	failures := make(chan string, goroutines*20)
+	for g := range goroutines {
+		wg.Go(func() {
+			for i := range 20 {
+				target := targets[(g+i)%len(targets)]
+				result, err := v.ValidateRequest(httptest.NewRequest(http.MethodDelete, target, nil))
+				switch {
+				case err != nil:
+					failures <- err.Error()
+				case !assert.ObjectsAreEqual(want[target], result.Errors):
+					failures <- fmt.Sprintf("%s: want %v, got %v", target, want[target], result.Errors)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(failures)
+	var all []string
+	for f := range failures {
+		all = append(all, f)
+	}
+	assert.Empty(t, all)
+}
+
+// QUERY and a custom method of additionalOperations are resolved by New as a
+// GET is, so a request to either costs what a GET with the same parameters
+// does.
+func TestOAS32OperationsAreResolvedByNew(t *testing.T) {
+	v, err := New(mustParse(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /pets/{petId}:
+    parameters:
+      - {name: petId, in: path, required: true, schema: {type: integer, minimum: 1}}
+    get:
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, maximum: 100}}
+      responses: {"200": {description: ok}}
+    query:
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, maximum: 100}}
+      responses: {"200": {description: ok}}
+    additionalOperations:
+      PURGE:
+        parameters:
+          - {name: limit, in: query, schema: {type: integer, maximum: 100}}
+        responses: {"200": {description: ok}}
+`))
+	require.NoError(t, err)
+
+	cost := func(method string) float64 {
+		req := httptest.NewRequest(method, "/pets/7?limit=10", nil)
+		result, err := v.ValidateRequest(req)
+		require.NoError(t, err)
+		require.True(t, result.Valid, "%s: %v", method, result.Errors)
+		return testing.AllocsPerRun(50, func() {
+			_, _ = v.ValidateRequest(req)
+		})
+	}
+	get := cost(http.MethodGet)
+	assert.Equal(t, get, cost("QUERY"))
+	assert.Equal(t, get, cost("PURGE"))
+}
