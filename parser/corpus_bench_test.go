@@ -64,6 +64,30 @@ func BenchmarkCorpus_ParseBytes(b *testing.B) {
 	}
 }
 
+// BenchmarkCorpus_ParseBytesResolved is BenchmarkCorpus_ParseBytes with $ref
+// resolution on, which inlines every target at each place that refers to it.
+// Run with: go test -tags=corpus -bench=BenchmarkCorpus_ParseBytesResolved ./parser/...
+func BenchmarkCorpus_ParseBytesResolved(b *testing.B) {
+	for _, spec := range corpustest.GetSpecs(os.Getenv("SKIP_LARGE_TESTS") != "1") {
+		b.Run(spec.Name, func(b *testing.B) {
+			corpustest.SkipIfNotCached(b, spec)
+			data, err := os.ReadFile(spec.GetLocalPath())
+			if err != nil {
+				b.Fatal(err)
+			}
+			p := New()
+			p.ResolveRefs = true
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := p.ParseBytes(data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkCorpus_MarshalJSON benchmarks JSON marshaling of parsed corpus specifications.
 // This measures the performance benefit of the marshal buffer pool.
 // Run with: go test -tags=corpus -bench=BenchmarkCorpus_MarshalJSON ./parser/...

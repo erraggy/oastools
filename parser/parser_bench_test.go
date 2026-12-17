@@ -282,6 +282,21 @@ func BenchmarkParseResolveRefs(b *testing.B) {
 			}
 		}
 	})
+
+	// Schemas that each refer to every other one: every use is expanded until
+	// it meets a schema already being expanded around it.
+	b.Run("FullyConnected", func(b *testing.B) {
+		data := []byte(fullyConnectedSchemas(5))
+		p := New()
+		p.ResolveRefs = true
+
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := p.ParseBytes(data); err != nil {
+				b.Fatalf("Failed to parse: %v", err)
+			}
+		}
+	})
 }
 
 // BenchmarkFormatBytes benchmarks FormatBytes utility function
