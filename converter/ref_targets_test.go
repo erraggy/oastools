@@ -1477,3 +1477,203 @@ func hasDeepRef(doc any) bool {
 	deep, _ := surveyRefs(doc)
 	return deep
 }
+
+// assertNoDanglingRefs fails for each local $ref of doc naming nothing doc
+// holds.
+func assertNoDanglingRefs(t *testing.T, doc any) {
+	t.Helper()
+	output := newDocReader(doc)
+	visitRefNodes(doc, func(path []string, n refNode) {
+		if n.ref == nil || !strings.HasPrefix(*n.ref, "#") {
+			return
+		}
+		found := slices.ContainsFunc(pointerSpellingsOf(*n.ref, output), output.has)
+		assert.True(t, found, "$ref %q at %v names nothing in the output", *n.ref, path)
+	})
+}
+
+// A component parameter removed because its own $ref is gone takes every
+// parameter $ref naming it with it, however long the chain, in each direction
+// that keeps component parameters.
+func TestRemovedParameterChainTakesItsReferences(t *testing.T) {
+	gone := func(ref string) string {
+		return fmt.Sprintf("$ref %q names something that is not in the converted document", ref)
+	}
+	type issue struct{ path, message string }
+	tests := []struct {
+		name, spec string
+		targets    []string
+		want       []issue
+	}{
+		{
+			name:    "OAS 3.0 two links",
+			targets: []string{"3.1.0", "3.2.0"},
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: '#/components/parameters/A'}]
+      responses: {'200': {description: ok}}
+components:
+  parameters:
+    A: {$ref: '#/components/parameters/B'}
+    B: {$ref: '#/components/schemas/S/properties/p'}
+  schemas:
+    S: {type: object, properties: {p: {type: string}}}
+`,
+			want: []issue{
+				{"components.parameters.A", gone("#/components/parameters/B")},
+				{"components.parameters.B", gone("#/components/schemas/S/properties/p")},
+				{"paths./a.get.parameters.0", gone("#/components/parameters/A")},
+			},
+		},
+		{
+			name:    "OAS 3.0 three links",
+			targets: []string{"3.1.0", "3.2.0"},
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: '#/components/parameters/A'}]
+      responses: {'200': {description: ok}}
+components:
+  parameters:
+    A: {$ref: '#/components/parameters/B'}
+    B: {$ref: '#/components/parameters/C'}
+    C: {$ref: '#/components/schemas/S/properties/p'}
+  schemas:
+    S: {type: object, properties: {p: {type: string}}}
+`,
+			want: []issue{
+				{"components.parameters.A", gone("#/components/parameters/B")},
+				{"components.parameters.B", gone("#/components/parameters/C")},
+				{"components.parameters.C", gone("#/components/schemas/S/properties/p")},
+				{"paths./a.get.parameters.0", gone("#/components/parameters/A")},
+			},
+		},
+		{
+			name:    "OAS 3.0 operation names the middle link",
+			targets: []string{"3.1.0", "3.2.0"},
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: '#/components/parameters/B'}]
+      responses: {'200': {description: ok}}
+components:
+  parameters:
+    A: {$ref: '#/components/parameters/B'}
+    B: {$ref: '#/components/parameters/C'}
+    C: {$ref: '#/components/schemas/S/properties/p'}
+  schemas:
+    S: {type: object, properties: {p: {type: string}}}
+`,
+			want: []issue{
+				{"components.parameters.A", gone("#/components/parameters/B")},
+				{"components.parameters.B", gone("#/components/parameters/C")},
+				{"components.parameters.C", gone("#/components/schemas/S/properties/p")},
+				{"paths./a.get.parameters.0", gone("#/components/parameters/B")},
+			},
+		},
+		{
+			name:    "OAS 2.0 two links",
+			targets: []string{"3.0.3", "3.1.0", "3.2.0"},
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: '#/parameters/A'}]
+      responses: {'200': {description: ok}}
+parameters:
+  A: {$ref: '#/parameters/B'}
+  B: {$ref: '#/definitions/S/properties/p'}
+definitions:
+  S: {type: object, properties: {p: {type: string}}}
+`,
+			want: []issue{
+				{"components.parameters.A", gone("#/components/parameters/B")},
+				{"parameters.B", gone("#/definitions/S/properties/p")},
+				{"paths./a.get.parameters.0", gone("#/components/parameters/A")},
+			},
+		},
+		{
+			name:    "OAS 2.0 three links",
+			targets: []string{"3.0.3", "3.1.0", "3.2.0"},
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: '#/parameters/A'}]
+      responses: {'200': {description: ok}}
+parameters:
+  A: {$ref: '#/parameters/B'}
+  B: {$ref: '#/parameters/C'}
+  C: {$ref: '#/definitions/S/properties/p'}
+definitions:
+  S: {type: object, properties: {p: {type: string}}}
+`,
+			want: []issue{
+				{"components.parameters.A", gone("#/components/parameters/B")},
+				{"components.parameters.B", gone("#/components/parameters/C")},
+				{"parameters.C", gone("#/definitions/S/properties/p")},
+				{"paths./a.get.parameters.0", gone("#/components/parameters/A")},
+			},
+		},
+		{
+			name:    "OAS 2.0 operation names the middle link",
+			targets: []string{"3.0.3", "3.1.0", "3.2.0"},
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{$ref: '#/parameters/B'}]
+      responses: {'200': {description: ok}}
+parameters:
+  A: {$ref: '#/parameters/B'}
+  B: {$ref: '#/parameters/C'}
+  C: {$ref: '#/definitions/S/properties/p'}
+definitions:
+  S: {type: object, properties: {p: {type: string}}}
+`,
+			want: []issue{
+				{"components.parameters.A", gone("#/components/parameters/B")},
+				{"components.parameters.B", gone("#/components/parameters/C")},
+				{"parameters.C", gone("#/definitions/S/properties/p")},
+				{"paths./a.get.parameters.0", gone("#/components/parameters/B")},
+			},
+		},
+	}
+	for _, tt := range tests {
+		for _, target := range tt.targets {
+			t.Run(tt.name+" to "+target, func(t *testing.T) {
+				res := convertSpecText(t, tt.spec, target)
+				var got []issue
+				for _, i := range res.Issues {
+					if i.Severity == SeverityCritical {
+						got = append(got, issue{i.Path, i.Message})
+					}
+				}
+				slices.SortFunc(got, func(a, b issue) int { return strings.Compare(a.path, b.path) })
+				assert.Equal(t, tt.want, got)
+				doc := res.Document.(*parser.OAS3Document)
+				assert.Empty(t, doc.Paths["/a"].Get.Parameters)
+				if doc.Components != nil {
+					assert.Empty(t, doc.Components.Parameters)
+				}
+				assertNoDanglingRefs(t, res.Document)
+			})
+		}
+	}
+}
