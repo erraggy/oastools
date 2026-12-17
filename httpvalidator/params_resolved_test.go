@@ -400,3 +400,97 @@ paths:
 	assert.Equal(t, get, cost("QUERY"))
 	assert.Equal(t, get, cost("PURGE"))
 }
+
+// An OAS 2.0 body parameter says whether the request needs a body.
+func TestOAS2BodyParameterRequired(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec string
+		want []string
+	}{
+		{
+			name: "required body missing",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /b:
+    post:
+      consumes: [application/json]
+      parameters:
+        - {name: b, in: body, required: true, schema: {type: object}}
+      responses: {"200": {description: ok}}
+`,
+			want: []string{"requestBody: request body is required but missing"},
+		},
+		{
+			name: "optional body missing",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /b:
+    post:
+      consumes: [application/json]
+      parameters:
+        - {name: b, in: body, required: false, schema: {type: object}}
+      responses: {"200": {description: ok}}
+`,
+			want: []string{},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := New(mustParse(t, tc.spec))
+			require.NoError(t, err)
+			result, err := v.ValidateRequest(httptest.NewRequest(http.MethodPost, "/b", nil))
+			require.NoError(t, err)
+			got := make([]string, 0, len(result.Errors))
+			for _, e := range result.Errors {
+				got = append(got, e.Path+": "+e.Message)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// A Validator made by New may be shared between goroutines, so resolving an
+// operation New did not see stores nothing in it.
+func TestOperationAddedAfterNewIsNotStored(t *testing.T) {
+	parsed := mustParse(t, resolvedParamsSpec)
+	v, err := New(parsed)
+	require.NoError(t, err)
+	before := len(v.operationParams)
+
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	doc.Paths["/pets/{petId}"].Delete = &parser.Operation{
+		Parameters: []*parser.Parameter{{Ref: "#/components/parameters/Limit"}},
+		Responses:  &parser.Responses{Codes: map[string]*parser.Response{"204": {Description: "Deleted"}}},
+	}
+	_, err = v.ValidateRequest(httptest.NewRequest(http.MethodDelete, "/pets/7?limit=10", nil))
+	require.NoError(t, err)
+	assert.Len(t, v.operationParams, before)
+}
+
+// A one-off request to an operation taking no parameters has nothing to
+// resolve and records nothing, so it costs what it did before #683: 61
+// allocations, the count at de7c8f26.
+func TestOneOffValidationWithoutParametersResolvesNothing(t *testing.T) {
+	parsed := mustParse(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      responses: {"200": {description: ok}}
+`)
+	req := httptest.NewRequest(http.MethodGet, "/pets", nil)
+	result, err := ValidateRequestWithOptions(req, WithParsed(parsed))
+	require.NoError(t, err)
+	require.True(t, result.Valid, "%v", result.Errors)
+
+	allocs := testing.AllocsPerRun(50, func() {
+		_, _ = ValidateRequestWithOptions(req, WithParsed(parsed))
+	})
+	assert.LessOrEqual(t, allocs, 61.0)
+}

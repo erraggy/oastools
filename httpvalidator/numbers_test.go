@@ -336,6 +336,8 @@ func TestMultipleOfIsExact(t *testing.T) {
 		// 3*2^60, while 2^60 itself divides both.
 		{"integer of a divisor past 2^53", int64(1 << 61), multipleOf(1 << 60), []string{}},
 		{"uint64 of a divisor past 2^53", uint64(3 << 60), multipleOf(1 << 60), []string{}},
+		// 2^55 is spelled 3.602879701896397e+16, which does not divide 2^56.
+		{"integer of a divisor between 2^54 and 2^60", int64(1 << 56), multipleOf(1 << 55), []string{}},
 		{"integer of a divisor past every integer type", int64(7), multipleOf(1e300),
 			notMultiple("7", "1e+300")},
 		{"largest uint64 of a divisor past it", uint64(math.MaxUint64), multipleOf(1e100),
