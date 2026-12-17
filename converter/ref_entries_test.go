@@ -440,3 +440,32 @@ func TestDecodedValueOfWhatJSONCannotWrite(t *testing.T) {
 	require.IsType(t, map[string]any{}, got)
 	assert.Equal(t, "number", got.(map[string]any)["type"])
 }
+
+// Restoring a deep $ref reads the references to component parameters only when
+// it removes one, so a document of many costs no more than one of few.
+func TestOneDeepRefBesideManyParameterRefs(t *testing.T) {
+	overhead := func(operations int) float64 {
+		convert := func(ref string) float64 {
+			doc := schemaDocument(2, ref)
+			doc.Components.Parameters = map[string]*parser.Parameter{
+				"Limit": {Name: "limit", In: "query", Schema: &parser.Schema{Type: "integer"}},
+			}
+			for i := range operations {
+				doc.Paths[fmt.Sprintf("/p%d", i)] = &parser.PathItem{Get: &parser.Operation{
+					Parameters: []*parser.Parameter{{Ref: "#/components/parameters/Limit"}},
+					Responses:  &parser.Responses{Codes: map[string]*parser.Response{"200": {Description: "ok"}}},
+				}}
+			}
+			parsed := parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
+			c := New()
+			return testing.AllocsPerRun(3, func() {
+				_, err := c.ConvertParsed(parsed, "3.1.0")
+				require.NoError(t, err)
+			})
+		}
+		return convert("#/components/schemas/S1/properties/id") - convert("#/components/schemas/S1")
+	}
+	small, large := overhead(20), overhead(2000)
+	assert.Less(t, large, 400.0)
+	assert.InDelta(t, small, large, 50)
+}

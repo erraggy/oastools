@@ -544,38 +544,55 @@ func goneRefs(moved *movedRefs, doc any, report func(path []string, original str
 		// marks numbers the targets this referrer is, which go with it.
 		marks []int
 	}
-	holders := make(map[markedAt]int)
-	waiting := make(map[markedAt][]*referrer)
-	// naming holds the parameter references to each component parameter.
-	naming := make(map[string][]*referrer)
-	var queue []*referrer
-	visitRefNodes(doc, func(path []string, n refNode) {
+	marksOf := func(n refNode, count map[markedAt]int) []int {
 		var marks []int
 		if n.extra != nil {
 			for key := range *n.extra {
 				if id, ok := moved.marks[key]; ok {
 					marks = append(marks, id)
-					holders[markedAt{id, n.kind}]++
+					if count != nil {
+						count[markedAt{id, n.kind}]++
+					}
 				}
 			}
 		}
+		return marks
+	}
+	holders := make(map[markedAt]int)
+	waiting := make(map[markedAt][]*referrer)
+	var queue []*referrer
+	visitRefNodes(doc, func(path []string, n refNode) {
+		marks := marksOf(n, holders)
 		if n.ref == nil || *n.ref == "" || (n.kind != refKindParameter && n.kind != refKindResponse) {
 			return
 		}
-		r := &referrer{at: goneRef{*n.ref, n.kind}, original: *n.ref, marks: marks}
 		if number, ok := moved.placeholders[*n.ref]; ok {
-			r.path = slices.Clone(path)
+			r := &referrer{at: goneRef{*n.ref, n.kind}, marks: marks, path: slices.Clone(path)}
 			r.original, r.writtenAt = moved.originals[number], moved.writtenAt[number]
 			target := markedAt{moved.targets[number], n.kind}
 			waiting[target] = append(waiting[target], r)
-			return
-		}
-		if name, ok := componentParameterName(*n.ref); ok && n.kind == refKindParameter {
-			r.path = slices.Clone(path)
-			r.writtenAt = []string{strings.Join(path, ".")}
-			naming[name] = append(naming[name], r)
 		}
 	})
+	// naming holds the parameter references to each component parameter. Most
+	// conversions remove none, so it is gathered only once one is removed.
+	var naming map[string][]*referrer
+	gatherNaming := func() {
+		naming = make(map[string][]*referrer)
+		visitRefNodes(doc, func(path []string, n refNode) {
+			if n.kind != refKindParameter || n.ref == nil || moved.standsIn(*n.ref) {
+				return
+			}
+			if name, ok := componentParameterName(*n.ref); ok {
+				naming[name] = append(naming[name], &referrer{
+					at:        goneRef{*n.ref, n.kind},
+					original:  *n.ref,
+					marks:     marksOf(n, nil),
+					path:      slices.Clone(path),
+					writtenAt: []string{strings.Join(path, ".")},
+				})
+			}
+		})
+	}
 	for target, referrers := range waiting {
 		if holders[target] == 0 {
 			queue = append(queue, referrers...)
@@ -597,6 +614,9 @@ func goneRefs(moved *movedRefs, doc any, report func(path []string, original str
 		}
 		// A removed component parameter is no longer there to be named.
 		if r.at.kind == refKindParameter && isComponentParameterPath(r.path) {
+			if naming == nil {
+				gatherNaming()
+			}
 			name := r.path[len(r.path)-1]
 			queue = append(queue, naming[name]...)
 			delete(naming, name)
