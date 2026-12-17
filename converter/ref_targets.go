@@ -201,12 +201,25 @@ func pointerTokens(pointer string) []string {
 
 // pointerKey joins tokens so that no token can be mistaken for two.
 func pointerKey(tokens []string) string {
-	var b strings.Builder
+	return string(appendPointerKey(nil, tokens))
+}
+
+// appendPointerKey appends the pointer key of tokens to dst.
+func appendPointerKey(dst []byte, tokens []string) []byte {
 	for _, token := range tokens {
-		b.WriteString("/")
-		b.WriteString(pathutil.EscapeRefToken(token))
+		dst = append(dst, '/')
+		for i := range len(token) {
+			switch token[i] {
+			case '~':
+				dst = append(dst, "~0"...)
+			case '/':
+				dst = append(dst, "~1"...)
+			default:
+				dst = append(dst, token[i])
+			}
+		}
 	}
-	return b.String()
+	return dst
 }
 
 // markDeepRefs returns the document to convert in place of the parsed one, with
@@ -247,14 +260,13 @@ func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked 
 	doc := parsed.Document
 	source := newDocReader(doc)
 	spellings := make(map[string][][]string)
-	// wanted holds the token lists to mark, by their last token, so that a node
-	// is told apart from them without a key built for it.
-	wanted := make(map[string][][]string)
+	// wanted holds the pointer keys to mark, and lasts their last tokens, so
+	// that a key is built only for a node that may be one.
+	wanted := make(map[string]bool)
+	lasts := make(map[string]bool)
 	want := func(tokens []string) {
-		last := tokens[len(tokens)-1]
-		if !slices.ContainsFunc(wanted[last], func(w []string) bool { return slices.Equal(w, tokens) }) {
-			wanted[last] = append(wanted[last], tokens)
-		}
+		wanted[pointerKey(tokens)] = true
+		lasts[tokens[len(tokens)-1]] = true
 	}
 	// Every object the visit reaches, so every one a $ref is written on or a
 	// mark is written to, is inside an entry.
@@ -305,16 +317,21 @@ func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked 
 	// A $ref naming nothing, or naming what holds no extensions, is left to the
 	// prefix rewriting.
 	targets := make(map[string]int)
+	var buf []byte
 	visitRefNodes(parsed.Document, func(path []string, n refNode) {
 		// A document's every node lies under a field and a key, so path is never
 		// empty.
 		if n.extra == nil {
 			return
 		}
-		if !slices.ContainsFunc(wanted[path[len(path)-1]], func(w []string) bool { return slices.Equal(w, path) }) {
+		if !lasts[path[len(path)-1]] {
 			return
 		}
-		key := pointerKey(path)
+		buf = appendPointerKey(buf[:0], path)
+		if !wanted[string(buf)] {
+			return
+		}
+		key := string(buf)
 		if *n.extra == nil {
 			*n.extra = make(map[string]any, 1)
 		}

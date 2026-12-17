@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -250,5 +251,43 @@ func BenchmarkConvertParsedDeepRef(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// BenchmarkConvertParsedManyDeepRefs benchmarks converting a document of 10,000
+// schemas holding k $refs past a component, each into a different schema, so
+// that what each deep $ref costs shows against the number of them (#707).
+func BenchmarkConvertParsedManyDeepRefs(b *testing.B) {
+	for _, k := range []int{1, 1000, 5000, 10000} {
+		b.Run(strconv.Itoa(k), func(b *testing.B) {
+			const schemas = 10000
+			doc := &parser.OAS3Document{
+				OpenAPI:    "3.0.3",
+				Info:       &parser.Info{Title: "t", Version: "1"},
+				Paths:      parser.Paths{},
+				Components: &parser.Components{Schemas: make(map[string]*parser.Schema, schemas+1)},
+				OASVersion: parser.OASVersion303,
+			}
+			for i := range schemas {
+				doc.Components.Schemas["S"+strconv.Itoa(i)] = &parser.Schema{
+					Type:       "object",
+					Properties: map[string]*parser.Schema{"id": {Type: "string"}},
+				}
+			}
+			use := &parser.Schema{Type: "object", Properties: make(map[string]*parser.Schema, k)}
+			for i := range k {
+				use.Properties["p"+strconv.Itoa(i)] = &parser.Schema{Ref: "#/components/schemas/S" + strconv.Itoa(i) + "/properties/id"}
+			}
+			doc.Components.Schemas["Use"] = use
+			parsed := parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
+			c := New()
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := c.ConvertParsed(parsed, "3.1.0"); err != nil {
+					b.Fatalf("Failed to convert: %v", err)
+				}
+			}
+		})
 	}
 }

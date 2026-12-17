@@ -1458,3 +1458,16 @@ func TestPointerSpellingsAgreeWithTheReader(t *testing.T) {
 	require.True(t, found)
 	assert.Equal(t, "decoded", value)
 }
+
+// A pointer key escapes a token as a JSON Pointer does, so a token holding "/"
+// or "~" is still one token.
+func TestPointerKeyEscapesTokens(t *testing.T) {
+	tokens := []string{"paths", "/pets/{id}", "a~b", "", "~1"}
+	want := ""
+	for _, token := range tokens {
+		want += "/" + pathutil.EscapeRefToken(token)
+	}
+	assert.Equal(t, want, pointerKey(tokens))
+	assert.Equal(t, "/paths/~1pets~1{id}/a~0b//~01", pointerKey(tokens))
+	assert.Equal(t, tokens, pointerTokens(pointerKey(tokens)))
+}
