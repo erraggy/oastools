@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -703,4 +704,52 @@ func TestDeepRefsCostLittleBesideManyIssues(t *testing.T) {
 	ten, _ := convert(10)
 	require.GreaterOrEqual(t, issues, 2000)
 	assert.Less(t, ten-one, 9*200.0)
+}
+
+// deepRefAllocs returns what converting a document of 20 schemas and one
+// schema Big of 2,000 properties to OAS 3.1 allocates, with Use holding a $ref
+// for each of refs.
+func deepRefAllocs(t *testing.T, refs []string) float64 {
+	t.Helper()
+	doc := schemaDocument(20, "")
+	big := &parser.Schema{Type: "object", Properties: make(map[string]*parser.Schema, 2000)}
+	for i := range 2000 {
+		big.Properties[fmt.Sprintf("p%d", i)] = &parser.Schema{Type: "string", Description: "property"}
+	}
+	doc.Components.Schemas["Big"] = big
+	use := &parser.Schema{Type: "object", Properties: make(map[string]*parser.Schema, len(refs))}
+	for i, ref := range refs {
+		use.Properties[fmt.Sprintf("u%d", i)] = &parser.Schema{Ref: ref}
+	}
+	doc.Components.Schemas["Use"] = use
+	parsed := parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
+	c := New()
+	return testing.AllocsPerRun(3, func() {
+		_, err := c.ConvertParsed(parsed, "3.1.0")
+		require.NoError(t, err)
+	})
+}
+
+// Many deep $refs into one large schema read it once: twenty of them cost
+// about what one does beside the reading, which is thousands of allocations.
+func TestDeepRefsIntoOneEntryReadItOnce(t *testing.T) {
+	refs := make([]string, 20)
+	for i := range refs {
+		refs[i] = fmt.Sprintf("#/components/schemas/Big/properties/p%d", i)
+	}
+	none := deepRefAllocs(t, nil)
+	one := deepRefAllocs(t, refs[:1])
+	twenty := deepRefAllocs(t, refs)
+	require.Greater(t, one-none, 5000.0, "reading Big is what the bound is set against")
+	assert.Less(t, twenty-one, 19*400.0)
+}
+
+// A deep $ref written at many sites is spelled once: each site costs its
+// placeholder and its record, about four allocations, and spelling it again
+// would cost about five more.
+func TestOneDeepRefAtManySitesIsSpelledOnce(t *testing.T) {
+	const ref = "#/components/schemas/Big/properties/p1"
+	one := deepRefAllocs(t, []string{ref})
+	many := deepRefAllocs(t, slices.Repeat([]string{ref}, 200))
+	assert.Less(t, many-one, 199*6.0)
 }
