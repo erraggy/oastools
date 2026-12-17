@@ -33,6 +33,10 @@ type Validator struct {
 	// params follows parameter references
 	params paramutil.Resolver
 
+	// operationParams holds the parameters each operation of the document takes,
+	// resolved once by New. It is read-only afterwards.
+	operationParams map[operationKey]*operationParameters
+
 	// pathMatcherSet handles path template matching
 	pathMatcherSet *PathMatcherSet
 
@@ -73,6 +77,15 @@ type validationFlags struct {
 // It refuses a specification holding a value of the wrong type, since it could not
 // enforce what that value says. The validator pre-compiles path matchers for efficient matching.
 //
+// New reads the document's paths and reusable parameters once, and resolves
+// each operation's parameters then: the path item's merged with the
+// operation's own, each $ref followed. A change to the document after New that
+// edits a parameter list, or a listed parameter's $ref, name or location, is
+// not seen by the Validator, so create a new one after such a change. A change
+// to a listed parameter's other fields, such as its schema, is seen, and an
+// operation that New did not see has its parameters resolved when a request
+// reaches it.
+//
 // Returns an error if the parsed result is nil or contains invalid path templates.
 func New(parsed *parser.ParseResult) (*Validator, error) {
 	if parsed == nil {
@@ -102,7 +115,57 @@ func New(parsed *parser.ParseResult) (*Validator, error) {
 		return nil, err
 	}
 
+	v.initOperationParams()
+
 	return v, nil
+}
+
+// operationKey names one operation under one path template: an operation is
+// given the parameters of the path item it is reached through.
+type operationKey struct {
+	path string
+	op   *parser.Operation
+}
+
+// operationParameters is what an operation takes: every parameter, and the
+// same parameters by location, each in the order getParameters returns them.
+type operationParameters struct {
+	all  []*parser.Parameter
+	byIn map[string][]*parser.Parameter
+}
+
+// newOperationParameters groups params by location.
+func newOperationParameters(params []*parser.Parameter) *operationParameters {
+	byIn := make(map[string][]*parser.Parameter)
+	for _, p := range params {
+		if p != nil {
+			byIn[p.In] = append(byIn[p.In], p)
+		}
+	}
+	return &operationParameters{all: params, byIn: byIn}
+}
+
+// initOperationParams resolves the parameters of every operation in the
+// document, so a request reads them instead of merging and following $refs.
+func (v *Validator) initOperationParams() {
+	paths := v.getPaths()
+	v.operationParams = make(map[operationKey]*operationParameters)
+	for template, item := range paths {
+		if item == nil {
+			continue
+		}
+		// Every operation getOperation can return, whatever the version: it
+		// decides which ones a request reaches.
+		for _, op := range parser.GetOperations(item, parser.OASVersion320) {
+			if op == nil {
+				continue
+			}
+			key := operationKey{path: template, op: op}
+			if _, done := v.operationParams[key]; !done {
+				v.operationParams[key] = newOperationParameters(v.resolveParameters(item, op))
+			}
+		}
+	}
 }
 
 // truncateForError truncates a string to maxLen and adds "..." if truncated.
@@ -268,9 +331,31 @@ func (v *Validator) findMatchedOperation(req *http.Request, result *ResponseVali
 // getParameters returns the parameters an operation takes: the path item's, with
 // the operation's own overriding the one of the same name and location. A $ref
 // that cannot be followed has neither, so it is left out.
+// The result is shared, so a caller must not change it.
 func (v *Validator) getParameters(pathTemplate string, operation *parser.Operation) []*parser.Parameter {
+	return v.parametersOf(pathTemplate, operation).all
+}
+
+// getParametersByLocation returns parameters filtered by location (path, query,
+// header, cookie). The result is shared, so a caller must not change it.
+func (v *Validator) getParametersByLocation(pathTemplate string, operation *parser.Operation, location string) []*parser.Parameter {
+	return v.parametersOf(pathTemplate, operation).byIn[location]
+}
+
+// parametersOf returns what New resolved for the operation, or resolves it now
+// for an operation New did not see.
+func (v *Validator) parametersOf(pathTemplate string, operation *parser.Operation) *operationParameters {
+	if params, ok := v.operationParams[operationKey{path: pathTemplate, op: operation}]; ok {
+		return params
+	}
+	return newOperationParameters(v.resolveParameters(v.getPathItem(pathTemplate), operation))
+}
+
+// resolveParameters merges a path item's parameters with an operation's own
+// through the resolver. A $ref that cannot be followed is left out.
+func (v *Validator) resolveParameters(pathItem *parser.PathItem, operation *parser.Operation) []*parser.Parameter {
 	var pathLevel, own []*parser.Parameter
-	if pathItem := v.getPathItem(pathTemplate); pathItem != nil {
+	if pathItem != nil {
 		pathLevel = pathItem.Parameters
 	}
 	if operation != nil {
@@ -279,20 +364,6 @@ func (v *Validator) getParameters(pathTemplate string, operation *parser.Operati
 	return slices.DeleteFunc(v.params.Effective(pathLevel, own), func(p *parser.Parameter) bool {
 		return p.Ref != ""
 	})
-}
-
-// getParametersByLocation returns parameters filtered by location (path, query, header, cookie).
-func (v *Validator) getParametersByLocation(pathTemplate string, operation *parser.Operation, location string) []*parser.Parameter {
-	all := v.getParameters(pathTemplate, operation)
-	result := make([]*parser.Parameter, 0)
-
-	for _, p := range all {
-		if p != nil && p.In == location {
-			result = append(result, p)
-		}
-	}
-
-	return result
 }
 
 // ValidateRequest validates an HTTP request against the OpenAPI specification.

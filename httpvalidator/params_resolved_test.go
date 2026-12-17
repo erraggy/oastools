@@ -1,0 +1,134 @@
+package httpvalidator
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const resolvedParamsSpec = `
+openapi: "3.0.3"
+info:
+  title: Resolved parameters
+  version: "1.0"
+paths:
+  /pets/{petId}:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+    get:
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - {name: X-Trace, in: header, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: OK
+components:
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100}
+`
+
+// Many goroutines share one Validator, and each gets the answer its own
+// request has (#683). Run under the race detector, this also shows that the
+// parameters New resolves are only read afterwards.
+func TestValidateRequestConcurrentlyWithResolvedParameters(t *testing.T) {
+	v, err := New(mustParse(t, resolvedParamsSpec))
+	require.NoError(t, err)
+
+	cases := []struct {
+		target, trace string
+		wantPath      string
+	}{
+		{target: "/pets/7?limit=10", trace: "t"},
+		{target: "/pets/0?limit=10", trace: "t", wantPath: "path.petId"},
+		{target: "/pets/7?limit=101", trace: "t", wantPath: "query.limit"},
+		{target: "/pets/7?limit=10", wantPath: "header.X-Trace"},
+	}
+
+	const goroutines = 16
+	var wg sync.WaitGroup
+	failures := make(chan string, goroutines*len(cases)*20)
+	for g := range goroutines {
+		wg.Go(func() {
+			for i := range 20 {
+				c := cases[(g+i)%len(cases)]
+				req := httptest.NewRequest(http.MethodGet, c.target, nil)
+				if c.trace != "" {
+					req.Header.Set("X-Trace", c.trace)
+				}
+				result, err := v.ValidateRequest(req)
+				switch {
+				case err != nil:
+					failures <- err.Error()
+				case c.wantPath == "" && !result.Valid:
+					failures <- fmt.Sprintf("%s: %v", c.target, result.Errors)
+				case c.wantPath != "" && (len(result.Errors) != 1 || result.Errors[0].Path != c.wantPath):
+					failures <- fmt.Sprintf("%s: want one error at %s, got %v", c.target, c.wantPath, result.Errors)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(failures)
+	var all []string
+	for f := range failures {
+		all = append(all, f)
+	}
+	assert.Empty(t, all)
+}
+
+// An operation New did not see, such as one added to the document afterwards,
+// still has its parameters, path item's included, resolved when a request
+// reaches it.
+func TestOperationAddedAfterNewHasItsParameters(t *testing.T) {
+	parsed := mustParse(t, resolvedParamsSpec)
+	v, err := New(parsed)
+	require.NoError(t, err)
+
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	doc.Paths["/pets/{petId}"].Delete = &parser.Operation{
+		Parameters: []*parser.Parameter{{Ref: "#/components/parameters/Limit"}},
+		Responses:  &parser.Responses{Codes: map[string]*parser.Response{"204": {Description: "Deleted"}}},
+	}
+
+	result, err := v.ValidateRequest(httptest.NewRequest(http.MethodDelete, "/pets/0?limit=500", nil))
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 2, "%v", result.Errors)
+	paths := []string{result.Errors[0].Path, result.Errors[1].Path}
+	assert.ElementsMatch(t, []string{"path.petId", "query.limit"}, paths)
+}
+
+// Validating a request reads the parameters New resolved instead of merging
+// the path item's and the operation's lists and following each $ref again for
+// every location (#683). The bound has room above what the request costs, and
+// is far below the 72 allocations it cost when the lists were merged per
+// location.
+func TestValidateRequestDoesNotResolveParametersAgain(t *testing.T) {
+	v, err := New(mustParse(t, resolvedParamsSpec))
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodGet, "/pets/7?limit=10", nil)
+	req.Header.Set("X-Trace", "t")
+
+	result, err := v.ValidateRequest(req)
+	require.NoError(t, err)
+	require.True(t, result.Valid, "%v", result.Errors)
+
+	allocs := testing.AllocsPerRun(100, func() {
+		_, _ = v.ValidateRequest(req)
+	})
+	assert.LessOrEqual(t, allocs, 36.0)
+}
