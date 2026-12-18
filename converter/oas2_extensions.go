@@ -14,6 +14,7 @@ package converter
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -286,6 +287,48 @@ func nullAnyOfMember(anyOf []*parser.Schema) *parser.Schema {
 	return nil
 }
 
+// refNamesNullMember reports whether anyOf is of a schema and null, as
+// nullAnyOfMember reads one, but for the mark a $ref of this conversion left on
+// the null member.
+func refNamesNullMember(anyOf []*parser.Schema) bool {
+	if len(anyOf) != 2 || anyOf[0] == nil || anyOf[1] == nil || !hasRefMark(anyOf[0].Extra) && !hasRefMark(anyOf[1].Extra) {
+		return false
+	}
+	first, second := schemautil.IsNullOnly(withoutRefMarks(anyOf[0])), schemautil.IsNullOnly(withoutRefMarks(anyOf[1]))
+	return first != second
+}
+
+// withoutRefMarks returns s, or a shallow copy of it without the marks a $ref
+// of this conversion left, for reading what s says.
+func withoutRefMarks(s *parser.Schema) *parser.Schema {
+	if !hasRefMark(s.Extra) {
+		return s
+	}
+	unmarked := *s
+	unmarked.Extra = maps.Clone(s.Extra)
+	maps.DeleteFunc(unmarked.Extra, func(key string, _ any) bool { return isRefMark(key) })
+	if len(unmarked.Extra) == 0 {
+		unmarked.Extra = nil
+	}
+	return &unmarked
+}
+
+// isRefMark reports whether an Extra key is a mark a $ref of this conversion
+// left.
+func isRefMark(key string) bool {
+	return strings.HasPrefix(key, refMarkPrefix)
+}
+
+// hasRefMark reports whether extra holds a mark a $ref of this conversion left.
+func hasRefMark(extra map[string]any) bool {
+	for key := range extra {
+		if isRefMark(key) {
+			return true
+		}
+	}
+	return false
+}
+
 // nullToExtension writes what admits null in s as x-nullable, the reverse of
 // [schemautil.AdmitNull]. x-nullable admits null whatever else the schema says
 // short of an enum, so it is written only where null is admitted that widely: a
@@ -308,6 +351,11 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	if !s.Nullable && !typeNull && member == nil {
 		if s.Extra[schemautil.ExtensionNullable] == true {
 			c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
+		}
+		if refNamesNullMember(s.AnyOf) {
+			c.addIssueWithContext(result, at,
+				"An 'anyOf' of a schema and null left as written, since a $ref points to its null member, which 'x-nullable: true' would leave nothing to point to",
+				"OAS 2.0 defines no 'anyOf'. Point the $ref at a schema of its own to let the 'anyOf' become 'x-nullable'")
 		}
 		return
 	}
@@ -405,16 +453,50 @@ func (c *Converter) exampleToExtension(extra *map[string]any, field *any, result
 	c.addInfoWithContext(result, at, "'example' written as 'x-example'", "OAS 2.0 has no 'example' here")
 }
 
-// reportDroppedExamples reports the examples map of a parameter or header, which
-// OAS 2.0 has no field for. x-example holds one value, so it cannot hold them
-// without choosing one.
-func (c *Converter) reportDroppedExamples(count int, subject string, result *ConversionResult, path string) {
-	if count == 0 {
+// examplesToExtension writes the examples map of a parameter or header, which
+// OAS 2.0 has no field for. One named example holding a value is written as
+// x-example, which chooses nothing for the author. Any other map is reported as
+// dropped, since x-example holds one value and keeping one of several would
+// choose, and an example given by $ref or by an external or serialized value
+// has no value here to write.
+func (c *Converter) examplesToExtension(examples map[string]*parser.Example, extra *map[string]any, subject string, result *ConversionResult, path string) {
+	if len(examples) == 0 {
 		return
 	}
+	if len(examples) == 1 {
+		for name, example := range examples {
+			value, ok := exampleValue(example)
+			if _, held := (*extra)[schemautil.ExtensionExample]; !ok || held {
+				break
+			}
+			if *extra == nil {
+				*extra = make(map[string]any, 1)
+			}
+			(*extra)[schemautil.ExtensionExample] = parser.DeepCopyExtensionValue(value)
+			message := fmt.Sprintf("The one named example '%s' written as 'x-example'", name)
+			if example.Summary != "" || example.Description != "" {
+				message += ", without its summary and description"
+			}
+			c.addInfoWithContext(result, path, message, "OAS 2.0 has no 'examples' here, and 'x-example' holds one value")
+			return
+		}
+	}
 	c.addIssueWithContext(result, path,
-		fmt.Sprintf("'examples' dropped, with %d named example(s): an OAS 2.0 %s has no field for them", count, subject),
+		fmt.Sprintf("'examples' dropped, with %d named example(s): an OAS 2.0 %s has no field for them", len(examples), subject),
 		"Give it an 'example' to keep one value, which is written as 'x-example'")
+}
+
+// exampleValue returns the value an Example Object holds in the document,
+// dataValue taking the place of value from OAS 3.2. It reports false for one
+// given by $ref, by an external value or by a serialized one.
+func exampleValue(example *parser.Example) (any, bool) {
+	if example == nil || example.Ref != "" || example.ExternalValue != "" || example.SerializedValue != "" {
+		return nil, false
+	}
+	if example.DataValue != nil {
+		return example.DataValue, true
+	}
+	return example.Value, example.Value != nil
 }
 
 // typeListHoldsNull reports whether typ, a schema's `type`, is a list naming

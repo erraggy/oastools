@@ -49,8 +49,8 @@ output validate (not strict): errors 6  warnings 1
 order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
 
 == convert 2.0
-issues: critical 169  warning 242  info 1755
-  messages 2166  kinds 27
+issues: critical 169  warning 242  info 1759
+  messages 2170  kinds 31
   1309 x info components: An '_' of a schema and null written as '_' with '_' (context: OAS 2.0 has no keyword for null)
   363 x info components: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   165 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: AdminApiKeyAuth; the requirement is kept as written
@@ -73,13 +73,17 @@ issues: critical 169  warning 242  info 1755
   2 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: ApiKeyAuth; the requirement is kept as written
   1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
+  1 x info components: $ref #/definitions/BetaItem moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/definitions/Item moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/definitions/ModelIdsLive moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/definitions/target_uri moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
   1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 2166 lines a0b1db1cef8d4b5c64729f321c8ae772950fa52c599efaebe305ea647a8bb8d2
-output sha256 b9a076147a7cee28901d8ab2b636e74dbedb12ed9e88c1fa68ad2b12c9df54d7
+  sha256 of all 2170 lines 05e8ce9c5833c169f9beb7e833a70a0d9e66fdd0faa75eeef84836a76c983664
+output sha256 aae102667199e1bc016902df6b290568e7692f06ef2f63e768604d2cb2682af8
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 172  warnings 1
   messages 173  kinds 4
@@ -91,10 +95,14 @@ output validate (not strict): errors 172  warnings 1
 order sha256 be91eecd367083833fa313d84e7534c4855a58de08a01451ee7009d6b6f8ccab
 
 == convert 3.0.3
-issues: critical 0  warning 1  info 1
+issues: critical 0  warning 1  info 5
+  info components.schemas.BetaInputItem.oneOf[1]: $ref #/components/schemas/BetaItem moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
+  info components.schemas.InputItem.oneOf[1]: $ref #/components/schemas/Item moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
+  info components.schemas.LiveCallAcceptSession.properties.model: $ref #/components/schemas/ModelIdsLive moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
+  info components.schemas.LiveCallReferRequest.properties.target_uri: $ref #/components/schemas/target_uri moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
   info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   warning info.license.identifier: 'identifier' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was "MIT". Set info.license.url to the license's URL, or keep the target at 3.1 or later)
-output sha256 c9d0418e0a37f681cc2d282d1c649cff7d0b02459f2b43fab7bafa39a86cda72
+output sha256 bdd3e5b306951de3fae4a4a56fa719426e9d6cad20b13d92c7d915cfd9ba3160
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
 output validate (not strict): errors 1345  warnings 1

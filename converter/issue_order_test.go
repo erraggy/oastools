@@ -628,6 +628,13 @@ definitions:
   D: {type: string, x-nullable: true}
 responses:
   R1: {description: r, schema: {type: string, x-nullable: true}}
+  R3:
+    description: r
+    headers:
+      X-A: {type: string, x-example: a}
+      X-B: {type: string, x-example: b}
+      X-C: {type: string, x-example: c}
+      X-D: {type: string, x-example: d}
   R2: {description: r, schema: {type: string, x-nullable: true}}
 securityDefinitions:
   k1: {type: apiKey, name: a, in: header, x-a: 1}

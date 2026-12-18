@@ -25,13 +25,13 @@ output parse: version 3.0.4  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 52434  info 22882
+issues: critical 0  warning 51991  info 23325
   messages 75316  kinds 12
   51250 x warning paths: Wildcard response range '_' is not supported in OAS 2.0 (context: Converted to '_', the first code the range covers)
   11600 x info paths: Path item description is dropped (context: The OAS 2.0 Path Item Object does not define it)
   8023 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
   3258 x info paths: '_' written as '_' (context: OAS 2.0 has no keyword for null)
-  443 x warning paths: '_' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
+  443 x info paths: The one named example '_' written as '_', without its summary and description (context: OAS 2.0 has no '_' here, and '_' holds one value)
   404 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value with a type, which carries no extension to say it with)
   292 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   14 x warning paths: RequestBody has multiple media types (7), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
@@ -39,8 +39,8 @@ issues: critical 0  warning 52434  info 22882
   12 x warning paths: Could not infer type from schema, defaulting to '_' (context: OAS 2.0 requires explicit type for non-body parameters)
   5 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
-  sha256 of all 75316 lines ec3e7cca7e88b5c48097b996450d73063ba6511ab31fca8d3c3a03dad46de247
-output sha256 ff1828ba24b9d7087df49d3d78c291bb81e1a71ac53d05d073cd9896a960c710
+  sha256 of all 75316 lines 4966710b08e6a6da55f8521bc146a3af423fdca4194a305bd603461fb9193b5d
+output sha256 4c3ea75de0bfa017c2885b2cd3d6440d2d93e8e97895c5d8111fc9e6928c37e8
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

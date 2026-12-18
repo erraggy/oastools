@@ -52,7 +52,7 @@ output validate (not strict): errors 2  warnings 1
 order sha256 f108480e74059a822fff3a8fa41b7cfc2a14bbdae7f8c4cb259c7fab6af5f947
 
 == convert 2.0
-issues: critical 1  warning 124  info 4932
+issues: critical 1  warning 122  info 4934
   messages 5057  kinds 31
   3743 x info components: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   376 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
@@ -68,9 +68,9 @@ issues: critical 1  warning 124  info 4932
   4 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   4 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   4 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  2 x info components: The one named example '_' written as '_' (context: OAS 2.0 has no '_' here, and '_' holds one value)
   2 x info paths: Inlined component header ref #/components/headers/location
   2 x info paths: Inlined component header ref #/components/headers/x-common-marker-version
-  2 x warning components: '_' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   1 x info paths: Inlined component header ref #/components/headers/content-type
@@ -85,8 +85,8 @@ issues: critical 1  warning 124  info 4932
   1 x warning paths: RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema (context: A Swagger 2.0 body parameter must carry '_'. Describe the body in the request body's content to keep the constraint)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 5057 lines 849596045433248d85074427fe036d6e32f9b5acc9b92e430a23cdd471769cb7
-output sha256 c58572512b252c81a170df9bd5c617bcf00c16606c1cb5dc3b346f43e205afd0
+  sha256 of all 5057 lines 6fe8e0bc603a8427a0e12a26c0a6eb94a67d543f2ab3b9cd32b2c7eacf9dda49
+output sha256 ce31a6ea662732ee12f2e864eaeca673619cbb074789a49dfdae484240fab771
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 0
   error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]

@@ -33,23 +33,27 @@ output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 171  info 0
-  messages 171  kinds 6
+issues: critical 0  warning 171  info 2
+  messages 173  kinds 8
   119 x warning components: '_' left as written, which OAS 2.0 reads as admitting null though the source does not say so (context: OAS 3.x gives the extension no meaning. Remove it if that is not meant)
   22 x warning paths: Response has multiple media types (2) and none carries a schema (context: No source schema was kept. The media types are listed in '_', and an OAS 2.0 response may carry none)
   15 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   12 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   2 x warning paths: '_' left as written, which OAS 2.0 reads as admitting null though the source does not say so (context: OAS 3.x gives the extension no meaning. Remove it if that is not meant)
+  1 x info components: $ref #/definitions/RootFSStorage moved into '_' with the keywords beside it, which OAS 3.2.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/definitions/RootFSStorageSnapshot moved into '_' with the keywords beside it, which OAS 3.2.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 171 lines 0e676b43c5748ffd011e60bf1a6183178480da39707d3ba1d5901a3a8a4e0f1e
-output sha256 2341556b88cebd66c087510e97ec13a3286689838eec6a0fba771463750400c6
+  sha256 of all 173 lines d591406447ccf3445d6aedd391333bfae859845733aa3ffdc75c1e8b4647a011
+output sha256 7af1054c747920d4b30be869bb946ac0e8f8e569f94d464d0788628e373826e1
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
-issues: critical 0  warning 0  info 1
+issues: critical 0  warning 0  info 3
+  info components.schemas.RootFSStorage.properties.Snapshot: $ref #/components/schemas/RootFSStorageSnapshot moved into 'allOf' with the keywords beside it, which OAS 3.2.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
+  info components.schemas.Storage.properties.RootFS: $ref #/components/schemas/RootFSStorage moved into 'allOf' with the keywords beside it, which OAS 3.2.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
   info openapi: Updated version from 3.2.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 13c81e69db6aee318d90a310a2cbf6ede6ffcc083636511caae843e32a6a8059
+output sha256 565767e30ec702c0b0487bed3dab08b47a3fbdbe9a2bb0a8b6f1edaeda2071a8
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

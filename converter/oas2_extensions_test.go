@@ -478,7 +478,7 @@ func TestOAS3KeywordsBecomeOAS2Extensions(t *testing.T) {
 		{"x-write-only already false", "3.0.3", `{type: string, writeOnly: true, x-write-only: false}`,
 			&parser.Schema{Type: "string", WriteOnly: true, Extra: map[string]any{"x-write-only": false}}},
 		{"3.1 null in type beside a $ref", "3.1.0", `{$ref: '#/components/schemas/O', type: [object, "null"]}`,
-			&parser.Schema{Ref: "#/definitions/O", Type: []any{"object", "null"}}},
+			&parser.Schema{AllOf: []*parser.Schema{{Ref: "#/definitions/O"}}, Type: []any{"object", "null"}}},
 		{"3.1 null in type beside an anyOf of two others", "3.1.0", `{type: [string, "null"], anyOf: [{minLength: 1}, {maxLength: 3}]}`,
 			&parser.Schema{Type: []any{"string", "null"}, AnyOf: []*parser.Schema{{MinLength: new(1)}, {MaxLength: new(3)}}}},
 	}
@@ -776,6 +776,9 @@ components:
     N: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}]}
     T: {$ref: '#/components/schemas/S/anyOf/1'}
     U: {$ref: '#/components/schemas/N/anyOf/0'}
+    Z: {anyOf: [{type: "null"}, {type: "null"}]}
+    V: {$ref: '#/components/schemas/Z/anyOf/0'}
+    W: {$ref: '#/components/schemas/Z/anyOf/1'}
 `, "2.0")
 	doc, ok := result.Document.(*parser.OAS2Document)
 	require.True(t, ok)
@@ -786,6 +789,15 @@ components:
 		Extra: map[string]any{"x-nullable": true},
 	}, doc.Definitions["N"])
 	assert.Equal(t, &parser.Schema{Ref: "#/definitions/N/allOf/0"}, doc.Definitions["U"])
+	requireIssue(t, result, "components.schemas.S", SeverityWarning,
+		"An 'anyOf' of a schema and null left as written, since a $ref points to its null member, which 'x-nullable: true' would leave nothing to point to")
+	// Two null members are not a schema and null.
+	for _, issue := range issuesAt(result, "components.schemas.Z") {
+		assert.NotContains(t, issue.Message, "points to its null member")
+	}
+	for _, issue := range issuesAt(result, "components.schemas.N") {
+		assert.Equal(t, SeverityInfo, issue.Severity, issue.Message)
+	}
 	for _, issue := range result.Issues {
 		assert.NotEqual(t, SeverityCritical, issue.Severity, issue.Path+": "+issue.Message)
 	}
@@ -902,30 +914,68 @@ paths:
   /a:
     get:
       parameters:
-        - {name: q, in: query, schema: {type: string, x-a: 1, x-b: 2}, x-a: 3}
-      responses: {"200": {description: ok}}
+        - {name: q, in: query, schema: {type: string, x-a: 1, x-b: 2, other: 4}, x-a: 3}
+        - {name: l, in: query, schema: {type: array, items: {type: string, x-c: 5}}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-H: {schema: {type: string, x-d: 6}}
+components:
+  schemas:
+    I: {$ref: '#/paths/~1a/get/parameters/1/schema/items'}
 `, "2.0")
 	doc, ok := result.Document.(*parser.OAS2Document)
 	require.True(t, ok)
-	assert.Equal(t, map[string]any{"x-a": 3, "x-b": 2}, doc.Paths["/a"].Get.Parameters[0].Extra)
+	op := doc.Paths["/a"].Get
+	assert.Equal(t, map[string]any{"x-a": 3, "x-b": 2}, op.Parameters[0].Extra)
+	// A mark a $ref left is not written, and the $ref is reported, since an
+	// Items Object is not a schema a $ref can name.
+	assert.Equal(t, map[string]any{"x-c": 5}, op.Parameters[1].Items.Extra)
+	assert.NotContains(t, documentText(t, result.Document), refMarkPrefix)
+	requireIssue(t, result, "components.schemas.I", SeverityCritical, "names something that is not in the converted document")
+	assert.Equal(t, map[string]any{"x-d": 6}, op.Responses.Codes["200"].Headers["X-H"].Extra)
 	requireIssue(t, result, "paths./a.get.parameters[0]", SeverityWarning, "Schema extension 'x-a' left out: the parameter holds another value for it")
 }
 
-// TestDroppedExamplesAreReported checks that the examples map of a parameter
-// and a header, which OAS 2.0 has no field for, is reported going to OAS 2.0.
-func TestDroppedExamplesAreReported(t *testing.T) {
-	result := convertSpec(t, `openapi: 3.0.3
+// TestExamplesMapGoingToOAS2 checks the examples map of a parameter and a
+// header, which OAS 2.0 has no field for: one named example holding a value is
+// written as x-example and read back as example, and any other map is reported
+// as dropped.
+func TestExamplesMapGoingToOAS2(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.2.0
 info: {title: t, version: "1"}
 paths:
   /a:
     get:
       parameters:
-        - name: q
+        - name: two
           in: query
           schema: {type: string}
           examples:
             short: {value: ab}
             long: {value: abcdef}
+        - name: one
+          in: query
+          schema: {type: object}
+          examples:
+            only: {summary: s, value: {a: [1]}}
+        - name: data
+          in: query
+          schema: {type: string}
+          examples:
+            only: {dataValue: d}
+        - name: byref
+          in: query
+          schema: {type: string}
+          examples:
+            only: {$ref: '#/components/examples/E', value: beside}
+        - name: held
+          in: query
+          schema: {type: string}
+          x-example: h
+          examples:
+            only: {value: v}
       responses:
         "200":
           description: ok
@@ -934,9 +984,66 @@ paths:
               schema: {type: integer}
               examples:
                 one: {value: 1}
+components:
+  examples:
+    E: {value: e}
 `, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	params := doc.Paths["/a"].Get.Parameters
+	header := doc.Paths["/a"].Get.Responses.Codes["200"].Headers["X-A"]
+	assert.Nil(t, params[0].Extra)
+	assert.Equal(t, map[string]any{"x-example": map[string]any{"a": []any{1}}}, params[1].Extra)
+	assert.Equal(t, map[string]any{"x-example": "d"}, params[2].Extra)
+	assert.Nil(t, params[3].Extra)
+	assert.Equal(t, map[string]any{"x-example": "h"}, params[4].Extra)
+	assert.Equal(t, map[string]any{"x-example": 1}, header.Extra)
+
 	requireIssue(t, result, "paths./a.get.parameters[0]", SeverityWarning,
 		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them")
-	requireIssue(t, result, "paths./a.get.responses.200.headers.X-A", SeverityWarning,
-		"'examples' dropped, with 1 named example(s): an OAS 2.0 header has no field for them")
+	requireIssue(t, result, "paths./a.get.parameters[1]", SeverityInfo,
+		"The one named example 'only' written as 'x-example', without its summary and description")
+	requireIssue(t, result, "paths./a.get.parameters[2]", SeverityInfo,
+		"The one named example 'only' written as 'x-example'")
+	requireIssue(t, result, "paths./a.get.parameters[3]", SeverityWarning,
+		"'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them")
+	requireIssue(t, result, "paths./a.get.parameters[4]", SeverityWarning,
+		"'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them")
+	requireIssue(t, result, "paths./a.get.responses.200.headers.X-A", SeverityInfo,
+		"The one named example 'one' written as 'x-example'")
+
+	// Converting back gives each value as the example.
+	back, err := ConvertWithOptions(WithParsed(*result.ToParseResult()), WithTargetVersion("3.2.0"))
+	require.NoError(t, err)
+	out, ok := back.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"a": []any{1}}, out.Paths["/a"].Get.Parameters[1].Example)
+	assert.Equal(t, 1, out.Paths["/a"].Get.Responses.Codes["200"].Headers["X-A"].Example)
+}
+
+// TestOneNamedExampleIsACopy checks that the x-example written from a named
+// example is the output's own.
+func TestOneNamedExampleIsACopy(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - name: one
+          in: query
+          schema: {type: object}
+          examples:
+            only: {value: {a: [1]}}
+      responses: {"200": {description: ok}}
+`)))
+	require.NoError(t, err)
+	res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+	require.NoError(t, err)
+	out, ok := res.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	out.Paths["/a"].Get.Parameters[0].Extra["x-example"].(map[string]any)["a"].([]any)[0] = "changed"
+	src, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"a": []any{1}}, src.Paths["/a"].Get.Parameters[0].Examples["only"].Value)
 }

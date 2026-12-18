@@ -105,7 +105,8 @@
 // schema declared inline (a parameter outside the body, a header, an Items
 // Object) has no keywords for these, so they are dropped and reported, while its
 // extensions are carried to the object declaring it. A parameter's or header's
-// examples map has no OAS 2.0 field and is reported as dropped. One of the four
+// examples map has no OAS 2.0 field: one named example is written as
+// x-example, and any other map is reported as dropped. One of the four
 // extensions in an OAS 3.x source, where it means nothing, is left as written
 // and reported where OAS 2.0 would read it as a keyword the source does not say.
 //
@@ -117,6 +118,14 @@
 //	code: {$ref: '#/definitions/Str', minLength: 3}
 //	# OAS 3.1, with a warning at code.minLength
 //	code: {$ref: '#/components/schemas/Str'}
+//
+// From OAS 3.1 or later to 3.0 or 2.0 the $ref moves into an allOf instead,
+// so such a keyword keeps applying:
+//
+//	# OAS 3.1
+//	code: {$ref: '#/components/schemas/Str', minLength: 3}
+//	# OAS 3.0
+//	code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
 //
 // # Array Serialization
 //

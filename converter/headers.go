@@ -243,7 +243,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	c.flagToExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
 	converted.Example = deepCopyValue(header.Example)
 	c.exampleToExtension(&converted.Extra, &converted.Example, result, path)
-	c.reportDroppedExamples(len(header.Examples), "header", result, path)
+	c.examplesToExtension(header.Examples, &converted.Extra, "header", result, path)
 
 	// 'type' is required on an OAS 2.0 Header Object, and several paths reach
 	// here without one. Applied once so no branch can skip it.
@@ -400,12 +400,13 @@ func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject stri
 
 // inlineExtensions copies the extensions of a schema OAS 2.0 declares inline,
 // for the object that declares it. Only the x- keys come across, since the
-// objects OAS 2.0 declares a value on take no other key, and the marks a $ref
-// follows stay behind: they name the schema, which the output does not hold.
+// objects OAS 2.0 declares a value on take no other key. A mark a $ref left
+// comes across with them and names a parameter, header or Items Object, which
+// no schema $ref lands on, so that $ref is reported and the mark removed.
 func inlineExtensions(extra map[string]any) map[string]any {
 	var out map[string]any
 	for key, value := range extra {
-		if !strings.HasPrefix(key, "x-") || strings.HasPrefix(key, refMarkPrefix) {
+		if !strings.HasPrefix(key, "x-") {
 			continue
 		}
 		if out == nil {

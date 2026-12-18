@@ -29,6 +29,8 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 		fixSchemaExclusiveMinMaxForOAS31(c, schema, result, path)
 		tupleToPrefixItems(c, schema, result, path)
 	} else {
+		// Before the tuple rewrite, so paths name what was written.
+		c.wrapRefsBesideKeywords(schema, result, path)
 		c.fixSchemaExclusiveMinMaxForOAS30(schema, result, path)
 		prefixItemsForOAS30(c, schema, result, path)
 	}
