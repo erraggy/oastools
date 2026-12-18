@@ -977,6 +977,8 @@ components:
 			use: `{$ref: '#'}`,
 		},
 		{
+			// What x becomes is #655, a "#" written in another file naming
+			// that file, so it is not asserted here.
 			name: "the last link is another file",
 			files: map[string]string{
 				"openapi.yaml": `
