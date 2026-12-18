@@ -499,17 +499,20 @@ func detectOAS32SecuritySchemeFeatures(scheme *parser.SecurityScheme, at *docpat
 // `xml.nodeType` on the Schema Object at locates and on its nested schemas.
 //
 // A schema with a `$ref` is skipped for the same reason walkSchemaFeatures skips
-// one: the definition it names is walked at the top level.
+// one: the definition it names is walked at the top level. As there, a schema
+// reached at several positions is reported at each, and inside holds the
+// schemas being walked so that a cycle ends.
 func (c *Converter) detectOAS32SchemaFeatures(
 	schema *parser.Schema,
 	at *docpath.Path,
 	report oas32Reporter,
-	visited map[*parser.Schema]bool,
+	inside map[*parser.Schema]bool,
 ) {
-	if schema == nil || visited[schema] || schema.Ref != "" {
+	if schema == nil || inside[schema] || schema.Ref != "" {
 		return
 	}
-	visited[schema] = true
+	inside[schema] = true
+	defer delete(inside, schema)
 
 	if schema.Discriminator != nil && schema.Discriminator.DefaultMapping != "" {
 		at.Field("discriminator")
@@ -525,14 +528,14 @@ func (c *Converter) detectOAS32SchemaFeatures(
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, sub := range schemas {
 			at.Child(keyword, name)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}
 	listed := func(keyword string, schemas []*parser.Schema) {
 		for i, sub := range schemas {
 			at.At(keyword, i)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}
@@ -541,14 +544,14 @@ func (c *Converter) detectOAS32SchemaFeatures(
 	schemaOrBool := func(keyword string, value any) {
 		for i, sub := range schemautil.SchemaOrBoolSchemas(value) {
 			at.At(keyword, i)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}
 	single := func(keyword string, sub *parser.Schema) {
 		if sub != nil {
 			at.Field(keyword)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}
