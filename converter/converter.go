@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -80,7 +81,7 @@ type ConversionResult struct {
 	TargetVersion string
 	// TargetOASVersion is the enumerated target OAS version
 	TargetOASVersion parser.OASVersion
-	// Issues contains all conversion issues grouped by severity
+	// Issues contains all conversion issues, sorted by path and then message
 	Issues []ConversionIssue
 	// InfoCount is the total number of info messages
 	InfoCount int
@@ -524,6 +525,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	if sourceIsOAS2 != targetIsOAS2 {
 		c.checkLocalPathItemRefs(result)
 	}
+	sortIssues(result.Issues)
 
 	// Update counts and success status
 	c.updateCounts(result)
@@ -618,12 +620,9 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 
 	// Last: the detections above read the document as the caller wrote it, and a
 	// pass that clears a field would take the value out from under them.
-	// The positions are held in maps, so what the passes report is sorted.
-	first := len(result.Issues)
 	forEachOAS3Schema(converted, func(schema *parser.Schema, path string) {
 		c.applyOAS3SchemaPasses(schema, targetVersion, result, path)
 	})
-	sortIssuesByLocation(result.Issues[first:])
 
 	return nil
 }
@@ -687,12 +686,21 @@ func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
 	}
 }
 
-// sortIssuesByLocation orders issues by path, then message.
-func sortIssuesByLocation(issues []ConversionIssue) {
-	slices.SortStableFunc(issues, func(a, b ConversionIssue) int {
-		if n := strings.Compare(a.Path, b.Path); n != 0 {
-			return n
-		}
-		return strings.Compare(a.Message, b.Message)
+// sortIssues puts a conversion's issues in the order ConvertParsed returns
+// them: by path, then message, severity, context and source location. The
+// passes range maps, so the order they append in varies from run to run. The
+// fields compared are every field the converter sets, so only equal issues
+// tie.
+func sortIssues(issues []ConversionIssue) {
+	slices.SortFunc(issues, func(a, b ConversionIssue) int {
+		return cmp.Or(
+			strings.Compare(a.Path, b.Path),
+			strings.Compare(a.Message, b.Message),
+			cmp.Compare(a.Severity, b.Severity),
+			strings.Compare(a.Context, b.Context),
+			strings.Compare(a.File, b.File),
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Column, b.Column),
+		)
 	})
 }
