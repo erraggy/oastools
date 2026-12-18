@@ -129,3 +129,97 @@ func TestResolveHTTPCacheTTLZeroAndNegative(t *testing.T) {
 		})
 	}
 }
+
+// A pass resolves its own copy of each document it uses, so the cache keeps
+// every document as it was read: a later pass reads a dependency whose TTL has
+// passed afresh, and a Resolve outside a pass still sees the $ref to it.
+func TestResolveCacheKeepsDocumentsAsRead(t *testing.T) {
+	for _, shallow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ShallowCopy=%v", shallow), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const ttl = time.Minute
+				a, b := fakeBase+"/a.yaml", fakeBase+"/b.yaml"
+				server := newFakeServer(map[string]string{
+					a: `A:
+  type: object
+  properties:
+    x: {$ref: './b.yaml#/B'}
+`,
+					b: `B: {type: string}
+`,
+				})
+				r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 0, 0)
+				r.ShallowCopy = shallow
+				r.SetCacheTTL(ttl)
+				pass := func() any {
+					doc := map[string]any{"s": map[string]any{"$ref": a + "#/A"}}
+					require.NoError(t, r.ResolveAllRefs(doc))
+					return doc["s"]
+				}
+
+				_, err := r.Resolve(nil, b+"#/B")
+				require.NoError(t, err)
+				time.Sleep(30 * time.Second)
+				assert.Equal(t, yamlValue(t, `{type: object, properties: {x: {type: string}}}`), pass())
+
+				server.docs[b] = `B: {type: integer}
+`
+				time.Sleep(31 * time.Second)
+				assert.Equal(t, yamlValue(t, `{type: object, properties: {x: {type: integer}}}`), pass(),
+					"b.yaml's TTL has passed, so the pass reads it afresh")
+				assert.Equal(t, 1, server.fetches[a], "a.yaml is within its TTL")
+				assert.Equal(t, 2, server.fetches[b])
+
+				written, err := r.Resolve(nil, a+"#/A")
+				require.NoError(t, err)
+				assert.Equal(t, yamlValue(t, `{type: object, properties: {x: {$ref: '`+b+`#/B'}}}`), written)
+			})
+		})
+	}
+}
+
+// A negative TTL caches nothing, yet the document limit still counts the
+// documents a pass uses.
+func TestResolveDocumentLimitWithNoCache(t *testing.T) {
+	server := newFakeServer(map[string]string{
+		fakeBase + "/a.yaml": `type: string
+`,
+		fakeBase + "/b.yaml": `type: integer
+`,
+	})
+	r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
+	r.SetCacheTTL(-time.Second)
+	schemas := map[string]any{
+		"A": map[string]any{"$ref": fakeBase + "/a.yaml"},
+		"B": map[string]any{"$ref": fakeBase + "/b.yaml"},
+	}
+	err := r.ResolveAllRefs(map[string]any{"components": map[string]any{"schemas": schemas}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cached_documents")
+	assert.Equal(t, map[string]any{
+		"A": map[string]any{"$ref": fakeBase + "/a.yaml"},
+		"B": map[string]any{"$ref": fakeBase + "/b.yaml"},
+	}, schemas, "the document comes back as written")
+}
+
+// One pass reads a document once whatever the TTL, so two fragments of it come
+// from one body even when the server answers each fetch differently.
+func TestResolvePassReadsADocumentOnce(t *testing.T) {
+	fetches := 0
+	fetch := func(string) ([]byte, string, error) {
+		fetches++
+		return fmt.Appendf(nil, `X: {type: string, x-fetch: %d}
+Y: {type: string, x-fetch: %d}
+`, fetches, fetches), "application/yaml", nil
+	}
+	r := NewRefResolverWithHTTP("", fakeBase, fetch, 0, 0, 0)
+	r.SetCacheTTL(-time.Second)
+	doc := map[string]any{
+		"x": map[string]any{"$ref": fakeBase + "/one.yaml#/X"},
+		"y": map[string]any{"$ref": fakeBase + "/one.yaml#/Y"},
+	}
+	require.NoError(t, r.ResolveAllRefs(doc))
+	assert.Equal(t, 1, fetches)
+	assert.Equal(t, map[string]any{"type": "string", "x-fetch": 1}, doc["x"])
+	assert.Equal(t, map[string]any{"type": "string", "x-fetch": 1}, doc["y"])
+}

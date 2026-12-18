@@ -145,3 +145,23 @@ func TestResolveRefs_NodeLimitOnJSONWithARepeatedKeyReturnsTheDocumentAsWritten(
 	require.Contains(t, strings.Join(limited.Warnings, "\n"), "resolved_nodes")
 	assert.True(t, string(want) == string(got), "the document must come back exactly as written")
 }
+
+// The document limit counts the documents one pass uses, not those earlier
+// passes left in the cache.
+func TestResolveDocumentLimitCountsOnePass(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a.yaml": `type: string
+`,
+		"b.yaml": `type: integer
+`,
+	})
+	r := NewRefResolver(dir, 0, 1, 0)
+	first := map[string]any{"s": map[string]any{"$ref": "./a.yaml"}}
+	require.NoError(t, r.ResolveAllRefs(first))
+	assert.Equal(t, map[string]any{"type": "string"}, first["s"])
+
+	second := map[string]any{"s": map[string]any{"$ref": "./b.yaml"}}
+	require.NoError(t, r.ResolveAllRefs(second))
+	assert.Equal(t, map[string]any{"type": "integer"}, second["s"])
+}
