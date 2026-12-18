@@ -175,19 +175,35 @@ components:
 }
 
 // A path is written out only for a schema the walk visits, so path items,
-// operations and responses holding none cost no allocation each. Writing a
-// path for each of them would cost at least one.
+// operations, parameters, responses and media types holding none cost no
+// allocation each. Writing a path for each of them would cost at least one.
 func TestForEachOAS3SchemaWritesNoPathWithoutASchema(t *testing.T) {
 	const items = 100
 	doc := &parser.OAS3Document{Paths: make(parser.Paths, items)}
 	for i := range items {
 		responses := &parser.Responses{Codes: map[string]*parser.Response{
-			"200": {Description: "ok"},
+			"200": {Description: "ok", Content: map[string]*parser.MediaType{
+				"application/json": {},
+				"text/plain":       {},
+			}},
 			"404": {Description: "missing"},
 		}}
 		doc.Paths["/items/"+strconv.Itoa(i)] = &parser.PathItem{
-			Get:    &parser.Operation{Responses: responses},
-			Delete: &parser.Operation{Responses: responses},
+			Parameters: []*parser.Parameter{{Name: "shared", In: "query"}},
+			Get: &parser.Operation{
+				Parameters: []*parser.Parameter{
+					{Name: "q", In: "query"},
+					{Name: "c", In: "query", Content: map[string]*parser.MediaType{"application/json": {}}},
+				},
+				Responses: responses,
+			},
+			Post: &parser.Operation{
+				RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
+					"application/json": {},
+					"application/xml":  {},
+				}},
+				Responses: responses,
+			},
 		}
 	}
 
