@@ -9,6 +9,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -399,7 +400,9 @@ const maxEncodingNestingDepth = 100
 // contain one: nested encodings that lead back to their parent branch, so the
 // walk goes exponential in depth long before the bound is reached. It stays nil
 // until an encoding actually nests, so a document without nesting allocates
-// nothing.
+// nothing. Since an encoding is walked once, one reached at several positions
+// is reported at the first, and the nested encodings are walked in key order so
+// that the first is the same on every run.
 func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report oas32Reporter, visited map[*parser.Encoding]bool, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return
@@ -425,9 +428,9 @@ func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report 
 	}
 	visited[enc] = true
 
-	for name, nested := range enc.Encoding {
+	for _, name := range maputil.SortedKeys(enc.Encoding) {
 		at.Child("encoding", name)
-		detectOAS32EncodingFeatures(nested, at, report, visited, depth+1)
+		detectOAS32EncodingFeatures(enc.Encoding[name], at, report, visited, depth+1)
 		at.Pop()
 	}
 	if enc.ItemEncoding != nil {
