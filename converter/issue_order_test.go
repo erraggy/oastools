@@ -1,0 +1,201 @@
+package converter
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+// issueList writes out every field of res's issues the converter sets, in the
+// order returned.
+func issueList(res *ConversionResult) string {
+	var b strings.Builder
+	for _, issue := range res.Issues {
+		fmt.Fprintf(&b, "%s|%s|%s|%s\n", issue.Path, issue.Severity, issue.Message, issue.Context)
+	}
+	return b.String()
+}
+
+// The same document converts to the same issues in the same order on every
+// run, in every direction, sorted by path (#703).
+func TestConversionIssuesComeInOneOrder(t *testing.T) {
+	tests := []struct {
+		name, target, spec string
+	}{
+		{
+			name:   "OAS 3.0 to 2.0",
+			target: "2.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://a.example.com/v1
+  - url: https://b.example.com/v2
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: s, in: cookie, schema: {type: string}}
+      callbacks:
+        cb: {"{$url}": {post: {responses: {"200": {description: ok}}}}}
+      responses:
+        "200":
+          description: ok
+          links: {l: {operationId: x}}
+          content:
+            application/json: {schema: {type: string, nullable: true}}
+            application/xml: {schema: {type: integer}}
+    post:
+      parameters:
+        - {name: c, in: cookie, schema: {type: string}}
+      requestBody:
+        content:
+          application/json: {schema: {oneOf: [{type: string}, {type: integer}]}}
+          text/plain: {schema: {type: string}}
+      responses:
+        "201": {description: ok, links: {k: {operationId: y}}}
+        "400":
+          description: bad
+          content:
+            application/json: {schema: {type: string, nullable: true}}
+            text/csv: {schema: {type: string}}
+  /b:
+    put:
+      parameters:
+        - {name: d, in: cookie, schema: {type: string}}
+      callbacks:
+        cb2: {"{$url}": {post: {responses: {"200": {description: ok}}}}}
+      responses:
+        "200":
+          description: ok
+          links: {m: {operationId: z}}
+          content:
+            application/json: {schema: {type: string, nullable: true}}
+            application/yaml: {schema: {type: string}}
+    delete:
+      parameters:
+        - {name: e, in: cookie, schema: {type: string}}
+      responses:
+        "204": {description: gone, links: {n: {operationId: w}}}
+components:
+  schemas:
+    A: {type: object, nullable: true, properties: {x: {type: string, nullable: true}}}
+    B: {type: string, nullable: true}
+`,
+		},
+		{
+			name:   "OAS 2.0 to 3.0",
+			target: "3.0.3",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, type: array, items: {type: string}, collectionFormat: tsv}
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {type: array, items: {type: string}, collectionFormat: tsv}}
+    post:
+      consumes: [multipart/form-data]
+      parameters:
+        - {name: g, in: formData, type: array, items: {type: string}, collectionFormat: tsv}
+      responses:
+        "201": {description: ok}
+  /b:
+    put:
+      parameters:
+        - {name: t, in: header, type: array, items: {type: string}, collectionFormat: tsv}
+      responses:
+        "200":
+          description: ok
+          headers: {X-B: {type: array, items: {type: string}, collectionFormat: pipes}}
+definitions:
+  C: {type: array, items: [{type: string}, {type: integer}]}
+  D: {type: array, items: [{type: integer}, {type: string}]}
+`,
+		},
+		{
+			name:   "OAS 2.0 to 3.1",
+			target: "3.1.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+consumes: [application/json]
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, type: array, items: {type: string}, collectionFormat: tsv}
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {type: array, items: {type: string}, collectionFormat: tsv}}
+  /b:
+    put:
+      parameters:
+        - {name: t, in: header, type: array, items: {type: string}, collectionFormat: tsv}
+      responses:
+        "200":
+          description: ok
+          headers: {X-B: {type: array, items: {type: string}, collectionFormat: pipes}}
+definitions:
+  E: {type: number, exclusiveMaximum: true}
+  F: {type: number, exclusiveMinimum: true}
+`,
+		},
+		{
+			name:   "OAS 3.2 to 3.1",
+			target: "3.1.0",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: querystring, content: {application/json: {schema: {type: object}}}}
+      responses:
+        "200":
+          summary: fine
+          description: ok
+          content:
+            application/json: {itemSchema: {type: string}}
+    query:
+      responses:
+        "200": {description: ok, summary: also fine}
+components:
+  schemas:
+    G: {type: string, xml: {nodeType: element}}
+    H: {type: string, xml: {nodeType: text}}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			lists := make(map[string]int)
+			for range 50 {
+				res, err := New().ConvertParsed(*parsed, tt.target)
+				require.NoError(t, err)
+				require.Greater(t, len(res.Issues), 4)
+				assert.IsNonDecreasing(t, issuePaths(res))
+				lists[issueList(res)]++
+			}
+			assert.Len(t, lists, 1, "the issues came in %d orders", len(lists))
+		})
+	}
+}
+
+func issuePaths(res *ConversionResult) []string {
+	paths := make([]string, len(res.Issues))
+	for i, issue := range res.Issues {
+		paths[i] = issue.Path
+	}
+	return paths
+}
