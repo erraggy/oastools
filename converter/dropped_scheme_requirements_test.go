@@ -191,8 +191,8 @@ components:
 			},
 			critical: []string{"paths./a.get.security[0].#/components/securitySchemes/bearer"},
 			info: []string{
-				"paths./a.get.security[1].#%2Fcomponents%2FsecuritySchemes%2Fkey",
-				"security[0].#/components/securitySchemes/key",
+				"paths./a.get.security[1].#%2Fcomponents%2FsecuritySchemes%2Fkey: Security scheme URI #%2Fcomponents%2FsecuritySchemes%2Fkey written as its name key",
+				"security[0].#/components/securitySchemes/key: Security scheme URI #/components/securitySchemes/key written as its name key",
 			},
 		},
 		{
@@ -200,8 +200,8 @@ components:
 			spec: `openapi: 3.2.0
 info: {title: t, version: "1"}
 security:
-  - '#/components/securitySchemes/oauth': [write]
-    oauth: [read, write]
+  - '#/components/securitySchemes/oauth': [read]
+    oauth: [write]
 paths: {}
 components:
   securitySchemes:
@@ -212,8 +212,8 @@ components:
           authorizationUrl: https://example.com/auth
           scopes: {read: r, write: w}
 `,
-			root: []parser.SecurityRequirement{{"oauth": {"read", "write"}}},
-			info: []string{"security[0].#/components/securitySchemes/oauth"},
+			root: []parser.SecurityRequirement{{"oauth": {"write", "read"}}},
+			info: []string{"security[0].#/components/securitySchemes/oauth: Security scheme URI #/components/securitySchemes/oauth written as its name oauth, which the requirement also names, so the scopes are now [write read]"},
 		},
 		{
 			name: "a URI outside the declared schemes",
@@ -261,7 +261,7 @@ components:
 				case SeverityCritical:
 					critical = append(critical, issue.Path)
 				case SeverityInfo:
-					info = append(info, issue.Path)
+					info = append(info, issue.Path+": "+issue.Message)
 				default:
 					assert.Fail(t, "unexpected issue", "%s: %s", issue.Path, issue.Message)
 				}
@@ -282,6 +282,7 @@ func TestSecuritySchemeRefIsFollowed(t *testing.T) {
 		spec     string
 		want     map[string]*parser.SecurityScheme
 		critical []string
+		info     []string
 	}{
 		{
 			name: "an alias of a scheme OAS 2.0 defines",
@@ -298,6 +299,25 @@ components:
 				"alias": {Type: "apiKey", Name: "k", In: "header", Description: "the alias"},
 				"key":   {Type: "apiKey", Name: "k", In: "header", Description: "the key"},
 			},
+			info: []string{"components.securitySchemes.alias: Security scheme $ref #/components/securitySchemes/key written as a copy of the scheme it names"},
+		},
+		{
+			// A Reference Object takes a description that overrides its
+			// target's from OAS 3.1; OAS 3.0 ignores one.
+			name: "a 3.0 alias's description is ignored",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  securitySchemes:
+    alias: {$ref: '#/components/securitySchemes/key', description: the alias}
+    key: {type: apiKey, name: k, in: header, description: the key}
+`,
+			want: map[string]*parser.SecurityScheme{
+				"alias": {Type: "apiKey", Name: "k", In: "header", Description: "the key"},
+				"key":   {Type: "apiKey", Name: "k", In: "header", Description: "the key"},
+			},
+			info: []string{"components.securitySchemes.alias: Security scheme $ref #/components/securitySchemes/key written as a copy of the scheme it names"},
 		},
 		{
 			name: "an alias of a scheme OAS 2.0 cannot define",
@@ -346,13 +366,17 @@ components:
 			out, ok := res.Document.(*parser.OAS2Document)
 			require.True(t, ok)
 			assert.Equal(t, tt.want, out.SecurityDefinitions)
-			var critical []string
+			var critical, info []string
 			for _, issue := range res.Issues {
-				if issue.Severity == SeverityCritical {
+				switch issue.Severity {
+				case SeverityCritical:
 					critical = append(critical, issue.Path)
+				case SeverityInfo:
+					info = append(info, issue.Path+": "+issue.Message)
 				}
 			}
 			assert.ElementsMatch(t, tt.critical, critical)
+			assert.ElementsMatch(t, tt.info, info)
 		})
 	}
 }

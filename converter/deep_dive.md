@@ -645,7 +645,7 @@ securityDefinitions:
 
 **Scheme References and URIs:**
 
-OAS 2.0 names a scheme only by its `securityDefinitions` key. A security scheme written as a `$ref` is written as a copy of the scheme it names, under its own name, with an Info issue, and is dropped like any other scheme when OAS 2.0 cannot define what it names; a `$ref` that names nothing, or leads back to itself, is critical. An OAS 3.2 requirement naming a declared scheme by URI is written with that scheme's name, with an Info issue, and one whose URI names something else is kept as written and reported as critical.
+OAS 2.0 names a scheme only by its `securityDefinitions` key. A security scheme written as a `$ref` is written as a copy of the scheme it names, under its own name, with an Info issue, and is dropped like any other scheme when OAS 2.0 cannot define what it names; a `$ref` that names nothing, or leads back to itself, is critical. An OAS 3.1 or later `$ref` may carry a `description` that replaces the scheme's, so the copy takes it; OAS 3.0 ignores one. An OAS 3.2 requirement naming a declared scheme by URI is written with that scheme's name, with an Info issue, and one whose URI names something else is kept as written and reported as critical. A requirement naming the scheme both ways asks for the scopes of both, so they are merged under the name, and the Info issue gives the merged list: `{'#/components/securitySchemes/oa': [read], oa: [write]}` becomes `{oa: [write, read]}`.
 
 ```yaml
 # OAS 3.2

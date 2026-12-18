@@ -417,9 +417,13 @@ func (c *Converter) convertSecurityRequirementsToOAS2(requirements []parser.Secu
 			case ref == naming.SchemeDeclared && key != name:
 				scopes := dst[i][name]
 				delete(dst[i], name)
-				dst[i][key] = unionScopes(dst[i][key], scopes)
-				c.addInfoWithContext(result, at,
-					fmt.Sprintf("Security scheme URI %s written as its name %s", name, key),
+				held, merged := dst[i][key]
+				dst[i][key] = unionScopes(held, scopes)
+				message := fmt.Sprintf("Security scheme URI %s written as its name %s", name, key)
+				if merged {
+					message += fmt.Sprintf(", which the requirement also names, so the scopes are now %v", dst[i][key])
+				}
+				c.addInfoWithContext(result, at, message,
 					"OAS 2.0 names a security scheme only by its securityDefinitions key")
 			}
 		}
