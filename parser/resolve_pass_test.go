@@ -1552,11 +1552,13 @@ Use: {properties: {t: {properties: {back: {$ref: '#/components/schemas/T0'}, mid
 	assert.Equal(t, want, at(t, doc, "components", "schemas"))
 }
 
-// A use of a ring of references is replaced without following its links: a
-// ring far longer than the Go stack could hold one frame per link for, under a
-// depth limit it stays within, resolves under a small stack limit. Passing the
-// limit ends the process, so following the links fails the test. At the default
-// depth limit the same ring is refused on depth and comes back as written.
+// A ring far longer than the Go stack could hold one frame per link for, under
+// a depth limit it stays within, resolves under a small stack limit, each link
+// to the one whose $ref closes the ring: neither reading the ring nor any use of
+// it costs a Go frame per link, since passing the stack limit ends the process.
+// At the default depth limit the same ring is refused on depth and comes back
+// as written. TestRingUseReadsNoLink checks that a use is not followed link by
+// link.
 func TestResolveRingWithoutFollowingIt(t *testing.T) {
 	const n = 10_000
 	defer debug.SetMaxStack(debug.SetMaxStack(256 << 10))
@@ -1608,5 +1610,40 @@ func TestCycleEndReadsEachLinkOnce(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, position(fmt.Sprintf("R%d", (i+n-1)%n)), end, "R%d closes at the member before it", i)
 		assert.Equal(t, n, links)
+	}
+}
+
+// A use of a ring of references is answered from what cycleEnd kept, reading
+// no link on the way: once a use has read the ring, a link that no longer holds
+// a $ref changes no use but the one closing at it, while following the links
+// would stop at it.
+func TestRingUseReadsNoLink(t *testing.T) {
+	const n = 90
+	doc := refRing(n, false)
+	p := &resolvePass{
+		r:       NewRefResolver("", n+10, 0, 0),
+		root:    doc,
+		targets: make(map[string]map[string]any),
+		info:    make(map[unsafe.Pointer]int),
+	}
+	require.NoError(t, p.search(doc))
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	position := func(name string) int { return p.info[mapID(schemas[name].(map[string]any))] }
+	use := func(name string) map[string]any {
+		got, err := p.replace(map[string]any{"$ref": "#/components/schemas/" + name}, 0)
+		require.NoError(t, err)
+		m, ok := got.(map[string]any)
+		require.True(t, ok)
+		return m
+	}
+
+	// E1 leads into the ring at R0, so the ring closes at the member before it.
+	assert.True(t, mapID(use("E1")) == mapID(p.maps[position(fmt.Sprintf("R%d", n-1))]))
+
+	p.maps[position("R45")] = map[string]any{"type": "string"}
+	assert.True(t, mapID(use("E1")) == mapID(p.maps[position(fmt.Sprintf("R%d", n-1))]))
+	for i := range n {
+		closing := p.maps[position(fmt.Sprintf("R%d", (i+n-1)%n))]
+		assert.True(t, mapID(use(fmt.Sprintf("R%d", i))) == mapID(closing), "a use of R%d is the member before it", i)
 	}
 }
