@@ -167,26 +167,32 @@ func TestResolveDocumentLimitCountsOnePass(t *testing.T) {
 }
 
 // Two spellings of one file, relative to a relative base directory and
-// absolute, are one document: it is read once and counted once.
+// absolute, are one document: it is read once and counted once, and its source
+// map names it by the lesser spelling, whichever the pass met first.
 func TestResolveFileSpellingsAreOneDocument(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"a.yaml": `type: string
 `})
 	t.Chdir(filepath.Dir(dir))
-	r := NewRefResolver(filepath.Base(dir), 0, 1, 0)
-	r.ShallowCopy = true
-	doc := map[string]any{
-		"x": map[string]any{"$ref": "./a.yaml"},
-		"y": map[string]any{"$ref": filepath.Join(dir, "a.yaml")},
+	absolute := filepath.Join(dir, "a.yaml")
+	for range resolveRuns {
+		r := NewRefResolver(filepath.Base(dir), 0, 1, 0)
+		r.ShallowCopy = true
+		r.SourceMap = NewSourceMap()
+		doc := map[string]any{
+			"x": map[string]any{"$ref": "./a.yaml"},
+			"y": map[string]any{"$ref": absolute},
+		}
+		require.NoError(t, r.ResolveAllRefs(doc))
+		assert.Equal(t, map[string]any{"type": "string"}, doc["x"])
+		x, ok := doc["x"].(map[string]any)
+		require.True(t, ok)
+		y, ok := doc["y"].(map[string]any)
+		require.True(t, ok)
+		assert.True(t, mapID(x) == mapID(y), "both spellings resolve to the one copy the pass read")
+		assert.Len(t, r.documents, 1)
+		assert.Equal(t, absolute, r.SourceMap.Get("$.type").File, "the absolute spelling sorts first")
 	}
-	require.NoError(t, r.ResolveAllRefs(doc))
-	assert.Equal(t, map[string]any{"type": "string"}, doc["x"])
-	x, ok := doc["x"].(map[string]any)
-	require.True(t, ok)
-	y, ok := doc["y"].(map[string]any)
-	require.True(t, ok)
-	assert.True(t, mapID(x) == mapID(y), "both spellings resolve to the one copy the pass read")
-	assert.Len(t, r.documents, 1)
 }
 
 // Two spellings of one URL, one with a dot segment, are one document: it is
@@ -203,4 +209,62 @@ func TestResolveURLSpellingsAreOneDocument(t *testing.T) {
 	assert.Equal(t, map[string]any{"type": "string"}, doc["a"])
 	assert.Equal(t, map[string]any{"type": "string"}, doc["b"])
 	assert.Equal(t, map[string]int{fakeBase + "/a.yaml": 1}, server.fetches)
+}
+
+// A Resolve outside a pass and a pass each decode a document of their own, so
+// what the pass resolves in place leaves the document a Resolve returns as
+// written, both the one it returned before the pass and the one after.
+func TestResolveOutsideAPassKeepsTheDocumentAsWritten(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a.yaml": `A: {type: object, properties: {x: {$ref: './b.yaml#/B'}}}
+`,
+		"b.yaml": `B: {type: string}
+`,
+	})
+	server := newFakeServer(map[string]string{
+		fakeBase + "/a.yaml": `A: {type: object, properties: {x: {$ref: './b.yaml#/B'}}}
+`,
+		fakeBase + "/b.yaml": `B: {type: string}
+`,
+	})
+	tests := []struct {
+		name     string
+		resolver *RefResolver
+		ref      string
+		// written is a.yaml's A as a Resolve returns it.
+		written string
+	}{
+		{
+			name:     "file",
+			resolver: NewRefResolver(dir, 0, 0, 0),
+			ref:      "./a.yaml#/A",
+			written:  `{type: object, properties: {x: {$ref: './b.yaml#/B'}}}`,
+		},
+		{
+			name:     "HTTP",
+			resolver: NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 0, 0),
+			ref:      fakeBase + "/a.yaml#/A",
+			written:  `{type: object, properties: {x: {$ref: '` + fakeBase + `/b.yaml#/B'}}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := tt.resolver
+			r.ShallowCopy = true
+			want := yamlValue(t, tt.written)
+			before, err := r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			require.Equal(t, want, before)
+
+			doc := map[string]any{"s": map[string]any{"$ref": tt.ref}}
+			require.NoError(t, r.ResolveAllRefs(doc))
+			assert.Equal(t, yamlValue(t, `{type: object, properties: {x: {type: string}}}`), doc["s"])
+
+			after, err := r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			assert.Equal(t, want, after)
+			assert.Equal(t, want, before, "the document a Resolve returned is left as written")
+		})
+	}
 }
