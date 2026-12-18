@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -68,9 +69,15 @@ type cacheEntry struct {
 type passDocument struct {
 	doc  map[string]any
 	data []byte
+	// fetchTime is when data was read, or when the cache entry it came from was.
+	fetchTime time.Time
 	// name is the file path or URL the source map names the document by: the
 	// least of the spellings the pass reached it by.
 	name string
+	// storable is set when the cache may keep the document once the pass
+	// resolves its document; it is not for an HTTP document read while the TTL
+	// is negative.
+	storable bool
 }
 
 // RefResolver handles $ref resolution in OpenAPI documents
@@ -365,11 +372,11 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 	if err := yamlutil.Unmarshal(data, &doc); err != nil {
 		return nil, r.failLoad(key, fmt.Errorf("failed to parse external file %s: %w", key, err))
 	}
-	if err := r.admit(key, filePath, data, doc); err != nil {
-		return nil, err
-	}
 	if !cached {
 		entry = cacheEntry{data: data}
+	}
+	if err := r.admit(key, filePath, entry, doc, true); err != nil {
+		return nil, err
 	}
 	r.keep(key, filePath, entry, doc)
 	return r.within(doc, internalPath)
@@ -412,11 +419,12 @@ func (r *RefResolver) refuseNew(key string) error {
 	return r.checkDocumentLimit(len(r.documents))
 }
 
-// admit takes doc, the external document key names, just decoded from data
-// and reached by the spelling name. During a pass the document joins the pass's
-// documents once the limit allows another, and its source map is merged when
-// the pass resolves its document.
-func (r *RefResolver) admit(key, name string, data []byte, doc map[string]any) error {
+// admit takes doc, the external document key names, just decoded from the
+// bytes entry holds and reached by the spelling name. During a pass the
+// document joins the pass's documents once the limit allows another; its
+// source map is merged, and when storable it is cached, once the pass resolves
+// its document.
+func (r *RefResolver) admit(key, name string, entry cacheEntry, doc map[string]any, storable bool) error {
 	if r.failedLoads == nil {
 		return nil
 	}
@@ -426,18 +434,26 @@ func (r *RefResolver) admit(key, name string, data []byte, doc map[string]any) e
 	if r.passDocuments == nil {
 		r.passDocuments = make(map[string]passDocument)
 	}
-	r.passDocuments[key] = passDocument{doc: doc, data: data, name: name}
+	r.passDocuments[key] = passDocument{
+		doc:       doc,
+		data:      entry.data,
+		fetchTime: entry.fetchTime,
+		name:      name,
+		storable:  storable,
+	}
 	return nil
 }
 
 // keep records entry, holding the bytes doc was decoded from, as what the cache
-// holds for key. Outside a pass, doc becomes the document a Resolve returns from
-// then on, and its source map is merged unless it has been already.
+// holds for key, outside a pass: doc becomes the document a Resolve returns from
+// then on, and its source map is merged unless it has been already. A pass
+// keeps nothing until it has resolved its document (storePassDocuments).
 func (r *RefResolver) keep(key, name string, entry cacheEntry, doc map[string]any) {
-	if r.failedLoads == nil {
-		entry.doc = doc
-		r.mergeOnce(name, &entry)
+	if r.failedLoads != nil {
+		return
 	}
+	entry.doc = doc
+	r.mergeOnce(name, &entry)
 	r.store(key, entry)
 }
 
@@ -527,11 +543,11 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 		return nil, r.failLoad(key, fmt.Errorf("failed to parse HTTP reference %s: %w", key, err))
 	}
 	anchorRefs(doc, key)
-	if err := r.admit(key, urlStr, data, doc); err != nil {
-		return nil, err
-	}
 	if !cached {
 		entry = cacheEntry{data: data, fetchTime: time.Now()}
+	}
+	if err := r.admit(key, urlStr, entry, doc, r.cacheTTL >= 0); err != nil {
+		return nil, err
 	}
 	if r.cacheTTL >= 0 {
 		r.keep(key, urlStr, entry, doc)
@@ -703,9 +719,12 @@ func unescapeJSONPointer(token string) string {
 // taken from the cache.
 //
 // A pass reads each external document once and resolves its own copy of it, so
-// every reference into one document sees one body of it, and the cache keeps
-// each document as it was read for later passes, as many as the document limit
-// allows; one it cannot keep is read again when next used.
+// every reference into one document sees one body of it. The cache is left as
+// it was while the pass runs. Once the pass has resolved its document, the
+// cache keeps each document the pass read as it was read, in the order of the
+// documents' absolute paths and normalized URLs, as many as the document limit
+// allows; one it cannot keep is read again when next used. A pass that leaves
+// its document as written caches nothing.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
 // ref order and at most 1000 of them, with a count of any others, and then the
@@ -763,8 +782,31 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 		maps.Copy(doc, m)
 	}
 	r.hasCircularRefs = p.circular
+	r.storePassDocuments()
 	r.mergePassSourceMaps()
 	return errors.Join(r.listRefErrors()...)
+}
+
+// storePassDocuments caches the documents a pass read, in key order, as far as
+// the document limit allows. It is called only once the pass has resolved its
+// document, so which documents a full cache keeps never depends on the order
+// the pass read them in. A document the cache already holds with the same
+// bytes keeps its entry, with the later fetch time.
+func (r *RefResolver) storePassDocuments() {
+	for _, key := range maputil.SortedKeys(r.passDocuments) {
+		d := r.passDocuments[key]
+		if !d.storable {
+			continue
+		}
+		if entry, ok := r.documents[key]; ok && bytes.Equal(entry.data, d.data) {
+			if d.fetchTime.After(entry.fetchTime) {
+				entry.fetchTime = d.fetchTime
+				r.documents[key] = entry
+			}
+			continue
+		}
+		r.store(key, cacheEntry{data: d.data, fetchTime: d.fetchTime})
+	}
 }
 
 // mergePassSourceMaps merges the source maps of the external documents a pass

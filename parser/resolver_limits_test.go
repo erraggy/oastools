@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -619,4 +620,53 @@ func TestResolveFailedDocumentIsNamedByItsKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A pass caches nothing while it runs. One a limit refuses leaves the cache as
+// it was, so a later Resolve finds room for a document, and one that resolves
+// its document caches what it read in key order, so which documents a full
+// cache keeps is the same on every run.
+func TestResolvePassCachesInKeyOrderOnceItResolves(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a.yaml": `type: string
+`,
+		"b.yaml": `type: integer
+`,
+		"c.yaml": `type: boolean
+`,
+	})
+	pass := func() map[string]any {
+		return map[string]any{
+			"a": map[string]any{"$ref": "./a.yaml"},
+			"b": map[string]any{"$ref": "./b.yaml"},
+		}
+	}
+
+	t.Run("refused", func(t *testing.T) {
+		for range 50 {
+			r := NewRefResolver(dir, 0, 1, 0)
+			var limit *oaserrors.ResourceLimitError
+			require.ErrorAs(t, r.ResolveAllRefs(pass()), &limit)
+			assert.Equal(t, "cached_documents", limit.ResourceType)
+			assert.Empty(t, r.documents)
+
+			got, err := r.Resolve(nil, "./a.yaml")
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"type": "string"}, got)
+		}
+	})
+
+	t.Run("fills the cache", func(t *testing.T) {
+		want := []string{filepath.Join(dir, "a.yaml"), filepath.Join(dir, "c.yaml")}
+		for range 50 {
+			r := NewRefResolver(dir, 0, 2, 0)
+			_, err := r.Resolve(nil, "./c.yaml")
+			require.NoError(t, err)
+			doc := pass()
+			require.NoError(t, r.ResolveAllRefs(doc))
+			assert.Equal(t, map[string]any{"type": "integer"}, doc["b"])
+			assert.Equal(t, want, maputil.SortedKeys(r.documents))
+		}
+	})
 }
