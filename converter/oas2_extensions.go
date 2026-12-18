@@ -45,31 +45,55 @@ func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schem
 	return found
 }
 
-// extensionsBesideRefApply decides what x-nullable, x-write-only and
-// x-deprecated beside a $ref in an OAS 2.0 schema mean. OAS 2.0 ignores every
-// keyword beside a $ref, which is why the builder writes them beside
-// `allOf: [{$ref}]`, while go-swagger writes them beside a bare $ref meaning
-// that they apply. With true they are converted as they are anywhere else; with
-// false they are left as written, with a warning. This is the one place the two
-// readings differ.
-var extensionsBesideRefApply = true
-
 // keywordsFromOAS2Extensions replaces, in schema and everything nested in it,
 // each of x-nullable, x-write-only and x-deprecated with the keyword the target
 // version has for it.
 func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *ConversionResult, path string) {
 	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
 	for _, p := range slices.Backward(found) {
-		if p.schema.Ref != "" && !extensionsBesideRefApply {
-			c.addIssueWithContext(result, p.at,
-				"Extension beside a $ref left as written",
-				"OAS 2.0 ignores every keyword beside a $ref. Move the $ref into an 'allOf' if the extension is meant to apply")
+		if p.schema.Ref != "" && !c.ApplyExtensionsBesideRef {
+			c.reportExtensionsBesideRef(p.schema, result, p.at)
 			continue
 		}
 		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
 		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
 		c.nullFromExtension(p.schema, result, p.at)
+		c.wrapRefBesideFlags(p.schema, result, p.at)
 	}
+}
+
+// wrapRefBesideFlags moves the $ref of s into an allOf where OAS 3.0, which
+// ignores a keyword beside a $ref, would otherwise ignore the writeOnly or
+// deprecated an extension beside it was converted to.
+func (c *Converter) wrapRefBesideFlags(s *parser.Schema, result *ConversionResult, at string) {
+	if s.Ref == "" || !s.WriteOnly && !s.Deprecated || c.isOAS31OrLater(result.TargetOASVersion) {
+		return
+	}
+	ref := s.Ref
+	s.Ref = ""
+	s.AllOf = append(s.AllOf, &parser.Schema{Ref: ref})
+	c.addInfoWithContext(result, at,
+		fmt.Sprintf("$ref %s moved into 'allOf', so the keywords beside it apply", ref),
+		"OAS 3.0 ignores a keyword beside a $ref")
+}
+
+// reportExtensionsBesideRef reports the x-nullable, x-write-only and
+// x-deprecated that s holds beside its $ref, which OAS 2.0 ignores, so they are
+// left as written. One that is false says nothing in either reading and is not
+// reported.
+func (c *Converter) reportExtensionsBesideRef(s *parser.Schema, result *ConversionResult, at string) {
+	var named []string
+	for _, key := range []string{schemautil.ExtensionNullable, schemautil.ExtensionWriteOnly, schemautil.ExtensionDeprecated} {
+		if v, present := s.Extra[key]; present && v != false {
+			named = append(named, fmt.Sprintf("'%s: %s'", key, renderValue(v)))
+		}
+	}
+	if len(named) == 0 {
+		return
+	}
+	c.addIssueWithContext(result, at,
+		fmt.Sprintf("%s beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref", strings.Join(named, " and ")),
+		"Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an 'allOf' in the source")
 }
 
 // holdsOAS2KeywordExtension reports whether s holds x-nullable, x-write-only

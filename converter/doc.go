@@ -91,12 +91,25 @@
 //	x-deprecated: true   deprecated: true (schema, parameter, header)
 //	x-example: v         example: v (parameter, header)
 //
-// x-nullable beside a $ref or an allOf, which have no type to widen, becomes
-// an anyOf of the schema and null, as the builder writes it:
+// x-nullable beside an allOf, which has no type to widen, becomes an anyOf of
+// the schema and null, as the builder writes it:
 //
 //	# OAS 2.0
 //	owner: {allOf: [{$ref: '#/definitions/Owner'}], x-nullable: true}
 //	# OAS 3.1
+//	owner: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+//
+// OAS 2.0 ignores every keyword beside a $ref, so by default the three
+// extensions written beside a bare $ref are left as written, with a warning.
+// go-swagger writes them there meaning that they apply, and
+// [Converter.ApplyExtensionsBesideRef] ([WithApplyExtensionsBesideRef], CLI
+// --apply-extensions-beside-ref) converts them as it does anywhere else:
+//
+//	# OAS 2.0
+//	owner: {$ref: '#/definitions/Owner', x-nullable: true}
+//	# OAS 3.1, by default, with a warning
+//	owner: {$ref: '#/components/schemas/Owner', x-nullable: true}
+//	# OAS 3.1, with ApplyExtensionsBesideRef
 //	owner: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
 //
 // A value that is not a boolean, and an extension contradicting the keyword

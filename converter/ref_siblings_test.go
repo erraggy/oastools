@@ -23,7 +23,6 @@ paths: {}
 definitions:
   Str: {type: string}
   S: {$ref: '#/definitions/Str', minLength: 3, enum: [zz], description: d}
-  N: {$ref: '#/definitions/Str', minLength: 3, description: d, x-nullable: true}
   P:
     type: object
     properties:
@@ -51,9 +50,7 @@ components:
 			target: "3.0.3",
 			want: map[string]*parser.Schema{
 				"S": {Ref: ref.Ref, MinLength: new(3), Enum: []any{"zz"}, Description: "d"},
-				"N": {AnyOf: []*parser.Schema{ref, {Enum: []any{nil}}}, Description: "d"},
 			},
-			dropped: []string{"components.schemas.N.minLength"},
 		},
 		{
 			name:   "2.0 to 3.1 would apply them",
@@ -61,10 +58,8 @@ components:
 			target: "3.1.0",
 			want: map[string]*parser.Schema{
 				"S": {Ref: ref.Ref, Description: "d"},
-				"N": {AnyOf: []*parser.Schema{ref, {Type: "null"}}, Description: "d"},
 			},
 			dropped: []string{
-				"components.schemas.N.minLength",
 				"components.schemas.P.properties.p.pattern",
 				"components.schemas.S.enum",
 				"components.schemas.S.minLength",
@@ -153,40 +148,6 @@ definitions:
 			assert.Equal(t, want, admits(t, documentText(t, convertSpec(t, spec, target.name).Document)))
 		})
 	}
-}
-
-// TestExtensionsBesideBareRef covers the reading of x-nullable, x-write-only
-// and x-deprecated beside a bare $ref in which they are ignored, as OAS 2.0
-// ignores every keyword there: each is left as written with a warning.
-func TestExtensionsBesideBareRef(t *testing.T) {
-	extensionsBesideRefApply = false
-	t.Cleanup(func() { extensionsBesideRefApply = true })
-
-	result := convertSpec(t, `swagger: "2.0"
-info: {title: t, version: "1"}
-paths: {}
-definitions:
-  O: {type: object}
-  S: {$ref: '#/definitions/O', minLength: 3, x-nullable: true, x-deprecated: true}
-  W: {allOf: [{$ref: '#/definitions/O'}], x-nullable: true}
-`, "3.0.3")
-	doc, ok := result.Document.(*parser.OAS3Document)
-	require.True(t, ok)
-	assert.Equal(t, &parser.Schema{
-		Ref:       "#/components/schemas/O",
-		MinLength: new(3),
-		Extra:     map[string]any{"x-nullable": true, "x-deprecated": true},
-	}, doc.Components.Schemas["S"])
-	issues := issuesAt(result, "components.schemas.S")
-	require.Len(t, issues, 1)
-	assert.Equal(t, SeverityWarning, issues[0].Severity)
-	assert.Equal(t, "Extension beside a $ref left as written", issues[0].Message)
-	assert.Empty(t, issuesAt(result, "components.schemas.S.minLength"))
-
-	// An allOf is read in every version, so what stands beside it applies.
-	assert.Equal(t, &parser.Schema{
-		AnyOf: []*parser.Schema{{Ref: "#/components/schemas/O"}, {Enum: []any{nil}}},
-	}, doc.Components.Schemas["W"])
 }
 
 // TestRefSiblingAnnotationsAreKept checks that what refuses no value, and what

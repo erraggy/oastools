@@ -164,14 +164,20 @@ func refSiblingsApplyAtTarget(result *ConversionResult) func(*parser.Schema) str
 
 // oas2RefSiblingsBecomeLive is the becomeLive of an OAS 2.0 source: every
 // keyword beside a $ref at a 3.1 or later target, and at 3.0 those beside a
-// $ref that x-nullable moves into an anyOf, which leaves them standing alone.
+// $ref that an extension read as applying moves into an anyOf or an allOf,
+// which leaves them standing alone.
 func (c *Converter) oas2RefSiblingsBecomeLive(result *ConversionResult) func(*parser.Schema) string {
 	if c.isOAS31OrLater(result.TargetOASVersion) {
 		return refSiblingsApplyAtTarget(result)
 	}
 	return func(s *parser.Schema) string {
-		if extensionsBesideRefApply && s.Extra[schemautil.ExtensionNullable] == true {
+		switch {
+		case !c.ApplyExtensionsBesideRef:
+			return ""
+		case s.Extra[schemautil.ExtensionNullable] == true:
 			return "the 'anyOf' that 'x-nullable: true' becomes"
+		case s.Extra[schemautil.ExtensionWriteOnly] == true || s.Extra[schemautil.ExtensionDeprecated] == true:
+			return "the 'allOf' the $ref moves into so the extensions beside it apply"
 		}
 		return ""
 	}

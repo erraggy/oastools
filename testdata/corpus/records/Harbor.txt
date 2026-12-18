@@ -27,12 +27,12 @@ output validate (not strict): errors 0  warnings 1
   warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
 
 == convert 3.0.3
-issues: critical 0  warning 0  info 56
+issues: critical 0  warning 1  info 55
   messages 56  kinds 2
   55 x info components: '_' replaced by '_' (context: OAS 3.0.3 has no '_')
-  1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.0.3 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
-  sha256 of all 56 lines c5075fae891a917fca5269c8e6fb4401273831e6834b27fcf9acced639826de2
-output sha256 692bd9d04d601b067b4651d0caf70f88a7c66a860f5cfecb76a2cb4191afab86
+  1 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
+  sha256 of all 56 lines 0a5bd3b79ede7c8f68c76dd0fe88438a8e64ff07bb29e2ffa8c03948d5977567
+output sha256 9c2621409d838cfc45c5f69f62ad28e8b6eefcd683e93d32bea84a8e3f159650
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
@@ -45,14 +45,14 @@ output validate (not strict): errors 0  warnings 7
 order sha256 806d1f651fb21a727dd8ba28b6fceabf25c5ed5a8427f20ed0c58ff96d9d6da3
 
 == convert 3.1.0
-issues: critical 0  warning 5  info 56
+issues: critical 0  warning 6  info 55
   messages 61  kinds 4
   55 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_')
   3 x warning paths: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
-  1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.1.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
-  sha256 of all 61 lines 021dc3b4085afd531e5f5a61761cb9fd3f4611f5abf3feb2f61f26251d3d7c46
-output sha256 fed866ff6d3ba072835ad434c07c9555086c2724a83f1c4922cc37d0bc1afa7b
+  1 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
+  sha256 of all 61 lines 3e15a118c0c801af8ef215cbe99c03e53664b2d4b61b82002a779c439484198f
+output sha256 020c9ac58e48a6ce75dd008df3381110ce577caba240a4e1bc77a416776ce09e
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
@@ -65,14 +65,14 @@ output validate (not strict): errors 0  warnings 7
 order sha256 a4a1214a4a3616f8a4a6ad54778732484a2812f6b11c9f5f79ca652154dbb990
 
 == convert 3.2.0
-issues: critical 0  warning 5  info 56
+issues: critical 0  warning 6  info 55
   messages 61  kinds 4
   55 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_')
   3 x warning paths: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
-  1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.2.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
-  sha256 of all 61 lines cc9693974b2cf6fce16e05cec250f7d2b3dc12d85ddefa50c0869e38be62facd
-output sha256 ed596a62e220687e77786540f38f8932ce41f6af91d4a8e4f396c046d0b6f445
+  1 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
+  sha256 of all 61 lines 25bfe9f2201a8c1a3d7a7426c2148902a19a1f7e97227a2c83cc1d81722f60cc
+output sha256 8f784a89575b460003ca95ca6f987e05f9cdb16c89c646d61ef4c48604d989d8
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]

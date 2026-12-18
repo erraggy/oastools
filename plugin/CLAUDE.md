@@ -56,6 +56,7 @@ The MCP server reads `OASTOOLS_*` environment variables for default behavior. Th
 |----------|---------|--------|
 | `OASTOOLS_VALIDATE_STRICT` | `false` | When `true`, validate uses strict mode unless the call explicitly sets `strict: false` |
 | `OASTOOLS_VALIDATE_NO_WARNINGS` | `false` | When `true`, validate suppresses warnings unless the call explicitly sets `no_warnings: false` |
+| `OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF` | `false` | When `true`, convert reads `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying unless the call sets `apply_extensions_beside_ref: false` |
 | `OASTOOLS_WALK_LIMIT` | `100` | Default result limit for walk tools (override with `limit` per call) |
 | `OASTOOLS_WALK_DETAIL_LIMIT` | `25` | Default limit in detail mode |
 | `OASTOOLS_JOIN_PATH_STRATEGY` | *(none)* | Default path collision strategy for join |

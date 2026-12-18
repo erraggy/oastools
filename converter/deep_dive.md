@@ -552,7 +552,7 @@ OAS 2.0 has no `nullable`, `writeOnly`, `deprecated` on a schema or a parameter,
 
 A `formData` parameter becomes a property of the request body, so its extensions become that property's keywords. Each change is reported as Info.
 
-`x-nullable: true` beside a `$ref` or an `allOf` has no type to widen, and the reference would still refuse null, so it becomes the `anyOf` the builder writes from OAS 3.0 (one shared rule, `schemautil.AdmitNull`). An `allOf` of one schema is that schema:
+`x-nullable: true` beside an `allOf` has no type to widen, and the reference would still refuse null, so it becomes the `anyOf` the builder writes from OAS 3.0 (one shared rule, `schemautil.AdmitNull`). An `allOf` of one schema is that schema:
 
 ```yaml
 # OAS 2.0
@@ -630,7 +630,20 @@ code: {$ref: '#/components/schemas/Str', minLength: 3, description: d}
 code: {$ref: '#/components/schemas/Str', description: d}
 ```
 
-Whether `x-nullable`, `x-write-only` and `x-deprecated` beside a bare `$ref` apply is not settled. OAS 2.0 ignores them there, which is why the builder writes `allOf: [{$ref}]` beside them, while go-swagger documents write them beside a bare `$ref` meaning that they apply. They are converted, as anywhere else; `extensionsBesideRefApply` in `oas2_extensions.go` is the one place the other reading (left as written, with a warning) would be chosen.
+**Extensions beside a bare `$ref`:** OAS 2.0 ignores every keyword beside a `$ref`, which is why the builder writes `allOf: [{$ref}]` beside these extensions. By default `x-nullable`, `x-write-only` and `x-deprecated` written beside a bare `$ref` are left as written, with a warning at that path, and nothing is wrapped, so nothing beside the `$ref` is dropped for their sake; one that is `false` says nothing either way and is not reported. go-swagger writes them beside a bare `$ref` meaning that they apply. `Converter.ApplyExtensionsBesideRef` (`WithApplyExtensionsBesideRef(true)`, CLI `--apply-extensions-beside-ref`, MCP `apply_extensions_beside_ref` or `OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF`) reads them that way: they convert as anywhere else, with Info, and at OAS 3.0, which ignores a keyword beside a `$ref` too, the `$ref` moves into the `anyOf` or into an `allOf` so they apply.
+
+```yaml
+# OAS 2.0
+owner: {$ref: '#/definitions/Owner', x-nullable: true}
+
+# Converts to OAS 3.1 by default; warning: 'x-nullable: true' beside a $ref left as written
+owner: {$ref: '#/components/schemas/Owner', x-nullable: true}
+
+# Converts to OAS 3.1 with --apply-extensions-beside-ref; Info
+owner: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+```
+
+The setting reads OAS 2.0 only; the other direction is the same either way. Converting back to OAS 2.0 writes the `anyOf` as `allOf: [{$ref}]` beside `x-nullable: true`, which OAS 2.0 reads, so a go-swagger document converted up with the setting on and back says what it said.
 
 ### Component Names OAS 3.x Forbids
 
@@ -1225,6 +1238,7 @@ actions:
 | `WithTargetVersion(v)` | Target OAS version (e.g., "3.0.3", "2.0") |
 | `WithStrictMode(bool)` | Return an error on any critical issue or warning |
 | `WithIncludeInfo(bool)` | Include info-level issues |
+| `WithApplyExtensionsBesideRef(bool)` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
 | `WithPreConversionOverlayFile(path)` | Overlay to apply before conversion |
 | `WithPostConversionOverlayFile(path)` | Overlay to apply after conversion |
 
@@ -1234,6 +1248,7 @@ actions:
 |-------|------|---------|-------------|
 | `StrictMode` | `bool` | `false` | Return an error on any critical issue or warning |
 | `IncludeInfo` | `bool` | `true` | Include info-level issues in result |
+| `ApplyExtensionsBesideRef` | `bool` | `false` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying |
 
 ### ConversionResult Fields
 

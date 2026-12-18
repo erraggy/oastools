@@ -155,6 +155,13 @@ type Converter struct {
 	// SourceMap provides source location lookup for conversion issues.
 	// When set, issues will include Line, Column, and File information.
 	SourceMap *parser.SourceMap
+	// ApplyExtensionsBesideRef reads x-nullable, x-write-only and x-deprecated
+	// written beside a $ref in an OAS 2.0 document as applying, as go-swagger
+	// writes and reads them, so they are converted as they are anywhere else.
+	// OAS 2.0 ignores every keyword beside a $ref, so by default (false) they are
+	// left as written, with a warning. The form the builder writes,
+	// `allOf: [{$ref}]` beside the extension, converts either way.
+	ApplyExtensionsBesideRef bool
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
@@ -221,9 +228,10 @@ type convertConfig struct {
 	targetVersion string
 
 	// Configuration options
-	strictMode  bool
-	includeInfo bool
-	userAgent   string
+	strictMode               bool
+	includeInfo              bool
+	userAgent                string
+	applyExtensionsBesideRef bool
 
 	// Source map for line/column tracking
 	sourceMap *parser.SourceMap
@@ -264,6 +272,8 @@ func ConvertWithOptions(opts ...Option) (*ConversionResult, error) {
 		IncludeInfo: cfg.includeInfo,
 		UserAgent:   cfg.userAgent,
 		SourceMap:   cfg.sourceMap,
+
+		ApplyExtensionsBesideRef: cfg.applyExtensionsBesideRef,
 	}
 
 	// Check if any overlays are configured
@@ -422,6 +432,17 @@ func WithStrictMode(enabled bool) Option {
 func WithIncludeInfo(enabled bool) Option {
 	return func(cfg *convertConfig) error {
 		cfg.includeInfo = enabled
+		return nil
+	}
+}
+
+// WithApplyExtensionsBesideRef reads x-nullable, x-write-only and x-deprecated
+// written beside a $ref in an OAS 2.0 document as applying, as go-swagger does.
+// See [Converter.ApplyExtensionsBesideRef].
+// Default: false
+func WithApplyExtensionsBesideRef(enabled bool) Option {
+	return func(cfg *convertConfig) error {
+		cfg.applyExtensionsBesideRef = enabled
 		return nil
 	}
 }
