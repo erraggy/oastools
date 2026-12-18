@@ -59,6 +59,9 @@ type cacheEntry struct {
 	// is decoded the first time such a call asks for it.
 	doc       map[string]any
 	fetchTime time.Time
+	// mapped is set once the document's source map has been merged into the
+	// resolver's SourceMap.
+	mapped bool
 }
 
 // passDocument is an external document a ResolveAllRefs pass uses.
@@ -336,6 +339,9 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 	// A file is cached for the life of the resolver, with no TTL.
 	entry, cached := r.documents[key]
 	if cached && entry.doc != nil && r.failedLoads == nil {
+		if r.mergeOnce(filePath, &entry) {
+			r.documents[key] = entry
+		}
 		return r.within(entry.doc, internalPath)
 	}
 	var data []byte
@@ -356,16 +362,13 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 	if err := yamlutil.Unmarshal(data, &doc); err != nil {
 		return nil, r.failLoad(key, fmt.Errorf("failed to parse external file %s: %w", filePath, err))
 	}
-	if err := r.admit(key, filePath, data, doc, !cached); err != nil {
+	if err := r.admit(key, filePath, data, doc); err != nil {
 		return nil, err
 	}
 	if !cached {
 		entry = cacheEntry{data: data}
 	}
-	if r.failedLoads == nil {
-		entry.doc = doc
-	}
-	r.documents[key] = entry
+	r.keep(key, filePath, entry, doc)
 	return r.within(doc, internalPath)
 }
 
@@ -393,13 +396,11 @@ func (r *RefResolver) usedDocument(key, name string) (map[string]any, bool) {
 }
 
 // admit takes doc, the external document key names, just decoded from data
-// and reached by the spelling name; read reports that data was read afresh
-// rather than taken from the cache. During a pass the document joins the pass's
+// and reached by the spelling name. During a pass the document joins the pass's
 // documents once the limit allows another, and its source map is merged when
 // the pass resolves its document. Outside a pass, a document new to the cache is
-// counted against the cache, and the source map of one read afresh is merged at
-// once.
-func (r *RefResolver) admit(key, name string, data []byte, doc map[string]any, read bool) error {
+// refused once the cache holds as many as the limit allows.
+func (r *RefResolver) admit(key, name string, data []byte, doc map[string]any) error {
 	if r.failedLoads != nil {
 		if err := r.checkDocumentLimit(len(r.passDocuments)); err != nil {
 			return err
@@ -410,17 +411,45 @@ func (r *RefResolver) admit(key, name string, data []byte, doc map[string]any, r
 		r.passDocuments[key] = passDocument{doc: doc, data: data, name: name}
 		return nil
 	}
-	if !read {
-		return nil
-	}
 	// A document read again once its cache entry expires is not a new one.
 	if _, known := r.documents[key]; !known {
 		if err := r.checkDocumentLimit(len(r.documents)); err != nil {
 			return err
 		}
 	}
-	r.buildExternalSourceMap(name, data)
 	return nil
+}
+
+// keep records entry, holding the bytes doc was decoded from, as what the cache
+// holds for key. Outside a pass, doc becomes the document a Resolve returns from
+// then on, and its source map is merged unless it has been already.
+func (r *RefResolver) keep(key, name string, entry cacheEntry, doc map[string]any) {
+	if r.failedLoads == nil {
+		entry.doc = doc
+		r.mergeOnce(name, &entry)
+	}
+	r.store(key, entry)
+}
+
+// store puts entry in the cache under key, replacing what it holds there, while
+// the cache holds fewer documents than the limit. A document not stored is read
+// again the next time it is used.
+func (r *RefResolver) store(key string, entry cacheEntry) {
+	if _, known := r.documents[key]; known || len(r.documents) < r.maxCachedDocuments {
+		r.documents[key] = entry
+	}
+}
+
+// mergeOnce merges the source map of the document entry holds, which name
+// names, into r.SourceMap unless it has been merged already, and reports
+// whether it merged it.
+func (r *RefResolver) mergeOnce(name string, entry *cacheEntry) bool {
+	if r.SourceMap == nil || entry.mapped {
+		return false
+	}
+	r.buildExternalSourceMap(name, entry.data)
+	entry.mapped = true
+	return true
 }
 
 // ResolveHTTP resolves HTTP/HTTPS URL references
@@ -456,6 +485,9 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 	entry, cached := r.documents[key]
 	cached = cached && r.cacheTTL >= 0 && (r.cacheTTL == 0 || time.Since(entry.fetchTime) < r.cacheTTL)
 	if cached && entry.doc != nil && r.failedLoads == nil {
+		if r.mergeOnce(urlStr, &entry) {
+			r.documents[key] = entry
+		}
 		return r.within(entry.doc, internalPath)
 	}
 	var data []byte
@@ -482,22 +514,27 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 		return nil, r.failLoad(key, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
 	}
 	anchorRefs(doc, key)
-	if err := r.admit(key, urlStr, data, doc, !cached); err != nil {
+	if err := r.admit(key, urlStr, data, doc); err != nil {
 		return nil, err
 	}
 	if !cached {
 		entry = cacheEntry{data: data, fetchTime: time.Now()}
 	}
-	if r.failedLoads == nil {
-		entry.doc = doc
-	}
 	if r.cacheTTL >= 0 {
-		r.documents[key] = entry
+		r.keep(key, urlStr, entry, doc)
+	} else if r.failedLoads == nil {
+		// Nothing is cached, so each read merges the source map it read.
+		r.buildExternalSourceMap(urlStr, data)
 	}
 	return r.within(doc, internalPath)
 }
 
-// Resolve resolves a $ref reference (local, file, or HTTP)
+// Resolve resolves a $ref reference (local, file, or HTTP).
+//
+// Outside a ResolveAllRefs pass, an external document is decoded once and the
+// same map is returned on every later call. That map is the caller's own value:
+// placed into a document handed to ResolveAllRefs, it is resolved in place like
+// the rest of that document.
 func (r *RefResolver) Resolve(doc map[string]any, ref string) (any, error) {
 	// Check if it's a local reference (starts with #)
 	if strings.HasPrefix(ref, "#") {
@@ -654,7 +691,8 @@ func unescapeJSONPointer(token string) string {
 //
 // A pass reads each external document once and resolves its own copy of it, so
 // every reference into one document sees one body of it, and the cache keeps
-// each document as it was read for later passes.
+// each document as it was read for later passes, as many as the document limit
+// allows; one it cannot keep is read again when next used.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
 // ref order and at most 1000 of them, with a count of any others, and then the
@@ -724,15 +762,20 @@ func (r *RefResolver) mergePassSourceMaps() {
 	if r.SourceMap == nil || len(r.passDocuments) == 0 {
 		return
 	}
-	docs := make([]passDocument, 0, len(r.passDocuments))
-	for _, d := range r.passDocuments {
-		docs = append(docs, d)
+	keys := make([]string, 0, len(r.passDocuments))
+	for key := range r.passDocuments {
+		keys = append(keys, key)
 	}
-	slices.SortFunc(docs, func(a, b passDocument) int {
-		return strings.Compare(a.name, b.name)
+	slices.SortFunc(keys, func(a, b string) int {
+		return strings.Compare(r.passDocuments[a].name, r.passDocuments[b].name)
 	})
-	for _, d := range docs {
+	for _, key := range keys {
+		d := r.passDocuments[key]
 		r.SourceMap.Merge(r.externalSourceMap(d.name, d.data))
+		if entry, ok := r.documents[key]; ok && !entry.mapped {
+			entry.mapped = true
+			r.documents[key] = entry
+		}
 	}
 }
 

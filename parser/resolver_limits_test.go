@@ -330,3 +330,82 @@ func TestResolveReadsAFileThatFailsOnceInAPass(t *testing.T) {
 	assert.Len(t, joinedErrors(err), refs, "each ref reports the failure")
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(4<<20))
 }
+
+// The cache holds at most as many documents as the limit allows, however many
+// passes a resolver runs: each pass counts its own documents, and a document
+// the full cache cannot keep is read again when next used. A Resolve outside a
+// pass refuses a document new to a full cache.
+func TestResolveCacheHoldsAtMostTheLimit(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a.yaml": `type: string
+`,
+		"later.yaml": `type: boolean
+`,
+		"b.yaml": `type: integer
+`,
+		"c.yaml": `type: number
+`,
+	})
+	r := NewRefResolver(dir, 0, 1, 0)
+	both := map[string]any{
+		"p": map[string]any{"$ref": "./a.yaml"},
+		"q": map[string]any{"$ref": "./later.yaml"},
+	}
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, r.ResolveAllRefs(both), &limit)
+	assert.Equal(t, "cached_documents", limit.ResourceType)
+	assert.LessOrEqual(t, len(r.documents), 1)
+
+	for _, tt := range []struct{ file, want string }{
+		{"later.yaml", "boolean"},
+		{"b.yaml", "integer"},
+		{"c.yaml", "number"},
+		{"a.yaml", "string"},
+	} {
+		doc := map[string]any{"s": map[string]any{"$ref": "./" + tt.file}}
+		require.NoError(t, r.ResolveAllRefs(doc), tt.file)
+		assert.Equal(t, map[string]any{"type": tt.want}, doc["s"], tt.file)
+		assert.LessOrEqual(t, len(r.documents), 1, tt.file)
+	}
+
+	_, err := r.Resolve(nil, "./c.yaml")
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "cached_documents", limit.ResourceType)
+	assert.Equal(t, int64(2), limit.Actual)
+	assert.LessOrEqual(t, len(r.documents), 1)
+}
+
+// A Resolve outside a pass merges the source map of a document whose map no
+// pass merged, as when a pass stopped at a limit, and does so once: a later
+// Resolve of the document builds no map again.
+func TestResolveOutsideAPassMergesAnUnmergedSourceMapOnce(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"a.yaml": `x-a: 1
+type: string
+`})
+	name := filepath.Join(dir, "a.yaml")
+	r := NewRefResolver(dir, 0, 0, 0)
+	r.SourceMap = NewSourceMap()
+	r.SetMaxResolvedNodes(1)
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, r.ResolveAllRefs(map[string]any{"s": map[string]any{"$ref": "./a.yaml"}}), &limit)
+	require.False(t, r.SourceMap.Get("$.type").IsKnown(), "a pass stopped by a limit merges nothing")
+
+	_, err := r.Resolve(nil, "./a.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, 2, r.SourceMap.Get("$.type").Line)
+	built := r.ExternalSourceMaps[name]
+	require.NotNil(t, built)
+
+	_, err = r.Resolve(nil, "./a.yaml")
+	require.NoError(t, err)
+	assert.Same(t, built, r.ExternalSourceMaps[name], "the map is built once")
+
+	r.SetMaxResolvedNodes(0)
+	require.NoError(t, r.ResolveAllRefs(map[string]any{"s": map[string]any{"$ref": "./a.yaml"}}))
+	built = r.ExternalSourceMaps[name]
+	_, err = r.Resolve(nil, "./a.yaml")
+	require.NoError(t, err)
+	assert.Same(t, built, r.ExternalSourceMaps[name], "a map a pass merged is not built again")
+}
