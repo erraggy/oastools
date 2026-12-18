@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -727,4 +728,40 @@ type: integer
 			assert.Equal(t, 1, r.SourceMap.Get("$.type").Line, "the source map describes the body returned")
 		})
 	}
+}
+
+// doublingSchemas returns n schemas that each refer twice to the next, the last
+// one a string, so the first describes about 2^n values.
+func doublingSchemas(n int) map[string]any {
+	schemas := make(map[string]any, n+1)
+	for i := range n {
+		next := map[string]any{"$ref": fmt.Sprintf("#/components/schemas/S%d", i+1)}
+		schemas[fmt.Sprintf("S%d", i)] = map[string]any{
+			"a": next,
+			"b": maps.Clone(next),
+		}
+	}
+	schemas[fmt.Sprintf("S%d", n)] = map[string]any{"type": "string"}
+	return map[string]any{"components": map[string]any{"schemas": schemas}}
+}
+
+// A count past math.MaxInt64 stops there rather than wrapping, and the largest
+// node limit is one below it, so even a document describing more values than
+// an int64 holds is refused, and left as written, at the largest limit.
+func TestResolveNodeLimitAtMaxInt64RefusesASaturatedCount(t *testing.T) {
+	doc := doublingSchemas(63)
+	want := deepCopyJSONValue(doc)
+	r := NewRefResolver("", 1000, 0, 0)
+	// Shared targets keep a build cheap, so a count that passed would fail
+	// below rather than hang.
+	r.ShallowCopy = true
+	r.SetMaxResolvedNodes(math.MaxInt64)
+
+	err := r.ResolveAllRefs(doc)
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "resolved_nodes", limit.ResourceType)
+	assert.Equal(t, int64(math.MaxInt64-1), limit.Limit)
+	assert.Equal(t, int64(math.MaxInt64), limit.Actual)
+	assert.Equal(t, want, doc)
 }

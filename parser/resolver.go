@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -194,11 +195,13 @@ func (r *RefResolver) applyLimitDefaults(maxRefDepth, maxCachedDocs int, maxFile
 // SetMaxResolvedNodes sets the most values the document ResolveAllRefs resolves
 // may hold; past it, ResolveAllRefs leaves the document as written and fails
 // with a resource limit error. A value of 0 or less restores the default.
+// A value of math.MaxInt64 is read as math.MaxInt64-1, so a count that stops at
+// math.MaxInt64 rather than wrapping still passes the limit.
 func (r *RefResolver) SetMaxResolvedNodes(n int64) {
 	if n <= 0 {
 		n = MaxResolvedNodes
 	}
-	r.maxNodes = n
+	r.maxNodes = min(n, math.MaxInt64-1)
 }
 
 // SetCacheTTL sets the time-to-live for cached HTTP documents.
