@@ -508,23 +508,53 @@ func schemaDocument(n int, ref string) *parser.OAS3Document {
 // One deep $ref costs a conversion what the entries it touches cost, under one
 // fixed count at any size of document (#707).
 func TestOneDeepRefCostsLittle(t *testing.T) {
-	overhead := func(schemas int) float64 {
-		convert := func(doc *parser.OAS3Document) float64 {
-			parsed := parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
-			c := New()
-			return testing.AllocsPerRun(3, func() {
-				_, err := c.ConvertParsed(parsed, "3.1.0")
-				require.NoError(t, err)
-			})
-		}
-		// The schema holding the $ref costs its own conversion, which is not
-		// what is measured here.
-		without := convert(schemaDocument(schemas, "#/components/schemas/S1"))
-		with := convert(schemaDocument(schemas, "#/components/schemas/S1/properties/id"))
-		return with - without
+	tests := []struct {
+		name, target, shallow, deep string
+		build                       func(schemas int, ref string) parser.ParseResult
+	}{
+		{
+			name: "OAS 3.0 to 3.1", target: "3.1.0",
+			shallow: "#/components/schemas/S1", deep: "#/components/schemas/S1/properties/id",
+			build: func(schemas int, ref string) parser.ParseResult {
+				return parser.ParseResult{Document: schemaDocument(schemas, ref), Version: "3.0.3", OASVersion: parser.OASVersion303}
+			},
+		},
+		{
+			name: "OAS 2.0 to 3.0", target: "3.0.3",
+			shallow: "#/definitions/S1", deep: "#/definitions/S1/properties/id",
+			build: func(schemas int, ref string) parser.ParseResult {
+				oas3 := schemaDocument(schemas, ref)
+				doc := &parser.OAS2Document{
+					Swagger:     "2.0",
+					Info:        oas3.Info,
+					Paths:       oas3.Paths,
+					Definitions: oas3.Components.Schemas,
+					OASVersion:  parser.OASVersion20,
+				}
+				return parser.ParseResult{Document: doc, Version: "2.0", OASVersion: parser.OASVersion20}
+			},
+		},
 	}
-	assert.Less(t, overhead(20), 400.0)
-	assert.Less(t, overhead(2000), 400.0)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			overhead := func(schemas int) float64 {
+				convert := func(parsed parser.ParseResult) float64 {
+					c := New()
+					return testing.AllocsPerRun(3, func() {
+						_, err := c.ConvertParsed(parsed, tt.target)
+						require.NoError(t, err)
+					})
+				}
+				// The schema holding the $ref costs its own conversion, which
+				// is not what is measured here.
+				without := convert(tt.build(schemas, tt.shallow))
+				with := convert(tt.build(schemas, tt.deep))
+				return with - without
+			}
+			assert.Less(t, overhead(20), 400.0)
+			assert.Less(t, overhead(2000), 400.0)
+		})
+	}
 }
 
 // A NaN is written as YAML, and an entry holding one is read like any other.
