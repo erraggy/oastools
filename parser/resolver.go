@@ -357,13 +357,13 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		// The size is checked as the file is read.
 		data, err = readConfined(absBase, relPath, r.maxFileSize)
 		if err != nil {
-			return nil, r.failLoad(key, fmt.Errorf("failed to read external file %s: %w", filePath, err))
+			return nil, r.failLoad(key, fmt.Errorf("failed to read external file %s: %w", key, err))
 		}
 	}
 
 	var doc map[string]any
 	if err := yamlutil.Unmarshal(data, &doc); err != nil {
-		return nil, r.failLoad(key, fmt.Errorf("failed to parse external file %s: %w", filePath, err))
+		return nil, r.failLoad(key, fmt.Errorf("failed to parse external file %s: %w", key, err))
 	}
 	if err := r.admit(key, filePath, data, doc); err != nil {
 		return nil, err
@@ -513,18 +513,18 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 		var err error
 		data, _, err = r.httpFetch(key)
 		if err != nil {
-			return nil, r.failLoad(key, fmt.Errorf("failed to fetch HTTP reference %s: %w", urlStr, err))
+			return nil, r.failLoad(key, fmt.Errorf("failed to fetch HTTP reference %s: %w", key, err))
 		}
 		if int64(len(data)) > r.maxFileSize {
 			return nil, r.failLoad(key, fmt.Errorf("HTTP response from %s exceeds maximum size limit (%d bytes): response is %d bytes",
-				urlStr, r.maxFileSize, len(data)))
+				key, r.maxFileSize, len(data)))
 		}
 	}
 
 	// The YAML decoder reads JSON as well.
 	var doc map[string]any
 	if err := yamlutil.Unmarshal(data, &doc); err != nil {
-		return nil, r.failLoad(key, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
+		return nil, r.failLoad(key, fmt.Errorf("failed to parse HTTP reference %s: %w", key, err))
 	}
 	anchorRefs(doc, key)
 	if err := r.admit(key, urlStr, data, doc); err != nil {
@@ -826,6 +826,8 @@ func (r *RefResolver) checkDocumentLimit(loaded int) error {
 }
 
 // failLoad records err as the outcome of loading key for the rest of the pass.
+// err names the document by key, never by the spelling of the reference that
+// reached it first, so every reference to the document reads one error.
 func (r *RefResolver) failLoad(key string, err error) error {
 	if r.failedLoads != nil {
 		r.failedLoads[key] = err

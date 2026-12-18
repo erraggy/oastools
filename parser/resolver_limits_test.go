@@ -3,6 +3,7 @@ package parser
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -526,4 +527,96 @@ func TestResolveRefusesANewDocumentBeforeReadingIt(t *testing.T) {
 	require.ErrorAs(t, err, &limit)
 	assert.Equal(t, "cached_documents", limit.ResourceType)
 	assert.Equal(t, map[string]int{a: 1}, server.fetches)
+}
+
+// httpTestFetcher fetches a URL from an httptest server, failing on any status
+// but 200.
+func httpTestFetcher(u string) ([]byte, string, error) {
+	resp, err := http.Get(u)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("status %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(resp.Body)
+	return data, resp.Header.Get("Content-Type"), err
+}
+
+// Two spellings of one document that fails to load report one cause, naming
+// the document as the resolver knows it, whichever spelling the pass reached
+// first: the error reads the same on every run. A file is spelt relative to a
+// relative base directory and absolute, a URL with and without a dot segment.
+func TestResolveFailedDocumentIsNamedByItsKey(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"bad.yaml": `a: [
+`})
+	t.Chdir(filepath.Dir(dir))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/bad.yaml" {
+			_, _ = io.WriteString(w, "a: [\n")
+			return
+		}
+		http.NotFound(w, req)
+	}))
+	t.Cleanup(server.Close)
+	fileResolver := func() *RefResolver { return NewRefResolver(filepath.Base(dir), 0, 0, 0) }
+	httpResolver := func() *RefResolver {
+		return NewRefResolverWithHTTP("", server.URL, httpTestFetcher, 0, 0, 0)
+	}
+
+	tests := []struct {
+		name     string
+		resolver func() *RefResolver
+		// a and b spell one document; key is the document as the error names it.
+		a, b, key string
+	}{
+		{
+			name:     "missing file",
+			resolver: fileResolver,
+			a:        "./missing.yaml",
+			b:        filepath.Join(dir, "missing.yaml"),
+			key:      filepath.Join(dir, "missing.yaml"),
+		},
+		{
+			name:     "undecodable file",
+			resolver: fileResolver,
+			a:        "./bad.yaml",
+			b:        filepath.Join(dir, "bad.yaml"),
+			key:      filepath.Join(dir, "bad.yaml"),
+		},
+		{
+			name:     "missing URL",
+			resolver: httpResolver,
+			a:        server.URL + "/missing.yaml",
+			b:        server.URL + "/x/../missing.yaml",
+			key:      server.URL + "/missing.yaml",
+		},
+		{
+			name:     "undecodable URL",
+			resolver: httpResolver,
+			a:        server.URL + "/bad.yaml",
+			b:        server.URL + "/x/../bad.yaml",
+			key:      server.URL + "/bad.yaml",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			texts := make(map[string]bool)
+			for range 20 {
+				doc := map[string]any{
+					"a": map[string]any{"$ref": tt.a + "#/A"},
+					"b": map[string]any{"$ref": tt.b + "#/A"},
+				}
+				err := tt.resolver().ResolveAllRefs(doc)
+				require.Error(t, err)
+				texts[err.Error()] = true
+			}
+			require.Len(t, texts, 1, "the error reads the same on every run")
+			for text := range texts {
+				assert.Equal(t, 2, strings.Count(text, " "+tt.key+":"), "each ref's error names the document by its key: %s", text)
+			}
+		})
+	}
 }
