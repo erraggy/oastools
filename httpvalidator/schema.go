@@ -770,8 +770,12 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 // floatKey returns v as a float64 when v is a number other than NaN that a
 // float64 holds exactly, whatever its Go type.
 func floatKey(v any) (float64, bool) {
-	if f, exact := exactFloat(v); exact {
-		return f, !math.IsNaN(f)
+	switch v.(type) {
+	case float64, float32, int, int64, int32, uint64:
+		// exactFloat decides every value of these types, so one it refuses is
+		// not read a second time.
+		f, exact := exactFloat(v)
+		return f, exact && !math.IsNaN(f)
 	}
 	n := equalutil.ExactNumber(v)
 	if n == nil {

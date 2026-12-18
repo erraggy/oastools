@@ -1,12 +1,14 @@
 package httpvalidator
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -463,6 +465,13 @@ func TestUniqueItemsComparesNumbersByValue(t *testing.T) {
 		{"integer past 2^53 and the float64 it rounds to", []any{int64(two53 + 1), float64(two53)}, false},
 		{"integer past 2^53 as int64 and uint64", []any{int64(two53 + 1), uint64(two53 + 1)}, true},
 		{"largest uint64 and 2^64", []any{uint64(math.MaxUint64), 18446744073709551616.0}, false},
+		{"integers past 2^53 that differ only there", []any{int64(two53 + 1), int64(two53 + 3), uint64(two53 + 5)}, false},
+		{"int past 2^53 and int64 of the same value", []any{int(two53 + 1), int64(two53 + 1)}, true},
+		{"uint64 past the largest int64 and its float64", []any{uint64(1 << 63), float64(1 << 63)}, true},
+		{"uint64 past the largest int64 and the float64 it rounds to", []any{uint64(1<<63 + 1), float64(1 << 63)}, false},
+		{"uint64 past the largest int64 twice", []any{uint64(1<<63 + 1), 2.0, uint64(1<<63 + 1)}, true},
+		{"json.Number and the integer it spells", []any{json.Number("9007199254740993"), int64(two53 + 1)}, false},
+		{"json.Number twice", []any{json.Number("9007199254740993"), json.Number("9007199254740993")}, true},
 		{"negative integers", []any{int64(-5), -5.0}, true},
 		{"number and its spelling", []any{"1", 1.0}, false},
 		{"arrays of the same numbers", []any{[]any{1.0, 2.0}, []any{int64(1), int64(2)}}, true},
@@ -529,6 +538,39 @@ func TestUniqueItemsOnNumbersAllocatesLittle(t *testing.T) {
 		_ = hasDuplicates(arr)
 	})
 	assert.Less(t, allocs, 50.0)
+}
+
+// An integer no float64 holds is keyed once, by its exact spelling: checking
+// such values for a duplicate costs each one its key and the map's copy of it,
+// the first key the buffer the others reuse, and the map its growth.
+func TestUniqueItemsPastTwo53KeysEachValueOnce(t *testing.T) {
+	arr := make([]any, 50)
+	keys := make([]string, len(arr))
+	for i := range arr {
+		arr[i] = int64(two53 + 1 + 2*i)
+		key, ok := equalutil.AppendJSONKey(nil, arr[i])
+		require.True(t, ok)
+		keys[i] = string(key)
+	}
+	require.False(t, hasDuplicates(arr))
+
+	first := testing.AllocsPerRun(20, func() {
+		_, _ = equalutil.AppendJSONKey(nil, arr[0])
+	})
+	var key []byte
+	keying := testing.AllocsPerRun(20, func() {
+		key, _ = equalutil.AppendJSONKey(key[:0], arr[0])
+	})
+	growth := testing.AllocsPerRun(20, func() {
+		seen := make(map[string]bool)
+		for _, k := range keys {
+			seen[k] = true
+		}
+	})
+	allocs := testing.AllocsPerRun(20, func() {
+		_ = hasDuplicates(arr)
+	})
+	assert.LessOrEqual(t, allocs, first+1+float64(len(arr)-1)*(keying+1)+growth)
 }
 
 // Each element of an array is reported at its own index, at any depth, and
