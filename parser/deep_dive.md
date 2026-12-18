@@ -549,6 +549,7 @@ See also: [HTTP refs example](https://pkg.go.dev/github.com/erraggy/oastools/par
 ```go
 result, err := parser.ParseWithOptions(
     parser.WithFilePath("openapi.yaml"),
+    parser.WithResolveRefs(true),          // HTTP refs need resolution on
     parser.WithResolveHTTPRefs(true),      // Enable HTTP refs
     parser.WithInsecureSkipVerify(true),   // For self-signed certs
 )
@@ -559,6 +560,7 @@ result, err := parser.ParseWithOptions(
 ```go
 result, err := parser.ParseWithOptions(
     parser.WithFilePath("large-api.yaml"),
+    parser.WithResolveRefs(true), // Limits apply only when resolving
     parser.WithMaxRefDepth(50),
     parser.WithMaxCachedDocuments(200),
     parser.WithMaxFileSize(20*1024*1024), // 20MB

@@ -268,6 +268,7 @@
 //
 //	result, err := parser.ParseWithOptions(
 //		parser.WithFilePath("openapi.yaml"),
+//		parser.WithResolveRefs(true),         // Limits apply only when resolving
 //		parser.WithMaxRefDepth(50),           // Reduce max depth
 //		parser.WithMaxCachedDocuments(200),   // Allow more external documents
 //		parser.WithMaxFileSize(20*1024*1024), // 20MB limit
