@@ -557,6 +557,75 @@ func TestOneDeepRefCostsLittle(t *testing.T) {
 	}
 }
 
+// A lookup outside every entry decodes the whole document once, so a second
+// such lookup costs no more than finding its value. Decoding the document
+// again costs an allocation per value it holds.
+func TestDocReaderDecodesTheWholeDocumentOnce(t *testing.T) {
+	tests := []struct {
+		name          string
+		build         func() any
+		first, second string
+		want          any
+	}{
+		{
+			name: "OAS 3.0 info and callbacks",
+			build: func() any {
+				doc := schemaDocument(500, "")
+				doc.Components.Callbacks = map[string]*parser.Callback{
+					"C": {"{$url}": &parser.PathItem{Post: &parser.Operation{Description: "hook"}}},
+				}
+				return doc
+			},
+			first:  "/info/title",
+			second: "/components/callbacks/C/{$url}/post/description",
+			want:   "hook",
+		},
+		{
+			name: "OAS 2.0 definitions an extension replaces",
+			build: func() any {
+				oas3 := schemaDocument(500, "")
+				return &parser.OAS2Document{
+					Swagger:     "2.0",
+					Info:        oas3.Info,
+					Paths:       oas3.Paths,
+					Definitions: oas3.Components.Schemas,
+					Extra:       map[string]any{"parameters": map[string]any{"P": map[string]any{"name": "p"}}},
+					OASVersion:  parser.OASVersion20,
+				}
+			},
+			first:  "/info/title",
+			second: "/parameters/P/name",
+			want:   "p",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := tt.build()
+			first, second := pointerTokens(tt.first), pointerTokens(tt.second)
+
+			reader := newDocReader(doc)
+			got, found := reader.find(first)
+			require.True(t, found)
+			assert.Equal(t, "t", got)
+			got, found = reader.find(second)
+			require.True(t, found)
+			assert.Equal(t, tt.want, got)
+
+			once := testing.AllocsPerRun(3, func() {
+				newDocReader(doc).find(first)
+			})
+			twice := testing.AllocsPerRun(3, func() {
+				reader := newDocReader(doc)
+				reader.find(first)
+				reader.find(second)
+			})
+			// The document holds thousands of values.
+			assert.Greater(t, once, 1000.0)
+			assert.Less(t, twice-once, 10.0)
+		})
+	}
+}
+
 // A NaN is written as YAML, and an entry holding one is read like any other.
 func TestDecodedValueOfWhatJSONCannotWrite(t *testing.T) {
 	got := decodedValue(&parser.Schema{Type: "number", Example: math.NaN()})
