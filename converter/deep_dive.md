@@ -643,6 +643,29 @@ securityDefinitions:
   key: {type: apiKey, name: k, in: header}
 ```
 
+**Scheme References and URIs:**
+
+OAS 2.0 names a scheme only by its `securityDefinitions` key. A security scheme written as a `$ref` is written as a copy of the scheme it names, under its own name, with an Info issue, and is dropped like any other scheme when OAS 2.0 cannot define what it names; a `$ref` that names nothing, or leads back to itself, is critical. An OAS 3.2 requirement naming a declared scheme by URI is written with that scheme's name, with an Info issue, and one whose URI names something else is kept as written and reported as critical.
+
+```yaml
+# OAS 3.2
+security:
+  - '#/components/securitySchemes/key': []     # Info: written as key
+  - 'https://example.com/schemes.yaml#/k': []  # Critical: OAS 2.0 cannot refer to it
+components:
+  securitySchemes:
+    key: {type: apiKey, name: k, in: header}
+    alias: {$ref: '#/components/securitySchemes/key'}  # Info: written as a copy
+
+# Converts to OAS 2.0
+security:
+  - key: []
+  - 'https://example.com/schemes.yaml#/k': []
+securityDefinitions:
+  alias: {type: apiKey, name: k, in: header}
+  key: {type: apiKey, name: k, in: header}
+```
+
 ### OAS 3.0 -> OAS 3.1
 
 | OAS 3.0 | OAS 3.1 | Notes |

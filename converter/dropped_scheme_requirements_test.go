@@ -151,3 +151,242 @@ components:
 		})
 	}
 }
+
+// TestSecuritySchemeURIRequirementBecomesItsName checks the OAS 3.2 URI form
+// of a security requirement name going to OAS 2.0: a URI naming a scheme the
+// output defines is written as that scheme's name, one naming a dropped scheme
+// is reported as such, and one naming anything else is reported, since OAS 2.0
+// can refer to a scheme only by name.
+func TestSecuritySchemeURIRequirementBecomesItsName(t *testing.T) {
+	tests := []struct {
+		name     string
+		spec     string
+		root     []parser.SecurityRequirement
+		op       []parser.SecurityRequirement
+		critical []string
+		info     []string
+	}{
+		{
+			name: "kept and dropped schemes",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+security:
+  - '#/components/securitySchemes/key': []
+paths:
+  /a:
+    get:
+      security:
+        - '#/components/securitySchemes/bearer': []
+        - '#%2Fcomponents%2FsecuritySchemes%2Fkey': []
+      responses: {"200": {description: ok}}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+    key: {type: apiKey, name: k, in: header}
+`,
+			root: []parser.SecurityRequirement{{"key": {}}},
+			op: []parser.SecurityRequirement{
+				{"#/components/securitySchemes/bearer": {}},
+				{"key": {}},
+			},
+			critical: []string{"paths./a.get.security[0].#/components/securitySchemes/bearer"},
+			info: []string{
+				"paths./a.get.security[1].#%2Fcomponents%2FsecuritySchemes%2Fkey",
+				"security[0].#/components/securitySchemes/key",
+			},
+		},
+		{
+			name: "a URI beside the name it stands for",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+security:
+  - '#/components/securitySchemes/oauth': [write]
+    oauth: [read, write]
+paths: {}
+components:
+  securitySchemes:
+    oauth:
+      type: oauth2
+      flows:
+        implicit:
+          authorizationUrl: https://example.com/auth
+          scopes: {read: r, write: w}
+`,
+			root: []parser.SecurityRequirement{{"oauth": {"read", "write"}}},
+			info: []string{"security[0].#/components/securitySchemes/oauth"},
+		},
+		{
+			name: "a URI outside the declared schemes",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+security:
+  - 'https://example.com/schemes.yaml#/key': []
+paths: {}
+`,
+			root:     []parser.SecurityRequirement{{"https://example.com/schemes.yaml#/key": {}}},
+			critical: []string{"security[0].https://example.com/schemes.yaml#/key"},
+		},
+		{
+			name: "3.1 has no URI form",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+security:
+  - '#/components/securitySchemes/key': []
+paths: {}
+components:
+  securitySchemes:
+    key: {type: apiKey, name: k, in: header}
+`,
+			root: []parser.SecurityRequirement{{"#/components/securitySchemes/key": {}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+			require.NoError(t, err)
+			out, ok := res.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.root, out.Security)
+			if tt.op != nil {
+				assert.Equal(t, tt.op, out.Paths["/a"].Get.Security)
+			}
+			var critical, info []string
+			for _, issue := range res.Issues {
+				if !strings.Contains(issue.Path, "security[") {
+					continue
+				}
+				switch issue.Severity {
+				case SeverityCritical:
+					critical = append(critical, issue.Path)
+				case SeverityInfo:
+					info = append(info, issue.Path)
+				default:
+					assert.Fail(t, "unexpected issue", "%s: %s", issue.Path, issue.Message)
+				}
+			}
+			assert.ElementsMatch(t, tt.critical, critical)
+			assert.ElementsMatch(t, tt.info, info)
+		})
+	}
+}
+
+// TestSecuritySchemeRefIsFollowed checks that a security scheme written as a
+// $ref is written as a copy of the scheme it names, under its own name, when
+// OAS 2.0 can define that scheme, and is dropped with each requirement naming
+// it reported when OAS 2.0 cannot or the $ref cannot be followed.
+func TestSecuritySchemeRefIsFollowed(t *testing.T) {
+	tests := []struct {
+		name     string
+		spec     string
+		want     map[string]*parser.SecurityScheme
+		critical []string
+	}{
+		{
+			name: "an alias of a scheme OAS 2.0 defines",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+security: [{alias: []}]
+paths: {}
+components:
+  securitySchemes:
+    alias: {$ref: '#/components/securitySchemes/key', description: the alias}
+    key: {type: apiKey, name: k, in: header, description: the key}
+`,
+			want: map[string]*parser.SecurityScheme{
+				"alias": {Type: "apiKey", Name: "k", In: "header", Description: "the alias"},
+				"key":   {Type: "apiKey", Name: "k", In: "header", Description: "the key"},
+			},
+		},
+		{
+			name: "an alias of a scheme OAS 2.0 cannot define",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+security: [{alias: []}]
+paths: {}
+components:
+  securitySchemes:
+    alias: {$ref: '#/components/securitySchemes/bearer'}
+    bearer: {type: http, scheme: bearer}
+`,
+			want: map[string]*parser.SecurityScheme{},
+			critical: []string{
+				"components.securitySchemes.alias",
+				"components.securitySchemes.bearer",
+				"security[0].alias",
+			},
+		},
+		{
+			name: "a $ref naming nothing and a cycle",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+security: [{lost: []}, {loop: []}]
+paths: {}
+components:
+  securitySchemes:
+    lost: {$ref: '#/components/securitySchemes/missing'}
+    loop: {$ref: '#/components/securitySchemes/loop'}
+`,
+			want: map[string]*parser.SecurityScheme{},
+			critical: []string{
+				"components.securitySchemes.lost",
+				"components.securitySchemes.loop",
+				"security[0].lost",
+				"security[1].loop",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+			require.NoError(t, err)
+			out, ok := res.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, out.SecurityDefinitions)
+			var critical []string
+			for _, issue := range res.Issues {
+				if issue.Severity == SeverityCritical {
+					critical = append(critical, issue.Path)
+				}
+			}
+			assert.ElementsMatch(t, tt.critical, critical)
+		})
+	}
+}
+
+// TestReusedConverterForgetsDroppedSchemes checks that a Converter reused for a
+// second document reports only the schemes that document's conversion dropped.
+func TestReusedConverterForgetsDroppedSchemes(t *testing.T) {
+	first := `openapi: 3.0.3
+info: {title: t, version: "1"}
+security: [{auth: []}]
+paths: {}
+components:
+  securitySchemes:
+    auth: {type: http, scheme: bearer}
+`
+	second := `openapi: 3.0.3
+info: {title: t, version: "1"}
+security: [{auth: []}]
+paths: {}
+components:
+  securitySchemes:
+    auth: {type: apiKey, name: k, in: header}
+`
+	c := New()
+	for i, spec := range []string{first, second} {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+		require.NoError(t, err)
+		res, err := c.ConvertParsed(*parsed, "2.0")
+		require.NoError(t, err)
+		if i == 0 {
+			assert.Equal(t, []string{"security[0].auth"}, droppedRequirementPaths(t, res))
+			continue
+		}
+		assert.Empty(t, droppedRequirementPaths(t, res))
+		assert.Empty(t, res.Issues)
+	}
+}

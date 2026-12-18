@@ -9,8 +9,6 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
-	"github.com/erraggy/oastools/internal/pathutil"
-	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -751,33 +749,16 @@ func (v *Validator) warnUnusedPathParams(
 }
 
 // securitySchemeDefined reports whether a Security Requirement name refers to a
-// security scheme, given the names the Components Object declares.
+// security scheme, given the names the document declares: an OAS 3.x
+// Components Object's securitySchemes, or an OAS 2.0 document's
+// securityDefinitions.
 //
-// From 3.2 a name may instead be the URI of a Security Scheme Object. A name is
-// read that way only when it cannot be a component name, which is to say it
-// falls outside the component-name grammar, so a mistyped component name is still
-// reported. Any URI reference qualifies, relative ones included, and a name that
-// is no URI reference (a space, a caret, an unencoded non-ASCII character, a bad
-// escape, an empty name) is reported. A local pointer into the declared schemes
-// is resolved. An external URI, and a local pointer elsewhere in the document,
-// cannot be checked here and are accepted.
+// From 3.2 a name may instead be the URI of a Security Scheme Object, read by
+// [naming.ReadSecurityRequirementName]. An external URI, and a local pointer
+// elsewhere in the document, cannot be checked here and are accepted.
 func (v *Validator) securitySchemeDefined(name string) bool {
-	declared := v.securitySchemes
-	if declared[name] {
-		return true
-	}
-	if v.oasVersion < parser.OASVersion320 {
-		return false
-	}
-	if naming.IsValidComponentName(name) || !stringutil.IsValidURL(name) {
-		return false
-	}
-
-	token, local := pathutil.CutRefPrefix(name, pathutil.RefPrefixSecuritySchemes)
-	if !local {
-		return true
-	}
-	return declared[token] || declared[pathutil.DecodeRefToken(token)]
+	_, ref := naming.ReadSecurityRequirementName(name, v.oasVersion >= parser.OASVersion320, v.securitySchemes)
+	return ref != naming.SchemeUndefined
 }
 
 // declaredSecuritySchemes returns the names of the security schemes a document

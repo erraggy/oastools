@@ -2,10 +2,13 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -41,7 +44,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
 	defer func() {
 		c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep, c.reportedMedia = nil, nil, nil, nil, nil, nil
-		c.sourceSchemas, c.droppedSchemes = nil, nil
+		c.sourceSchemas, c.droppedSchemes, c.sourceSecuritySchemes = nil, nil, nil
 	}()
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
@@ -76,6 +79,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		c.sourceHeaders = src.Components.Headers
 		c.sourceSchemas = src.Components.Schemas
 		c.sourceRequestBodies = src.Components.RequestBodies
+		c.sourceSecuritySchemes = src.Components.SecuritySchemes
 
 		// Convert schemas
 		if len(src.Components.Schemas) > 0 {
@@ -134,8 +138,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 
 	// Global security is compatible
 	if len(src.Security) > 0 {
-		dst.Security = parser.DeepCopySecurityRequirements(src.Security)
-		c.reportDroppedSchemeRequirements(src.Security, "", result)
+		dst.Security = c.convertSecurityRequirementsToOAS2(src.Security, "", result)
 	}
 
 	// Report the 3.2 fixed fields against the source document, whose objects still
@@ -211,10 +214,9 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 		OperationID:  src.OperationID,
 		Parameters:   c.convertParametersToOAS2(src.Parameters, result, fmt.Sprintf("%s.parameters", opPath)),
 		Deprecated:   src.Deprecated,
-		Security:     parser.DeepCopySecurityRequirements(src.Security),
+		Security:     c.convertSecurityRequirementsToOAS2(src.Security, opPath, result),
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
-	c.reportDroppedSchemeRequirements(src.Security, opPath, result)
 	c.convertOverridingServers(src.Servers, doc, &dst.Schemes, &dst.Extra, result, opPath, "Operation")
 
 	// Convert requestBody to body parameter and consumes
@@ -375,32 +377,84 @@ func (c *Converter) dropScheme(name string) {
 	c.droppedSchemes[name] = true
 }
 
-// reportDroppedSchemeRequirements reports, as critical, each name in a list of
-// Security Requirements that is a scheme the OAS 2.0 output does not define
-// (#778). owner is the path of the list's operation, or "" for the document.
+// convertSecurityRequirementsToOAS2 copies a list of Security Requirements into
+// the OAS 2.0 output. owner is the path of the list's operation, or "" for the
+// document.
 //
-// The requirement is kept as written. Removing it would leave an operation with
-// fewer alternatives, or none, which is no security at all, and removing one
-// name from it would loosen a requirement that asks for several schemes
-// together. Either changes what a server enforces, so the output, which then
-// fails validation, is what the source said.
-func (c *Converter) reportDroppedSchemeRequirements(requirements []parser.SecurityRequirement, owner string, result *ConversionResult) {
-	if len(c.droppedSchemes) == 0 {
-		return
-	}
+// OAS 2.0 names a scheme only by its securityDefinitions key, so a name an OAS
+// 3.2 source writes as the URI of a declared scheme is written as that key,
+// which loses nothing. Each name the output cannot define is reported as
+// critical (#778): a scheme OAS 2.0 cannot define, and a URI naming something
+// other than a declared scheme. The requirement is kept as written. Removing
+// it would leave an operation with fewer alternatives, or none, which is no
+// security at all, and removing one name from it would loosen a requirement
+// that asks for several schemes together. Either changes what a server
+// enforces, so the output, which then fails validation, is what the source
+// said.
+func (c *Converter) convertSecurityRequirementsToOAS2(requirements []parser.SecurityRequirement, owner string, result *ConversionResult) []parser.SecurityRequirement {
+	dst := parser.DeepCopySecurityRequirements(requirements)
+	byURI := result.SourceOASVersion >= parser.OASVersion320
 	prefix := "security"
 	if owner != "" {
 		prefix = owner + ".security"
 	}
 	for i, requirement := range requirements {
+		if !c.requirementNeedsWork(requirement, byURI) {
+			continue
+		}
 		for _, name := range maputil.SortedKeys(requirement) {
-			if c.droppedSchemes[name] {
-				c.addIssue(result, fmt.Sprintf("%s[%d].%s", prefix, i, name),
+			key, ref := naming.ReadSecurityRequirementName(name, byURI, c.sourceSecuritySchemes)
+			at := fmt.Sprintf("%s[%d].%s", prefix, i, name)
+			switch {
+			case ref == naming.SchemeElsewhere:
+				c.addIssue(result, at,
+					fmt.Sprintf("Security requirement names a security scheme by a URI outside the declared schemes, which OAS 2.0 cannot refer to: %s; the requirement is kept as written", name),
+					SeverityCritical)
+			case ref == naming.SchemeDeclared && c.droppedSchemes[key]:
+				c.addIssue(result, at,
 					fmt.Sprintf("Security requirement names a security scheme the OAS 2.0 output does not define: %s; the requirement is kept as written", name),
 					SeverityCritical)
+			case ref == naming.SchemeDeclared && key != name:
+				scopes := dst[i][name]
+				delete(dst[i], name)
+				dst[i][key] = unionScopes(dst[i][key], scopes)
+				c.addInfoWithContext(result, at,
+					fmt.Sprintf("Security scheme URI %s written as its name %s", name, key),
+					"OAS 2.0 names a security scheme only by its securityDefinitions key")
 			}
 		}
 	}
+	return dst
+}
+
+// requirementNeedsWork reports whether a Security Requirement holds a name the
+// OAS 2.0 output has to report or rewrite, so that a requirement naming only
+// schemes that convert as written costs no sort.
+func (c *Converter) requirementNeedsWork(requirement parser.SecurityRequirement, byURI bool) bool {
+	for name := range requirement {
+		if c.droppedSchemes[name] {
+			return true
+		}
+		if _, declared := c.sourceSecuritySchemes[name]; !declared && byURI {
+			return true
+		}
+	}
+	return false
+}
+
+// unionScopes returns the scopes of a and then those of b that a lacks. A
+// requirement naming one scheme twice asks for a token holding both lists.
+func unionScopes(a, b []string) []string {
+	merged := a
+	for _, scope := range b {
+		if !slices.Contains(merged, scope) {
+			merged = append(merged, scope)
+		}
+	}
+	if merged == nil {
+		merged = []string{}
+	}
+	return merged
 }
 
 // convertSecuritySchemes converts OAS 3.x components.securitySchemes to OAS 2.0 securityDefinitions
@@ -417,6 +471,13 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 			continue
 		}
 		path := fmt.Sprintf("components.securitySchemes.%s", name)
+		alias := scheme.Ref != ""
+		if alias {
+			if scheme = c.followSecuritySchemeRef(scheme, src.Components.SecuritySchemes, result, path); scheme == nil {
+				c.dropScheme(name)
+				continue
+			}
+		}
 
 		secDef := &parser.SecurityScheme{
 			Type:        scheme.Type,
@@ -496,6 +557,45 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 			continue
 		}
 
+		if alias {
+			c.addInfoWithContext(result, path,
+				fmt.Sprintf("Security scheme $ref %s written as a copy of the scheme it names", src.Components.SecuritySchemes[name].Ref),
+				"An OAS 2.0 security definition cannot be a reference")
+			c.moved.demote(&parser.OAS2Document{SecurityDefinitions: map[string]*parser.SecurityScheme{name: secDef}})
+		}
 		dst.SecurityDefinitions[name] = secDef
 	}
+}
+
+// followSecuritySchemeRef returns a copy of what a Security Scheme written as a
+// $ref stands for, to be written in its place, since an OAS 2.0 security
+// definition cannot be a reference. It returns nil for one that names no
+// scheme or leads back to itself, which is reported as critical: the scheme it
+// stood for cannot be told.
+func (c *Converter) followSecuritySchemeRef(scheme *parser.SecurityScheme, schemes map[string]*parser.SecurityScheme, result *ConversionResult, path string) *parser.SecurityScheme {
+	end := chainEnds[parser.SecurityScheme](nil).follow(scheme, securitySchemeLink, func(ref string) (*parser.SecurityScheme, bool) {
+		_, next, found := pathutil.LookupComponent(schemes, ref, pathutil.RefPrefixSecuritySchemes)
+		return next, found && next != nil
+	})
+	switch {
+	case end.unfollowed != "":
+		c.addIssue(result, path,
+			fmt.Sprintf("Security scheme $ref %s names no security scheme, so the scheme is not written", end.unfollowed),
+			SeverityCritical)
+		return nil
+	case end.target == nil:
+		c.addIssue(result, path,
+			fmt.Sprintf("Security scheme $ref %s leads back to itself, so the scheme is not written", scheme.Ref),
+			SeverityCritical)
+		return nil
+	}
+	target := end.target.DeepCopy()
+	if end.description != "" && c.isOAS31OrLater(result.SourceOASVersion) {
+		target.Description = end.description
+	}
+	return target
+}
+
+func securitySchemeLink(scheme *parser.SecurityScheme) (ref, description string) {
+	return scheme.Ref, scheme.Description
 }

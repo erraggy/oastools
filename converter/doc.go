@@ -52,6 +52,18 @@
 //	  securitySchemes:
 //	    bearer: {type: http, scheme: bearer}   # dropped; critical
 //
+// OAS 2.0 names a scheme only by its key. A security scheme written as a $ref
+// is written as a copy of the scheme it names, under its own name, and the same
+// rule applies to it. An OAS 3.2 requirement naming a declared scheme by URI is
+// written with that scheme's name, as info, and one whose URI names anything
+// else is kept and reported as critical.
+//
+//	security: [{'#/components/securitySchemes/key': []}]   # becomes [{key: []}]
+//	components:
+//	  securitySchemes:
+//	    key: {type: apiKey, name: k, in: header}
+//	    alias: {$ref: '#/components/securitySchemes/key'}   # written as a copy
+//
 // # References
 //
 // A local $ref is kept naming the same object where the conversion moves or

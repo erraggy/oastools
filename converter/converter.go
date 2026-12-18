@@ -193,6 +193,10 @@ type Converter struct {
 	// droppedSchemes holds the security schemes the OAS 3.x to 2.0 conversion
 	// in progress could not write as security definitions.
 	droppedSchemes map[string]bool
+	// sourceSecuritySchemes holds the OAS 3.x component security schemes during
+	// the 3.x to 2.0 conversion, which security requirement names are read
+	// against.
+	sourceSecuritySchemes map[string]*parser.SecurityScheme
 }
 
 // New creates a new Converter instance with default settings
