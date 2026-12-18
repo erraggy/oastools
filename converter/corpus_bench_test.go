@@ -60,6 +60,9 @@ func BenchmarkCorpus_ConvertParsed(b *testing.B) {
 			}
 			c := New()
 			c.IncludeInfo = true
+			if tc.deepRef != "" {
+				requireDeepRefArrives(b, c, parsed, tc.target)
+			}
 
 			b.ReportAllocs()
 			for b.Loop() {
@@ -77,9 +80,9 @@ func addDeepRef(b *testing.B, parsed *parser.ParseResult, ref string) {
 	b.Helper()
 	switch doc := parsed.Document.(type) {
 	case *parser.OAS2Document:
-		doc.Definitions["DeepRefBenchmark"] = &parser.Schema{Ref: ref}
+		doc.Definitions[deepRefSchema] = &parser.Schema{Ref: ref}
 	case *parser.OAS3Document:
-		doc.Components.Schemas["DeepRefBenchmark"] = &parser.Schema{Ref: ref}
+		doc.Components.Schemas[deepRefSchema] = &parser.Schema{Ref: ref}
 	}
 	if _, found := pathutil.ResolvePointer(parsed.Data, ref); !found {
 		b.Fatalf("%s names nothing", ref)

@@ -4,7 +4,9 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/require"
 )
 
 // Note on b.Fatalf usage in benchmarks:
@@ -238,10 +240,13 @@ func BenchmarkConvertParsedDeepRef(b *testing.B) {
 				}
 				if ref != "" {
 					doc := parseResult.Document.(*parser.OAS3Document)
-					doc.Components.Schemas["DeepRefBenchmark"] = &parser.Schema{Ref: ref}
+					doc.Components.Schemas[deepRefSchema] = &parser.Schema{Ref: ref}
 				}
 				c := New()
 				c.IncludeInfo = true
+				if ref != "" {
+					requireDeepRefArrives(b, c, parseResult, target)
+				}
 
 				b.ReportAllocs()
 				for b.Loop() {
@@ -252,6 +257,30 @@ func BenchmarkConvertParsedDeepRef(b *testing.B) {
 			})
 		}
 	}
+}
+
+// deepRefSchema names the schema a deep $ref benchmark adds to its document.
+const deepRefSchema = "DeepRefBenchmark"
+
+// requireDeepRefArrives converts parsed once to target and requires that the
+// $ref held by the deepRefSchema schema names something in the converted
+// document, so that a benchmark does not time a conversion losing it.
+func requireDeepRefArrives(b *testing.B, c *Converter, parsed *parser.ParseResult, target string) {
+	b.Helper()
+	res, err := c.ConvertParsed(*parsed, target)
+	require.NoError(b, err)
+	var schema *parser.Schema
+	switch doc := res.Document.(type) {
+	case *parser.OAS2Document:
+		schema = doc.Definitions[deepRefSchema]
+	case *parser.OAS3Document:
+		require.NotNil(b, doc.Components)
+		schema = doc.Components.Schemas[deepRefSchema]
+	}
+	require.NotNil(b, schema)
+	require.NotEmpty(b, schema.Ref)
+	_, found := pathutil.ResolvePointer(decodedValue(res.Document), schema.Ref)
+	require.True(b, found, "%s names nothing in the converted document", schema.Ref)
 }
 
 // BenchmarkConvertParsedManyDeepRefs benchmarks converting a document of 10,000
