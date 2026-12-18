@@ -645,7 +645,8 @@ func unescapeJSONPointer(token string) string {
 // deeper than the depth limit, or use more external documents than the document
 // limit allows, doc is left exactly as written, and the source maps of the
 // external documents are not merged. The values are counted before anything is
-// copied, a $ref left in place counting as one, and followed only as deep as
+// copied, a $ref left in place counting as one value with every value written
+// beside it, since those are copied at each use, and followed only as deep as
 // the depth limit, a value past it counting as one; a document past both limits
 // reports the node limit when that count passes it. The document limit counts
 // the distinct documents the references name that load, whether read afresh or

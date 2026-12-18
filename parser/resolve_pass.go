@@ -227,7 +227,7 @@ func (p *resolvePass) collect(node any, depth int, acc *expansion) error {
 	switch v := node.(type) {
 	case map[string]any:
 		if ref, ok := refOf(v); ok {
-			return p.collectRef(ref, depth, acc)
+			return p.collectRef(ref, v, depth, acc)
 		}
 		acc.value(depth)
 		for _, child := range v {
@@ -248,24 +248,47 @@ func (p *resolvePass) collect(node any, depth int, acc *expansion) error {
 	return nil
 }
 
-// collectRef reads the $ref ref, met at depth. One that is left as written is a
-// value of its own; any other is an edge to its target.
-func (p *resolvePass) collectRef(ref string, depth int, acc *expansion) error {
+// collectRef reads the $ref ref, held by node and met at depth. One that is left
+// as written is a value of its own with every value written beside it, as leave
+// counts it; any other is an edge to its target.
+func (p *resolvePass) collectRef(ref string, node map[string]any, depth int, acc *expansion) error {
 	p.refs++
-	if ref == "#" {
-		acc.value(depth)
-		return nil
+	if ref != "#" {
+		target, err := p.lookup(ref)
+		if err != nil {
+			return err
+		}
+		if target != nil {
+			p.edges = append(p.edges, searchEdge{to: p.targetAt(target), depth: depth})
+			return nil
+		}
 	}
-	target, err := p.lookup(ref)
-	if err != nil {
-		return err
+	acc.value(depth)
+	for k, v := range node {
+		if k != jsonKeyRef {
+			collectWritten(v, depth+1, p.r.maxRefDepth, acc)
+		}
 	}
-	if target == nil {
-		acc.value(depth)
-		return nil
-	}
-	p.edges = append(p.edges, searchEdge{to: p.targetAt(target), depth: depth})
 	return nil
+}
+
+// collectWritten adds node, at depth, and every value it holds as written to
+// acc, reading no value past maxDepth.
+func collectWritten(node any, depth, maxDepth int, acc *expansion) {
+	acc.value(depth)
+	if depth > maxDepth {
+		return
+	}
+	switch v := node.(type) {
+	case map[string]any:
+		for _, child := range v {
+			collectWritten(child, depth+1, maxDepth, acc)
+		}
+	case []any:
+		for _, child := range v {
+			collectWritten(child, depth+1, maxDepth, acc)
+		}
+	}
 }
 
 // targetAt returns the position of target in infos, adding it unvisited the
@@ -474,13 +497,13 @@ func (p *resolvePass) replace(ref map[string]any, depth int) (any, error) {
 	target := p.targets[written]
 	if written == "#" || target == nil {
 		p.circular = p.circular || written == "#"
-		return p.leave(ref), p.count(1)
+		return p.leave(ref, depth)
 	}
 	at := p.info[mapID(target)]
 	info := &p.infos[at]
 	if info.expanding {
 		p.circular = true
-		return p.leave(ref), p.count(1)
+		return p.leave(ref, depth)
 	}
 	if _, ok := refOf(target); ok {
 		if !info.cyclic {
@@ -526,7 +549,7 @@ func (p *resolvePass) replaceChain(at, depth int) (any, error) {
 		// The last link refers to "#" or to nothing an object is found at.
 		written, _ := refOf(p.maps[last])
 		p.circular = p.circular || written == "#"
-		return p.leave(p.maps[last]), p.count(1)
+		return p.leave(p.maps[last], depth+links)
 	}
 	end := p.edges[t.first].to
 	target, info := p.maps[end], &p.infos[end]
@@ -572,15 +595,59 @@ func (p *resolvePass) chainEnd(at int) (last, links int) {
 	return last, links
 }
 
-// leave returns ref, an object holding a $ref that is left in place, as written.
-// Keys beside the $ref are copied: they are never resolved, but a part of them
-// may be the target of another $ref and be resolved in place, and the copy keeps
-// both the value as written and the resolved document free of cycles.
-func (p *resolvePass) leave(ref map[string]any) any {
-	if !p.building || len(ref) == 1 {
-		return ref
+// leave returns ref, an object holding a $ref that is left in place at depth,
+// as written. Keys beside the $ref are copied at each use: they are never
+// resolved, but a part of them may be the target of another $ref and be
+// resolved in place, and the copy keeps both the value as written and the
+// resolved document free of cycles. Counting therefore counts ref as one value
+// with every value written beside its $ref, held to the depth limit like any
+// other, so the node limit sees each copy before it is made.
+func (p *resolvePass) leave(ref map[string]any, depth int) (any, error) {
+	if p.building {
+		if len(ref) == 1 {
+			return ref, nil
+		}
+		return deepCopyJSONValue(ref), nil
 	}
-	return deepCopyJSONValue(ref)
+	if err := p.count(1); err != nil {
+		return ref, err
+	}
+	for k, v := range ref {
+		if k == jsonKeyRef {
+			continue
+		}
+		if err := p.countWritten(v, depth+1); err != nil {
+			return ref, err
+		}
+	}
+	return ref, nil
+}
+
+// countWritten counts node, which sits at depth, and every value it holds as
+// written, following it only to the depth limit, a value past it counting as
+// one.
+func (p *resolvePass) countWritten(node any, depth int) error {
+	if err := p.count(1); err != nil {
+		return err
+	}
+	if p.deep(depth) {
+		return nil
+	}
+	switch v := node.(type) {
+	case map[string]any:
+		for _, child := range v {
+			if err := p.countWritten(child, depth+1); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if err := p.countWritten(child, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // ensureResolved resolves target, which is not cyclic, in place, once. Counting

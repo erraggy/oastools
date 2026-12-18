@@ -34,7 +34,8 @@ import (
 // replaces a $ref one level below where the $ref sat. With a cut, it counts
 // the values the way the node limit counts them when the document passes the
 // depth limit: following the document only to the cut, with a value past it
-// counted as one.
+// counted as one. A $ref left in place is one value with every value written
+// beside it, each at its depth, since those are copied at each use.
 type refOracle struct {
 	r        *RefResolver
 	root     map[string]any
@@ -127,18 +128,15 @@ func (o *refOracle) ref(ref map[string]any, depth int) any {
 	written, _ := refOf(ref)
 	if written == "#" {
 		o.circular = true
-		o.values++
-		return deepCopyJSONValue(ref)
+		return o.leave(ref, depth)
 	}
 	target := o.target(written)
 	if target == nil {
-		o.values++
-		return deepCopyJSONValue(ref)
+		return o.leave(ref, depth)
 	}
 	if slices.ContainsFunc(o.path, func(m map[string]any) bool { return mapID(m) == mapID(target) }) {
 		o.circular = true
-		o.values++
-		return deepCopyJSONValue(ref)
+		return o.leave(ref, depth)
 	}
 	o.path = append(o.path, target)
 	defer func() { o.path = o.path[:len(o.path)-1] }()
@@ -146,6 +144,36 @@ func (o *refOracle) ref(ref map[string]any, depth int) any {
 		return o.ref(next, depth+1)
 	}
 	return o.walk(target, depth+1)
+}
+
+// leave counts ref, an object holding a $ref left in place at depth, as one
+// value with every value written beside it, and returns a copy of it.
+func (o *refOracle) leave(ref map[string]any, depth int) any {
+	o.values++
+	for _, k := range slices.Sorted(maps.Keys(ref)) {
+		if k != jsonKeyRef {
+			o.written(ref[k], depth+1)
+		}
+	}
+	return deepCopyJSONValue(ref)
+}
+
+// written counts node, at depth, and every value it holds as written.
+func (o *refOracle) written(node any, depth int) {
+	o.maxDepth = max(o.maxDepth, depth)
+	if o.past(depth) {
+		return
+	}
+	switch v := node.(type) {
+	case map[string]any:
+		for _, child := range v {
+			o.written(child, depth+1)
+		}
+	case []any:
+		for _, child := range v {
+			o.written(child, depth+1)
+		}
+	}
 }
 
 func (o *refOracle) target(ref string) map[string]any {
@@ -162,16 +190,17 @@ func (o *refOracle) target(ref string) map[string]any {
 }
 
 // countValues counts the values in v the way resolution counts them against
-// the node limit: an object holding a $ref is one value.
+// the node limit: an object holding a $ref is one value with every value
+// written beside it.
 func countValues(v any) int64 {
 	switch v := v.(type) {
 	case map[string]any:
-		if _, ok := refOf(v); ok {
-			return 1
-		}
+		_, isRef := refOf(v)
 		n := int64(1)
-		for _, child := range v {
-			n += countValues(child)
+		for k, child := range v {
+			if !isRef || k != jsonKeyRef {
+				n += countValues(child)
+			}
 		}
 		return n
 	case []any:
@@ -420,6 +449,107 @@ func TestResolveReadsADeepDocumentOnlyToTheDepthLimit(t *testing.T) {
 		value = list[0]
 	}
 	assert.Equal(t, "leaf", value, "the document comes back as written")
+}
+
+// refBesideSiblings returns a document whose schema X is a $ref to "#" with a
+// map of entries values beside it, used by uses properties of U.
+func refBesideSiblings(entries, uses int) (doc, props map[string]any) {
+	sibling := make(map[string]any, entries)
+	for i := range entries {
+		sibling[fmt.Sprintf("k%d", i)] = map[string]any{"v": i}
+	}
+	props = make(map[string]any, uses)
+	for i := range uses {
+		props[fmt.Sprintf("u%d", i)] = map[string]any{"$ref": "#/components/schemas/X"}
+	}
+	return map[string]any{"components": map[string]any{"schemas": map[string]any{
+		"X": map[string]any{"$ref": "#", "x-sibling": sibling},
+		"U": map[string]any{"properties": props},
+	}}}, props
+}
+
+// A $ref left in place keeps the keys beside it, and they are copied at each
+// use, so the count holds each use to every value written beside the $ref. A
+// sibling of 5,000 entries used 400 times passes a node limit the document as
+// written is well within, and the document comes back as written having copied
+// nothing.
+func TestResolveCountsTheSiblingsOfARefLeftInPlace(t *testing.T) {
+	const entries, uses, limit = 5000, 400, 20_000
+	for _, shallow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ShallowCopy=%v", shallow), func(t *testing.T) {
+			doc, props := refBesideSiblings(entries, uses)
+			r := NewRefResolver("", 0, 0, 0)
+			r.ShallowCopy = shallow
+			r.SetMaxResolvedNodes(limit)
+
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			err := r.ResolveAllRefs(doc)
+			runtime.ReadMemStats(&after)
+
+			var limitErr *oaserrors.ResourceLimitError
+			require.ErrorAs(t, err, &limitErr)
+			assert.Equal(t, "resolved_nodes", limitErr.ResourceType)
+			for name, use := range props {
+				require.Equal(t, map[string]any{"$ref": "#/components/schemas/X"}, use, name)
+			}
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(siblingCountBytesBound))
+		})
+	}
+}
+
+// siblingCountBytesBound bounds the bytes counting refBesideSiblings(5000, 400)
+// may allocate. Counting it takes about 17 KB; copying the sibling at every use
+// takes about 770 MB.
+const siblingCountBytesBound = 64 << 10
+
+// A $ref left in place with a small map beside it is copied at each use, as
+// written. It counts as one value with each value beside it: X, x-sibling, k0,
+// its v, k1 and its v make six, where X is declared and at each of the three
+// uses, and with the document, components, schemas, U and properties the
+// resolved document holds 29.
+func TestResolveLeavesARefWithSiblingsAsWritten(t *testing.T) {
+	want := map[string]any{"$ref": "#", "x-sibling": map[string]any{
+		"k0": map[string]any{"v": 0},
+		"k1": map[string]any{"v": 1},
+	}}
+	for _, shallow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ShallowCopy=%v", shallow), func(t *testing.T) {
+			doc, props := refBesideSiblings(2, 3)
+			r := NewRefResolver("", 0, 0, 0)
+			r.ShallowCopy = shallow
+			r.SetMaxResolvedNodes(29)
+			require.NoError(t, r.ResolveAllRefs(doc))
+			assert.True(t, r.HasCircularRefs())
+			for name, use := range props {
+				assert.Equal(t, want, use, name)
+			}
+
+			doc, props = refBesideSiblings(2, 3)
+			r.SetMaxResolvedNodes(28)
+			var limitErr *oaserrors.ResourceLimitError
+			require.ErrorAs(t, r.ResolveAllRefs(doc), &limitErr)
+			assert.Equal(t, "resolved_nodes", limitErr.ResourceType)
+			for name, use := range props {
+				assert.Equal(t, map[string]any{"$ref": "#/components/schemas/X"}, use, name)
+			}
+		})
+	}
+}
+
+// Values beside a $ref left in place are held to the depth limit like any
+// other. u0 sits five levels below the document and the X left in place there
+// one more, as a $ref inlined is a level, so the value of k0's v sits at nine.
+func TestResolveHoldsTheSiblingsOfARefLeftInPlaceToTheDepthLimit(t *testing.T) {
+	doc, _ := refBesideSiblings(1, 1)
+	require.NoError(t, NewRefResolver("", 9, 0, 0).ResolveAllRefs(doc))
+
+	doc, props := refBesideSiblings(1, 1)
+	var limitErr *oaserrors.ResourceLimitError
+	require.ErrorAs(t, NewRefResolver("", 8, 0, 0).ResolveAllRefs(doc), &limitErr)
+	assert.Equal(t, "ref_depth", limitErr.ResourceType)
+	assert.Equal(t, map[string]any{"$ref": "#/components/schemas/X"}, props["u0"])
 }
 
 // resolveAllocBound bounds what resolving a document that passes the node

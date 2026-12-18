@@ -198,18 +198,26 @@
 // Inlining copies a $ref's target at every use, so a small document can expand
 // exponentially. When the resolved document would hold more than
 // [MaxResolvedNodes] values (see [WithMaxResolvedNodes]), would nest deeper than
-// the reference depth limit (see [WithMaxRefDepth]), or would need more external
-// documents than may be cached, the document is returned exactly as written,
-// with a warning in result.Warnings naming the limit. It is never returned
-// partly inlined.
+// the reference depth limit (see [WithMaxRefDepth]), or would use more external
+// documents than the document limit allows (see [WithMaxCachedDocuments]), the
+// document is returned exactly as written, with a warning in result.Warnings
+// naming the limit. It is never returned partly inlined.
 //
 // The values are counted before anything is copied, as the resolved document
-// would hold them. A $ref left in place is one value, whatever keys are
-// written beside it. The count follows the document only as deep as the depth
-// limit, and a value past it counts as one, so a document past both limits
-// reports the node limit when the values within the depth limit pass it, and
-// the depth limit otherwise. Either way the count stops at the node limit,
-// and it reads one value for each value it counts, except that a chain of
+// would hold them. A $ref left in place is copied at each use with the keys
+// written beside it, so it counts as one value with every value beside it, and
+// those values are held to the depth limit like any other. In
+//
+//	X:
+//	  $ref: '#'
+//	  x-note: {a: 1, b: 2}
+//
+// X counts four values (X, x-note, a and b) where it is declared and at each
+// use. The count follows the document only as deep as the depth limit, and a
+// value past it counts as one, so a document past both limits reports the node
+// limit when the values within the depth limit pass it, and the depth limit
+// otherwise. Either way the count stops at the node limit, and it reads one
+// value for each value it counts, except that a chain of
 // references (a $ref to a $ref) that leads to a cycle is followed one link at a
 // time at each use, so a use of one costs up to the depth limit in links. Any
 // other chain is read once, whether it ends in a schema, in a $ref left as
