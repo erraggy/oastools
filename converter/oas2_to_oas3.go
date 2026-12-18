@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -54,7 +55,8 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 		}
 
 		// Convert definitions to schemas
-		for name, schema := range src.Definitions {
+		for _, name := range maputil.SortedKeys(src.Definitions) {
+			schema := src.Definitions[name]
 			dst.Components.Schemas[renames.schemaName(name)] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", renames.schemaName(name)))
 		}
 
@@ -63,7 +65,8 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 		c.convertOAS2ParameterDefinitions(src, dst, result)
 
 		// Convert responses
-		for name, response := range src.Responses {
+		for _, name := range maputil.SortedKeys(src.Responses) {
+			response := src.Responses[name]
 			dst.Components.Responses[renames.responseName(name)] = c.convertOAS2ResponseToOAS3Old(response, src.Produces, "", targetVersion, result, fmt.Sprintf("components.responses.%s", renames.responseName(name)))
 		}
 
@@ -72,7 +75,8 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	}
 
 	// Convert paths
-	for pathPattern, pathItem := range src.Paths {
+	for _, pathPattern := range maputil.SortedKeys(src.Paths) {
+		pathItem := src.Paths[pathPattern]
 		if pathItem == nil {
 			continue
 		}
@@ -458,7 +462,8 @@ func (c *Converter) convertParameters(params []*parser.Parameter, result *Conver
 
 // convertSecurityDefinitions converts OAS 2.0 securityDefinitions to OAS 3.x components.securitySchemes
 func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *parser.OAS3Document, renames *componentRenames, result *ConversionResult) {
-	for name, secDef := range src.SecurityDefinitions {
+	for _, name := range maputil.SortedKeys(src.SecurityDefinitions) {
+		secDef := src.SecurityDefinitions[name]
 		if secDef == nil {
 			continue
 		}

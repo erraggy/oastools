@@ -9,8 +9,10 @@ package converter
 import (
 	"cmp"
 	"fmt"
+	"reflect"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -62,6 +64,8 @@ type oas2TypedValue struct {
 	MultipleOf       *float64
 	Items            *parser.Items
 	CollectionFormat string
+	// Extra holds the extensions of the schema the value was read from.
+	Extra map[string]any
 }
 
 func oas2TypedValueOfHeader(h *parser.Header) oas2TypedValue {
@@ -207,7 +211,9 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	if header.Schema != nil {
 		schema := c.convertOAS3InlineSchemaToOAS2(header.Schema, "Header", result, path)
 		if schema != nil {
-			c.oas2TypedValueFromSchema(schema, "Header", result, path).applyToHeader(converted)
+			value := c.oas2TypedValueFromSchema(schema, "Header", result, path)
+			value.applyToHeader(converted)
+			c.mergeInlineExtensions(&converted.Extra, value.Extra, "Header", result, path)
 			if converted.Type == "" {
 				c.addIssueWithContext(result, path,
 					"Header schema has no type OAS 2.0 can name",
@@ -237,6 +243,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	c.flagToExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
 	converted.Example = deepCopyValue(header.Example)
 	c.exampleToExtension(&converted.Extra, &converted.Example, result, path)
+	c.reportDroppedExamples(len(header.Examples), "header", result, path)
 
 	// 'type' is required on an OAS 2.0 Header Object, and several paths reach
 	// here without one. Applied once so no branch can skip it.
@@ -309,6 +316,7 @@ func (c *Converter) oas2ItemsFromSchema(schema *parser.Schema, subject string, r
 		MinItems:    elem.MinItems,
 		UniqueItems: elem.UniqueItems,
 		MultipleOf:  elem.MultipleOf,
+		Extra:       inlineExtensions(elem.Extra),
 	}
 	items.ExclusiveMaximum, items.Maximum = c.oas2ExclusiveBound(elem.ExclusiveMaximum, items.Maximum, fieldExclusiveMaximum, result, path)
 	items.ExclusiveMinimum, items.Minimum = c.oas2ExclusiveBound(elem.ExclusiveMinimum, items.Minimum, fieldExclusiveMinimum, result, path)
@@ -380,6 +388,7 @@ func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject stri
 		MinItems:    schema.MinItems,
 		UniqueItems: schema.UniqueItems,
 		MultipleOf:  schema.MultipleOf,
+		Extra:       inlineExtensions(schema.Extra),
 	}
 	v.ExclusiveMaximum, v.Maximum = c.oas2ExclusiveBound(schema.ExclusiveMaximum, v.Maximum, fieldExclusiveMaximum, result, path)
 	v.ExclusiveMinimum, v.Minimum = c.oas2ExclusiveBound(schema.ExclusiveMinimum, v.Minimum, fieldExclusiveMinimum, result, path)
@@ -387,6 +396,48 @@ func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject stri
 		v.Items = c.oas2ItemsFromSchema(schema, subject, result, path)
 	}
 	return v
+}
+
+// inlineExtensions copies the extensions of a schema OAS 2.0 declares inline,
+// for the object that declares it. Only the x- keys come across, since the
+// objects OAS 2.0 declares a value on take no other key, and the marks a $ref
+// follows stay behind: they name the schema, which the output does not hold.
+func inlineExtensions(extra map[string]any) map[string]any {
+	var out map[string]any
+	for key, value := range extra {
+		if !strings.HasPrefix(key, "x-") || strings.HasPrefix(key, refMarkPrefix) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]any, len(extra))
+		}
+		out[key] = parser.DeepCopyExtensionValue(value)
+	}
+	return out
+}
+
+// mergeInlineExtensions adds the extensions of the schema a parameter or header
+// was read from to its own. One it already holds with another value is kept,
+// and the schema's is reported.
+func (c *Converter) mergeInlineExtensions(dst *map[string]any, from map[string]any, subject string, result *ConversionResult, path string) {
+	if len(from) == 0 {
+		return
+	}
+	if *dst == nil {
+		*dst = from
+		return
+	}
+	for _, key := range maputil.SortedKeys(from) {
+		if held, present := (*dst)[key]; present {
+			if !reflect.DeepEqual(held, from[key]) {
+				c.addIssueWithContext(result, path,
+					fmt.Sprintf("Schema extension '%s' left out: the %s holds another value for it", key, strings.ToLower(subject)),
+					"OAS 2.0 declares the value on the "+strings.ToLower(subject)+" itself, which can hold the extension once")
+			}
+			continue
+		}
+		(*dst)[key] = from[key]
+	}
 }
 
 func (v oas2TypedValue) applyToHeader(h *parser.Header) {

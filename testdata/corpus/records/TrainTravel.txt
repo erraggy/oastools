@@ -22,8 +22,8 @@ output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 3  warning 56  info 34
-  messages 93  kinds 19
+issues: critical 3  warning 57  info 34
+  messages 94  kinds 20
   17 x warning components: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
   13 x warning tags[]: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
   11 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
@@ -40,10 +40,11 @@ issues: critical 3  warning 56  info 34
   1 x critical paths: QUERY method is OAS 3.2+ only and cannot be converted to OAS 2.0
   1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
   1 x info components: Inlined component header ref #/components/headers/Retry-After
+  1 x warning components: '_' dropped, with 2 named example(s): an OAS 2.0 header has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
-  sha256 of all 93 lines 7af29f6ae20eb9f11411b20df151f60a4cf2989a51b3a056ccf027cacfdb8642
+  sha256 of all 94 lines d60eb8e86645eebfcd3fb90acc129c2e89a67324a58a988dc4312b57f55b41f9
 output sha256 88d4396def9c4515ac5ce5a72f1fd53be3f2180ea41db9f02c52bc06cd3f1a7d
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0

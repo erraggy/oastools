@@ -36,7 +36,8 @@
 // OAS 2.0. Additionally, OAS 3.x schema keywords that lack OAS 2.0 equivalents
 // (if/then/else, prefixItems, contains, propertyNames) are detected and emit
 // warnings during downgrade. See the examples in example_test.go for handling
-// issues.
+// issues. A document gives the same issues in the same order on every run,
+// though it holds its components, paths and properties in maps.
 //
 // # Security Schemes OAS 2.0 Cannot Define
 //
@@ -101,8 +102,21 @@
 // A value that is not a boolean, and an extension contradicting the keyword
 // beside it, are left as written and reported. false says what no keyword says,
 // so it is removed. Each change is reported as info. Converting to OAS 2.0, a
-// schema declared inline (a parameter outside the body, a header) carries no
-// extension, so its keywords are dropped and reported.
+// schema declared inline (a parameter outside the body, a header, an Items
+// Object) has no keywords for these, so they are dropped and reported, while its
+// extensions are carried to the object declaring it. A parameter's or header's
+// examples map has no OAS 2.0 field and is reported as dropped. One of the four
+// extensions in an OAS 3.x source, where it means nothing, is left as written
+// and reported where OAS 2.0 would read it as a keyword the source does not say.
+//
+// OAS 2.0 and 3.0 ignore every keyword beside a $ref, and OAS 3.1 applies
+// them, so one that can refuse a value is dropped with a warning wherever the
+// output would apply it; annotations such as description are kept:
+//
+//	# OAS 2.0
+//	code: {$ref: '#/definitions/Str', minLength: 3}
+//	# OAS 3.1, with a warning at code.minLength
+//	code: {$ref: '#/components/schemas/Str'}
 //
 // # Array Serialization
 //

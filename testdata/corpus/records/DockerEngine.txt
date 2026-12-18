@@ -33,13 +33,15 @@ output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 50  info 0
-  messages 50  kinds 4
+issues: critical 0  warning 171  info 0
+  messages 171  kinds 6
+  119 x warning components: '_' left as written, which OAS 2.0 reads as admitting null though the source does not say so (context: OAS 3.x gives the extension no meaning. Remove it if that is not meant)
   22 x warning paths: Response has multiple media types (2) and none carries a schema (context: No source schema was kept. The media types are listed in '_', and an OAS 2.0 response may carry none)
   15 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   12 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
+  2 x warning paths: '_' left as written, which OAS 2.0 reads as admitting null though the source does not say so (context: OAS 3.x gives the extension no meaning. Remove it if that is not meant)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 50 lines e3ba7d7b9f5e256bfbc3f9cd386f636b0b46fcd32daf1cd6900e1c2fc5ca5693
+  sha256 of all 171 lines 0e676b43c5748ffd011e60bf1a6183178480da39707d3ba1d5901a3a8a4e0f1e
 output sha256 2341556b88cebd66c087510e97ec13a3286689838eec6a0fba771463750400c6
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0

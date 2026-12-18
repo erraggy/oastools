@@ -33,47 +33,50 @@ output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
-issues: critical 0  warning 1  info 125
-  messages 126  kinds 7
+issues: critical 0  warning 3  info 125
+  messages 128  kinds 8
   107 x info components: '_' replaced by '_' (context: OAS 3.0.3 has no '_')
   11 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.0.3 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
   3 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
   2 x info paths: '_' replaced by '_' (context: OAS 3.0.3 has no '_')
+  2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and the '_' that '_' becomes would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info components: '_' dropped: the schema has no type, $ref or composition, so it already admits null (context: OAS 3.0.3 has no '_')
   1 x info servers: No host specified in OAS 2.0 document, using default server
   1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
-  sha256 of all 126 lines 1a3d5f259f648feba38df8ff21743933b8e6faa483fc21e48a4ae09f3d344d26
-output sha256 c97ec48fc4991c2b1f0ffc2421dc496e1ecd65d4ab6cbf5f58c64c6706385a03
+  sha256 of all 128 lines 1064f273e709a8e0a07129bfd0e93352f6be38f542963181395227ffcc50057b
+output sha256 3dc5349302b2be7b5489abf83c51ce5add842f1afa9e07f8d116a18ac8dba230
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.1.0
-issues: critical 0  warning 1  info 125
-  messages 126  kinds 7
+issues: critical 0  warning 3  info 125
+  messages 128  kinds 8
   107 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_')
   11 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.1.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
   3 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
   2 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_')
+  2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info components: '_' dropped: the schema has no type, $ref or composition, so it already admits null (context: OAS 3.1.0 has no '_')
   1 x info servers: No host specified in OAS 2.0 document, using default server
   1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
-  sha256 of all 126 lines 701b93e538a80d0650e43e73c4bb678d4cb917fb30a416e1350c6724c6633335
-output sha256 c26f584fae6b7a959726bd6f868f9d72fc6d46553c3692e3b4dac472a1268bde
+  sha256 of all 128 lines f9d7f5d7634c40dab97487fc39a906234b9ba1c1fbda8204c1c086a1a6f3883e
+output sha256 b242948174039bde82b534f83fa9d4befa658f11fdc5816af2fa5caa9f870ddf
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.2.0
-issues: critical 0  warning 1  info 125
-  messages 126  kinds 7
+issues: critical 0  warning 3  info 125
+  messages 128  kinds 8
   107 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_')
   11 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.2.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
   3 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
   2 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_')
+  2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info components: '_' dropped: the schema has no type, $ref or composition, so it already admits null (context: OAS 3.2.0 has no '_')
   1 x info servers: No host specified in OAS 2.0 document, using default server
   1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
-  sha256 of all 126 lines 597a581c47b9afea4ba27f69d81605904e45b1451fb36999a8f9515a4d515355
-output sha256 272d1ac3af01c55c94593a7ec4db55685d9423df816d32ef9c9e63c1202e2b4a
+  sha256 of all 128 lines 4b207b34047585febcea037c5bce06da9c7a8dc5a8ea8fa460ab66e4c4e30598
+output sha256 e357ecf97ac10a2ebf0751652c791a4582733cdb71f95bd87c2a303ad052361d
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

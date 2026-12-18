@@ -12,9 +12,11 @@
 package converter
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -42,24 +44,43 @@ func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schem
 	return found
 }
 
+// extensionsBesideRefApply decides what x-nullable, x-write-only and
+// x-deprecated beside a $ref in an OAS 2.0 schema mean. OAS 2.0 ignores every
+// keyword beside a $ref, which is why the builder writes them beside
+// `allOf: [{$ref}]`, while go-swagger writes them beside a bare $ref meaning
+// that they apply. With true they are converted as they are anywhere else; with
+// false they are left as written, with a warning. This is the one place the two
+// readings differ.
+var extensionsBesideRefApply = true
+
 // keywordsFromOAS2Extensions replaces, in schema and everything nested in it,
 // each of x-nullable, x-write-only and x-deprecated with the keyword the target
 // version has for it.
 func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *ConversionResult, path string) {
-	found := schemasHolding(schema, path, func(s *parser.Schema) bool {
-		if len(s.Extra) == 0 {
-			return false
-		}
-		_, nullable := s.Extra[schemautil.ExtensionNullable]
-		_, writeOnly := s.Extra[schemautil.ExtensionWriteOnly]
-		_, deprecated := s.Extra[schemautil.ExtensionDeprecated]
-		return nullable || writeOnly || deprecated
-	})
+	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
 	for _, p := range slices.Backward(found) {
+		if p.schema.Ref != "" && !extensionsBesideRefApply {
+			c.addIssueWithContext(result, p.at,
+				"Extension beside a $ref left as written",
+				"OAS 2.0 ignores every keyword beside a $ref. Move the $ref into an 'allOf' if the extension is meant to apply")
+			continue
+		}
 		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
 		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
 		c.nullFromExtension(p.schema, result, p.at)
 	}
+}
+
+// holdsOAS2KeywordExtension reports whether s holds x-nullable, x-write-only
+// or x-deprecated.
+func holdsOAS2KeywordExtension(s *parser.Schema) bool {
+	if len(s.Extra) == 0 {
+		return false
+	}
+	_, nullable := s.Extra[schemautil.ExtensionNullable]
+	_, writeOnly := s.Extra[schemautil.ExtensionWriteOnly]
+	_, deprecated := s.Extra[schemautil.ExtensionDeprecated]
+	return nullable || writeOnly || deprecated
 }
 
 // extensionFlag reads the boolean extension key from extra. It reports a value
@@ -72,7 +93,7 @@ func (c *Converter) extensionFlag(extra map[string]any, key string, result *Conv
 	value, ok = v.(bool)
 	if !ok {
 		c.addIssueWithContext(result, at,
-			fmt.Sprintf("'%s' is %v, not true or false; left as an extension", key, v),
+			fmt.Sprintf("'%s' is %s, not true or false; left as an extension", key, renderValue(v)),
 			fmt.Sprintf("Only a boolean '%s' says what an OAS %s keyword can, so none is written", key, result.TargetVersion))
 	}
 	return value, ok
@@ -145,17 +166,39 @@ func (c *Converter) nullFromExtension(s *parser.Schema, result *ConversionResult
 		c.addInfoWithContext(result, at, "'x-nullable: true' replaced by 'null' in 'type'", context)
 	case widened:
 		c.addInfoWithContext(result, at, "'x-nullable: true' replaced by 'nullable: true'", context)
+	case enumRefusesNull(s):
+		c.addInfoWithContext(result, at,
+			"'x-nullable: true' dropped: the schema has no type, $ref or composition to widen, and 'enum' has no null member, so null is not accepted in either version",
+			context+". Add null to 'enum' if it is meant to be accepted")
+		return
 	default:
 		c.addInfoWithContext(result, at,
 			"'x-nullable: true' dropped: the schema has no type, $ref or composition, so it already admits null",
 			context)
 		return
 	}
-	if len(s.Enum) > 0 && !slices.Contains(s.Enum, nil) {
+	if enumRefusesNull(s) {
 		c.addInfoWithContext(result, at,
 			"'enum' has no null member, so null is still not accepted",
 			"This matches OAS 2.0, where the enum still applies to null. Add null to 'enum' if it is meant to be accepted")
 	}
+}
+
+// enumRefusesNull reports whether s has an enum that leaves null out.
+func enumRefusesNull(s *parser.Schema) bool {
+	return len(s.Enum) > 0 && !slices.Contains(s.Enum, nil)
+}
+
+// renderValue writes an extension's value as the document would: a string
+// quoted, null as null.
+func renderValue(v any) string {
+	var text strings.Builder
+	enc := json.NewEncoder(&text)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return fmt.Sprint(v)
+	}
+	return strings.TrimSuffix(text.String(), "\n")
 }
 
 // exampleFromExtension replaces x-example in extra with example, held in field.
@@ -187,7 +230,8 @@ func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, result *Co
 		if s.Ref != "" && !siblings {
 			return false
 		}
-		return s.Nullable || s.WriteOnly || s.Deprecated || len(s.AnyOf) == 2 || typeListHoldsNull(s.Type)
+		return s.Nullable || s.WriteOnly || s.Deprecated || len(s.AnyOf) == 2 || typeListHoldsNull(s.Type) ||
+			holdsOAS2KeywordExtension(s)
 	})
 	for _, p := range slices.Backward(found) {
 		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
@@ -201,11 +245,14 @@ func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, result *Co
 // as written.
 func (c *Converter) flagToExtension(extra *map[string]any, key, keyword string, field *bool, result *ConversionResult, at string) {
 	if !*field {
+		if (*extra)[key] == true {
+			c.reportGainedMeaning(fmt.Sprintf("'%s: true'", key), fmt.Sprintf("'%s: true'", keyword), result, at)
+		}
 		return
 	}
 	if v, present := (*extra)[key]; present && v != true {
 		c.addIssueWithContext(result, at,
-			fmt.Sprintf("'%s: true' cannot be written as '%s', which already holds %v; left as written", keyword, key, v),
+			fmt.Sprintf("'%s: true' cannot be written as '%s', which already holds %s; left as written", keyword, key, renderValue(v)),
 			fmt.Sprintf("OAS 2.0 has no '%s' keyword. Remove the one that is wrong", keyword))
 		return
 	}
@@ -221,16 +268,15 @@ func (c *Converter) flagToExtension(extra *map[string]any, key, keyword string, 
 
 // nullAnyOfMember returns the member of an anyOf of two that is not the schema
 // admitting only null, or nil when the anyOf is not of that shape.
-func (c *Converter) nullAnyOfMember(anyOf []*parser.Schema) *parser.Schema {
+//
+// The members are read as they are, marks included, so a null member that a
+// $ref names is not one: the anyOf is then left as written, and the $ref keeps
+// its target.
+func nullAnyOfMember(anyOf []*parser.Schema) *parser.Schema {
 	if len(anyOf) != 2 || anyOf[0] == nil || anyOf[1] == nil {
 		return nil
 	}
-	isNull := func(s *parser.Schema) bool {
-		if c.moved != nil {
-			s = c.moved.unmarked(s)
-		}
-		return schemautil.IsNullOnly(s)
-	}
+	isNull := schemautil.IsNullOnly
 	switch {
 	case isNull(anyOf[1]) && !isNull(anyOf[0]):
 		return anyOf[0]
@@ -250,7 +296,7 @@ func (c *Converter) nullAnyOfMember(anyOf []*parser.Schema) *parser.Schema {
 // without one it had no effect, and it is dropped as in the 3.0 to 3.1
 // conversion.
 func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, at string) {
-	member := c.nullAnyOfMember(s.AnyOf)
+	member := nullAnyOfMember(s.AnyOf)
 	types := schemautil.GetSchemaTypes(s)
 	typeNull := len(types) > 1 && slices.Contains(types, "null")
 	if s.Nullable && len(types) == 0 {
@@ -260,11 +306,14 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 			"OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object")
 	}
 	if !s.Nullable && !typeNull && member == nil {
+		if s.Extra[schemautil.ExtensionNullable] == true {
+			c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
+		}
 		return
 	}
 	if v, present := s.Extra[schemautil.ExtensionNullable]; present && v != true {
 		c.addIssueWithContext(result, at,
-			fmt.Sprintf("Schema admits null, which cannot be written as 'x-nullable', which already holds %v; left as written", v),
+			fmt.Sprintf("Schema admits null, which cannot be written as 'x-nullable', which already holds %s; left as written", renderValue(v)),
 			"OAS 2.0 has no keyword for null. Remove the one that is wrong")
 		return
 	}
@@ -308,6 +357,16 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	c.addInfoWithContext(result, at, written, "OAS 2.0 has no keyword for null")
 }
 
+// reportGainedMeaning reports an extension an OAS 3.x source writes where it
+// says nothing, but where OAS 2.0 reads it as a keyword. It is left as written,
+// as this package leaves what it cannot convert, and the report says what the
+// output now means that the source did not.
+func (c *Converter) reportGainedMeaning(extension, meaning string, result *ConversionResult, at string) {
+	c.addIssueWithContext(result, at,
+		fmt.Sprintf("%s left as written, which OAS 2.0 reads as %s though the source does not say so", extension, meaning),
+		"OAS 3.x gives the extension no meaning. Remove it if that is not meant")
+}
+
 // onlyAllOf reports whether s holds an allOf and nothing else.
 func onlyAllOf(s parser.Schema) bool {
 	s.AllOf = nil
@@ -327,6 +386,9 @@ func stringsToAny(types []string) []any {
 // already there that says otherwise is reported, and both are left as written.
 func (c *Converter) exampleToExtension(extra *map[string]any, field *any, result *ConversionResult, at string) {
 	if *field == nil {
+		if v := (*extra)[schemautil.ExtensionExample]; v != nil {
+			c.reportGainedMeaning("'x-example'", "the example", result, at)
+		}
 		return
 	}
 	if v, present := (*extra)[schemautil.ExtensionExample]; present && !reflect.DeepEqual(v, *field) {
@@ -341,6 +403,18 @@ func (c *Converter) exampleToExtension(extra *map[string]any, field *any, result
 	(*extra)[schemautil.ExtensionExample] = *field
 	*field = nil
 	c.addInfoWithContext(result, at, "'example' written as 'x-example'", "OAS 2.0 has no 'example' here")
+}
+
+// reportDroppedExamples reports the examples map of a parameter or header, which
+// OAS 2.0 has no field for. x-example holds one value, so it cannot hold them
+// without choosing one.
+func (c *Converter) reportDroppedExamples(count int, subject string, result *ConversionResult, path string) {
+	if count == 0 {
+		return
+	}
+	c.addIssueWithContext(result, path,
+		fmt.Sprintf("'examples' dropped, with %d named example(s): an OAS 2.0 %s has no field for them", count, subject),
+		"Give it an 'example' to keep one value, which is written as 'x-example'")
 }
 
 // typeListHoldsNull reports whether typ, a schema's `type`, is a list naming

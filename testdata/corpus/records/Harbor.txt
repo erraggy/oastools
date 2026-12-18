@@ -45,12 +45,14 @@ output validate (not strict): errors 0  warnings 7
 order sha256 806d1f651fb21a727dd8ba28b6fceabf25c5ed5a8427f20ed0c58ff96d9d6da3
 
 == convert 3.1.0
-issues: critical 0  warning 0  info 56
-  messages 56  kinds 2
+issues: critical 0  warning 5  info 56
+  messages 61  kinds 4
   55 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_')
+  3 x warning paths: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
+  2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.1.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
-  sha256 of all 56 lines ce70c1ea7d3d91b4b6ccaa028260cc8dc7106f7e6cdb1d6c5a25d335f02f89a8
-output sha256 9597bebb2b395b2f6583cfb6897f7e17f27d7fb0310cf899283764992fcc097d
+  sha256 of all 61 lines 021dc3b4085afd531e5f5a61761cb9fd3f4611f5abf3feb2f61f26251d3d7c46
+output sha256 fed866ff6d3ba072835ad434c07c9555086c2724a83f1c4922cc37d0bc1afa7b
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
@@ -63,12 +65,14 @@ output validate (not strict): errors 0  warnings 7
 order sha256 a4a1214a4a3616f8a4a6ad54778732484a2812f6b11c9f5f79ca652154dbb990
 
 == convert 3.2.0
-issues: critical 0  warning 0  info 56
-  messages 56  kinds 2
+issues: critical 0  warning 5  info 56
+  messages 61  kinds 4
   55 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_')
+  3 x warning paths: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
+  2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.2.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
-  sha256 of all 56 lines c31770a631e72737be142b56d8e59d114372316c99f3fe0483e97717b68e686f
-output sha256 08276c21e22d7ed3ab7a0a5ff692187f8d7e6cd40e6c59dd1395076c80fc27a6
+  sha256 of all 61 lines cc9693974b2cf6fce16e05cec250f7d2b3dc12d85ddefa50c0869e38be62facd
+output sha256 ed596a62e220687e77786540f38f8932ce41f6af91d4a8e4f396c046d0b6f445
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]

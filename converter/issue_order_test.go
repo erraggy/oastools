@@ -579,3 +579,131 @@ func TestSortIssuesBreaksTiesOnEveryField(t *testing.T) {
 	}
 	assert.Equal(t, map[string]int{fields(want): 50}, seen)
 }
+
+// TestIssueOrderIsTheSameOnEveryRun checks that converting one document gives
+// the same issues in the same order every time, though the document holds its
+// components, paths, response codes, headers and properties in maps.
+func TestIssueOrderIsTheSameOnEveryRun(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    string
+		targets []string
+	}{
+		{
+			name: "from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, type: string, x-deprecated: true, x-example: one}
+      responses:
+        "200": {description: ok, headers: {X-A: {type: string, x-example: a}, X-B: {type: string, x-example: b}}}
+        "201": {description: ok, schema: {type: string, x-nullable: true}}
+        "202": {description: ok, schema: {type: integer, x-nullable: true}}
+  /b:
+    get:
+      responses:
+        "200": {description: ok, schema: {$ref: '#/definitions/A', minLength: 1}}
+  /c:
+    get:
+      responses:
+        "200": {description: ok, schema: {$ref: '#/definitions/B', maxLength: 1}}
+definitions:
+  A:
+    type: object
+    properties:
+      a: {type: string, x-nullable: true}
+      b: {type: string, x-write-only: true}
+      c: {type: string, x-deprecated: true}
+      d: {type: string, x-nullable: "yes"}
+      e: {$ref: '#/definitions/B', pattern: x}
+  B:
+    type: object
+    properties:
+      a: {type: integer, x-nullable: true}
+      b: {type: integer, x-nullable: true}
+  C: {type: string, x-nullable: true}
+  D: {type: string, x-nullable: true}
+responses:
+  R1: {description: r, schema: {type: string, x-nullable: true}}
+  R2: {description: r, schema: {type: string, x-nullable: true}}
+securityDefinitions:
+  k1: {type: apiKey, name: a, in: header, x-a: 1}
+  k2: {type: apiKey, name: b, in: header, x-a: 1}
+`,
+			targets: []string{"3.0.3", "3.1.0"},
+		},
+		{
+			name: "from OAS 3.2",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {$ref: '#/components/headers/A'}
+            X-B: {$ref: '#/components/headers/B'}
+          content:
+            text/plain: {}
+            text/html: {}
+        "201":
+          description: ok
+          content:
+            text/plain: {}
+            text/html: {}
+    additionalOperations:
+      PURGE: {responses: {"200": {description: ok}}}
+      LINK: {responses: {"200": {description: ok}}}
+  /b:
+    get:
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/A'}}}}
+components:
+  headers:
+    A: {schema: {type: string}, deprecated: true}
+    B: {schema: {type: string}, deprecated: true}
+  schemas:
+    A:
+      type: object
+      properties:
+        a: {type: [string, "null"]}
+        b: {type: string, writeOnly: true}
+        c: {type: string, deprecated: true}
+        d: {type: [string, "null"], oneOf: [{minLength: 1}, {maxLength: 0}]}
+    B: {type: [integer, "null"]}
+    C: {type: [integer, "null"]}
+  responses:
+    R1: {description: r, content: {application/json: {schema: {type: [string, "null"]}}}}
+    R2: {description: r, content: {application/json: {schema: {type: [string, "null"]}}}}
+  securitySchemes:
+    s1: {type: http, scheme: bearer}
+    s2: {type: http, scheme: digest}
+`,
+			targets: []string{"2.0", "3.0.3"},
+		},
+	}
+	for _, tt := range tests {
+		for _, target := range tt.targets {
+			t.Run(tt.name+" to "+target, func(t *testing.T) {
+				var first []ConversionIssue
+				for i := range 20 {
+					parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+					require.NoError(t, err)
+					res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(target))
+					require.NoError(t, err)
+					if i == 0 {
+						first = res.Issues
+						require.Greater(t, len(first), 1)
+						continue
+					}
+					require.Equal(t, first, res.Issues, "run %d", i)
+				}
+			})
+		}
+	}
+}

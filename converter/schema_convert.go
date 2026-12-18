@@ -42,7 +42,9 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	// Promote the OAS 2.0 bare-string discriminator to the OAS 3.x object form
 	discriminatorToObjectForm(converted)
 
-	// Before the tuple rewrite, so paths name what was written.
+	// Before the tuple rewrite, so paths name what was written, and the keywords
+	// beside a $ref first, since an x-nullable rewrite can move the $ref.
+	c.dropIgnoredRefSiblings(converted, result, path, c.oas2RefSiblingsBecomeLive(result))
 	c.keywordsFromOAS2Extensions(converted, result, path)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)

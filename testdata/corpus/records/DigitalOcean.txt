@@ -34,8 +34,8 @@ output validate (not strict): errors 0  warnings 3
 order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
 
 == convert 2.0
-issues: critical 994  warning 55  info 7282
-  messages 8331  kinds 35
+issues: critical 994  warning 56  info 7282
+  messages 8332  kinds 36
   2090 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
   1716 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   970 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: bearer_auth; the requirement is kept as written
@@ -68,10 +68,11 @@ issues: critical 994  warning 55  info 7282
   1 x info components: Inlined component header ref #/components/headers/content-type
   1 x info components: Inlined component header ref #/components/headers/x-request-id
   1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x warning paths: '_' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: servers[0]: Server URL cannot be read: its host is not valid. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 8331 lines 234a445788347a58df3efaccc06a8fe27ca05e31007bb4f486040e17342cb775
+  sha256 of all 8332 lines 494ad475a9e4762c38b710e9e3c0699b8c9a599daf27b129a557c56473da9ed0
 output sha256 6ab80d8ad6798ecd18537c16bb8dd474fb6009dc798b1631b15b6041d48c56af
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 990  warnings 0

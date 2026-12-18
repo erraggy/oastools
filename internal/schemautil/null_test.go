@@ -97,6 +97,50 @@ func TestAdmitNull(t *testing.T) {
 			any: true,
 		},
 		{
+			name:    "3.0 a $ref beside an allOf of one moves whole",
+			version: parser.OASVersion303,
+			in:      &parser.Schema{Ref: "#/components/schemas/Pet", AllOf: []*parser.Schema{{Type: "object"}}},
+			want: &parser.Schema{AnyOf: []*parser.Schema{
+				{Ref: "#/components/schemas/Pet", AllOf: []*parser.Schema{{Type: "object"}}},
+				{Enum: []any{nil}},
+			}},
+			any: true,
+		},
+		{
+			name:    "3.0 an allOf of one beside an anyOf moves whole",
+			version: parser.OASVersion303,
+			in:      &parser.Schema{AllOf: []*parser.Schema{ref()}, AnyOf: []*parser.Schema{{Type: "string"}, {Type: "integer"}}},
+			want: &parser.Schema{AnyOf: []*parser.Schema{
+				{AllOf: []*parser.Schema{ref()}, AnyOf: []*parser.Schema{{Type: "string"}, {Type: "integer"}}},
+				{Enum: []any{nil}},
+			}},
+			any: true,
+		},
+		{
+			name:    "3.1 a not alone",
+			version: parser.OASVersion310,
+			in:      &parser.Schema{Not: &parser.Schema{Type: "string"}},
+			want:    &parser.Schema{AnyOf: []*parser.Schema{{Not: &parser.Schema{Type: "string"}}, {Type: "null"}}},
+			any:     true,
+		},
+		{
+			name:    "3.1 a oneOf alone",
+			version: parser.OASVersion310,
+			in:      &parser.Schema{OneOf: []*parser.Schema{ref(), {Type: "string"}}},
+			want: &parser.Schema{AnyOf: []*parser.Schema{
+				{OneOf: []*parser.Schema{ref(), {Type: "string"}}},
+				{Type: "null"},
+			}},
+			any: true,
+		},
+		{
+			name:    "3.0.0 a type",
+			version: parser.OASVersion300,
+			in:      &parser.Schema{Type: "string"},
+			want:    &parser.Schema{Type: "string", Nullable: true},
+			widened: true,
+		},
+		{
 			name:    "3.1 nothing refuses null",
 			version: parser.OASVersion310,
 			in:      &parser.Schema{Description: "d"},
@@ -145,6 +189,7 @@ func TestNullOnly(t *testing.T) {
 		{"type list of null", &parser.Schema{Type: []any{"null"}}, true},
 		{"type string list of null", &parser.Schema{Type: []string{"null"}}, true},
 		{"type list with another", &parser.Schema{Type: []any{"string", "null"}}, false},
+		{"type list of null then another", &parser.Schema{Type: []any{"null", "string"}}, false},
 		{"a type and an enum", &parser.Schema{Type: "null", Enum: []any{nil}}, false},
 		{"enum of two", &parser.Schema{Enum: []any{nil, "a"}}, false},
 		{"enum of a value", &parser.Schema{Enum: []any{"a"}}, false},

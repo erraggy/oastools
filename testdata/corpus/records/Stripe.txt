@@ -56,7 +56,7 @@ issues: critical 2  warning 769  info 2797
   1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: bearerAuth; the requirement is kept as written
   sha256 of all 3568 lines de7ab1148ff52955115c5bba575576f2b6a94a0899531e45425338d67a684bcb
-output sha256 50d9a2e7412acb08585d789b13eafa02cbca12d9318e48f0f54d37076d0455a7
+output sha256 6684aada3fcd1ec77a3dc51955f39c374d03319ad5b8cc909b6fecae6274509f
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 1  warnings 5
   error security[1].bearerAuth: Security requirement references undefined security scheme: bearerAuth [value "bearerAuth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]

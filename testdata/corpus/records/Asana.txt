@@ -58,28 +58,32 @@ output validate (not strict): errors 312  warnings 0
 order sha256 95b1a52aeca870985166223f48979fb5638658973db745643cad3de2bea6d8be
 
 == convert 3.1.0
-issues: critical 0  warning 0  info 191
-  messages 191  kinds 5
+issues: critical 0  warning 6  info 191
+  messages 197  kinds 7
   156 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
   15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
   9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  4 x warning components: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
+  2 x warning paths: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  sha256 of all 191 lines 4bd90e2d93cb3d85fe801f094906a859ed59767a3d6b7459c9f8169c93cf921f
-output sha256 5097640ebe916f0e15f48fa5f32bbdd48f721d8da183b5763375a2cc7f6f490c
+  sha256 of all 197 lines 94b1c538340ee7e32b4844b8d4c201f53457e65e927c0a3a0135e04a3d215273
+output sha256 7a464f632fe2f825628d73c5e646156d23fb06faa5bdfd5bec887fb9d93e06b9
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.2.0
-issues: critical 0  warning 0  info 191
-  messages 191  kinds 5
+issues: critical 0  warning 6  info 191
+  messages 197  kinds 7
   156 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
   15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
   9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  4 x warning components: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
+  2 x warning paths: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  sha256 of all 191 lines 53f02c901b330c2bd9d743241031718f3b6201d69ceaa81499f89c30718f9931
-output sha256 8f8590872f1eb469b24d99d0c202bb9e2a5e9619c0b8cbb57af814f8a1026209
+  sha256 of all 197 lines be954bfd8bcc1aaab241eb5a9146f63a9ebd69f2194e74a835a49d6e3fbdcd8c
+output sha256 236cd5b566a6c46d2a56c79c4c31e868e448a1e356419d6007d5b249826f6ed0
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

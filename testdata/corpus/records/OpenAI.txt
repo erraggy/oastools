@@ -79,7 +79,7 @@ issues: critical 169  warning 242  info 1755
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   sha256 of all 2166 lines a0b1db1cef8d4b5c64729f321c8ae772950fa52c599efaebe305ea647a8bb8d2
-output sha256 0ab0c174edde3e1520b4c61fd491f086bc5af67fc0955f23abc87895409c7727
+output sha256 b9a076147a7cee28901d8ab2b636e74dbedb12ed9e88c1fa68ad2b12c9df54d7
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 172  warnings 1
   messages 173  kinds 4

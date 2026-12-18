@@ -110,7 +110,9 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 		} else if schema := c.convertOAS3InlineSchemaToOAS2(param.Schema, "Parameter", result, path); schema != nil {
 			// Elsewhere OAS 2.0 defines no 'schema' field, so it is read into
 			// the type declaration rather than carried alongside it.
-			c.oas2TypedValueFromSchema(schema, "Parameter", result, path).applyToParameter(converted)
+			value := c.oas2TypedValueFromSchema(schema, "Parameter", result, path)
+			value.applyToParameter(converted)
+			c.mergeInlineExtensions(&converted.Extra, value.Extra, "Parameter", result, path)
 		}
 	}
 
@@ -127,6 +129,7 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	c.flagToExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
 	converted.Example = deepCopyValue(param.Example)
 	c.exampleToExtension(&converted.Extra, &converted.Example, result, path)
+	c.reportDroppedExamples(len(param.Examples), "parameter", result, path)
 
 	return converted
 }

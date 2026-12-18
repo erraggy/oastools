@@ -52,8 +52,8 @@ output validate (not strict): errors 2  warnings 1
 order sha256 98e028120804e0824b27549caea4c1ab1695257a9c6bb177a8e1109aae0ea924
 
 == convert 2.0
-issues: critical 0  warning 32  info 4952
-  messages 4984  kinds 30
+issues: critical 0  warning 35  info 4952
+  messages 4987  kinds 32
   3831 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
   376 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   262 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
@@ -69,6 +69,7 @@ issues: critical 0  warning 32  info 4952
   4 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   2 x info paths: Inlined component header ref #/components/headers/location
   2 x info paths: Inlined component header ref #/components/headers/x-common-marker-version
+  2 x warning components: '_' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   2 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
   2 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value with a type, which carries no extension to say it with)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
@@ -76,6 +77,7 @@ issues: critical 0  warning 32  info 4952
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-limit
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-remaining
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-reset
+  1 x warning components: '_' dropped, with 3 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
@@ -84,7 +86,7 @@ issues: critical 0  warning 32  info 4952
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
-  sha256 of all 4984 lines 648eb9d37c60d05174e5f248dd54b2d51385995c85eb2e14e1b5097a5a245dc2
+  sha256 of all 4987 lines 5be47b669c8d3d256d5494ff3b6de2f944a7a862dbe5767e1debf705153a50e2
 output sha256 8efd588553135798540d9b465597b568bb6282c5def8854467b0b970cd188f08
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 0

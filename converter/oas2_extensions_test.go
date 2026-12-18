@@ -149,21 +149,6 @@ func TestOAS2ExtensionsMeetOtherKeywords(t *testing.T) {
 		message string
 	}{
 		{
-			name: "a bare $ref",
-			spec: `swagger: "2.0"
-info: {title: t, version: "1"}
-paths: {}
-definitions:
-  O: {type: object}
-  S: {$ref: '#/definitions/O', x-nullable: true}
-`,
-			want: map[parser.OASVersion]*parser.Schema{
-				parser.OASVersion303: {AnyOf: []*parser.Schema{{Ref: "#/components/schemas/O"}, {Enum: []any{nil}}}},
-				parser.OASVersion310: {AnyOf: []*parser.Schema{{Ref: "#/components/schemas/O"}, {Type: "null"}}},
-			},
-			message: "'x-nullable: true' replaced by an 'anyOf' of the schema and null",
-		},
-		{
 			name: "a type and an allOf of two",
 			spec: `swagger: "2.0"
 info: {title: t, version: "1"}
@@ -207,6 +192,34 @@ definitions:
 				parser.OASVersion310: {Description: "d"},
 			},
 			message: "'x-nullable: true' dropped: the schema has no type, $ref or composition, so it already admits null",
+		},
+		{
+			name: "an enum and no type, so null is refused either way",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  S: {enum: [a, s], x-nullable: true}
+`,
+			want: map[parser.OASVersion]*parser.Schema{
+				parser.OASVersion303: {Enum: []any{"a", "s"}},
+				parser.OASVersion310: {Enum: []any{"a", "s"}},
+			},
+			message: "'x-nullable: true' dropped: the schema has no type, $ref or composition to widen, and 'enum' has no null member, so null is not accepted in either version",
+		},
+		{
+			name: "an enum holding null",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  S: {type: string, enum: [a, null], x-nullable: true}
+`,
+			want: map[parser.OASVersion]*parser.Schema{
+				parser.OASVersion300: {Type: "string", Enum: []any{"a", nil}, Nullable: true},
+				parser.OASVersion310: {Type: []any{"string", "null"}, Enum: []any{"a", nil}},
+			},
+			message: "'x-nullable: true' replaced by ",
 		},
 		{
 			name: "false says what no keyword says",
@@ -276,9 +289,23 @@ definitions:
   S: {type: string, x-nullable: "yes"}
 `,
 			path:    "components.schemas.S",
-			warning: "'x-nullable' is yes, not true or false; left as an extension",
+			warning: `'x-nullable' is "yes", not true or false; left as an extension`,
 			check: func(t *testing.T, doc *parser.OAS3Document) {
 				assert.Equal(t, &parser.Schema{Type: "string", Extra: map[string]any{"x-nullable": "yes"}}, doc.Components.Schemas["S"])
+			},
+		},
+		{
+			name: "x-write-only that is null",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  S: {type: string, x-write-only: null}
+`,
+			path:    "components.schemas.S",
+			warning: "'x-write-only' is null, not true or false; left as an extension",
+			check: func(t *testing.T, doc *parser.OAS3Document) {
+				assert.Equal(t, &parser.Schema{Type: "string", Extra: map[string]any{"x-write-only": nil}}, doc.Components.Schemas["S"])
 			},
 		},
 		{
@@ -450,6 +477,10 @@ func TestOAS3KeywordsBecomeOAS2Extensions(t *testing.T) {
 			&parser.Schema{Type: "string", Nullable: true, Extra: map[string]any{"x-nullable": false}}},
 		{"x-write-only already false", "3.0.3", `{type: string, writeOnly: true, x-write-only: false}`,
 			&parser.Schema{Type: "string", WriteOnly: true, Extra: map[string]any{"x-write-only": false}}},
+		{"3.1 null in type beside a $ref", "3.1.0", `{$ref: '#/components/schemas/O', type: [object, "null"]}`,
+			&parser.Schema{Ref: "#/definitions/O", Type: []any{"object", "null"}}},
+		{"3.1 null in type beside an anyOf of two others", "3.1.0", `{type: [string, "null"], anyOf: [{minLength: 1}, {maxLength: 3}]}`,
+			&parser.Schema{Type: []any{"string", "null"}, AnyOf: []*parser.Schema{{MinLength: new(1)}, {MaxLength: new(3)}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -674,4 +705,238 @@ paths:
 `, "3.0.3")
 	assert.Equal(t, []string{"'x-nullable: true' replaced by 'nullable: true'"},
 		messagesAt(result, "paths./a.post.requestBody.properties.p"))
+}
+
+// TestOAS2PathParameterExtensionsBecomeKeywords checks x-deprecated and
+// x-example on a path parameter, as on a query or header one.
+func TestOAS2PathParameterExtensionsBecomeKeywords(t *testing.T) {
+	result := convertSpec(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /pets/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: true, type: string, x-deprecated: true, x-example: p1}
+      responses: {"200": {description: ok}}
+`, "3.0.3")
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Parameter{
+		Name: "id", In: "path", Required: true, Deprecated: true, Example: "p1",
+		Schema: &parser.Schema{Type: "string"},
+	}, doc.Paths["/pets/{id}"].Get.Parameters[0])
+}
+
+// TestOAS2ExtensionExampleIsACopy checks that the x-example a parameter and a
+// header are given is the output's own, so changing it leaves the source as it
+// was.
+func TestOAS2ExtensionExampleIsACopy(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: object}, example: {a: [1]}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {schema: {type: object}, example: {b: [2]}}
+`)))
+	require.NoError(t, err)
+	res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+	require.NoError(t, err)
+	out, ok := res.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+
+	op := out.Paths["/a"].Get
+	op.Parameters[0].Extra["x-example"].(map[string]any)["a"].([]any)[0] = "changed"
+	op.Responses.Codes["200"].Headers["X-A"].Extra["x-example"].(map[string]any)["b"].([]any)[0] = "changed"
+
+	src, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	srcOp := src.Paths["/a"].Get
+	assert.Equal(t, map[string]any{"a": []any{1}}, srcOp.Parameters[0].Example)
+	assert.Equal(t, map[string]any{"b": []any{2}}, srcOp.Responses.Codes["200"].Headers["X-A"].Example)
+}
+
+// TestReferencedNullMemberKeepsTheAnyOf checks that an anyOf of a schema and
+// null whose null member a $ref names is left as written going to OAS 2.0, so
+// the $ref keeps its target, while one whose other member a $ref names is
+// written with x-nullable and the $ref follows that member.
+func TestReferencedNullMemberKeepsTheAnyOf(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}]}
+    N: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}]}
+    T: {$ref: '#/components/schemas/S/anyOf/1'}
+    U: {$ref: '#/components/schemas/N/anyOf/0'}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Schema{AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}}, doc.Definitions["S"])
+	assert.Equal(t, &parser.Schema{Ref: "#/definitions/S/anyOf/1"}, doc.Definitions["T"])
+	assert.Equal(t, &parser.Schema{
+		AllOf: []*parser.Schema{{Ref: "#/definitions/O"}},
+		Extra: map[string]any{"x-nullable": true},
+	}, doc.Definitions["N"])
+	assert.Equal(t, &parser.Schema{Ref: "#/definitions/N/allOf/0"}, doc.Definitions["U"])
+	for _, issue := range result.Issues {
+		assert.NotEqual(t, SeverityCritical, issue.Severity, issue.Path+": "+issue.Message)
+	}
+}
+
+// TestOAS3TypeListBuiltInGoBecomesOAS2Extension checks a type list held as
+// []string, which only a document built in Go has.
+func TestOAS3TypeListBuiltInGoBecomesOAS2Extension(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.1.0",
+		OASVersion: parser.OASVersion310,
+		Info:       &parser.Info{Title: "t", Version: "1"},
+		Paths:      parser.Paths{},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"S": {Type: []string{"string", "null"}},
+		}},
+	}
+	res, err := ConvertWithOptions(WithParsed(parser.ParseResult{Document: doc, Version: "3.1.0", OASVersion: parser.OASVersion310}), WithTargetVersion("2.0"))
+	require.NoError(t, err)
+	out, ok := res.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Schema{Type: "string", Extra: map[string]any{"x-nullable": true}}, out.Definitions["S"])
+}
+
+// TestOAS3ExtensionsThatGainMeaningAreReported checks that an x- extension an
+// OAS 3.x source writes, where OAS 3.x gives it no meaning, is left as written
+// going to OAS 2.0, which reads it as a keyword, and reported there. One that
+// says what the keywords say, or says false, is not.
+func TestOAS3ExtensionsThatGainMeaningAreReported(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /p:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: string}, x-deprecated: true, x-example: a}
+        - {name: r, in: query, schema: {type: string, x-example: b}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {schema: {type: string}, x-deprecated: true, x-example: c}
+components:
+  schemas:
+    S: {type: string, x-nullable: true, x-write-only: true, x-deprecated: true}
+    T: {type: string, nullable: true, x-nullable: true}
+    U: {type: string, x-nullable: false, x-write-only: false}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"x-nullable": true, "x-write-only": true, "x-deprecated": true}, doc.Definitions["S"].Extra)
+	assert.Equal(t, map[string]any{"x-example": "b"}, doc.Paths["/p"].Get.Parameters[1].Extra)
+
+	gained := func(path string) []string {
+		var found []string
+		for _, issue := range issuesAt(result, path) {
+			if strings.Contains(issue.Message, "which OAS 2.0 reads as") {
+				assert.Equal(t, SeverityWarning, issue.Severity)
+				found = append(found, issue.Message)
+			}
+		}
+		return found
+	}
+	assert.Equal(t, []string{
+		"'x-deprecated: true' left as written, which OAS 2.0 reads as 'deprecated: true' though the source does not say so",
+		"'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so",
+		"'x-write-only: true' left as written, which OAS 2.0 reads as 'writeOnly: true' though the source does not say so",
+	}, gained("components.schemas.S"))
+	assert.Len(t, gained("paths./p.get.parameters[0]"), 2)
+	assert.Len(t, gained("paths./p.get.parameters[1]"), 1)
+	assert.Len(t, gained("paths./p.get.responses.200.headers.X-A"), 2)
+	assert.Empty(t, gained("components.schemas.T"))
+	assert.Empty(t, gained("components.schemas.U"))
+}
+
+// TestInlineDeclarationKeepsExtensions checks that the extensions of a schema
+// OAS 2.0 declares inline reach the parameter, header or Items Object
+// declaring it, so x-nullable on an Items Object survives a conversion to OAS
+// 3.x and back.
+func TestInlineDeclarationKeepsExtensions(t *testing.T) {
+	const spec = `swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: tags, in: query, type: array, items: {type: string, x-nullable: true, x-a: 1}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-L: {type: array, items: {type: integer, x-nullable: true}}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	source, ok := parsed.OAS2Document()
+	require.True(t, ok)
+	for _, target := range oas3Targets {
+		t.Run(target.name, func(t *testing.T) {
+			there := convertSpec(t, spec, target.name)
+			back, err := ConvertWithOptions(WithParsed(*there.ToParseResult()), WithTargetVersion("2.0"))
+			require.NoError(t, err)
+			doc, ok := back.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, source.Paths["/a"].Get.Parameters, doc.Paths["/a"].Get.Parameters)
+			assert.Equal(t, source.Paths["/a"].Get.Responses.Codes["200"].Headers, doc.Paths["/a"].Get.Responses.Codes["200"].Headers)
+		})
+	}
+
+	result := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: string, x-a: 1, x-b: 2}, x-a: 3}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"x-a": 3, "x-b": 2}, doc.Paths["/a"].Get.Parameters[0].Extra)
+	requireIssue(t, result, "paths./a.get.parameters[0]", SeverityWarning, "Schema extension 'x-a' left out: the parameter holds another value for it")
+}
+
+// TestDroppedExamplesAreReported checks that the examples map of a parameter
+// and a header, which OAS 2.0 has no field for, is reported going to OAS 2.0.
+func TestDroppedExamplesAreReported(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+          examples:
+            short: {value: ab}
+            long: {value: abcdef}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A:
+              schema: {type: integer}
+              examples:
+                one: {value: 1}
+`, "2.0")
+	requireIssue(t, result, "paths./a.get.parameters[0]", SeverityWarning,
+		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them")
+	requireIssue(t, result, "paths./a.get.responses.200.headers.X-A", SeverityWarning,
+		"'examples' dropped, with 1 named example(s): an OAS 2.0 header has no field for them")
 }
