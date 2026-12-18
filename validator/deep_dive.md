@@ -727,7 +727,7 @@ Security definitions are validated for completeness.
 - `http`: `scheme` is required
 - `oauth2`: `flows` object with required flow properties
 - `openIdConnect`: `openIdConnectUrl` is required and valid URL
-- Every name in a Security Requirement must match a declared scheme, wherever the requirement sits (root, operations, callbacks, webhooks, `components.pathItems`). From 3.2 a name outside the component-name grammar may be the URI of a scheme: a local pointer is resolved and an external URI is accepted
+- Every name in a Security Requirement must match a declared scheme, wherever the requirement sits (root, operations, callbacks, webhooks, `components.pathItems`), and in OAS 2.0 a declared `securityDefinitions` entry, at the root and on each operation alike. From 3.2 a name outside the component-name grammar may be the URI of a scheme: a local pointer is resolved and an external URI is accepted
 
 ### Server Validation (OAS 3.x)
 

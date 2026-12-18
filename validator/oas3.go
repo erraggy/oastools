@@ -780,14 +780,15 @@ func (v *Validator) securitySchemeDefined(name string) bool {
 	return declared[token] || declared[pathutil.DecodeRefToken(token)]
 }
 
-// declaredSecuritySchemes returns the names the document's Components Object
-// declares under securitySchemes.
-func declaredSecuritySchemes(doc *parser.OAS3Document) map[string]bool {
-	if doc.Components == nil || len(doc.Components.SecuritySchemes) == 0 {
+// declaredSecuritySchemes returns the names of the security schemes a document
+// declares: an OAS 3.x Components Object's securitySchemes, or an OAS 2.0
+// document's securityDefinitions.
+func declaredSecuritySchemes(schemes map[string]*parser.SecurityScheme) map[string]bool {
+	if len(schemes) == 0 {
 		return nil
 	}
-	declared := make(map[string]bool, len(doc.Components.SecuritySchemes))
-	for name := range doc.Components.SecuritySchemes {
+	declared := make(map[string]bool, len(schemes))
+	for name := range schemes {
 		declared[name] = true
 	}
 	return declared

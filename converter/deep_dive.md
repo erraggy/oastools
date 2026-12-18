@@ -572,7 +572,7 @@ A target the output does not hold (a dropped tuple position, a media type that w
 | OAS 3.0 | OAS 2.0 | Notes |
 |---------|---------|-------|
 | `servers` | `host`, `basePath`, `schemes`, `x-servers` | See Server URL Decomposition below |
-| `http` security scheme other than `basic` (`bearer`, `digest`), `openIdConnect` and `mutualTLS` security schemes, an `apiKey` in a cookie | Dropped | Critical issue logged; OAS 2.0 has no definition that says what any of them is |
+| `http` security scheme other than `basic` (`bearer`, `digest`), `openIdConnect` and `mutualTLS` security schemes, an `apiKey` in a cookie | Dropped | Critical issue logged; OAS 2.0 has no definition that says what any of them is. A security requirement naming one is kept; see below |
 | `components.schemas` | `definitions` | Reference paths updated |
 | `requestBody` | `consumes` + body parameter | One schema kept, chosen by rank rather than by map order; every media type is listed in `consumes`, with a warning |
 | `webhooks` | Dropped | Critical issue logged |
@@ -616,6 +616,32 @@ x-servers:  # the list as written
 ```
 
 The servers of a path item or an operation are kept under `x-servers` on that object and reported, since OAS 2.0 describes every operation at the document's address. Two cases lose nothing but their variables' other values, which are reported as the document's are: servers that say what the document's say (the same host, basePath and schemes, the schemes in any order), and an operation whose servers name the document's host and basePath under schemes of their own, which are written as its `schemes`. Any other list is reported with what about it cannot be said, which includes a path item's servers under another scheme, since a path item has no `schemes`, and an operation's servers naming no scheme. A conversion back to OAS 3.x reads each `x-servers` as the servers list.
+
+**Requirements Naming a Dropped Scheme:**
+
+A security requirement that names a dropped scheme is kept as written, and each one is reported as critical at its own path, at the root and on each operation. The output then fails validation, since it names a definition it does not hold. Removing the requirement would change what a server enforces: an operation left with no requirement has no security at all, and a requirement naming several schemes asks for all of them together, so removing one name would loosen it.
+
+```yaml
+# OAS 3.0
+security: [{bearer: []}]
+paths:
+  /p:
+    get:
+      security: [{bearer: []}, {key: []}]
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}  # Critical: OAS 2.0 cannot define it
+    key: {type: apiKey, name: k, in: header}
+
+# Converts to OAS 2.0
+security: [{bearer: []}]                   # Critical at security[0].bearer
+paths:
+  /p:
+    get:
+      security: [{bearer: []}, {key: []}]  # Critical at paths./p.get.security[0].bearer
+securityDefinitions:
+  key: {type: apiKey, name: k, in: header}
+```
 
 ### OAS 3.0 -> OAS 3.1
 

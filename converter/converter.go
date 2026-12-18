@@ -190,6 +190,9 @@ type Converter struct {
 	paramEnds           chainEnds[parser.Parameter]
 	sourceRequestBodies map[string]*parser.RequestBody
 	bodyDefs            map[string]requestBodyDef
+	// droppedSchemes holds the security schemes the OAS 3.x to 2.0 conversion
+	// in progress could not write as security definitions.
+	droppedSchemes map[string]bool
 }
 
 // New creates a new Converter instance with default settings

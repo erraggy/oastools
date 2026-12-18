@@ -33,24 +33,25 @@ output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 1  warning 197  info 1
-  messages 199  kinds 5
+issues: critical 313  warning 197  info 1
+  messages 511  kinds 7
+  311 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: personalAccessToken; the requirement is kept as written
   185 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
   10 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
   2 x warning paths: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
   1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
+  1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: personalAccessToken; the requirement is kept as written
   1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
-  sha256 of all 199 lines e29a0fbcf3c51a5d47ba40dc1bacd3a7d383ef8ddbf70c11c154c79271dc52c8
+  sha256 of all 511 lines b13d1c83b1013fb010161b73e93cd3071450e740ccbb743f4096d51deb1d28e7
 output sha256 b2ac983c3eab388eb64f487d76bf6aff60e031c7f7e3da5b3366b87adc33be36
 output parse: version 2.0  errors 0  warnings 0
-output validate (not strict): errors 1  warnings 5
-  error security[0].personalAccessToken: Security requirement references undefined security scheme: personalAccessToken [value "personalAccessToken"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
-  warning definitions.CustomFieldBase.allOf[1].properties.asana_created_field.enum[136]: Enum value must be a string (found <nil>) [field enum] [op operationId: createCustomField, +45 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning definitions.CustomFieldBase.allOf[1].properties.custom_label_position.enum[2]: Enum value must be a string (found <nil>) [field enum] [op operationId: createCustomField, +45 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning definitions.ProjectBase.allOf[1].properties.color.enum[19]: Enum value must be a string (found <nil>) [field enum] [op operationId: createProject, +8 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning definitions.ProjectTemplateBase.allOf[1].properties.color.enum[18]: Enum value must be a string (found <nil>) [field enum] [op operationId: getProjectTemplate] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning definitions.TagBase.allOf[1].properties.color.enum[18]: Enum value must be a string (found <nil>) [field enum] [op operationId: createTag, +3 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 043b6f177132b04ed54a20cf66d578a44f36098068610917c799aa145c91b90e
+output validate (not strict): errors 312  warnings 5
+  messages 317  kinds 3
+  311 x error paths: Security requirement references undefined security scheme: personalAccessToken
+  5 x warning definitions: Enum value must be a string (found <nil>)
+  1 x error security[]: Security requirement references undefined security scheme: personalAccessToken
+  sha256 of all 317 lines 95d10a47014caa47ffb66d3f33ecad362fe564a0f1744caf7e651b7744b63d06
+order sha256 95d10a47014caa47ffb66d3f33ecad362fe564a0f1744caf7e651b7744b63d06
 
 == convert 3.1.0
 issues: critical 0  warning 0  info 191

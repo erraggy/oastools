@@ -38,6 +38,20 @@
 // are detected and emit warnings during downgrade. See the examples in
 // example_test.go for handling issues.
 //
+// # Security Schemes OAS 2.0 Cannot Define
+//
+// Converting to OAS 2.0 drops an http scheme other than basic, openIdConnect,
+// mutualTLS and an apiKey in a cookie, each reported as critical. A security
+// requirement naming one is kept as written and reported as critical at its own
+// path, at the root and on each operation, so the output fails validation:
+// removing the requirement, or a name from it, would change what a server
+// enforces.
+//
+//	security: [{bearer: []}]   # kept; critical at security[0].bearer
+//	components:
+//	  securitySchemes:
+//	    bearer: {type: http, scheme: bearer}   # dropped; critical
+//
 // # References
 //
 // A local $ref is kept naming the same object where the conversion moves or

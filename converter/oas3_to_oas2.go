@@ -41,7 +41,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
 	defer func() {
 		c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep, c.reportedMedia = nil, nil, nil, nil, nil, nil
-		c.sourceSchemas = nil
+		c.sourceSchemas, c.droppedSchemes = nil, nil
 	}()
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
@@ -135,6 +135,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	// Global security is compatible
 	if len(src.Security) > 0 {
 		dst.Security = parser.DeepCopySecurityRequirements(src.Security)
+		c.reportDroppedSchemeRequirements(src.Security, "", result)
 	}
 
 	// Report the 3.2 fixed fields against the source document, whose objects still
@@ -213,6 +214,7 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 		Security:     parser.DeepCopySecurityRequirements(src.Security),
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
+	c.reportDroppedSchemeRequirements(src.Security, opPath, result)
 	c.convertOverridingServers(src.Servers, doc, &dst.Schemes, &dst.Extra, result, opPath, "Operation")
 
 	// Convert requestBody to body parameter and consumes
@@ -365,6 +367,42 @@ func (c *Converter) convertParametersToOAS2(params []*parser.Parameter, result *
 	return c.convertParameterSlice(params, result, path, c.convertOAS3ParameterToOAS2)
 }
 
+// dropScheme records that the security scheme name has no OAS 2.0 definition.
+func (c *Converter) dropScheme(name string) {
+	if c.droppedSchemes == nil {
+		c.droppedSchemes = make(map[string]bool)
+	}
+	c.droppedSchemes[name] = true
+}
+
+// reportDroppedSchemeRequirements reports, as critical, each name in a list of
+// Security Requirements that is a scheme the OAS 2.0 output does not define
+// (#778). owner is the path of the list's operation, or "" for the document.
+//
+// The requirement is kept as written. Removing it would leave an operation with
+// fewer alternatives, or none, which is no security at all, and removing one
+// name from it would loosen a requirement that asks for several schemes
+// together. Either changes what a server enforces, so the output, which then
+// fails validation, is what the source said.
+func (c *Converter) reportDroppedSchemeRequirements(requirements []parser.SecurityRequirement, owner string, result *ConversionResult) {
+	if len(c.droppedSchemes) == 0 {
+		return
+	}
+	prefix := "security"
+	if owner != "" {
+		prefix = owner + ".security"
+	}
+	for i, requirement := range requirements {
+		for _, name := range maputil.SortedKeys(requirement) {
+			if c.droppedSchemes[name] {
+				c.addIssue(result, fmt.Sprintf("%s[%d].%s", prefix, i, name),
+					fmt.Sprintf("Security requirement names a security scheme the OAS 2.0 output does not define: %s; the requirement is kept as written", name),
+					SeverityCritical)
+			}
+		}
+	}
+}
+
 // convertSecuritySchemes converts OAS 3.x components.securitySchemes to OAS 2.0 securityDefinitions
 func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
 	if src.Components == nil || len(src.Components.SecuritySchemes) == 0 {
@@ -394,6 +432,7 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 				c.addIssue(result, path,
 					fmt.Sprintf("HTTP scheme '%s' cannot be converted to OAS 2.0, which defines only 'basic'", scheme.Scheme),
 					SeverityCritical)
+				c.dropScheme(name)
 				continue
 			}
 			secDef.Type = "basic"
@@ -442,15 +481,18 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 		// OpenID Connect and mutual TLS are OAS 3.x only
 		if scheme.Type == "openIdConnect" {
 			c.addIssue(result, path, "OpenID Connect is OAS 3.x only and cannot be converted to OAS 2.0", SeverityCritical)
+			c.dropScheme(name)
 			continue
 		}
 		if scheme.Type == securityTypeMutualTLS {
 			c.addIssue(result, path, "Mutual TLS is OAS 3.1+ only and cannot be converted to OAS 2.0", SeverityCritical)
+			c.dropScheme(name)
 			continue
 		}
 		// An OAS 2.0 apiKey is sent in a query parameter or a header.
 		if scheme.Type == securityTypeAPIKey && scheme.In == parser.ParamInCookie {
 			c.addIssue(result, path, "An apiKey in a cookie is OAS 3.x only and cannot be converted to OAS 2.0", SeverityCritical)
+			c.dropScheme(name)
 			continue
 		}
 

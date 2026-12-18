@@ -34,8 +34,9 @@ output validate (not strict): errors 0  warnings 3
 order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
 
 == convert 2.0
-issues: critical 4  warning 356  info 3175
-  messages 3535  kinds 28
+issues: critical 994  warning 356  info 3175
+  messages 4525  kinds 31
+  970 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: bearer_auth; the requirement is kept as written
   552 x info paths: Inlined component header ref #/components/headers/ratelimit-limit
   552 x info paths: Inlined component header ref #/components/headers/ratelimit-remaining
   552 x info paths: Inlined component header ref #/components/headers/ratelimit-reset
@@ -46,6 +47,7 @@ issues: critical 4  warning 356  info 3175
   72 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
   70 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   25 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
+  19 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: inference_bearer_auth; the requirement is kept as written
   10 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   6 x info paths: Inlined component header ref #/components/headers/X-Action-Gateway-Endpoint-Version
   6 x info paths: Inlined component header ref #/components/headers/X-Endpoint-Id
@@ -57,6 +59,7 @@ issues: critical 4  warning 356  info 3175
   2 x info components: Inlined component header ref #/components/headers/x-checksum-sha256
   2 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   2 x warning components: Parameter schema uses '_', which an OAS 2.0 inline declaration cannot say (context: The declaration accepts values the source does not, or rejects ones it accepts)
+  1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: bearer_auth; the requirement is kept as written
   1 x info components: Inlined component header ref #/components/headers/content-type
   1 x info components: Inlined component header ref #/components/headers/x-request-id
   1 x warning components: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
@@ -64,11 +67,16 @@ issues: critical 4  warning 356  info 3175
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: servers[0]: Server URL cannot be read: its host is not valid. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 3535 lines 63fbfbdb7e205c1d0b597ffd3cf6b52ce3cea58bcc8289a5d239d9ea71ec2611
+  sha256 of all 4525 lines bf432f15d763f432810e6ed970b8cffeb649942fefbea41d8426af1cdb029781
 output sha256 eaefe6c71332cd619839976f0d7f826be9cdfa4472ea83081f54005f78a71bda
 output parse: version 2.0  errors 0  warnings 0
-output validate (not strict): errors 1  warnings 0
-  error security[0].bearer_auth: Security requirement references undefined security scheme: bearer_auth [value "bearer_auth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
+output validate (not strict): errors 990  warnings 0
+  messages 990  kinds 3
+  970 x error paths: Security requirement references undefined security scheme: bearer_auth
+  19 x error paths: Security requirement references undefined security scheme: inference_bearer_auth
+  1 x error security[]: Security requirement references undefined security scheme: bearer_auth
+  sha256 of all 990 lines 0e6fb7e419d1caf690fb212427d433f282cd4c5c1d0950079740ab843884e2c7
+order sha256 0e6fb7e419d1caf690fb212427d433f282cd4c5c1d0950079740ab843884e2c7
 
 == convert 3.1.0
 issues: critical 0  warning 0  info 269

@@ -40,8 +40,8 @@ output validate (not strict): errors 0  warnings 5
 order sha256 834054575446f01869f1b4386a43f10b723d9201e01b55310eac1445add6c67e
 
 == convert 2.0
-issues: critical 1  warning 3566  info 0
-  messages 3567  kinds 10
+issues: critical 2  warning 3566  info 0
+  messages 3568  kinds 11
   2788 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
   313 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   282 x warning paths: Parameter uses style '_' (context: OAS 2.0 has no equivalent; the array is written as comma separated)
@@ -52,7 +52,8 @@ issues: critical 1  warning 3566  info 0
   4 x warning paths: Parameter items has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
   2 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
-  sha256 of all 3567 lines dc53a0b75a26b041e423233c1df5e2294d0ec4afa8b106ada42c7714269eca92
+  1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: bearerAuth; the requirement is kept as written
+  sha256 of all 3568 lines b30c31ac0dd0a4e52bf00f267ae0d7e93fac259e974ff7689f9f2784c49b0461
 output sha256 1e91685846c81014eef25cd2cc7606f9fc8d4ff35b779df5d6683b0c3737d89e
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 1  warnings 5
