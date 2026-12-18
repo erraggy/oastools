@@ -293,6 +293,102 @@ components:
 	assert.Equal(t, []any{"string", "null"}, res.Document.(*parser.OAS3Document).Components.Schemas["Other"].Type)
 }
 
+// One deep $ref written in two entries is copied in each of them, not only in
+// the one the walk reaches first, so the source is left as it was in every
+// direction.
+func TestDeepRefWrittenTwiceLeavesTheSourceAlone(t *testing.T) {
+	tests := []struct {
+		name, spec, target string
+	}{
+		{
+			name:   "OAS 3.0 to 2.0",
+			target: "2.0",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /x:
+    get:
+      responses:
+        "200":
+          description: ok
+          content: {application/json: {schema: {$ref: "#/components/schemas/T/properties/id"}}}
+components:
+  schemas:
+    T: {type: object, properties: {id: {type: integer, nullable: true}}}
+    A: {type: object, properties: {p: {$ref: "#/components/schemas/T/properties/id"}}}
+`,
+		},
+		{
+			name:   "OAS 3.0 to 3.1",
+			target: "3.1.0",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /x:
+    get:
+      responses:
+        "200":
+          description: ok
+          content: {application/json: {schema: {$ref: "#/components/schemas/T/properties/id"}}}
+components:
+  schemas:
+    T: {type: object, properties: {id: {type: integer, nullable: true}}}
+    A: {type: object, properties: {p: {$ref: "#/components/schemas/T/properties/id"}}}
+`,
+		},
+		{
+			name:   "OAS 3.0 to 3.2",
+			target: "3.2.0",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /x:
+    get:
+      responses:
+        "200":
+          description: ok
+          content: {application/json: {schema: {$ref: "#/components/schemas/T/properties/id"}}}
+components:
+  schemas:
+    T: {type: object, properties: {id: {type: integer, nullable: true}}}
+    A: {type: object, properties: {p: {$ref: "#/components/schemas/T/properties/id"}}}
+`,
+		},
+		{
+			name:   "OAS 2.0 to 3.0",
+			target: "3.0.3",
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /x:
+    get:
+      responses:
+        "200":
+          description: ok
+          schema: {$ref: "#/definitions/T/properties/id"}
+definitions:
+  T: {type: object, properties: {id: {type: integer}}}
+  A: {type: object, properties: {p: {$ref: "#/definitions/T/properties/id"}}}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			before := documentText(t, parsed.Document)
+			res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target))
+			require.NoError(t, err)
+			assert.Equal(t, before, documentText(t, parsed.Document))
+			assertNoMarks(t, res.Document)
+		})
+	}
+}
+
 // Past the visit budget a shared node is visited at one place only, so the
 // whole document is copied, and the source is still left as it was.
 func TestDeepRefPastTheVisitBudget(t *testing.T) {
