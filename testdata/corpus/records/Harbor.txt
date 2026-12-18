@@ -27,8 +27,12 @@ output validate (not strict): errors 0  warnings 1
   warning paths./projects/{project_name_or_id}/metadatas/: Path has trailing slash, which is discouraged by REST best practices [value "/projects/{project_name_or_id}/metadatas/"] [op path: /projects/{project_name_or_id}/metadatas/] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
 
 == convert 3.0.3
-issues: critical 0  warning 0  info 0
-output sha256 60d55decd2182147d93a34dc30a4365da602fbdb20ccc631062c6e8fd60e27b9
+issues: critical 0  warning 0  info 56
+  messages 56  kinds 2
+  55 x info components: '_' replaced by '_' (context: OAS 3.0.3 has no '_')
+  1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.0.3 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
+  sha256 of all 56 lines c5075fae891a917fca5269c8e6fb4401273831e6834b27fcf9acced639826de2
+output sha256 692bd9d04d601b067b4651d0caf70f88a7c66a860f5cfecb76a2cb4191afab86
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
@@ -41,8 +45,12 @@ output validate (not strict): errors 0  warnings 7
 order sha256 806d1f651fb21a727dd8ba28b6fceabf25c5ed5a8427f20ed0c58ff96d9d6da3
 
 == convert 3.1.0
-issues: critical 0  warning 0  info 0
-output sha256 431252df34d125cb213b667265f72e83e82b8a64ee463faccf55acd4a8a3dbab
+issues: critical 0  warning 0  info 56
+  messages 56  kinds 2
+  55 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_')
+  1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.1.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
+  sha256 of all 56 lines ce70c1ea7d3d91b4b6ccaa028260cc8dc7106f7e6cdb1d6c5a25d335f02f89a8
+output sha256 9597bebb2b395b2f6583cfb6897f7e17f27d7fb0310cf899283764992fcc097d
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
@@ -55,8 +63,12 @@ output validate (not strict): errors 0  warnings 7
 order sha256 a4a1214a4a3616f8a4a6ad54778732484a2812f6b11c9f5f79ca652154dbb990
 
 == convert 3.2.0
-issues: critical 0  warning 0  info 0
-output sha256 22bdd0f34c79fc3238c57d5d8d872abf381a9bb477a13355dcf3c37ed9381b70
+issues: critical 0  warning 0  info 56
+  messages 56  kinds 2
+  55 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_')
+  1 x info components: '_' replaced by an '_' of the schema and null (context: OAS 3.2.0 has no '_'. A $ref or composition has no type to widen, and refuses null on its own)
+  sha256 of all 56 lines c31770a631e72737be142b56d8e59d114372316c99f3fe0483e97717b68e686f
+output sha256 08276c21e22d7ed3ab7a0a5ff692187f8d7e6cd40e6c59dd1395076c80fc27a6
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]

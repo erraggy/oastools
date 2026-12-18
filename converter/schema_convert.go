@@ -42,6 +42,9 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	// Promote the OAS 2.0 bare-string discriminator to the OAS 3.x object form
 	discriminatorToObjectForm(converted)
 
+	// Before the tuple rewrite, so paths name what was written.
+	c.keywordsFromOAS2Extensions(converted, result, path)
+
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
 
 	// For OAS 3.1+, convert boolean exclusiveMaximum/exclusiveMinimum to numeric form
@@ -450,9 +453,9 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 	}
 
 	// Recursively detect OAS 3.x features in the original schema (read-only traversal)
-	walkSchemaFeatures(c, schema, result, path)
+	walkSchemaFeatures(c, schema, result, path, false)
 
-	return c.rewriteOAS3SchemaToOAS2(schema, result, path)
+	return c.rewriteOAS3SchemaToOAS2(schema, result, path, false)
 }
 
 // convertOAS3InlineSchemaToOAS2 converts the schema of a value OAS 2.0 declares
@@ -460,20 +463,27 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 // declaration leaves behind the members that use them.
 func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
 	declared := c.inlineSchema(source, subject, result, path)
-	walkSchemaFeatures(c, source, result, path+".schema")
+	walkSchemaFeatures(c, source, result, path+".schema", true)
 	if declared == nil {
 		return nil
 	}
-	return c.rewriteOAS3SchemaToOAS2(declared, result, path+".schema")
+	return c.rewriteOAS3SchemaToOAS2(declared, result, path+".schema", true)
 }
 
 // rewriteOAS3SchemaToOAS2 returns a copy of schema in the OAS 2.0 spelling.
-func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+// inline marks a schema OAS 2.0 declares as a type on a parameter or header,
+// which carries none of the schema's extensions.
+func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string, inline bool) *parser.Schema {
 	// Deep copy to avoid mutations on the returned schema
 	converted := schema.DeepCopy()
 
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format on the deep copy
 	rewriteSchemaRefsOAS3ToOAS2(converted)
+
+	// Before the tuple rewrite, so paths name what was written.
+	if !inline {
+		c.extensionsFromOAS3Keywords(converted, result, path)
+	}
 
 	// Demote the OAS 3.x discriminator object to the OAS 2.0 bare-string form
 	discriminatorToStringForm(c, converted, result, path)
@@ -587,7 +597,11 @@ func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionR
 // detectOAS3SchemaFeatures checks a single schema for OAS 3.x-only features
 // that are incompatible with OAS 2.0 and records issues in the conversion result.
 // The schema is the one at locates under base, written out at the first issue.
-func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path) {
+//
+// nullable, writeOnly and deprecated are reported only for an inline schema:
+// elsewhere extensionsFromOAS3Keywords writes them as the extensions OAS 2.0
+// documents use.
+func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inline bool) {
 	var written bool
 	var path string
 	where := func() string {
@@ -597,22 +611,17 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 		return path
 	}
 
-	// Check for nullable (OAS 3.0+)
-	if schema.Nullable {
-		c.addIssueWithContext(result, where(), "Schema uses 'nullable' which is OAS 3.0+",
-			"Consider using 'x-nullable' extension for OAS 2.0 compatibility")
-	}
-
-	// Check for writeOnly (OAS 3.0+)
-	if schema.WriteOnly {
-		c.addIssueWithContext(result, where(), "Schema uses 'writeOnly' which is OAS 3.0+",
-			"Consider using 'x-write-only' extension for OAS 2.0 compatibility")
-	}
-
-	// Check for deprecated on schemas (OAS 3.0+)
-	if schema.Deprecated {
-		c.addIssueWithContext(result, where(), "Schema uses 'deprecated' which is OAS 3.0+",
-			"Consider using 'x-deprecated' extension for OAS 2.0 compatibility")
+	if inline {
+		const context = "OAS 2.0 declares this value with a type, which carries no extension to say it with"
+		if schema.Nullable {
+			c.addIssueWithContext(result, where(), "Schema uses 'nullable' which is OAS 3.0+; dropped", context)
+		}
+		if schema.WriteOnly {
+			c.addIssueWithContext(result, where(), "Schema uses 'writeOnly' which is OAS 3.0+; dropped", context)
+		}
+		if schema.Deprecated {
+			c.addIssueWithContext(result, where(), "Schema uses 'deprecated' which is OAS 3.0+; dropped", context)
+		}
 	}
 
 	// Check for if/then/else (JSON Schema 2020-12, OAS 3.1+)
@@ -653,16 +662,16 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 // referenced definition is checked separately at the top level, so a $ref is
 // not followed. What stands beside one is checked from OAS 3.1, which applies
 // it.
-func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string, inline bool) {
 	if schema == nil {
 		return
 	}
-	walkSchemaFeaturesAt(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool))
+	walkSchemaFeaturesAt(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool), inline)
 }
 
 // walkSchemaFeaturesAt is walkSchemaFeatures for the schema at locates under
 // base, written out only for an issue.
-func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool) {
+func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool, inline bool) {
 	if schema == nil || inside[schema] {
 		return
 	}
@@ -675,33 +684,33 @@ func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *Conversio
 	}
 
 	// Detect OAS 3.x features on the current schema
-	detectOAS3SchemaFeatures(c, schema, result, base, at)
+	detectOAS3SchemaFeatures(c, schema, result, base, at, inline)
 
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, s := range schemas {
 			at.Child(keyword, name)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
 			at.Pop()
 		}
 	}
 	listed := func(keyword string, schemas []*parser.Schema) {
 		for i, s := range schemas {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
 			at.Pop()
 		}
 	}
 	schemaOrBool := func(keyword string, value any) {
 		for i, s := range schemautil.SchemaOrBoolSchemas(value) {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
 			at.Pop()
 		}
 	}
 	single := func(keyword string, s *parser.Schema) {
 		if s != nil {
 			at.Field(keyword)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
 			at.Pop()
 		}
 	}

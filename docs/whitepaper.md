@@ -578,6 +578,8 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 
 **`nullable`.** Converting an OAS 3.0 source to 3.1 or later replaces `nullable: true` beside a `type` with `"null"` in that type, and drops it where there is no type, since it had no effect there; each rewrite is Info. `nullable` means something only in OAS 3.0, so one found in a 3.1 source is left alone.
 
+**Keywords OAS 2.0 lacks.** OAS 2.0 documents say `nullable`, `writeOnly`, `deprecated` and a parameter's `example` with `x-nullable`, `x-write-only`, `x-deprecated` and `x-example`. Converting to OAS 3.x turns each into the target's keyword, and converting to OAS 2.0 writes it back, under the names the builder writes at 2.0, so what the builder writes at 2.0 converts to what it writes at 3.x and back. `x-nullable` beside a `$ref` or an `allOf` becomes the builder's `anyOf` of the schema and null, through the same function. Each change is Info; a value that is not a boolean, or an extension that contradicts its keyword, is left as written with a Warning.
+
 **Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, each OAS 3.2 field the source uses is reported as a Warning and left in the output, so a 3.2 to 3.0 conversion can return a document its declared version does not define:
 
 ```text

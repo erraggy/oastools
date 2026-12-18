@@ -94,9 +94,20 @@ func IsNullable(schema *parser.Schema) bool {
 	return false
 }
 
-// ExtensionNullable is the extension OAS 2.0 tooling reads as nullable, since
-// OAS 2.0 has no keyword for null.
-const ExtensionNullable = "x-nullable"
+// The extensions that stand in at OAS 2.0 for keywords it lacks. The builder
+// writes them at OAS 2.0, and the converter turns them into the OAS 3.x keywords
+// and back (#806).
+const (
+	// ExtensionNullable is the extension OAS 2.0 tooling reads as nullable,
+	// since OAS 2.0 has no keyword for null.
+	ExtensionNullable = "x-nullable"
+	// ExtensionWriteOnly stands for a schema's writeOnly.
+	ExtensionWriteOnly = "x-write-only"
+	// ExtensionDeprecated stands for deprecated on a schema or a parameter.
+	ExtensionDeprecated = "x-deprecated"
+	// ExtensionExample stands for a parameter's example.
+	ExtensionExample = "x-example"
+)
 
 // HasNullableExtension reports whether schema carries `x-nullable: true`. Only
 // an OAS 2.0 document gives the extension a meaning.

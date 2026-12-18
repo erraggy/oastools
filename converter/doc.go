@@ -34,9 +34,9 @@
 // (lossy conversions), and Critical (features that cannot be converted). Some
 // OAS 3.x features (webhooks, callbacks, links, TRACE method) cannot convert to
 // OAS 2.0. Additionally, OAS 3.x schema keywords that lack OAS 2.0 equivalents
-// (writeOnly, deprecated, if/then/else, prefixItems, contains, propertyNames)
-// are detected and emit warnings during downgrade. See the examples in
-// example_test.go for handling issues.
+// (if/then/else, prefixItems, contains, propertyNames) are detected and emit
+// warnings during downgrade. See the examples in example_test.go for handling
+// issues.
 //
 // # Security Schemes OAS 2.0 Cannot Define
 //
@@ -78,6 +78,31 @@
 // a type with "null" in that type, and drops it where there is no type, since it
 // had no effect there. An enum is left as written. Each rewrite is reported as
 // info.
+//
+// # Keywords OAS 2.0 Lacks
+//
+// OAS 2.0 documents say nullable, writeOnly, deprecated and a parameter's
+// example with extensions, which the converter turns into the target's keywords
+// and back (#806), under the names the builder writes at OAS 2.0:
+//
+//	x-nullable: true     nullable: true (3.0), "null" in type (3.1 and later)
+//	x-write-only: true   writeOnly: true
+//	x-deprecated: true   deprecated: true (schema, parameter, header)
+//	x-example: v         example: v (parameter, header)
+//
+// x-nullable beside a $ref or an allOf, which have no type to widen, becomes
+// an anyOf of the schema and null, as the builder writes it:
+//
+//	# OAS 2.0
+//	owner: {allOf: [{$ref: '#/definitions/Owner'}], x-nullable: true}
+//	# OAS 3.1
+//	owner: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+//
+// A value that is not a boolean, and an extension contradicting the keyword
+// beside it, are left as written and reported. false says what no keyword says,
+// so it is removed. Each change is reported as info. Converting to OAS 2.0, a
+// schema declared inline (a parameter outside the body, a header) carries no
+// extension, so its keywords are dropped and reported.
 //
 // # Array Serialization
 //

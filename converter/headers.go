@@ -161,6 +161,9 @@ func (c *Converter) convertOAS2HeaderToOAS3(header *parser.Header, result *Conve
 		Extra:       parser.DeepCopyExtensions(header.Extra),
 	}
 
+	c.flagFromExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
+	c.exampleFromExtension(&converted.Extra, &converted.Example, result, path)
+
 	switch {
 	case header.Schema != nil:
 		// Already the OAS 3.x spelling, and still subject to the per-schema passes.
@@ -230,11 +233,10 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 			"Header uses 'required', which an OAS 2.0 Header Object does not define; dropped",
 			"OAS 2.0 has no way to mark a response header required")
 	}
-	if header.Deprecated {
-		c.addIssueWithContext(result, path,
-			"Header uses 'deprecated', which an OAS 2.0 Header Object does not define; dropped",
-			"OAS 2.0 has no way to mark a response header deprecated")
-	}
+	converted.Deprecated = header.Deprecated
+	c.flagToExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
+	converted.Example = deepCopyValue(header.Example)
+	c.exampleToExtension(&converted.Extra, &converted.Example, result, path)
 
 	// 'type' is required on an OAS 2.0 Header Object, and several paths reach
 	// here without one. Applied once so no branch can skip it.

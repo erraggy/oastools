@@ -274,7 +274,7 @@ func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *par
 		}
 	}
 	if body == nil {
-		body = c.oas2RequestBodyFromParameter(bodyParam, mediaTypes, result, "requestBody")
+		body = c.oas2RequestBodyFromParameter(bodyParam, mediaTypes, result, opPath+".requestBody")
 	}
 	mergeRefExtensions(&body.Extra, c.refs2.refExtra[bodyParam])
 	return body

@@ -327,9 +327,11 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		// place its extensions can go.
 		propSchema.Extra = parser.DeepCopyExtensions(param.Extra)
 		mergeRefExtensions(&propSchema.Extra, c.refs2.refExtra[param])
+		propPath := fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name)
 		c.leaveOutTargetFields(propSchema.Extra, parser.Declares[parser.Schema], result,
-			fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
-			"an OAS 2.0 formData parameter", "the Schema Object")
+			propPath, "an OAS 2.0 formData parameter", "the Schema Object")
+		c.keywordsFromOAS2Extensions(propSchema, result, propPath)
+		c.exampleFromExtension(&propSchema.Extra, &propSchema.Example, result, propPath)
 		schema.Properties[param.Name] = propSchema
 		if param.Required {
 			required = append(required, param.Name)

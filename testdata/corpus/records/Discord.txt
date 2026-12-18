@@ -34,14 +34,16 @@ output validate (not strict): errors 0  warnings 225
 order sha256 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
 
 == convert 2.0
-issues: critical 0  warning 280  info 1320
-  messages 1600  kinds 15
+issues: critical 0  warning 280  info 2236
+  messages 2516  kinds 17
+  835 x info components: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Bucket
   262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Limit
   262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Remaining
   262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Reset
   262 x info paths: Inlined component header ref #/components/headers/X-RateLimit-Reset-After
   250 x warning paths: Wildcard response range '_' is not supported in OAS 2.0 (context: Converted to '_', the first code the range covers)
+  81 x info paths: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   16 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   12 x warning paths: RequestBody has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   2 x info components: Inlined component header ref #/components/headers/X-RateLimit-Bucket
@@ -51,8 +53,8 @@ issues: critical 0  warning 280  info 1320
   2 x info components: Inlined component header ref #/components/headers/X-RateLimit-Reset-After
   1 x warning components: Multiple OAuth2 flows defined (3), using only one (context: OAS 2.0 supports only a single OAuth2 flow per security definition)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
-  sha256 of all 1600 lines 6590eb5853f24fabf45c5bc1e9a88f4b08b99c634428d712c03a7e617737aa42
-output sha256 c6f1105b3d914f1a5ff6158f19b0b7ee700e2e643a3eecada8c78f844321b1ec
+  sha256 of all 2516 lines ffe4b468e2829269db0a1310788e3e8ca9543f987ba10751eccb6eeb6422bdb7
+output sha256 3a6b4803a5170f2fea2349cda6de47b07f5b453d2d3e96217cce9b2bf5cefd81
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225
   messages 225  kinds 1

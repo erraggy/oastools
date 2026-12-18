@@ -98,7 +98,7 @@ func TestSchemaFeaturesReportedUnderEverySchemaKeyword(t *testing.T) {
 	}) {
 		t.Run(tt.field, func(t *testing.T) {
 			result := &ConversionResult{TargetVersion: "2.0", SourceOASVersion: parser.OASVersion303}
-			walkSchemaFeatures(New(), tt.root, result, "root")
+			walkSchemaFeatures(New(), tt.root, result, "root", true)
 
 			assert.Equal(t, []string{tt.want},
 				issuePathsWith(result.Issues, "Schema uses 'nullable' which is OAS 3.0+"))

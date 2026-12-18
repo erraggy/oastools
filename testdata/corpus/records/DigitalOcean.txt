@@ -34,8 +34,10 @@ output validate (not strict): errors 0  warnings 3
 order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
 
 == convert 2.0
-issues: critical 994  warning 356  info 3175
-  messages 4525  kinds 31
+issues: critical 994  warning 55  info 7282
+  messages 8331  kinds 35
+  2090 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
+  1716 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   970 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: bearer_auth; the requirement is kept as written
   552 x info paths: Inlined component header ref #/components/headers/ratelimit-limit
   552 x info paths: Inlined component header ref #/components/headers/ratelimit-remaining
@@ -43,15 +45,18 @@ issues: critical 994  warning 356  info 3175
   453 x info components: Inlined component header ref #/components/headers/ratelimit-limit
   453 x info components: Inlined component header ref #/components/headers/ratelimit-remaining
   453 x info components: Inlined component header ref #/components/headers/ratelimit-reset
-  304 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  249 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
   72 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
   70 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  47 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   25 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   19 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: inference_bearer_auth; the requirement is kept as written
   10 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   6 x info paths: Inlined component header ref #/components/headers/X-Action-Gateway-Endpoint-Version
   6 x info paths: Inlined component header ref #/components/headers/X-Endpoint-Id
+  5 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
   5 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  4 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
   3 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   2 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   2 x critical components: Response contains links which are not supported in OAS 2.0
@@ -62,13 +67,12 @@ issues: critical 994  warning 356  info 3175
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: bearer_auth; the requirement is kept as written
   1 x info components: Inlined component header ref #/components/headers/content-type
   1 x info components: Inlined component header ref #/components/headers/x-request-id
-  1 x warning components: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
   1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: servers[0]: Server URL cannot be read: its host is not valid. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 4525 lines bf432f15d763f432810e6ed970b8cffeb649942fefbea41d8426af1cdb029781
-output sha256 eaefe6c71332cd619839976f0d7f826be9cdfa4472ea83081f54005f78a71bda
+  sha256 of all 8331 lines 234a445788347a58df3efaccc06a8fe27ca05e31007bb4f486040e17342cb775
+output sha256 6ab80d8ad6798ecd18537c16bb8dd474fb6009dc798b1631b15b6041d48c56af
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 990  warnings 0
   messages 990  kinds 3

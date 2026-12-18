@@ -28,7 +28,19 @@ func TestSchemaPassesWritePathsOnlyForIssues(t *testing.T) {
 		{
 			name: "features OAS 2.0 lacks",
 			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
-				walkSchemaFeatures(c, schema, result, "definitions.Clean")
+				walkSchemaFeatures(c, schema, result, "definitions.Clean", false)
+			},
+		},
+		{
+			name: "OAS 2.0 extensions to keywords",
+			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
+				c.keywordsFromOAS2Extensions(schema, result, "definitions.Clean")
+			},
+		},
+		{
+			name: "keywords to OAS 2.0 extensions",
+			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
+				c.extensionsFromOAS3Keywords(schema, result, "components.schemas.Clean")
 			},
 		},
 	}
@@ -133,9 +145,9 @@ components:
 			},
 		},
 		{
-			name:    "features OAS 2.0 lacks",
+			name:    "keywords OAS 2.0 writes as extensions",
 			target:  "2.0",
-			message: "Schema uses 'writeOnly'",
+			message: "'writeOnly: true' written as 'x-write-only: true'",
 			spec: `openapi: 3.1.0
 info:
   title: t

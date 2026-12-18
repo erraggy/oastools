@@ -33,25 +33,29 @@ output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 313  warning 197  info 1
-  messages 511  kinds 7
+issues: critical 313  warning 11  info 691
+  messages 1015  kinds 12
+  434 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
   311 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: personalAccessToken; the requirement is kept as written
-  185 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
-  10 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
-  2 x warning paths: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
+  155 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  70 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
+  14 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
+  10 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value with a type, which carries no extension to say it with)
+  2 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: personalAccessToken; the requirement is kept as written
   1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
-  sha256 of all 511 lines b13d1c83b1013fb010161b73e93cd3071450e740ccbb743f4096d51deb1d28e7
-output sha256 b2ac983c3eab388eb64f487d76bf6aff60e031c7f7e3da5b3366b87adc33be36
+  1 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
+  sha256 of all 1015 lines a3ee58f0618e6a233c5c9c405c186612f295db7ba5f2e405a5a3a6e59c76dfba
+output sha256 95c7207a3c79c2c58b3e5fc005eb83eff9d7f857f2f1280875640f50468aadaa
 output parse: version 2.0  errors 0  warnings 0
-output validate (not strict): errors 312  warnings 5
-  messages 317  kinds 3
+output validate (not strict): errors 312  warnings 0
+  messages 312  kinds 2
   311 x error paths: Security requirement references undefined security scheme: personalAccessToken
-  5 x warning definitions: Enum value must be a string (found <nil>)
   1 x error security[]: Security requirement references undefined security scheme: personalAccessToken
-  sha256 of all 317 lines 95d10a47014caa47ffb66d3f33ecad362fe564a0f1744caf7e651b7744b63d06
-order sha256 95d10a47014caa47ffb66d3f33ecad362fe564a0f1744caf7e651b7744b63d06
+  sha256 of all 312 lines 95b1a52aeca870985166223f48979fb5638658973db745643cad3de2bea6d8be
+order sha256 95b1a52aeca870985166223f48979fb5638658973db745643cad3de2bea6d8be
 
 == convert 3.1.0
 issues: critical 0  warning 0  info 191

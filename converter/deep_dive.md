@@ -73,7 +73,7 @@ The converter follows these principles:
 - Security schemes OAS 2.0 cannot define (`http` other than `basic`, `openIdConnect`, `mutualTLS`, an `apiKey` in a cookie): the scheme is dropped, and each requirement naming it is kept and reported as critical
 - Servers at more than one host or basePath, and server variables (written at their defaults; the list is kept under `x-servers`)
 - Content negotiation complexity
-- Schema keywords: `writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
+- Schema keywords: `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted). `nullable`, `writeOnly` and `deprecated` are written as extensions; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks)
 
 **OAS 2.0 -> OAS 3.x:**
 
@@ -441,6 +441,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
 | `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
 | `info.termsOfService` (free text) | Dropped unless it is a URL | Warning issued; OAS 3.x requires a URL |
+| `x-nullable`, `x-write-only`, `x-deprecated`, `x-example` | `nullable` (3.0) or `"null"` in `type` (3.1+), `writeOnly`, `deprecated`, `example` | See [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
 
 **Server URL Construction:**
 
@@ -538,6 +539,52 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | `false`, `not`, several types, closed tuple tails, `$dynamicRef` | Reported: a declaration cannot say them |
 | Any other `$ref`, or a schema that refers to itself | Reported; the declaration falls back to `string` |
 
+### Keywords OAS 2.0 Lacks
+
+OAS 2.0 has no `nullable`, `writeOnly`, `deprecated` on a schema or a parameter, or `example` on a parameter, so 2.0 documents say them with extensions. The converter turns each into the target's keyword and back, under the names the builder writes at OAS 2.0, so a document survives a conversion to OAS 3.x and back (#806):
+
+| OAS 2.0 | OAS 3.0 | OAS 3.1 and 3.2 | Where |
+|---------|---------|-----------------|-------|
+| `x-nullable: true` | `nullable: true` | `"null"` in `type` | A Schema Object, anywhere |
+| `x-write-only: true` | `writeOnly: true` | same | A Schema Object, anywhere |
+| `x-deprecated: true` | `deprecated: true` | same | A Schema Object, a parameter outside the body, a header |
+| `x-example` | `example` | same | A parameter outside the body, a header |
+
+A `formData` parameter becomes a property of the request body, so its extensions become that property's keywords. Each change is reported as Info.
+
+`x-nullable: true` beside a `$ref` or an `allOf` has no type to widen, and the reference would still refuse null, so it becomes the `anyOf` the builder writes from OAS 3.0 (one shared rule, `schemautil.AdmitNull`). An `allOf` of one schema is that schema:
+
+```yaml
+# OAS 2.0
+owner:
+  allOf: [{$ref: '#/definitions/Owner'}]
+  description: who
+  x-nullable: true
+
+# Converts to OAS 3.0
+owner:
+  anyOf: [{$ref: '#/components/schemas/Owner'}, {enum: [null]}]
+  description: who
+
+# Converts to OAS 3.1
+owner:
+  anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]
+  description: who
+```
+
+Converting back writes the `allOf` form with `x-nullable: true`. It is written only where null is admitted whatever the schema's other keywords say, as `x-nullable` admits it: a type that admits null, or an `anyOf` of a schema and null, with no other `$ref`, `allOf`, `anyOf`, `oneOf` or `not` beside it. Elsewhere `nullable` is left as written and reported. An OAS 3.0 `nullable` with no `type` beside it had no effect, so it is dropped, as in the 3.0 to 3.1 conversion.
+
+The other cases:
+
+```yaml
+a: {type: string, x-nullable: "yes"}                  # not a boolean: warning
+b: {type: string, writeOnly: true, x-write-only: false} # they disagree: warning
+c: {type: string, x-nullable: false}                  # false is what no keyword says: removed, no report
+d: {description: d, x-nullable: true}                 # no type: null is already admitted, removed with Info
+```
+
+`x-nullable` and `x-write-only` on a parameter outside the body, on a header and on an Items Object stay extensions with nothing reported, since such a value is sent as text, which has no null. So do `x-deprecated` and `x-example` on a body parameter, which becomes a request body, a Request Body Object having neither keyword. An `enum` is left as written, so one without a null member still refuses null, as it did in OAS 2.0; that is reported as Info.
+
 ### Component Names OAS 3.x Forbids
 
 OAS 2.0 sets no charset on the keys of `definitions`, `parameters`, `responses` and `securityDefinitions`, but OAS 3.x requires every Components key to match `^[a-zA-Z0-9._-]+$`. A name such as `*Pet`, `Pét` or `map[string]interface {}` is valid in the source and invalid in the result, so the converter renames it: accents are folded (`Pét` becomes `Pet`), other disallowed characters become `_`, runs of `_` collapse and the ends are trimmed (`map[string]interface {}` becomes `map_string_interface`). A name with nothing left becomes `Schema`, `Parameter`, `Response` or `SecurityScheme`, and a result that collides with an existing name or another rename gets `_2`, `_3` and so on. Names are visited in sorted order, so the output is deterministic.
@@ -594,7 +641,7 @@ Rename such a key to an `x-` extension to have it carried.
 | `links` | Dropped | Critical issue logged |
 | `cookie` parameters | Dropped | Critical issue logged |
 | TRACE method | Dropped | Critical issue logged |
-| `writeOnly`, `deprecated` | Detected | Warning issued (no OAS 2.0 equivalent) |
+| `nullable`, `writeOnly`, `deprecated`, parameter and header `deprecated` and `example` | `x-nullable`, `x-write-only`, `x-deprecated`, `x-example` | Info issued; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
 | `if`/`then`/`else` | Detected | Warning issued (JSON Schema 2020-12) |
 | `prefixItems`, `contains`, `propertyNames` | Detected | Warning issued (JSON Schema 2020-12) |
 | `discriminator` object | Bare string | `propertyName` preserved as the OAS 2.0 string form |
@@ -821,7 +868,7 @@ Expect to lose these OAS 3.x features:
 - Links (cannot be represented)
 - Cookie parameters (not supported)
 - Multiple content types per request/response (simplified)
-- Schema keywords without OAS 2.0 equivalents: `writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
+- Schema keywords without OAS 2.0 equivalents: `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
 
 **Best Practices:**
 
@@ -1005,12 +1052,12 @@ Understanding what information is lost during conversion is crucial for making i
 | Multiple servers, server variables | First server at its defaults | The list is kept under `x-servers`, which a conversion back to 3.x restores |
 | Multiple content types | Deterministic selection | `application/json` wins, then any `+json` suffix type, then the alphabetically first of the rest |
 | TRACE method | Dropped | Use custom extension if needed |
-| Schema keywords (`writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
+| Schema keywords (`if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
+| `nullable`, `writeOnly`, `deprecated` in a schema OAS 2.0 declares inline (a parameter outside the body, a header) | Dropped | Warning issued; a declaration carries no extension to say them with |
 | `discriminator.mapping` and its extensions | Complete loss | Warning issued; rename target definitions to match discriminator values |
 | Header `content` field | Dropped | OAS 2.0 headers use primitive types only |
-| `style` with no `collectionFormat`, `allowReserved`, parameter `deprecated` | Dropped | Warning issued; see [Array serialization](#array-serialization) |
+| `style` with no `collectionFormat`, `allowReserved` | Dropped | Warning issued; see [Array serialization](#array-serialization) |
 | Header `required` (response) | Dropped | OAS 2.0 has no way to mark response headers required |
-| Header `deprecated` | Dropped | OAS 2.0 has no way to mark response headers deprecated |
 | Header `$ref` | Dropped | A Swagger 2.0 Header Object has no `$ref` member; the reference is reported and removed |
 | Header or non-body parameter of a tuple type | First position only | `items` naming several positions cannot be spelled here; the count is reported |
 | Header or non-body parameter of a type OAS 2.0 cannot name | Recorded as `string` | Only string, number, integer, boolean and array are available |
