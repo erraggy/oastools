@@ -1,6 +1,8 @@
 package docpath
 
 import (
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -153,7 +155,7 @@ func TestIndexSuffix(t *testing.T) {
 		{9, "[9]"},
 		{10, "[10]"},
 		{4096, "[4096]"},
-		{int(^uint(0) >> 1), "[9223372036854775807]"},
+		{math.MaxInt, "[" + strconv.Itoa(math.MaxInt) + "]"},
 	}
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, IndexSuffix(tt.i), "index %d", tt.i)
