@@ -565,7 +565,6 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 			c.addInfoWithContext(result, path,
 				fmt.Sprintf("Security scheme $ref %s written as a copy of the scheme it names", src.Components.SecuritySchemes[name].Ref),
 				"An OAS 2.0 security definition cannot be a reference")
-			c.moved.demote(&parser.OAS2Document{SecurityDefinitions: map[string]*parser.SecurityScheme{name: secDef}})
 		}
 		dst.SecurityDefinitions[name] = secDef
 	}
