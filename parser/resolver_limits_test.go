@@ -556,8 +556,14 @@ func TestResolveFailedDocumentIsNamedByItsKey(t *testing.T) {
 `})
 	t.Chdir(filepath.Dir(dir))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path == "/bad.yaml" {
-			_, _ = io.WriteString(w, "a: [\n")
+		switch req.URL.Path {
+		case "/bad.yaml":
+			_, _ = io.WriteString(w, `a: [
+`)
+			return
+		case "/big.yaml":
+			_, _ = io.WriteString(w, `A: {type: string, description: longer than the limit}
+`)
 			return
 		}
 		http.NotFound(w, req)
@@ -567,40 +573,51 @@ func TestResolveFailedDocumentIsNamedByItsKey(t *testing.T) {
 	httpResolver := func() *RefResolver {
 		return NewRefResolverWithHTTP("", server.URL, httpTestFetcher, 0, 0, 0)
 	}
+	smallHTTPResolver := func() *RefResolver {
+		return NewRefResolverWithHTTP("", server.URL, httpTestFetcher, 0, 0, 16)
+	}
 
 	tests := []struct {
 		name     string
 		resolver func() *RefResolver
-		// a and b spell one document; key is the document as the error names it.
-		a, b, key string
+		// a and b spell one document; names is the text naming it, by its key,
+		// in each ref's error.
+		a, b, names string
 	}{
 		{
 			name:     "missing file",
 			resolver: fileResolver,
 			a:        "./missing.yaml",
 			b:        filepath.Join(dir, "missing.yaml"),
-			key:      filepath.Join(dir, "missing.yaml"),
+			names:    " " + filepath.Join(dir, "missing.yaml") + ":",
 		},
 		{
 			name:     "undecodable file",
 			resolver: fileResolver,
 			a:        "./bad.yaml",
 			b:        filepath.Join(dir, "bad.yaml"),
-			key:      filepath.Join(dir, "bad.yaml"),
+			names:    " " + filepath.Join(dir, "bad.yaml") + ":",
 		},
 		{
 			name:     "missing URL",
 			resolver: httpResolver,
 			a:        server.URL + "/missing.yaml",
 			b:        server.URL + "/x/../missing.yaml",
-			key:      server.URL + "/missing.yaml",
+			names:    " " + server.URL + "/missing.yaml:",
 		},
 		{
 			name:     "undecodable URL",
 			resolver: httpResolver,
 			a:        server.URL + "/bad.yaml",
 			b:        server.URL + "/x/../bad.yaml",
-			key:      server.URL + "/bad.yaml",
+			names:    " " + server.URL + "/bad.yaml:",
+		},
+		{
+			name:     "oversized URL",
+			resolver: smallHTTPResolver,
+			a:        server.URL + "/big.yaml",
+			b:        server.URL + "/x/../big.yaml",
+			names:    "HTTP response from " + server.URL + "/big.yaml exceeds",
 		},
 	}
 	for _, tt := range tests {
@@ -617,7 +634,7 @@ func TestResolveFailedDocumentIsNamedByItsKey(t *testing.T) {
 			}
 			require.Len(t, texts, 1, "the error reads the same on every run")
 			for text := range texts {
-				assert.Equal(t, 2, strings.Count(text, " "+tt.key+":"), "each ref's error names the document by its key: %s", text)
+				assert.Equal(t, 2, strings.Count(text, tt.names), "each ref's error names the document by its key: %s", text)
 			}
 		})
 	}
