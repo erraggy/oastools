@@ -60,8 +60,10 @@ type cacheEntry struct {
 	// is decoded the first time such a call asks for it.
 	doc       map[string]any
 	fetchTime time.Time
-	// mappedInto is the SourceMap the document's source map was last merged
-	// into, so a Resolve outside a pass merges it once into each map.
+	// mappedInto is a SourceMap that holds the locations of data, the one they
+	// were last merged into, so a Resolve outside a pass merges them once into
+	// each map. A body of the document with other bytes merged into that map
+	// clears it (noteMerged).
 	mappedInto *SourceMap
 }
 
@@ -554,6 +556,7 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 	} else if r.failedLoads == nil {
 		// Nothing is cached, so each read merges the source map it read.
 		r.buildExternalSourceMap(urlStr, data)
+		r.noteMerged(key, data)
 	}
 	return r.within(doc, internalPath)
 }
@@ -827,11 +830,29 @@ func (r *RefResolver) mergePassSourceMaps() {
 	for _, key := range keys {
 		d := r.passDocuments[key]
 		r.SourceMap.Merge(r.externalSourceMap(d.name, d.data))
-		if entry, ok := r.documents[key]; ok && entry.mappedInto != r.SourceMap {
-			entry.mappedInto = r.SourceMap
-			r.documents[key] = entry
-		}
+		r.noteMerged(key, d.data)
 	}
+}
+
+// noteMerged records that r.SourceMap now holds the locations of data, a body
+// of the document key names. The cache entry for key is marked as merged into
+// r.SourceMap only when it holds those bytes; an entry holding other bytes
+// loses a mark naming r.SourceMap, so a Resolve returning it merges its own
+// locations again.
+func (r *RefResolver) noteMerged(key string, data []byte) {
+	entry, ok := r.documents[key]
+	if !ok || r.SourceMap == nil {
+		return
+	}
+	switch {
+	case bytes.Equal(entry.data, data):
+		entry.mappedInto = r.SourceMap
+	case entry.mappedInto == r.SourceMap:
+		entry.mappedInto = nil
+	default:
+		return
+	}
+	r.documents[key] = entry
 }
 
 // listRefErrors returns the recorded errors as ResolveAllRefs describes them.

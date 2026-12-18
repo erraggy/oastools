@@ -670,3 +670,61 @@ func TestResolvePassCachesInKeyOrderOnceItResolves(t *testing.T) {
 		}
 	})
 }
+
+// A body of a document read while the TTL is negative, and merged into the
+// source map, is not the body the cache holds, so a Resolve that returns the
+// cached body merges its locations again: the source map always describes the
+// body returned last. The cached body has type on line 1, the one served
+// later on line 2.
+func TestResolveSourceMapFollowsTheBodyReturned(t *testing.T) {
+	var body atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, body.Load().(string))
+	}))
+	t.Cleanup(server.Close)
+	url := server.URL + "/a.yaml"
+	const cached = `type: string
+`
+	const later = `x-a: 1
+type: integer
+`
+	resolve := func(t *testing.T, r *RefResolver) any {
+		got, err := r.Resolve(nil, url)
+		require.NoError(t, err)
+		return got
+	}
+	pass := func(t *testing.T, r *RefResolver) any {
+		doc := map[string]any{"s": map[string]any{"$ref": url}}
+		require.NoError(t, r.ResolveAllRefs(doc))
+		return doc["s"]
+	}
+
+	tests := []struct {
+		name string
+		// cache reads the body that is cached, and reread reads the later one
+		// while the TTL is negative.
+		cache, reread func(t *testing.T, r *RefResolver) any
+	}{
+		{name: "cached by a Resolve, read again by a pass", cache: resolve, reread: pass},
+		{name: "cached by a pass, read again by a pass", cache: pass, reread: pass},
+		{name: "cached by a Resolve, read again by a Resolve", cache: resolve, reread: resolve},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body.Store(cached)
+			r := NewRefResolverWithHTTP("", server.URL, httpTestFetcher, 0, 0, 0)
+			r.SourceMap = NewSourceMap()
+			assert.Equal(t, map[string]any{"type": "string"}, tt.cache(t, r))
+			assert.Equal(t, 1, r.SourceMap.Get("$.type").Line)
+
+			body.Store(later)
+			r.SetCacheTTL(-1)
+			assert.Equal(t, map[string]any{"x-a": 1, "type": "integer"}, tt.reread(t, r))
+			assert.Equal(t, 2, r.SourceMap.Get("$.type").Line)
+
+			r.SetCacheTTL(0)
+			assert.Equal(t, map[string]any{"type": "string"}, resolve(t, r), "the cached body is returned")
+			assert.Equal(t, 1, r.SourceMap.Get("$.type").Line, "the source map describes the body returned")
+		})
+	}
+}
