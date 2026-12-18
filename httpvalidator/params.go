@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -118,7 +119,9 @@ func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Val
 	prefix := paramName + "["
 	result := make(map[string]any)
 
-	for key, values := range queryValues {
+	// Two keys can name one property (filter[a] and filter[a]x), and the one
+	// sorting first is read.
+	for _, key := range maputil.SortedKeys(queryValues) {
 		if !strings.HasPrefix(key, prefix) {
 			continue
 		}
@@ -129,6 +132,10 @@ func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Val
 			continue
 		}
 		propName := key[len(prefix) : len(prefix)+propEnd]
+		if _, read := result[propName]; read {
+			continue
+		}
+		values := queryValues[key]
 
 		propSchema := d.getPropertySchema(schema, propName)
 		switch {
