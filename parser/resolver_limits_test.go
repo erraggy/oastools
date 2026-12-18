@@ -484,6 +484,18 @@ type: string
 			require.NoError(t, err)
 			assert.Same(t, built, r.ExternalSourceMaps[tt.mapName])
 		})
+		t.Run(tt.name+" with a SourceMap replaced before a pass", func(t *testing.T) {
+			r := tt.resolver()
+			r.SourceMap = NewSourceMap()
+			_, err := r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			r.SourceMap = NewSourceMap()
+			require.NoError(t, r.ResolveAllRefs(map[string]any{"s": map[string]any{"$ref": tt.ref}}))
+			built := r.ExternalSourceMaps[tt.mapName]
+			_, err = r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			assert.Same(t, built, r.ExternalSourceMaps[tt.mapName], "a map a pass merged is not built again")
+		})
 		t.Run(tt.name+" with a SourceMap replaced after a pass", func(t *testing.T) {
 			r := tt.resolver()
 			r.SourceMap = NewSourceMap()
