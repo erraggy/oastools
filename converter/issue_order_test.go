@@ -277,3 +277,36 @@ func TestSharedSchemaIsReportedAtEveryPosition(t *testing.T) {
 		})
 	}
 }
+
+// A nested encoding reached at several positions is reported at the same ones
+// on every run.
+func TestSharedNestedEncodingIsReportedTheSameWay(t *testing.T) {
+	build := func() parser.ParseResult {
+		shared := &parser.Encoding{Encoding: map[string]*parser.Encoding{"n": {}}}
+		doc := &parser.OAS3Document{
+			OpenAPI: "3.2.0", OASVersion: parser.OASVersion320,
+			Info: &parser.Info{Title: "t", Version: "1"},
+			Paths: parser.Paths{"/p": &parser.PathItem{Get: &parser.Operation{
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{
+					"200": {Description: "ok", Content: map[string]*parser.MediaType{"multipart/mixed": {
+						Encoding: map[string]*parser.Encoding{"e": {Encoding: map[string]*parser.Encoding{
+							"a": shared, "b": shared, "c": shared,
+						}}},
+					}}},
+				}},
+			}}},
+		}
+		return parser.ParseResult{Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320}
+	}
+	for _, target := range []string{"2.0", "3.1.0"} {
+		t.Run(target, func(t *testing.T) {
+			lists := make(map[string]int)
+			for range 50 {
+				res, err := New().ConvertParsed(build(), target)
+				require.NoError(t, err)
+				lists[issueList(res)]++
+			}
+			assert.Len(t, lists, 1, "the issues came in %d forms", len(lists))
+		})
+	}
+}
