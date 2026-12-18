@@ -1,6 +1,10 @@
 package httpvalidator
 
 import (
+	"cmp"
+	"slices"
+	"strings"
+
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/severity"
 )
@@ -39,10 +43,12 @@ type RequestValidationResult struct {
 	// Valid is true if the request passes all validation checks.
 	Valid bool
 
-	// Errors contains all validation errors found.
+	// Errors contains all validation errors found, ordered by path, then
+	// message.
 	Errors []ValidationError
 
-	// Warnings contains best-practice warnings (if IncludeWarnings is enabled).
+	// Warnings contains best-practice warnings (if IncludeWarnings is enabled),
+	// in the same order.
 	Warnings []ValidationError
 
 	// MatchedPath is the OpenAPI path template that matched the request
@@ -72,10 +78,12 @@ type ResponseValidationResult struct {
 	// Valid is true if the response passes all validation checks.
 	Valid bool
 
-	// Errors contains all validation errors found.
+	// Errors contains all validation errors found, ordered by path, then
+	// message.
 	Errors []ValidationError
 
-	// Warnings contains best-practice warnings (if IncludeWarnings is enabled).
+	// Warnings contains best-practice warnings (if IncludeWarnings is enabled),
+	// in the same order.
 	Warnings []ValidationError
 
 	// StatusCode is the HTTP status code of the response.
@@ -145,4 +153,28 @@ func (r *ResponseValidationResult) addWarning(path, message string) {
 		Message:  message,
 		Severity: SeverityWarning,
 	})
+}
+
+// sortIssues puts issues in the order every result returns them in: by path,
+// then message, then severity. A path begins with where in the message the
+// issue lies (path, query, header, cookie, requestBody, response), so issues
+// are grouped by location, and the order does not depend on the order any map
+// was ranged in.
+func sortIssues(issues []ValidationError) {
+	slices.SortStableFunc(issues, func(a, b ValidationError) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Message, b.Message),
+			cmp.Compare(a.Severity, b.Severity))
+	})
+}
+
+// sortIssues orders the result's errors and warnings.
+func (r *RequestValidationResult) sortIssues() {
+	sortIssues(r.Errors)
+	sortIssues(r.Warnings)
+}
+
+// sortIssues orders the result's errors and warnings.
+func (r *ResponseValidationResult) sortIssues() {
+	sortIssues(r.Errors)
+	sortIssues(r.Warnings)
 }

@@ -464,6 +464,7 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 	// 7. Validate request body
 	v.validateRequestBody(req, matchedPath, operation, result, flags)
 
+	result.sortIssues()
 	return result, nil
 }
 
@@ -497,6 +498,7 @@ func (v *Validator) ValidateResponse(req *http.Request, resp *http.Response) (*R
 	// Validate response
 	v.validateResponse(resp, result.MatchedPath, operation, result, flags)
 
+	result.sortIssues()
 	return result, nil
 }
 
