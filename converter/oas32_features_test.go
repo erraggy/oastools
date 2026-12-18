@@ -360,12 +360,13 @@ func cleanSchemaTree(width int) (*parser.Schema, int) {
 	return root, 1 + 5*width
 }
 
-// A path is written out only for an issue, so walking schemas that report
-// nothing costs no allocation per schema. Writing a path for every schema
-// visited would cost at least one each.
+// A path is written out only for an issue, so walking schemas, parameters,
+// headers, media types and encodings that report nothing costs no allocation
+// each. Writing a path for every one visited would cost at least one each.
 func TestDetectOAS32FeaturesWritesNoPathForCleanSchemas(t *testing.T) {
 	component, inComponent := cleanSchemaTree(100)
 	body, inBody := cleanSchemaTree(100)
+	const items = 100
 	doc := &parser.OAS3Document{
 		Paths: parser.Paths{
 			"/items": &parser.PathItem{Post: &parser.Operation{
@@ -376,8 +377,39 @@ func TestDetectOAS32FeaturesWritesNoPathForCleanSchemas(t *testing.T) {
 		},
 		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Clean": component}},
 	}
+	for i := range items {
+		doc.Paths[fmt.Sprintf("/items/%d", i)] = &parser.PathItem{
+			Parameters: []*parser.Parameter{{Name: "shared", In: "query"}},
+			Get: &parser.Operation{
+				Parameters: []*parser.Parameter{
+					{Name: "q", In: "query"},
+					{Name: "h", In: "header", Content: map[string]*parser.MediaType{"text/plain": {}}},
+				},
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{
+					"200": {
+						Description: "ok",
+						Headers: map[string]*parser.Header{
+							"X-Rate": {},
+							"X-Page": {Content: map[string]*parser.MediaType{"text/plain": {}}},
+						},
+						Content: map[string]*parser.MediaType{"application/json": {}},
+					},
+				}},
+			},
+			Put: &parser.Operation{
+				RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
+					"multipart/form-data": {Encoding: map[string]*parser.Encoding{
+						"file": {Headers: map[string]*parser.Header{"X-Part": {}}},
+						"meta": {ContentType: "application/json"},
+					}},
+				}},
+			},
+		}
+	}
 	c := New()
-	schemas := inComponent + inBody
+	// Each path item holds 3 parameters, 3 headers, 4 media types and 2
+	// encodings.
+	positions := inComponent + inBody + items*(3+3+4+2)
 
 	var issues []ConversionIssue
 	allocs := testing.AllocsPerRun(10, func() {
@@ -386,7 +418,7 @@ func TestDetectOAS32FeaturesWritesNoPathForCleanSchemas(t *testing.T) {
 		issues = result.Issues
 	})
 	assert.Empty(t, issues)
-	assert.Less(t, allocs, float64(schemas)/10, "%d schemas", schemas)
+	assert.Less(t, allocs, float64(positions)/10, "%d positions", positions)
 }
 
 // The path written for a nested schema spells each keyword the way the rest
