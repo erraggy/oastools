@@ -287,6 +287,79 @@ func TestResolveRefetchReplacesTheEntryInAFullCache(t *testing.T) {
 	}
 }
 
+// A pass that fetches an expired document again and reads other bytes replaces
+// its cache entry: the entry holds the new bytes, fetched now, and not the
+// document decoded from the old ones, so a Resolve within the new TTL returns
+// the new body without fetching it.
+func TestResolvePassReplacesAnExpiredEntryWithOtherBytes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const ttl = time.Minute
+		url := fakeBase + "/a.yaml"
+		server := newFakeServer(map[string]string{url: `A: {type: string}
+`})
+		r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 0, 0)
+		r.SetCacheTTL(ttl)
+		_, err := r.Resolve(nil, url)
+		require.NoError(t, err)
+		require.NotNil(t, r.documents[url].doc)
+
+		const changed = `A: {type: integer}
+`
+		server.docs[url] = changed
+		time.Sleep(ttl + time.Second)
+		doc := map[string]any{"s": map[string]any{"$ref": url + "#/A"}}
+		require.NoError(t, r.ResolveAllRefs(doc))
+		assert.Equal(t, map[string]any{"type": "integer"}, doc["s"])
+		entry := r.documents[url]
+		assert.Equal(t, changed, string(entry.data))
+		assert.Nil(t, entry.doc, "the document decoded from the old bytes is dropped")
+		assert.WithinDuration(t, time.Now(), entry.fetchTime, 0)
+
+		got, err := r.Resolve(nil, url)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"A": map[string]any{"type": "integer"}}, got)
+		assert.Equal(t, 2, server.fetches[url])
+	})
+}
+
+// A pass that fetches an expired document again and reads the same bytes keeps
+// its cache entry, with the document decoded from them and the source map they
+// were merged into, and gives it the later fetch time, so the next pass within
+// the TTL does not fetch it again.
+func TestResolvePassRenewsAnExpiredEntryWithTheSameBytes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const ttl = time.Minute
+		url := fakeBase + "/a.yaml"
+		server := newFakeServer(map[string]string{url: `A: {type: string}
+`})
+		r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 0, 0)
+		r.SetCacheTTL(ttl)
+		r.SourceMap = NewSourceMap()
+		_, err := r.Resolve(nil, url)
+		require.NoError(t, err)
+		decoded := r.documents[url].doc
+		require.NotNil(t, decoded)
+		require.Same(t, r.SourceMap, r.documents[url].mappedInto)
+		pass := func() any {
+			doc := map[string]any{"s": map[string]any{"$ref": url + "#/A"}}
+			require.NoError(t, r.ResolveAllRefs(doc))
+			return doc["s"]
+		}
+
+		time.Sleep(ttl + time.Second)
+		assert.Equal(t, map[string]any{"type": "string"}, pass())
+		assert.Equal(t, 2, server.fetches[url], "the expired entry is fetched again")
+		entry := r.documents[url]
+		assert.WithinDuration(t, time.Now(), entry.fetchTime, 0)
+		assert.True(t, mapID(entry.doc) == mapID(decoded), "the decoded document is kept")
+		assert.Same(t, r.SourceMap, entry.mappedInto)
+
+		time.Sleep(ttl - time.Second)
+		assert.Equal(t, map[string]any{"type": "string"}, pass())
+		assert.Equal(t, 2, server.fetches[url], "within the TTL of the later fetch the entry is used")
+	})
+}
+
 // With a negative TTL nothing is cached, so a Resolve outside a pass merges the
 // source map of the document it fetched each time.
 func TestResolveWithNoCacheMergesTheSourceMap(t *testing.T) {
