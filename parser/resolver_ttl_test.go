@@ -224,3 +224,26 @@ Y: {type: string, x-fetch: %d}
 	assert.Equal(t, map[string]any{"type": "string", "x-fetch": 1}, doc["y"])
 	assert.Empty(t, r.documents, "a negative TTL keeps nothing")
 }
+
+// A fetched document's relative references resolve against its URL with the
+// dot segments removed, whichever spelling of it a pass meets first:
+// "x/.." names the root, so b.yaml is the one at the root.
+func TestResolveAnchorsAgainstTheNormalizedURL(t *testing.T) {
+	for range resolveRuns {
+		server := newFakeServer(map[string]string{
+			fakeBase + "/": `X: {$ref: b.yaml}
+`,
+			fakeBase + "/b.yaml": `type: string
+`,
+		})
+		r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 0, 0)
+		doc := map[string]any{
+			"a": map[string]any{"$ref": fakeBase + "/x/..#/X"},
+			"b": map[string]any{"$ref": fakeBase + "/#/X"},
+		}
+		require.NoError(t, r.ResolveAllRefs(doc))
+		assert.Equal(t, map[string]any{"type": "string"}, doc["a"])
+		assert.Equal(t, map[string]any{"type": "string"}, doc["b"])
+		assert.Equal(t, map[string]int{fakeBase + "/": 1, fakeBase + "/b.yaml": 1}, server.fetches)
+	}
+}
