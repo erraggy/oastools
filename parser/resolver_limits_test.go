@@ -165,3 +165,42 @@ func TestResolveDocumentLimitCountsOnePass(t *testing.T) {
 	require.NoError(t, r.ResolveAllRefs(second))
 	assert.Equal(t, map[string]any{"type": "integer"}, second["s"])
 }
+
+// Two spellings of one file, relative to a relative base directory and
+// absolute, are one document: it is read once and counted once.
+func TestResolveFileSpellingsAreOneDocument(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"a.yaml": `type: string
+`})
+	t.Chdir(filepath.Dir(dir))
+	r := NewRefResolver(filepath.Base(dir), 0, 1, 0)
+	r.ShallowCopy = true
+	doc := map[string]any{
+		"x": map[string]any{"$ref": "./a.yaml"},
+		"y": map[string]any{"$ref": filepath.Join(dir, "a.yaml")},
+	}
+	require.NoError(t, r.ResolveAllRefs(doc))
+	assert.Equal(t, map[string]any{"type": "string"}, doc["x"])
+	x, ok := doc["x"].(map[string]any)
+	require.True(t, ok)
+	y, ok := doc["y"].(map[string]any)
+	require.True(t, ok)
+	assert.True(t, mapID(x) == mapID(y), "both spellings resolve to the one copy the pass read")
+	assert.Len(t, r.documents, 1)
+}
+
+// Two spellings of one URL, one with a dot segment, are one document: it is
+// fetched once and counted once.
+func TestResolveURLSpellingsAreOneDocument(t *testing.T) {
+	server := newFakeServer(map[string]string{fakeBase + "/a.yaml": `X: {type: string}
+`})
+	r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
+	doc := map[string]any{
+		"a": map[string]any{"$ref": fakeBase + "/a.yaml#/X"},
+		"b": map[string]any{"$ref": fakeBase + "/x/../a.yaml#/X"},
+	}
+	require.NoError(t, r.ResolveAllRefs(doc))
+	assert.Equal(t, map[string]any{"type": "string"}, doc["a"])
+	assert.Equal(t, map[string]any{"type": "string"}, doc["b"])
+	assert.Equal(t, map[string]int{fakeBase + "/a.yaml": 1}, server.fetches)
+}

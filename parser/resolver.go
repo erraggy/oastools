@@ -326,7 +326,10 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		}
 	}
 
-	key := filePath
+	// A document is known by its absolute path, so "./a.yaml" and the absolute
+	// path of the same file are one document; the source map names it as
+	// written.
+	key := absPath
 	if doc, ok := r.usedDocument(key, filePath); ok {
 		return r.within(doc, internalPath)
 	}
@@ -442,7 +445,9 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 		internalPath = parts[1]
 	}
 
-	key := urlStr
+	// A document is known, and fetched, by its URL with the dot segments
+	// removed; the source map names it as written.
+	key := documentURL(urlStr)
 	if doc, ok := r.usedDocument(key, urlStr); ok {
 		return r.within(doc, internalPath)
 	}
@@ -574,6 +579,18 @@ func anchorRef(docURL, ref string) string {
 		target += "#" + fragment
 	}
 	return target
+}
+
+// documentURL returns rawURL, an absolute URL, resolved by RFC 3986 with its
+// dot segments removed, so "https://h.example/x/../a.yaml" and
+// "https://h.example/a.yaml" name one document. A URL that does not parse comes
+// back as written, for the fetch to refuse.
+func documentURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	return new(url.URL).ResolveReference(u).String()
 }
 
 // resolveRelativeURL resolves a relative reference against the baseURL.
