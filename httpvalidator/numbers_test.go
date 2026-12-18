@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -574,8 +575,8 @@ func TestUniqueItemsPastTwo53KeysEachValueOnce(t *testing.T) {
 }
 
 // Each element of an array is reported at its own index, at any depth, and
-// checking an element in range costs about one allocation, the spelling of
-// its path (#683).
+// checking an element in range costs one allocation, the spelling of its path,
+// besides the one buffer the array's paths are spelled in (#683).
 func TestArrayItemPathsAndCost(t *testing.T) {
 	v := NewSchemaValidator()
 	schema := &parser.Schema{
@@ -593,15 +594,26 @@ func TestArrayItemPathsAndCost(t *testing.T) {
 	assert.Equal(t, []string{"body[1][1]", "body[3][9]"}, paths)
 
 	flat := schema.Items.(*parser.Schema)
-	arr := make([]any, 1000)
-	for i := range arr {
-		arr[i] = float64(i) + 0.5
-	}
-	require.Empty(t, v.Validate(arr, flat, "body"))
-	allocs := testing.AllocsPerRun(20, func() {
-		_ = v.Validate(arr, flat, "body")
+	empty := testing.AllocsPerRun(20, func() {
+		_ = v.Validate([]any{}, flat, "body")
 	})
-	assert.LessOrEqual(t, allocs, float64(len(arr)*3/2), "about one path per element")
+	// The buffer holds the path, the brackets and the digits of the last index.
+	// Each length is one byte past an allocation size class, so a buffer even
+	// one byte short is replaced while the paths are spelled.
+	for _, length := range []int{1, 10, 11, 100, 101, 1000} {
+		for _, spelled := range []int{9, 17, 25, 33} {
+			arr := make([]any, length)
+			for i := range arr {
+				arr[i] = float64(i) + 0.5
+			}
+			path := strings.Repeat("p", spelled-2-len(strconv.Itoa(length-1)))
+			require.Empty(t, v.Validate(arr, flat, path))
+			allocs := testing.AllocsPerRun(20, func() {
+				_ = v.Validate(arr, flat, path)
+			})
+			assert.LessOrEqual(t, allocs, empty+1+float64(length), "%d elements, %d bytes", length, spelled)
+		}
+	}
 }
 
 // Deciding that a value is not a multiple allocates nothing where the decimal
