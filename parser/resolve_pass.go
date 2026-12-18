@@ -564,10 +564,9 @@ func (p *resolvePass) replaceClosedChain(at, end, depth, links int) (any, error)
 
 // followChain returns what a $ref to the chain of references starting at the
 // target at, met at depth, is replaced by, when the chain leads to a cycle
-// through a target that holds no $ref, or ends in a $ref left in place. It
-// follows the chain a link at a time, in a loop, marking each link expanding
-// until the chain's end is resolved: a $ref to a link met meanwhile closes a
-// cycle.
+// through a target that holds no $ref. It follows the chain a link at a time,
+// in a loop, marking each link expanding until the chain's end is resolved: a
+// $ref to a link met meanwhile closes a cycle.
 func (p *resolvePass) followChain(at, depth int) (any, error) {
 	base := len(p.marked)
 	defer func() {
@@ -584,12 +583,10 @@ func (p *resolvePass) followChain(at, depth int) (any, error) {
 		if p.deep(depth) {
 			return link, p.count(1)
 		}
+		// Every link is cyclic, and a target is made cyclic only through an
+		// edge, so the link's $ref names a target.
 		written, _ := refOf(link)
 		target := p.targets[written]
-		if written == "#" || target == nil {
-			p.circular = p.circular || written == "#"
-			return p.leave(link, depth)
-		}
 		next := p.info[mapID(target)]
 		info := &p.infos[next]
 		if info.expanding {
@@ -634,10 +631,7 @@ func (p *resolvePass) cycleEnd(at int) (end, links int, ok bool) {
 			path = path[:join]
 			break
 		}
-		if t.first == t.end {
-			ok = false
-			break
-		}
+		// The link is cyclic, so it has its one edge.
 		next := p.edges[t.first].to
 		if _, isRef := refOf(p.maps[next]); !isRef {
 			ok = false
