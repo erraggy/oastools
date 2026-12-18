@@ -1383,3 +1383,230 @@ func TestResolveResolvesEachTargetOnce(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, mapID(use) == mapID(declared), "the use is the schema declared")
 }
+
+// refRing returns schemas R0 to R{n-1}, each holding only a $ref to the next
+// and the last one to R0, with a description naming it when siblings is set.
+// E0 and E1 lead into the ring at R0, Holder uses R1 from a schema that leads
+// to no cycle, and Loop uses R0 from a schema on a cycle of its own.
+func refRing(n int, siblings bool) map[string]any {
+	schemas := make(map[string]any, n+4)
+	for i := range n {
+		s := map[string]any{"$ref": fmt.Sprintf("#/components/schemas/R%d", (i+1)%n)}
+		if siblings {
+			s["description"] = fmt.Sprintf("R%d", i)
+		}
+		schemas[fmt.Sprintf("R%d", i)] = s
+	}
+	schemas["E0"] = map[string]any{"$ref": "#/components/schemas/E1"}
+	schemas["E1"] = map[string]any{"$ref": "#/components/schemas/R0"}
+	schemas["Holder"] = map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"r": map[string]any{"$ref": "#/components/schemas/R1"}},
+	}
+	schemas["Loop"] = map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"self": map[string]any{"$ref": "#/components/schemas/Loop"},
+			"r":    map[string]any{"$ref": "#/components/schemas/R0"},
+		},
+	}
+	return map[string]any{"components": map[string]any{"schemas": schemas}}
+}
+
+// Each use of a ring of references resolves to the link whose $ref closes the
+// cycle, as written with any keys beside its $ref: a ring member's own
+// declaration to itself, a use from outside to the member before the one it
+// names.
+func TestResolveRingOfReferences(t *testing.T) {
+	tests := []struct {
+		name     string
+		n        int
+		siblings bool
+		want     string
+	}{
+		{
+			name: "two",
+			n:    2,
+			want: `
+E0: {$ref: '#/components/schemas/R0'}
+E1: {$ref: '#/components/schemas/R0'}
+Holder: {properties: {r: {$ref: '#/components/schemas/R1'}}, type: object}
+Loop: {properties: {r: {$ref: '#/components/schemas/R0'}, self: {properties: {r: {$ref: '#/components/schemas/R0'}, self: {$ref: '#/components/schemas/Loop'}}, type: object}}, type: object}
+R0: {$ref: '#/components/schemas/R1'}
+R1: {$ref: '#/components/schemas/R0'}
+`,
+		},
+		{
+			name:     "two with siblings",
+			n:        2,
+			siblings: true,
+			want: `
+E0: {$ref: '#/components/schemas/R0', description: R1}
+E1: {$ref: '#/components/schemas/R0', description: R1}
+Holder: {properties: {r: {$ref: '#/components/schemas/R1', description: R0}}, type: object}
+Loop: {properties: {r: {$ref: '#/components/schemas/R0', description: R1}, self: {properties: {r: {$ref: '#/components/schemas/R0', description: R1}, self: {$ref: '#/components/schemas/Loop'}}, type: object}}, type: object}
+R0: {$ref: '#/components/schemas/R1', description: R0}
+R1: {$ref: '#/components/schemas/R0', description: R1}
+`,
+		},
+		{
+			name: "three",
+			n:    3,
+			want: `
+E0: {$ref: '#/components/schemas/R0'}
+E1: {$ref: '#/components/schemas/R0'}
+Holder: {properties: {r: {$ref: '#/components/schemas/R1'}}, type: object}
+Loop: {properties: {r: {$ref: '#/components/schemas/R0'}, self: {properties: {r: {$ref: '#/components/schemas/R0'}, self: {$ref: '#/components/schemas/Loop'}}, type: object}}, type: object}
+R0: {$ref: '#/components/schemas/R1'}
+R1: {$ref: '#/components/schemas/R2'}
+R2: {$ref: '#/components/schemas/R0'}
+`,
+		},
+		{
+			name:     "three with siblings",
+			n:        3,
+			siblings: true,
+			want: `
+E0: {$ref: '#/components/schemas/R0', description: R2}
+E1: {$ref: '#/components/schemas/R0', description: R2}
+Holder: {properties: {r: {$ref: '#/components/schemas/R1', description: R0}}, type: object}
+Loop: {properties: {r: {$ref: '#/components/schemas/R0', description: R2}, self: {properties: {r: {$ref: '#/components/schemas/R0', description: R2}, self: {$ref: '#/components/schemas/Loop'}}, type: object}}, type: object}
+R0: {$ref: '#/components/schemas/R1', description: R0}
+R1: {$ref: '#/components/schemas/R2', description: R1}
+R2: {$ref: '#/components/schemas/R0', description: R2}
+`,
+		},
+		{
+			name: "five",
+			n:    5,
+			want: `
+E0: {$ref: '#/components/schemas/R0'}
+E1: {$ref: '#/components/schemas/R0'}
+Holder: {properties: {r: {$ref: '#/components/schemas/R1'}}, type: object}
+Loop: {properties: {r: {$ref: '#/components/schemas/R0'}, self: {properties: {r: {$ref: '#/components/schemas/R0'}, self: {$ref: '#/components/schemas/Loop'}}, type: object}}, type: object}
+R0: {$ref: '#/components/schemas/R1'}
+R1: {$ref: '#/components/schemas/R2'}
+R2: {$ref: '#/components/schemas/R3'}
+R3: {$ref: '#/components/schemas/R4'}
+R4: {$ref: '#/components/schemas/R0'}
+`,
+		},
+		{
+			name:     "five with siblings",
+			n:        5,
+			siblings: true,
+			want: `
+E0: {$ref: '#/components/schemas/R0', description: R4}
+E1: {$ref: '#/components/schemas/R0', description: R4}
+Holder: {properties: {r: {$ref: '#/components/schemas/R1', description: R0}}, type: object}
+Loop: {properties: {r: {$ref: '#/components/schemas/R0', description: R4}, self: {properties: {r: {$ref: '#/components/schemas/R0', description: R4}, self: {$ref: '#/components/schemas/Loop'}}, type: object}}, type: object}
+R0: {$ref: '#/components/schemas/R1', description: R0}
+R1: {$ref: '#/components/schemas/R2', description: R1}
+R2: {$ref: '#/components/schemas/R3', description: R2}
+R3: {$ref: '#/components/schemas/R4', description: R3}
+R4: {$ref: '#/components/schemas/R0', description: R4}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for range resolveRuns {
+				doc := refRing(tt.n, tt.siblings)
+				r := NewRefResolver("", 0, 0, 0)
+				require.NoError(t, r.ResolveAllRefs(doc))
+				assert.True(t, r.HasCircularRefs())
+				assert.Equal(t, yamlValue(t, tt.want), at(t, doc, "components", "schemas"))
+			}
+		})
+	}
+}
+
+// A chain of references that leads to a cycle through a schema holding no $ref
+// is followed a link at a time, each link expanding until the schema is
+// resolved: a $ref to a link met meanwhile is left as written.
+func TestResolveChainIntoACycleThroughASchema(t *testing.T) {
+	doc := yamlValue(t, `
+components:
+  schemas:
+    T0: {$ref: '#/components/schemas/T1', description: T0}
+    T1: {$ref: '#/components/schemas/Node', description: T1}
+    Node:
+      type: object
+      properties:
+        back: {$ref: '#/components/schemas/T0'}
+        mid: {$ref: '#/components/schemas/T1'}
+    Use:
+      type: object
+      properties:
+        t: {$ref: '#/components/schemas/T0'}
+`).(map[string]any)
+	want := yamlValue(t, `
+Node: {properties: {back: {properties: {back: {$ref: '#/components/schemas/T0'}, mid: {$ref: '#/components/schemas/T1'}}, type: object}, mid: {properties: {back: {$ref: '#/components/schemas/T1', description: T0}, mid: {$ref: '#/components/schemas/T1'}}, type: object}}, type: object}
+T0: {properties: {back: {$ref: '#/components/schemas/T1', description: T0}, mid: {$ref: '#/components/schemas/T1'}}, type: object}
+T1: {properties: {back: {$ref: '#/components/schemas/Node', description: T1}, mid: {$ref: '#/components/schemas/Node', description: T1}}, type: object}
+Use: {properties: {t: {properties: {back: {$ref: '#/components/schemas/T0'}, mid: {$ref: '#/components/schemas/T1'}}, type: object}}, type: object}
+`)
+	r := NewRefResolver("", 0, 0, 0)
+	require.NoError(t, r.ResolveAllRefs(doc))
+	assert.True(t, r.HasCircularRefs())
+	assert.Equal(t, want, at(t, doc, "components", "schemas"))
+}
+
+// A use of a ring of references is replaced without following its links: a
+// ring far longer than the Go stack could hold one frame per link for, under a
+// depth limit it stays within, resolves under a small stack limit. Passing the
+// limit ends the process, so following the links fails the test. At the default
+// depth limit the same ring is refused on depth and comes back as written.
+func TestResolveRingWithoutFollowingIt(t *testing.T) {
+	const n = 10_000
+	defer debug.SetMaxStack(debug.SetMaxStack(256 << 10))
+
+	doc := refRing(n, false)
+	r := NewRefResolver("", n+10, 0, 0)
+	require.NoError(t, r.ResolveAllRefs(doc))
+	for i := range n {
+		assert.Equal(t, map[string]any{"$ref": fmt.Sprintf("#/components/schemas/R%d", (i+1)%n)},
+			at(t, doc, "components", "schemas", fmt.Sprintf("R%d", i)))
+	}
+	assert.Equal(t, map[string]any{"$ref": "#/components/schemas/R0"}, at(t, doc, "components", "schemas", "E0"))
+
+	written := refRing(n, false)
+	doc = refRing(n, false)
+	err := NewRefResolver("", 0, 0, 0).ResolveAllRefs(doc)
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "ref_depth", limit.ResourceType)
+	assert.Equal(t, written, doc)
+}
+
+// cycleEnd reads each link of a ring once in a pass: asked again, from any
+// link, it answers from what it kept, not from the links, so a use of the ring
+// costs the same however long it is.
+func TestCycleEndReadsEachLinkOnce(t *testing.T) {
+	const n = 90
+	doc := refRing(n, false)
+	p := &resolvePass{
+		r:       NewRefResolver("", 0, 0, 0),
+		root:    doc,
+		targets: make(map[string]map[string]any),
+		info:    make(map[unsafe.Pointer]int),
+	}
+	require.NoError(t, p.search(doc))
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	position := func(name string) int { return p.info[mapID(schemas[name].(map[string]any))] }
+
+	// E1 is the one link leading into the ring that a $ref names.
+	end, links, ok := p.cycleEnd(position("E1"))
+	require.True(t, ok)
+	assert.Equal(t, position(fmt.Sprintf("R%d", n-1)), end, "a chain into the ring closes at the member before R0")
+	assert.Equal(t, n+1, links)
+
+	// Every link has been read: one no longer holding a $ref is not noticed.
+	p.maps[position("R45")] = map[string]any{"type": "string"}
+	for i := range n {
+		end, links, ok := p.cycleEnd(position(fmt.Sprintf("R%d", i)))
+		require.True(t, ok)
+		assert.Equal(t, position(fmt.Sprintf("R%d", (i+n-1)%n)), end, "R%d closes at the member before it", i)
+		assert.Equal(t, n, links)
+	}
+}
