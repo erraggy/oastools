@@ -144,6 +144,4 @@
 //	schema:  {type: integer, minimum: 9007199254740996}
 //	body:    9007199254740995      accepted, read as 9007199254740996
 //	query:   ?v=9007199254740995   refused, less than the minimum
-//
-// Reading such a body exactly waits for encoding/json/v2.
 package httpvalidator
