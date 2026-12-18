@@ -250,25 +250,41 @@ func TestResolveAnchorsAgainstTheNormalizedURL(t *testing.T) {
 
 // A document fetched again once its TTL passes replaces its cache entry even
 // when the cache is full, so it is not fetched again until the new entry's TTL
-// passes.
+// passes, whether a pass or a Resolve outside one fetches it.
 func TestResolveRefetchReplacesTheEntryInAFullCache(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		const ttl = time.Minute
-		url := fakeBase + "/a.yaml"
-		server := newFakeServer(map[string]string{url: `type: string
+	const ttl = time.Minute
+	url := fakeBase + "/a.yaml"
+	resolve := map[string]func(t *testing.T, r *RefResolver) any{
+		"pass": func(t *testing.T, r *RefResolver) any {
+			doc := map[string]any{"s": map[string]any{"$ref": url}}
+			require.NoError(t, r.ResolveAllRefs(doc))
+			return doc["s"]
+		},
+		"outside a pass": func(t *testing.T, r *RefResolver) any {
+			got, err := r.Resolve(nil, url)
+			require.NoError(t, err)
+			return got
+		},
+	}
+	for name, resolve := range resolve {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server := newFakeServer(map[string]string{url: `type: string
 `})
-		r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
-		r.SetCacheTTL(ttl)
-		pass := func() {
-			require.NoError(t, r.ResolveAllRefs(map[string]any{"s": map[string]any{"$ref": url}}))
-		}
-		pass()
-		time.Sleep(ttl + time.Second)
-		pass()
-		time.Sleep(time.Second)
-		pass()
-		assert.Equal(t, 2, server.fetches[url])
-	})
+				r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
+				r.SetCacheTTL(ttl)
+				resolve(t, r)
+				server.docs[url] = `type: integer
+`
+				time.Sleep(ttl + time.Second)
+				assert.Equal(t, map[string]any{"type": "integer"}, resolve(t, r))
+				assert.Len(t, r.documents, 1)
+				time.Sleep(time.Second)
+				resolve(t, r)
+				assert.Equal(t, 2, server.fetches[url])
+			})
+		})
+	}
 }
 
 // With a negative TTL nothing is cached, so a Resolve outside a pass merges the

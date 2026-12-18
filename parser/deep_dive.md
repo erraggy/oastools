@@ -245,7 +245,7 @@ components:
 
 With `WithMaxCachedDocuments(1)` it is returned as written with the `cached_documents` warning; with `WithMaxCachedDocuments(2)`, `A` and `B` resolve and the warning says `missing.yaml` could not be read.
 
-A file is known by its absolute path, so `./a.yaml` and the absolute path of the same file count once. A symbolic link within the base directory, or a different letter case on a file system that ignores case, is a second spelling the path does not reveal, so here `L` and `C` each count as a document apart from `A`:
+A file is known by its absolute path, so `./a.yaml` and the absolute path of the same file count once. A symbolic link within the base directory whose target is a relative path (one whose target is an absolute path is refused as escaping the base, even when that path lies inside it), or a different letter case on a file system that ignores case, is a second spelling the path does not reveal, so here `L` and `C` each count as a document apart from `A`:
 
 ```yaml
 components:

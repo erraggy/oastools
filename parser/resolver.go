@@ -59,9 +59,9 @@ type cacheEntry struct {
 	// is decoded the first time such a call asks for it.
 	doc       map[string]any
 	fetchTime time.Time
-	// mapped is set once the document's source map has been merged into the
-	// resolver's SourceMap.
-	mapped bool
+	// mappedInto is the SourceMap the document's source map was last merged
+	// into, so a Resolve outside a pass merges it once into each map.
+	mappedInto *SourceMap
 }
 
 // passDocument is an external document a ResolveAllRefs pass uses.
@@ -351,6 +351,9 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		if failed, ok := r.failedLoads[key]; ok {
 			return nil, failed
 		}
+		if err := r.refuseNew(key); err != nil {
+			return nil, err
+		}
 		// The size is checked as the file is read.
 		data, err = readConfined(absBase, relPath, r.maxFileSize)
 		if err != nil {
@@ -395,28 +398,35 @@ func (r *RefResolver) usedDocument(key, name string) (map[string]any, bool) {
 	return d.doc, true
 }
 
+// refuseNew refuses, outside a pass and before it is read, the external
+// document key names when it is new to a cache that holds as many documents as
+// the limit allows. A document read again once its cache entry expires is not a
+// new one, and a pass counts its own documents in admit.
+func (r *RefResolver) refuseNew(key string) error {
+	if r.failedLoads != nil {
+		return nil
+	}
+	if _, known := r.documents[key]; known {
+		return nil
+	}
+	return r.checkDocumentLimit(len(r.documents))
+}
+
 // admit takes doc, the external document key names, just decoded from data
 // and reached by the spelling name. During a pass the document joins the pass's
 // documents once the limit allows another, and its source map is merged when
-// the pass resolves its document. Outside a pass, a document new to the cache is
-// refused once the cache holds as many as the limit allows.
+// the pass resolves its document.
 func (r *RefResolver) admit(key, name string, data []byte, doc map[string]any) error {
-	if r.failedLoads != nil {
-		if err := r.checkDocumentLimit(len(r.passDocuments)); err != nil {
-			return err
-		}
-		if r.passDocuments == nil {
-			r.passDocuments = make(map[string]passDocument)
-		}
-		r.passDocuments[key] = passDocument{doc: doc, data: data, name: name}
+	if r.failedLoads == nil {
 		return nil
 	}
-	// A document read again once its cache entry expires is not a new one.
-	if _, known := r.documents[key]; !known {
-		if err := r.checkDocumentLimit(len(r.documents)); err != nil {
-			return err
-		}
+	if err := r.checkDocumentLimit(len(r.passDocuments)); err != nil {
+		return err
 	}
+	if r.passDocuments == nil {
+		r.passDocuments = make(map[string]passDocument)
+	}
+	r.passDocuments[key] = passDocument{doc: doc, data: data, name: name}
 	return nil
 }
 
@@ -441,14 +451,14 @@ func (r *RefResolver) store(key string, entry cacheEntry) {
 }
 
 // mergeOnce merges the source map of the document entry holds, which name
-// names, into r.SourceMap unless it has been merged already, and reports
-// whether it merged it.
+// names, into r.SourceMap unless it has been merged into that map already, and
+// reports whether it merged it.
 func (r *RefResolver) mergeOnce(name string, entry *cacheEntry) bool {
-	if r.SourceMap == nil || entry.mapped {
+	if r.SourceMap == nil || entry.mappedInto == r.SourceMap {
 		return false
 	}
 	r.buildExternalSourceMap(name, entry.data)
-	entry.mapped = true
+	entry.mappedInto = r.SourceMap
 	return true
 }
 
@@ -496,6 +506,9 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 	} else {
 		if failed, ok := r.failedLoads[key]; ok {
 			return nil, failed
+		}
+		if err := r.refuseNew(key); err != nil {
+			return nil, err
 		}
 		var err error
 		data, _, err = r.httpFetch(key)
@@ -772,8 +785,8 @@ func (r *RefResolver) mergePassSourceMaps() {
 	for _, key := range keys {
 		d := r.passDocuments[key]
 		r.SourceMap.Merge(r.externalSourceMap(d.name, d.data))
-		if entry, ok := r.documents[key]; ok && !entry.mapped {
-			entry.mapped = true
+		if entry, ok := r.documents[key]; ok && entry.mappedInto != r.SourceMap {
+			entry.mappedInto = r.SourceMap
 			r.documents[key] = entry
 		}
 	}

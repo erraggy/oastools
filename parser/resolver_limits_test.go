@@ -410,10 +410,11 @@ type: string
 	assert.Same(t, built, r.ExternalSourceMaps[name], "a map a pass merged is not built again")
 }
 
-// A document's source map is built and merged once whichever way it is first
-// read: a pass that merged it leaves nothing for a Resolve outside a pass to
-// merge, and a Resolve made before the resolver had a SourceMap merges it on
-// the first Resolve after.
+// A Resolve outside a pass builds and merges a document's source map at most
+// once into each SourceMap: a pass that merged it leaves nothing for a Resolve
+// outside a pass to merge into the same map, a Resolve made before the resolver
+// had a SourceMap merges it on the first Resolve after, and a SourceMap set in
+// place of one it was merged into is merged into by the next Resolve.
 func TestResolveMergesASourceMapOncePerDocument(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"a.yaml": `x-a: 1
@@ -469,5 +470,48 @@ type: string
 			require.NoError(t, err)
 			assert.Same(t, built, r.ExternalSourceMaps[tt.mapName])
 		})
+		t.Run(tt.name+" with a SourceMap replaced", func(t *testing.T) {
+			r := tt.resolver()
+			r.SourceMap = NewSourceMap()
+			_, err := r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			r.SourceMap = NewSourceMap()
+			_, err = r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			assert.Equal(t, 2, r.SourceMap.Get("$.type").Line)
+			built := r.ExternalSourceMaps[tt.mapName]
+			_, err = r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			assert.Same(t, built, r.ExternalSourceMaps[tt.mapName])
+		})
+		t.Run(tt.name+" with a SourceMap replaced after a pass", func(t *testing.T) {
+			r := tt.resolver()
+			r.SourceMap = NewSourceMap()
+			require.NoError(t, r.ResolveAllRefs(map[string]any{"s": map[string]any{"$ref": tt.ref}}))
+			r.SourceMap = NewSourceMap()
+			_, err := r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			assert.Equal(t, 2, r.SourceMap.Get("$.type").Line)
+		})
 	}
+}
+
+// A Resolve outside a pass refuses a document new to a full cache before
+// reading it, so the refused document is never fetched.
+func TestResolveRefusesANewDocumentBeforeReadingIt(t *testing.T) {
+	a, b := fakeBase+"/a.yaml", fakeBase+"/b.yaml"
+	server := newFakeServer(map[string]string{
+		a: `type: string
+`,
+		b: `type: integer
+`,
+	})
+	r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
+	_, err := r.Resolve(nil, a)
+	require.NoError(t, err)
+	_, err = r.Resolve(nil, b)
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "cached_documents", limit.ResourceType)
+	assert.Equal(t, map[string]int{a: 1}, server.fetches)
 }
