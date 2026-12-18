@@ -184,6 +184,9 @@ type Converter struct {
 	// object, since a written path does not mark where each key ends, so two
 	// media types at different places can be written the same.
 	reportedMedia map[reportedMediaAt]bool
+	// reportedExamples holds the examples the conversion to OAS 2.0 in
+	// progress has written as x-example or reported as dropped with their map.
+	reportedExamples map[*parser.Example]bool
 	// deep reads what the deep $refs of the conversion in progress name, nil when
 	// it has none.
 	deep *deepTargets
@@ -205,10 +208,6 @@ type Converter struct {
 	// the 3.x to 2.0 conversion, which a security requirement name written as
 	// a URI is looked up in.
 	sourceSecuritySchemes map[string]*parser.SecurityScheme
-	// examplesReported is set by each OAS 3.2 feature pass to whether the
-	// conversion goes to OAS 2.0, where examplesToExtension reports a
-	// parameter's or header's examples map.
-	examplesReported bool
 }
 
 // New creates a new Converter instance with default settings

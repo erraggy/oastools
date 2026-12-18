@@ -435,7 +435,7 @@ components:
     S: {$ref: '#/components/schemas/Str', nullable: true}
 `,
 			want: []string{
-				"'nullable: true' without 'type' dropped, where it had no effect | OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object",
+				`'nullable: true' dropped, where it had no effect | OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type'`,
 			},
 		},
 	}
@@ -448,4 +448,204 @@ components:
 			assert.ElementsMatch(t, tt.want, reportsAt(result, "components.schemas.S"))
 		})
 	}
+}
+
+// TestRefSiblingFlagsRoundTrip checks that readOnly, writeOnly and deprecated
+// beside a $ref keep the meaning the source gave them through a trip up to
+// OAS 3.1 or later and back, or to OAS 3.0 and back to 2.0: ignored where the
+// source ignored them, and applying where an extension the option honours
+// said so. A second trip changes nothing.
+func TestRefSiblingFlagsRoundTrip(t *testing.T) {
+	const str30, str20 = "#/components/schemas/Str", "#/definitions/Str"
+	minLength := 3
+	tests := []struct {
+		name  string
+		spec  string
+		apply bool
+		trip  []string
+		want  map[string]*parser.Schema
+	}{
+		{
+			name: "3.0 to 3.1 to 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    RO: {$ref: '#/components/schemas/Str', readOnly: true}
+    WO: {$ref: '#/components/schemas/Str', writeOnly: true}
+    DP: {$ref: '#/components/schemas/Str', deprecated: true}
+`,
+			trip: []string{"3.1.0", "3.0.3"},
+			want: map[string]*parser.Schema{"RO": {Ref: str30}, "WO": {Ref: str30}, "DP": {Ref: str30}},
+		},
+		{
+			name: "3.0 to 3.2 to 3.0, option on",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    RO: {$ref: '#/components/schemas/Str', readOnly: true}
+    WO: {$ref: '#/components/schemas/Str', writeOnly: true}
+    DP: {$ref: '#/components/schemas/Str', deprecated: true}
+`,
+			apply: true,
+			trip:  []string{"3.2.0", "3.0.3"},
+			want:  map[string]*parser.Schema{"RO": {Ref: str30}, "WO": {Ref: str30}, "DP": {Ref: str30}},
+		},
+		{
+			name: "2.0 to 3.1 to 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  RO: {$ref: '#/definitions/Str', readOnly: true}
+  ROW: {$ref: '#/definitions/Str', readOnly: true, x-write-only: true}
+`,
+			trip: []string{"3.1.0", "2.0"},
+			want: map[string]*parser.Schema{
+				"RO":  {Ref: str20},
+				"ROW": {Ref: str20, Extra: map[string]any{"x-write-only": true}},
+			},
+		},
+		{
+			name: "2.0 to 3.1 to 2.0, option on",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  RO: {$ref: '#/definitions/Str', readOnly: true}
+  ROW: {$ref: '#/definitions/Str', readOnly: true, x-write-only: true}
+`,
+			apply: true,
+			trip:  []string{"3.1.0", "2.0"},
+			want: map[string]*parser.Schema{
+				"RO":  {Ref: str20},
+				"ROW": {AllOf: []*parser.Schema{{Ref: str20}}, Extra: map[string]any{"x-write-only": true}},
+			},
+		},
+		{
+			name: "2.0 to 3.0 to 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  RO: {$ref: '#/definitions/Str', readOnly: true}
+  ROM: {$ref: '#/definitions/Str', readOnly: true, minLength: 3, x-deprecated: true}
+`,
+			trip: []string{"3.0.3", "2.0"},
+			want: map[string]*parser.Schema{
+				"RO":  {Ref: str20, ReadOnly: true},
+				"ROM": {Ref: str20, ReadOnly: true, MinLength: &minLength, Extra: map[string]any{"x-deprecated": true}},
+			},
+		},
+		{
+			name: "2.0 to 3.0 to 2.0, option on",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  RO: {$ref: '#/definitions/Str', readOnly: true}
+  ROM: {$ref: '#/definitions/Str', readOnly: true, minLength: 3, x-deprecated: true}
+`,
+			apply: true,
+			trip:  []string{"3.0.3", "2.0"},
+			want: map[string]*parser.Schema{
+				"RO":  {Ref: str20, ReadOnly: true},
+				"ROM": {AllOf: []*parser.Schema{{Ref: str20}}, Extra: map[string]any{"x-deprecated": true}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			travel := func(from parser.ParseResult) (parser.ParseResult, map[string]*parser.Schema) {
+				for _, target := range tt.trip {
+					result, err := ConvertWithOptions(WithParsed(from), WithTargetVersion(target), WithApplyExtensionsBesideRef(tt.apply))
+					require.NoError(t, err)
+					from = *result.ToParseResult()
+				}
+				var schemas map[string]*parser.Schema
+				switch doc := from.Document.(type) {
+				case *parser.OAS2Document:
+					schemas = doc.Definitions
+				case *parser.OAS3Document:
+					schemas = doc.Components.Schemas
+				}
+				got := make(map[string]*parser.Schema, len(tt.want))
+				for name := range tt.want {
+					got[name] = schemas[name]
+				}
+				return from, got
+			}
+			back, first := travel(*parsed)
+			assert.Equal(t, tt.want, first)
+			_, second := travel(back)
+			assert.Equal(t, first, second)
+		})
+	}
+}
+
+// TestIgnoredRefFlagsAreReportedWhereDropped checks that a readOnly, writeOnly
+// or deprecated an OAS 2.0 or 3.0 source writes beside a $ref, where it is
+// ignored, is dropped with a warning at its own path wherever the output would
+// apply it.
+func TestIgnoredRefFlagsAreReportedWhereDropped(t *testing.T) {
+	up := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    RO: {$ref: '#/components/schemas/Str', readOnly: true}
+    WO: {$ref: '#/components/schemas/Str', writeOnly: true}
+    DP: {$ref: '#/components/schemas/Str', deprecated: true}
+`, "3.1.0")
+	for name, keyword := range map[string]string{"RO": "readOnly", "WO": "writeOnly", "DP": "deprecated"} {
+		requireIssue(t, up, "components.schemas."+name+"."+keyword, SeverityWarning,
+			fmt.Sprintf("'%s' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.1.0 would apply it", keyword))
+	}
+
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  ROW: {$ref: '#/definitions/Str', readOnly: true, x-write-only: true}
+`)))
+	require.NoError(t, err)
+	wrapped, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"), WithApplyExtensionsBesideRef(true))
+	require.NoError(t, err)
+	requireIssue(t, wrapped, "components.schemas.ROW.readOnly", SeverityWarning,
+		"'readOnly' beside a $ref dropped: OAS 2.0 ignores it there, and the 'allOf' the $ref moves into so the extensions beside it apply would apply it")
+	doc, ok := wrapped.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Schema{AllOf: []*parser.Schema{{Ref: "#/components/schemas/Str"}}, WriteOnly: true}, doc.Components.Schemas["ROW"])
+}
+
+// TestOAS31NullableIsNotWrittenAsExtension checks that a nullable in an OAS
+// 3.1 source, which has no such keyword, is dropped going to OAS 2.0 rather
+// than written as x-nullable, which would admit the null the source refuses.
+func TestOAS31NullableIsNotWrittenAsExtension(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    T: {type: string, nullable: true}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Schema{Type: "string"}, doc.Definitions["T"])
+	assert.Equal(t, []string{
+		`'nullable: true' dropped, where it had no effect | OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type'`,
+	}, reportsAt(result, "components.schemas.T"))
 }

@@ -52,11 +52,11 @@ issues: critical 0  warning 5  info 139
   39 x info paths: Inlined component header ref #/components/headers/Idempotency-Key
   23 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   5 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
-  2 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  2 x info components: '_' dropped, where it had no effect (context: OAS 3.1.0 has no '_' keyword, and admits null with '_' in '_')
   1 x info components: $ref #/definitions/ShopperTaxInfo moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
-  sha256 of all 144 lines 7f1e8810fac9c550a24c1c6b4db81e49d463d633d9f09b93e1c7219255159d98
-output sha256 cf6b3f035145a81a1cd94738498c6bb9c701178f1f9b24e8763fcb446cf7bf2b
+  sha256 of all 144 lines 96739ed149ab95c99d94b42cd981b2a24bf002127583b6e2045a410f502ae384
+output sha256 bf7a507ba42d86e5454d6a0eb9a24ddedca2d0e7b2ffd9ea1812cae8d1da4647
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 1911, column 30: line 1912, column 21: found a tab character where an indentation space is expected
 
 == convert 3.0.3

@@ -30,7 +30,7 @@ issues: critical 0  warning 35  info 207
   27 x info components: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   13 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   12 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  9 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  9 x info components: '_' dropped, where it had no effect (context: OAS 3.1.2 has no '_' keyword, and admits null with '_' in '_')
   8 x info components: Inlined component header ref #/components/headers/CorrelationId
   8 x info components: Inlined component header ref #/components/headers/RequestId
   8 x info components: Inlined component header ref #/components/headers/ServerId
@@ -42,8 +42,8 @@ issues: critical 0  warning 35  info 207
   1 x info paths: Inlined component header ref #/components/headers/X-Api-Key
   1 x warning components: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 242 lines 97271d6618388e8f5b80138729fc1153df3b2fb0ce7acc41702a09ed69dbce2b
-output sha256 15e4b01f8feaf4432f904d3e6b7d30bba3c335a9286de98fc0c9dfd1173e3327
+  sha256 of all 242 lines 4e98703e0cde75e0b330f73a9709a9927590553afe2b9ce4ef5f6ef6c1c49dbb
+output sha256 3b6a9ce76b1ac3e24d14464cefc08bca3fbde224fc79be89d4493949707c1374
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

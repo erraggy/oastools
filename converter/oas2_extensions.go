@@ -66,11 +66,12 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *Co
 // ignores a keyword beside a $ref, would otherwise ignore the writeOnly or
 // deprecated an extension beside it was converted to.
 //
-// Only those two decide it, not keepsApplying: OAS 2.0 has neither keyword,
-// so either one here is an extension read as applying, and that is what
-// oas2RefSiblingsBecomeLive predicted when the keywords that would come alive
-// were dropped. Anything else beside the $ref was ignored by the source, so a
-// minLength beside a $ref whose extensions are false stays beside it, ignored.
+// Only those two decide it, not hasAppliedRefSibling: OAS 2.0 has neither
+// keyword, so either one here is an extension read as applying, and that is
+// what oas2RefSiblingsBecomeLive predicted when dropIgnoredRefSiblings dropped
+// the keywords, a readOnly among them, that would otherwise come alive.
+// Anything else beside the $ref was ignored by the source, so a minLength or
+// readOnly beside a $ref whose extensions are false stays beside it, ignored.
 func (c *Converter) wrapRefBesideFlags(s *parser.Schema, result *ConversionResult, at string) {
 	if s.Ref == "" || !s.WriteOnly && !s.Deprecated || c.isOAS31OrLater(result.TargetOASVersion) {
 		return
@@ -387,8 +388,8 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	member := nullAnyOfMember(s.AnyOf)
 	types := schemautil.GetSchemaTypes(s)
 	typeNull := len(types) > 1 && slices.Contains(types, "null")
-	if s.Nullable && len(types) == 0 {
-		c.dropNullableWithoutType(s, result, at)
+	if s.Nullable && (len(types) == 0 || c.isOAS31OrLater(result.SourceOASVersion)) {
+		c.dropNullableWithNoEffect(s, result, at)
 	}
 	if !s.Nullable && !typeNull && member == nil {
 		if s.Extra[schemautil.ExtensionNullable] == true {
@@ -447,10 +448,18 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	c.addInfoWithContext(result, at, written, "OAS 2.0 has no keyword for null")
 }
 
-// dropNullableWithoutType drops the nullable of s, which has no type for it to
-// apply to.
-func (c *Converter) dropNullableWithoutType(s *parser.Schema, result *ConversionResult, at string) {
+// dropNullableWithNoEffect drops the nullable of s, which had no effect in the
+// source: an OAS 3.1 or later source has no nullable keyword, and OAS 3.0
+// applies it only beside a type, which a schema with a $ref has none of.
+// Writing it as x-nullable would make the output admit null.
+func (c *Converter) dropNullableWithNoEffect(s *parser.Schema, result *ConversionResult, at string) {
 	s.Nullable = false
+	if c.isOAS31OrLater(result.SourceOASVersion) {
+		c.addInfoWithContext(result, at,
+			"'nullable: true' dropped, where it had no effect",
+			fmt.Sprintf("OAS %s has no 'nullable' keyword, and admits null with \"null\" in 'type'", result.SourceVersion))
+		return
+	}
 	c.addInfoWithContext(result, at,
 		"'nullable: true' without 'type' dropped, where it had no effect",
 		"OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object")
@@ -464,7 +473,7 @@ func (c *Converter) dropNullableWithoutType(s *parser.Schema, result *Conversion
 // go-swagger, so writing one would give the schema a meaning it did not have.
 func (c *Converter) dropFlagsBesideRef(s *parser.Schema, result *ConversionResult, at string) {
 	if s.Nullable {
-		c.dropNullableWithoutType(s, result, at)
+		c.dropNullableWithNoEffect(s, result, at)
 	}
 	for _, f := range []struct {
 		keyword string
@@ -558,6 +567,7 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 	if len(examples) == 0 {
 		return
 	}
+	c.markExamplesReported(examples)
 	if len(examples) == 1 {
 		for name, example := range examples {
 			value, ok := exampleValue(example)
@@ -579,6 +589,18 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 	c.addIssueWithContext(result, path,
 		fmt.Sprintf("'examples' dropped, with %d named example(s): an OAS 2.0 %s has no field for them", len(examples), subject),
 		"Give it an 'example' to keep one value, which is written as 'x-example'")
+}
+
+// markExamplesReported records each example in examples as written or
+// reported by the conversion to OAS 2.0, so the OAS 3.2 feature pass does not
+// report its fields again.
+func (c *Converter) markExamplesReported(examples map[string]*parser.Example) {
+	if c.reportedExamples == nil {
+		c.reportedExamples = make(map[*parser.Example]bool, len(examples))
+	}
+	for _, ex := range examples {
+		c.reportedExamples[ex] = true
+	}
 }
 
 // exampleValue returns the value an Example Object holds in the document,

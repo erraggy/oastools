@@ -32,8 +32,6 @@ import (
 func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *ConversionResult) {
 	target := result.TargetVersion
 
-	c.examplesReported = result.TargetOASVersion == parser.OASVersion20
-
 	// The oas32Reporter used here and passed into the downstream detectors.
 	report := func(at *docpath.Path, field string) {
 		c.addIssueWithContext(result, at.String(),
@@ -121,11 +119,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		c.detectOAS32SchemaFeatures(schema, at, report, make(map[*parser.Schema]bool))
 		at.Pop()
 	}
-	for name, ex := range comp.Examples {
-		at.Child("examples", name)
-		detectOAS32ExampleFeatures(ex, at, report)
-		at.Pop()
-	}
+	c.detectOAS32ExamplesFeatures(comp.Examples, at, report)
 	for name, param := range comp.Parameters {
 		at.Child("parameters", name)
 		c.detectOAS32ParameterFeatures(param, at, report)
@@ -269,7 +263,7 @@ func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, at *do
 	if param.In == parser.ParamInQueryString {
 		report(at, `in: "querystring"`)
 	}
-	c.detectOAS32ExamplesMapFeatures(param.Examples, at, report)
+	c.detectOAS32ExamplesFeatures(param.Examples, at, report)
 	c.detectOAS32ContentFeatures(param.Content, at, report)
 }
 
@@ -277,19 +271,19 @@ func (c *Converter) detectOAS32HeaderFeatures(header *parser.Header, at *docpath
 	if header == nil || header.Ref != "" {
 		return
 	}
-	c.detectOAS32ExamplesMapFeatures(header.Examples, at, report)
+	c.detectOAS32ExamplesFeatures(header.Examples, at, report)
 	c.detectOAS32ContentFeatures(header.Content, at, report)
 }
 
-// detectOAS32ExamplesMapFeatures reports the 3.2 fields of the examples map of
-// a parameter or header, except going to OAS 2.0, where examplesToExtension
-// writes one example's value as x-example or reports the map as dropped, so a
-// field reported here would be a loss that did not happen or a second report.
-func (c *Converter) detectOAS32ExamplesMapFeatures(examples map[string]*parser.Example, at *docpath.Path, report oas32Reporter) {
-	if c.examplesReported {
-		return
-	}
+// detectOAS32ExamplesFeatures reports the 3.2 fields of each example in an
+// examples map, except one the conversion has written as x-example or
+// reported as dropped with its map (reportedExamples), where a field reported
+// here would be a loss that did not happen or a second report of one.
+func (c *Converter) detectOAS32ExamplesFeatures(examples map[string]*parser.Example, at *docpath.Path, report oas32Reporter) {
 	for name, ex := range examples {
+		if c.reportedExamples[ex] {
+			continue
+		}
 		at.Child("examples", name)
 		detectOAS32ExampleFeatures(ex, at, report)
 		at.Pop()
@@ -361,11 +355,7 @@ func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpa
 			report(at, "prefixEncoding")
 		}
 	}
-	for name, ex := range mt.Examples {
-		at.Child("examples", name)
-		detectOAS32ExampleFeatures(ex, at, report)
-		at.Pop()
-	}
+	c.detectOAS32ExamplesFeatures(mt.Examples, at, report)
 	// The ordinary schema as well as the 3.2 itemSchema beside it: only itemSchema
 	// was walked, so a 3.2 field in the schema every 3.0 document already has went
 	// unreported. Issue #423.

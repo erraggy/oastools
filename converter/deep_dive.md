@@ -572,7 +572,7 @@ owner:
   description: who
 ```
 
-Converting back writes the `allOf` form with `x-nullable: true`. It is written only where null is admitted whatever the schema's other keywords say, as `x-nullable` admits it: a type that admits null, or an `anyOf` of a schema and null, with no other `$ref`, `allOf`, `anyOf`, `oneOf` or `not` beside it. Elsewhere `nullable` is left as written and reported as a warning, since the output keeps a keyword OAS 2.0 does not define. An OAS 3.0 `nullable` with no `type` beside it had no effect, so it is dropped with Info, as in the 3.0 to 3.1 conversion: the two refuse null alike, and the warning is for the keyword that stays in the output. An `anyOf` whose null member a `$ref` points to is left as written, with a warning at its path, so the `$ref` keeps its target.
+Converting back writes the `allOf` form with `x-nullable: true`. It is written only where null is admitted whatever the schema's other keywords say, as `x-nullable` admits it: a type that admits null, or an `anyOf` of a schema and null, with no other `$ref`, `allOf`, `anyOf`, `oneOf` or `not` beside it. Elsewhere `nullable` is left as written and reported as a warning, since the output keeps a keyword OAS 2.0 does not define. An OAS 3.0 `nullable` with no `type` beside it, and any `nullable` in an OAS 3.1 or later source, which has no such keyword, had no effect, so it is dropped with Info, as in the 3.0 to 3.1 conversion: the two refuse null alike, and the warning is for the keyword that stays in the output. An `anyOf` whose null member a `$ref` points to is left as written, with a warning at its path, so the `$ref` keeps its target.
 
 ```yaml
 # OAS 3.0
@@ -608,7 +608,14 @@ S: {type: string, x-nullable: true}  # warning: OAS 2.0 reads it as admitting nu
 T: {type: string, nullable: true, x-nullable: true}  # Info only: they agree
 ```
 
-**Keywords beside a `$ref`:** OAS 2.0 and 3.0 ignore every keyword beside a `$ref`, and OAS 3.1 applies them. A keyword that can refuse a value is dropped, with a warning at its own path, wherever the output would apply it: at every `$ref` going from 2.0 or 3.0 to 3.1 or later, and, with `ApplyExtensionsBesideRef` on, going from 2.0 to 3.0 where `x-nullable` moves the `$ref` into an `anyOf` or `x-write-only` or `x-deprecated` moves it into an `allOf`, either of which leaves the keyword standing alone. Annotations (`description`, `title`, `example`, `default`, `deprecated`, `readOnly`, `writeOnly`, `discriminator`, `contentSchema` and the like) are kept, since they refuse nothing, and so are `$id`, `$anchor`, `$dynamicAnchor`, `$vocabulary` and `$defs`, which another `$ref` may name. A keyword holding what another `$ref` points into is kept too, with a warning that the output now applies it, since dropping it would leave that `$ref` naming nothing. A keyword meant to apply belongs in an `allOf` with the `$ref`, which every version reads.
+**Keywords beside a `$ref`:** OAS 2.0 and 3.0 ignore every keyword beside a `$ref`, and OAS 3.1 applies them. A keyword that can refuse a value, and `readOnly`, `writeOnly` and `deprecated`, which say when a value is sent and whether to use it, is dropped, with a warning at its own path, wherever the output would apply it: at every `$ref` going from 2.0 or 3.0 to 3.1 or later, and, with `ApplyExtensionsBesideRef` on, going from 2.0 to 3.0 where `x-nullable` moves the `$ref` into an `anyOf` or `x-write-only` or `x-deprecated` moves it into an `allOf`, either of which leaves the keyword standing alone. Annotations (`description`, `title`, `example`, `default`, `discriminator`, `contentSchema` and the like) are kept, since they say the same whether or not they apply, and so are `$id`, `$anchor`, `$dynamicAnchor`, `$vocabulary` and `$defs`, which another `$ref` may name. A keyword holding what another `$ref` points into is kept too, with a warning that the output now applies it, since dropping it would leave that `$ref` naming nothing. A flag written `false` says nothing in either reading and is omitted from the output, as it always is. A keyword meant to apply belongs in an `allOf` with the `$ref`, which every version reads.
+
+```yaml
+# OAS 3.0
+RO: {$ref: '#/components/schemas/Str', readOnly: true}
+# OAS 3.1, with a warning at RO.readOnly
+RO: {$ref: '#/components/schemas/Str'}
+```
 
 Going the other way, from 3.1 or 3.2 to 3.0 or 2.0, a `$ref` with a keyword beside it that can refuse a value, or with `readOnly`, `writeOnly` or `deprecated` beside it, is moved into an `allOf`, appended after any members already there, so the keyword keeps applying; this is Info. Going to 2.0, `writeOnly` and `deprecated` then become `x-write-only` and `x-deprecated` beside the `allOf`, where OAS 2.0 reads them. A `$ref` with only other annotations beside it is left as it is.
 

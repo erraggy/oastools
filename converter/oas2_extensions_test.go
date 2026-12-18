@@ -1068,3 +1068,47 @@ paths:
 	require.True(t, ok)
 	assert.Equal(t, map[string]any{"a": []any{1}}, src.Paths["/a"].Get.Parameters[0].Examples["only"].Value)
 }
+
+// TestRequestBodyExamplesAreReportedOnce checks that a request body's examples
+// going to OAS 2.0, reported as dropped with their map, are not reported again
+// by the OAS 3.2 pass for a dataValue or serializedValue in them.
+func TestRequestBodyExamplesAreReportedOnce(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {type: integer}
+            examples: {d: {dataValue: 2}, s: {serializedValue: '3'}}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	assert.Equal(t, []string{"RequestBody examples are dropped | An OAS 2.0 body parameter carries no example"},
+		reportsAt(result, "paths./a.post.requestBody.content.application/json.examples"))
+	assert.Empty(t, issuesAt(result, "paths./a.post.requestBody.content.application/json.examples.d"))
+	assert.Empty(t, issuesAt(result, "paths./a.post.requestBody.content.application/json.examples.s"))
+}
+
+// TestReportedExamplesAreForgottenAfterAConversion checks that a Converter
+// used again forgets the examples an OAS 2.0 conversion wrote as x-example, so
+// a conversion of the same document to 3.0 still reports their dataValue.
+func TestReportedExamplesAreForgottenAfterAConversion(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: d, in: query, schema: {type: integer}, examples: {only: {dataValue: 7}}}
+      responses: {"200": {description: ok}}
+`)))
+	require.NoError(t, err)
+	c := New()
+	_, err = c.ConvertParsed(*parsed, "2.0")
+	require.NoError(t, err)
+	result, err := c.ConvertParsed(*parsed, "3.0.3")
+	require.NoError(t, err)
+	requireIssue(t, result, "paths./a.get.parameters[0].examples.only", SeverityWarning, "'dataValue' is OAS 3.2+ only")
+}

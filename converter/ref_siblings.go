@@ -17,16 +17,19 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// refSiblingAnnotations are the keywords beside a $ref that refuse no value in
-// any version, so carrying them does not change what a schema accepts. nullable
-// is the 3.0 keyword, which the nullable rewrite handles where it applies. The
-// identifiers and $defs are what a $ref elsewhere may name, so removing them
-// would leave that $ref naming nothing; contentSchema describes decoded content
-// and refuses nothing either.
+// refSiblingAnnotations are the keywords beside a $ref that say the same thing
+// whether or not they apply, so carrying them does not change what a schema
+// means. nullable is the 3.0 keyword, which the nullable rewrite handles where
+// it applies. The identifiers and $defs are what a $ref elsewhere may name, so
+// removing them would leave that $ref naming nothing; contentSchema describes
+// decoded content and refuses nothing either. readOnly, writeOnly and
+// deprecated are not listed: they refuse no value, but they say when a value
+// is sent and whether to use it, so one that starts or stops applying changes
+// what a client or server does.
 var refSiblingAnnotations = map[string]bool{
 	"$schema": true, "$comment": true, "title": true, "description": true,
-	"default": true, "example": true, "examples": true, "deprecated": true,
-	"readOnly": true, "writeOnly": true, "externalDocs": true, "xml": true,
+	"default": true, "example": true, "examples": true,
+	"externalDocs": true, "xml": true,
 	"discriminator": true, "nullable": true,
 	"contentEncoding": true, "contentMediaType": true, "contentSchema": true,
 	"$id": true, "$anchor": true, "$dynamicAnchor": true, "$vocabulary": true,
@@ -39,11 +42,14 @@ type schemaKeyword struct {
 	keyword string
 }
 
-// constrainingKeywords lists the fields of parser.Schema holding a keyword that
-// can refuse a value: every keyword but $ref and the annotations. A field the
-// parser adds later is counted as one until it is listed as an annotation, so it
-// is reported rather than carried across silently.
-var constrainingKeywords = sync.OnceValue(func() []schemaKeyword {
+// appliedRefSiblings lists the fields of parser.Schema holding a keyword that
+// OAS 3.1 and later apply beside a $ref and OAS 2.0 and 3.0 ignore there, so
+// that a conversion between the two has to keep applying or keep ignoring:
+// every keyword but $ref and the annotations. Both directions read it:
+// dropIgnoredRefSiblings going up and wrapRefsBesideKeywords going down. A
+// field the parser adds later is counted as one until it is listed as an
+// annotation, so it is reported rather than carried across silently.
+var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 	t := reflect.TypeFor[parser.Schema]()
 	var keywords []schemaKeyword
 	for i := range t.NumField() {
@@ -69,7 +75,7 @@ var constrainingKeywords = sync.OnceValue(func() []schemaKeyword {
 func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *ConversionResult, path string, becomeLive func(*parser.Schema) string) {
 	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
-		if s.Ref == "" || !hasConstrainingKeyword(s) {
+		if s.Ref == "" || !hasAppliedRefSibling(s) {
 			return
 		}
 		why := becomeLive(s)
@@ -79,7 +85,7 @@ func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *Conver
 		at := trail.Under(path)
 		source := sourceVersionName(result)
 		v := reflect.ValueOf(s).Elem()
-		for _, k := range constrainingKeywords() {
+		for _, k := range appliedRefSiblings() {
 			field := v.Field(k.index)
 			if field.IsZero() {
 				continue
@@ -111,7 +117,7 @@ func holdsRefMark(index int, value reflect.Value) bool {
 }
 
 // wrapRefsBesideKeywords moves each $ref in schema and everything nested in it
-// that has a keyword beside it that keepsApplying names into an allOf, so the
+// that has a keyword beside it that appliedRefSiblings names into an allOf, so the
 // keyword keeps applying in an OAS 2.0 or 3.0 output, which ignores a keyword
 // beside a $ref, as the OAS 3.1 or later source applied it. The $ref is
 // appended to any allOf already there, so a $ref into one of its members keeps
@@ -122,7 +128,7 @@ func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, result *Conver
 	}
 	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
-		if s.Ref == "" || !keepsApplying(s) {
+		if s.Ref == "" || !hasAppliedRefSibling(s) {
 			return
 		}
 		ref := moveRefIntoAllOf(s)
@@ -130,22 +136,6 @@ func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, result *Conver
 			fmt.Sprintf("$ref %s moved into 'allOf' with the keywords beside it, which OAS %s applies and OAS %s ignores beside a $ref", ref, result.SourceVersion, result.TargetVersion),
 			"An 'allOf' is read in every version, so the keywords keep applying")
 	})
-}
-
-// keepsApplying reports whether s holds, beside its $ref, a keyword that has to
-// keep applying where the output ignores a keyword beside a $ref: one that can
-// refuse a value, or readOnly, writeOnly or deprecated, which say when a value
-// is sent and whether to use it. Every other annotation stays beside the $ref,
-// where it round trips as written. Going up from OAS 2.0, wrapRefBesideFlags
-// moves a $ref for writeOnly and deprecated alone, the two keywords this
-// predicate names that only an extension can give a 2.0 schema, since what
-// else stands there the source ignored.
-//
-// The builder's wrapRef answers a different question: it wraps for any keyword
-// beside the $ref, extensions included, and puts the $ref first, since the
-// schema it builds holds no deep $ref whose position it has to keep.
-func keepsApplying(s *parser.Schema) bool {
-	return s.ReadOnly || s.WriteOnly || s.Deprecated || hasConstrainingKeyword(s)
 }
 
 // moveRefIntoAllOf moves the $ref of s to the end of its allOf, so a $ref into
@@ -157,11 +147,16 @@ func moveRefIntoAllOf(s *parser.Schema) string {
 	return ref
 }
 
-// hasConstrainingKeyword reports whether s holds a keyword that can refuse a
-// value, other than $ref.
-func hasConstrainingKeyword(s *parser.Schema) bool {
+// hasAppliedRefSibling reports whether s holds a keyword that
+// appliedRefSiblings names. A flag written false is the zero value, so it is
+// not one: it says nothing in either reading, and the output omits it.
+//
+// The builder's wrapRef answers a different question: it wraps for any keyword
+// beside the $ref, extensions included, and puts the $ref first, since the
+// schema it builds holds no deep $ref whose position it has to keep.
+func hasAppliedRefSibling(s *parser.Schema) bool {
 	v := reflect.ValueOf(s).Elem()
-	for _, k := range constrainingKeywords() {
+	for _, k := range appliedRefSiblings() {
 		if !v.Field(k.index).IsZero() {
 			return true
 		}

@@ -124,8 +124,9 @@
 // and reported where OAS 2.0 would read it as a keyword the source does not say.
 //
 // OAS 2.0 and 3.0 ignore every keyword beside a $ref, and OAS 3.1 applies
-// them, so one that can refuse a value is dropped with a warning wherever the
-// output would apply it; annotations such as description are kept:
+// them, so one that can refuse a value, or a readOnly, writeOnly or
+// deprecated, is dropped with a warning wherever the output would apply it;
+// annotations such as description are kept:
 //
 //	# OAS 2.0
 //	code: {$ref: '#/definitions/Str', minLength: 3}

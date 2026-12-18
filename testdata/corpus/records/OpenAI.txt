@@ -62,7 +62,7 @@ issues: critical 169  warning 242  info 1772
   19 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   10 x warning components: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Array containment validation has no OAS 2.0 equivalent)
   10 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
-  7 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
+  7 x info components: '_' dropped, where it had no effect (context: OAS 3.1.0 has no '_' keyword, and admits null with '_' in '_')
   7 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
   6 x info components: $ref #/definitions/Prompt moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   6 x info paths: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
@@ -90,7 +90,7 @@ issues: critical 169  warning 242  info 1772
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 2183 lines 378bd20dc1972cf2980e1f0222970729e2e8f26cf0fe4536b89f4e63ee7f7b5d
+  sha256 of all 2183 lines 4dfc015dbdc94fd41a69af5dda1703cfcb2f6385a69113dbe20672973082f8d4
 output sha256 a8942ffece73569b1c2bf1033e5fd7a820190fbdd72bf2c1f973499a2592010b
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 172  warnings 1
