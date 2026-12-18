@@ -970,6 +970,41 @@ type: integer
 	}
 }
 
+// A document a limit leaves as written holds nothing from the external
+// documents, so their source maps are not merged, whichever loaded first.
+func TestResolvePastALimitMergesNoExternalSourceMap(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"openapi.yaml": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    B: {$ref: './b.yaml'}
+`,
+		"a.yaml": `x-a: 1
+type: string
+`,
+		"b.yaml": `type: integer
+`,
+	})
+	path := filepath.Join(dir, "openapi.yaml")
+	written, err := ParseWithOptions(WithFilePath(path), WithSourceMap(true))
+	require.NoError(t, err)
+	for range resolveRuns {
+		result, err := ParseWithOptions(WithFilePath(path), WithResolveRefs(true), WithSourceMap(true), WithMaxCachedDocuments(1))
+		require.NoError(t, err)
+		require.Len(t, result.Warnings, 1)
+		require.Contains(t, result.Warnings[0], "cached_documents")
+		// A parse that resolves nothing holds the root document's locations
+		// alone, so neither a.yaml's $.type nor b.yaml's may be added.
+		require.Equal(t, written.SourceMap.locations, result.SourceMap.locations)
+		require.Equal(t, written.SourceMap.keyLocations, result.SourceMap.keyLocations)
+	}
+}
+
 // pureChain returns a document whose schemas P0 to P{links-1} each refer to the
 // next, with the last one a string, and which uses P0 at sites places.
 func pureChain(links, sites int) (doc map[string]any, uses map[string]any) {

@@ -643,8 +643,9 @@ func unescapeJSONPointer(token string) string {
 //
 // When the resolved document would hold more values than the node limit, nest
 // deeper than the depth limit, or use more external documents than the document
-// limit allows, doc is left exactly as written. The values are counted before anything
-// is copied, a $ref left in place counting as one, and followed only as deep as
+// limit allows, doc is left exactly as written, and the source maps of the
+// external documents are not merged. The values are counted before anything is
+// copied, a $ref left in place counting as one, and followed only as deep as
 // the depth limit, a value past it counting as one; a document past both limits
 // reports the node limit when that count passes it. The document limit counts
 // the distinct documents the references name that load, whether read afresh or
@@ -663,7 +664,6 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 	r.refErrors = nil
 	r.failedLoads = make(map[string]error)
 	defer func() {
-		r.mergePassSourceMaps()
 		r.failedLoads = nil
 		r.passDocuments = nil
 	}()
@@ -711,12 +711,14 @@ func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
 		maps.Copy(doc, m)
 	}
 	r.hasCircularRefs = p.circular
+	r.mergePassSourceMaps()
 	return errors.Join(r.listRefErrors()...)
 }
 
 // mergePassSourceMaps merges the source maps of the external documents a pass
 // used, in the order of their names, so a location two of them share comes out
-// the same on every run.
+// the same on every run. It is called only once the pass has resolved its
+// document: one left as written holds nothing from them.
 func (r *RefResolver) mergePassSourceMaps() {
 	if r.SourceMap == nil || len(r.passDocuments) == 0 {
 		return
