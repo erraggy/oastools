@@ -199,3 +199,81 @@ func issuePaths(res *ConversionResult) []string {
 	}
 	return paths
 }
+
+// A schema reached at several positions, as one built in Go may be, is
+// reported at each of them in every direction, whichever position the walk
+// reaches first.
+func TestSharedSchemaIsReportedAtEveryPosition(t *testing.T) {
+	oas3 := func(version string, shared *parser.Schema) parser.ParseResult {
+		v, ok := parser.ParseVersion(version)
+		require.True(t, ok)
+		doc := &parser.OAS3Document{
+			OpenAPI: version, OASVersion: v,
+			Info:  &parser.Info{Title: "t", Version: "1"},
+			Paths: parser.Paths{},
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"B": {Type: "object", Properties: map[string]*parser.Schema{"x": shared, "y": shared, "z": shared}},
+			}},
+		}
+		return parser.ParseResult{Document: doc, Version: version, OASVersion: v}
+	}
+	tests := []struct {
+		name, source, target, suffix string
+		// keyword is what the message of each issue wanted begins with.
+		keyword string
+		shared  func() *parser.Schema
+	}{
+		{
+			name: "nullable to 2.0", source: "3.0.3", target: "2.0", keyword: "Schema uses 'nullable'",
+			shared: func() *parser.Schema { return &parser.Schema{Type: "string", Nullable: true} },
+		},
+		{
+			name: "contains to 2.0", source: "3.1.0", target: "2.0", keyword: "Schema uses 'contains'",
+			shared: func() *parser.Schema {
+				return &parser.Schema{Type: "array", Contains: &parser.Schema{Type: "string"}}
+			},
+		},
+		{
+			name: "xml nodeType to 2.0", source: "3.2.0", target: "2.0", keyword: "'nodeType' is OAS 3.2+", suffix: ".xml",
+			shared: func() *parser.Schema {
+				return &parser.Schema{Type: "string", XML: &parser.XML{NodeType: "element"}}
+			},
+		},
+		{
+			name: "discriminator defaultMapping to 2.0", source: "3.2.0", target: "2.0", keyword: "'defaultMapping' is OAS 3.2+", suffix: ".discriminator",
+			shared: func() *parser.Schema {
+				return &parser.Schema{Type: "object", Discriminator: &parser.Discriminator{PropertyName: "k", DefaultMapping: "B"}}
+			},
+		},
+		{
+			name: "xml nodeType to 3.1", source: "3.2.0", target: "3.1.0", keyword: "'nodeType' is OAS 3.2+", suffix: ".xml",
+			shared: func() *parser.Schema {
+				return &parser.Schema{Type: "string", XML: &parser.XML{NodeType: "element"}}
+			},
+		},
+		{
+			name: "nullable to 3.1", source: "3.0.3", target: "3.1.0", keyword: "'nullable: true' replaced",
+			shared: func() *parser.Schema { return &parser.Schema{Type: "string", Nullable: true} },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want := []string{
+				"components.schemas.B.properties.x" + tt.suffix,
+				"components.schemas.B.properties.y" + tt.suffix,
+				"components.schemas.B.properties.z" + tt.suffix,
+			}
+			for range 50 {
+				res, err := New().ConvertParsed(oas3(tt.source, tt.shared()), tt.target)
+				require.NoError(t, err)
+				var got []string
+				for _, issue := range res.Issues {
+					if strings.HasPrefix(issue.Message, tt.keyword) {
+						got = append(got, issue.Path)
+					}
+				}
+				require.Equal(t, want, got)
+			}
+		})
+	}
+}
