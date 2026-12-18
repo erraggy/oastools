@@ -154,8 +154,11 @@ type refWalk struct {
 	visit func(ref *string) bool
 	// seen holds the objects the walk has been into since it began to remember
 	// them. walkRefs remembers from the start. A walk that only detects leaves
-	// it nil until visits passes detectBudget or depth reaches detectDepth.
+	// it nil until probe sees an object a second time, visits passes
+	// detectBudget or depth reaches detectDepth.
 	seen map[unsafe.Pointer]struct{}
+	// probe is set for a walk that only detects.
+	probe *refProbe
 	// visits counts the objects gone into while seen is nil, and depth the
 	// objects the walk is inside of.
 	visits, depth int
@@ -177,23 +180,54 @@ func (w *refWalk) fields(t reflect.Type) []refField {
 
 // detectBudget is how many objects a walk that only detects goes into before it
 // starts to remember them, and detectDepth how deep it goes before it does. A
-// document parsed without resolving its references is a tree, so remembering
-// every object is a map entry per object that changes no answer: visiting an
-// object twice reports the same references twice. Only a cycle needs
-// remembering, to end, and remembering from either limit on bounds it: each
-// object is then gone into at most once more. The depth ends a cycle before its
-// recursion grows the stack by the whole budget. Of the documents in the test
-// corpus, parsed that way, only Microsoft Graph, at about 340,000 objects,
-// passes the budget, and the deepest $ref in any of them is a dozen objects
-// down. A document parsed with its references resolved holds each target at
-// every use, and several of them pass it. Objects built in Go to hold one
-// another many times over are the worst case: each is gone into once for every
-// way to it, up to the budget, before any is remembered. They are variables so
-// a test can lower them.
+// document parsed without resolving its references, or with them resolved, is
+// a tree, so remembering every object is a map entry per object that changes
+// no answer: visiting an object twice reports the same references twice. An
+// object reached twice is what makes a walk that does not remember cost more
+// than one that does, once for every way to it, and the walk starts to
+// remember as soon as its refProbe sees one. The two limits bound what the
+// probe misses: a cycle, which the depth ends before its recursion grows the
+// stack by the whole budget, and a shared object reached again only after so
+// many others that the probe has forgotten it. From either limit on each
+// object is gone into at most once more. They are variables so a test can
+// lower them.
 var (
 	detectBudget = 1 << 18
 	detectDepth  = 1 << 12
 )
+
+// probeBits sets how many objects each table of a refProbe holds, and
+// sampleBits which share of them its sampled table takes: one in sixteen.
+const (
+	probeBits  = 10
+	sampleBits = 4
+)
+
+// refProbe tells a walk that only detects that it has gone into an object
+// before, without a map entry per object. recent holds the objects gone into
+// last, each in the slot its address hashes to, so a repeat after a few
+// hundred others is still found. sampled holds the one object in sixteen whose
+// hash says so, and since it is written sixteen times less often it still holds
+// part of a large shared object when the walk reaches it again. A slot holding
+// another object says nothing, so an object the probe has forgotten is gone
+// into again; an object it holds was certainly gone into before.
+type refProbe struct {
+	recent, sampled [1 << probeBits]unsafe.Pointer
+}
+
+// repeat records p and reports whether the probe already held it.
+func (r *refProbe) repeat(p unsafe.Pointer) bool {
+	h := uint64(uintptr(p)) * 0x9E3779B97F4A7C15
+	slot := h >> (64 - probeBits)
+	if r.recent[slot] == p || r.sampled[slot] == p {
+		return true
+	}
+	r.recent[slot] = p
+	if h>>(64-probeBits-sampleBits)&(1<<sampleBits-1) == 0 {
+		r.sampled[slot] = p
+	}
+	return false
+}
 
 // walkRefs calls visit with each $ref and operationRef a document holds, until
 // visit returns false. A document that shares an object, or holds a cycle, has
@@ -208,17 +242,18 @@ func walkRefs(doc any, visit func(ref *string) bool) {
 // visited more than once. It suits a visit that only looks, for which a second
 // visit to the same reference gives the same answer.
 func detectRefs(doc any, visit func(ref *string) bool) {
-	w := &refWalk{visit: visit}
+	var probe refProbe
+	w := &refWalk{visit: visit, probe: &probe}
 	w.value(reflect.ValueOf(doc))
 }
 
 // enter reports whether the walk goes into the object at p: once, for a walk
 // that remembers, and always while a walk that only detects is within its
-// limits.
+// limits and has not seen p before.
 func (w *refWalk) enter(p unsafe.Pointer) bool {
 	if w.seen == nil {
 		w.visits++
-		if w.visits <= detectBudget && w.depth < detectDepth {
+		if w.visits <= detectBudget && w.depth < detectDepth && !w.probe.repeat(p) {
 			return true
 		}
 		w.seen = make(map[unsafe.Pointer]struct{})
