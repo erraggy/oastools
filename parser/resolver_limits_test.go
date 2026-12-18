@@ -409,3 +409,65 @@ type: string
 	require.NoError(t, err)
 	assert.Same(t, built, r.ExternalSourceMaps[name], "a map a pass merged is not built again")
 }
+
+// A document's source map is built and merged once whichever way it is first
+// read: a pass that merged it leaves nothing for a Resolve outside a pass to
+// merge, and a Resolve made before the resolver had a SourceMap merges it on
+// the first Resolve after.
+func TestResolveMergesASourceMapOncePerDocument(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"a.yaml": `x-a: 1
+type: string
+`})
+	server := newFakeServer(map[string]string{fakeBase + "/a.yaml": `x-a: 1
+type: string
+`})
+	tests := []struct {
+		name     string
+		resolver func() *RefResolver
+		ref      string
+		// mapName is the name ExternalSourceMaps keeps the document's map by.
+		mapName string
+	}{
+		{
+			name:     "file",
+			resolver: func() *RefResolver { return NewRefResolver(dir, 0, 0, 0) },
+			ref:      "./a.yaml",
+			mapName:  filepath.Join(dir, "a.yaml"),
+		},
+		{
+			name:     "HTTP",
+			resolver: func() *RefResolver { return NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 0, 0) },
+			ref:      fakeBase + "/a.yaml",
+			mapName:  fakeBase + "/a.yaml",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name+" after a pass", func(t *testing.T) {
+			r := tt.resolver()
+			r.SourceMap = NewSourceMap()
+			require.NoError(t, r.ResolveAllRefs(map[string]any{"s": map[string]any{"$ref": tt.ref}}))
+			built := r.ExternalSourceMaps[tt.mapName]
+			require.NotNil(t, built)
+			for range 2 {
+				_, err := r.Resolve(nil, tt.ref)
+				require.NoError(t, err)
+				assert.Same(t, built, r.ExternalSourceMaps[tt.mapName])
+			}
+		})
+		t.Run(tt.name+" with a SourceMap set later", func(t *testing.T) {
+			r := tt.resolver()
+			_, err := r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			r.SourceMap = NewSourceMap()
+			_, err = r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			assert.Equal(t, 2, r.SourceMap.Get("$.type").Line)
+			built := r.ExternalSourceMaps[tt.mapName]
+			require.NotNil(t, built)
+			_, err = r.Resolve(nil, tt.ref)
+			require.NoError(t, err)
+			assert.Same(t, built, r.ExternalSourceMaps[tt.mapName])
+		})
+	}
+}

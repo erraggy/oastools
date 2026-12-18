@@ -247,3 +247,41 @@ func TestResolveAnchorsAgainstTheNormalizedURL(t *testing.T) {
 		assert.Equal(t, map[string]int{fakeBase + "/": 1, fakeBase + "/b.yaml": 1}, server.fetches)
 	}
 }
+
+// A document fetched again once its TTL passes replaces its cache entry even
+// when the cache is full, so it is not fetched again until the new entry's TTL
+// passes.
+func TestResolveRefetchReplacesTheEntryInAFullCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const ttl = time.Minute
+		url := fakeBase + "/a.yaml"
+		server := newFakeServer(map[string]string{url: `type: string
+`})
+		r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
+		r.SetCacheTTL(ttl)
+		pass := func() {
+			require.NoError(t, r.ResolveAllRefs(map[string]any{"s": map[string]any{"$ref": url}}))
+		}
+		pass()
+		time.Sleep(ttl + time.Second)
+		pass()
+		time.Sleep(time.Second)
+		pass()
+		assert.Equal(t, 2, server.fetches[url])
+	})
+}
+
+// With a negative TTL nothing is cached, so a Resolve outside a pass merges the
+// source map of the document it fetched each time.
+func TestResolveWithNoCacheMergesTheSourceMap(t *testing.T) {
+	url := fakeBase + "/a.yaml"
+	server := newFakeServer(map[string]string{url: `x-a: 1
+type: string
+`})
+	r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 0, 0)
+	r.SetCacheTTL(-time.Second)
+	r.SourceMap = NewSourceMap()
+	_, err := r.Resolve(nil, url)
+	require.NoError(t, err)
+	assert.Equal(t, 2, r.SourceMap.Get("$.type").Line)
+}
