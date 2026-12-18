@@ -451,6 +451,66 @@ func TestResolveReadsADeepDocumentOnlyToTheDepthLimit(t *testing.T) {
 	assert.Equal(t, "leaf", value, "the document comes back as written")
 }
 
+// A reference past the depth limit is never read: the document is too deep
+// wherever it sits, so a file it names is not loaded and its failure is not
+// reported beside the limit.
+func TestResolveReadsNoReferencePastTheDepthLimit(t *testing.T) {
+	doc := map[string]any{"a": map[string]any{"b": map[string]any{"c": map[string]any{
+		"d": map[string]any{"$ref": "./missing.yaml"},
+	}}}}
+	err := NewRefResolver(t.TempDir(), 3, 0, 0).ResolveAllRefs(doc)
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "ref_depth", limit.ResourceType)
+	assert.Len(t, joinedErrors(err), 1, "the limit is the only error")
+}
+
+// A target that leads to no cycle is counted by its size, which holds each
+// $ref left in place with every value beside it, nested maps and lists
+// included, so counting it by its size agrees with walking it at every limit.
+func TestResolveCountsSiblingsWithinATargetCountedBySize(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "a map beside a $ref to the document is deepest",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    T:
+      properties:
+        p: {$ref: '#', x-map: {a: {b: {c: 1}}}}
+        q: {$ref: '#/components/schemas/Missing', x-list: [1]}
+    U: {properties: {t: {$ref: '#/components/schemas/T'}}}
+`,
+		},
+		{
+			name: "a list beside a $ref that names nothing is deepest",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    T:
+      properties:
+        p: {$ref: '#', x-map: {a: 1}}
+        q: {$ref: '#/components/schemas/Missing', x-list: [[[1, 2]]]}
+    U: {properties: {t: {$ref: '#/components/schemas/T'}}}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requireMatchesOracle(t, "", WithBytes([]byte(tt.spec)))
+		})
+	}
+}
+
 // refBesideSiblings returns a document whose schema X is a $ref to "#" with a
 // map of entries values beside it, used by uses properties of U.
 func refBesideSiblings(entries, uses int) (doc, props map[string]any) {
@@ -540,16 +600,35 @@ func TestResolveLeavesARefWithSiblingsAsWritten(t *testing.T) {
 
 // Values beside a $ref left in place are held to the depth limit like any
 // other. u0 sits five levels below the document and the X left in place there
-// one more, as a $ref inlined is a level, so the value of k0's v sits at nine.
+// one more, as a $ref inlined is a level, so the value of k0's v sits at nine,
+// and in the list form, the innermost list's member does.
 func TestResolveHoldsTheSiblingsOfARefLeftInPlaceToTheDepthLimit(t *testing.T) {
-	doc, _ := refBesideSiblings(1, 1)
-	require.NoError(t, NewRefResolver("", 9, 0, 0).ResolveAllRefs(doc))
+	tests := []struct {
+		name    string
+		sibling any
+	}{
+		{name: "a map", sibling: map[string]any{"k0": map[string]any{"v": 0}}},
+		{name: "a list", sibling: []any{[]any{0}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			build := func() (doc, use map[string]any) {
+				use = map[string]any{"$ref": "#/components/schemas/X"}
+				return map[string]any{"components": map[string]any{"schemas": map[string]any{
+					"X": map[string]any{"$ref": "#", "x-sibling": deepCopyJSONValue(tt.sibling)},
+					"U": map[string]any{"properties": map[string]any{"u0": use}},
+				}}}, use
+			}
+			doc, _ := build()
+			require.NoError(t, NewRefResolver("", 9, 0, 0).ResolveAllRefs(doc))
 
-	doc, props := refBesideSiblings(1, 1)
-	var limitErr *oaserrors.ResourceLimitError
-	require.ErrorAs(t, NewRefResolver("", 8, 0, 0).ResolveAllRefs(doc), &limitErr)
-	assert.Equal(t, "ref_depth", limitErr.ResourceType)
-	assert.Equal(t, map[string]any{"$ref": "#/components/schemas/X"}, props["u0"])
+			doc, use := build()
+			var limitErr *oaserrors.ResourceLimitError
+			require.ErrorAs(t, NewRefResolver("", 8, 0, 0).ResolveAllRefs(doc), &limitErr)
+			assert.Equal(t, "ref_depth", limitErr.ResourceType)
+			assert.Equal(t, map[string]any{"$ref": "#/components/schemas/X"}, use)
+		})
+	}
 }
 
 // resolveAllocBound bounds what resolving a document that passes the node

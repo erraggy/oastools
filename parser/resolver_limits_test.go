@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/erraggy/oastools/oaserrors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -196,19 +198,21 @@ func TestResolveFileSpellingsAreOneDocument(t *testing.T) {
 }
 
 // Two spellings of one URL, one with a dot segment, are one document: it is
-// fetched once and counted once.
+// fetched once, by the spelling without the dot segment, and counted once.
 func TestResolveURLSpellingsAreOneDocument(t *testing.T) {
-	server := newFakeServer(map[string]string{fakeBase + "/a.yaml": `X: {type: string}
+	for range resolveRuns {
+		server := newFakeServer(map[string]string{fakeBase + "/a.yaml": `X: {type: string}
 `})
-	r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
-	doc := map[string]any{
-		"a": map[string]any{"$ref": fakeBase + "/a.yaml#/X"},
-		"b": map[string]any{"$ref": fakeBase + "/x/../a.yaml#/X"},
+		r := NewRefResolverWithHTTP("", fakeBase, server.fetch, 0, 1, 0)
+		doc := map[string]any{
+			"a": map[string]any{"$ref": fakeBase + "/a.yaml#/X"},
+			"b": map[string]any{"$ref": fakeBase + "/x/../a.yaml#/X"},
+		}
+		require.NoError(t, r.ResolveAllRefs(doc))
+		assert.Equal(t, map[string]any{"type": "string"}, doc["a"])
+		assert.Equal(t, map[string]any{"type": "string"}, doc["b"])
+		assert.Equal(t, map[string]int{fakeBase + "/a.yaml": 1}, server.fetches)
 	}
-	require.NoError(t, r.ResolveAllRefs(doc))
-	assert.Equal(t, map[string]any{"type": "string"}, doc["a"])
-	assert.Equal(t, map[string]any{"type": "string"}, doc["b"])
-	assert.Equal(t, map[string]int{fakeBase + "/a.yaml": 1}, server.fetches)
 }
 
 // A Resolve outside a pass and a pass each decode a document of their own, so
@@ -265,6 +269,64 @@ func TestResolveOutsideAPassKeepsTheDocumentAsWritten(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, want, after)
 			assert.Equal(t, want, before, "the document a Resolve returned is left as written")
+			beforeMap, ok := before.(map[string]any)
+			require.True(t, ok)
+			afterMap, ok := after.(map[string]any)
+			require.True(t, ok)
+			assert.True(t, mapID(beforeMap) == mapID(afterMap), "a Resolve outside a pass keeps the document it decoded")
 		})
 	}
+}
+
+// Outside a pass, the document limit counts what the cache holds: a document
+// already cached is read again freely, and a new one past the limit is refused.
+// The source map of a document read is merged at once.
+func TestResolveOutsideAPassCountsTheCache(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a.yaml": `type: string
+`,
+		"b.yaml": `type: integer
+`,
+	})
+	r := NewRefResolver(dir, 0, 1, 0)
+	r.SourceMap = NewSourceMap()
+	for range 2 {
+		got, err := r.Resolve(nil, "./a.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"type": "string"}, got)
+	}
+	assert.Equal(t, 1, r.SourceMap.Get("$.type").Line)
+
+	_, err := r.Resolve(nil, "./b.yaml")
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "cached_documents", limit.ResourceType)
+}
+
+// Many references into one file that fails to load cost one read in a pass,
+// however many there are: allocation stays near what one read of the file
+// costs, where a read per reference would cost the file's size each time.
+func TestResolveReadsAFileThatFailsOnceInAPass(t *testing.T) {
+	const refs = 200
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		// An unclosed quote: the decoder reads to the end before it fails.
+		"bad.yaml": `x: "` + strings.Repeat("a", 64<<10) + "\n",
+	})
+	doc := make(map[string]any, refs)
+	for i := range refs {
+		doc[fmt.Sprintf("s%d", i)] = map[string]any{"$ref": fmt.Sprintf("./bad.yaml#/s%d", i)}
+	}
+	r := NewRefResolver(dir, 0, 0, 0)
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	err := r.ResolveAllRefs(doc)
+	runtime.ReadMemStats(&after)
+
+	require.Error(t, err)
+	assert.Len(t, joinedErrors(err), refs, "each ref reports the failure")
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(4<<20))
 }

@@ -222,4 +222,5 @@ Y: {type: string, x-fetch: %d}
 	assert.Equal(t, 1, fetches)
 	assert.Equal(t, map[string]any{"type": "string", "x-fetch": 1}, doc["x"])
 	assert.Equal(t, map[string]any{"type": "string", "x-fetch": 1}, doc["y"])
+	assert.Empty(t, r.documents, "a negative TTL keeps nothing")
 }
