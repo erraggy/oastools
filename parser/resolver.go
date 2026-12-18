@@ -1,15 +1,19 @@
 package parser
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -20,12 +24,13 @@ import (
 )
 
 const (
-	// MaxRefDepth is the maximum depth allowed for nested $ref resolution
-	// This prevents stack overflow from deeply nested (but non-circular) references
+	// MaxRefDepth is the maximum depth the document ResolveAllRefs resolves may
+	// nest to, each inlined $ref counting as a level.
 	MaxRefDepth = 100
 
-	// MaxCachedDocuments is the maximum number of external documents to cache
-	// This prevents memory exhaustion from documents with many external references
+	// MaxCachedDocuments is the maximum number of distinct external documents
+	// one resolution uses; a document that fails to load is not counted. This
+	// prevents memory exhaustion from documents with many external references.
 	MaxCachedDocuments = 100
 
 	// MaxFileSize is the maximum size (in bytes) allowed for external reference files
@@ -33,9 +38,10 @@ const (
 	// Set to 10MB which should be sufficient for most OpenAPI documents
 	MaxFileSize = 10 * 1024 * 1024 // 10MB
 
-	// MaxResolvedNodes is the maximum number of values ResolveAllRefs may walk.
-	// Inlining a $ref copies its target at every use, so a document of a few
-	// kilobytes can expand exponentially; this bounds the work.
+	// MaxResolvedNodes is the maximum number of values the document
+	// ResolveAllRefs resolves may hold. Inlining a $ref copies its target at
+	// every use, so a document of a few kilobytes can expand exponentially;
+	// this bounds the work.
 	MaxResolvedNodes = 5_000_000
 	// maxRefErrors is how many unresolved refs ResolveAllRefs lists.
 	maxRefErrors = 1000
@@ -45,30 +51,60 @@ const (
 // Returns the response body, content-type header, and any error
 type HTTPFetcher func(url string) ([]byte, string, error)
 
-// cacheEntry stores a cached document with its fetch timestamp for TTL-based expiration.
+// cacheEntry is an external document as it was read, with its fetch time for
+// TTL-based expiration.
 type cacheEntry struct {
+	// data is the document's bytes. A ResolveAllRefs pass decodes its own copy
+	// from them, since a pass resolves the documents it uses in place.
+	data []byte
+	// doc is the decoded document a Resolve call outside a pass returns from. It
+	// is decoded the first time such a call asks for it.
 	doc       map[string]any
 	fetchTime time.Time
+	// mappedInto is a SourceMap that holds the locations of data, the one they
+	// were last merged into, so a Resolve outside a pass merges them once into
+	// each map. A body of the document with other bytes merged into that map
+	// clears it (noteMerged).
+	mappedInto *SourceMap
+}
+
+// passDocument is an external document a ResolveAllRefs pass uses.
+type passDocument struct {
+	doc  map[string]any
+	data []byte
+	// fetchTime is when data was read, or when the cache entry it came from was.
+	fetchTime time.Time
+	// name is the file path or URL the source map names the document by: the
+	// least of the spellings the pass reached it by.
+	name string
+	// storable is set when the cache may keep the document once the pass
+	// resolves its document; it is not for an HTTP document read while the TTL
+	// is negative.
+	storable bool
 }
 
 // RefResolver handles $ref resolution in OpenAPI documents
 type RefResolver struct {
 	// visited tracks visited refs to prevent circular reference loops
 	visited map[string]bool
-	// resolving tracks refs currently being resolved in the recursion stack
-	resolving map[string]bool
 	// failedLoads remembers, for one ResolveAllRefs pass, documents that could
 	// not be loaded, so many refs into one unreachable file or URL cost one
-	// attempt and not one each.
+	// attempt and not one each. It is non-nil exactly while a pass runs.
 	failedLoads map[string]error
+	// passDocuments holds the external documents a ResolveAllRefs pass uses, by
+	// the same key as documents, so every reference in a pass reads one copy of
+	// each document. It is made on first use and dropped when the pass ends.
+	passDocuments map[string]passDocument
 	// refErrors holds, for each ref that could not be resolved during
 	// ResolveAllRefs, why. A ref is written once however often it is reached.
 	refErrors map[string]error
-	// nodesVisited counts values walked by ResolveAllRefs, and maxNodes bounds it.
-	nodesVisited int64
-	maxNodes     int64
-	// documents caches loaded external documents with timestamps for TTL expiration
-	documents map[string]*cacheEntry
+	// maxNodes bounds how many values the document ResolveAllRefs resolves may
+	// hold.
+	maxNodes int64
+	// documents caches loaded external documents with timestamps for TTL
+	// expiration, keyed by the absolute path of a file and by the normalized URL
+	// of an HTTP document, so two spellings of one document share an entry.
+	documents map[string]cacheEntry
 	// cacheTTL is the time-to-live for cached HTTP documents.
 	// Zero means cache forever (default for backward compatibility).
 	// Negative values disable caching entirely.
@@ -90,15 +126,17 @@ type RefResolver struct {
 	// ExternalSourceMaps caches source maps for external documents
 	ExternalSourceMaps map[string]*SourceMap
 	// ShallowCopy controls whether resolved $ref content is deep-copied.
-	// When true, resolved content shares references with the original map,
-	// which is safe when the consumer creates independent struct copies
-	// (e.g., decodeDocumentFromMap). When false (default), every resolved
+	// When true, a target is shared by every place that refers to it, which is
+	// safe when the consumer creates independent struct copies (e.g.,
+	// decodeDocumentFromMap); a shared value never holds a cycle, since a $ref
+	// that closes one is left in place. When false (default), every resolved
 	// $ref is deep-copied to prevent shared mutation.
 	ShallowCopy bool
 	// maxRefDepth is the maximum depth allowed for nested $ref resolution.
 	// If 0, the package-level MaxRefDepth constant is used.
 	maxRefDepth int
-	// maxCachedDocuments is the maximum number of external documents to cache.
+	// maxCachedDocuments is the maximum number of distinct external documents
+	// one ResolveAllRefs pass uses, failures to load not counted.
 	// If 0, the package-level MaxCachedDocuments constant is used.
 	maxCachedDocuments int
 	// maxFileSize is the maximum size (in bytes) allowed for external reference files.
@@ -112,8 +150,7 @@ type RefResolver struct {
 func NewRefResolver(baseDir string, maxRefDepth, maxCachedDocs int, maxFileSize int64) *RefResolver {
 	r := &RefResolver{
 		visited:   make(map[string]bool),
-		resolving: make(map[string]bool),
-		documents: make(map[string]*cacheEntry),
+		documents: make(map[string]cacheEntry),
 		baseDir:   baseDir,
 	}
 	r.applyLimitDefaults(maxRefDepth, maxCachedDocs, maxFileSize)
@@ -128,8 +165,7 @@ func NewRefResolver(baseDir string, maxRefDepth, maxCachedDocs int, maxFileSize 
 func NewRefResolverWithHTTP(baseDir, baseURL string, fetcher HTTPFetcher, maxRefDepth, maxCachedDocs int, maxFileSize int64) *RefResolver {
 	r := &RefResolver{
 		visited:   make(map[string]bool),
-		resolving: make(map[string]bool),
-		documents: make(map[string]*cacheEntry),
+		documents: make(map[string]cacheEntry),
 		baseDir:   baseDir,
 		baseURL:   baseURL,
 		httpFetch: fetcher,
@@ -156,19 +192,24 @@ func (r *RefResolver) applyLimitDefaults(maxRefDepth, maxCachedDocs int, maxFile
 	r.maxNodes = MaxResolvedNodes
 }
 
-// SetMaxResolvedNodes sets the most values ResolveAllRefs may walk before it
-// fails with a resource limit error. A value of 0 or less restores the default.
+// SetMaxResolvedNodes sets the most values the document ResolveAllRefs resolves
+// may hold; past it, ResolveAllRefs leaves the document as written and fails
+// with a resource limit error. A value of 0 or less restores the default.
+// A value of math.MaxInt64 is read as math.MaxInt64-1, so a count that stops at
+// math.MaxInt64 rather than wrapping still passes the limit.
 func (r *RefResolver) SetMaxResolvedNodes(n int64) {
 	if n <= 0 {
 		n = MaxResolvedNodes
 	}
-	r.maxNodes = n
+	r.maxNodes = min(n, math.MaxInt64-1)
 }
 
 // SetCacheTTL sets the time-to-live for cached HTTP documents.
 // A positive duration enables TTL-based cache expiration.
 // Zero (default) caches forever for backward compatibility.
 // A negative duration disables caching entirely.
+// Whatever the TTL, one ResolveAllRefs pass reads each document once, so every
+// reference in the pass sees one body of it.
 func (r *RefResolver) SetCacheTTL(ttl time.Duration) {
 	r.cacheTTL = ttl
 }
@@ -300,52 +341,146 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		}
 	}
 
-	// Check if document is already loaded (file refs are always cached - no TTL)
-	var doc map[string]any
-	if entry, ok := r.documents[filePath]; ok {
-		doc = entry.doc
-	} else {
-		// Enforce cache size limit to prevent memory exhaustion
-		if len(r.documents) >= r.maxCachedDocuments {
-			return nil, &oaserrors.ResourceLimitError{
-				ResourceType: "cached_documents",
-				Limit:        int64(r.maxCachedDocuments),
-				Actual:       int64(len(r.documents)),
-				Message:      "too many external references",
-			}
+	// A document is known by its absolute path, so "./a.yaml" and the absolute
+	// path of the same file are one document; the source map names it as
+	// written.
+	key := absPath
+	if doc, ok := r.usedDocument(key, filePath); ok {
+		return r.within(doc, internalPath)
+	}
+	// A file is cached for the life of the resolver, with no TTL.
+	entry, cached := r.documents[key]
+	if cached && entry.doc != nil && r.failedLoads == nil {
+		if r.mergeOnce(filePath, &entry) {
+			r.documents[key] = entry
 		}
-
-		// Load the external document and check size after reading
-		// (combines stat + read into a single ReadFile syscall)
-		if failed, ok := r.failedLoads[filePath]; ok {
+		return r.within(entry.doc, internalPath)
+	}
+	var data []byte
+	if cached {
+		data = entry.data
+	} else {
+		if failed, ok := r.failedLoads[key]; ok {
 			return nil, failed
 		}
-		data, err := readConfined(absBase, relPath, r.maxFileSize)
+		if err := r.refuseNew(key); err != nil {
+			return nil, err
+		}
+		// The size is checked as the file is read.
+		data, err = readConfined(absBase, relPath, r.maxFileSize)
 		if err != nil {
-			return nil, r.failLoad(filePath, fmt.Errorf("failed to read external file %s: %w", filePath, err))
+			return nil, r.failLoad(key, fmt.Errorf("failed to read external file %s: %w", key, err))
 		}
-
-		// Parse the external document
-		var extDoc map[string]any
-		if err := yamlutil.Unmarshal(data, &extDoc); err != nil {
-			return nil, r.failLoad(filePath, fmt.Errorf("failed to parse external file %s: %w", filePath, err))
-		}
-
-		// Build source map for external document if enabled
-		r.buildExternalSourceMap(filePath, data)
-
-		// File refs don't expire - use zero time to indicate permanent cache
-		r.documents[filePath] = &cacheEntry{doc: extDoc, fetchTime: time.Time{}}
-		doc = extDoc
 	}
 
-	// If there's no internal path, return the whole document
+	var doc map[string]any
+	if err := yamlutil.Unmarshal(data, &doc); err != nil {
+		return nil, r.failLoad(key, fmt.Errorf("failed to parse external file %s: %w", key, err))
+	}
+	if !cached {
+		entry = cacheEntry{data: data}
+	}
+	if err := r.admit(key, filePath, entry, doc, true); err != nil {
+		return nil, err
+	}
+	r.keep(key, filePath, entry, doc)
+	return r.within(doc, internalPath)
+}
+
+// within returns what internalPath, a JSON pointer without its "#", names in
+// doc: doc itself when it is empty.
+func (r *RefResolver) within(doc map[string]any, internalPath string) (any, error) {
 	if internalPath == "" {
 		return doc, nil
 	}
-
-	// Resolve the internal reference
 	return r.ResolveLocal(doc, "#"+internalPath)
+}
+
+// usedDocument returns the external document key names when the running pass
+// already uses it, reached this time by the spelling name.
+func (r *RefResolver) usedDocument(key, name string) (map[string]any, bool) {
+	d, ok := r.passDocuments[key]
+	if !ok {
+		return nil, false
+	}
+	if name < d.name {
+		d.name = name
+		r.passDocuments[key] = d
+	}
+	return d.doc, true
+}
+
+// refuseNew refuses, outside a pass and before it is read, the external
+// document key names when it is new to a cache that holds as many documents as
+// the limit allows. A document read again once its cache entry expires is not a
+// new one, and a pass counts its own documents in admit.
+func (r *RefResolver) refuseNew(key string) error {
+	if r.failedLoads != nil {
+		return nil
+	}
+	if _, known := r.documents[key]; known {
+		return nil
+	}
+	return r.checkDocumentLimit(len(r.documents))
+}
+
+// admit takes doc, the external document key names, just decoded from the
+// bytes entry holds and reached by the spelling name. During a pass the
+// document joins the pass's documents once the limit allows another; its
+// source map is merged, and when storable it is cached, once the pass resolves
+// its document.
+func (r *RefResolver) admit(key, name string, entry cacheEntry, doc map[string]any, storable bool) error {
+	if r.failedLoads == nil {
+		return nil
+	}
+	if err := r.checkDocumentLimit(len(r.passDocuments)); err != nil {
+		return err
+	}
+	if r.passDocuments == nil {
+		r.passDocuments = make(map[string]passDocument)
+	}
+	r.passDocuments[key] = passDocument{
+		doc:       doc,
+		data:      entry.data,
+		fetchTime: entry.fetchTime,
+		name:      name,
+		storable:  storable,
+	}
+	return nil
+}
+
+// keep records entry, holding the bytes doc was decoded from, as what the cache
+// holds for key, outside a pass: doc becomes the document a Resolve returns from
+// then on, and its source map is merged unless it has been already. A pass
+// keeps nothing until it has resolved its document (storePassDocuments).
+func (r *RefResolver) keep(key, name string, entry cacheEntry, doc map[string]any) {
+	if r.failedLoads != nil {
+		return
+	}
+	entry.doc = doc
+	r.mergeOnce(name, &entry)
+	r.store(key, entry)
+}
+
+// store puts entry in the cache under key, replacing what it holds there, while
+// the cache holds fewer documents than the limit. A document not stored is read
+// again the next time it is used.
+func (r *RefResolver) store(key string, entry cacheEntry) {
+	if _, known := r.documents[key]; known || len(r.documents) < r.maxCachedDocuments {
+		r.documents[key] = entry
+	}
+}
+
+// mergeOnce merges the source map of the document entry holds, which name
+// names, into r.SourceMap unless it has been merged into that map already, and
+// reports whether it merged it.
+func (r *RefResolver) mergeOnce(name string, entry *cacheEntry) bool {
+	if r.SourceMap == nil || entry.mappedInto == r.SourceMap {
+		return false
+	}
+	r.buildExternalSourceMap(name, entry.data)
+	entry.mappedInto = r.SourceMap
+	return true
 }
 
 // ResolveHTTP resolves HTTP/HTTPS URL references
@@ -370,73 +505,71 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 		internalPath = parts[1]
 	}
 
-	// Check if document is already cached and not expired
-	var doc map[string]any
-	entry, ok := r.documents[urlStr]
-	cacheValid := ok && (r.cacheTTL == 0 || time.Since(entry.fetchTime) < r.cacheTTL)
-	if r.cacheTTL < 0 {
-		// Negative TTL: caching disabled entirely
-		cacheValid = false
+	// A document is known, and fetched, by its URL with the dot segments
+	// removed; the source map names it as written.
+	key := documentURL(urlStr)
+	if doc, ok := r.usedDocument(key, urlStr); ok {
+		return r.within(doc, internalPath)
 	}
-
-	if !cacheValid {
-		// Enforce cache size limit to prevent memory exhaustion
-		if len(r.documents) >= r.maxCachedDocuments {
-			return nil, &oaserrors.ResourceLimitError{
-				ResourceType: "cached_documents",
-				Limit:        int64(r.maxCachedDocuments),
-				Actual:       int64(len(r.documents)),
-				Message:      "too many external references",
-			}
+	// A negative TTL caches nothing, and a positive one keeps an entry until it
+	// expires.
+	entry, cached := r.documents[key]
+	cached = cached && r.cacheTTL >= 0 && (r.cacheTTL == 0 || time.Since(entry.fetchTime) < r.cacheTTL)
+	if cached && entry.doc != nil && r.failedLoads == nil {
+		if r.mergeOnce(urlStr, &entry) {
+			r.documents[key] = entry
 		}
-
-		if failed, ok := r.failedLoads[urlStr]; ok {
+		return r.within(entry.doc, internalPath)
+	}
+	var data []byte
+	if cached {
+		data = entry.data
+	} else {
+		if failed, ok := r.failedLoads[key]; ok {
 			return nil, failed
 		}
-
-		// Fetch the URL content
-		data, _, err := r.httpFetch(urlStr)
+		if err := r.refuseNew(key); err != nil {
+			return nil, err
+		}
+		var err error
+		data, _, err = r.httpFetch(key)
 		if err != nil {
-			return nil, r.failLoad(urlStr, fmt.Errorf("failed to fetch HTTP reference %s: %w", urlStr, err))
+			return nil, r.failLoad(key, fmt.Errorf("failed to fetch HTTP reference %s: %w", key, err))
 		}
-
-		// Enforce file size limit
 		if int64(len(data)) > r.maxFileSize {
-			return nil, r.failLoad(urlStr, fmt.Errorf("HTTP response from %s exceeds maximum size limit (%d bytes): response is %d bytes",
-				urlStr, r.maxFileSize, len(data)))
+			return nil, r.failLoad(key, fmt.Errorf("HTTP response from %s exceeds maximum size limit (%d bytes): response is %d bytes",
+				key, r.maxFileSize, len(data)))
 		}
+	}
 
-		// Parse the document (YAML parser handles both YAML and JSON)
-		var extDoc map[string]any
-		if err := yamlutil.Unmarshal(data, &extDoc); err != nil {
-			return nil, r.failLoad(urlStr, fmt.Errorf("failed to parse HTTP reference %s: %w", urlStr, err))
-		}
-
-		anchorRefs(extDoc, urlStr)
-
-		// Build source map for HTTP document if enabled
+	// The YAML decoder reads JSON as well.
+	var doc map[string]any
+	if err := yamlutil.Unmarshal(data, &doc); err != nil {
+		return nil, r.failLoad(key, fmt.Errorf("failed to parse HTTP reference %s: %w", key, err))
+	}
+	anchorRefs(doc, key)
+	if !cached {
+		entry = cacheEntry{data: data, fetchTime: time.Now()}
+	}
+	if err := r.admit(key, urlStr, entry, doc, r.cacheTTL >= 0); err != nil {
+		return nil, err
+	}
+	if r.cacheTTL >= 0 {
+		r.keep(key, urlStr, entry, doc)
+	} else if r.failedLoads == nil {
+		// Nothing is cached, so each read merges the source map it read.
 		r.buildExternalSourceMap(urlStr, data)
-
-		// Store in cache with timestamp (unless caching disabled)
-		if r.cacheTTL >= 0 {
-			r.documents[urlStr] = &cacheEntry{doc: extDoc, fetchTime: time.Now()}
-		}
-		doc = extDoc
-	} else {
-		// Use cached document
-		doc = entry.doc
+		r.noteMerged(key, data)
 	}
-
-	// If there's no internal path, return the whole document
-	if internalPath == "" {
-		return doc, nil
-	}
-
-	// Resolve the internal reference
-	return r.ResolveLocal(doc, "#"+internalPath)
+	return r.within(doc, internalPath)
 }
 
-// Resolve resolves a $ref reference (local, file, or HTTP)
+// Resolve resolves a $ref reference (local, file, or HTTP).
+//
+// Outside a ResolveAllRefs pass, an external document is decoded once and the
+// same map is returned on every later call. That map is the caller's own value:
+// placed into a document handed to ResolveAllRefs, it is resolved in place like
+// the rest of that document.
 func (r *RefResolver) Resolve(doc map[string]any, ref string) (any, error) {
 	// Check if it's a local reference (starts with #)
 	if strings.HasPrefix(ref, "#") {
@@ -520,6 +653,18 @@ func anchorRef(docURL, ref string) string {
 	return target
 }
 
+// documentURL returns rawURL, an absolute URL, resolved by RFC 3986 with its
+// dot segments removed, so "https://h.example/x/../a.yaml" and
+// "https://h.example/a.yaml" name one document. A URL that does not parse comes
+// back as written, for the fetch to refuse.
+func documentURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	return new(url.URL).ResolveReference(u).String()
+}
+
 // resolveRelativeURL resolves a relative reference against the baseURL.
 func (r *RefResolver) resolveRelativeURL(ref string) (string, error) {
 	return resolveSameOrigin(r.baseURL, ref)
@@ -557,20 +702,160 @@ func unescapeJSONPointer(token string) string {
 	return token
 }
 
-// ResolveAllRefs walks through the entire document and resolves all $ref references.
+// ResolveAllRefs replaces each $ref in doc with what it refers to, in place.
+//
+// What doc resolves to depends on the document alone, never on the order a map
+// is ranged in. A $ref is replaced by its target as written, itself resolved by
+// the same rule, and any keys beside the $ref are dropped. A $ref to a target
+// that is itself a $ref follows the chain. A $ref met while its target is
+// already being expanded around it closes a cycle and is left exactly as
+// written, as is "#" (the whole document); HasCircularRefs then reports true.
+// Expanding a component where the document declares it is not expanding it, so
+// a schema that refers to itself is inlined once there.
+//
+// When the resolved document would hold more values than the node limit, nest
+// deeper than the depth limit, or use more external documents than the document
+// limit allows, doc is left exactly as written, and the source maps of the
+// external documents are not merged. The values are counted before anything is
+// copied, a $ref left in place counting as one value with every value written
+// beside it, since those are copied at each use, and followed only as deep as
+// the depth limit, a value past it counting as one; a document past both limits
+// reports the node limit when that count passes it. The document limit counts
+// the distinct documents the references name that load, whether read afresh or
+// taken from the cache.
+//
+// A pass reads each external document once and resolves its own copy of it, so
+// every reference into one document sees one body of it. The cache is left as
+// it was while the pass runs. Once the pass has resolved its document, the
+// cache keeps each document the pass read as it was read, in the order of the
+// documents' absolute paths and normalized URLs, as many as the document limit
+// allows; one it cannot keep is read again when next used. A pass that leaves
+// its document as written caches nothing.
 //
 // The error joins one error for each distinct ref that could not be resolved, in
 // ref order and at most 1000 of them, with a count of any others, and then the
-// error that stopped resolution, if one did.
+// limit that stopped resolution, if one did. The document limit is reported
+// alone, since which refs were read before it is a matter of order.
 func (r *RefResolver) ResolveAllRefs(doc map[string]any) error {
-	// Reset circular ref flag for each resolution pass
 	r.hasCircularRefs = false
 	r.refErrors = nil
-	r.nodesVisited = 0
 	r.failedLoads = make(map[string]error)
-	defer func() { r.failedLoads = nil }()
-	err := r.resolveRefsRecursive(doc, doc, 0)
-	return errors.Join(append(r.listRefErrors(), err)...)
+	defer func() {
+		r.failedLoads = nil
+		r.passDocuments = nil
+	}()
+
+	p := &resolvePass{
+		r:       r,
+		root:    doc,
+		targets: make(map[string]map[string]any),
+		info:    make(map[unsafe.Pointer]int),
+	}
+	if err := p.search(doc); err != nil {
+		return err
+	}
+
+	// Count first, building nothing. The node limit is reported when the count
+	// passes it, and the depth limit otherwise: the count stops at the node
+	// limit, and at the depth limit counts each value past it as one, so which
+	// limit a document passes does not depend on where the walk was.
+	_, err := p.resolveRoot(doc)
+	switch {
+	case err != nil:
+		return errors.Join(append(r.listRefErrors(), err)...)
+	case p.tooDeep:
+		return errors.Join(append(r.listRefErrors(), &oaserrors.ResourceLimitError{
+			ResourceType: "ref_depth",
+			Limit:        int64(r.maxRefDepth),
+			Actual:       int64(r.maxRefDepth) + 1,
+			Message:      "structure too deeply nested",
+		})...)
+	}
+
+	p.building = true
+	p.circular = false
+	p.replacements = make([]replacement, 0, p.rootRefs)
+	rootVal, err := p.resolveRoot(doc)
+	if err != nil {
+		return errors.Join(append(r.listRefErrors(), err)...)
+	}
+	p.apply(!r.ShallowCopy)
+	if m, ok := rootVal.(map[string]any); ok && !sameNode(m, doc) {
+		if !r.ShallowCopy {
+			m, _ = deepCopyJSONValue(m).(map[string]any)
+		}
+		clear(doc)
+		maps.Copy(doc, m)
+	}
+	r.hasCircularRefs = p.circular
+	r.storePassDocuments()
+	r.mergePassSourceMaps()
+	return errors.Join(r.listRefErrors()...)
+}
+
+// storePassDocuments caches the documents a pass read, in key order, as far as
+// the document limit allows. It is called only once the pass has resolved its
+// document, so which documents a full cache keeps never depends on the order
+// the pass read them in. A document the cache already holds with the same
+// bytes keeps its entry, with the later fetch time.
+func (r *RefResolver) storePassDocuments() {
+	for _, key := range maputil.SortedKeys(r.passDocuments) {
+		d := r.passDocuments[key]
+		if !d.storable {
+			continue
+		}
+		if entry, ok := r.documents[key]; ok && bytes.Equal(entry.data, d.data) {
+			if d.fetchTime.After(entry.fetchTime) {
+				entry.fetchTime = d.fetchTime
+				r.documents[key] = entry
+			}
+			continue
+		}
+		r.store(key, cacheEntry{data: d.data, fetchTime: d.fetchTime})
+	}
+}
+
+// mergePassSourceMaps merges the source maps of the external documents a pass
+// used, in the order of their names, so a location two of them share comes out
+// the same on every run. It is called only once the pass has resolved its
+// document: one left as written holds nothing from them.
+func (r *RefResolver) mergePassSourceMaps() {
+	if r.SourceMap == nil || len(r.passDocuments) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(r.passDocuments))
+	for key := range r.passDocuments {
+		keys = append(keys, key)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		return strings.Compare(r.passDocuments[a].name, r.passDocuments[b].name)
+	})
+	for _, key := range keys {
+		d := r.passDocuments[key]
+		r.SourceMap.Merge(r.externalSourceMap(d.name, d.data))
+		r.noteMerged(key, d.data)
+	}
+}
+
+// noteMerged records that r.SourceMap now holds the locations of data, a body
+// of the document key names. The cache entry for key is marked as merged into
+// r.SourceMap only when it holds those bytes; an entry holding other bytes
+// loses a mark naming r.SourceMap, so a Resolve returning it merges its own
+// locations again.
+func (r *RefResolver) noteMerged(key string, data []byte) {
+	entry, ok := r.documents[key]
+	if !ok || r.SourceMap == nil {
+		return
+	}
+	switch {
+	case bytes.Equal(entry.data, data):
+		entry.mappedInto = r.SourceMap
+	case entry.mappedInto == r.SourceMap:
+		entry.mappedInto = nil
+	default:
+		return
+	}
+	r.documents[key] = entry
 }
 
 // listRefErrors returns the recorded errors as ResolveAllRefs describes them.
@@ -590,7 +875,25 @@ func (r *RefResolver) listRefErrors() []error {
 	return list
 }
 
+// checkDocumentLimit refuses an external document once loaded documents, as
+// many as the limit allows, are in use. A document that fails to load is not
+// counted, so whether the limit is met depends only on how many distinct
+// documents the references name load, never on the order they are read in.
+func (r *RefResolver) checkDocumentLimit(loaded int) error {
+	if loaded >= r.maxCachedDocuments {
+		return &oaserrors.ResourceLimitError{
+			ResourceType: "cached_documents",
+			Limit:        int64(r.maxCachedDocuments),
+			Actual:       int64(loaded) + 1,
+			Message:      "too many external references",
+		}
+	}
+	return nil
+}
+
 // failLoad records err as the outcome of loading key for the rest of the pass.
+// err names the document by key, never by the spelling of the reference that
+// reached it first, so every reference to the document reads one error.
 func (r *RefResolver) failLoad(key string, err error) error {
 	if r.failedLoads != nil {
 		r.failedLoads[key] = err
@@ -598,167 +901,22 @@ func (r *RefResolver) failLoad(key string, err error) error {
 	return err
 }
 
-// recordRefError notes why ref could not be resolved, the first time it fails,
-// and reports whether resolution can go on. A resource limit stops it:
-// continuing would repeat the same failure for every remaining ref. describe is
-// called only for an error that is kept.
-func (r *RefResolver) recordRefError(ref string, cause error, describe func() error) error {
-	var limit *oaserrors.ResourceLimitError
-	if errors.As(cause, &limit) {
-		return describe()
-	}
+// recordRefError notes why ref could not be resolved, the first time it fails.
+// describe is called only for an error that is kept.
+func (r *RefResolver) recordRefError(ref string, describe func() error) {
 	if _, seen := r.refErrors[ref]; !seen {
 		if r.refErrors == nil {
 			r.refErrors = make(map[string]error)
 		}
 		r.refErrors[ref] = describe()
 	}
-	return nil
 }
 
-// resolveRefsRecursive recursively walks through the document structure and resolves $ref
-func (r *RefResolver) resolveRefsRecursive(root, current any, depth int) error {
-	// Prevent stack overflow from deeply nested structures
-	if depth > r.maxRefDepth {
-		return &oaserrors.ResourceLimitError{
-			ResourceType: "ref_depth",
-			Limit:        int64(r.maxRefDepth),
-			Actual:       int64(depth),
-			Message:      "structure too deeply nested",
-		}
-	}
-	r.nodesVisited++
-	if r.nodesVisited > r.maxNodes {
-		return &oaserrors.ResourceLimitError{
-			ResourceType: "resolved_nodes",
-			Limit:        r.maxNodes,
-			Actual:       r.nodesVisited,
-			Message:      "$ref expansion is too large",
-		}
-	}
-	rootMap, ok := root.(map[string]any)
-	if !ok {
-		return fmt.Errorf("invalid root type: expected map[string]any, got %T", root)
-	}
-	switch v := current.(type) {
-	case map[string]any:
-		// Check if this object has a $ref field
-		if ref, ok := v[jsonKeyRef].(string); ok {
-			// Check for $ref pointing to document root (always circular). "#/" is
-			// the member named "" rather than the root, and resolves as any pointer.
-			if ref == "#" {
-				// Leave the $ref in place - resolving it would create infinite recursion
-				r.hasCircularRefs = true
-				return nil
-			}
-
-			// Check if we're already resolving this reference (circular dependency)
-			if r.resolving[ref] {
-				// Leave the $ref in place rather than trying to expand it infinitely
-				// This allows circular references to exist in the document
-				r.hasCircularRefs = true
-				return nil
-			}
-
-			// Mark this ref as being resolved.
-			// IMPORTANT: We must keep this ref marked as "resolving" until AFTER we've
-			// finished recursively processing the resolved content. This prevents infinite
-			// loops when a schema references itself (e.g., Node.next -> Node).
-			r.resolving[ref] = true
-
-			// Resolve the reference
-			resolved, err := r.Resolve(rootMap, ref)
-			if err != nil {
-				delete(r.resolving, ref)
-				return r.recordRefError(ref, err, func() error {
-					return fmt.Errorf("failed to resolve $ref %s: %w", ref, err)
-				})
-			}
-			resolvedMap, ok := resolved.(map[string]any)
-			if !ok {
-				delete(r.resolving, ref)
-				return r.recordRefError(ref, nil, func() error {
-					return fmt.Errorf("resolved $ref %s is not an object (got %T)", ref, resolved)
-				})
-			}
-
-			// An object that is its own target has nothing to copy over itself, and
-			// clearing its siblings first would lose them. It is a loop, left as
-			// written.
-			if reflect.ValueOf(resolvedMap).UnsafePointer() == reflect.ValueOf(v).UnsafePointer() {
-				r.hasCircularRefs = true
-				delete(r.resolving, ref)
-				return nil
-			}
-
-			// Replace the current object with the resolved content. The source $ref
-			// stays through the copy, since the target may contain this very
-			// object (a schema that refers to itself) and has to see it as written.
-			// Whether the target is itself a reference is read first, because the
-			// copy overwrites the key: a target that is a reference keeps its own
-			// $ref, which the recursion below follows to the end of the chain, and
-			// deleting it would leave an empty object whenever the target had not
-			// been expanded yet (the order is the map's), with a loop through
-			// references going unnoticed.
-			// Note: This modifies the map in place
-			_, targetIsReference := resolvedMap[jsonKeyRef]
-			for k := range v {
-				if k != jsonKeyRef {
-					delete(v, k)
-				}
-			}
-			// Copy resolved content into the target map.
-			// When ShallowCopy is true, references are shared — this is safe when
-			// the consumer (decodeDocumentFromMap) creates independent struct copies
-			// from the map data. When false, deep copy prevents shared mutation and
-			// circular Go pointer chains that would cause yaml.Marshal to loop.
-			for k, val := range resolvedMap {
-				if r.ShallowCopy {
-					v[k] = val
-				} else {
-					v[k] = deepCopyJSONValue(val)
-				}
-			}
-			if !targetIsReference {
-				delete(v, jsonKeyRef)
-			}
-
-			// Continue resolving in the newly resolved content
-			// Keep ref in resolving map during this recursive call to detect self-references
-			err = r.resolveRefsRecursive(root, v, depth+1)
-			delete(r.resolving, ref)
-			return err
-		}
-
-		// Recursively process all values in the map
-		for _, val := range v {
-			if err := r.resolveRefsRecursive(root, val, depth+1); err != nil {
-				return err
-			}
-		}
-
-	case []any:
-		// Recursively process all items in the array
-		for _, item := range v {
-			if err := r.resolveRefsRecursive(root, item, depth+1); err != nil {
-				return err
-			}
-		}
-	}
-
-	return nil
-}
-
-// isNodeLimitError reports whether err is the MaxResolvedNodes limit.
-func isNodeLimitError(err error) bool {
-	var lim *oaserrors.ResourceLimitError
-	return errors.As(err, &lim) && lim.ResourceType == "resolved_nodes"
-}
-
-// HasCircularRefs returns whether the last call to ResolveAllRefs detected circular references.
-// When true, the resolver left circular $ref strings in place (unresolved) while
-// resolving all non-circular references normally. The resolved data does NOT contain
-// Go pointer cycles and can be safely serialized.
+// HasCircularRefs returns whether the last call to ResolveAllRefs left a $ref in
+// place because it closes a cycle (or is "#"), while resolving all other
+// references normally. The resolved data does NOT contain Go pointer cycles and
+// can be safely serialized. It is false when a limit left the document as
+// written.
 func (r *RefResolver) HasCircularRefs() bool {
 	return r.hasCircularRefs
 }
@@ -790,29 +948,30 @@ func convertRefToJSONPath(ref string) string {
 	return jsonPath
 }
 
-// buildExternalSourceMap builds a source map for an external document.
-// Only called when r.SourceMap is non-nil.
+// buildExternalSourceMap builds the source map of an external document and
+// merges it into r.SourceMap, when there is one.
 func (r *RefResolver) buildExternalSourceMap(path string, data []byte) {
 	if r.SourceMap == nil {
 		return
 	}
+	r.SourceMap.Merge(r.externalSourceMap(path, data))
+}
 
+// externalSourceMap builds the source map of the external document path names,
+// from data, and keeps it in ExternalSourceMaps. It returns nil for data that
+// does not read as YAML nodes, since a source map is optional and its absence
+// must not fail resolution.
+func (r *RefResolver) externalSourceMap(path string, data []byte) *SourceMap {
 	var node yaml.Node
 	if err := yaml.Unmarshal(data, &node); err != nil {
-		// Skip source map building for this document - don't fail resolution.
-		// This can happen with valid JSON that doesn't parse as YAML nodes,
-		// or with encoding issues. Source maps are optional for debugging.
-		// If source map issues are suspected, the document can still be
-		// validated - only source location information will be missing.
-		return
+		return nil
 	}
-
 	extMap := buildSourceMap(&node, path)
 	if r.ExternalSourceMaps == nil {
 		r.ExternalSourceMaps = make(map[string]*SourceMap)
 	}
 	r.ExternalSourceMaps[path] = extMap
-	r.SourceMap.Merge(extMap)
+	return extMap
 }
 
 // updateAllRefTargets updates Target locations for all refs in the source map.

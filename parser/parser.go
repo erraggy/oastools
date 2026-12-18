@@ -17,7 +17,6 @@ import (
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
-	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // Parser handles OpenAPI specification parsing
@@ -52,16 +51,19 @@ type Parser struct {
 
 	// Resource limits (0 means use default)
 
-	// MaxRefDepth is the maximum depth for resolving nested $ref pointers.
-	// Default: 100
+	// MaxRefDepth is the maximum depth the resolved document may nest to, each
+	// inlined $ref counting as a level. When exceeded, the document is returned
+	// as written, with a warning. Default: 100
 	MaxRefDepth int
-	// MaxCachedDocuments is the maximum number of external documents to cache.
+	// MaxCachedDocuments is the maximum number of distinct external documents
+	// that load, a document that fails to load not counted.
 	// Default: 100
 	MaxCachedDocuments int
-	// MaxResolvedNodes is the maximum number of values reference resolution may
-	// walk. Inlining copies a $ref's target at every use, so a small document
-	// can expand exponentially. When exceeded, the document is returned with
-	// its refs unresolved and a warning. Zero means use the default (5,000,000).
+	// MaxResolvedNodes is the maximum number of values the resolved document
+	// may hold. Inlining copies a $ref's target at every use, so a small
+	// document can expand exponentially. When exceeded, the document is
+	// returned as written, with a warning. Zero means use the default
+	// (5,000,000).
 	MaxResolvedNodes int64
 	// MaxFileSize is the maximum file size in bytes for external references.
 	// Default: 10MB
@@ -499,7 +501,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Resolve references if enabled (before semver-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dates, baseDir, baseURL, result)
+		hasCircularRefs = p.resolveRefsInMap(rawData, baseDir, baseURL, result)
 	}
 
 	result.Data = rawData
@@ -532,19 +534,11 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	return result, nil
 }
 
-// resolveRefsInMap resolves $ref references in a parsed map. It first attempts
-// shallow-copy resolution (which avoids duplicating resolved content). If circular
-// references are detected, shallow copy creates Go pointer cycles in the map, so
-// it falls back to re-parsing and resolving with deep copy.
-//
-// Parameters:
-//   - rawData: the parsed map to resolve refs in (modified in place)
-//   - originalBytes: the original YAML/JSON bytes, used for re-parsing on fallback
-//   - baseDir, baseURL: for resolving relative file and HTTP refs
-//   - result: the ParseResult to append warnings to and set source maps on
-//
-// Returns the (possibly re-parsed) map and whether circular refs were detected.
-func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, dates *dateNode, baseDir, baseURL string, result *ParseResult) (map[string]any, bool) {
+// resolveRefsInMap resolves the $ref references in rawData, in place, and
+// reports whether any were left in place because they close a cycle. Each error
+// the resolver reports becomes a warning. When a limit stopped resolution,
+// rawData is left as written.
+func (p *Parser) resolveRefsInMap(rawData map[string]any, baseDir, baseURL string, result *ParseResult) bool {
 	resolver := p.newRefResolver(baseDir, baseURL)
 
 	// If building source maps, pass the source map to the resolver
@@ -552,67 +546,19 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, originalBytes []byte, 
 		resolver.SourceMap = result.SourceMap
 	}
 
-	// Try shallow copy first — avoids deep-copying every resolved ref subtree.
+	// The typed document is built from the map, so a target need not be copied
+	// at each place that refers to it.
 	resolver.ShallowCopy = true
 
-	resolveErr := resolver.ResolveAllRefs(rawData)
-
-	// Shallow copy is only safe when there are no circular refs AND the
-	// resolution completed without error. With circular schemas, shallow copy
-	// creates Go pointer cycles in the map data. A MaxRefDepth error may also
-	// indicate cycles created by shallow copy (the resolver's value-iteration
-	// loop follows shared map pointers, inflating depth).
-	// unresolved returns the document as written, refs intact, with a warning
-	// for each error. Both passes use it when resolution hits the node limit:
-	// that is unbounded work, not a shallow-copy artifact, and a partly inlined
-	// document would differ from run to run.
-	unresolved := func(err error, partial map[string]any, circular bool) (map[string]any, bool) {
-		for _, e := range joinedErrors(err) {
-			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
-		}
-		if fresh, derr := decodeOriginal(originalBytes, dates); derr == nil {
-			return fresh, false
-		}
-		return partial, circular
-	}
-	if isNodeLimitError(resolveErr) {
-		return unresolved(resolveErr, rawData, resolver.HasCircularRefs())
-	}
-	needsFallback := resolver.HasCircularRefs() || resolveErr != nil
-	if !needsFallback {
-		if p.BuildSourceMap && result.SourceMap != nil {
-			resolver.updateAllRefTargets()
-		}
-		return rawData, false
-	}
-
-	// Circular refs or resolution error — shallow copy may have created Go
-	// pointer cycles. Re-parse from original bytes and re-resolve with deep copy.
-	freshData, err := decodeOriginal(originalBytes, dates)
-	if err != nil {
-		// If re-parse fails, return the cyclic data with a warning.
-		// This shouldn't happen since the same bytes parsed successfully before.
-		result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: failed to re-parse for deep copy fallback: %v", err))
-		return rawData, resolver.HasCircularRefs()
-	}
-
-	freshResolver := p.newRefResolver(baseDir, baseURL)
-	if p.BuildSourceMap && result.SourceMap != nil {
-		freshResolver.SourceMap = result.SourceMap
-	}
-	// Deep copy (ShallowCopy=false is the default) — safe for circular refs.
-	if err := freshResolver.ResolveAllRefs(freshData); err != nil {
-		if isNodeLimitError(err) {
-			return unresolved(err, freshData, freshResolver.HasCircularRefs())
-		}
+	if err := resolver.ResolveAllRefs(rawData); err != nil {
 		for _, e := range joinedErrors(err) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
 		}
 	}
 	if p.BuildSourceMap && result.SourceMap != nil {
-		freshResolver.updateAllRefTargets()
+		resolver.updateAllRefTargets()
 	}
-	return freshData, freshResolver.HasCircularRefs()
+	return resolver.HasCircularRefs()
 }
 
 // newRefResolver creates a RefResolver configured for this parser's settings.
@@ -658,7 +604,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool
 	if p.ResolveRefs {
-		rawData, hasCircularRefs = p.resolveRefsInMap(rawData, data, tc.dates, baseDir, baseURL, result)
+		hasCircularRefs = p.resolveRefsInMap(rawData, baseDir, baseURL, result)
 	}
 
 	result.Data = rawData
@@ -1183,31 +1129,4 @@ func joinedErrors(err error) []error {
 		return multi.Unwrap()
 	}
 	return []error{err}
-}
-
-// decodeOriginal decodes the bytes a document was parsed from into a generic
-// map, to get a copy that resolution has not touched. YAML reads both formats,
-// but it refuses a repeated object key, which encoding/json accepts (the last
-// value wins) and which the JSON path therefore parsed; JSON is tried when YAML
-// refuses. Either way info.version is read as text, as the first read had it.
-func decodeOriginal(data []byte, dates *dateNode) (map[string]any, error) {
-	m, root, yamlErr := decodeYAMLMap(data)
-	if yamlErr == nil {
-		if dates != nil && root != nil && root.Kind != 0 {
-			// The caller read these dates as text, so a document read again does too.
-			retagTimestampsAsText(root, dates)
-			var again map[string]any
-			if yamlutil.DecodeTextKeys(root, &again) == nil {
-				m = again
-			}
-		}
-		readInfoVersionAsText(m, root, data)
-		return m, nil
-	}
-	var j map[string]any
-	if json.Unmarshal(data, &j) == nil {
-		readInfoVersionAsText(j, nil, data)
-		return j, nil
-	}
-	return nil, yamlErr
 }

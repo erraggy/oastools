@@ -320,7 +320,6 @@ func TestNewRefResolverWithHTTP(t *testing.T) {
 	assert.Equal(t, "https://example.com/api.yaml", resolver.baseURL, "Expected baseURL 'https://example.com/api.yaml'")
 	assert.NotNil(t, resolver.httpFetch, "Expected httpFetch to be set")
 	assert.NotNil(t, resolver.visited, "Expected visited map to be initialized")
-	assert.NotNil(t, resolver.resolving, "Expected resolving map to be initialized")
 	assert.NotNil(t, resolver.documents, "Expected documents map to be initialized")
 }
 

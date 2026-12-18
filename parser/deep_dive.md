@@ -173,26 +173,95 @@ External `$ref` values are resolved when `ResolveRefs` is enabled:
 
 A local reference is read as the JSON Pointer its fragment denotes (RFC 6901): as written first, then percent-decoded, so `#/components/schemas/P%65t` and `#%2Fcomponents%2Fschemas%2FPet` both resolve, and so does a pointer into a schema (`#/components/schemas/Pet/properties/name`). Only `#` is the document root; `#/` names the member `""`.
 
-### Circular Reference Handling
+### What a Reference Resolves To
 
-When circular references are detected:
+What a document resolves to depends on the document alone, never on the order a map is ranged in, so every parse gives the same result. Each `$ref` is replaced by its target as written, itself resolved by the same rule, and keys written beside the `$ref` are dropped.
 
-- The `$ref` node is left unresolved (preserves the `"$ref"` key)
-- A warning is added to `result.Warnings`
-- The document remains valid for most operations
+```yaml
+paths:
+  /node:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Node'}
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        next: {$ref: '#/components/schemas/Node', description: the next node}
+    Chain: {$ref: '#/components/schemas/Name'}
+    Name: {type: string}
+```
 
-Detection triggers:
+- **A self-reference**: a `$ref` met while its target is already being expanded around it closes a cycle and is left exactly as written, siblings included. The response schema becomes `Node` with `next` left as `{$ref: '#/components/schemas/Node', description: the next node}`.
+- **Where a schema is declared** is not inside its own expansion, so `components.schemas.Node` gets `Node` inlined once at `next`, with the `$ref` left one level further down.
+- **A cycle through several schemas** (`A` to `B` to `C` to `A`) is unrolled from wherever it is entered until it returns to a schema already on the way.
+- **A chain**: `Chain` becomes `{type: string}`, the end of the chain. Each link of a chain is on the way as well, so given `X: {$ref: Y}` and `Y: {properties: {back: {$ref: X}}}`, a use of `X` becomes `Y` with `back` left as `{$ref: X}`.
+- **Keys beside a `$ref`** that is replaced, such as a `description`, are dropped, whatever the OAS version. In OAS 3.1 they carry meaning (a Reference Object's `summary` and `description` override the target's, and a Schema Object's other keywords apply beside its `$ref`), so `{$ref: '#/components/schemas/Name', description: a name}` resolves to `{type: string}`, losing the description.
+- **A target used in many places** resolves to the same value at each. With `ResolveRefs`, a target that is not on a cycle and leads to none is one value shared by every place in `ParseResult.Data`.
+- **A target that leads to a cycle without being on one** is inlined at each use, holding the cycle unrolled as above.
+- **`#`** (the whole document) is never inlined.
+- **A `$ref` that names nothing**, or names a value that is not an object, is left exactly as written, with a warning naming it.
 
-- A `$ref` points to an ancestor in the current resolution path
-- Resolution depth exceeds `MaxRefDepth` (default: 100)
+A `$ref` left in place because it closes a cycle, or because it is `#`, adds the circular references warning to `result.Warnings`.
+
+A resolved document shares values between the places that use one target. In `ParseResult.Data`, a target that is neither on a cycle nor leads to one is one value at every use. In the typed `Document` each use has its own `Schema`, but they share the values the `Schema` holds as written: the `Enum` slice, the `Example` and `Default` values, and the values in `Extra`. A caller that changes a resolved document in place, through any of those, should take `DeepCopy()` first (see [Safe Document Mutation with DeepCopy](#safe-document-mutation-with-deepcopy)), or the change shows at every use. The `fixer`, `converter`, `joiner` and `overlay` packages never write through a shared value, but two of their results hand the shared values on: `converter.ConvertParsed` to the same version returns the source's own `Document`, and a joined document's schemas are the sources' own, enum, example, default and extension values included. A caller editing either result in place should take `DeepCopy()` first as well.
+
+### Bounded Resolution
+
+When the resolved document would hold more than `MaxResolvedNodes` values, nest deeper than `MaxRefDepth`, or need more external documents than `MaxCachedDocuments`, it is returned exactly as written, with one warning naming the limit, never partly inlined. A `$ref` to itself (`A: {$ref: '#/components/schemas/A'}`) stays as written, while 30 schemas that each refer twice to the one before describe 2^30 values and hit the node limit.
+
+The values are counted before anything is copied, as the resolved document would hold them. A `$ref` left in place is copied at each use with the keys written beside it, so it counts as one value with every value beside it, and those values are held to `MaxRefDepth` like any other. The count follows the document only as deep as `MaxRefDepth`, and a value past it counts as one, so a document past both limits reports the node limit when the values within the depth limit pass it, and the depth limit otherwise. Either way the count stops at the node limit, and it reads one value for each value it counts, except that a chain of references (a `$ref` to a `$ref`) that leads to a cycle through a schema holding no `$ref` is followed one link at a time at each use, so a use of one costs up to the depth limit in links. Any other chain, a ring of references included, is read once, whether it ends in a schema, in a `$ref` left as written, or past the depth limit.
+
+In this document `X` is a `$ref` to the whole document, so it is left in place with `x-note` beside it:
+
+```yaml
+components:
+  schemas:
+    X:
+      $ref: '#'
+      x-note: {a: 1, b: 2}
+    U:
+      properties:
+        u0: {$ref: '#/components/schemas/X'}
+        u1: {$ref: '#/components/schemas/X'}
+```
+
+`X` counts four values (`X`, `x-note`, `a` and `b`) where it is declared and at each use, twelve in all.
+
+The external document limit counts the distinct documents the references name that load; one that fails to load is reported and not counted. Where `a.yaml` and `b.yaml` exist and `missing.yaml` does not, this document loads two:
+
+```yaml
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    B: {$ref: './b.yaml'}
+    M: {$ref: './missing.yaml'}
+```
+
+With `WithMaxCachedDocuments(1)` it is returned as written with the `cached_documents` warning; with `WithMaxCachedDocuments(2)`, `A` and `B` resolve and the warning says `missing.yaml` could not be read.
+
+A file is known by its absolute path, so `./a.yaml` and the absolute path of the same file count once. A symbolic link within the base directory whose target is a relative path (one whose target is an absolute path is refused as escaping the base, even when that path lies inside it), or a different letter case on a file system that ignores case, is a second spelling the path does not reveal, so here `L` and `C` each count as a document apart from `A`:
+
+```yaml
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+    L: {$ref: './link-to-a.yaml'}  # a symbolic link to a.yaml
+    C: {$ref: './A.yaml'}          # a.yaml again where file names ignore case
+```
 
 ### Resource Limits
 
 | Limit | Default | Description |
 |-------|---------|-------------|
 | `MaxRefDepth` | 100 | Maximum nested `$ref` resolution depth |
-| `MaxCachedDocuments` | 100 | Maximum external documents to cache |
-| `MaxResolvedNodes` | 5,000,000 | Maximum values reference resolution may walk; beyond it the document is returned unresolved with a warning |
+| `MaxCachedDocuments` | 100 | Maximum distinct external documents that load; one that fails to load is not counted |
+| `MaxResolvedNodes` | 5,000,000 | Maximum values a resolved document may hold; beyond it the document is returned as written with a warning |
 | `MaxFileSize` | 10MB | Maximum file size for external references |
 
 [Back to top](#top)
@@ -490,6 +559,7 @@ See also: [HTTP refs example](https://pkg.go.dev/github.com/erraggy/oastools/par
 ```go
 result, err := parser.ParseWithOptions(
     parser.WithFilePath("openapi.yaml"),
+    parser.WithResolveRefs(true),          // HTTP refs need resolution on
     parser.WithResolveHTTPRefs(true),      // Enable HTTP refs
     parser.WithInsecureSkipVerify(true),   // For self-signed certs
 )
@@ -500,6 +570,7 @@ result, err := parser.ParseWithOptions(
 ```go
 result, err := parser.ParseWithOptions(
     parser.WithFilePath("large-api.yaml"),
+    parser.WithResolveRefs(true), // Limits apply only when resolving
     parser.WithMaxRefDepth(50),
     parser.WithMaxCachedDocuments(200),
     parser.WithMaxFileSize(20*1024*1024), // 20MB
@@ -571,8 +642,8 @@ Both extension copies copy the values the parsers decode (maps, slices and scala
 | `WithUserAgent(ua string)` | Custom User-Agent for HTTP requests |
 | `WithHTTPClient(client *http.Client)` | Custom HTTP client for remote refs |
 | `WithMaxRefDepth(n)` | Max nested ref depth (default: 100) |
-| `WithMaxCachedDocuments(n)` | Max cached external docs (default: 100) |
-| `WithMaxResolvedNodes(n)` | Max values reference resolution may walk (default: 5,000,000) |
+| `WithMaxCachedDocuments(n)` | Max distinct external documents that load (default: 100) |
+| `WithMaxResolvedNodes(n)` | Max values a resolved document may hold (default: 5,000,000) |
 | `WithMaxFileSize(n)` | Max file size in bytes (default: 10MB) |
 | `WithMaxInputSize(size int)` | Max input size in bytes; a file path must name a regular file or a pipe |
 | `WithSourceName(name string)` | Override source name for bytes/reader input |

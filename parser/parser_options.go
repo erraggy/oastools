@@ -279,8 +279,9 @@ func WithLogger(l Logger) Option {
 	}
 }
 
-// WithMaxRefDepth sets the maximum depth for resolving nested $ref pointers.
-// This prevents stack overflow from deeply nested (but non-circular) references.
+// WithMaxRefDepth sets the maximum depth the resolved document may nest to,
+// each inlined $ref counting as a level. When exceeded, the document is
+// returned as written, with a warning.
 // A value of 0 means use the default (100).
 // Returns an error if depth is negative.
 func WithMaxRefDepth(depth int) Option {
@@ -293,10 +294,10 @@ func WithMaxRefDepth(depth int) Option {
 	}
 }
 
-// WithMaxResolvedNodes sets the maximum number of values reference resolution
-// may walk, which bounds the cost of a document whose $refs expand
-// exponentially. When exceeded the document is returned with its refs
-// unresolved and a warning.
+// WithMaxResolvedNodes sets the maximum number of values the resolved document
+// may hold, which bounds the cost of a document whose $refs expand
+// exponentially. When exceeded the document is returned as written, with a
+// warning.
 // A value of 0 means use the default (5,000,000).
 // Returns an error if count is negative.
 func WithMaxResolvedNodes(count int64) Option {
@@ -309,9 +310,11 @@ func WithMaxResolvedNodes(count int64) Option {
 	}
 }
 
-// WithMaxCachedDocuments sets the maximum number of external documents to cache
-// during reference resolution. This prevents memory exhaustion from documents
-// with many external references.
+// WithMaxCachedDocuments sets the maximum number of distinct external
+// documents that load during reference resolution; one that fails to load is
+// reported and not counted. This prevents memory exhaustion from documents with
+// many external references. A document whose references load more is returned
+// as written, with a warning.
 // A value of 0 means use the default (100).
 // Returns an error if count is negative.
 func WithMaxCachedDocuments(count int) Option {

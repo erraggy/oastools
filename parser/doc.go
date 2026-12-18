@@ -41,8 +41,8 @@
 //
 // The parser validates operation IDs, status codes, and HTTP status codes. A
 // file $ref is read only inside the directory the caller named (see Where File
-// References Resolve). Reference resolution caches up to 100 documents by
-// default to prevent memory exhaustion.
+// References Resolve). Reference resolution loads at most 100 external
+// documents by default to prevent memory exhaustion.
 //
 // # Where a problem is reported
 //
@@ -123,29 +123,119 @@
 // file references are refused unless the caller names a directory with
 // [WithBaseDir] or [Parser.BaseDir].
 //
+// # What a Reference Resolves To
+//
+// What a document resolves to depends on the document alone, never on the order
+// a map is ranged in, so every parse of it gives the same result. Each $ref is
+// replaced by its target as written, itself resolved by the same rule, and the
+// keys written beside the $ref are dropped. Given:
+//
+//	paths:
+//	  /node:
+//	    get:
+//	      responses:
+//	        "200":
+//	          description: ok
+//	          content:
+//	            application/json:
+//	              schema: {$ref: '#/components/schemas/Node'}
+//	components:
+//	  schemas:
+//	    Node:
+//	      type: object
+//	      properties:
+//	        next: {$ref: '#/components/schemas/Node', description: the next node}
+//	    Chain: {$ref: '#/components/schemas/Name'}
+//	    Name: {type: string}
+//
+// resolution gives, case by case:
+//
+//   - A self-reference: a $ref met while its target is already being expanded
+//     around it closes a cycle and is left exactly as written, siblings
+//     included. The response schema becomes Node with next left as
+//     {$ref: '#/components/schemas/Node', description: the next node}.
+//   - Where a schema is declared is not inside its own expansion, so
+//     components.schemas.Node gets Node inlined once at next, and the $ref is
+//     left one level further down.
+//   - A cycle through several schemas (A to B to C to A) is unrolled from
+//     wherever it is entered until it returns to a schema already on the way.
+//   - A chain: Chain becomes {type: string}, the end of the chain. Each link
+//     of a chain is on the way as well, so given X: {$ref: Y} and
+//     Y: {properties: {back: {$ref: X}}}, a use of X becomes Y with back left
+//     as {$ref: X}.
+//   - Keys beside a $ref that is replaced, such as a description, are dropped,
+//     whatever the OAS version. In OAS 3.1 they carry meaning (a Reference
+//     Object's summary and description override the target's, and a Schema
+//     Object's other keywords apply beside its $ref), so
+//     {$ref: '#/components/schemas/Name', description: a name} resolves to
+//     {type: string}, losing the description.
+//   - A schema used in many places resolves to the same value at each.
+//   - A schema that leads to a cycle without being on one is inlined at each
+//     use, holding the cycle unrolled as above.
+//   - "#" (the whole document) is never inlined.
+//   - A $ref that names nothing, or names a value that is not an object, is
+//     left exactly as written, with a warning naming it.
+//
+// A $ref left in place because it closes a cycle, or because it is "#", adds a
+// warning that circular references were found.
+//
+// A resolved document shares values between the places that use one target.
+// In result.Data, a target that is neither on a cycle nor leads to one is one
+// value at every use. In the typed Document each use has its own Schema, but
+// they share the values the Schema holds as written: the Enum slice, the
+// Example and Default values, and the values in Extra. A caller that changes a
+// resolved document in place, through any of those, should take
+// [OAS3Document.DeepCopy] or [OAS2Document.DeepCopy] first, or the change
+// shows at every use. The fixer, converter, joiner and overlay packages never
+// write through a shared value, but two of their results hand the shared values
+// on: converting to the same version returns the source's own Document, and a
+// joined document's schemas are the sources' own, enum, example, default and
+// extension values included. A caller editing either result in place should
+// take DeepCopy first as well.
+//
 // # Bounded Resolution
 //
 // Inlining copies a $ref's target at every use, so a small document can expand
-// exponentially. Resolution stops after [MaxResolvedNodes] values (see
-// [WithMaxResolvedNodes]); the document is then returned with its references
-// unresolved and a warning in result.Warnings.
+// exponentially. When the resolved document would hold more than
+// [MaxResolvedNodes] values (see [WithMaxResolvedNodes]), would nest deeper than
+// the reference depth limit (see [WithMaxRefDepth]), or would use more external
+// documents than the document limit allows (see [WithMaxCachedDocuments]), the
+// document is returned exactly as written, with a warning in result.Warnings
+// naming the limit. It is never returned partly inlined.
+//
+// The values are counted before anything is copied, as the resolved document
+// would hold them. A $ref left in place is copied at each use with the keys
+// written beside it, so it counts as one value with every value beside it, and
+// those values are held to the depth limit like any other. In
+//
+//	X:
+//	  $ref: '#'
+//	  x-note: {a: 1, b: 2}
+//
+// X counts four values (X, x-note, a and b) where it is declared and at each
+// use. The count follows the document only as deep as the depth limit, and a
+// value past it counts as one, so a document past both limits reports the node
+// limit when the values within the depth limit pass it, and the depth limit
+// otherwise. Either way the count stops at the node limit, and it reads one
+// value for each value it counts, except that a chain of references (a $ref to
+// a $ref) that leads to a cycle through a schema holding no $ref is followed one
+// link at a time at each use, so a use of one costs up to the depth limit in
+// links. Any other chain, a ring of references included, is read once, whether
+// it ends in a schema, in a $ref left as written, or past the depth limit.
+//
+// The external document limit counts the distinct documents the references
+// name that load; one that fails to load is reported and not counted. A
+// document holding {$ref: './a.yaml'}, {$ref: './b.yaml'} and
+// {$ref: './missing.yaml'}, where only missing.yaml is absent, loads two: a
+// limit of one returns it as written, and a limit of two resolves a.yaml and
+// b.yaml and reports that missing.yaml could not be read.
 //
 // # Circular Reference Handling
 //
 // The parser resolves non-circular references normally even when circular
-// references exist in the document. Only the circular $ref nodes themselves
-// remain unresolved (preserving the "$ref" key); all other references are
-// fully inlined.
-//
-// Circular references are detected when:
-//   - A $ref points to an ancestor in the current resolution path
-//   - The resolution depth exceeds MaxRefDepth (default: 100)
-//
-// When circular references are detected:
-//   - Non-circular $ref nodes are resolved normally
-//   - Circular $ref nodes are left unresolved (preserves the "$ref" key)
-//   - A warning is added to result.Warnings
-//   - The document remains valid for most operations
+// references exist in the document. Only the $ref nodes that close a cycle
+// remain unresolved (as written, "$ref" key included); all other references
+// are fully inlined, and a warning is added to result.Warnings.
 //
 // To check for circular reference warnings after parsing:
 //
@@ -167,7 +257,8 @@
 // The parser enforces configurable resource limits to prevent denial-of-service:
 //
 //   - MaxRefDepth: Maximum depth for nested $ref resolution (default: 100)
-//   - MaxCachedDocuments: Maximum external documents to cache (default: 100)
+//   - MaxCachedDocuments: Maximum distinct external documents that load, a
+//     failed one not counted (default: 100)
 //   - MaxFileSize: Maximum file size for external references (default: 10 MiB)
 //   - MaxResolvedNodes: Maximum nodes a resolved document may hold (default:
 //     5,000,000); past it the document is returned as written, with a warning
@@ -177,8 +268,9 @@
 //
 //	result, err := parser.ParseWithOptions(
 //		parser.WithFilePath("openapi.yaml"),
+//		parser.WithResolveRefs(true),         // Limits apply only when resolving
 //		parser.WithMaxRefDepth(50),           // Reduce max depth
-//		parser.WithMaxCachedDocuments(200),   // Allow more cached docs
+//		parser.WithMaxCachedDocuments(200),   // Allow more external documents
 //		parser.WithMaxFileSize(20*1024*1024), // 20MB limit
 //	)
 //
