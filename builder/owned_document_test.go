@@ -372,8 +372,11 @@ func wideOAS2Document(count int) *parser.OAS2Document {
 
 // A builder that owns its document allocates the same few objects whatever
 // the document holds, where a copy allocates for every object in it and for
-// little else: the deep copy is the only copy. Each result is kept, so none
-// can stay on the stack.
+// nothing else: the deep copy is the only copy. A copying build allocates
+// exactly what the deep copy does and then what an owning build does (the
+// Builder, its configuration, schema namer, cache and maps), so a second copy
+// of any one map breaks the equality. Allocation counts do not vary from run
+// to run. Each result is kept, so none can stay on the stack.
 func TestFromDocumentOwnedMakesNoCopy(t *testing.T) {
 	const count = 256
 
@@ -390,7 +393,7 @@ func TestFromDocumentOwnedMakesNoCopy(t *testing.T) {
 
 		assert.Greater(t, copying, float64(5*count), "the copy allocates for each path and schema")
 		assert.LessOrEqual(t, owning, 16.0, "the builder takes the document as given")
-		assert.LessOrEqual(t, copying, deepCopyAllocs+owning+8, "the copy is the only copy")
+		assert.Equal(t, deepCopyAllocs+owning, copying, "the copy is the only copy")
 	})
 
 	t.Run("OAS 2", func(t *testing.T) {
@@ -406,7 +409,7 @@ func TestFromDocumentOwnedMakesNoCopy(t *testing.T) {
 
 		assert.Greater(t, copying, float64(5*count), "the copy allocates for each path and schema")
 		assert.LessOrEqual(t, owning, 16.0, "the builder takes the document as given")
-		assert.LessOrEqual(t, copying, deepCopyAllocs+owning+8, "the copy is the only copy")
+		assert.Equal(t, deepCopyAllocs+owning, copying, "the copy is the only copy")
 	})
 }
 
