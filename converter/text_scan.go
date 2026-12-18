@@ -98,7 +98,9 @@ func (l *scanLevel) slot(typ reflect.Type) scanSlot {
 }
 
 // longestRun returns how many times lengthen repeats, at most, right after an
-// occurrence of prefix in text, or -1 when prefix does not occur.
+// occurrence of prefix in text, or -1 when prefix does not occur. The scan
+// resumes after each match, so prefix must not overlap itself: no proper
+// suffix of it may also be its prefix.
 func longestRun(text, prefix, lengthen string) int {
 	most := -1
 	for {
@@ -116,7 +118,9 @@ func longestRun(text, prefix, lengthen string) int {
 }
 
 // unusedPrefixes returns each of prefixes followed by enough of its lengthen that
-// no string of doc holds it.
+// no string of doc holds it. A prefix must not overlap itself (no proper suffix
+// of it is also its prefix), since longestRun resumes after each match; both
+// prefixes the converter passes satisfy this.
 func unusedPrefixes(doc any, prefixes, lengthen [2]string) [2]string {
 	most := [2]int{-1, -1}
 	eachString(doc, func(text string) {
