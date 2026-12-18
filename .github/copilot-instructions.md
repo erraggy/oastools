@@ -89,6 +89,7 @@ Nested structures are pointer slices (`[]*parser.Server`), so construct them wit
 4. **Mutating source documents** - Deep copy before modification using generated `DeepCopy()` methods on parser types (e.g., `doc.DeepCopy()`). Never use JSON marshal/unmarshal for deep copying — it silently loses `interface{}` type distinctions (e.g., `string` vs `[]string` in OAS 3.1 `schema.Type`) and drops fields tagged `json:"-"`. When the caller owns the document and won't reuse it, use `WithMutableInput(true)` to skip the copy entirely.
 5. **Not handling operation-level consumes/produces** - Check operation-level first, then fall back to document-level
 6. **Ignoring version-specific features during conversion** - Explicitly check and warn about features that don't convert
+7. **Depending on map order** - Anything that requires deterministic results or output MUST NOT depend on map order, which Go randomizes on every run. That includes which item wins a limit or a cache slot, which site a message names, and what a shared cached value holds, not only what is printed. Range `maputil.SortedKeys(m)` or sort the result, and test with repeated runs that require one distinct outcome
 
 ## Development Commands
 

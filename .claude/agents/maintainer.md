@@ -28,6 +28,7 @@ Invoke this agent when:
 - **Edge Cases:** Boundary conditions handled (empty inputs, nil values, zero-length slices)
 - **Spec Compliance:** OAS version-specific features handled correctly
 - **Data Integrity:** No unintended mutations, proper deep copies where needed
+- **Determinism:** Nothing that requires deterministic results or output depends on map order. For every `range` over a map in the diff, ask what the loop decides: an order, a winner at a limit or cache slot, the site a message names, a value cached under a shared key, a generated name, state left in a reused object. If it decides anything, it must range sorted keys or sort its result. Check by running the case 50 times and counting distinct outcomes; a single passing run is not evidence
 
 **Special Attention:**
 
