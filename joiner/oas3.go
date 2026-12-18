@@ -52,17 +52,19 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	baseDoc = sources[0]
 	result.root.servers = baseDoc.Servers
 
-	// The paths, the schemas and the origins are sized for every name the
-	// documents hold, so those maps do not grow as the merge fills them.
-	// Colliding names make this an overestimate.
+	// The paths, the schemas and the origins are sized for the largest
+	// document's names, and grow as the other documents add names it lacks.
+	// Sizing them for every document's names would overestimate by each name
+	// that collides.
 	pathCount, schemaCount, names := 0, 0, 0
 	for _, source := range sources {
-		pathCount += len(source.Paths)
-		names += len(source.Paths) + len(source.Webhooks) + len(source.Extra)
+		pathCount = max(pathCount, len(source.Paths))
+		sourceNames := len(source.Paths) + len(source.Webhooks) + len(source.Extra)
 		if source.Components != nil {
-			schemaCount += len(source.Components.Schemas)
-			names += componentNames(source.Components)
+			schemaCount = max(schemaCount, len(source.Components.Schemas))
+			sourceNames += componentNames(source.Components)
 		}
+		names = max(names, sourceNames)
 	}
 	result.origins = make(map[originKey]schemaOrigin, names)
 
