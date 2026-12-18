@@ -24,7 +24,9 @@ import (
 // the use, so each use gets its own copy. Any other target expands to the same
 // thing wherever it is used, so it is resolved once, in place, and every use
 // shares it. Sharing therefore never builds a Go pointer cycle. The search keeps
-// its own stack, so a long chain of references costs no Go stack.
+// its own stack, so a long chain of references costs no Go stack, and it reads
+// the document and each target only as deep as the depth limit, since anything
+// deeper is past the limit at every use.
 //
 // The second step counts the values the resolved document would hold and how
 // deep it would nest, building nothing. It follows the document only to the
@@ -214,8 +216,14 @@ func (p *resolvePass) search(doc map[string]any) error {
 }
 
 // collect reads node, which sits at depth below the target being read, adding
-// its own values to acc and its $refs to edges.
+// its own values to acc and its $refs to edges. A value past the depth limit is
+// counted as one and not read: every use of the target puts it at least that
+// deep, so the count stops there and never reaches what it holds.
 func (p *resolvePass) collect(node any, depth int, acc *expansion) error {
+	if depth > p.r.maxRefDepth {
+		acc.value(depth)
+		return nil
+	}
 	switch v := node.(type) {
 	case map[string]any:
 		if ref, ok := refOf(v); ok {

@@ -393,6 +393,35 @@ func TestResolveSearchUsesNoRecursionPerLink(t *testing.T) {
 		"a limit leaves the document as written")
 }
 
+// A document built in Go may nest far past the depth limit. It is read only to
+// the limit, so its depth costs no Go stack, and it comes back as written. The
+// stack limit is far below what one frame per level would need.
+func TestResolveReadsADeepDocumentOnlyToTheDepthLimit(t *testing.T) {
+	const levels = 100_000
+	var nested any = "leaf"
+	for range levels {
+		nested = []any{nested}
+	}
+	doc := map[string]any{"x": nested}
+
+	prev := debug.SetMaxStack(4 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	err := NewRefResolver("", 0, 0, 0).ResolveAllRefs(doc)
+
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Equal(t, "ref_depth", limit.ResourceType)
+	require.Len(t, doc, 1)
+	value := doc["x"]
+	for level := range levels {
+		list, ok := value.([]any)
+		require.True(t, ok, "level %d", level)
+		require.Len(t, list, 1, "level %d", level)
+		value = list[0]
+	}
+	assert.Equal(t, "leaf", value, "the document comes back as written")
+}
+
 // resolveAllocBound bounds what resolving a document that passes the node
 // limit may allocate.
 const resolveAllocBound = 400
