@@ -205,6 +205,10 @@ type Converter struct {
 	// the 3.x to 2.0 conversion, which a security requirement name written as
 	// a URI is looked up in.
 	sourceSecuritySchemes map[string]*parser.SecurityScheme
+	// examplesReported is set by each OAS 3.2 feature pass to whether the
+	// conversion goes to OAS 2.0, where examplesToExtension reports a
+	// parameter's or header's examples map.
+	examplesReported bool
 }
 
 // New creates a new Converter instance with default settings

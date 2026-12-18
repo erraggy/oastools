@@ -32,6 +32,8 @@ import (
 func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *ConversionResult) {
 	target := result.TargetVersion
 
+	c.examplesReported = result.TargetOASVersion == parser.OASVersion20
+
 	// The oas32Reporter used here and passed into the downstream detectors.
 	report := func(at *docpath.Path, field string) {
 		c.addIssueWithContext(result, at.String(),
@@ -267,11 +269,7 @@ func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, at *do
 	if param.In == parser.ParamInQueryString {
 		report(at, `in: "querystring"`)
 	}
-	for name, ex := range param.Examples {
-		at.Child("examples", name)
-		detectOAS32ExampleFeatures(ex, at, report)
-		at.Pop()
-	}
+	c.detectOAS32ExamplesMapFeatures(param.Examples, at, report)
 	c.detectOAS32ContentFeatures(param.Content, at, report)
 }
 
@@ -279,12 +277,23 @@ func (c *Converter) detectOAS32HeaderFeatures(header *parser.Header, at *docpath
 	if header == nil || header.Ref != "" {
 		return
 	}
-	for name, ex := range header.Examples {
+	c.detectOAS32ExamplesMapFeatures(header.Examples, at, report)
+	c.detectOAS32ContentFeatures(header.Content, at, report)
+}
+
+// detectOAS32ExamplesMapFeatures reports the 3.2 fields of the examples map of
+// a parameter or header, except going to OAS 2.0, where examplesToExtension
+// writes one example's value as x-example or reports the map as dropped, so a
+// field reported here would be a loss that did not happen or a second report.
+func (c *Converter) detectOAS32ExamplesMapFeatures(examples map[string]*parser.Example, at *docpath.Path, report oas32Reporter) {
+	if c.examplesReported {
+		return
+	}
+	for name, ex := range examples {
 		at.Child("examples", name)
 		detectOAS32ExampleFeatures(ex, at, report)
 		at.Pop()
 	}
-	c.detectOAS32ContentFeatures(header.Content, at, report)
 }
 
 // detectOAS32ResponseFeatures reports the Response Object's `summary`.

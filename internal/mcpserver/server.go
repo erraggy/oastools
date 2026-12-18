@@ -33,7 +33,7 @@ Key settings:
 - OASTOOLS_WALK_DETAIL_LIMIT (default: 25) — default limit in detail mode
 - OASTOOLS_VALIDATE_STRICT (default: false) — enable strict validation by default
 - OASTOOLS_VALIDATE_NO_WARNINGS (default: false) — suppress warnings by default
-- OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF (default: false) — convert reads x-nullable, x-write-only and x-deprecated beside a $ref in an OAS 2.0 document as applying, as go-swagger does
+- OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF (default: false): convert reads x-nullable, x-write-only and x-deprecated beside a $ref in an OAS 2.0 document as applying, as go-swagger does
 - OASTOOLS_JOIN_PATH_STRATEGY — default path collision strategy for join
 - OASTOOLS_JOIN_SCHEMA_STRATEGY — default schema collision strategy for join
 - OASTOOLS_ALLOW_PRIVATE_IPS (default: false) — allow URL resolution to private/loopback/link-local IPs (for internal APIs)

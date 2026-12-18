@@ -46,22 +46,24 @@ output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 5  info 138
-  messages 143  kinds 6
+issues: critical 0  warning 5  info 139
+  messages 144  kinds 7
   73 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   39 x info paths: Inlined component header ref #/components/headers/Idempotency-Key
   23 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   5 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   2 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  1 x info components: $ref #/definitions/ShopperTaxInfo moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
-  sha256 of all 143 lines 2fc1b270320d79bcdee09df6c580cd728b8494260e7b59110cca067d40a9033c
-output sha256 814db42195e36e4e8e6b0998f9654e9f2e716e6cf53da3f01dca44fb5e44ad4a
+  sha256 of all 144 lines 7f1e8810fac9c550a24c1c6b4db81e49d463d633d9f09b93e1c7219255159d98
+output sha256 cf6b3f035145a81a1cd94738498c6bb9c701178f1f9b24e8763fcb446cf7bf2b
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 1911, column 30: line 1912, column 21: found a tab character where an indentation space is expected
 
 == convert 3.0.3
-issues: critical 0  warning 0  info 1
+issues: critical 0  warning 0  info 2
+  info components.schemas.PaymentRequest.properties.shopperTaxInfo: $ref #/components/schemas/ShopperTaxInfo moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
   info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 b7510b79530c84a860956256e0e87b270ca0d1a248a01db98cd762017d17c753
+output sha256 7e7a824ae8cfdaa7bca906acaefd8c4d27647df4112acbf0419cb19de8a88c25
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
 
 == convert 3.2.0

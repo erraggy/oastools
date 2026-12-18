@@ -65,13 +65,17 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *Co
 // wrapRefBesideFlags moves the $ref of s into an allOf where OAS 3.0, which
 // ignores a keyword beside a $ref, would otherwise ignore the writeOnly or
 // deprecated an extension beside it was converted to.
+//
+// Only those two decide it, not keepsApplying: OAS 2.0 has neither keyword,
+// so either one here is an extension read as applying, and that is what
+// oas2RefSiblingsBecomeLive predicted when the keywords that would come alive
+// were dropped. Anything else beside the $ref was ignored by the source, so a
+// minLength beside a $ref whose extensions are false stays beside it, ignored.
 func (c *Converter) wrapRefBesideFlags(s *parser.Schema, result *ConversionResult, at string) {
 	if s.Ref == "" || !s.WriteOnly && !s.Deprecated || c.isOAS31OrLater(result.TargetOASVersion) {
 		return
 	}
-	ref := s.Ref
-	s.Ref = ""
-	s.AllOf = append(s.AllOf, &parser.Schema{Ref: ref})
+	ref := moveRefIntoAllOf(s)
 	c.addInfoWithContext(result, at,
 		fmt.Sprintf("$ref %s moved into 'allOf', so the keywords beside it apply", ref),
 		"OAS 3.0 ignores a keyword beside a $ref")
@@ -80,20 +84,30 @@ func (c *Converter) wrapRefBesideFlags(s *parser.Schema, result *ConversionResul
 // reportExtensionsBesideRef reports the x-nullable, x-write-only and
 // x-deprecated that s holds beside its $ref, which OAS 2.0 ignores, so they are
 // left as written. One that is false says nothing in either reading and is not
-// reported.
+// reported. Only a true one is something ApplyExtensionsBesideRef would
+// convert, so only for that is the option named: a value that is not a boolean
+// is left as written by either reading.
 func (c *Converter) reportExtensionsBesideRef(s *parser.Schema, result *ConversionResult, at string) {
-	var named []string
+	var flags, others []string
 	for _, key := range []string{schemautil.ExtensionNullable, schemautil.ExtensionWriteOnly, schemautil.ExtensionDeprecated} {
-		if v, present := s.Extra[key]; present && v != false {
-			named = append(named, fmt.Sprintf("'%s: %s'", key, renderValue(v)))
+		switch v, present := s.Extra[key]; {
+		case !present || v == false:
+		case v == true:
+			flags = append(flags, fmt.Sprintf("'%s: true'", key))
+		default:
+			others = append(others, fmt.Sprintf("'%s: %s'", key, renderValue(v)))
 		}
 	}
-	if len(named) == 0 {
-		return
+	if len(flags) > 0 {
+		c.addIssueWithContext(result, at,
+			fmt.Sprintf("%s beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref", strings.Join(flags, " and ")),
+			"Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an 'allOf' in the source")
 	}
-	c.addIssueWithContext(result, at,
-		fmt.Sprintf("%s beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref", strings.Join(named, " and ")),
-		"Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an 'allOf' in the source")
+	if len(others) > 0 {
+		c.addIssueWithContext(result, at,
+			fmt.Sprintf("%s beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref, and it is not true or false", strings.Join(others, " and ")),
+			"Only a boolean says what an OAS 3.x keyword can")
+	}
 }
 
 // holdsOAS2KeywordExtension reports whether s holds x-nullable, x-write-only
@@ -249,16 +263,23 @@ func (c *Converter) exampleFromExtension(extra *map[string]any, field *any, resu
 // nullable, "null" in type, an anyOf of a schema and null, writeOnly and
 // deprecated as the extensions OAS 2.0 documents use for them.
 func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, result *ConversionResult, path string) {
-	// OAS 3.0 ignores whatever stands beside a $ref.
-	siblings := c.isOAS31OrLater(result.SourceOASVersion)
+	// A $ref still here has nothing beside it to convert: OAS 3.0 ignores what
+	// stands there, and wrapRefsBesideKeywords has moved the $ref of each 3.1
+	// schema whose keywords keep applying. What OAS 2.0 would spell as an
+	// extension is dropped, and the extensions are only reported.
 	found := schemasHolding(schema, path, func(s *parser.Schema) bool {
-		if s.Ref != "" && !siblings {
-			return false
+		if s.Ref != "" {
+			return s.Nullable || s.WriteOnly || s.Deprecated || holdsOAS2KeywordExtension(s)
 		}
 		return s.Nullable || s.WriteOnly || s.Deprecated || len(s.AnyOf) == 2 || typeListHoldsNull(s.Type) ||
 			holdsOAS2KeywordExtension(s)
 	})
 	for _, p := range slices.Backward(found) {
+		if p.schema.Ref != "" {
+			c.dropFlagsBesideRef(p.schema, result, p.at)
+			c.reportExtensionsGainedBesideRef(p.schema, result, p.at)
+			continue
+		}
 		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
 		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
 		c.nullToExtension(p.schema, result, p.at)
@@ -367,10 +388,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	types := schemautil.GetSchemaTypes(s)
 	typeNull := len(types) > 1 && slices.Contains(types, "null")
 	if s.Nullable && len(types) == 0 {
-		s.Nullable = false
-		c.addInfoWithContext(result, at,
-			"'nullable: true' without 'type' dropped, where it had no effect",
-			"OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object")
+		c.dropNullableWithoutType(s, result, at)
 	}
 	if !s.Nullable && !typeNull && member == nil {
 		if s.Extra[schemautil.ExtensionNullable] == true {
@@ -427,6 +445,59 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	}
 	s.Extra[schemautil.ExtensionNullable] = true
 	c.addInfoWithContext(result, at, written, "OAS 2.0 has no keyword for null")
+}
+
+// dropNullableWithoutType drops the nullable of s, which has no type for it to
+// apply to.
+func (c *Converter) dropNullableWithoutType(s *parser.Schema, result *ConversionResult, at string) {
+	s.Nullable = false
+	c.addInfoWithContext(result, at,
+		"'nullable: true' without 'type' dropped, where it had no effect",
+		"OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object")
+}
+
+// dropFlagsBesideRef drops the nullable, writeOnly and deprecated beside the
+// $ref of s, which had no effect in the source: OAS 3.0 ignores a keyword
+// beside a $ref, OAS 3.1 has no nullable, and a 3.1 writeOnly or deprecated
+// there has moved the $ref into an allOf. OAS 2.0 has none of the three, and
+// the extensions that spell them are read beside a $ref by tools such as
+// go-swagger, so writing one would give the schema a meaning it did not have.
+func (c *Converter) dropFlagsBesideRef(s *parser.Schema, result *ConversionResult, at string) {
+	if s.Nullable {
+		c.dropNullableWithoutType(s, result, at)
+	}
+	for _, f := range []struct {
+		keyword string
+		field   *bool
+	}{{"writeOnly", &s.WriteOnly}, {"deprecated", &s.Deprecated}} {
+		if !*f.field {
+			continue
+		}
+		*f.field = false
+		c.addInfoWithContext(result, at,
+			fmt.Sprintf("'%s: true' beside a $ref dropped, where it had no effect", f.keyword),
+			fmt.Sprintf("OAS %s ignores a keyword beside a $ref, and OAS 2.0 has no '%s'", result.SourceVersion, f.keyword))
+	}
+}
+
+// reportExtensionsGainedBesideRef reports the x-nullable, x-write-only and
+// x-deprecated an OAS 3.x source writes beside a $ref, where OAS 3.x gives them
+// no meaning. OAS 2.0 ignores them there too, but go-swagger reads them there,
+// so they are left as written and what such a tool would take them to say is
+// reported.
+func (c *Converter) reportExtensionsGainedBesideRef(s *parser.Schema, result *ConversionResult, at string) {
+	for _, e := range []struct{ key, meaning string }{
+		{schemautil.ExtensionNullable, "admitting null"},
+		{schemautil.ExtensionWriteOnly, "'writeOnly: true'"},
+		{schemautil.ExtensionDeprecated, "'deprecated: true'"},
+	} {
+		if s.Extra[e.key] != true {
+			continue
+		}
+		c.addIssueWithContext(result, at,
+			fmt.Sprintf("'%s: true' beside a $ref left as written: OAS 2.0 ignores it there, and tools that read it beside a $ref, such as go-swagger, take it as %s", e.key, e.meaning),
+			"OAS 3.x gives the extension no meaning. Remove it if that is not meant")
+	}
 }
 
 // reportGainedMeaning reports an extension an OAS 3.x source writes where it

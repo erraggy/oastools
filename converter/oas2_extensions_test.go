@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -976,6 +977,16 @@ paths:
           x-example: h
           examples:
             only: {value: v}
+        - name: external
+          in: query
+          schema: {type: string}
+          examples:
+            only: {externalValue: 'https://example.com/e'}
+        - name: serialized
+          in: query
+          schema: {type: string}
+          examples:
+            only: {serializedValue: s}
       responses:
         "200":
           description: ok
@@ -997,6 +1008,8 @@ components:
 	assert.Equal(t, map[string]any{"x-example": "d"}, params[2].Extra)
 	assert.Nil(t, params[3].Extra)
 	assert.Equal(t, map[string]any{"x-example": "h"}, params[4].Extra)
+	assert.Nil(t, params[5].Extra)
+	assert.Nil(t, params[6].Extra)
 	assert.Equal(t, map[string]any{"x-example": 1}, header.Extra)
 
 	requireIssue(t, result, "paths./a.get.parameters[0]", SeverityWarning,
@@ -1007,8 +1020,16 @@ components:
 		"The one named example 'only' written as 'x-example'")
 	requireIssue(t, result, "paths./a.get.parameters[3]", SeverityWarning,
 		"'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them")
-	requireIssue(t, result, "paths./a.get.parameters[4]", SeverityWarning,
-		"'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them")
+	for i := 3; i <= 6; i++ {
+		requireIssue(t, result, fmt.Sprintf("paths./a.get.parameters[%d]", i), SeverityWarning,
+			"'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them")
+	}
+	// A dataValue written as x-example, or reported with its map, is not
+	// reported again as an OAS 3.2 field OAS 2.0 lacks.
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "'dataValue' is OAS 3.2+ only", issue.Path)
+		assert.NotContains(t, issue.Message, "'serializedValue' is OAS 3.2+ only", issue.Path)
+	}
 	requireIssue(t, result, "paths./a.get.responses.200.headers.X-A", SeverityInfo,
 		"The one named example 'one' written as 'x-example'")
 

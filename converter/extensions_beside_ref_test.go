@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -118,7 +119,12 @@ func TestExtensionsBesideRefAreLeftByDefault(t *testing.T) {
 				"'x-nullable: true' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref")
 			requireIssue(t, result, "components.schemas.Flags", SeverityWarning,
 				"'x-write-only: true' and 'x-deprecated: true' beside a $ref left as written")
-			requireIssue(t, result, "components.schemas.Odd", SeverityWarning, `'x-nullable: "yes"' beside a $ref left as written`)
+			requireIssue(t, result, "components.schemas.Odd", SeverityWarning,
+				`'x-nullable: "yes"' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref, and it is not true or false`)
+			// The option reads only a boolean, so it is not offered for this one.
+			for _, issue := range issuesAt(result, "components.schemas.Odd") {
+				assert.NotContains(t, issue.Context, "ApplyExtensionsBesideRef")
+			}
 			issue := issuesAt(result, "components.schemas.Bare")[0]
 			assert.Equal(t, "Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an 'allOf' in the source", issue.Context)
 			assert.Empty(t, issuesAt(result, "components.schemas.False"))
@@ -225,14 +231,12 @@ func TestExtensionsBesideRefRoundTrip(t *testing.T) {
 			assert.Equal(t, wrapped, doc.Definitions["Bare"])
 			assert.Equal(t, wrapped, doc.Definitions["Props"].Properties["p"])
 			assert.Equal(t, wrapped, doc.Paths["/body"].Post.Parameters[0].Schema)
-			flags := &parser.Schema{
-				Ref:   "#/definitions/Str",
+			// Going down the $ref moves into an allOf, so the extensions apply
+			// in either reading of OAS 2.0.
+			assert.Equal(t, &parser.Schema{
+				AllOf: []*parser.Schema{{Ref: "#/definitions/Str"}},
 				Extra: map[string]any{"x-write-only": true, "x-deprecated": true},
-			}
-			if target == "3.0.3" {
-				flags.AllOf, flags.Ref = []*parser.Schema{{Ref: flags.Ref}}, ""
-			}
-			assert.Equal(t, flags, doc.Definitions["Flags"])
+			}, doc.Definitions["Flags"])
 
 			// Read back with the option on, it is what the source said.
 			again, err := ConvertWithOptions(WithParsed(*down.ToParseResult()), WithTargetVersion(target), WithApplyExtensionsBesideRef(true))
@@ -240,9 +244,14 @@ func TestExtensionsBesideRefRoundTrip(t *testing.T) {
 			out, ok := again.Document.(*parser.OAS3Document)
 			require.True(t, ok)
 			_, first := convertBesideRef(t, true, target)
-			for _, name := range []string{"Bare", "Flags", "Props", "Items"} {
+			for _, name := range []string{"Bare", "Props", "Items"} {
 				assert.Equal(t, first[name], out.Components.Schemas[name], name)
 			}
+			// The same meaning, with the $ref in an allOf.
+			assert.Equal(t, &parser.Schema{
+				AllOf:     []*parser.Schema{{Ref: "#/components/schemas/Str"}},
+				WriteOnly: true, Deprecated: true,
+			}, out.Components.Schemas["Flags"])
 		})
 	}
 }
@@ -259,6 +268,184 @@ func TestExtensionsBesideRefDefaultsOff(t *testing.T) {
 			doc, ok := result.Document.(*parser.OAS3Document)
 			require.True(t, ok)
 			assert.Equal(t, "#/components/schemas/Str", doc.Components.Schemas["Bare"].Ref)
+		})
+	}
+}
+
+// TestAnnotationsBesideRefKeepApplyingGoingDown checks that readOnly,
+// writeOnly and deprecated an OAS 3.1 source writes beside a $ref, which it
+// applies, keep applying in an OAS 3.0 or 2.0 output, which would ignore them
+// there, and come back from either.
+func TestAnnotationsBesideRefKeepApplyingGoingDown(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    D: {$ref: '#/components/schemas/Str', deprecated: true}
+    W: {$ref: '#/components/schemas/Str', writeOnly: true, description: d}
+    R: {$ref: '#/components/schemas/Str', readOnly: true}
+    T: {$ref: '#/components/schemas/Str', title: t}
+`
+	back := map[string]*parser.Schema{
+		"D": {AllOf: []*parser.Schema{{Ref: "#/components/schemas/Str"}}, Deprecated: true},
+		"W": {AllOf: []*parser.Schema{{Ref: "#/components/schemas/Str"}}, WriteOnly: true, Description: "d"},
+		"R": {AllOf: []*parser.Schema{{Ref: "#/components/schemas/Str"}}, ReadOnly: true},
+		// A title refuses nothing and stays beside the $ref.
+		"T": {Ref: "#/components/schemas/Str", Title: "t"},
+	}
+
+	down30 := convertSpec(t, spec, "3.0.3")
+	doc30, ok := down30.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	for name, want := range back {
+		assert.Equal(t, want, doc30.Components.Schemas[name], name)
+	}
+	requireIssue(t, down30, "components.schemas.D", SeverityInfo, "moved into 'allOf'")
+
+	down20 := convertSpec(t, spec, "2.0")
+	doc20, ok := down20.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	str := []*parser.Schema{{Ref: "#/definitions/Str"}}
+	assert.Equal(t, &parser.Schema{AllOf: str, Extra: map[string]any{"x-deprecated": true}}, doc20.Definitions["D"])
+	assert.Equal(t, &parser.Schema{AllOf: str, Description: "d", Extra: map[string]any{"x-write-only": true}}, doc20.Definitions["W"])
+	assert.Equal(t, &parser.Schema{AllOf: str, ReadOnly: true}, doc20.Definitions["R"])
+	assert.Equal(t, &parser.Schema{Ref: "#/definitions/Str", Title: "t"}, doc20.Definitions["T"])
+
+	for name, down := range map[string]*ConversionResult{"3.0.3": down30, "2.0": down20} {
+		t.Run("back from "+name, func(t *testing.T) {
+			up, err := ConvertWithOptions(WithParsed(*down.ToParseResult()), WithTargetVersion("3.1.0"))
+			require.NoError(t, err)
+			doc, ok := up.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			for schema, want := range back {
+				assert.Equal(t, want, doc.Components.Schemas[schema], schema)
+			}
+		})
+	}
+}
+
+// TestStrayExtensionsBesideRefGoingDown checks that x-nullable, x-write-only
+// and x-deprecated an OAS 3.x source writes beside a $ref are left as written
+// going to OAS 2.0, with one report whatever the source version, saying what
+// OAS 2.0 does with them there and what go-swagger takes them to say.
+func TestStrayExtensionsBesideRefGoingDown(t *testing.T) {
+	const spec = `openapi: %s
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    N: {$ref: '#/components/schemas/Str', x-nullable: true}
+    F: {$ref: '#/components/schemas/Str', x-write-only: true, x-deprecated: false}
+`
+	for _, version := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(version, func(t *testing.T) {
+			result := convertSpec(t, fmt.Sprintf(spec, version), "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, &parser.Schema{Ref: "#/definitions/Str", Extra: map[string]any{"x-nullable": true}}, doc.Definitions["N"])
+			assert.Equal(t, []string{
+				"'x-nullable: true' beside a $ref left as written: OAS 2.0 ignores it there, and tools that read it beside a $ref, such as go-swagger, take it as admitting null | OAS 3.x gives the extension no meaning. Remove it if that is not meant",
+			}, reportsAt(result, "components.schemas.N"))
+			assert.Equal(t, []string{
+				"'x-write-only: true' beside a $ref left as written: OAS 2.0 ignores it there, and tools that read it beside a $ref, such as go-swagger, take it as 'writeOnly: true' | OAS 3.x gives the extension no meaning. Remove it if that is not meant",
+			}, reportsAt(result, "components.schemas.F"))
+		})
+	}
+
+	// From OAS 2.0 up and back down under the default, the document returns
+	// as it was, and nothing says the source said otherwise.
+	up := convertSpec(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  N: {$ref: '#/definitions/Str', x-nullable: true}
+`, "3.1.0")
+	down, err := ConvertWithOptions(WithParsed(*up.ToParseResult()), WithTargetVersion("2.0"))
+	require.NoError(t, err)
+	doc, ok := down.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Schema{Ref: "#/definitions/Str", Extra: map[string]any{"x-nullable": true}}, doc.Definitions["N"])
+	for _, report := range reportsAt(down, "components.schemas.N") {
+		assert.NotContains(t, report, "does not say so")
+	}
+}
+
+// TestIgnoredRefSiblingsStayIgnoredWhenExtensionsAreFalse checks that, with
+// ApplyExtensionsBesideRef on, a keyword an OAS 2.0 source writes beside a
+// $ref stays ignored going to OAS 3.0 when no extension beside it is true, so
+// nothing the source ignored starts to apply.
+func TestIgnoredRefSiblingsStayIgnoredWhenExtensionsAreFalse(t *testing.T) {
+	const spec = `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  L: {$ref: '#/definitions/Str', minLength: 3, x-deprecated: false}
+  R: {$ref: '#/definitions/Str', readOnly: true, x-write-only: false}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"), WithApplyExtensionsBesideRef(true))
+	require.NoError(t, err)
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	minLength := 3
+	assert.Equal(t, &parser.Schema{Ref: "#/components/schemas/Str", MinLength: &minLength}, doc.Components.Schemas["L"])
+	assert.Equal(t, &parser.Schema{Ref: "#/components/schemas/Str", ReadOnly: true}, doc.Components.Schemas["R"])
+}
+
+// TestNoEffectKeywordsBesideRefAreDroppedGoingToOAS2 checks that a nullable,
+// writeOnly or deprecated beside a $ref, which has no effect in the source,
+// is dropped going to OAS 2.0, which has none of the three, and not written
+// as an extension a tool could read as applying.
+func TestNoEffectKeywordsBesideRefAreDroppedGoingToOAS2(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+		want []string
+	}{
+		{
+			name: "3.0 source",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', nullable: true, writeOnly: true, deprecated: true}
+`,
+			want: []string{
+				"'nullable: true' without 'type' dropped, where it had no effect | OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object",
+				"'writeOnly: true' beside a $ref dropped, where it had no effect | OAS 3.0.3 ignores a keyword beside a $ref, and OAS 2.0 has no 'writeOnly'",
+				"'deprecated: true' beside a $ref dropped, where it had no effect | OAS 3.0.3 ignores a keyword beside a $ref, and OAS 2.0 has no 'deprecated'",
+			},
+		},
+		{
+			name: "3.1 source",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', nullable: true}
+`,
+			want: []string{
+				"'nullable: true' without 'type' dropped, where it had no effect | OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, &parser.Schema{Ref: "#/definitions/Str"}, doc.Definitions["S"])
+			assert.ElementsMatch(t, tt.want, reportsAt(result, "components.schemas.S"))
 		})
 	}
 }

@@ -111,28 +111,50 @@ func holdsRefMark(index int, value reflect.Value) bool {
 }
 
 // wrapRefsBesideKeywords moves each $ref in schema and everything nested in it
-// that has a keyword beside it able to refuse a value into an allOf, so the
+// that has a keyword beside it that keepsApplying names into an allOf, so the
 // keyword keeps applying in an OAS 2.0 or 3.0 output, which ignores a keyword
 // beside a $ref, as the OAS 3.1 or later source applied it. The $ref is
 // appended to any allOf already there, so a $ref into one of its members keeps
-// its position. A schema with only annotations beside its $ref is left as it
-// is, since they refuse nothing either way.
+// its position. Any other $ref is left as it is.
 func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, result *ConversionResult, path string) {
 	if !c.isOAS31OrLater(result.SourceOASVersion) {
 		return
 	}
 	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
-		if s.Ref == "" || !hasConstrainingKeyword(s) {
+		if s.Ref == "" || !keepsApplying(s) {
 			return
 		}
-		ref := s.Ref
-		s.Ref = ""
-		s.AllOf = append(s.AllOf, &parser.Schema{Ref: ref})
+		ref := moveRefIntoAllOf(s)
 		c.addInfoWithContext(result, trail.Under(path),
 			fmt.Sprintf("$ref %s moved into 'allOf' with the keywords beside it, which OAS %s applies and OAS %s ignores beside a $ref", ref, result.SourceVersion, result.TargetVersion),
 			"An 'allOf' is read in every version, so the keywords keep applying")
 	})
+}
+
+// keepsApplying reports whether s holds, beside its $ref, a keyword that has to
+// keep applying where the output ignores a keyword beside a $ref: one that can
+// refuse a value, or readOnly, writeOnly or deprecated, which say when a value
+// is sent and whether to use it. Every other annotation stays beside the $ref,
+// where it round trips as written. Going up from OAS 2.0, wrapRefBesideFlags
+// moves a $ref for writeOnly and deprecated alone, the two keywords this
+// predicate names that only an extension can give a 2.0 schema, since what
+// else stands there the source ignored.
+//
+// The builder's wrapRef answers a different question: it wraps for any keyword
+// beside the $ref, extensions included, and puts the $ref first, since the
+// schema it builds holds no deep $ref whose position it has to keep.
+func keepsApplying(s *parser.Schema) bool {
+	return s.ReadOnly || s.WriteOnly || s.Deprecated || hasConstrainingKeyword(s)
+}
+
+// moveRefIntoAllOf moves the $ref of s to the end of its allOf, so a $ref into
+// a member already there keeps its position, and returns it.
+func moveRefIntoAllOf(s *parser.Schema) string {
+	ref := s.Ref
+	s.Ref = ""
+	s.AllOf = append(s.AllOf, &parser.Schema{Ref: ref})
+	return ref
 }
 
 // hasConstrainingKeyword reports whether s holds a keyword that can refuse a

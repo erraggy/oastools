@@ -482,12 +482,13 @@ func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format on the deep copy
 	rewriteSchemaRefsOAS3ToOAS2(converted)
 
-	// Before the tuple rewrite, so paths name what was written. The null pass
-	// reads the schema as the source wrote it, beside its $ref.
+	// Before the extensions are written, so a writeOnly, readOnly or deprecated
+	// beside a $ref is moved with it and becomes an extension OAS 2.0 reads,
+	// and before the tuple rewrite, so paths name what was written.
+	c.wrapRefsBesideKeywords(converted, result, path)
 	if !inline {
 		c.extensionsFromOAS3Keywords(converted, result, path)
 	}
-	c.wrapRefsBesideKeywords(converted, result, path)
 
 	// Demote the OAS 3.x discriminator object to the OAS 2.0 bare-string form
 	discriminatorToStringForm(c, converted, result, path)

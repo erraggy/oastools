@@ -335,7 +335,8 @@ components:
 }
 
 // TestInlineReportsKeywordsBesideRef pins that what OAS 3.1 applies beside a
-// $ref is reported when OAS 2.0 cannot carry it, and what 3.0 ignores is not.
+// $ref is reported when OAS 2.0 cannot carry it, and what 3.0 ignores is
+// reported only where it is removed.
 func TestInlineReportsKeywordsBesideRef(t *testing.T) {
 	const source = `openapi: %s
 info: {title: t, version: "1"}
@@ -353,10 +354,12 @@ components:
       properties:
         ids: {$ref: "#/components/schemas/Ids", writeOnly: true}
 `
-	for version, want := range map[string]int{"3.0.3": 0, "3.1.0": 1} {
+	for version, want := range map[string]struct{ contains, writeOnly int }{"3.0.3": {0, 1}, "3.1.0": {1, 2}} {
 		result := convertSpec(t, fmt.Sprintf(source, version), "2.0")
-		assert.Len(t, reportsAt(result, "paths./a.get.parameters[0].schema"), want, version)
-		assert.Len(t, reportsAt(result, "components.schemas.Holder.properties.ids"), want, version)
+		assert.Len(t, reportsAt(result, "paths./a.get.parameters[0].schema"), want.contains, version)
+		// 3.0 ignores the writeOnly, and it is dropped with Info. At 3.1 the
+		// $ref moves into an allOf, so it keeps applying as x-write-only.
+		assert.Len(t, reportsAt(result, "components.schemas.Holder.properties.ids"), want.writeOnly, version)
 	}
 }
 

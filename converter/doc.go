@@ -133,7 +133,7 @@
 //	code: {$ref: '#/components/schemas/Str'}
 //
 // From OAS 3.1 or later to 3.0 or 2.0 the $ref moves into an allOf instead,
-// so such a keyword keeps applying:
+// so such a keyword keeps applying, as do readOnly, writeOnly and deprecated:
 //
 //	# OAS 3.1
 //	code: {$ref: '#/components/schemas/Str', minLength: 3}
