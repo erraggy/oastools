@@ -256,7 +256,7 @@ func (v *Validator) undeclaredRequestParam(expr runtimeexpr.Expression, scope ex
 			if param == nil {
 				continue
 			}
-			resolved, ok := v.paramResolver.Resolve(param)
+			resolved, ok := v.resolveParameter(param)
 			if !ok {
 				complete = false
 				continue
