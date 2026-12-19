@@ -251,16 +251,50 @@ func TestExactWalksIgnoreTheDetectBudget(t *testing.T) {
 	assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
 }
 
+// A visit that ends the walk is the last one, whether the references left are
+// in the same map, the same list, or a later field of a struct holding the one
+// that ended it. No parser type has a reference field after a field holding
+// objects, so the last case is a type of its own.
 func TestWalkRefsStopsWhenTold(t *testing.T) {
-	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
-		"A": {Ref: "#/a"}, "B": {Ref: "#/b"}, "C": {Ref: "#/c"},
-	}}}
-	visits := 0
-	walkRefs(doc, func(*string) bool {
-		visits++
-		return false
-	})
-	assert.Equal(t, 1, visits)
+	type refAfterObjects struct {
+		Schemas []*parser.Schema
+		Ref     string
+	}
+	tests := []struct {
+		name string
+		doc  any
+	}{
+		{
+			name: "a map",
+			doc: &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"A": {Ref: "#/a"}, "B": {Ref: "#/b"}, "C": {Ref: "#/c"},
+			}}},
+		},
+		{
+			name: "a list",
+			doc:  &parser.Schema{AllOf: []*parser.Schema{{Ref: "#/a"}, {Ref: "#/b"}, {Ref: "#/c"}}},
+		},
+		{
+			name: "a struct field after the objects",
+			doc:  &refAfterObjects{Schemas: []*parser.Schema{{Ref: "#/a"}}, Ref: "#/b"},
+		},
+	}
+	walks := []struct {
+		name string
+		walk func(any, func(*string) bool)
+	}{{"walkRefs", walkRefs}, {"detectRefs", detectRefs}}
+	for _, tt := range tests {
+		for _, w := range walks {
+			t.Run(tt.name+"/"+w.name, func(t *testing.T) {
+				visits := 0
+				w.walk(tt.doc, func(*string) bool {
+					visits++
+					return false
+				})
+				assert.Equal(t, 1, visits)
+			})
+		}
+	}
 }
 
 // Every field a document type writes as $ref or operationRef is one the walk

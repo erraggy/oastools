@@ -302,10 +302,16 @@ func (w *refWalk) value(v reflect.Value) {
 		w.structAt(v, base)
 	case reflect.Slice, reflect.Array:
 		for i := range v.Len() {
+			if w.stopped {
+				return
+			}
 			w.held(v.Index(i))
 		}
 	case reflect.Map:
 		for iter := v.MapRange(); iter.Next(); {
+			if w.stopped {
+				return
+			}
 			w.held(iter.Value())
 		}
 	}
@@ -322,6 +328,9 @@ func (w *refWalk) structAt(v reflect.Value, base unsafe.Pointer) {
 		value := v.Field(field.index)
 		if !field.ref {
 			w.held(value)
+			if w.stopped {
+				return
+			}
 			continue
 		}
 		if value.Len() == 0 || !value.CanAddr() {
