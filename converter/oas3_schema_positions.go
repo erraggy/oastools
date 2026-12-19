@@ -5,8 +5,7 @@
 package converter
 
 import (
-	"fmt"
-
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -16,160 +15,231 @@ type schemaVisitor func(schema *parser.Schema, path string)
 // forEachOAS3Schema visits the outermost Schema Object at every position in an
 // OAS 3.x document. Subschemas are left to the passes, which walk them
 // themselves.
+//
+// The walk carries where it stands as a [docpath.Path] from the document root
+// and writes it out only for a schema it visits, so an operation, response or
+// media type holding no schema costs no path.
 func forEachOAS3Schema(doc *parser.OAS3Document, visit schemaVisitor) {
 	if doc == nil {
 		return
 	}
 
-	forEachComponentsSchema(doc.Components, visit)
+	at := &docpath.Path{}
+	at.Grow(schemaPositionDepth)
+
+	forEachComponentsSchema(doc.Components, at, visit)
 
 	for pattern, item := range doc.Paths {
-		forEachPathItemSchema(item, fmt.Sprintf("paths.%s", pattern), visit)
+		at.Child("paths", pattern)
+		forEachPathItemSchema(item, at, visit)
+		at.Pop()
 	}
 	for name, item := range doc.Webhooks {
-		forEachPathItemSchema(item, fmt.Sprintf("webhooks.%s", name), visit)
+		at.Child("webhooks", name)
+		forEachPathItemSchema(item, at, visit)
+		at.Pop()
 	}
 }
 
-func forEachComponentsSchema(comp *parser.Components, visit schemaVisitor) {
+// schemaPositionDepth is the room forEachOAS3Schema makes in its path up front,
+// enough for a schema under a callback's operation. A deeper walk grows it.
+const schemaPositionDepth = 16
+
+func forEachComponentsSchema(comp *parser.Components, at *docpath.Path, visit schemaVisitor) {
 	if comp == nil {
 		return
 	}
+	at.Field("components")
+	defer at.Pop()
 
 	for name, schema := range comp.Schemas {
-		visitSchema(schema, fmt.Sprintf("components.schemas.%s", name), visit)
+		if schema != nil {
+			at.Child("schemas", name)
+			visit(schema, at.String())
+			at.Pop()
+		}
 	}
 	for name, param := range comp.Parameters {
-		forEachParameterSchema(param, fmt.Sprintf("components.parameters.%s", name), visit)
+		at.Child("parameters", name)
+		forEachParameterSchema(param, at, visit)
+		at.Pop()
 	}
 	for name, header := range comp.Headers {
-		forEachHeaderSchema(header, fmt.Sprintf("components.headers.%s", name), visit)
+		at.Child("headers", name)
+		forEachHeaderSchema(header, at, visit)
+		at.Pop()
 	}
 	for name, body := range comp.RequestBodies {
 		if body != nil {
-			forEachContentSchema(body.Content, fmt.Sprintf("components.requestBodies.%s", name), visit)
+			at.Child("requestBodies", name)
+			forEachContentSchema(body.Content, at, visit)
+			at.Pop()
 		}
 	}
 	for name, resp := range comp.Responses {
-		forEachResponseSchema(resp, fmt.Sprintf("components.responses.%s", name), visit)
+		at.Child("responses", name)
+		forEachResponseSchema(resp, at, visit)
+		at.Pop()
 	}
 	for name, item := range comp.PathItems {
-		forEachPathItemSchema(item, fmt.Sprintf("components.pathItems.%s", name), visit)
+		at.Child("pathItems", name)
+		forEachPathItemSchema(item, at, visit)
+		at.Pop()
 	}
 	for name, media := range comp.MediaTypes {
-		forEachMediaTypeSchema(media, fmt.Sprintf("components.mediaTypes.%s", name), visit)
+		at.Child("mediaTypes", name)
+		forEachMediaTypeSchema(media, at, visit)
+		at.Pop()
 	}
 	for name, callback := range comp.Callbacks {
-		forEachCallbackSchema(callback, fmt.Sprintf("components.callbacks.%s", name), visit)
+		at.Child("callbacks", name)
+		forEachCallbackSchema(callback, at, visit)
+		at.Pop()
 	}
 }
 
-func forEachPathItemSchema(item *parser.PathItem, path string, visit schemaVisitor) {
+func forEachPathItemSchema(item *parser.PathItem, at *docpath.Path, visit schemaVisitor) {
 	if item == nil {
 		return
 	}
 
 	for i, param := range item.Parameters {
-		forEachParameterSchema(param, fmt.Sprintf("%s.parameters[%d]", path, i), visit)
+		at.At("parameters", i)
+		forEachParameterSchema(param, at, visit)
+		at.Pop()
 	}
 	for _, op := range oas32PathItemOperations {
-		forEachOperationSchema(op.get(item), fmt.Sprintf("%s.%s", path, op.method), visit)
+		if operation := op.get(item); operation != nil {
+			at.Field(op.method)
+			forEachOperationSchema(operation, at, visit)
+			at.Pop()
+		}
 	}
 	for method, op := range item.AdditionalOperations {
-		forEachOperationSchema(op, fmt.Sprintf("%s.additionalOperations.%s", path, method), visit)
+		at.Child("additionalOperations", method)
+		forEachOperationSchema(op, at, visit)
+		at.Pop()
 	}
 }
 
-func forEachOperationSchema(op *parser.Operation, path string, visit schemaVisitor) {
+func forEachOperationSchema(op *parser.Operation, at *docpath.Path, visit schemaVisitor) {
 	if op == nil {
 		return
 	}
 
 	for i, param := range op.Parameters {
-		forEachParameterSchema(param, fmt.Sprintf("%s.parameters[%d]", path, i), visit)
+		at.At("parameters", i)
+		forEachParameterSchema(param, at, visit)
+		at.Pop()
 	}
 	if op.RequestBody != nil {
-		forEachContentSchema(op.RequestBody.Content, path+".requestBody", visit)
+		at.Field("requestBody")
+		forEachContentSchema(op.RequestBody.Content, at, visit)
+		at.Pop()
 	}
 	if op.Responses != nil {
-		forEachResponseSchema(op.Responses.Default, path+".responses.default", visit)
+		if op.Responses.Default != nil {
+			at.Child("responses", "default")
+			forEachResponseSchema(op.Responses.Default, at, visit)
+			at.Pop()
+		}
 		for code, resp := range op.Responses.Codes {
-			forEachResponseSchema(resp, fmt.Sprintf("%s.responses.%s", path, code), visit)
+			at.Child("responses", code)
+			forEachResponseSchema(resp, at, visit)
+			at.Pop()
 		}
 	}
 	for name, callback := range op.Callbacks {
-		forEachCallbackSchema(callback, fmt.Sprintf("%s.callbacks.%s", path, name), visit)
+		at.Child("callbacks", name)
+		forEachCallbackSchema(callback, at, visit)
+		at.Pop()
 	}
 }
 
 // forEachCallbackSchema visits a Callback, which maps a runtime expression to a
 // Path Item.
-func forEachCallbackSchema(callback *parser.Callback, path string, visit schemaVisitor) {
+func forEachCallbackSchema(callback *parser.Callback, at *docpath.Path, visit schemaVisitor) {
 	if callback == nil {
 		return
 	}
 	for expression, item := range *callback {
-		forEachPathItemSchema(item, fmt.Sprintf("%s.%s", path, expression), visit)
+		at.Key(expression)
+		forEachPathItemSchema(item, at, visit)
+		at.Pop()
 	}
 }
 
-func forEachResponseSchema(resp *parser.Response, path string, visit schemaVisitor) {
+func forEachResponseSchema(resp *parser.Response, at *docpath.Path, visit schemaVisitor) {
 	if resp == nil {
 		return
 	}
 	for name, header := range resp.Headers {
-		forEachHeaderSchema(header, fmt.Sprintf("%s.headers.%s", path, name), visit)
+		at.Child("headers", name)
+		forEachHeaderSchema(header, at, visit)
+		at.Pop()
 	}
-	forEachContentSchema(resp.Content, path, visit)
+	forEachContentSchema(resp.Content, at, visit)
 }
 
-func forEachParameterSchema(param *parser.Parameter, path string, visit schemaVisitor) {
+func forEachParameterSchema(param *parser.Parameter, at *docpath.Path, visit schemaVisitor) {
 	if param == nil {
 		return
 	}
-	visitSchema(param.Schema, path+".schema", visit)
-	forEachContentSchema(param.Content, path, visit)
+	visitSchema(param.Schema, "schema", at, visit)
+	forEachContentSchema(param.Content, at, visit)
 }
 
-func forEachHeaderSchema(header *parser.Header, path string, visit schemaVisitor) {
+func forEachHeaderSchema(header *parser.Header, at *docpath.Path, visit schemaVisitor) {
 	if header == nil {
 		return
 	}
-	visitSchema(header.Schema, path+".schema", visit)
-	forEachContentSchema(header.Content, path, visit)
+	visitSchema(header.Schema, "schema", at, visit)
+	forEachContentSchema(header.Content, at, visit)
 }
 
-func forEachContentSchema(content map[string]*parser.MediaType, path string, visit schemaVisitor) {
+func forEachContentSchema(content map[string]*parser.MediaType, at *docpath.Path, visit schemaVisitor) {
 	for mediaType, media := range content {
-		forEachMediaTypeSchema(media, fmt.Sprintf("%s.content.%s", path, mediaType), visit)
+		at.Child("content", mediaType)
+		forEachMediaTypeSchema(media, at, visit)
+		at.Pop()
 	}
 }
 
-func forEachMediaTypeSchema(media *parser.MediaType, path string, visit schemaVisitor) {
+func forEachMediaTypeSchema(media *parser.MediaType, at *docpath.Path, visit schemaVisitor) {
 	if media == nil {
 		return
 	}
-	visitSchema(media.Schema, path+".schema", visit)
-	visitSchema(media.ItemSchema, path+".itemSchema", visit)
+	visitSchema(media.Schema, "schema", at, visit)
+	visitSchema(media.ItemSchema, "itemSchema", at, visit)
 	for name, enc := range media.Encoding {
-		forEachEncodingSchema(enc, fmt.Sprintf("%s.encoding.%s", path, name), visit, nil, 0)
+		at.Child("encoding", name)
+		forEachEncodingSchema(enc, at, visit, nil, 0)
+		at.Pop()
 	}
-	forEachEncodingSchema(media.ItemEncoding, path+".itemEncoding", visit, nil, 0)
+	if media.ItemEncoding != nil {
+		at.Field("itemEncoding")
+		forEachEncodingSchema(media.ItemEncoding, at, visit, nil, 0)
+		at.Pop()
+	}
 	for i, enc := range media.PrefixEncoding {
-		forEachEncodingSchema(enc, fmt.Sprintf("%s.prefixEncoding[%d]", path, i), visit, nil, 0)
+		at.At("prefixEncoding", i)
+		forEachEncodingSchema(enc, at, visit, nil, 0)
+		at.Pop()
 	}
 }
 
 // forEachEncodingSchema reaches the Header Objects an Encoding carries. The
 // visited set and depth bound match detectOAS32EncodingFeatures, because Convert
 // takes the caller's document rather than a parsed one.
-func forEachEncodingSchema(enc *parser.Encoding, path string, visit schemaVisitor, visited map[*parser.Encoding]bool, depth int) {
+func forEachEncodingSchema(enc *parser.Encoding, at *docpath.Path, visit schemaVisitor, visited map[*parser.Encoding]bool, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return
 	}
 
 	for name, header := range enc.Headers {
-		forEachHeaderSchema(header, fmt.Sprintf("%s.headers.%s", path, name), visit)
+		at.Child("headers", name)
+		forEachHeaderSchema(header, at, visit)
+		at.Pop()
 	}
 
 	// An encoding that does not nest cannot repeat, so it allocates no visited set.
@@ -182,17 +252,29 @@ func forEachEncodingSchema(enc *parser.Encoding, path string, visit schemaVisito
 	visited[enc] = true
 
 	for name, nested := range enc.Encoding {
-		forEachEncodingSchema(nested, fmt.Sprintf("%s.encoding.%s", path, name), visit, visited, depth+1)
+		at.Child("encoding", name)
+		forEachEncodingSchema(nested, at, visit, visited, depth+1)
+		at.Pop()
 	}
-	forEachEncodingSchema(enc.ItemEncoding, path+".itemEncoding", visit, visited, depth+1)
+	if enc.ItemEncoding != nil {
+		at.Field("itemEncoding")
+		forEachEncodingSchema(enc.ItemEncoding, at, visit, visited, depth+1)
+		at.Pop()
+	}
 	for i, nested := range enc.PrefixEncoding {
-		forEachEncodingSchema(nested, fmt.Sprintf("%s.prefixEncoding[%d]", path, i), visit, visited, depth+1)
+		at.At("prefixEncoding", i)
+		forEachEncodingSchema(nested, at, visit, visited, depth+1)
+		at.Pop()
 	}
 }
 
-func visitSchema(schema *parser.Schema, path string, visit schemaVisitor) {
+// visitSchema visits schema, held in field of the object at locates, when
+// there is one.
+func visitSchema(schema *parser.Schema, field string, at *docpath.Path, visit schemaVisitor) {
 	if schema == nil {
 		return
 	}
-	visit(schema, path)
+	at.Field(field)
+	visit(schema, at.String())
+	at.Pop()
 }

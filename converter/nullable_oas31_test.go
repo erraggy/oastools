@@ -3,7 +3,6 @@
 package converter
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -273,42 +272,17 @@ components:
 // that a new field able to hold a subschema fails here until the walk reaches
 // it. Each field gets one nullable child.
 func TestNullableRewrittenUnderEverySchemaKeyword(t *testing.T) {
-	schemaType := reflect.TypeFor[*parser.Schema]()
-	// Fields typed `any` that hold a schema; the others hold plain values.
-	schemaOrBool := []string{"AdditionalItems", "AdditionalProperties", "Items", "UnevaluatedItems", "UnevaluatedProperties"}
-
-	for _, field := range reflect.VisibleFields(reflect.TypeFor[parser.Schema]()) {
-		child := &parser.Schema{Type: "string", Nullable: true}
-		root := &parser.Schema{}
-		value := reflect.ValueOf(root).Elem().FieldByIndex(field.Index)
-		keyword, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-
-		var want string
-		switch {
-		case field.Type == schemaType:
-			value.Set(reflect.ValueOf(child))
-			want = "root." + keyword
-		case field.Type == reflect.TypeFor[[]*parser.Schema]():
-			value.Set(reflect.ValueOf([]*parser.Schema{child}))
-			want = "root." + keyword + "[0]"
-		case field.Type == reflect.TypeFor[map[string]*parser.Schema]():
-			value.Set(reflect.ValueOf(map[string]*parser.Schema{"a.b": child}))
-			want = "root." + keyword + ".a.b"
-		case slices.Contains(schemaOrBool, field.Name):
-			value.Set(reflect.ValueOf(child))
-			want = "root." + keyword
-		default:
-			continue
-		}
-
-		t.Run(field.Name, func(t *testing.T) {
+	for _, tt := range schemaKeywordCases(func() *parser.Schema {
+		return &parser.Schema{Type: "string", Nullable: true}
+	}) {
+		t.Run(tt.field, func(t *testing.T) {
 			result := &ConversionResult{TargetVersion: "3.1.0"}
-			New().rewriteNullable(root, result, "root")
+			New().rewriteNullable(tt.root, result, "root")
 
-			assert.False(t, child.Nullable)
-			assert.Equal(t, []any{"string", "null"}, child.Type)
+			assert.False(t, tt.child.Nullable)
+			assert.Equal(t, []any{"string", "null"}, tt.child.Type)
 			require.Len(t, result.Issues, 1)
-			assert.Equal(t, want, result.Issues[0].Path)
+			assert.Equal(t, tt.want, result.Issues[0].Path)
 		})
 	}
 }

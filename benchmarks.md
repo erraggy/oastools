@@ -73,7 +73,7 @@ Install `benchstat` with `go install golang.org/x/perf/cmd/benchstat@latest`.
 
 ### Corpus benchmarks
 
-The `BenchmarkCorpus_*` benchmarks in parser, validator, fixer, differ and joiner carry `//go:build corpus`, so a plain `go test -bench` skips them without a message. They read real public documents from `testdata/corpus`, which `make corpus-download` fetches. Run them with `make bench-corpus` (or `go test -tags=corpus -bench=BenchmarkCorpus ./parser`). They use a lot of memory: parsing the largest documents allocates gigabytes per operation.
+The `BenchmarkCorpus_*` benchmarks in parser, validator, fixer, differ, joiner and converter carry `//go:build corpus`, so a plain `go test -bench` skips them without a message. They read real public documents from `testdata/corpus`, which `make corpus-download` fetches. Run them with `make bench-corpus` (or `go test -tags=corpus -bench=BenchmarkCorpus ./parser`). They use a lot of memory: parsing the largest documents allocates gigabytes per operation.
 
 ## Measured results
 

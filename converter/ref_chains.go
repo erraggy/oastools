@@ -4,6 +4,8 @@
 
 package converter
 
+import "slices"
+
 // chainEnd is where a chain of references ends.
 type chainEnd[T any] struct {
 	// target is the object reached, which is not a reference. It is nil for a
@@ -21,11 +23,19 @@ type chainEnd[T any] struct {
 // follows chains without remembering them.
 type chainEnds[T any] map[*T]chainEnd[T]
 
+// chainScanLength is how many links follow keeps in a list it searches before
+// it builds a set of them. A document's chains are a link or two long, so most
+// follows build no set at all.
+const chainScanLength = 8
+
 // follow returns where the chain starting at node ends. link reads an object's
 // $ref and description, and next finds what a $ref names.
 func (ends chainEnds[T]) follow(node *T, link func(*T) (ref, description string), next func(ref string) (*T, bool)) chainEnd[T] {
 	var end chainEnd[T]
-	var walked []*T
+	// walked lists every reference followed, in order, and seen holds the same
+	// references once the list is too long to search.
+	var first [chainScanLength]*T
+	walked := first[:0]
 	var seen map[*T]bool
 	for node != nil {
 		if known, ok := ends[node]; ok {
@@ -37,14 +47,19 @@ func (ends chainEnds[T]) follow(node *T, link func(*T) (ref, description string)
 			end.target = node
 			break
 		}
-		if seen[node] {
+		if seen != nil && seen[node] || seen == nil && slices.Contains(walked, node) {
 			break
 		}
-		if seen == nil {
-			seen = make(map[*T]bool)
-		}
-		seen[node] = true
 		walked = append(walked, node)
+		switch {
+		case seen != nil:
+			seen[node] = true
+		case len(walked) > chainScanLength:
+			seen = make(map[*T]bool, 2*len(walked))
+			for _, w := range walked {
+				seen[w] = true
+			}
+		}
 		named, ok := next(ref)
 		if !ok {
 			end.unfollowed = ref

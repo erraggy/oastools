@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -45,7 +46,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 
 	// For OAS 3.1+, convert boolean exclusiveMaximum/exclusiveMinimum to numeric form
 	if c.isOAS31OrLater(targetVersion) {
-		fixSchemaExclusiveMinMaxForOAS31(c, converted, result, path, make(map[*parser.Schema]bool))
+		fixSchemaExclusiveMinMaxForOAS31(c, converted, result, path)
 		tupleToPrefixItems(c, converted, result, path)
 	} else {
 		tupleForOAS30(c, converted, result, path, draft4Tuple)
@@ -341,8 +342,21 @@ func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *Conv
 // fixSchemaExclusiveMinMaxForOAS31 recursively converts boolean exclusiveMaximum/exclusiveMinimum
 // to OAS 3.1+ numeric semantics (number replaces boolean+maximum pair).
 // Schemas with a $ref are skipped -- they are resolved separately.
-// When result is non-nil, warnings are emitted for malformed constraints (true with no bound).
-func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, path string, visited map[*parser.Schema]bool) {
+// Warnings are emitted for malformed constraints (true with no bound).
+func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+	if schema == nil {
+		return
+	}
+	fixExclusiveBoundsOAS31(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool))
+}
+
+// fixExclusiveBoundsOAS31 is fixSchemaExclusiveMinMaxForOAS31 for the schema at
+// locates under base, written out only for a warning.
+//
+// It walks the subschema keywords itself rather than through walkSchemasTrail
+// because it leaves a schema holding a $ref, and everything below it, alone,
+// and visits a schema reached more than once only the first time.
+func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] || schema.Ref != "" {
 		return
 	}
@@ -353,11 +367,9 @@ func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, resul
 			schema.ExclusiveMaximum = *schema.Maximum
 			schema.Maximum = nil
 		} else if v {
-			if result != nil {
-				c.addIssueWithContext(result, path,
-					"Schema has 'exclusiveMaximum: true' but no 'maximum' value; constraint dropped in OAS 3.1 conversion",
-					"Add a 'maximum' value to preserve this exclusive boundary in OAS 3.1")
-			}
+			c.addIssueWithContext(result, at.Under(base),
+				"Schema has 'exclusiveMaximum: true' but no 'maximum' value; constraint dropped in OAS 3.1 conversion",
+				"Add a 'maximum' value to preserve this exclusive boundary in OAS 3.1")
 			schema.ExclusiveMaximum = nil
 		} else {
 			// false -- remove the no-op keyword
@@ -369,63 +381,64 @@ func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, resul
 			schema.ExclusiveMinimum = *schema.Minimum
 			schema.Minimum = nil
 		} else if v {
-			if result != nil {
-				c.addIssueWithContext(result, path,
-					"Schema has 'exclusiveMinimum: true' but no 'minimum' value; constraint dropped in OAS 3.1 conversion",
-					"Add a 'minimum' value to preserve this exclusive boundary in OAS 3.1")
-			}
+			c.addIssueWithContext(result, at.Under(base),
+				"Schema has 'exclusiveMinimum: true' but no 'minimum' value; constraint dropped in OAS 3.1 conversion",
+				"Add a 'minimum' value to preserve this exclusive boundary in OAS 3.1")
 			schema.ExclusiveMinimum = nil
 		} else {
 			schema.ExclusiveMinimum = nil
 		}
 	}
 
-	for name, s := range schema.Properties {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.properties.%s", path, name), visited)
+	named := func(keyword string, schemas map[string]*parser.Schema) {
+		for name, s := range schemas {
+			at.Child(keyword, name)
+			fixExclusiveBoundsOAS31(c, s, result, base, at, visited)
+			at.Pop()
+		}
 	}
-	for pattern, s := range schema.PatternProperties {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.patternProperties.%s", path, pattern), visited)
+	listed := func(keyword string, schemas []*parser.Schema) {
+		for i, s := range schemas {
+			at.At(keyword, i)
+			fixExclusiveBoundsOAS31(c, s, result, base, at, visited)
+			at.Pop()
+		}
 	}
-	for i, s := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, path+".additionalProperties"+schemautil.IndexSuffix(i), visited)
+	schemaOrBool := func(keyword string, value any) {
+		for i, s := range schemautil.SchemaOrBoolSchemas(value) {
+			at.At(keyword, i)
+			fixExclusiveBoundsOAS31(c, s, result, base, at, visited)
+			at.Pop()
+		}
 	}
-	for i, s := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, path+".items"+schemautil.IndexSuffix(i), visited)
+	single := func(keyword string, s *parser.Schema) {
+		if s != nil {
+			at.Field(keyword)
+			fixExclusiveBoundsOAS31(c, s, result, base, at, visited)
+			at.Pop()
+		}
 	}
-	for i, s := range schema.AllOf {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.allOf[%d]", path, i), visited)
-	}
-	for i, s := range schema.AnyOf {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.anyOf[%d]", path, i), visited)
-	}
-	for i, s := range schema.OneOf {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.oneOf[%d]", path, i), visited)
-	}
-	fixSchemaExclusiveMinMaxForOAS31(c, schema.Not, result, path+".not", visited)
-	for i, s := range schemautil.SchemaOrBoolSchemas(schema.AdditionalItems) {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, path+".additionalItems"+schemautil.IndexSuffix(i), visited)
-	}
-	for i, s := range schema.PrefixItems {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.prefixItems[%d]", path, i), visited)
-	}
-	fixSchemaExclusiveMinMaxForOAS31(c, schema.Contains, result, path+".contains", visited)
-	fixSchemaExclusiveMinMaxForOAS31(c, schema.PropertyNames, result, path+".propertyNames", visited)
-	for name, s := range schema.DependentSchemas {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.dependentSchemas.%s", path, name), visited)
-	}
-	for i, s := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedProperties) {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, path+".unevaluatedProperties"+schemautil.IndexSuffix(i), visited)
-	}
-	for i, s := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedItems) {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, path+".unevaluatedItems"+schemautil.IndexSuffix(i), visited)
-	}
-	fixSchemaExclusiveMinMaxForOAS31(c, schema.ContentSchema, result, path+".contentSchema", visited)
-	fixSchemaExclusiveMinMaxForOAS31(c, schema.If, result, path+".if", visited)
-	fixSchemaExclusiveMinMaxForOAS31(c, schema.Then, result, path+".then", visited)
-	fixSchemaExclusiveMinMaxForOAS31(c, schema.Else, result, path+".else", visited)
-	for name, s := range schema.Defs {
-		fixSchemaExclusiveMinMaxForOAS31(c, s, result, fmt.Sprintf("%s.$defs.%s", path, name), visited)
-	}
+
+	named("properties", schema.Properties)
+	named("patternProperties", schema.PatternProperties)
+	schemaOrBool(fieldAdditionalProperties, schema.AdditionalProperties)
+	schemaOrBool(fieldItems, schema.Items)
+	listed("allOf", schema.AllOf)
+	listed("anyOf", schema.AnyOf)
+	listed("oneOf", schema.OneOf)
+	single("not", schema.Not)
+	schemaOrBool(fieldAdditionalItems, schema.AdditionalItems)
+	listed(fieldPrefixItems, schema.PrefixItems)
+	single("contains", schema.Contains)
+	single("propertyNames", schema.PropertyNames)
+	named("dependentSchemas", schema.DependentSchemas)
+	schemaOrBool(fieldUnevaluatedProperties, schema.UnevaluatedProperties)
+	schemaOrBool(fieldUnevaluatedItems, schema.UnevaluatedItems)
+	single("contentSchema", schema.ContentSchema)
+	single("if", schema.If)
+	single("then", schema.Then)
+	single("else", schema.Else)
+	named("$defs", schema.Defs)
 }
 
 // convertOAS3SchemaToOAS2 converts an OAS 3.x schema to OAS 2.0 format
@@ -435,7 +448,7 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 	}
 
 	// Recursively detect OAS 3.x features in the original schema (read-only traversal)
-	walkSchemaFeatures(c, schema, result, path, make(map[*parser.Schema]bool))
+	walkSchemaFeatures(c, schema, result, path)
 
 	return c.rewriteOAS3SchemaToOAS2(schema, result, path)
 }
@@ -445,7 +458,7 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 // declaration leaves behind the members that use them.
 func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
 	declared := c.inlineSchema(source, subject, result, path)
-	walkSchemaFeatures(c, source, result, path+".schema", make(map[*parser.Schema]bool))
+	walkSchemaFeatures(c, source, result, path+".schema")
 	if declared == nil {
 		return nil
 	}
@@ -571,36 +584,46 @@ func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionR
 
 // detectOAS3SchemaFeatures checks a single schema for OAS 3.x-only features
 // that are incompatible with OAS 2.0 and records issues in the conversion result.
-func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+// The schema is the one at locates under base, written out at the first issue.
+func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path) {
+	var written bool
+	var path string
+	where := func() string {
+		if !written {
+			path, written = at.Under(base), true
+		}
+		return path
+	}
+
 	// Check for nullable (OAS 3.0+)
 	if schema.Nullable {
-		c.addIssueWithContext(result, path, "Schema uses 'nullable' which is OAS 3.0+",
+		c.addIssueWithContext(result, where(), "Schema uses 'nullable' which is OAS 3.0+",
 			"Consider using 'x-nullable' extension for OAS 2.0 compatibility")
 	}
 
 	// Check for writeOnly (OAS 3.0+)
 	if schema.WriteOnly {
-		c.addIssueWithContext(result, path, "Schema uses 'writeOnly' which is OAS 3.0+",
+		c.addIssueWithContext(result, where(), "Schema uses 'writeOnly' which is OAS 3.0+",
 			"Consider using 'x-write-only' extension for OAS 2.0 compatibility")
 	}
 
 	// Check for deprecated on schemas (OAS 3.0+)
 	if schema.Deprecated {
-		c.addIssueWithContext(result, path, "Schema uses 'deprecated' which is OAS 3.0+",
+		c.addIssueWithContext(result, where(), "Schema uses 'deprecated' which is OAS 3.0+",
 			"Consider using 'x-deprecated' extension for OAS 2.0 compatibility")
 	}
 
 	// Check for if/then/else (JSON Schema 2020-12, OAS 3.1+)
 	if schema.If != nil {
-		c.addIssueWithContext(result, path, "Schema uses 'if' which is OAS 3.1+ (JSON Schema 2020-12)",
+		c.addIssueWithContext(result, where(), "Schema uses 'if' which is OAS 3.1+ (JSON Schema 2020-12)",
 			"Conditional schema composition has no OAS 2.0 equivalent")
 	}
 	if schema.Then != nil {
-		c.addIssueWithContext(result, path, "Schema uses 'then' which is OAS 3.1+ (JSON Schema 2020-12)",
+		c.addIssueWithContext(result, where(), "Schema uses 'then' which is OAS 3.1+ (JSON Schema 2020-12)",
 			"Conditional schema composition has no OAS 2.0 equivalent")
 	}
 	if schema.Else != nil {
-		c.addIssueWithContext(result, path, "Schema uses 'else' which is OAS 3.1+ (JSON Schema 2020-12)",
+		c.addIssueWithContext(result, where(), "Schema uses 'else' which is OAS 3.1+ (JSON Schema 2020-12)",
 			"Conditional schema composition has no OAS 2.0 equivalent")
 	}
 
@@ -610,13 +633,13 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 
 	// Check for contains (JSON Schema 2020-12, OAS 3.1+)
 	if schema.Contains != nil {
-		c.addIssueWithContext(result, path, "Schema uses 'contains' which is OAS 3.1+ (JSON Schema 2020-12)",
+		c.addIssueWithContext(result, where(), "Schema uses 'contains' which is OAS 3.1+ (JSON Schema 2020-12)",
 			"Array containment validation has no OAS 2.0 equivalent")
 	}
 
 	// Check for propertyNames (JSON Schema 2020-12, OAS 3.1+)
 	if schema.PropertyNames != nil {
-		c.addIssueWithContext(result, path, "Schema uses 'propertyNames' which is OAS 3.1+ (JSON Schema 2020-12)",
+		c.addIssueWithContext(result, where(), "Schema uses 'propertyNames' which is OAS 3.1+ (JSON Schema 2020-12)",
 			"Property name validation has no OAS 2.0 equivalent")
 	}
 }
@@ -626,7 +649,16 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 // identity-based cycle detection using schema pointer identity. A referenced
 // definition is checked separately at the top level, so a $ref is not followed.
 // What stands beside one is checked from OAS 3.1, which applies it.
-func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string, visited map[*parser.Schema]bool) {
+func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+	if schema == nil {
+		return
+	}
+	walkSchemaFeaturesAt(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool))
+}
+
+// walkSchemaFeaturesAt is walkSchemaFeatures for the schema at locates under
+// base, written out only for an issue.
+func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] {
 		return
 	}
@@ -638,78 +670,71 @@ func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionR
 	}
 
 	// Detect OAS 3.x features on the current schema
-	detectOAS3SchemaFeatures(c, schema, result, path)
+	detectOAS3SchemaFeatures(c, schema, result, base, at)
 
-	// Recursively walk nested schemas in properties
-	for name, propSchema := range schema.Properties {
-		walkSchemaFeatures(c, propSchema, result, fmt.Sprintf("%s.properties.%s", path, name), visited)
+	named := func(keyword string, schemas map[string]*parser.Schema) {
+		for name, s := range schemas {
+			at.Child(keyword, name)
+			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			at.Pop()
+		}
+	}
+	listed := func(keyword string, schemas []*parser.Schema) {
+		for i, s := range schemas {
+			at.At(keyword, i)
+			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			at.Pop()
+		}
+	}
+	schemaOrBool := func(keyword string, value any) {
+		for i, s := range schemautil.SchemaOrBoolSchemas(value) {
+			at.At(keyword, i)
+			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			at.Pop()
+		}
+	}
+	single := func(keyword string, s *parser.Schema) {
+		if s != nil {
+			at.Field(keyword)
+			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			at.Pop()
+		}
 	}
 
-	for pattern, propSchema := range schema.PatternProperties {
-		walkSchemaFeatures(c, propSchema, result, fmt.Sprintf("%s.patternProperties.%s", path, pattern), visited)
-	}
+	named("properties", schema.Properties)
+	named("patternProperties", schema.PatternProperties)
 
 	// Schema-or-bool fields
-	for i, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		walkSchemaFeatures(c, addProps, result, fmt.Sprintf("%s.additionalProperties%s", path, schemautil.IndexSuffix(i)), visited)
-	}
-
-	for i, items := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		walkSchemaFeatures(c, items, result, fmt.Sprintf("%s.items%s", path, schemautil.IndexSuffix(i)), visited)
-	}
+	schemaOrBool(fieldAdditionalProperties, schema.AdditionalProperties)
+	schemaOrBool(fieldItems, schema.Items)
 
 	// Composition keywords
-	for i, subSchema := range schema.AllOf {
-		walkSchemaFeatures(c, subSchema, result, fmt.Sprintf("%s.allOf[%d]", path, i), visited)
-	}
-
-	for i, subSchema := range schema.AnyOf {
-		walkSchemaFeatures(c, subSchema, result, fmt.Sprintf("%s.anyOf[%d]", path, i), visited)
-	}
-
-	for i, subSchema := range schema.OneOf {
-		walkSchemaFeatures(c, subSchema, result, fmt.Sprintf("%s.oneOf[%d]", path, i), visited)
-	}
-
-	walkSchemaFeatures(c, schema.Not, result, fmt.Sprintf("%s.not", path), visited)
+	listed("allOf", schema.AllOf)
+	listed("anyOf", schema.AnyOf)
+	listed("oneOf", schema.OneOf)
+	single("not", schema.Not)
 
 	// Array-related keywords
-	for i, addItems := range schemautil.SchemaOrBoolSchemas(schema.AdditionalItems) {
-		walkSchemaFeatures(c, addItems, result, fmt.Sprintf("%s.additionalItems%s", path, schemautil.IndexSuffix(i)), visited)
-	}
-
-	for i, prefixItem := range schema.PrefixItems {
-		walkSchemaFeatures(c, prefixItem, result, fmt.Sprintf("%s.prefixItems[%d]", path, i), visited)
-	}
-
-	walkSchemaFeatures(c, schema.Contains, result, fmt.Sprintf("%s.contains", path), visited)
+	schemaOrBool(fieldAdditionalItems, schema.AdditionalItems)
+	listed(fieldPrefixItems, schema.PrefixItems)
+	single("contains", schema.Contains)
 
 	// Object validation keywords
-	walkSchemaFeatures(c, schema.PropertyNames, result, fmt.Sprintf("%s.propertyNames", path), visited)
-
-	for name, depSchema := range schema.DependentSchemas {
-		walkSchemaFeatures(c, depSchema, result, fmt.Sprintf("%s.dependentSchemas.%s", path, name), visited)
-	}
+	single("propertyNames", schema.PropertyNames)
+	named("dependentSchemas", schema.DependentSchemas)
 
 	// JSON Schema 2020-12 unevaluated keywords
-	for i, unevalProps := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedProperties) {
-		walkSchemaFeatures(c, unevalProps, result, fmt.Sprintf("%s.unevaluatedProperties%s", path, schemautil.IndexSuffix(i)), visited)
-	}
-
-	for i, unevalItems := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedItems) {
-		walkSchemaFeatures(c, unevalItems, result, fmt.Sprintf("%s.unevaluatedItems%s", path, schemautil.IndexSuffix(i)), visited)
-	}
+	schemaOrBool(fieldUnevaluatedProperties, schema.UnevaluatedProperties)
+	schemaOrBool(fieldUnevaluatedItems, schema.UnevaluatedItems)
 
 	// JSON Schema 2020-12 content keywords
-	walkSchemaFeatures(c, schema.ContentSchema, result, fmt.Sprintf("%s.contentSchema", path), visited)
+	single("contentSchema", schema.ContentSchema)
 
 	// Conditional keywords
-	walkSchemaFeatures(c, schema.If, result, fmt.Sprintf("%s.if", path), visited)
-	walkSchemaFeatures(c, schema.Then, result, fmt.Sprintf("%s.then", path), visited)
-	walkSchemaFeatures(c, schema.Else, result, fmt.Sprintf("%s.else", path), visited)
+	single("if", schema.If)
+	single("then", schema.Then)
+	single("else", schema.Else)
 
 	// Schema definitions
-	for name, defSchema := range schema.Defs {
-		walkSchemaFeatures(c, defSchema, result, fmt.Sprintf("%s.$defs.%s", path, name), visited)
-	}
+	named("$defs", schema.Defs)
 }
