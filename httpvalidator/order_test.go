@@ -587,6 +587,33 @@ paths: {}
 			wantErrors:   []string{"v", "v.a"},
 			wantMessages: []string{"allOf[0] validation failed", `expected type integer but got string`},
 		},
+		{
+			// Two messages at one path that differ in an index come in index
+			// order, as two paths do.
+			name: "allOf failures at one path in index order",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+`,
+			validate: func(_ *Validator, _ *parser.ParseResult) outcome {
+				branches := make([]*parser.Schema, 11)
+				for i := range branches {
+					branches[i] = &parser.Schema{}
+				}
+				branches[2] = &parser.Schema{Type: "integer"}
+				branches[10] = &parser.Schema{Type: "boolean"}
+				errs := NewSchemaValidator().Validate("x", &parser.Schema{AllOf: branches}, "v")
+				return outcome{valid: len(errs) == 0, errors: errs}
+			},
+			wantErrors: []string{"v", "v", "v", "v"},
+			wantMessages: []string{
+				"allOf[2] validation failed",
+				"allOf[10] validation failed",
+				"expected type boolean but got string",
+				"expected type integer but got string",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
