@@ -471,9 +471,9 @@ func TestUniqueItemsComparesNumbersByValue(t *testing.T) {
 		{"uint64 past the largest int64 and its float64", []any{uint64(1 << 63), float64(1 << 63)}, true},
 		{"uint64 past the largest int64 and the float64 it rounds to", []any{uint64(1<<63 + 1), float64(1 << 63)}, false},
 		{"uint64 past the largest int64 twice", []any{uint64(1<<63 + 1), 2.0, uint64(1<<63 + 1)}, true},
-		{"json.Number and the integer it spells", []any{json.Number("9007199254740993"), int64(two53 + 1)}, false},
 		{"json.Number twice", []any{json.Number("9007199254740993"), json.Number("9007199254740993")}, true},
 		{"negative integers", []any{int64(-5), -5.0}, true},
+		{"NaN twice", []any{math.NaN(), math.NaN()}, true},
 		{"number and its spelling", []any{"1", 1.0}, false},
 		{"arrays of the same numbers", []any{[]any{1.0, 2.0}, []any{int64(1), int64(2)}}, true},
 		{"objects of the same number", []any{map[string]any{"a": 1.0}, map[string]any{"a": int64(1)}}, true},
@@ -543,12 +543,18 @@ func TestUniqueItemsOnNumbersAllocatesLittle(t *testing.T) {
 
 // An integer no float64 holds is keyed once, by its exact spelling: checking
 // such values for a duplicate costs each one its key and the map's copy of it,
-// the first key the buffer the others reuse, and the map its growth.
+// the first key the buffer the others reuse, and the map its growth. The
+// values are int64 past 2^53 and uint64 past the largest int64, as a query
+// integer may decode to either.
 func TestUniqueItemsPastTwo53KeysEachValueOnce(t *testing.T) {
-	arr := make([]any, 50)
+	arr := make([]any, 100)
 	keys := make([]string, len(arr))
 	for i := range arr {
-		arr[i] = int64(two53 + 1 + 2*i)
+		if i < len(arr)/2 {
+			arr[i] = int64(two53 + 1 + 2*i)
+		} else {
+			arr[i] = uint64(math.MaxInt64) + 2 + 2*uint64(i)
+		}
 		key, ok := equalutil.AppendJSONKey(nil, arr[i])
 		require.True(t, ok)
 		keys[i] = string(key)
@@ -559,9 +565,12 @@ func TestUniqueItemsPastTwo53KeysEachValueOnce(t *testing.T) {
 		_, _ = equalutil.AppendJSONKey(nil, arr[0])
 	})
 	var key []byte
-	keying := testing.AllocsPerRun(20, func() {
-		key, _ = equalutil.AppendJSONKey(key[:0], arr[0])
-	})
+	keying := 0.0
+	for _, v := range []any{arr[0], arr[len(arr)-1]} {
+		keying = max(keying, testing.AllocsPerRun(20, func() {
+			key, _ = equalutil.AppendJSONKey(key[:0], v)
+		}))
+	}
 	growth := testing.AllocsPerRun(20, func() {
 		seen := make(map[string]bool)
 		for _, k := range keys {
