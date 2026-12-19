@@ -13,6 +13,23 @@
   - Good: `Fixed in commit 1f3eb93` → clickable
   - Bad: `Fixed in commit \`1f3eb93\`` → not clickable
 
+## Determinism
+
+> **Anything that requires deterministic results or output MUST NOT depend on map order.** Go randomizes the order a `range` over a map visits its keys, on purpose and on every run.
+
+That covers more than what is printed:
+
+- the order of issues, warnings, and anything written to a document or a generated file
+- which of several items wins when only some fit: a limit, a cache slot, a first match, a `break` out of the loop
+- which site a message names ("first at", "conflicts with")
+- what a memoized or cached value holds when several callers share its key, including an error remembered for all of them
+- a generated name, a counter, or an index handed out as items are visited
+- anything a call leaves behind in an object that is used again
+
+Range sorted keys (`maputil.SortedKeys(m)`, one allocation), or collect and sort the result by an order with no ties. A map range is fine only where no outcome can tell the orders apart: filling another map, summing, a membership test.
+
+A test that passes once proves nothing here. Run the case 50 times, or through `-count`, and require one distinct outcome. Twice this was missed by tests comparing a result with itself (#656, and again in the pull request that fixed it, #834).
+
 ## Quick Reference
 
 - `make check` before committing

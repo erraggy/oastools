@@ -86,6 +86,8 @@ If you **disagree** with a finding:
 
 ### Code Style
 
+**Determinism:** Anything that requires deterministic results or output MUST NOT depend on map order. Go randomizes it on every run. Before writing `for k, v := range m`, ask what the loop decides: an order, which item wins a limit or a cache slot, which site a message names, what a shared cached value holds, a generated name, state left in an object that is used again. If it decides anything, range `maputil.SortedKeys(m)` or sort the result, and test it with repeated runs that require one distinct outcome.
+
 **Functional Options Pattern:**
 
 ```go

@@ -163,6 +163,7 @@ For documentation-only changes, only items 3, 6, and 7 apply.
 4. **Deep copy:** Never mutate source documents - use generated `DeepCopy()` methods (e.g., `doc.DeepCopy()`), never JSON marshal/unmarshal
 5. **Operation-level overrides:** Check operation-level fields before falling back to document-level
 6. **Version features:** Explicitly handle version-specific features during conversion
+7. **Map order:** Anything that requires deterministic results or output MUST NOT depend on map order. Go randomizes it on every run. That includes which item wins a limit or a cache slot, which site a message names, and what a shared cached value holds, not only what is printed. Range `maputil.SortedKeys(m)` or sort the result; see "Determinism" in [CLAUDE.md](CLAUDE.md)
 
 ## Architecture
 
