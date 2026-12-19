@@ -339,7 +339,9 @@ func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpa
 		return
 	}
 	// A request body converted to OAS 2.0 has these reported as dropped already.
-	if !c.reportedMedia[mt] {
+	// The path is written out only when there is something to report.
+	sequential := mt.ItemSchema != nil || mt.ItemEncoding != nil || len(mt.PrefixEncoding) > 0
+	if sequential && (c.reportedMedia == nil || !c.reportedMedia[at.String()]) {
 		if mt.ItemSchema != nil {
 			report(at, "itemSchema")
 		}

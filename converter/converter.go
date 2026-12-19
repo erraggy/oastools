@@ -168,9 +168,11 @@ type Converter struct {
 	// moved is the deep $refs of the conversion in progress, nil when it has
 	// none.
 	moved *movedRefs
-	// reportedMedia holds the request body media types whose OAS 3.2 fields the
-	// conversion to OAS 2.0 in progress has reported as dropped.
-	reportedMedia map[*parser.MediaType]bool
+	// reportedMedia holds the paths of the request body media types whose OAS
+	// 3.2 fields the conversion to OAS 2.0 in progress has reported as dropped.
+	// A path rather than the object, since one built in Go may be shared with a
+	// site whose fields are not reported that way.
+	reportedMedia map[string]bool
 	// deep reads what the deep $refs of the conversion in progress name, nil when
 	// it has none.
 	deep *deepTargets
