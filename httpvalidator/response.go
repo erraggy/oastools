@@ -166,7 +166,7 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 		if len(lines) == 0 {
 			if headerDef.Required {
 				result.addError(
-					fmt.Sprintf("response.header.%s", headerName),
+					"response.header."+headerName,
 					fmt.Sprintf("required response header %q is missing", headerName),
 					SeverityError,
 				)
@@ -205,7 +205,7 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 		value := NewParamDeserializer().deserializeHeaderLines(lines, param)
 
 		// Redacted, as request headers are: either may carry a credential.
-		errors := v.sensitiveSchemaValidator.Validate(value, schema, fmt.Sprintf("response.header.%s", headerName))
+		errors := v.sensitiveSchemaValidator.Validate(value, schema, "response.header."+headerName)
 		for _, err := range errors {
 			result.addError(err.Path, err.Message, err.Severity)
 		}

@@ -134,4 +134,14 @@
 //   - Object constraints (required, properties, additionalProperties)
 //   - Composition (allOf, anyOf, oneOf)
 //   - Nullable fields (OAS 2.0 x-nullable, OAS 3.0 nullable, OAS 3.1 type arrays)
+//
+// A number is compared with its bounds and divided by multipleOf without
+// rounding. A JSON body is decoded with float64 numbers, though, so an integer
+// past 2^53 in a body is rounded before it is checked, and a bound within that
+// rounding cannot tell the two apart, while an integer parameter is read from
+// its text exactly:
+//
+//	schema:  {type: integer, minimum: 9007199254740996}
+//	body:    9007199254740995      accepted, read as 9007199254740996
+//	query:   ?v=9007199254740995   refused, less than the minimum
 package httpvalidator

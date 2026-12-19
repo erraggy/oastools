@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -215,55 +216,39 @@ func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path s
 // validateNumber validates numeric constraints.
 func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path string) []ValidationError {
 	// A type-only schema costs nothing more, however many numbers it types.
-	// OAS 3.1 gives an exclusive bound as a number of its own; nil here for the
-	// 3.0 boolean form, which qualifies minimum or maximum instead.
-	var above, below *big.Float
-	if schema.ExclusiveMinimum != nil {
-		above = equalutil.ExactNumber(schema.ExclusiveMinimum)
-	}
-	if schema.ExclusiveMaximum != nil {
-		below = equalutil.ExactNumber(schema.ExclusiveMaximum)
-	}
 	if schema.Minimum == nil && schema.Maximum == nil && schema.MultipleOf == nil &&
-		above == nil && below == nil {
+		schema.ExclusiveMinimum == nil && schema.ExclusiveMaximum == nil {
 		return nil
 	}
 
 	var errors []ValidationError
 
-	// Named in messages after "value", and left out when redacting.
-	shown := ""
-	if !v.redactValues {
-		shown = fmt.Sprintf(" %v", n)
+	// shown names the value in messages after "value", and is empty when
+	// redacting. It is spelled only for a message, since a valid number has none.
+	shown := func() string {
+		if v.redactValues {
+			return ""
+		}
+		return fmt.Sprintf(" %v", n)
 	}
 
-	// Compared without rounding: a large integer has no float64 of its own.
-	// order is nil for NaN, which no bound rejects.
-	var exact *big.Float
-	if schema.Minimum != nil || schema.Maximum != nil || above != nil || below != nil {
-		exact = equalutil.ExactNumber(n)
-	}
-	order := func(bound float64) (int, bool) {
-		if exact == nil || math.IsNaN(bound) {
-			return 0, false
-		}
-		return exact.Cmp(big.NewFloat(bound)), true
-	}
+	// Each bound is compared without rounding: a large integer has no float64 of
+	// its own. ok is false for NaN, which no bound rejects.
 
 	// minimum
 	if schema.Minimum != nil {
 		excl := isExclusiveMinimum(schema)
-		cmp, ok := order(*schema.Minimum)
+		cmp, ok := compareToBound(n, *schema.Minimum)
 		if ok && excl && cmp <= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s must be greater than %v", shown, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), *schema.Minimum),
 				Severity: SeverityError,
 			})
 		} else if ok && !excl && cmp < 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s is less than minimum %v", shown, *schema.Minimum),
+				Message:  fmt.Sprintf("value%s is less than minimum %v", shown(), *schema.Minimum),
 				Severity: SeverityError,
 			})
 		}
@@ -272,35 +257,42 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// maximum
 	if schema.Maximum != nil {
 		excl := isExclusiveMaximum(schema)
-		cmp, ok := order(*schema.Maximum)
+		cmp, ok := compareToBound(n, *schema.Maximum)
 		if ok && excl && cmp >= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s must be less than %v", shown, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s must be less than %v", shown(), *schema.Maximum),
 				Severity: SeverityError,
 			})
 		} else if ok && !excl && cmp > 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s exceeds maximum %v", shown, *schema.Maximum),
+				Message:  fmt.Sprintf("value%s exceeds maximum %v", shown(), *schema.Maximum),
 				Severity: SeverityError,
 			})
 		}
 	}
 
-	if exact != nil && above != nil && exact.Cmp(above) <= 0 {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("value%s must be greater than %v", shown, schema.ExclusiveMinimum),
-			Severity: SeverityError,
-		})
+	// OAS 3.1 gives an exclusive bound as a number of its own. The 3.0 boolean
+	// form, which qualifies minimum or maximum instead, is no number, so it
+	// orders nothing here.
+	if schema.ExclusiveMinimum != nil {
+		if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
+			errors = append(errors, ValidationError{
+				Path:     path,
+				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), schema.ExclusiveMinimum),
+				Severity: SeverityError,
+			})
+		}
 	}
-	if exact != nil && below != nil && exact.Cmp(below) >= 0 {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("value%s must be less than %v", shown, schema.ExclusiveMaximum),
-			Severity: SeverityError,
-		})
+	if schema.ExclusiveMaximum != nil {
+		if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
+			errors = append(errors, ValidationError{
+				Path:     path,
+				Message:  fmt.Sprintf("value%s must be less than %v", shown(), schema.ExclusiveMaximum),
+				Severity: SeverityError,
+			})
+		}
 	}
 
 	// multipleOf
@@ -308,7 +300,7 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 		if !isMultipleOf(n, *schema.MultipleOf) {
 			errors = append(errors, ValidationError{
 				Path:     path,
-				Message:  fmt.Sprintf("value%s is not a multiple of %v", shown, *schema.MultipleOf),
+				Message:  fmt.Sprintf("value%s is not a multiple of %v", shown(), *schema.MultipleOf),
 				Severity: SeverityError,
 			})
 		}
@@ -351,13 +343,23 @@ func (v *SchemaValidator) validateArray(arr []any, schema *parser.Schema, path s
 	// items schema: the single-schema form constrains every element, while the
 	// OAS 2.0 tuple form constrains each position by the schema at its own
 	// index and hands the positions past its end to additionalItems.
+	// Each element's path is path[i], spelled in one buffer that keeps path.
+	var itemPath []byte
 	for i, item := range arr {
 		itemSchema := itemSchemaAt(schema, i)
 		if itemSchema == nil {
 			continue
 		}
-		itemPath := fmt.Sprintf("%s[%d]", path, i)
-		errors = append(errors, v.Validate(item, itemSchema, itemPath)...)
+		if itemPath == nil {
+			// Room for path, the brackets and the digits of the last index.
+			size := len(path) + 3
+			for last := len(arr) - 1; last >= 10; last /= 10 {
+				size++
+			}
+			itemPath = append(make([]byte, 0, size), path...)
+		}
+		itemPath = append(strconv.AppendInt(append(itemPath[:len(path)], '['), int64(i), 10), ']')
+		errors = append(errors, v.Validate(item, itemSchema, string(itemPath))...)
 	}
 
 	// additionalItems: false caps the array at the length of the tuple. The
@@ -445,6 +447,9 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 // 2^53 a whole number can be written to more digits than that spelling keeps, so
 // its exact binary value is accepted too.
 func isMultipleOf(n any, divisor float64) bool {
+	if multiple, decided := decimalMultiple(n, divisor); decided {
+		return multiple
+	}
 	return divides(decimalRat(divisor), decimalRat(n)) || divides(wholeRat(divisor), wholeRat(n))
 }
 
@@ -762,12 +767,45 @@ func isExclusiveMaximum(schema *parser.Schema) bool {
 	return false
 }
 
+// floatKey returns v as a float64 when v is a number other than NaN that a
+// float64 holds exactly, whatever its Go type.
+func floatKey(v any) (float64, bool) {
+	switch v.(type) {
+	case float64, float32, int, int64, int32, uint64:
+		// exactFloat decides every value of these types, so one it refuses is
+		// not read a second time.
+		f, exact := exactFloat(v)
+		return f, exact && !math.IsNaN(f)
+	}
+	n := equalutil.ExactNumber(v)
+	if n == nil {
+		return 0, false
+	}
+	f, accuracy := n.Float64()
+	return f, accuracy == big.Exact
+}
+
 // hasDuplicates reports whether two elements are the same JSON value.
 func hasDuplicates(arr []any) bool {
 	seen := make(map[string]bool) // unsized, as a duplicate may end the scan early
+	// A number a float64 holds exactly is keyed by that float64: two such
+	// numbers are the same JSON value exactly when they are equal float64
+	// values, and no other value is the same as one. Any other number, and NaN,
+	// is keyed as before.
+	var numbers map[float64]struct{}
 	var key []byte
 	var unkeyed []any
 	for _, item := range arr {
+		if f, exact := floatKey(item); exact {
+			if _, dup := numbers[f]; dup {
+				return true
+			}
+			if numbers == nil {
+				numbers = make(map[float64]struct{})
+			}
+			numbers[f] = struct{}{}
+			continue
+		}
 		var ok bool
 		if key, ok = equalutil.AppendJSONKey(key[:0], item); !ok {
 			if slices.ContainsFunc(unkeyed, func(other any) bool { return equalutil.JSONEqual(item, other) }) {
