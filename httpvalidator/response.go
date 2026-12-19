@@ -47,6 +47,7 @@ func (v *Validator) ValidateResponseData(req *http.Request, statusCode int, head
 	// Validate response
 	v.validateResponseParts(statusCode, headers, body, result.MatchedPath, operation, result, flags)
 
+	result.sortIssues()
 	return result, nil
 }
 

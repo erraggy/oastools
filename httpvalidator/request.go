@@ -93,10 +93,9 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 				deepValues := deserializer.DeserializeQueryParamsDeepObject(queryValues, name, param.Schema)
 				if len(deepValues) > 0 {
 					result.QueryParams[name] = deepValues
-					// Mark all related keys as processed
-					prefix := name + "["
+					// Mark the keys that named a property as processed
 					for key := range queryValues {
-						if strings.HasPrefix(key, prefix) {
+						if _, ok := deepObjectProperty(key, name); ok {
 							processed[key] = true
 						}
 					}

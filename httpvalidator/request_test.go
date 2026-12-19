@@ -429,6 +429,215 @@ paths:
 	})
 }
 
+// A deepObject key names a property only when it is exactly name[prop], so
+// f[a]x and f[a][b] name nothing: strict mode reports each as an unknown query
+// parameter, and otherwise it is ignored.
+func TestValidateQueryParams_DeepObjectKeyIsExactlyNameProp(t *testing.T) {
+	type issue struct{ path, message string }
+	tests := []struct {
+		name       string
+		spec       string
+		strict     bool
+		target     string
+		wantErrors []issue
+		wantParam  map[string]any
+	}{
+		{
+			name: "f[a] names the property a",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            required: [a]
+            properties:
+              a: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			strict:     true,
+			target:     "/items?f[a]=1",
+			wantErrors: []issue{},
+			wantParam:  map[string]any{"a": int64(1)},
+		},
+		{
+			name: "f[a]x in strict mode",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            required: [a]
+            properties:
+              a: {type: integer}
+              b: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			strict: true,
+			target: "/items?f[a]x=5&f[b]=2",
+			wantErrors: []issue{
+				{"query.f.a", `required property "a" is missing`},
+				{"query.f[a]x", `unknown query parameter "f[a]x"`},
+			},
+			wantParam: map[string]any{"b": int64(2)},
+		},
+		{
+			name: "f[a]x outside strict mode",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            required: [a]
+            properties:
+              a: {type: integer}
+              b: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			target:     "/items?f[a]x=5&f[b]=2",
+			wantErrors: []issue{{"query.f.a", `required property "a" is missing`}},
+			wantParam:  map[string]any{"b": int64(2)},
+		},
+		{
+			name: "f[a][b] in strict mode",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            required: [a]
+            properties:
+              a: {type: integer}
+              b: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			strict: true,
+			target: "/items?f[a][b]=5&f[b]=2",
+			wantErrors: []issue{
+				{"query.f.a", `required property "a" is missing`},
+				{"query.f[a][b]", `unknown query parameter "f[a][b]"`},
+			},
+			wantParam: map[string]any{"b": int64(2)},
+		},
+		{
+			name: "f[a][b] outside strict mode",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            required: [a]
+            properties:
+              a: {type: integer}
+              b: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			target:     "/items?f[a][b]=5&f[b]=2",
+			wantErrors: []issue{{"query.f.a", `required property "a" is missing`}},
+			wantParam:  map[string]any{"b": int64(2)},
+		},
+		{
+			name: "f[] in strict mode",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            properties:
+              a: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			strict:     true,
+			target:     "/items?f[]=5&f[a]=1",
+			wantErrors: []issue{{"query.f[]", `unknown query parameter "f[]"`}},
+			wantParam:  map[string]any{"a": int64(1)},
+		},
+		{
+			name: "f[a] beside f[a]x outside strict mode",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: f
+          in: query
+          style: deepObject
+          schema:
+            type: object
+            required: [a]
+            properties:
+              a: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			target:     "/items?f[a]=1&f[a]x=y",
+			wantErrors: []issue{},
+			wantParam:  map[string]any{"a": int64(1)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v, err := New(mustParse(t, tt.spec))
+			require.NoError(t, err)
+			v.StrictMode = tt.strict
+
+			for range 50 {
+				result, err := v.ValidateRequest(httptest.NewRequest(http.MethodGet, tt.target, nil))
+				require.NoError(t, err)
+				got := make([]issue, len(result.Errors))
+				for i, e := range result.Errors {
+					got[i] = issue{e.Path, e.Message}
+				}
+				require.Equal(t, tt.wantErrors, got)
+				require.Equal(t, len(tt.wantErrors) == 0, result.Valid)
+				require.Equal(t, tt.wantParam, result.QueryParams["f"])
+			}
+		})
+	}
+}
+
 func TestValidateQueryParams_EmptyValue(t *testing.T) {
 	parsed := mustParse(t, `
 openapi: "3.0.0"

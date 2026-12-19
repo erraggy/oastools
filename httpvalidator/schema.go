@@ -54,8 +54,17 @@ func NewRedactingSchemaValidator() *SchemaValidator {
 }
 
 // Validate validates data against an OpenAPI schema.
-// Returns a slice of validation errors (empty if valid).
+// Returns a slice of validation errors (empty if valid), ordered by path (an
+// array index by its number), then message.
 func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string) []ValidationError {
+	errors := v.validate(data, schema, path)
+	sortIssues(errors)
+	return errors
+}
+
+// validate is Validate without the ordering, which the outermost call applies
+// once.
+func (v *SchemaValidator) validate(data any, schema *parser.Schema, path string) []ValidationError {
 	if schema == nil {
 		return nil
 	}
@@ -359,7 +368,7 @@ func (v *SchemaValidator) validateArray(arr []any, schema *parser.Schema, path s
 			itemPath = append(make([]byte, 0, size), path...)
 		}
 		itemPath = append(strconv.AppendInt(append(itemPath[:len(path)], '['), int64(i), 10), ']')
-		errors = append(errors, v.Validate(item, itemSchema, string(itemPath))...)
+		errors = append(errors, v.validate(item, itemSchema, string(itemPath))...)
 	}
 
 	// additionalItems: false caps the array at the length of the tuple. The
@@ -416,7 +425,7 @@ func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Sche
 	for name, value := range obj {
 		if propSchema, ok := schema.Properties[name]; ok {
 			propPath := path + "." + name
-			errors = append(errors, v.Validate(value, propSchema, propPath)...)
+			errors = append(errors, v.validate(value, propSchema, propPath)...)
 		}
 	}
 
@@ -505,7 +514,7 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	// allOf - all schemas must match
 	if len(schema.AllOf) > 0 {
 		for i, subSchema := range schema.AllOf {
-			subErrors := v.Validate(data, subSchema, path)
+			subErrors := v.validate(data, subSchema, path)
 			if len(subErrors) > 0 {
 				errors = append(errors, ValidationError{
 					Path:     path,
@@ -521,7 +530,7 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	if anyOf := schemautil.Members(schema.AnyOf); len(anyOf) > 0 {
 		matched := false
 		for _, subSchema := range anyOf {
-			if len(v.Validate(data, subSchema, path)) == 0 {
+			if len(v.validate(data, subSchema, path)) == 0 {
 				matched = true
 				break
 			}
@@ -539,7 +548,7 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	if oneOf := schemautil.Members(schema.OneOf); len(oneOf) > 0 {
 		matchCount := 0
 		for _, subSchema := range oneOf {
-			if len(v.Validate(data, subSchema, path)) == 0 {
+			if len(v.validate(data, subSchema, path)) == 0 {
 				matchCount++
 			}
 		}

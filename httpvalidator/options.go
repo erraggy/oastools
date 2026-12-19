@@ -325,5 +325,6 @@ func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*R
 		v.validateRequestBody(req, matchedPath, operation, result, flags)
 	}
 
+	result.sortIssues()
 	return result, nil
 }
