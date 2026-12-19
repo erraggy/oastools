@@ -155,8 +155,9 @@ paths:
 			wantParams: map[string]any{},
 		},
 		{
-			// Both keys name the property a, and the one sorting first is read.
-			name: "a deepObject property written twice",
+			// Only f[a] names the property a: f[a]x, decoded from its percent
+			// encoding, names none.
+			name: "f[a] beside an encoded f[a]x",
 			spec: `
 openapi: 3.0.3
 info: {title: t, version: "1"}

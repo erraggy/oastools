@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -116,26 +115,15 @@ func (d *ParamDeserializer) DeserializeQueryParam(values []string, param *parser
 //
 // Returns a map representing the nested object structure.
 func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Values, paramName string, schema *parser.Schema) map[string]any {
-	prefix := paramName + "["
 	result := make(map[string]any)
 
-	// Two keys can name one property (filter[a] and filter[a]x), and the one
-	// sorting first is read.
-	for _, key := range maputil.SortedKeys(queryValues) {
-		if !strings.HasPrefix(key, prefix) {
+	// Each property is named by exactly one key, so the order the keys are
+	// read in decides nothing.
+	for key, values := range queryValues {
+		propName, ok := deepObjectProperty(key, paramName)
+		if !ok {
 			continue
 		}
-
-		// Extract property name from filter[property]
-		propEnd := strings.Index(key[len(prefix):], "]")
-		if propEnd == -1 {
-			continue
-		}
-		propName := key[len(prefix) : len(prefix)+propEnd]
-		if _, read := result[propName]; read {
-			continue
-		}
-		values := queryValues[key]
 
 		propSchema := d.getPropertySchema(schema, propName)
 		switch {
@@ -150,6 +138,27 @@ func (d *ParamDeserializer) DeserializeQueryParamsDeepObject(queryValues url.Val
 	}
 
 	return result
+}
+
+// deepObjectProperty returns the property a deepObject query key names: the
+// key has to be exactly paramName[prop], with prop not empty and nothing after
+// the closing bracket. A key such as filter[a]x or filter[a][b] names no
+// property. The key is read as net/url decoded it, so filter%5Ba%5D and
+// filter[a] are one key.
+func deepObjectProperty(key, paramName string) (string, bool) {
+	rest, ok := strings.CutPrefix(key, paramName)
+	if !ok {
+		return "", false
+	}
+	rest, ok = strings.CutPrefix(rest, "[")
+	if !ok {
+		return "", false
+	}
+	prop, ok := strings.CutSuffix(rest, "]")
+	if !ok || prop == "" || strings.Contains(prop, "]") {
+		return "", false
+	}
+	return prop, true
 }
 
 // DeserializeHeaderParam deserializes a header parameter value.
