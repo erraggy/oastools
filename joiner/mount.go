@@ -55,8 +55,9 @@ func foldPaths(paths parser.Paths, prefix string, place func(key string, item *p
 		if renames == nil {
 			renames = make(map[string]string, len(paths))
 		}
-		renames[key] = prefix + key
-		folded[prefix+key] = placed
+		foldedKey := prefix + key
+		renames[key] = foldedKey
+		folded[foldedKey] = placed
 	}
 	return folded, renames
 }
@@ -572,20 +573,64 @@ func statesOwnServers(item *parser.PathItem) (itemLevel, operationLevel bool) {
 	return false, false
 }
 
-// mountedServers returns a document's servers as a path item states them: whole,
-// or cut to each server's base when the path went into the key.
-func mountedServers(servers []*parser.Server, bases []string) []*parser.Server {
-	if len(servers) == 0 {
-		return nil
+// mountCopies holds the copies placeUnderServers makes for the path items of
+// one document, allocated together rather than one by one. Each path item still
+// gets its own PathItem and its own Server objects: the arrays are only where
+// they live. An array that grows leaves the copies already handed out where
+// they are, in the array it grew from. One copy held by the joined document
+// keeps the arrays alive, so a document whose other copies the join drops (a
+// path collision resolved by accept-left or accept-right) still holds every
+// copy in them and the operations each one shares with its source.
+type mountCopies struct {
+	items   []parser.PathItem
+	servers []parser.Server
+	lists   []*parser.Server
+}
+
+func newMountCopies(items, servers int) mountCopies {
+	return mountCopies{
+		items:   make([]parser.PathItem, 0, items),
+		servers: make([]parser.Server, 0, items*servers),
+		lists:   make([]*parser.Server, 0, items*servers),
 	}
-	stated := copyServers(servers)
+}
+
+// pathItem returns a copy of item that shares everything it holds.
+func (c *mountCopies) pathItem(item *parser.PathItem) *parser.PathItem {
+	c.items = append(c.items, *item)
+	return &c.items[len(c.items)-1]
+}
+
+// serverList returns a document's servers as a path item states them: whole, or
+// cut to each server's base when the path went into the key. The list and each
+// server are a deep copy, and the list's capacity is its length, so appending
+// to it cannot write into the list of another path item.
+func (c *mountCopies) serverList(servers []*parser.Server, bases []string) []*parser.Server {
+	start := len(c.lists)
+	for _, server := range servers {
+		if server == nil {
+			c.lists = append(c.lists, nil)
+			continue
+		}
+		c.servers = append(c.servers, parser.Server{})
+		copied := &c.servers[len(c.servers)-1]
+		server.DeepCopyInto(copied)
+		c.lists = append(c.lists, copied)
+	}
+	stated := c.lists[start:len(c.lists):len(c.lists)]
+	cutToBases(stated, bases)
+	return stated
+}
+
+// cutToBases sets the url of each of servers to its base, the url up to the path
+// that went into the keys. With no bases the servers are left whole.
+func cutToBases(servers []*parser.Server, bases []string) {
 	for i, base := range bases {
 		if base == "" {
 			base = "/"
 		}
-		stated[i].URL = base
+		servers[i].URL = base
 	}
-	return stated
 }
 
 // mountOAS3 replaces every source that has paths when those documents name
@@ -729,6 +774,22 @@ func (p *placements) of(key string) placement {
 	return placed
 }
 
+// copied returns how many path items of the document take a copy: each one
+// that is present and does not state its own servers, itself or through the
+// path item it references. It decides every key that holds a path item, and
+// no decision depends on the order keys are asked in, since a cycle that
+// reaches a key under way places each key on it whole whichever key it was
+// entered at.
+func (p *placements) copied() int {
+	count := 0
+	for key, item := range p.doc.Paths {
+		if item != nil && p.of(key) != placeAsWritten {
+			count++
+		}
+	}
+	return count
+}
+
 // item returns the placement an item asks for, before its folded key is looked
 // at. depth counts the component path items a chain of references has passed.
 func (p *placements) item(item *parser.PathItem, depth int) placement {
@@ -764,22 +825,21 @@ func (p *placements) item(item *parser.PathItem, depth int) placement {
 // path, and so states the same servers, since a reader may take either side's.
 func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string) func(string, *parser.PathItem) (*parser.PathItem, bool) {
 	decide := newPlacements(doc, prefix)
+	var copies mountCopies
 	return func(key string, item *parser.PathItem) (*parser.PathItem, bool) {
 		placed := decide.of(key)
-		if item == nil || placed == placeAsWritten {
+		if item == nil || placed == placeAsWritten || len(doc.Servers) == 0 {
 			return item, placed == placeFolded
 		}
-		var stated []*parser.Server
+		if copies.items == nil {
+			copies = newMountCopies(decide.copied(), len(doc.Servers))
+		}
+		var cut []string
 		if placed == placeFolded {
-			stated = mountedServers(doc.Servers, bases)
-		} else {
-			stated = mountedServers(doc.Servers, nil)
+			cut = bases
 		}
-		if stated == nil {
-			return item, placed == placeFolded
-		}
-		under := *item
-		under.Servers = stated
-		return &under, placed == placeFolded
+		under := copies.pathItem(item)
+		under.Servers = copies.serverList(doc.Servers, cut)
+		return under, placed == placeFolded
 	}
 }

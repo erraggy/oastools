@@ -590,7 +590,7 @@ corpus-check-vendored:
 .PHONY: bench-corpus
 bench-corpus:
 	@echo "Running corpus benchmarks (requires -tags=corpus)..."
-	@go test -tags=corpus -bench='BenchmarkCorpus' -benchmem -benchtime=$(BENCH_TIME) ./parser ./validator ./fixer ./differ
+	@go test -tags=corpus -bench='BenchmarkCorpus' -benchmem -benchtime=$(BENCH_TIME) ./parser ./validator ./fixer ./differ ./joiner
 
 # =============================================================================
 # Conformance Suite Targets

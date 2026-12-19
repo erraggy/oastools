@@ -3,8 +3,10 @@ package joiner
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -144,16 +146,185 @@ func TestWalkRefsVisitsASharedObjectOnce(t *testing.T) {
 	assert.Equal(t, "#/paths/~1a~1a", loop.Ref)
 }
 
-func TestWalkRefsStopsWhenTold(t *testing.T) {
-	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
-		"A": {Ref: "#/a"}, "B": {Ref: "#/b"}, "C": {Ref: "#/c"},
-	}}}
-	visits := 0
-	walkRefs(doc, func(*string) bool {
-		visits++
-		return false
+// setDetectLimits lowers detectBudget and detectDepth for one test.
+func setDetectLimits(t *testing.T, budget, depth int) {
+	t.Helper()
+	savedBudget, savedDepth := detectBudget, detectDepth
+	detectBudget, detectDepth = budget, depth
+	t.Cleanup(func() { detectBudget, detectDepth = savedBudget, savedDepth })
+}
+
+// setDetectBudget lowers detectBudget for one test.
+func setDetectBudget(t *testing.T, budget int) {
+	t.Helper()
+	setDetectLimits(t, budget, detectDepth)
+}
+
+// A walk that only detects ends on a cycle, and still reaches what lies after
+// it. Properties is walked before Not, so the folded reference is reached only
+// once the walk has come back out of the loop. A short loop is ended by the
+// walk seeing its first object again. A loop longer than a limit is ended by
+// that limit, from which the walk remembers, so it goes round once more at
+// most.
+func TestNamesFoldedPathEndsOnACycle(t *testing.T) {
+	tests := []struct {
+		name          string
+		length        int
+		budget, depth int
+		maxVisits     int
+	}{
+		{name: "the object is seen again", length: 1, budget: 1 << 18, depth: 1 << 12, maxVisits: 3},
+		{name: "the budget is spent", length: 16, budget: 8, depth: 1 << 12, maxVisits: 8 + 16 + 1},
+		{name: "the depth is reached", length: 16, budget: 1 << 18, depth: 8, maxVisits: 8 + 16 + 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setDetectLimits(t, tt.budget, tt.depth)
+			loop := make([]*parser.Schema, tt.length)
+			for i := range loop {
+				loop[i] = &parser.Schema{Ref: "#/components/schemas/Loop"}
+			}
+			for i, schema := range loop {
+				schema.Properties = map[string]*parser.Schema{"next": loop[(i+1)%len(loop)]}
+			}
+			loop[0].Not = &parser.Schema{Ref: "#/paths/~1a/get"}
+			doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"Loop": loop[0]}}}
+
+			visits := 0
+			detectRefs(doc, func(*string) bool {
+				visits++
+				return true
+			})
+			// Each object gone into visits its $ref.
+			assert.Greater(t, visits, tt.length, "the walk went into the loop's first object twice")
+			assert.LessOrEqual(t, visits, tt.maxVisits, "the walk is bounded")
+
+			assert.True(t, namesFoldedPath(doc, parser.Paths{"/a": nil}, map[string]string{"/a": "/v1/a"}))
+			assert.False(t, namesFoldedPath(doc, parser.Paths{"/a": nil}, map[string]string{"/b": "/v1/b"}))
+		})
+	}
+}
+
+// An object reached twice gives a walk that only detects the same answer as
+// one that visits it once.
+func TestNamesFoldedPathWithASharedObject(t *testing.T) {
+	tests := []struct {
+		name string
+		ref  string
+		want bool
+	}{
+		{name: "a shared reference to a folded path", ref: "#/paths/~1a/get", want: true},
+		{name: "a shared reference to a kept path", ref: "#/paths/~1b/get"},
+		{name: "a shared reference to a component", ref: "#/components/schemas/C"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setDetectBudget(t, 1)
+			shared := &parser.Schema{Ref: tt.ref}
+			doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"A": shared, "B": shared, "C": {Items: shared, Not: shared},
+			}}}
+			got := namesFoldedPath(doc, parser.Paths{"/a": nil, "/b": nil}, map[string]string{"/a": "/v1/a"})
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// The walks that change or count references visit a shared object once, whatever
+// the budget of a walk that only detects. With no budget that walk remembers
+// every object from the root, so the case that holds the exact walks apart from
+// it is one within its budget: a detecting walk goes into an object a second
+// time when its probe first sees the repeat, so two entries of one list naming
+// the same schema have it visited twice.
+func TestExactWalksIgnoreTheDetectBudget(t *testing.T) {
+	t.Run("no budget", func(t *testing.T) {
+		setDetectBudget(t, 0)
+		shared := &parser.Schema{Ref: "other.yaml#/components/schemas/Pet"}
+		doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"A": shared, "B": shared, "C": {Items: shared, Not: shared},
+		}}}
+		assert.Len(t, walkedRefs(doc), 1)
+		example, count := relativeRefs(doc)
+		assert.Equal(t, 1, count)
+		assert.Equal(t, "other.yaml#/components/schemas/Pet", example)
+
+		folded := &parser.Schema{Ref: "#/paths/~1a"}
+		doc = &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"A": folded, "B": folded}}}
+		// /a folds to /a/a, which is also a key the document wrote: folding twice
+		// would land on /a/a/a.
+		followFoldedPaths(doc, parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"})
+		assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
 	})
-	assert.Equal(t, 1, visits)
+
+	t.Run("a repeat within the budget", func(t *testing.T) {
+		setDetectBudget(t, 64)
+		twice := func(schema *parser.Schema) *parser.OAS3Document {
+			return &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"A": {AllOf: []*parser.Schema{schema, schema}},
+			}}}
+		}
+		shared := &parser.Schema{Ref: "other.yaml#/components/schemas/Pet"}
+		detected := 0
+		detectRefs(twice(shared), func(*string) bool {
+			detected++
+			return true
+		})
+		require.Equal(t, 2, detected, "a detecting walk visits the repeated schema twice")
+
+		assert.Len(t, walkedRefs(twice(shared)), 1)
+		_, count := relativeRefs(twice(shared))
+		assert.Equal(t, 1, count)
+
+		folded := &parser.Schema{Ref: "#/paths/~1a"}
+		followFoldedPaths(twice(folded), parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"})
+		assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
+	})
+}
+
+// A visit that ends the walk is the last one, whether the references left are
+// in the same map, the same list, or a later field of a struct holding the one
+// that ended it. No parser type has a reference field after a field holding
+// objects, so the last case is a type of its own.
+func TestWalkRefsStopsWhenTold(t *testing.T) {
+	type refAfterObjects struct {
+		Schemas []*parser.Schema
+		Ref     string
+	}
+	tests := []struct {
+		name string
+		doc  any
+	}{
+		{
+			name: "a map",
+			doc: &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"A": {Ref: "#/a"}, "B": {Ref: "#/b"}, "C": {Ref: "#/c"},
+			}}},
+		},
+		{
+			name: "a list",
+			doc:  &parser.Schema{AllOf: []*parser.Schema{{Ref: "#/a"}, {Ref: "#/b"}, {Ref: "#/c"}}},
+		},
+		{
+			name: "a struct field after the objects",
+			doc:  &refAfterObjects{Schemas: []*parser.Schema{{Ref: "#/a"}}, Ref: "#/b"},
+		},
+	}
+	walks := []struct {
+		name string
+		walk func(any, func(*string) bool)
+	}{{"walkRefs", walkRefs}, {"detectRefs", detectRefs}}
+	for _, tt := range tests {
+		for _, w := range walks {
+			t.Run(tt.name+"/"+w.name, func(t *testing.T) {
+				visits := 0
+				w.walk(tt.doc, func(*string) bool {
+					visits++
+					return false
+				})
+				assert.Equal(t, 1, visits)
+			})
+		}
+	}
 }
 
 // Every field a document type writes as $ref or operationRef is one the walk
@@ -237,9 +408,82 @@ func TestRefFieldsSkipWhatCannotBeRead(t *testing.T) {
 		hidden *parser.PathItem
 		Item   *parser.PathItem
 	}
-	fields := refFieldsOf(reflect.TypeFor[holder]())
-	assert.Equal(t, []refField{{index: 0, ref: true}, {index: 2}}, fields)
+	typ := reflect.TypeFor[holder]()
+	fields := refFieldsOf(typ)
+	assert.Equal(t, []refField{
+		{index: 0, ref: true, kind: reflect.String, offset: typ.Field(0).Offset},
+		{index: 2, kind: reflect.Pointer, offset: typ.Field(2).Offset},
+	}, fields)
 	assert.Nil(t, holder{}.hidden)
+}
+
+// unsetAt reads a field in place as reflect reads it: unset only when reflect
+// finds it nil or empty, and an empty list it cannot tell from its first word
+// is left to the caller.
+func TestUnsetAt(t *testing.T) {
+	type fields struct {
+		Pointer   *parser.Schema
+		Map       map[string]*parser.Schema
+		Slice     []*parser.Schema
+		Interface any
+		String    string
+		Struct    parser.Discriminator
+	}
+	tests := []struct {
+		name  string
+		value fields
+		unset []string
+	}{
+		{
+			name:  "every field unset",
+			unset: []string{"Pointer", "Map", "Slice", "Interface", "String"},
+		},
+		{
+			name: "every field set",
+			value: fields{
+				Pointer: &parser.Schema{}, Map: map[string]*parser.Schema{"a": nil}, Slice: []*parser.Schema{nil},
+				Interface: false, String: "x", Struct: parser.Discriminator{PropertyName: "kind"},
+			},
+		},
+		{
+			name:  "an empty map and an empty list that are not nil",
+			value: fields{Map: map[string]*parser.Schema{}, Slice: []*parser.Schema{}},
+			unset: []string{"Pointer", "Interface", "String"},
+		},
+		{
+			name:  "an interface holding a nil pointer",
+			value: fields{Interface: (*parser.Schema)(nil)},
+			unset: []string{"Pointer", "Map", "Slice", "String"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := reflect.ValueOf(&tt.value).Elem()
+			base := v.Addr().UnsafePointer()
+			typ := v.Type()
+			var unset []string
+			for i := range typ.NumField() {
+				field := typ.Field(i)
+				if unsetAt(unsafe.Add(base, field.Offset), field.Type.Kind()) {
+					unset = append(unset, field.Name)
+					assert.True(t, v.Field(i).IsZero(), "%s is reported unset but reflect finds it set", field.Name)
+				}
+			}
+			assert.Equal(t, tt.unset, unset)
+		})
+	}
+}
+
+// A struct reached by value, which cannot be read in place, has its fields
+// read through reflect, and the references it points to are found all the
+// same.
+func TestWalkRefsOfAStructByValue(t *testing.T) {
+	schema := parser.Schema{
+		Ref:        "#/components/schemas/A",
+		Properties: map[string]*parser.Schema{"p": {Ref: "#/components/schemas/B"}},
+		Items:      &parser.Schema{Ref: "#/components/schemas/C"},
+	}
+	assert.Subset(t, walkedRefs(schema), []string{"#/components/schemas/B", "#/components/schemas/C"})
 }
 
 // A default, an example or a constant is data whatever Go type holds it, so a
@@ -292,4 +536,115 @@ func TestEveryFieldOfAnyValueIsClassified(t *testing.T) {
 	}
 	visit(reflect.TypeFor[parser.OAS3Document]())
 	visit(reflect.TypeFor[parser.OAS2Document]())
+}
+
+// wideDocument holds count schemas, each two objects deep and none shared.
+func wideDocument(count int) *parser.OAS3Document {
+	schemas := make(map[string]*parser.Schema, count)
+	for i := range count {
+		schemas["S"+strconv.Itoa(i)] = &parser.Schema{Items: &parser.Schema{Ref: "#/components/schemas/S0"}}
+	}
+	return &parser.OAS3Document{Components: &parser.Components{Schemas: schemas}}
+}
+
+// A document that is a tree is searched for a folded reference without
+// remembering its objects, which a walk that visits each once has to.
+func TestNamesFoldedPathRemembersNothingOfATree(t *testing.T) {
+	doc := wideDocument(512)
+	paths, renames := parser.Paths{"/a": nil}, map[string]string{"/a": "/v1/a"}
+
+	named := false
+	detecting := testing.AllocsPerRun(10, func() {
+		named = named || namesFoldedPath(doc, paths, renames)
+	})
+	require.False(t, named, "no reference names a folded path")
+	remembering := testing.AllocsPerRun(10, func() {
+		walkRefs(doc, func(*string) bool { return true })
+	})
+	assert.LessOrEqual(t, detecting, 4.0)
+	assert.Greater(t, remembering, detecting)
+}
+
+// The depth limit counts how deep the walk stands, not how many objects it has
+// been into, so a wide document far larger than the limit is not remembered.
+func TestDetectDepthIsADepth(t *testing.T) {
+	setDetectLimits(t, 1<<18, 8)
+	walk := &refWalk{visit: func(*string) bool { return true }, probe: &refProbe{}}
+	walk.value(reflect.ValueOf(wideDocument(512)))
+	assert.Nil(t, walk.seen)
+	assert.Greater(t, walk.visits, 512)
+}
+
+// sharedSchemas builds documents in Go whose schemas are reached many ways.
+// Every schema holds a $ref, so a walk's visits to $ref fields count the schemas
+// it goes into.
+func sharedSchemas() []struct {
+	name string
+	doc  *parser.OAS3Document
+} {
+	componentRef := "#/components/schemas/Leaf"
+	inComponents := func(schemas map[string]*parser.Schema) *parser.OAS3Document {
+		return &parser.OAS3Document{Components: &parser.Components{Schemas: schemas}}
+	}
+	withProperties := func(count int) *parser.Schema {
+		properties := make(map[string]*parser.Schema, count)
+		for i := range count {
+			properties["p"+strconv.Itoa(i)] = &parser.Schema{Ref: componentRef}
+		}
+		return &parser.Schema{Ref: componentRef, Properties: properties}
+	}
+
+	// Each schema reaches the one before it through two properties, so there
+	// are 2^n ways to the first.
+	chain := make(map[string]*parser.Schema, 40)
+	previous := &parser.Schema{Ref: componentRef}
+	for i := range 40 {
+		previous = &parser.Schema{Ref: componentRef, Properties: map[string]*parser.Schema{"l": previous, "r": previous}}
+		chain["C"+strconv.Itoa(i)] = previous
+	}
+
+	// A thousand schemas are each the allOf of the same three.
+	parts := []*parser.Schema{withProperties(100), withProperties(100), withProperties(100)}
+	allOf := make(map[string]*parser.Schema, 1000)
+	for i := range 1000 {
+		allOf["A"+strconv.Itoa(i)] = &parser.Schema{Ref: componentRef, AllOf: parts}
+	}
+
+	// Eight schemas share one far larger than the walk's memory of recent
+	// objects, held in a list so that each pass goes through it in the same
+	// order, and each of its schemas is gone into again only after it is
+	// forgotten there.
+	large := &parser.Schema{Ref: componentRef, AnyOf: make([]*parser.Schema, 20000)}
+	for i := range large.AnyOf {
+		large.AnyOf[i] = &parser.Schema{Ref: componentRef}
+	}
+	users := make(map[string]*parser.Schema, 8)
+	for i := range 8 {
+		users["U"+strconv.Itoa(i)] = &parser.Schema{Ref: componentRef, Items: large}
+	}
+
+	return []struct {
+		name string
+		doc  *parser.OAS3Document
+	}{
+		{name: "two ways to each schema", doc: inComponents(chain)},
+		{name: "one allOf shared by many", doc: inComponents(allOf)},
+		{name: "a large schema shared by a few", doc: inComponents(users)},
+	}
+}
+
+// A walk that only detects goes into an object reached many ways a few times,
+// not once for every way to it.
+func TestDetectRefsIsLinearInTheObjects(t *testing.T) {
+	for _, tt := range sharedSchemas() {
+		t.Run(tt.name, func(t *testing.T) {
+			objects := len(walkedRefs(tt.doc))
+			visits := 0
+			detectRefs(tt.doc, func(*string) bool {
+				visits++
+				return true
+			})
+			assert.LessOrEqual(t, visits, 3*objects)
+		})
+	}
 }
