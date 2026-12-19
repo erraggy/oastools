@@ -1828,6 +1828,8 @@ func TestMountedServersAreEachPathItemsOwn(t *testing.T) {
 	tests := []struct {
 		name          string
 		first, second string
+		// servers holds the urls each path's servers are stated at.
+		servers map[string][]string
 	}{
 		{
 			name: "folded under the servers' path",
@@ -1873,6 +1875,12 @@ paths:
         "200":
           description: ok
 `,
+			servers: map[string][]string{
+				"/v1/pets":  {"https://{region}.a.example.com", "https://a.example.com"},
+				"/v1/cats":  {"https://{region}.a.example.com", "https://a.example.com"},
+				"/v1/dogs":  {"https://{region}.a.example.com", "https://a.example.com"},
+				"/v2/birds": {"https://b.example.com"},
+			},
 		},
 		{
 			name: "whole, under one prefix on different hosts",
@@ -1918,6 +1926,12 @@ paths:
         "200":
           description: ok
 `,
+			servers: map[string][]string{
+				"/pets":  {"https://{region}.a.example.com/v1", "https://a.example.com/v1"},
+				"/cats":  {"https://{region}.a.example.com/v1", "https://a.example.com/v1"},
+				"/dogs":  {"https://{region}.a.example.com/v1", "https://a.example.com/v1"},
+				"/birds": {"https://b.example.com/v1"},
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -1931,6 +1945,13 @@ paths:
 			require.NoError(t, err)
 			joined := result.Document.(*parser.OAS3Document)
 			require.Len(t, joined.Paths, 4)
+			stated := map[string][]string{}
+			for key, item := range joined.Paths {
+				for _, server := range item.Servers {
+					stated[key] = append(stated[key], server.URL)
+				}
+			}
+			require.Equal(t, tt.servers, stated, "the servers each path is served at")
 
 			// No two path items, and no path item and source, share a server.
 			owners := map[*parser.Server]string{}
