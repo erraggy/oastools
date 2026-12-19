@@ -230,25 +230,55 @@ func TestNamesFoldedPathWithASharedObject(t *testing.T) {
 	}
 }
 
-// The walks that change or count references visit a shared object once, however
-// low the budget of a walk that only detects.
+// The walks that change or count references visit a shared object once, whatever
+// the budget of a walk that only detects. With no budget that walk remembers
+// every object from the root, so the case that holds the exact walks apart from
+// it is one within its budget: a detecting walk goes into an object a second
+// time when its probe first sees the repeat, so two entries of one list naming
+// the same schema have it visited twice.
 func TestExactWalksIgnoreTheDetectBudget(t *testing.T) {
-	setDetectBudget(t, 0)
-	shared := &parser.Schema{Ref: "other.yaml#/components/schemas/Pet"}
-	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
-		"A": shared, "B": shared, "C": {Items: shared, Not: shared},
-	}}}
-	assert.Len(t, walkedRefs(doc), 1)
-	example, count := relativeRefs(doc)
-	assert.Equal(t, 1, count)
-	assert.Equal(t, "other.yaml#/components/schemas/Pet", example)
+	t.Run("no budget", func(t *testing.T) {
+		setDetectBudget(t, 0)
+		shared := &parser.Schema{Ref: "other.yaml#/components/schemas/Pet"}
+		doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"A": shared, "B": shared, "C": {Items: shared, Not: shared},
+		}}}
+		assert.Len(t, walkedRefs(doc), 1)
+		example, count := relativeRefs(doc)
+		assert.Equal(t, 1, count)
+		assert.Equal(t, "other.yaml#/components/schemas/Pet", example)
 
-	folded := &parser.Schema{Ref: "#/paths/~1a"}
-	doc = &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"A": folded, "B": folded}}}
-	// /a folds to /a/a, which is also a key the document wrote: folding twice
-	// would land on /a/a/a.
-	followFoldedPaths(doc, parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"})
-	assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
+		folded := &parser.Schema{Ref: "#/paths/~1a"}
+		doc = &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"A": folded, "B": folded}}}
+		// /a folds to /a/a, which is also a key the document wrote: folding twice
+		// would land on /a/a/a.
+		followFoldedPaths(doc, parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"})
+		assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
+	})
+
+	t.Run("a repeat within the budget", func(t *testing.T) {
+		setDetectBudget(t, 64)
+		twice := func(schema *parser.Schema) *parser.OAS3Document {
+			return &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+				"A": {AllOf: []*parser.Schema{schema, schema}},
+			}}}
+		}
+		shared := &parser.Schema{Ref: "other.yaml#/components/schemas/Pet"}
+		detected := 0
+		detectRefs(twice(shared), func(*string) bool {
+			detected++
+			return true
+		})
+		require.Equal(t, 2, detected, "a detecting walk visits the repeated schema twice")
+
+		assert.Len(t, walkedRefs(twice(shared)), 1)
+		_, count := relativeRefs(twice(shared))
+		assert.Equal(t, 1, count)
+
+		folded := &parser.Schema{Ref: "#/paths/~1a"}
+		followFoldedPaths(twice(folded), parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"})
+		assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
+	})
 }
 
 // A visit that ends the walk is the last one, whether the references left are
