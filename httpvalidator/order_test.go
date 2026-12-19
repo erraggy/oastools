@@ -42,6 +42,14 @@ func responseOutcome(result *ResponseValidationResult, err error) outcome {
 	return outcome{valid: result.Valid, errors: result.Errors, warnings: result.Warnings}
 }
 
+func messages(issues []ValidationError) []string {
+	out := make([]string, len(issues))
+	for i, issue := range issues {
+		out[i] = issue.Message
+	}
+	return out
+}
+
 func paths(issues []ValidationError) []string {
 	out := make([]string, len(issues))
 	for i, issue := range issues {
@@ -74,6 +82,8 @@ func TestValidationOrderDoesNotDependOnMapOrder(t *testing.T) {
 		wantErrors   []string
 		wantWarnings []string
 		wantParams   map[string]any
+		// wantMessages, when set, are the messages of the errors in order.
+		wantMessages []string
 	}{
 		{
 			name: "path parameters",
@@ -179,6 +189,31 @@ paths:
 			},
 			wantErrors: []string{},
 			wantParams: map[string]any{"f": map[string]any{"a": int64(1)}},
+		},
+		{
+			// minLength is checked before pattern, and its message sorts after.
+			name: "two messages at one path",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string, minLength: 3, pattern: "^[0-9]+$"}
+      responses: {"200": {description: ok}}
+`,
+			validate: func(v *Validator, _ *parser.ParseResult) outcome {
+				return requestOutcome(v.ValidateRequest(httptest.NewRequest(http.MethodGet, "/items?q=x", nil)))
+			},
+			wantErrors: []string{"query.q", "query.q"},
+			wantMessages: []string{
+				`string does not match pattern "^[0-9]+$"`,
+				"string length 1 is less than minimum 3",
+			},
+			wantParams: map[string]any{"q": "x"},
 		},
 		{
 			name: "header parameters",
@@ -385,6 +420,27 @@ paths:
 			wantErrors: []string{"response.header.X-A", "response.header.X-B", "response.header.X-C"},
 		},
 		{
+			name: "response headers through ValidateResponse",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-B: {required: true, schema: {type: integer}}
+            X-A: {required: true, schema: {type: integer}}
+            X-C: {required: true, schema: {type: integer}}
+`,
+			validate: func(v *Validator, _ *parser.ParseResult) outcome {
+				return responseOutcome(v.ValidateResponse(httptest.NewRequest(http.MethodGet, "/items", nil), httptest.NewRecorder().Result()))
+			},
+			wantErrors: []string{"response.header.X-A", "response.header.X-B", "response.header.X-C"},
+		},
+		{
 			name: "response body properties",
 			spec: `
 openapi: 3.0.3
@@ -477,6 +533,9 @@ paths: {}
 			}
 			assert.Equal(t, tt.wantWarnings, paths(first.warnings))
 			assert.Equal(t, tt.wantParams, first.params)
+			if tt.wantMessages != nil {
+				assert.Equal(t, tt.wantMessages, messages(first.errors))
+			}
 		})
 	}
 }
