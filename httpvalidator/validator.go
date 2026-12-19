@@ -234,11 +234,13 @@ func (v *Validator) initPathMatchers() error {
 		return nil
 	}
 
+	// Sorted, so a document with several malformed templates is refused
+	// naming the first of them in sorted order.
 	templates := make([]string, 0, len(paths))
 	for template := range paths {
 		templates = append(templates, template)
 	}
-
+	slices.Sort(templates)
 	matcherSet, err := NewPathMatcherSet(templates)
 	if err != nil {
 		return fmt.Errorf("httpvalidator: %w", err)

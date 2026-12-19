@@ -539,3 +539,43 @@ paths: {}
 		})
 	}
 }
+
+// With several malformed path templates, New names the first of them in
+// sorted order, every time.
+func TestNewNamesTheFirstMalformedPathInSortedOrder(t *testing.T) {
+	parsed := mustParse(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /d/{y}/{y}:
+    get:
+      responses: {"200": {description: ok}}
+  /c/{x:
+    get:
+      responses: {"200": {description: ok}}
+  /b/{}:
+    get:
+      responses: {"200": {description: ok}}
+  /a/{}:
+    get:
+      responses: {"200": {description: ok}}
+`)
+	const want = `httpvalidator: empty path parameter at position 3 in template "/a/{}"`
+
+	seen := map[string]bool{}
+	for range 50 {
+		v, err := New(parsed)
+		require.Error(t, err)
+		assert.Nil(t, v)
+		seen[err.Error()] = true
+	}
+	assert.Equal(t, map[string]bool{want: true}, seen)
+
+	seen = map[string]bool{}
+	for range 50 {
+		_, err := ValidateRequestWithOptions(httptest.NewRequest(http.MethodGet, "/a/x", nil), WithParsed(parsed))
+		require.Error(t, err)
+		seen[err.Error()] = true
+	}
+	assert.Equal(t, map[string]bool{want: true}, seen)
+}
