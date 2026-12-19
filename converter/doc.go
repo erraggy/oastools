@@ -88,7 +88,7 @@
 // Schema validation values carried across unchanged (Default, Enum and the
 // numeric bounds) are still the source's own, so treat them as read-only. A
 // document built in Go whose schemas share a subtree is copied once for each
-// path that reaches it, so sharing makes a conversion no cheaper (#707).
+// path that reaches it, so sharing makes a conversion no cheaper (#838).
 //
 // # Component Names OAS 3.x Forbids
 //
