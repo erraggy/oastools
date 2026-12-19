@@ -577,7 +577,10 @@ func statesOwnServers(item *parser.PathItem) (itemLevel, operationLevel bool) {
 // one document, allocated together rather than one by one. Each path item still
 // gets its own PathItem and its own Server objects: the arrays are only where
 // they live. An array that grows leaves the copies already handed out where
-// they are, in the array it grew from.
+// they are, in the array it grew from. One copy held by the joined document
+// keeps the arrays alive, so a document whose other copies the join drops (a
+// path collision resolved by accept-left or accept-right) still holds every
+// copy in them and the operations each one shares with its source.
 type mountCopies struct {
 	items   []parser.PathItem
 	servers []parser.Server
