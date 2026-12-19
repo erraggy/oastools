@@ -116,8 +116,8 @@ func jsonName(key reflect.Value) (string, bool) {
 // value at any depth, since a decoded enum member and a request value need not
 // share a Go type.
 func JSONEqual(a, b any) bool {
-	if x, y := ExactNumber(a), ExactNumber(b); x != nil && y != nil {
-		return x.Cmp(y) == 0
+	if equal, numbers := equalNumbers(a, b); numbers {
+		return equal
 	}
 	a, b = JSONShape(a), JSONShape(b)
 	switch x := a.(type) {
@@ -129,6 +129,60 @@ func JSONEqual(a, b any) bool {
 		return ok && maps.EqualFunc(x, y, JSONEqual)
 	}
 	return reflect.DeepEqual(a, b)
+}
+
+// number is a Go number held without rounding, as one of the three forms
+// reflect reads it in.
+type number struct {
+	kind reflect.Kind // reflect.Int64, reflect.Uint64 or reflect.Float64
+	i    int64
+	u    uint64
+	f    float64
+}
+
+// numberOf reads v as ExactNumber does, without allocating. ok is false when v
+// is not a number, or is NaN.
+func numberOf(v any) (n number, ok bool) {
+	rv := reflect.ValueOf(v)
+	switch {
+	case rv.CanInt():
+		return number{kind: reflect.Int64, i: rv.Int()}, true
+	case rv.CanUint():
+		return number{kind: reflect.Uint64, u: rv.Uint()}, true
+	case rv.CanFloat() && !math.IsNaN(rv.Float()):
+		return number{kind: reflect.Float64, f: rv.Float()}, true
+	}
+	return number{}, false
+}
+
+// equalNumbers reports whether a and b are equal numbers, exactly as comparing
+// their ExactNumber values would. numbers is false unless both are numbers.
+func equalNumbers(a, b any) (equal, numbers bool) {
+	x, ok := numberOf(a)
+	if !ok {
+		return false, false
+	}
+	y, ok := numberOf(b)
+	if !ok {
+		return false, false
+	}
+	if x.kind > y.kind {
+		x, y = y, x
+	}
+	// reflect.Int64 < reflect.Uint64 < reflect.Float64, so x is the narrower.
+	switch {
+	case x.kind == y.kind:
+		return x.i == y.i && x.u == y.u && x.f == y.f, true
+	case x.kind == reflect.Int64 && y.kind == reflect.Uint64:
+		return x.i >= 0 && uint64(x.i) == y.u, true
+	case x.kind == reflect.Int64:
+		// A float equals an integer only when it is whole and in range, where
+		// the conversion is exact. 2^63 is the first float past the range.
+		return y.f == math.Trunc(y.f) && y.f >= math.MinInt64 && y.f < -math.MinInt64 && int64(y.f) == x.i, true
+	default:
+		// 2^64 is the first float past the range of a uint64.
+		return y.f == math.Trunc(y.f) && y.f >= 0 && y.f < 1<<64 && uint64(y.f) == x.u, true
+	}
 }
 
 // ExactNumber returns v without rounding, or nil when v is not a number.

@@ -62,6 +62,9 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 	root := rootExtensions
 	root.withhold = serversExtension
 
+	capacity := oas2JoinCapacity(sources)
+	result.origins = make(map[originKey]schemaOrigin, capacity.origins)
+
 	// Create the joined document starting with the base
 	joined := &parser.OAS2Document{
 		Swagger:             baseDoc.Swagger,
@@ -71,8 +74,8 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		Schemes:             copyStringSlice(baseDoc.Schemes),
 		Consumes:            copyStringSlice(baseDoc.Consumes),
 		Produces:            copyStringSlice(baseDoc.Produces),
-		Paths:               make(parser.Paths),
-		Definitions:         make(map[string]*parser.Schema),
+		Paths:               make(parser.Paths, capacity.paths),
+		Definitions:         make(map[string]*parser.Schema, capacity.schemas),
 		Parameters:          make(map[string]*parser.Parameter),
 		Responses:           make(map[string]*parser.Response),
 		SecurityDefinitions: make(map[string]*parser.SecurityScheme),

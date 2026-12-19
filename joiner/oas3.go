@@ -52,6 +52,9 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	baseDoc = sources[0]
 	result.root.servers = baseDoc.Servers
 
+	capacity := oas3JoinCapacity(sources)
+	result.origins = make(map[originKey]schemaOrigin, capacity.origins)
+
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
 		OpenAPI:           baseDoc.OpenAPI,
@@ -59,7 +62,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		JSONSchemaDialect: baseDoc.JSONSchemaDialect,
 		Self:              joinedSelf(baseDoc, &docs[0]),
 		Servers:           copyServers(baseDoc.Servers),
-		Paths:             make(parser.Paths),
+		Paths:             make(parser.Paths, capacity.paths),
 		Webhooks:          make(map[string]*parser.PathItem),
 		Components:        &parser.Components{},
 		Security:          copySecurityRequirements(baseDoc.Security),
@@ -72,7 +75,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	if joined.Components == nil {
 		joined.Components = &parser.Components{}
 	}
-	joined.Components.Schemas = make(map[string]*parser.Schema)
+	joined.Components.Schemas = make(map[string]*parser.Schema, capacity.schemas)
 	joined.Components.Responses = make(map[string]*parser.Response)
 	joined.Components.Parameters = make(map[string]*parser.Parameter)
 	joined.Components.Examples = make(map[string]*parser.Example)

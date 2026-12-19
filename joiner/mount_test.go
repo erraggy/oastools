@@ -3,7 +3,14 @@ package joiner
 import (
 	"errors"
 	"fmt"
+	"math"
+	"math/rand/v2"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1813,4 +1820,399 @@ func TestCollisionReportPlacesAFoldedPath(t *testing.T) {
 		assert.Equal(t, 9, event.LeftLine, name)
 		assert.Equal(t, 10, event.RightLine, name)
 	}
+}
+
+// Each path item a mount places states servers of its own: a change to one
+// path item's servers, or to its list, reaches no other path item and no source.
+func TestMountedServersAreEachPathItemsOwn(t *testing.T) {
+	tests := []struct {
+		name          string
+		first, second string
+		// servers holds the urls each path's servers are stated at.
+		servers map[string][]string
+	}{
+		{
+			name: "folded under the servers' path",
+			first: `openapi: 3.0.3
+info:
+  title: First
+  version: "1"
+servers:
+  - url: https://{region}.a.example.com/v1
+    x-team: pets
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+  - url: https://a.example.com/v1
+paths:
+  /pets:
+    get:
+      responses:
+        "200":
+          description: ok
+  /cats:
+    get:
+      responses:
+        "200":
+          description: ok
+  /dogs:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+			second: `openapi: 3.0.3
+info:
+  title: Second
+  version: "1"
+servers:
+  - url: https://b.example.com/v2
+paths:
+  /birds:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+			servers: map[string][]string{
+				"/v1/pets":  {"https://{region}.a.example.com", "https://a.example.com"},
+				"/v1/cats":  {"https://{region}.a.example.com", "https://a.example.com"},
+				"/v1/dogs":  {"https://{region}.a.example.com", "https://a.example.com"},
+				"/v2/birds": {"https://b.example.com"},
+			},
+		},
+		{
+			name: "whole, under one prefix on different hosts",
+			first: `openapi: 3.0.3
+info:
+  title: First
+  version: "1"
+servers:
+  - url: https://{region}.a.example.com/v1
+    x-team: pets
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+  - url: https://a.example.com/v1
+paths:
+  /pets:
+    get:
+      responses:
+        "200":
+          description: ok
+  /cats:
+    get:
+      responses:
+        "200":
+          description: ok
+  /dogs:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+			second: `openapi: 3.0.3
+info:
+  title: Second
+  version: "1"
+servers:
+  - url: https://b.example.com/v1
+paths:
+  /birds:
+    get:
+      responses:
+        "200":
+          description: ok
+`,
+			servers: map[string][]string{
+				"/pets":  {"https://{region}.a.example.com/v1", "https://a.example.com/v1"},
+				"/cats":  {"https://{region}.a.example.com/v1", "https://a.example.com/v1"},
+				"/dogs":  {"https://{region}.a.example.com/v1", "https://a.example.com/v1"},
+				"/birds": {"https://b.example.com/v1"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			first := parseMounted(t, "first.yaml", tt.first)
+			second := parseMounted(t, "second.yaml", tt.second)
+			firstBefore := first.Document.(*parser.OAS3Document).DeepCopy()
+			secondBefore := second.Document.(*parser.OAS3Document).DeepCopy()
+
+			result, err := joinDefault(first, second)
+			require.NoError(t, err)
+			joined := result.Document.(*parser.OAS3Document)
+			require.Len(t, joined.Paths, 4)
+			stated := map[string][]string{}
+			for key, item := range joined.Paths {
+				for _, server := range item.Servers {
+					stated[key] = append(stated[key], server.URL)
+				}
+			}
+			require.Equal(t, tt.servers, stated, "the servers each path is served at")
+
+			// No two path items, and no path item and source, share a server.
+			owners := map[*parser.Server]string{}
+			for _, source := range []*parser.OAS3Document{first.Document.(*parser.OAS3Document), second.Document.(*parser.OAS3Document)} {
+				for _, server := range source.Servers {
+					owners[server] = "a source"
+				}
+			}
+			for _, key := range maputil.SortedKeys(joined.Paths) {
+				for _, server := range joined.Paths[key].Servers {
+					owner, shared := owners[server]
+					require.False(t, shared, "%s shares a server with %s", key, owner)
+					owners[server] = key
+				}
+			}
+
+			want := map[string][]*parser.Server{}
+			for key, item := range joined.Paths {
+				want[key] = copyServers(item.Servers)
+			}
+			for _, key := range maputil.SortedKeys(joined.Paths) {
+				item := joined.Paths[key]
+				changed := copyServers(item.Servers)
+				for _, server := range item.Servers {
+					server.URL += "/changed"
+					server.Description = "changed"
+					if server.Variables != nil {
+						server.Variables["region"] = parser.ServerVariable{Default: "changed"}
+					}
+					if server.Extra != nil {
+						server.Extra["x-team"] = "changed"
+					}
+				}
+				item.Servers = append(item.Servers, &parser.Server{URL: "https://appended.example.com"})
+				for other, servers := range want {
+					if other != key {
+						assert.Equal(t, servers, joined.Paths[other].Servers, "changing %s changed %s", key, other)
+					}
+				}
+				item.Servers = changed
+			}
+			assert.True(t, firstBefore.Equals(first.Document.(*parser.OAS3Document)), "the first source is left as it was")
+			assert.True(t, secondBefore.Equals(second.Document.(*parser.OAS3Document)), "the second source is left as it was")
+		})
+	}
+}
+
+// Copies made after the arrays that hold them have grown share nothing with
+// the earlier ones, which stay as they were, or with what they copy.
+func TestMountCopiesStayApartWhenTheirArraysGrow(t *testing.T) {
+	const count = 12
+	// Servers are cut to their bases only when every one of them has a url, so
+	// the list with a nil entry is only ever stated whole.
+	cut := []*parser.Server{
+		{URL: "https://a.example.com/v1", Variables: map[string]parser.ServerVariable{"v": {Default: "x"}}},
+		{URL: "https://b.example.com/v1"},
+	}
+	whole := []*parser.Server{cut[0], nil, cut[1]}
+	bases := []string{"https://a.example.com", "https://b.example.com"}
+	copies := newMountCopies(1, 1)
+
+	items := make([]*parser.PathItem, count)
+	lists := make([][]*parser.Server, count)
+	for i := range count {
+		items[i] = copies.pathItem(&parser.PathItem{Summary: strconv.Itoa(i)})
+		if i%2 == 0 {
+			lists[i] = copies.serverList(cut, bases)
+		} else {
+			lists[i] = copies.serverList(whole, nil)
+		}
+	}
+
+	urls := func(servers []*parser.Server) []string {
+		var urls []string
+		for _, server := range servers {
+			if server == nil {
+				urls = append(urls, "")
+				continue
+			}
+			urls = append(urls, server.URL)
+		}
+		return urls
+	}
+	wantCut := []string{"https://a.example.com", "https://b.example.com"}
+	wantWhole := []string{"https://a.example.com/v1", "", "https://b.example.com/v1"}
+	check := func(i int) {
+		assert.Equal(t, strconv.Itoa(i), items[i].Summary)
+		assert.Equal(t, len(lists[i]), cap(lists[i]), "an append to the list cannot write past it")
+		if i%2 == 0 {
+			assert.Equal(t, wantCut, urls(lists[i]))
+		} else {
+			assert.Equal(t, wantWhole, urls(lists[i]))
+		}
+		assert.Equal(t, "x", lists[i][0].Variables["v"].Default)
+	}
+	for i := range count {
+		check(i)
+		assert.NotSame(t, cut[0], lists[i][0])
+		for j := range i {
+			assert.NotSame(t, items[j], items[i])
+			assert.NotSame(t, lists[j][0], lists[i][0])
+		}
+	}
+
+	// Changing every copy but the last two, one of each kind, leaves those and
+	// the source alone.
+	for i := range count - 2 {
+		items[i].Summary = "changed"
+		lists[i][0].URL = "changed"
+		lists[i][0].Variables["v"] = parser.ServerVariable{Default: "changed"}
+		lists[i] = append(lists[i], &parser.Server{URL: "appended"})
+	}
+	check(count - 2)
+	check(count - 1)
+	assert.Equal(t, wantWhole, urls(whole))
+	assert.Equal(t, "x", cut[0].Variables["v"].Default)
+}
+
+// The copies for the path items of one document are allocated together, so what
+// a mount allocates does not grow with each path item. The copies are kept, as
+// a join keeps them, so none can stay on the stack.
+func TestPlacingUnderServersAllocatesPerDocument(t *testing.T) {
+	const pathCount = 64
+	doc := &parser.OAS3Document{
+		Servers: []*parser.Server{{URL: "https://a.example.com/v1"}, {URL: "https://b.example.com/v1"}},
+		Paths:   make(parser.Paths, pathCount),
+	}
+	for i := range pathCount {
+		doc.Paths["/p"+strconv.Itoa(i)] = &parser.PathItem{Get: &parser.Operation{}}
+	}
+	bases := []string{"https://a.example.com", "https://b.example.com"}
+	kept := make([]*parser.PathItem, 0, pathCount)
+
+	allocs := testing.AllocsPerRun(10, func() {
+		kept = kept[:0]
+		place := placeUnderServers(doc, "/v1", bases)
+		for key, item := range doc.Paths {
+			if placed, folded := place(key, item); folded {
+				kept = append(kept, placed)
+			}
+		}
+	})
+	require.Len(t, kept, pathCount)
+	for _, placed := range kept {
+		assert.Len(t, placed.Servers, 2)
+	}
+	assert.LessOrEqual(t, allocs, 8.0, "the arrays are made once, at the size the document needs")
+}
+
+// A placement does not depend on the order the keys are asked in, so deciding
+// every key at once, as sizing the copies does, places each as asking one key
+// at a time does. Generated documents mix references between paths and through
+// components, cycles among them, folded keys the document already holds, and
+// servers at either level; each is placed in 50 orders.
+func TestPlacementsDoNotDependOnTheOrderAsked(t *testing.T) {
+	keys := []string{"/a", "/b", "/v1/a", "/v1/b", "/v1/v1/a", "/c"}
+	components := []string{"C1", "C2"}
+	rng := rand.New(rand.NewPCG(1, 2))
+	ref := func() string {
+		switch r := rng.IntN(len(keys) + len(components) + 2); {
+		case r < len(keys):
+			return "#/paths/" + strings.ReplaceAll(keys[r], "/", "~1")
+		case r < len(keys)+len(components):
+			return "#/components/pathItems/" + components[r-len(keys)]
+		default:
+			return ""
+		}
+	}
+	item := func() *parser.PathItem {
+		if rng.IntN(8) == 0 {
+			return nil
+		}
+		made := &parser.PathItem{Get: &parser.Operation{}, Ref: ref()}
+		switch rng.IntN(5) {
+		case 0:
+			made.Servers = []*parser.Server{{URL: "https://own.example.com"}}
+		case 1:
+			made.Get.Servers = []*parser.Server{{URL: "https://op.example.com"}}
+		}
+		return made
+	}
+
+	for range 500 {
+		doc := &parser.OAS3Document{Paths: parser.Paths{}, Components: &parser.Components{PathItems: map[string]*parser.PathItem{}}}
+		var present []string
+		for _, key := range keys {
+			if rng.IntN(4) != 0 {
+				doc.Paths[key] = item()
+				present = append(present, key)
+			}
+		}
+		for _, name := range components {
+			doc.Components.PathItems[name] = item()
+		}
+
+		outcomes := map[string]bool{}
+		for range 50 {
+			order := slices.Clone(present)
+			rng.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+			decide := newPlacements(doc, "/v1")
+			for _, key := range order {
+				decide.of(key)
+			}
+			var outcome strings.Builder
+			for _, key := range present {
+				fmt.Fprintf(&outcome, "%s=%d ", key, decide.decided[key])
+			}
+			outcomes[outcome.String()] = true
+		}
+		require.Len(t, outcomes, 1, "placements of %v", present)
+	}
+}
+
+// The copies are sized for the path items that take one: a path item stating
+// its own servers takes none, and neither does a path with no item, so a
+// document where one path item of many inherits its servers reserves room for
+// that one alone.
+func TestPlacingUnderServersReservesOnlyWhatIsCopied(t *testing.T) {
+	const pathCount, serverCount = 2000, 50
+	servers := make([]*parser.Server, serverCount)
+	bases := make([]string, serverCount)
+	for i := range serverCount {
+		servers[i] = &parser.Server{URL: "https://h" + strconv.Itoa(i) + ".example.com/v1"}
+		bases[i] = "https://h" + strconv.Itoa(i) + ".example.com"
+	}
+	document := func(inheriting bool) *parser.OAS3Document {
+		doc := &parser.OAS3Document{Servers: servers, Paths: make(parser.Paths, pathCount)}
+		for i := range pathCount {
+			key := "/p" + strconv.Itoa(i)
+			if i%2 == 1 {
+				// A path written with no value takes no copy either.
+				doc.Paths[key] = nil
+				continue
+			}
+			item := &parser.PathItem{Get: &parser.Operation{}}
+			if i > 0 || !inheriting {
+				item.Servers = []*parser.Server{{URL: "https://own.example.com/v1"}}
+			}
+			doc.Paths[key] = item
+		}
+		return doc
+	}
+	// placed returns the fewest bytes one placement of every path of doc
+	// allocated over a few runs.
+	placed := func(doc *parser.OAS3Document) uint64 {
+		fewest := uint64(math.MaxUint64)
+		for range 3 {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			place := placeUnderServers(doc, "/v1", bases)
+			for key, item := range doc.Paths {
+				place(key, item)
+			}
+			runtime.ReadMemStats(&after)
+			fewest = min(fewest, after.TotalAlloc-before.TotalAlloc)
+		}
+		return fewest
+	}
+
+	copied := int64(placed(document(true))) - int64(placed(document(false)))
+	oneCopy := int64(unsafe.Sizeof(parser.PathItem{})) + serverCount*int64(unsafe.Sizeof(parser.Server{})+unsafe.Sizeof(&parser.Server{}))
+	// Twice one copy leaves room for the size classes an allocation is rounded to.
+	assert.LessOrEqual(t, copied, 2*oneCopy, "the copies for one path item that inherits its servers")
 }

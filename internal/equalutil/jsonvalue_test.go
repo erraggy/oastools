@@ -140,3 +140,40 @@ func TestAppendJSONKeyAgreesWithJSONEqual(t *testing.T) {
 		assert.False(t, ok, "%#v", v)
 	}
 }
+
+// equalNumbers gives the answer comparing ExactNumber values gives, for every
+// pair of numbers of every Go type JSONEqual reads, at the edges of each range.
+func TestEqualNumbersAgreesWithExactNumber(t *testing.T) {
+	type named int
+	values := []any{
+		nil, "1", true, math.NaN(), float32(math.NaN()),
+		0, 1, -1, named(1), int8(-128), int16(1), int32(-1), int64(math.MaxInt64), int64(math.MinInt64),
+		uint(1), uint8(255), uint16(1), uint32(0), uint64(math.MaxUint64), uint64(1 << 63), uint64(1<<63 - 1),
+		uintptr(1), 0.0, math.Copysign(0, -1), 1.0, -1.0, 0.5, -0.5, float32(0.1), 0.1, float32(1), float32(-0.5),
+		255.0, -128.0, math.Inf(1), math.Inf(-1), float32(math.Inf(1)),
+		float64(1 << 63), -float64(1 << 63), float64(1 << 64), math.Nextafter(float64(1<<63), 0),
+		math.Nextafter(float64(1<<64), 0), float64(9007199254740992), uint64(9007199254740993), int64(9007199254740993),
+		math.MaxFloat64, -math.MaxFloat64, math.SmallestNonzeroFloat64,
+	}
+	for _, a := range values {
+		for _, b := range values {
+			x, y := ExactNumber(a), ExactNumber(b)
+			equal, numbers := equalNumbers(a, b)
+			assert.Equal(t, x != nil && y != nil, numbers, "%#v and %#v", a, b)
+			if numbers {
+				assert.Equal(t, x.Cmp(y) == 0, equal, "%#v and %#v", a, b)
+			}
+		}
+	}
+}
+
+// Comparing two numbers allocates nothing, whatever their Go types.
+func TestJSONEqualNumbersDoNotAllocate(t *testing.T) {
+	for _, pair := range [][2]any{
+		{7, 7.0}, {uint64(7), int8(7)}, {0.5, 0.5}, {int64(-1), uint64(1)}, {1.5, 2},
+	} {
+		a, b := pair[0], pair[1]
+		allocs := testing.AllocsPerRun(100, func() { JSONEqual(a, b) })
+		assert.Zero(t, allocs, "%#v and %#v", a, b)
+	}
+}
