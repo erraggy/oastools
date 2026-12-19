@@ -24,7 +24,7 @@ paths:
     get:
       parameters:
         - $ref: '#/components/parameters/Limit'
-        - {name: X-Trace, in: header, required: true, schema: {type: string}}
+        - {name: X-Trace, in: header, required: true, schema: {type: string, maxLength: 8}}
       responses:
         "200":
           description: OK
@@ -140,10 +140,16 @@ func TestOneOffValidationResolvesTheOperationItReaches(t *testing.T) {
 	parsed := mustParse(t, resolvedParamsSpec)
 	v, err := New(parsed)
 	require.NoError(t, err)
-	for _, target := range []string{"/pets/7?limit=10", "/pets/0?limit=101", "/pets/x"} {
+	for _, tc := range []struct{ target, trace string }{
+		{"/pets/7?limit=10", "t"},
+		{"/pets/0?limit=101", "t"},
+		{"/pets/x", "t"},
+		{"/pets/7?limit=10", "longer than eight"},
+	} {
+		target := tc.target + " X-Trace: " + tc.trace
 		newRequest := func() *http.Request {
-			req := httptest.NewRequest(http.MethodGet, target, nil)
-			req.Header.Set("X-Trace", "t")
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			req.Header.Set("X-Trace", tc.trace)
 			return req
 		}
 		oneOff, err := ValidateRequestWithOptions(newRequest(), WithParsed(parsed))
@@ -196,6 +202,34 @@ func TestOneOffValidationCostsNoMoreThanAReusedValidator(t *testing.T) {
 		_, _ = v.ValidateResponseData(req, http.StatusOK, headers, nil)
 	})
 	assert.LessOrEqual(t, oneOffResponse, build+validateResponse)
+}
+
+// A parameter whose `in` names no location the specification has is passed
+// over, and the parameters beside it are still enforced.
+func TestParameterAtAnUnknownLocationIsPassedOver(t *testing.T) {
+	v, err := New(mustParse(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      parameters:
+        - {name: color, in: matrix, required: true, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, maximum: 100}}
+      responses:
+        "200":
+          description: OK
+`))
+	require.NoError(t, err)
+
+	result, err := v.ValidateRequest(httptest.NewRequest(http.MethodGet, "/pets?limit=10", nil))
+	require.NoError(t, err)
+	assert.True(t, result.Valid, "%v", result.Errors)
+
+	result, err = v.ValidateRequest(httptest.NewRequest(http.MethodGet, "/pets?limit=101", nil))
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 1, "%v", result.Errors)
+	assert.Equal(t, "query.limit", result.Errors[0].Path)
 }
 
 // A path item or parameter entry written with no value is nil in the

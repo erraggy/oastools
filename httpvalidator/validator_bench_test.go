@@ -131,9 +131,13 @@ func (c requestBench) request(tb testing.TB) *http.Request {
 	return req
 }
 
+// validateRequest is a call that validates one request: a Validator's
+// ValidateRequest, or ValidateRequestWithOptions with its options.
+type validateRequest func(*http.Request) (*RequestValidationResult, error)
+
 // check asserts what validating the request gives, and validates the
-// requests in c.refused with v.
-func (c requestBench) check(tb testing.TB, v *Validator, result *RequestValidationResult, err error) {
+// requests in c.refused with validate, the call that gave result.
+func (c requestBench) check(tb testing.TB, validate validateRequest, result *RequestValidationResult, err error) {
 	tb.Helper()
 	require.NoError(tb, err)
 	c.checkResult(tb, result)
@@ -141,7 +145,7 @@ func (c requestBench) check(tb testing.TB, v *Validator, result *RequestValidati
 		require.Empty(tb, c.refused, "a request that matches no path has no refusals to check")
 		return
 	}
-	c.checkRefused(tb, v)
+	c.checkRefused(tb, validate)
 }
 
 // checkResult asserts what validating the request gives.
@@ -164,12 +168,9 @@ func (c requestBench) checkResult(tb testing.TB, result *RequestValidationResult
 	}
 }
 
-// checkRefused validates each request in c.refused.
-func (c requestBench) checkRefused(tb testing.TB, v *Validator) {
+// checkRefused validates each request in c.refused with validate.
+func (c requestBench) checkRefused(tb testing.TB, validate validateRequest) {
 	tb.Helper()
-	if len(c.refused) > 0 {
-		require.NotNil(tb, v, "a request with refusals is checked against a Validator")
-	}
 	refusals := make([]benchRefusal, len(c.refused))
 	for i, r := range c.refused {
 		if r.target == "" {
@@ -183,7 +184,7 @@ func (c requestBench) checkRefused(tb testing.TB, v *Validator) {
 	checkBenchRefusals(tb, c.wantPath, c.method, refusals, func(r benchRefusal) benchVerdict {
 		req, err := newBenchRequest(c.method, r.target, r.headers, r.body)
 		require.NoError(tb, err)
-		result, err := v.ValidateRequest(req)
+		result, err := validate(req)
 		require.NoError(tb, err)
 		return benchVerdict{result.MatchedPath, result.MatchedMethod, result.Valid, result.Errors}
 	})
@@ -222,7 +223,7 @@ func (body *benchBody) giveTo(req *http.Request) {
 func (c requestBench) run(b *testing.B) {
 	v := c.validator(b)
 	result, err := v.ValidateRequest(c.request(b))
-	c.check(b, v, result, err)
+	c.check(b, v.ValidateRequest, result, err)
 
 	req := c.request(b)
 	body := newBenchBody(c.body)
@@ -916,7 +917,7 @@ func TestBenchmarkRequestsAreWhatTheirNamesSay(t *testing.T) {
 			t.Run(group.name+"/"+c.name, func(t *testing.T) {
 				v := c.validator(t)
 				result, err := v.ValidateRequest(c.request(t))
-				c.check(t, v, result, err)
+				c.check(t, v.ValidateRequest, result, err)
 				if c.body != "" {
 					c.checkBodyGivenBack(t, v)
 				}
@@ -927,8 +928,9 @@ func TestBenchmarkRequestsAreWhatTheirNamesSay(t *testing.T) {
 	for _, o := range optionsBenches {
 		t.Run("ValidateRequestWithOptions/"+o.option+"/"+o.bench.name, func(t *testing.T) {
 			c := o.bench
-			result, err := o.setup(t, c)(c.request(t))
-			c.check(t, c.validator(t), result, err)
+			validate := o.setup(t, c)
+			result, err := validate(c.request(t))
+			c.check(t, validate, result, err)
 		})
 	}
 
@@ -986,12 +988,12 @@ func BenchmarkValidateStrictMode(b *testing.B) {
 var optionsBenches = []struct {
 	option string
 	bench  requestBench
-	setup  func(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error)
+	setup  func(tb testing.TB, c requestBench) validateRequest
 }{
 	{
 		option: "FilePath",
 		bench:  benchListUsersSmall,
-		setup: func(_ testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error) {
+		setup: func(_ testing.TB, c requestBench) validateRequest {
 			return func(req *http.Request) (*RequestValidationResult, error) {
 				return ValidateRequestWithOptions(req, WithFilePath(c.specPath), WithStrictMode(false))
 			}
@@ -1013,7 +1015,7 @@ var optionsBenches = []struct {
 
 // validateWithParsed parses c's document once and returns a call that
 // validates a request against it with a Validator of its own.
-func validateWithParsed(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error) {
+func validateWithParsed(tb testing.TB, c requestBench) validateRequest {
 	parsed := c.parse(tb)
 	return func(req *http.Request) (*RequestValidationResult, error) {
 		return ValidateRequestWithOptions(req, WithParsed(parsed))
@@ -1028,7 +1030,7 @@ func BenchmarkValidateRequestWithOptions(b *testing.B) {
 			validate := o.setup(b, c)
 			req := c.request(b)
 			result, err := validate(req)
-			c.check(b, c.validator(b), result, err)
+			c.check(b, validate, result, err)
 
 			b.ReportAllocs()
 			for b.Loop() {
