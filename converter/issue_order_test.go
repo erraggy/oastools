@@ -360,3 +360,49 @@ func TestSharedNestedEncodingIsReportedTheSameWay(t *testing.T) {
 		})
 	}
 }
+
+// A media type reached at several sites, as one built in Go may be, has its
+// itemSchema reported at each of them, whichever the conversion reaches first.
+func TestSharedMediaTypeIsReportedAtEverySite(t *testing.T) {
+	build := func() parser.ParseResult {
+		shared := &parser.MediaType{ItemSchema: &parser.Schema{Type: "string"}}
+		doc := &parser.OAS3Document{
+			OpenAPI: "3.2.0", OASVersion: parser.OASVersion320,
+			Info: &parser.Info{Title: "t", Version: "1"},
+			Paths: parser.Paths{"/p": &parser.PathItem{Post: &parser.Operation{
+				RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"multipart/mixed": shared}},
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{
+					"200": {Description: "ok", Content: map[string]*parser.MediaType{"multipart/mixed": shared}},
+				}},
+			}}},
+		}
+		return parser.ParseResult{Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320}
+	}
+	const (
+		request  = "paths./p.post.requestBody.content.multipart/mixed"
+		response = "paths./p.post.responses.200.content.multipart/mixed"
+	)
+	tests := []struct {
+		target string
+		want   []string
+	}{
+		{target: "2.0", want: []string{request + ".itemSchema|RequestBody itemSchema is dropped", response + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 2.0"}},
+		{target: "3.1.0", want: []string{request + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.1.0", response + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.1.0"}},
+		{target: "3.0.3", want: []string{request + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.0.3", response + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.0.3"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			for range 50 {
+				res, err := New().ConvertParsed(build(), tt.target)
+				require.NoError(t, err)
+				var got []string
+				for _, issue := range res.Issues {
+					if strings.Contains(issue.Message, "itemSchema") {
+						got = append(got, issue.Path+"|"+issue.Message)
+					}
+				}
+				require.Equal(t, tt.want, got)
+			}
+		})
+	}
+}
