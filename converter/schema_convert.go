@@ -352,6 +352,10 @@ func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, resul
 
 // fixExclusiveBoundsOAS31 is fixSchemaExclusiveMinMaxForOAS31 for the schema at
 // locates under base, written out only for a warning.
+//
+// It walks the subschema keywords itself rather than through walkSchemasTrail
+// because it leaves a schema holding a $ref, and everything below it, alone,
+// and visits a schema reached more than once only the first time.
 func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] || schema.Ref != "" {
 		return
