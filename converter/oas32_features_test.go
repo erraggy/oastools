@@ -360,65 +360,129 @@ func cleanSchemaTree(width int) (*parser.Schema, int) {
 	return root, 1 + 5*width
 }
 
-// A path is written out only for an issue, so walking schemas, parameters,
-// headers, media types and encodings that report nothing costs no allocation
-// each. Writing a path for every one visited would cost at least one each.
-func TestDetectOAS32FeaturesWritesNoPathForCleanSchemas(t *testing.T) {
-	component, inComponent := cleanSchemaTree(100)
-	body, inBody := cleanSchemaTree(100)
-	const items = 100
-	doc := &parser.OAS3Document{
+// oas32CleanCounts holds how many of each kind of position cleanOAS32Document
+// builds. A schema tree of width w holds 1+5*w schemas.
+type oas32CleanCounts struct {
+	componentWidth  int
+	bodyWidth       int
+	pathItemParams  int
+	operationParams int
+	paramContent    int
+	responseHeaders int
+	headerContent   int
+	responseMedia   int
+	bodyMedia       int
+	encodings       int
+}
+
+// cleanOAS32Document builds a document holding the positions counts names, none
+// of which uses a 3.2 field. Each kind sits where no other kind's count changes
+// it.
+func cleanOAS32Document(counts oas32CleanCounts) *parser.OAS3Document {
+	mediaTypes := func(n int) map[string]*parser.MediaType {
+		content := make(map[string]*parser.MediaType, n)
+		for i := range n {
+			content[fmt.Sprintf("text/x-%d", i)] = &parser.MediaType{}
+		}
+		return content
+	}
+	parameters := func(n int) []*parser.Parameter {
+		params := make([]*parser.Parameter, n)
+		for i := range params {
+			params[i] = &parser.Parameter{Name: fmt.Sprintf("p%d", i), In: "query"}
+		}
+		return params
+	}
+
+	headers := map[string]*parser.Header{"X-Content": {Content: mediaTypes(counts.headerContent)}}
+	for i := range counts.responseHeaders {
+		headers[fmt.Sprintf("X-%d", i)] = &parser.Header{}
+	}
+	encodings := make(map[string]*parser.Encoding, counts.encodings)
+	for i := range counts.encodings {
+		encodings[fmt.Sprintf("part%d", i)] = &parser.Encoding{ContentType: "text/plain"}
+	}
+	component, _ := cleanSchemaTree(counts.componentWidth)
+	body, _ := cleanSchemaTree(counts.bodyWidth)
+
+	return &parser.OAS3Document{
 		Paths: parser.Paths{
-			"/items": &parser.PathItem{Post: &parser.Operation{
-				RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
+			"/items": &parser.PathItem{
+				Parameters: parameters(counts.pathItemParams),
+				Get: &parser.Operation{
+					Parameters: append(parameters(counts.operationParams),
+						&parser.Parameter{Name: "c", In: "query", Content: mediaTypes(counts.paramContent)}),
+					Responses: &parser.Responses{Codes: map[string]*parser.Response{
+						"200": {Description: "ok", Headers: headers, Content: mediaTypes(counts.responseMedia)},
+					}},
+				},
+				Post: &parser.Operation{RequestBody: &parser.RequestBody{Content: mediaTypes(counts.bodyMedia)}},
+				Put: &parser.Operation{RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
+					"multipart/form-data": {Encoding: encodings},
+				}}},
+				Patch: &parser.Operation{RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
 					"application/json": {Schema: body},
-				}},
-			}},
+				}}},
+			},
 		},
 		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Clean": component}},
 	}
-	for i := range items {
-		doc.Paths[fmt.Sprintf("/items/%d", i)] = &parser.PathItem{
-			Parameters: []*parser.Parameter{{Name: "shared", In: "query"}},
-			Get: &parser.Operation{
-				Parameters: []*parser.Parameter{
-					{Name: "q", In: "query"},
-					{Name: "h", In: "header", Content: map[string]*parser.MediaType{"text/plain": {}}},
-				},
-				Responses: &parser.Responses{Codes: map[string]*parser.Response{
-					"200": {
-						Description: "ok",
-						Headers: map[string]*parser.Header{
-							"X-Rate": {},
-							"X-Page": {Content: map[string]*parser.MediaType{"text/plain": {}}},
-						},
-						Content: map[string]*parser.MediaType{"application/json": {}},
-					},
-				}},
-			},
-			Put: &parser.Operation{
-				RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
-					"multipart/form-data": {Encoding: map[string]*parser.Encoding{
-						"file": {Headers: map[string]*parser.Header{"X-Part": {}}},
-						"meta": {ContentType: "application/json"},
-					}},
-				}},
-			},
-		}
+}
+
+// A path is written out only for an issue, so walking schemas, parameters,
+// headers, media types and encodings that report nothing costs no allocation
+// each. Each case adds positions of one kind alone, so writing a path for that
+// kind adds at least one allocation per position added.
+func TestDetectOAS32FeaturesWritesNoPathForCleanPositions(t *testing.T) {
+	tests := []struct {
+		name string
+		set  func(*oas32CleanCounts, int)
+		// per is the number of positions one unit of the count adds.
+		per int
+	}{
+		{"schemas in a component", func(c *oas32CleanCounts, n int) { c.componentWidth = n }, 5},
+		{"schemas in a request body", func(c *oas32CleanCounts, n int) { c.bodyWidth = n }, 5},
+		{"path item parameters", func(c *oas32CleanCounts, n int) { c.pathItemParams = n }, 1},
+		{"operation parameters", func(c *oas32CleanCounts, n int) { c.operationParams = n }, 1},
+		{"parameter content media types", func(c *oas32CleanCounts, n int) { c.paramContent = n }, 1},
+		{"response headers", func(c *oas32CleanCounts, n int) { c.responseHeaders = n }, 1},
+		{"header content media types", func(c *oas32CleanCounts, n int) { c.headerContent = n }, 1},
+		{"response media types", func(c *oas32CleanCounts, n int) { c.responseMedia = n }, 1},
+		{"request body media types", func(c *oas32CleanCounts, n int) { c.bodyMedia = n }, 1},
+		{"encodings", func(c *oas32CleanCounts, n int) { c.encodings = n }, 1},
+	}
+	// Each case adds this many positions to a fixture holding 10 units of
+	// every kind.
+	const small, added = 10, 100
+	base := oas32CleanCounts{
+		componentWidth: small, bodyWidth: small, pathItemParams: small, operationParams: small,
+		paramContent: small, responseHeaders: small, headerContent: small,
+		responseMedia: small, bodyMedia: small, encodings: small,
 	}
 	c := New()
-	// Each path item holds 3 parameters, 3 headers, 4 media types and 2
-	// encodings.
-	positions := inComponent + inBody + items*(3+3+4+2)
+	allocs := func(t *testing.T, counts oas32CleanCounts) float64 {
+		t.Helper()
+		doc := cleanOAS32Document(counts)
+		var issues []ConversionIssue
+		n := testing.AllocsPerRun(10, func() {
+			result := &ConversionResult{TargetVersion: "3.1.0"}
+			c.detectOAS32Features(doc, result)
+			issues = result.Issues
+		})
+		require.Empty(t, issues)
+		return n
+	}
 
-	var issues []ConversionIssue
-	allocs := testing.AllocsPerRun(10, func() {
-		result := &ConversionResult{TargetVersion: "3.1.0"}
-		c.detectOAS32Features(doc, result)
-		issues = result.Issues
-	})
-	assert.Empty(t, issues)
-	assert.Less(t, allocs, float64(positions)/10, "%d positions", positions)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			grown := base
+			tt.set(&grown, small+added/tt.per)
+			// The schema cases grow the walk's visited set a few times as
+			// it fills, which the bound leaves room for.
+			growth := allocs(t, grown) - allocs(t, base)
+			assert.Less(t, growth, float64(added)/10, "%d positions added", added)
+		})
+	}
 }
 
 // The path written for a nested schema spells each keyword the way the rest
