@@ -62,18 +62,8 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 	root := rootExtensions
 	root.withhold = serversExtension
 
-	// The paths, the definitions and the origins are sized for the largest
-	// document's names, and grow as the other documents add names it lacks.
-	// Sizing them for every document's names would overestimate by each name
-	// that collides.
-	pathCount, definitionCount, names := 0, 0, 0
-	for _, source := range sources {
-		pathCount = max(pathCount, len(source.Paths))
-		definitionCount = max(definitionCount, len(source.Definitions))
-		names = max(names, len(source.Paths)+len(source.Definitions)+len(source.Parameters)+
-			len(source.Responses)+len(source.SecurityDefinitions)+len(source.Extra))
-	}
-	result.origins = make(map[originKey]schemaOrigin, names)
+	capacity := oas2JoinCapacity(sources)
+	result.origins = make(map[originKey]schemaOrigin, capacity.origins)
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS2Document{
@@ -84,8 +74,8 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		Schemes:             copyStringSlice(baseDoc.Schemes),
 		Consumes:            copyStringSlice(baseDoc.Consumes),
 		Produces:            copyStringSlice(baseDoc.Produces),
-		Paths:               make(parser.Paths, pathCount),
-		Definitions:         make(map[string]*parser.Schema, definitionCount),
+		Paths:               make(parser.Paths, capacity.paths),
+		Definitions:         make(map[string]*parser.Schema, capacity.schemas),
 		Parameters:          make(map[string]*parser.Parameter),
 		Responses:           make(map[string]*parser.Response),
 		SecurityDefinitions: make(map[string]*parser.SecurityScheme),

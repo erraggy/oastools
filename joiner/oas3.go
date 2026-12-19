@@ -52,21 +52,8 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	baseDoc = sources[0]
 	result.root.servers = baseDoc.Servers
 
-	// The paths, the schemas and the origins are sized for the largest
-	// document's names, and grow as the other documents add names it lacks.
-	// Sizing them for every document's names would overestimate by each name
-	// that collides.
-	pathCount, schemaCount, names := 0, 0, 0
-	for _, source := range sources {
-		pathCount = max(pathCount, len(source.Paths))
-		sourceNames := len(source.Paths) + len(source.Webhooks) + len(source.Extra)
-		if source.Components != nil {
-			schemaCount = max(schemaCount, len(source.Components.Schemas))
-			sourceNames += componentNames(source.Components)
-		}
-		names = max(names, sourceNames)
-	}
-	result.origins = make(map[originKey]schemaOrigin, names)
+	capacity := oas3JoinCapacity(sources)
+	result.origins = make(map[originKey]schemaOrigin, capacity.origins)
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
@@ -75,7 +62,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		JSONSchemaDialect: baseDoc.JSONSchemaDialect,
 		Self:              joinedSelf(baseDoc, &docs[0]),
 		Servers:           copyServers(baseDoc.Servers),
-		Paths:             make(parser.Paths, pathCount),
+		Paths:             make(parser.Paths, capacity.paths),
 		Webhooks:          make(map[string]*parser.PathItem),
 		Components:        &parser.Components{},
 		Security:          copySecurityRequirements(baseDoc.Security),
@@ -88,7 +75,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	if joined.Components == nil {
 		joined.Components = &parser.Components{}
 	}
-	joined.Components.Schemas = make(map[string]*parser.Schema, schemaCount)
+	joined.Components.Schemas = make(map[string]*parser.Schema, capacity.schemas)
 	joined.Components.Responses = make(map[string]*parser.Response)
 	joined.Components.Parameters = make(map[string]*parser.Parameter)
 	joined.Components.Examples = make(map[string]*parser.Example)
@@ -721,12 +708,4 @@ func mergeMap[T any](j *Joiner, target, source map[string]T, section string, col
 		}
 	}
 	return nil
-}
-
-// componentNames counts the names a Components object holds, in every section
-// the merge records an origin for.
-func componentNames(c *parser.Components) int {
-	return len(c.Schemas) + len(c.Responses) + len(c.Parameters) + len(c.Examples) +
-		len(c.RequestBodies) + len(c.Headers) + len(c.SecuritySchemes) + len(c.Links) +
-		len(c.Callbacks) + len(c.CallbackRefs) + len(c.PathItems) + len(c.MediaTypes) + len(c.Extra)
 }
