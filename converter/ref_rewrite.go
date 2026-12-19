@@ -7,6 +7,7 @@ package converter
 import (
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -82,7 +83,7 @@ func walkSchemas(schema *parser.Schema, visit func(*parser.Schema)) {
 // walkSchemasTrail is walkSchemas for a visit that reports where it is: while
 // visit runs, trail holds the way from the starting schema to the one visited.
 // A nil trail records nothing.
-func walkSchemasTrail(schema *parser.Schema, trail *schemaTrail, visit func(*parser.Schema)) {
+func walkSchemasTrail(schema *parser.Schema, trail *docpath.Path, visit func(*parser.Schema)) {
 	if schema == nil {
 		return
 	}
@@ -91,28 +92,28 @@ func walkSchemasTrail(schema *parser.Schema, trail *schemaTrail, visit func(*par
 
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, sub := range schemas {
-			trail.push(schemaStep{keyword: keyword, name: name, named: true})
+			trail.Child(keyword, name)
 			walkSchemasTrail(sub, trail, visit)
-			trail.pop()
+			trail.Pop()
 		}
 	}
 	listed := func(keyword string, schemas []*parser.Schema) {
 		for i, sub := range schemas {
-			trail.push(schemaStep{keyword: keyword, index: i})
+			trail.At(keyword, i)
 			walkSchemasTrail(sub, trail, visit)
-			trail.pop()
+			trail.Pop()
 		}
 	}
 	single := func(keyword string, sub *parser.Schema) {
-		trail.push(schemaStep{keyword: keyword, index: schemautil.SingleForm})
+		trail.Field(keyword)
 		walkSchemasTrail(sub, trail, visit)
-		trail.pop()
+		trail.Pop()
 	}
 	schemaOrBool := func(keyword string, value any) {
 		for i, sub := range schemautil.SchemaOrBoolSchemas(value) {
-			trail.push(schemaStep{keyword: keyword, index: i})
+			trail.At(keyword, i)
 			walkSchemasTrail(sub, trail, visit)
-			trail.pop()
+			trail.Pop()
 		}
 	}
 
@@ -152,48 +153,6 @@ func walkSchemasTrail(schema *parser.Schema, trail *schemaTrail, visit func(*par
 
 	// Schema definitions
 	named("$defs", schema.Defs)
-}
-
-// schemaStep is one keyword of a schemaTrail, with the member name or position
-// under it. An index of schemautil.SingleForm means the keyword holds the schema itself.
-type schemaStep struct {
-	keyword string
-	name    string
-	named   bool
-	index   int
-}
-
-// schemaTrail is the way to a nested schema. It is written out only where
-// something is reported, so a walk that reports nothing builds no strings.
-type schemaTrail []schemaStep
-
-func (t *schemaTrail) push(step schemaStep) {
-	if t != nil {
-		*t = append(*t, step)
-	}
-}
-
-func (t *schemaTrail) pop() {
-	if t != nil {
-		*t = (*t)[:len(*t)-1]
-	}
-}
-
-// path writes the trail out after base.
-func (t schemaTrail) path(base string) string {
-	var b strings.Builder
-	b.WriteString(base)
-	for _, step := range t {
-		b.WriteByte('.')
-		b.WriteString(step.keyword)
-		if step.named {
-			b.WriteByte('.')
-			b.WriteString(step.name)
-		} else {
-			b.WriteString(schemautil.IndexSuffix(step.index))
-		}
-	}
-	return b.String()
 }
 
 // walkSchemaRefs recursively walks a schema and rewrites all $ref values using the provided rewriter function.

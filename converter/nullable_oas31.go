@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -19,13 +20,13 @@ import (
 // dropped. Nothing else changes: the other keywords may exclude null in 3.0 and
 // go on doing so.
 func (c *Converter) rewriteNullable(schema *parser.Schema, result *ConversionResult, path string) {
-	var trail schemaTrail
+	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
 		if !s.Nullable {
 			return
 		}
 		s.Nullable = false
-		at := trail.path(path)
+		at := trail.Under(path)
 
 		typ, ok := schemautil.WithNullType(s.Type)
 		if !ok {

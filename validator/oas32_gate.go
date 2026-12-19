@@ -9,9 +9,9 @@ package validator
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -43,49 +43,6 @@ const (
 	refOAuthFlow      = oas32SpecRef + "#oauth-flow-object"
 )
 
-// gateSeg is one path segment. A negative index means unindexed, so the number is
-// formatted only when there is something to report.
-type gateSeg struct {
-	name  string
-	index int
-}
-
-// gatePath accumulates a JSON path without building one. Building it eagerly cost
-// roughly 20% more validator allocations (see [oas3TraversalApplies]), so
-// segments push and pop by value and the join happens only where a violation is
-// reported, which on a real pre-3.2 document is nowhere.
-type gatePath struct {
-	segs []gateSeg
-}
-
-func (p *gatePath) push(name string) {
-	p.segs = append(p.segs, gateSeg{name: name, index: -1})
-}
-
-func (p *gatePath) pushIndex(name string, index int) {
-	p.segs = append(p.segs, gateSeg{name: name, index: index})
-}
-
-func (p *gatePath) pop() {
-	p.segs = p.segs[:len(p.segs)-1]
-}
-
-func (p *gatePath) String() string {
-	var b strings.Builder
-	for i, s := range p.segs {
-		if i > 0 {
-			b.WriteByte('.')
-		}
-		b.WriteString(s.name)
-		if s.index >= 0 {
-			b.WriteByte('[')
-			b.WriteString(strconv.Itoa(s.index))
-			b.WriteByte(']')
-		}
-	}
-	return b.String()
-}
-
 // maxPathItemNestingDepth bounds the recursive Path Item traversal, as a
 // fail-safe behind [oas32Gate.visited]. Same reasoning as
 // [maxEncodingNestingDepth]: a parsed document cannot build a chain this long,
@@ -97,7 +54,11 @@ type oas32Gate struct {
 	v       *Validator
 	version parser.OASVersion
 	result  *ValidationResult
-	path    gatePath
+	// path accumulates the JSON path without building one. Building it eagerly
+	// cost roughly 20% more validator allocations (see [oas3TraversalApplies]),
+	// so it is written out only where a violation is reported, which on a real
+	// pre-3.2 document is nowhere.
+	path docpath.Path
 	// visited records the path items already walked, and is what makes a cyclic
 	// graph terminate: the depth bound alone does not contain one, because a path
 	// item whose operations lead back to it branches, so the walk goes
@@ -122,14 +83,14 @@ func (v *Validator) validateOAS32FieldsNotYetIntroduced(doc *parser.OAS3Document
 	if doc == nil || !oas32FieldGateApplies(doc.OASVersion) {
 		return
 	}
-	// Sized past the deepest path the walk builds, so the segment stack does not
-	// reallocate. Its growth was the walk's only measured allocation.
 	g := &oas32Gate{
 		v:       v,
 		version: doc.OASVersion,
 		result:  result,
-		path:    gatePath{segs: make([]gateSeg, 0, 16)},
 	}
+	// Sized past the deepest path the walk builds, so the segment stack does not
+	// reallocate. Its growth was the walk's only measured allocation.
+	g.path.Grow(16)
 
 	// Map order is randomized, so the same document reported its errors in a
 	// different order each run. Sorting afterwards rather than sorting every map's
@@ -156,9 +117,9 @@ func (g *oas32Gate) report(field, ref string) {
 
 // reportIn reports a field sitting directly under the object the walk is on.
 func (g *oas32Gate) reportIn(segment, field, ref string) {
-	g.path.push(segment)
+	g.path.Field(segment)
 	g.report(field, ref)
-	g.path.pop()
+	g.path.Pop()
 }
 
 func (g *oas32Gate) document(doc *parser.OAS3Document) {
@@ -172,7 +133,7 @@ func (g *oas32Gate) document(doc *parser.OAS3Document) {
 		if tag == nil {
 			continue
 		}
-		g.path.pushIndex("tags", i)
+		g.path.At("tags", i)
 		if tag.Summary != "" {
 			g.reportIn("summary", "summary", refTag)
 		}
@@ -182,24 +143,24 @@ func (g *oas32Gate) document(doc *parser.OAS3Document) {
 		if tag.Kind != "" {
 			g.reportIn("kind", "kind", refTag)
 		}
-		g.path.pop()
+		g.path.Pop()
 	}
 
-	g.path.push("paths")
+	g.path.Field("paths")
 	for name, item := range doc.Paths {
-		g.path.push(name)
+		g.path.Key(name)
 		g.pathItem(item)
-		g.path.pop()
+		g.path.Pop()
 	}
-	g.path.pop()
+	g.path.Pop()
 
-	g.path.push("webhooks")
+	g.path.Field("webhooks")
 	for name, item := range doc.Webhooks {
-		g.path.push(name)
+		g.path.Key(name)
 		g.pathItem(item)
-		g.path.pop()
+		g.path.Pop()
 	}
-	g.path.pop()
+	g.path.Pop()
 
 	g.components(doc.Components)
 }
@@ -208,8 +169,8 @@ func (g *oas32Gate) components(c *parser.Components) {
 	if c == nil {
 		return
 	}
-	g.path.push("components")
-	defer g.path.pop()
+	g.path.Field("components")
+	defer g.path.Pop()
 
 	if len(c.MediaTypes) > 0 {
 		g.reportIn("mediaTypes", "mediaTypes", refComponents)
@@ -225,16 +186,16 @@ func (g *oas32Gate) components(c *parser.Components) {
 	walkNamedIn(g, "links", c.Links, g.link)
 	walkNamedIn(g, "callbacks", c.Callbacks, g.callback)
 
-	g.path.push("requestBodies")
+	g.path.Field("requestBodies")
 	for name, rb := range c.RequestBodies {
 		if rb == nil {
 			continue
 		}
-		g.path.push(name)
+		g.path.Key(name)
 		g.content(rb.Content)
-		g.path.pop()
+		g.path.Pop()
 	}
-	g.path.pop()
+	g.path.Pop()
 }
 
 // walkNamedIn visits a named map under one segment. Generic so the component
@@ -243,16 +204,16 @@ func walkNamedIn[T any](g *oas32Gate, section string, items map[string]*T, visit
 	if len(items) == 0 {
 		return
 	}
-	g.path.push(section)
+	g.path.Field(section)
 	for name, item := range items {
 		if item == nil {
 			continue
 		}
-		g.path.push(name)
+		g.path.Key(name)
 		visit(item)
-		g.path.pop()
+		g.path.Pop()
 	}
-	g.path.pop()
+	g.path.Pop()
 }
 
 func (g *oas32Gate) pathItem(item *parser.PathItem) {
@@ -291,42 +252,51 @@ func (g *oas32Gate) pathItem(item *parser.PathItem) {
 	g.operationIn("query", item.Query)
 
 	if len(item.AdditionalOperations) > 0 {
-		g.path.push("additionalOperations")
+		g.path.Field("additionalOperations")
 		for method, op := range item.AdditionalOperations {
-			g.operationIn(method, op)
+			if op == nil {
+				continue
+			}
+			g.path.Key(method)
+			g.operation(op)
+			g.path.Pop()
 		}
-		g.path.pop()
+		g.path.Pop()
 	}
 }
 
+// operationIn walks the operation a Path Item holds under a fixed field.
 func (g *oas32Gate) operationIn(method string, op *parser.Operation) {
 	if op == nil {
 		return
 	}
-	g.path.push(method)
-	defer g.path.pop()
+	g.path.Field(method)
+	g.operation(op)
+	g.path.Pop()
+}
 
+func (g *oas32Gate) operation(op *parser.Operation) {
 	g.servers(op.Servers)
 	g.parameters(op.Parameters)
 
 	if op.RequestBody != nil {
-		g.path.push("requestBody")
+		g.path.Field("requestBody")
 		g.content(op.RequestBody.Content)
-		g.path.pop()
+		g.path.Pop()
 	}
 	if op.Responses != nil {
-		g.path.push("responses")
+		g.path.Field("responses")
 		if op.Responses.Default != nil {
-			g.path.push("default")
+			g.path.Field("default")
 			g.response(op.Responses.Default)
-			g.path.pop()
+			g.path.Pop()
 		}
 		for code, resp := range op.Responses.Codes {
-			g.path.push(code)
+			g.path.Key(code)
 			g.response(resp)
-			g.path.pop()
+			g.path.Pop()
 		}
-		g.path.pop()
+		g.path.Pop()
 	}
 
 	walkNamedIn(g, "callbacks", op.Callbacks, g.callback)
@@ -340,9 +310,9 @@ func (g *oas32Gate) callback(cb *parser.Callback) {
 		return
 	}
 	for expr, item := range *cb {
-		g.path.push(expr)
+		g.path.Key(expr)
 		g.pathItem(item)
-		g.path.pop()
+		g.path.Pop()
 	}
 }
 
@@ -368,25 +338,25 @@ func (g *oas32Gate) link(l *parser.Link) {
 	if l == nil || l.Server == nil || l.Server.Name == "" {
 		return
 	}
-	g.path.push("server")
+	g.path.Field("server")
 	g.reportIn("name", "name", refServer)
-	g.path.pop()
+	g.path.Pop()
 }
 
 func (g *oas32Gate) content(content map[string]*parser.MediaType) {
 	if len(content) == 0 {
 		return
 	}
-	g.path.push("content")
+	g.path.Field("content")
 	for name, mt := range content {
 		if mt == nil {
 			continue
 		}
-		g.path.push(name)
+		g.path.Key(name)
 		g.mediaType(mt)
-		g.path.pop()
+		g.path.Pop()
 	}
-	g.path.pop()
+	g.path.Pop()
 }
 
 func (g *oas32Gate) mediaType(mt *parser.MediaType) {
@@ -407,14 +377,14 @@ func (g *oas32Gate) mediaType(mt *parser.MediaType) {
 	g.encodings(mt.Encoding, nil, 0)
 
 	if mt.ItemEncoding != nil {
-		g.path.push("itemEncoding")
+		g.path.Field("itemEncoding")
 		g.encoding(mt.ItemEncoding, nil, 0)
-		g.path.pop()
+		g.path.Pop()
 	}
 	for i, nested := range mt.PrefixEncoding {
-		g.path.pushIndex("prefixEncoding", i)
+		g.path.At("prefixEncoding", i)
 		g.encoding(nested, nil, 0)
-		g.path.pop()
+		g.path.Pop()
 	}
 }
 
@@ -423,13 +393,13 @@ func (g *oas32Gate) encodings(encodings map[string]*parser.Encoding, visited map
 	if len(encodings) == 0 {
 		return
 	}
-	g.path.push("encoding")
+	g.path.Field("encoding")
 	for name, enc := range encodings {
-		g.path.push(name)
+		g.path.Key(name)
 		g.encoding(enc, visited, depth)
-		g.path.pop()
+		g.path.Pop()
 	}
-	g.path.pop()
+	g.path.Pop()
 }
 
 // encoding recurses through the [Encoding Object] graph 3.2 introduced. visited
@@ -463,14 +433,14 @@ func (g *oas32Gate) encoding(enc *parser.Encoding, visited map[*parser.Encoding]
 	g.encodings(enc.Encoding, visited, depth+1)
 
 	if enc.ItemEncoding != nil {
-		g.path.push("itemEncoding")
+		g.path.Field("itemEncoding")
 		g.encoding(enc.ItemEncoding, visited, depth+1)
-		g.path.pop()
+		g.path.Pop()
 	}
 	for i, nested := range enc.PrefixEncoding {
-		g.path.pushIndex("prefixEncoding", i)
+		g.path.At("prefixEncoding", i)
 		g.encoding(nested, visited, depth+1)
-		g.path.pop()
+		g.path.Pop()
 	}
 }
 
@@ -506,9 +476,9 @@ func (g *oas32Gate) parameters(params []*parser.Parameter) {
 		if param == nil {
 			continue
 		}
-		g.path.pushIndex("parameters", i)
+		g.path.At("parameters", i)
 		g.parameter(param)
-		g.path.pop()
+		g.path.Pop()
 	}
 }
 
@@ -529,9 +499,9 @@ func (g *oas32Gate) servers(servers []*parser.Server) {
 		if server == nil || server.Name == "" {
 			continue
 		}
-		g.path.pushIndex("servers", i)
+		g.path.At("servers", i)
 		g.reportIn("name", "name", refServer)
-		g.path.pop()
+		g.path.Pop()
 	}
 }
 
@@ -549,7 +519,7 @@ func (g *oas32Gate) securityScheme(scheme *parser.SecurityScheme) {
 		return
 	}
 
-	g.path.push("flows")
+	g.path.Field("flows")
 	if scheme.Flows.DeviceAuthorization != nil {
 		g.reportIn("deviceAuthorization", "deviceAuthorization", refOAuthFlows)
 	}
@@ -558,14 +528,14 @@ func (g *oas32Gate) securityScheme(scheme *parser.SecurityScheme) {
 	g.oauthFlowIn("clientCredentials", scheme.Flows.ClientCredentials)
 	g.oauthFlowIn("authorizationCode", scheme.Flows.AuthorizationCode)
 	g.oauthFlowIn("deviceAuthorization", scheme.Flows.DeviceAuthorization)
-	g.path.pop()
+	g.path.Pop()
 }
 
 func (g *oas32Gate) oauthFlowIn(name string, flow *parser.OAuthFlow) {
 	if flow == nil || flow.DeviceAuthorizationURL == "" {
 		return
 	}
-	g.path.push(name)
+	g.path.Field(name)
 	g.reportIn("deviceAuthorizationUrl", "deviceAuthorizationUrl", refOAuthFlow)
-	g.path.pop()
+	g.path.Pop()
 }

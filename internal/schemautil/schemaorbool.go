@@ -2,8 +2,8 @@ package schemautil
 
 import (
 	"iter"
-	"strconv"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -47,12 +47,10 @@ func SchemaOrBoolSchemas(field any) iter.Seq2[int, *parser.Schema] {
 
 // IndexSuffix renders the JSON path suffix for an index from
 // [SchemaOrBoolSchemas]. Appended to a field path it gives "items" for the
-// single-schema form and "items[0]", "items[1]" for tuple elements.
+// single-schema form and "items[0]", "items[1]" for tuple elements. The
+// spelling is [docpath.IndexSuffix], the one a [docpath.Path] writes.
 func IndexSuffix(i int) string {
-	if i == SingleForm {
-		return ""
-	}
-	return "[" + strconv.Itoa(i) + "]"
+	return docpath.IndexSuffix(i)
 }
 
 // SchemaTuple returns the OAS 2.0 tuple form held by a schema-or-bool field,
