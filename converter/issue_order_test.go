@@ -26,10 +26,15 @@ func issueList(res *ConversionResult) string {
 func TestConversionIssuesComeInOneOrder(t *testing.T) {
 	tests := []struct {
 		name, target, spec string
+		// atLeast is the fewest issues the conversion reports.
+		atLeast int
+		// reports is a path the conversion must report, when set.
+		reports string
 	}{
 		{
-			name:   "OAS 3.0 to 2.0",
-			target: "2.0",
+			name:    "OAS 3.0 to 2.0",
+			target:  "2.0",
+			atLeast: 5,
 			spec: `openapi: 3.0.3
 info: {title: t, version: "1"}
 servers:
@@ -88,8 +93,9 @@ components:
 `,
 		},
 		{
-			name:   "OAS 2.0 to 3.0",
-			target: "3.0.3",
+			name:    "OAS 2.0 to 3.0",
+			target:  "3.0.3",
+			atLeast: 5,
 			spec: `swagger: "2.0"
 info: {title: t, version: "1"}
 consumes: [application/json]
@@ -122,8 +128,9 @@ definitions:
 `,
 		},
 		{
-			name:   "OAS 2.0 to 3.1",
-			target: "3.1.0",
+			name:    "OAS 2.0 to 3.1",
+			target:  "3.1.0",
+			atLeast: 5,
 			spec: `swagger: "2.0"
 info: {title: t, version: "1"}
 consumes: [application/json]
@@ -150,8 +157,9 @@ definitions:
 `,
 		},
 		{
-			name:   "OAS 3.2 to 3.1",
-			target: "3.1.0",
+			name:    "OAS 3.2 to 3.1",
+			target:  "3.1.0",
+			atLeast: 5,
 			spec: `openapi: 3.2.0
 info: {title: t, version: "1"}
 paths:
@@ -174,6 +182,45 @@ components:
     H: {type: string, xml: {nodeType: text}}
 `,
 		},
+		{
+			// The issues about two tuples may share a path, and then their
+			// messages order them.
+			name:    "OAS 3.1 to 3.0",
+			target:  "3.0.3",
+			atLeast: 3,
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S:
+      type: object
+      properties:
+        a: {type: array, prefixItems: [{type: integer}], items: {type: string}}
+        b: {type: array, prefixItems: [{type: integer}, {type: string}]}
+`,
+		},
+		{
+			// The $ref into a tuple the conversion drops is reported after the
+			// passes have run, and still takes its place in the order.
+			name:    "OAS 3.2 to 3.0 with a $ref into a dropped tuple",
+			target:  "3.0.3",
+			atLeast: 3,
+			reports: "components.schemas.Pet.discriminator.mapping.a",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pair: {type: array, prefixItems: [{type: object}, {type: string}]}
+    Pet:
+      type: object
+      properties: {k: {type: string}}
+      discriminator:
+        propertyName: k
+        mapping: {a: "#/components/schemas/Pair/prefixItems/0"}
+`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -183,8 +230,11 @@ components:
 			for range 50 {
 				res, err := New().ConvertParsed(*parsed, tt.target)
 				require.NoError(t, err)
-				require.Greater(t, len(res.Issues), 4)
+				require.GreaterOrEqual(t, len(res.Issues), tt.atLeast)
 				assert.IsNonDecreasing(t, issuePaths(res))
+				if tt.reports != "" {
+					require.Contains(t, issuePaths(res), tt.reports)
+				}
 				lists[issueList(res)]++
 			}
 			assert.Len(t, lists, 1, "the issues came in %d orders", len(lists))
