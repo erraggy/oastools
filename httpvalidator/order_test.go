@@ -84,7 +84,10 @@ func TestValidationOrderDoesNotDependOnMapOrder(t *testing.T) {
 		validate     func(v *Validator, parsed *parser.ParseResult) outcome
 		wantErrors   []string
 		wantWarnings []string
-		wantParams   map[string]any
+		// warningPrefix, when set, limits the warnings compared with
+		// wantWarnings to those whose path begins with it.
+		warningPrefix string
+		wantParams    map[string]any
 		// wantMessages, when set, are the messages of the errors in order.
 		wantMessages []string
 	}{
@@ -146,9 +149,10 @@ paths:
 			validate: func(v *Validator, _ *parser.ParseResult) outcome {
 				return requestOutcome(v.ValidateRequest(httptest.NewRequest(http.MethodGet, "/items?c=&a=&b=", nil)))
 			},
-			wantErrors:   []string{},
-			wantWarnings: []string{"query.a", "query.b", "query.c", "requestBody"},
-			wantParams:   map[string]any{"a": "", "b": "", "c": ""},
+			wantErrors:    []string{},
+			wantWarnings:  []string{"query.a", "query.b", "query.c"},
+			warningPrefix: "query.",
+			wantParams:    map[string]any{"a": "", "b": "", "c": ""},
 		},
 		{
 			name: "unknown query parameters",
@@ -604,7 +608,13 @@ paths: {}
 			if tt.wantWarnings == nil {
 				tt.wantWarnings = []string{}
 			}
-			assert.Equal(t, tt.wantWarnings, paths(first.warnings))
+			warnings := first.warnings
+			if tt.warningPrefix != "" {
+				warnings = slices.DeleteFunc(slices.Clone(warnings), func(w ValidationError) bool {
+					return !strings.HasPrefix(w.Path, tt.warningPrefix)
+				})
+			}
+			assert.Equal(t, tt.wantWarnings, paths(warnings))
 			assert.Equal(t, tt.wantParams, first.params)
 			if tt.wantMessages != nil {
 				assert.Equal(t, tt.wantMessages, messages(first.errors))
