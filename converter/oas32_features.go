@@ -398,13 +398,13 @@ const maxEncodingNestingDepth = 100
 // detectOAS32EncodingFeatures reports the nesting fields 3.2 added to Encoding.
 // https://spec.openapis.org/oas/v3.2.0.html#encoding-object
 //
-// visited is what makes a cyclic graph terminate. The depth bound alone does not
-// contain one: nested encodings that lead back to their parent branch, so the
-// walk goes exponential in depth long before the bound is reached. It stays nil
-// until an encoding actually nests, so a document without nesting allocates
-// nothing. Since an encoding is walked once, one reached at several positions
-// is reported at the first, and the nested encodings are walked in key order so
-// that the first is the same on every run.
+// visited holds the encodings already walked, so a nested encoding is reported
+// once, at the first position the walk reaches it in, which is the same on
+// every run because nested encodings are walked in key order. Reporting each
+// position instead would cost a walk per position, and the number of positions
+// an encoding shared at every level is reached at grows exponentially with
+// depth. visited stays nil until an encoding actually nests, so a document
+// without nesting allocates nothing.
 func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report oas32Reporter, visited map[*parser.Encoding]bool, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return
