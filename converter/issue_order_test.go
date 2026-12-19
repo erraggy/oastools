@@ -251,7 +251,7 @@ func issuePaths(res *ConversionResult) []string {
 }
 
 // A schema reached at several positions, as one built in Go may be, is
-// reported at each of them in every direction, whichever position the walk
+// reported at each of them by each check below, whichever position the walk
 // reaches first.
 func TestSharedSchemaIsReportedAtEveryPosition(t *testing.T) {
 	oas3 := func(version string, shared *parser.Schema) parser.ParseResult {
@@ -328,8 +328,8 @@ func TestSharedSchemaIsReportedAtEveryPosition(t *testing.T) {
 	}
 }
 
-// A nested encoding reached at several positions is reported at the same ones
-// on every run.
+// A nested encoding reached at several positions is walked once, so it is
+// reported at the first in key order, the same one on every run.
 func TestSharedNestedEncodingIsReportedTheSameWay(t *testing.T) {
 	build := func() parser.ParseResult {
 		shared := &parser.Encoding{Encoding: map[string]*parser.Encoding{"n": {}}}
@@ -348,6 +348,7 @@ func TestSharedNestedEncodingIsReportedTheSameWay(t *testing.T) {
 		}
 		return parser.ParseResult{Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320}
 	}
+	const outer = "paths./p.get.responses.200.content.multipart/mixed.encoding.e"
 	for _, target := range []string{"2.0", "3.1.0"} {
 		t.Run(target, func(t *testing.T) {
 			lists := make(map[string]int)
@@ -355,6 +356,9 @@ func TestSharedNestedEncodingIsReportedTheSameWay(t *testing.T) {
 				res, err := New().ConvertParsed(build(), target)
 				require.NoError(t, err)
 				lists[issueList(res)]++
+				if target == "2.0" {
+					assert.Equal(t, []string{outer, outer + ".encoding.a"}, issuePaths(res))
+				}
 			}
 			assert.Len(t, lists, 1, "the issues came in %d forms", len(lists))
 		})
