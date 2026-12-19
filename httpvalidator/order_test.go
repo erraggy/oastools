@@ -1,9 +1,12 @@
 package httpvalidator
 
 import (
+	"cmp"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -510,6 +513,76 @@ paths: {}
 			},
 			wantErrors: []string{"v.a", "v.b", "v.c"},
 		},
+		{
+			name: "body array items in index order",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /items:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {type: integer}
+      responses: {"200": {description: ok}}
+`,
+			validate: func(v *Validator, _ *parser.ParseResult) outcome {
+				return requestOutcome(v.ValidateRequest(jsonRequest(http.MethodPost, "/items",
+					`["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"]`)))
+			},
+			wantErrors: []string{
+				"requestBody[0]", "requestBody[1]", "requestBody[2]", "requestBody[3]", "requestBody[4]",
+				"requestBody[5]", "requestBody[6]", "requestBody[7]", "requestBody[8]", "requestBody[9]",
+				"requestBody[10]", "requestBody[11]", "requestBody[12]",
+			},
+			wantParams: map[string]any{},
+		},
+		{
+			name: "schema array items in index order",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+`,
+			validate: func(_ *Validator, _ *parser.ParseResult) outcome {
+				schema := &parser.Schema{Type: "array", Items: &parser.Schema{
+					Type: "array", Items: &parser.Schema{Type: "integer"},
+				}}
+				data := make([]any, 12)
+				for i := range data {
+					data[i] = []any{"x"}
+				}
+				data[10] = []any{1, 2, 3, "x", 5, 6, 7, 8, 9, 10, 11, "x"}
+				errs := NewSchemaValidator().Validate(data, schema, "v")
+				return outcome{valid: len(errs) == 0, errors: errs}
+			},
+			wantErrors: []string{
+				"v[0][0]", "v[1][0]", "v[2][0]", "v[3][0]", "v[4][0]", "v[5][0]", "v[6][0]",
+				"v[7][0]", "v[8][0]", "v[9][0]", "v[10][3]", "v[10][11]", "v[11][0]",
+			},
+		},
+		{
+			// An allOf failure is reported at the path of the value, so it
+			// comes before the errors found below that path.
+			name: "allOf failure before the errors below it",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+`,
+			validate: func(_ *Validator, _ *parser.ParseResult) outcome {
+				schema := &parser.Schema{AllOf: []*parser.Schema{{Type: "object", Properties: map[string]*parser.Schema{
+					"a": {Type: "integer"},
+				}}}}
+				errs := NewSchemaValidator().Validate(map[string]any{"a": "x"}, schema, "v")
+				return outcome{valid: len(errs) == 0, errors: errs}
+			},
+			wantErrors:   []string{"v", "v.a"},
+			wantMessages: []string{"allOf[0] validation failed", `expected type integer but got string`},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -578,4 +651,84 @@ paths:
 		seen[err.Error()] = true
 	}
 	assert.Equal(t, map[string]bool{want: true}, seen)
+}
+
+// awkwardPaths are paths in the order sortIssues puts them in. An index
+// segment, a run of digits between [ and ], compares by its number and comes
+// before any character other than one below '0'; any other character compares
+// by its byte.
+var awkwardPaths = []string{
+	"",
+	"2]",
+	"a2",
+	"a[",
+	"a[-1]",
+	"a[02]",
+	"a[2]",
+	"a[2].b",
+	"a[2]x",
+	"a[10][3]",
+	"a[10][20]",
+	"a[11]",
+	"a[1x",
+	"a[2",
+	"a[]",
+	"a[x]",
+	"f[a]",
+	"x10]",
+	"x2]",
+}
+
+func TestSortIssuesOrdersIndexesAsNumbers(t *testing.T) {
+	seen := map[string]bool{}
+	for seed := range uint64(50) {
+		shuffled := slices.Clone(awkwardPaths)
+		rand.New(rand.NewPCG(seed, 0)).Shuffle(len(shuffled), func(i, j int) {
+			shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+		})
+		issues := make([]ValidationError, len(shuffled))
+		for i, path := range shuffled {
+			issues[i] = ValidationError{Path: path, Message: "m"}
+		}
+		sortIssues(issues)
+		seen[strings.Join(paths(issues), " ")] = true
+	}
+	assert.Equal(t, map[string]bool{strings.Join(awkwardPaths, " "): true}, seen)
+}
+
+// comparePaths is a total order: zero only for equal paths, antisymmetric and
+// transitive.
+func TestComparePathsIsATotalOrder(t *testing.T) {
+	sign := func(a, b string) int { return cmp.Compare(comparePaths(a, b), 0) }
+	for _, a := range awkwardPaths {
+		for _, b := range awkwardPaths {
+			if a == b {
+				assert.Zero(t, sign(a, b), "%q against itself", a)
+				continue
+			}
+			assert.NotZero(t, sign(a, b), "%q against %q", a, b)
+			assert.Equal(t, -sign(b, a), sign(a, b), "%q against %q", a, b)
+			for _, c := range awkwardPaths {
+				if sign(a, b) < 0 && sign(b, c) < 0 {
+					assert.Negative(t, sign(a, c), "%q < %q < %q", a, b, c)
+				}
+			}
+		}
+	}
+}
+
+// Sorting allocates nothing, whatever the number of issues.
+func TestSortIssuesAllocatesNothing(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 5, 100} {
+		src := make([]ValidationError, n)
+		for i := range src {
+			src[i] = ValidationError{Path: fmt.Sprintf("requestBody[%d].items[%d]", n-i, i%3), Message: "m"}
+		}
+		issues := make([]ValidationError, n)
+		allocs := testing.AllocsPerRun(100, func() {
+			copy(issues, src)
+			sortIssues(issues)
+		})
+		assert.Zero(t, allocs, "%d issues", n)
+	}
 }

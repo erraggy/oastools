@@ -43,8 +43,8 @@ type RequestValidationResult struct {
 	// Valid is true if the request passes all validation checks.
 	Valid bool
 
-	// Errors contains all validation errors found, ordered by path, then
-	// message.
+	// Errors contains all validation errors found, ordered by path (an array
+	// index by its number), then message.
 	Errors []ValidationError
 
 	// Warnings contains best-practice warnings (if IncludeWarnings is enabled),
@@ -78,8 +78,8 @@ type ResponseValidationResult struct {
 	// Valid is true if the response passes all validation checks.
 	Valid bool
 
-	// Errors contains all validation errors found, ordered by path, then
-	// message.
+	// Errors contains all validation errors found, ordered by path (an array
+	// index by its number), then message.
 	Errors []ValidationError
 
 	// Warnings contains best-practice warnings (if IncludeWarnings is enabled),
@@ -156,15 +156,80 @@ func (r *ResponseValidationResult) addWarning(path, message string) {
 }
 
 // sortIssues puts issues in the order every result returns them in: by path,
-// then message, then severity. A path begins with where in the message the
+// then message, then severity. Paths compare through comparePaths, so array
+// items come in index order. A path begins with where in the message the
 // issue lies (path, query, header, cookie, requestBody, response), so issues
 // are grouped by location, and the order does not depend on the order any map
-// was ranged in.
+// was ranged in. An "allOf[i] validation failed" message is reported at the
+// path of the value, so it sorts before the errors found below that path.
 func sortIssues(issues []ValidationError) {
 	slices.SortStableFunc(issues, func(a, b ValidationError) int {
-		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Message, b.Message),
+		return cmp.Or(comparePaths(a.Path, b.Path), strings.Compare(a.Message, b.Message),
 			cmp.Compare(a.Severity, b.Severity))
 	})
+}
+
+// comparePaths orders two paths so that array items come in index order:
+// requestBody[2] before requestBody[11]. It compares the paths one element at a
+// time, where an element is an index (a run of ASCII digits that follows [ and
+// is closed by ]) or else a single byte. Two indexes compare by number, and
+// equal numbers by their digits, so [01] comes before [1]. An index comes
+// before any byte except one below '0', and two bytes compare as bytes, so a
+// path with no index compares as plain text. A path that runs out first comes
+// first. Comparing element by element, rather than reading an index wherever
+// one path has it, keeps the order transitive.
+func comparePaths(a, b string) int {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		endA, indexA := pathElement(a, i)
+		endB, indexB := pathElement(b, j)
+		switch {
+		case indexA && indexB:
+			if c := cmp.Or(compareIndexes(a[i:endA], b[j:endB]), strings.Compare(a[i:endA], b[j:endB])); c != 0 {
+				return c
+			}
+		case indexA:
+			if b[j] < '0' {
+				return 1
+			}
+			return -1
+		case indexB:
+			if a[i] < '0' {
+				return -1
+			}
+			return 1
+		case a[i] != b[j]:
+			return cmp.Compare(a[i], b[j])
+		}
+		i, j = endA, endB
+	}
+	return cmp.Compare(len(a)-i, len(b)-j)
+}
+
+// pathElement returns where the element of path starting at i ends, and
+// whether it is an index: a run of ASCII digits that follows [ and is closed
+// by ].
+func pathElement(path string, i int) (end int, index bool) {
+	if i > 0 && path[i-1] == '[' && isASCIIDigit(path[i]) {
+		end = i + 1
+		for end < len(path) && isASCIIDigit(path[end]) {
+			end++
+		}
+		if end < len(path) && path[end] == ']' {
+			return end, true
+		}
+	}
+	return i + 1, false
+}
+
+// compareIndexes compares two runs of ASCII digits by the numbers they write.
+func compareIndexes(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+}
+
+func isASCIIDigit(c byte) bool {
+	return '0' <= c && c <= '9'
 }
 
 // sortIssues orders the result's errors and warnings.

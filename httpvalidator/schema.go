@@ -54,8 +54,8 @@ func NewRedactingSchemaValidator() *SchemaValidator {
 }
 
 // Validate validates data against an OpenAPI schema.
-// Returns a slice of validation errors (empty if valid), ordered by path, then
-// message.
+// Returns a slice of validation errors (empty if valid), ordered by path (an
+// array index by its number), then message.
 func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string) []ValidationError {
 	errors := v.validate(data, schema, path)
 	sortIssues(errors)
