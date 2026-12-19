@@ -771,6 +771,22 @@ func (p *placements) of(key string) placement {
 	return placed
 }
 
+// copied returns how many path items of the document take a copy: each one
+// that is present and does not state its own servers, itself or through the
+// path item it references. It decides every key that holds a path item, and
+// no decision depends on the order keys are asked in, since a cycle that
+// reaches a key under way places each key on it whole whichever key it was
+// entered at.
+func (p *placements) copied() int {
+	count := 0
+	for key, item := range p.doc.Paths {
+		if item != nil && p.of(key) != placeAsWritten {
+			count++
+		}
+	}
+	return count
+}
+
 // item returns the placement an item asks for, before its folded key is looked
 // at. depth counts the component path items a chain of references has passed.
 func (p *placements) item(item *parser.PathItem, depth int) placement {
@@ -813,7 +829,7 @@ func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string) 
 			return item, placed == placeFolded
 		}
 		if copies.items == nil {
-			copies = newMountCopies(len(doc.Paths), len(doc.Servers))
+			copies = newMountCopies(decide.copied(), len(doc.Servers))
 		}
 		var cut []string
 		if placed == placeFolded {

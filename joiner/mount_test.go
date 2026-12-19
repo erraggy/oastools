@@ -3,8 +3,14 @@ package joiner
 import (
 	"errors"
 	"fmt"
+	"math"
+	"math/rand/v2"
+	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -2072,4 +2078,120 @@ func TestPlacingUnderServersAllocatesPerDocument(t *testing.T) {
 		assert.Len(t, placed.Servers, 2)
 	}
 	assert.LessOrEqual(t, allocs, 8.0, "the arrays are made once, at the size the document needs")
+}
+
+// A placement does not depend on the order the keys are asked in, so deciding
+// every key at once, as sizing the copies does, places each as asking one key
+// at a time does. Generated documents mix references between paths and through
+// components, cycles among them, folded keys the document already holds, and
+// servers at either level; each is placed in 50 orders.
+func TestPlacementsDoNotDependOnTheOrderAsked(t *testing.T) {
+	keys := []string{"/a", "/b", "/v1/a", "/v1/b", "/v1/v1/a", "/c"}
+	components := []string{"C1", "C2"}
+	rng := rand.New(rand.NewPCG(1, 2))
+	ref := func() string {
+		switch r := rng.IntN(len(keys) + len(components) + 2); {
+		case r < len(keys):
+			return "#/paths/" + strings.ReplaceAll(keys[r], "/", "~1")
+		case r < len(keys)+len(components):
+			return "#/components/pathItems/" + components[r-len(keys)]
+		default:
+			return ""
+		}
+	}
+	item := func() *parser.PathItem {
+		if rng.IntN(8) == 0 {
+			return nil
+		}
+		made := &parser.PathItem{Get: &parser.Operation{}, Ref: ref()}
+		switch rng.IntN(5) {
+		case 0:
+			made.Servers = []*parser.Server{{URL: "https://own.example.com"}}
+		case 1:
+			made.Get.Servers = []*parser.Server{{URL: "https://op.example.com"}}
+		}
+		return made
+	}
+
+	for range 500 {
+		doc := &parser.OAS3Document{Paths: parser.Paths{}, Components: &parser.Components{PathItems: map[string]*parser.PathItem{}}}
+		var present []string
+		for _, key := range keys {
+			if rng.IntN(4) != 0 {
+				doc.Paths[key] = item()
+				present = append(present, key)
+			}
+		}
+		for _, name := range components {
+			doc.Components.PathItems[name] = item()
+		}
+
+		outcomes := map[string]bool{}
+		for range 50 {
+			order := slices.Clone(present)
+			rng.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+			decide := newPlacements(doc, "/v1")
+			for _, key := range order {
+				decide.of(key)
+			}
+			var outcome strings.Builder
+			for _, key := range present {
+				fmt.Fprintf(&outcome, "%s=%d ", key, decide.decided[key])
+			}
+			outcomes[outcome.String()] = true
+		}
+		require.Len(t, outcomes, 1, "placements of %v", present)
+	}
+}
+
+// The copies are sized for the path items that take one: a path item stating
+// its own servers takes none, and neither does a path with no item, so a
+// document where one path item of many inherits its servers reserves room for
+// that one alone.
+func TestPlacingUnderServersReservesOnlyWhatIsCopied(t *testing.T) {
+	const pathCount, serverCount = 2000, 50
+	servers := make([]*parser.Server, serverCount)
+	bases := make([]string, serverCount)
+	for i := range serverCount {
+		servers[i] = &parser.Server{URL: "https://h" + strconv.Itoa(i) + ".example.com/v1"}
+		bases[i] = "https://h" + strconv.Itoa(i) + ".example.com"
+	}
+	document := func(inheriting bool) *parser.OAS3Document {
+		doc := &parser.OAS3Document{Servers: servers, Paths: make(parser.Paths, pathCount)}
+		for i := range pathCount {
+			key := "/p" + strconv.Itoa(i)
+			if i%2 == 1 {
+				// A path written with no value takes no copy either.
+				doc.Paths[key] = nil
+				continue
+			}
+			item := &parser.PathItem{Get: &parser.Operation{}}
+			if i > 0 || !inheriting {
+				item.Servers = []*parser.Server{{URL: "https://own.example.com/v1"}}
+			}
+			doc.Paths[key] = item
+		}
+		return doc
+	}
+	// placed returns the fewest bytes one placement of every path of doc
+	// allocated over a few runs.
+	placed := func(doc *parser.OAS3Document) uint64 {
+		fewest := uint64(math.MaxUint64)
+		for range 3 {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			place := placeUnderServers(doc, "/v1", bases)
+			for key, item := range doc.Paths {
+				place(key, item)
+			}
+			runtime.ReadMemStats(&after)
+			fewest = min(fewest, after.TotalAlloc-before.TotalAlloc)
+		}
+		return fewest
+	}
+
+	copied := int64(placed(document(true))) - int64(placed(document(false)))
+	oneCopy := int64(unsafe.Sizeof(parser.PathItem{})) + serverCount*int64(unsafe.Sizeof(parser.Server{})+unsafe.Sizeof(&parser.Server{}))
+	// Twice one copy leaves room for the size classes an allocation is rounded to.
+	assert.LessOrEqual(t, copied, 2*oneCopy, "the copies for one path item that inherits its servers")
 }
