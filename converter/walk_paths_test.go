@@ -514,7 +514,8 @@ components:
 	}
 }
 
-// Every schema position is visited with the path that locates it.
+// Every schema position is visited with the path that locates it, and with
+// the schema held there.
 func TestForEachOAS3SchemaVisitsEveryPosition(t *testing.T) {
 	const source = `openapi: 3.2.0
 info:
@@ -526,59 +527,59 @@ paths:
       - name: p1
         in: query
         schema:
-          type: string
+          title: 'paths./a.parameters[0].schema'
       - name: p2
         in: query
         content:
           application/json:
             schema:
-              type: string
+              title: 'paths./a.parameters[1].content.application/json.schema'
     get:
       parameters:
         - name: q1
           in: query
           schema:
-            type: string
+            title: 'paths./a.get.parameters[0].schema'
         - name: q2
           in: query
           schema:
-            type: string
+            title: 'paths./a.get.parameters[1].schema'
       requestBody:
         content:
           application/json:
             schema:
-              type: string
+              title: 'paths./a.get.requestBody.content.application/json.schema'
           text/plain:
             schema:
-              type: string
+              title: 'paths./a.get.requestBody.content.text/plain.schema'
       responses:
         default:
           description: fallback
           content:
             application/json:
               schema:
-                type: string
+                title: 'paths./a.get.responses.default.content.application/json.schema'
         "200":
           description: ok
           headers:
             X-A:
               schema:
-                type: string
+                title: 'paths./a.get.responses.200.headers.X-A.schema'
             X-B:
               content:
                 text/plain:
                   schema:
-                    type: string
+                    title: 'paths./a.get.responses.200.headers.X-B.content.text/plain.schema'
           content:
             application/json:
               schema:
-                type: string
+                title: 'paths./a.get.responses.200.content.application/json.schema'
         "404":
           description: missing
           content:
             application/json:
               schema:
-                type: string
+                title: 'paths./a.get.responses.404.content.application/json.schema'
       callbacks:
         cbA:
           '{$request.body#/a}':
@@ -587,14 +588,14 @@ paths:
                 content:
                   application/json:
                     schema:
-                      type: string
+                      title: 'paths./a.get.callbacks.cbA.{$request.body#/a}.post.requestBody.content.application/json.schema'
           '{$request.body#/b}':
             post:
               requestBody:
                 content:
                   application/json:
                     schema:
-                      type: string
+                      title: 'paths./a.get.callbacks.cbA.{$request.body#/b}.post.requestBody.content.application/json.schema'
         cbB:
           '{$url}':
             put:
@@ -602,39 +603,39 @@ paths:
                 content:
                   application/json:
                     schema:
-                      type: string
+                      title: 'paths./a.get.callbacks.cbB.{$url}.put.requestBody.content.application/json.schema'
     put:
       requestBody:
         content:
           application/json:
             schema:
-              type: string
+              title: 'paths./a.put.requestBody.content.application/json.schema'
     query:
       requestBody:
         content:
           application/json:
             schema:
-              type: string
+              title: 'paths./a.query.requestBody.content.application/json.schema'
     additionalOperations:
       LINK:
         requestBody:
           content:
             application/json:
               schema:
-                type: string
+                title: 'paths./a.additionalOperations.LINK.requestBody.content.application/json.schema'
       PURGE:
         requestBody:
           content:
             application/json:
               schema:
-                type: string
+                title: 'paths./a.additionalOperations.PURGE.requestBody.content.application/json.schema'
   /b:
     get:
       requestBody:
         content:
           application/json:
             schema:
-              type: string
+              title: 'paths./b.get.requestBody.content.application/json.schema'
 webhooks:
   w1:
     post:
@@ -642,70 +643,70 @@ webhooks:
         content:
           application/json:
             schema:
-              type: string
+              title: 'webhooks.w1.post.requestBody.content.application/json.schema'
   w2:
     post:
       requestBody:
         content:
           application/json:
             schema:
-              type: string
+              title: 'webhooks.w2.post.requestBody.content.application/json.schema'
 components:
   schemas:
     S1:
-      type: string
+      title: 'components.schemas.S1'
     S2:
-      type: string
+      title: 'components.schemas.S2'
   parameters:
     P1:
       name: p1
       in: query
       schema:
-        type: string
+        title: 'components.parameters.P1.schema'
     P2:
       name: p2
       in: query
       content:
         application/json:
           schema:
-            type: string
+            title: 'components.parameters.P2.content.application/json.schema'
   headers:
     H1:
       schema:
-        type: string
+        title: 'components.headers.H1.schema'
     H2:
       content:
         text/plain:
           schema:
-            type: string
+            title: 'components.headers.H2.content.text/plain.schema'
   requestBodies:
     B1:
       content:
         application/json:
           schema:
-            type: string
+            title: 'components.requestBodies.B1.content.application/json.schema'
     B2:
       content:
         application/json:
           schema:
-            type: string
+            title: 'components.requestBodies.B2.content.application/json.schema'
   responses:
     R1:
       description: ok
       headers:
         H:
           schema:
-            type: string
+            title: 'components.responses.R1.headers.H.schema'
       content:
         application/json:
           schema:
-            type: string
+            title: 'components.responses.R1.content.application/json.schema'
     R2:
       description: ok
       content:
         application/json:
           schema:
-            type: string
+            title: 'components.responses.R2.content.application/json.schema'
   pathItems:
     I1:
       get:
@@ -713,76 +714,76 @@ components:
           content:
             application/json:
               schema:
-                type: string
+                title: 'components.pathItems.I1.get.requestBody.content.application/json.schema'
     I2:
       post:
         requestBody:
           content:
             application/json:
               schema:
-                type: string
+                title: 'components.pathItems.I2.post.requestBody.content.application/json.schema'
   mediaTypes:
     M1:
       schema:
-        type: string
+        title: 'components.mediaTypes.M1.schema'
       itemSchema:
-        type: string
+        title: 'components.mediaTypes.M1.itemSchema'
       encoding:
         e1:
           headers:
             X-1:
               schema:
-                type: string
+                title: 'components.mediaTypes.M1.encoding.e1.headers.X-1.schema'
             X-2:
               schema:
-                type: string
+                title: 'components.mediaTypes.M1.encoding.e1.headers.X-2.schema'
           encoding:
             n1:
               headers:
                 X-N:
                   schema:
-                    type: string
+                    title: 'components.mediaTypes.M1.encoding.e1.encoding.n1.headers.X-N.schema'
             n2:
               headers:
                 X-N:
                   schema:
-                    type: string
+                    title: 'components.mediaTypes.M1.encoding.e1.encoding.n2.headers.X-N.schema'
           itemEncoding:
             headers:
               X-I:
                 schema:
-                  type: string
+                  title: 'components.mediaTypes.M1.encoding.e1.itemEncoding.headers.X-I.schema'
           prefixEncoding:
             - headers:
                 X-P:
                   schema:
-                    type: string
+                    title: 'components.mediaTypes.M1.encoding.e1.prefixEncoding[0].headers.X-P.schema'
             - headers:
                 X-P:
                   schema:
-                    type: string
+                    title: 'components.mediaTypes.M1.encoding.e1.prefixEncoding[1].headers.X-P.schema'
         e2:
           headers:
             X-3:
               schema:
-                type: string
+                title: 'components.mediaTypes.M1.encoding.e2.headers.X-3.schema'
       itemEncoding:
         headers:
           X-4:
             schema:
-              type: string
+              title: 'components.mediaTypes.M1.itemEncoding.headers.X-4.schema'
       prefixEncoding:
         - headers:
             X-5:
               schema:
-                type: string
+                title: 'components.mediaTypes.M1.prefixEncoding[0].headers.X-5.schema'
         - headers:
             X-6:
               schema:
-                type: string
+                title: 'components.mediaTypes.M1.prefixEncoding[1].headers.X-6.schema'
     M2:
       schema:
-        type: string
+        title: 'components.mediaTypes.M2.schema'
   callbacks:
     C1:
       '{$url}':
@@ -791,7 +792,7 @@ components:
             content:
               application/json:
                 schema:
-                  type: string
+                  title: 'components.callbacks.C1.{$url}.post.requestBody.content.application/json.schema'
     C2:
       '{$url}':
         post:
@@ -799,7 +800,7 @@ components:
             content:
               application/json:
                 schema:
-                  type: string
+                  title: 'components.callbacks.C2.{$url}.post.requestBody.content.application/json.schema'
 `
 	want := []string{
 		`components.callbacks.C1.{$url}.post.requestBody.content.application/json.schema`,
@@ -853,19 +854,20 @@ components:
 		`webhooks.w1.post.requestBody.content.application/json.schema`,
 		`webhooks.w2.post.requestBody.content.application/json.schema`,
 	}
-	slices.Sort(want)
 
 	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(source)))
 	require.NoError(t, err)
 	doc, ok := parsed.Document.(*parser.OAS3Document)
 	require.True(t, ok)
 
+	// Each schema's title is the path that locates it, so a schema handed over
+	// with another position's path shows up as a mismatch.
 	var got []string
-	forEachOAS3Schema(doc, func(_ *parser.Schema, path string) {
-		got = append(got, path)
+	forEachOAS3Schema(doc, func(schema *parser.Schema, path string) {
+		got = append(got, path+" holds "+schema.Title)
 	})
 	slices.Sort(got)
-	assert.Equal(t, want, got)
+	assert.Equal(t, schemaVisits(want...), got)
 }
 
 // The per-schema passes report a subschema under every keyword they descend
