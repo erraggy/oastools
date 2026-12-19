@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -58,16 +59,28 @@ type benchRefusal struct {
 	message string
 }
 
-// checkBenchRefusals validates each refusal with validate, which returns
-// whether it was valid and the errors it gave.
-func checkBenchRefusals(tb testing.TB, refusals []benchRefusal, validate func(benchRefusal) (bool, []ValidationError)) {
+// benchVerdict is what validating a refusal gave: the operation it matched,
+// whether it was valid, and its errors.
+type benchVerdict struct {
+	matchedPath   string
+	matchedMethod string
+	valid         bool
+	errs          []ValidationError
+}
+
+// checkBenchRefusals validates each refusal with validate. Each has to reach
+// the operation at wantPath and method, so an error another operation gives
+// at the same path does not pass for this one's.
+func checkBenchRefusals(tb testing.TB, wantPath, method string, refusals []benchRefusal, validate func(benchRefusal) benchVerdict) {
 	tb.Helper()
 	for _, r := range refusals {
-		valid, errs := validate(r)
-		require.False(tb, valid, "%s %v with body %.60q is refused", r.target, r.headers, r.body)
-		require.Len(tb, errs, 1, "%s %v with body %.60q", r.target, r.headers, r.body)
-		assert.Equal(tb, r.path, errs[0].Path, "%s %v with body %.60q", r.target, r.headers, r.body)
-		assert.Contains(tb, errs[0].Message, r.message, "%s %v with body %.60q", r.target, r.headers, r.body)
+		got := validate(r)
+		require.Equal(tb, wantPath, got.matchedPath, "%s %v with body %.60q", r.target, r.headers, r.body)
+		require.Equal(tb, method, got.matchedMethod, "%s %v with body %.60q", r.target, r.headers, r.body)
+		require.False(tb, got.valid, "%s %v with body %.60q is refused", r.target, r.headers, r.body)
+		require.Len(tb, got.errs, 1, "%s %v with body %.60q", r.target, r.headers, r.body)
+		assert.Equal(tb, r.path, got.errs[0].Path, "%s %v with body %.60q", r.target, r.headers, r.body)
+		assert.Contains(tb, got.errs[0].Message, r.message, "%s %v with body %.60q", r.target, r.headers, r.body)
 	}
 }
 
@@ -123,12 +136,23 @@ func (c requestBench) request(tb testing.TB) *http.Request {
 func (c requestBench) check(tb testing.TB, v *Validator, result *RequestValidationResult, err error) {
 	tb.Helper()
 	require.NoError(tb, err)
+	c.checkResult(tb, result)
+	if c.wantPath == "" {
+		require.Empty(tb, c.refused, "a request that matches no path has no refusals to check")
+		return
+	}
+	c.checkRefused(tb, v)
+}
+
+// checkResult asserts what validating the request gives.
+func (c requestBench) checkResult(tb testing.TB, result *RequestValidationResult) {
+	tb.Helper()
+	require.NotNil(tb, result)
 	if c.wantPath == "" {
 		require.False(tb, result.Valid)
 		require.Len(tb, result.Errors, 1)
 		assert.Equal(tb, "request.path", result.Errors[0].Path)
 		assert.Contains(tb, result.Errors[0].Message, "no matching path found")
-		require.Empty(tb, c.refused, "a request that matches no path has no refusals to check")
 		return
 	}
 	require.Empty(tb, result.Errors)
@@ -138,7 +162,6 @@ func (c requestBench) check(tb testing.TB, v *Validator, result *RequestValidati
 	if c.wantQuery != nil {
 		assert.Equal(tb, c.wantQuery, result.QueryParams)
 	}
-	c.checkRefused(tb, v)
 }
 
 // checkRefused validates each request in c.refused.
@@ -157,40 +180,76 @@ func (c requestBench) checkRefused(tb testing.TB, v *Validator) {
 		}
 		refusals[i] = r
 	}
-	checkBenchRefusals(tb, refusals, func(r benchRefusal) (bool, []ValidationError) {
+	checkBenchRefusals(tb, c.wantPath, c.method, refusals, func(r benchRefusal) benchVerdict {
 		req, err := newBenchRequest(c.method, r.target, r.headers, r.body)
 		require.NoError(tb, err)
 		result, err := v.ValidateRequest(req)
 		require.NoError(tb, err)
-		return result.Valid, result.Errors
+		return benchVerdict{result.MatchedPath, result.MatchedMethod, result.Valid, result.Errors}
 	})
 }
 
-// run checks the request once and then times validating it. A request with
-// a body is built in the loop, since validation reads the body.
+// benchBody is the body of a request that is validated more than once.
+// Validation reads a body and leaves the request holding a reader that
+// replays what it read, so each call after the first would read through the
+// replays of the calls before it. giveTo puts back the body a new request
+// has.
+type benchBody struct {
+	text   string
+	reader *strings.Reader
+	closer io.ReadCloser
+}
+
+func newBenchBody(text string) *benchBody {
+	reader := strings.NewReader(text)
+	return &benchBody{text: text, reader: reader, closer: io.NopCloser(reader)}
+}
+
+// giveTo makes req's body the whole of the text, unread, as http.NewRequest
+// does. A request sent without a body is left without one.
+func (body *benchBody) giveTo(req *http.Request) {
+	if body.text == "" {
+		return
+	}
+	body.reader.Reset(body.text)
+	req.Body = body.closer
+}
+
+// run checks the request once and then times validating it. One request is
+// validated every time, given its body back before each call, so the loop
+// times no request being built. What the last call gave is checked after the
+// loop.
 func (c requestBench) run(b *testing.B) {
 	v := c.validator(b)
 	result, err := v.ValidateRequest(c.request(b))
 	c.check(b, v, result, err)
 
+	req := c.request(b)
+	body := newBenchBody(c.body)
+
 	b.ReportAllocs()
-	if c.body == "" {
-		req := c.request(b)
-		for b.Loop() {
-			if _, err := v.ValidateRequest(req); err != nil {
-				b.Fatal(err)
-			}
-		}
-		return
-	}
 	for b.Loop() {
-		req, err := newBenchRequest(c.method, c.target, c.headers, c.body)
-		if err != nil {
+		body.giveTo(req)
+		if result, err = v.ValidateRequest(req); err != nil {
 			b.Fatal(err)
 		}
-		if _, err := v.ValidateRequest(req); err != nil {
-			b.Fatal(err)
-		}
+	}
+	c.checkResult(b, result)
+}
+
+// checkBodyGivenBack validates one request three times, and asserts that
+// before each call it holds the body it was built with, unread.
+func (c requestBench) checkBodyGivenBack(tb testing.TB, v *Validator) {
+	tb.Helper()
+	req := c.request(tb)
+	body := newBenchBody(c.body)
+	for range 3 {
+		body.giveTo(req)
+		require.Equal(tb, body.closer, req.Body)
+		require.Equal(tb, len(c.body), body.reader.Len())
+		result, err := v.ValidateRequest(req)
+		require.NoError(tb, err)
+		c.checkResult(tb, result)
 	}
 }
 
@@ -435,10 +494,10 @@ func checkBenchListUsersResponse(tb testing.TB, v *Validator) {
 		{body: `[{"id":1,"name":"John"}]`, path: "response.body[0].id", message: "expected type string but got number"},
 		{body: `[{"id":"1","name":5}]`, path: "response.body[0].name", message: "expected type string but got number"},
 	}
-	checkBenchRefusals(tb, refusals, func(r benchRefusal) (bool, []ValidationError) {
+	checkBenchRefusals(tb, "/users", http.MethodGet, refusals, func(r benchRefusal) benchVerdict {
 		result, err := v.ValidateResponseData(req, http.StatusOK, benchListUsersResponseHeaders(), []byte(r.body))
 		require.NoError(tb, err)
-		return result.Valid, result.Errors
+		return benchVerdict{result.MatchedPath, result.MatchedMethod, result.Valid, result.Errors}
 	})
 }
 
@@ -812,8 +871,19 @@ func TestBenchmarkRequestsAreWhatTheirNamesSay(t *testing.T) {
 				v := c.validator(t)
 				result, err := v.ValidateRequest(c.request(t))
 				c.check(t, v, result, err)
+				if c.body != "" {
+					c.checkBodyGivenBack(t, v)
+				}
 			})
 		}
+	}
+
+	for _, o := range optionsBenches {
+		t.Run("ValidateRequestWithOptions/"+o.name, func(t *testing.T) {
+			c := benchListUsersSmall
+			result, err := o.setup(t, c)(c.request(t))
+			c.check(t, nil, result, err)
+		})
 	}
 
 	t.Run("ValidateResponse", func(t *testing.T) {
@@ -863,36 +933,50 @@ func BenchmarkValidateStrictMode(b *testing.B) {
 	strictModeBench.run(b)
 }
 
+// optionsBenches are the calls BenchmarkValidateRequestWithOptions times.
+// setup does what is done once and returns the call that is timed, so
+// TestBenchmarkRequestsAreWhatTheirNamesSay checks the same call.
+var optionsBenches = []struct {
+	name  string
+	setup func(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error)
+}{
+	{
+		name: "FilePath/SmallOAS3",
+		setup: func(_ testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error) {
+			return func(req *http.Request) (*RequestValidationResult, error) {
+				return ValidateRequestWithOptions(req, WithFilePath(c.specPath), WithStrictMode(false))
+			}
+		},
+	},
+	{
+		name: "Parsed/SmallOAS3",
+		setup: func(tb testing.TB, c requestBench) func(*http.Request) (*RequestValidationResult, error) {
+			parsed := c.parse(tb)
+			return func(req *http.Request) (*RequestValidationResult, error) {
+				return ValidateRequestWithOptions(req, WithParsed(parsed))
+			}
+		},
+	},
+}
+
 // BenchmarkValidateRequestWithOptions benchmarks the functional options API.
 func BenchmarkValidateRequestWithOptions(b *testing.B) {
 	c := benchListUsersSmall
+	for _, o := range optionsBenches {
+		b.Run(o.name, func(b *testing.B) {
+			validate := o.setup(b, c)
+			req := c.request(b)
+			result, err := validate(req)
+			c.check(b, nil, result, err)
 
-	b.Run("FilePath/SmallOAS3", func(b *testing.B) {
-		req := c.request(b)
-		result, err := ValidateRequestWithOptions(req, WithFilePath(c.specPath), WithStrictMode(false))
-		c.check(b, nil, result, err)
-
-		b.ReportAllocs()
-		for b.Loop() {
-			if _, err := ValidateRequestWithOptions(req, WithFilePath(c.specPath), WithStrictMode(false)); err != nil {
-				b.Fatal(err)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := validate(req); err != nil {
+					b.Fatal(err)
+				}
 			}
-		}
-	})
-
-	b.Run("Parsed/SmallOAS3", func(b *testing.B) {
-		parsed := c.parse(b)
-		req := c.request(b)
-		result, err := ValidateRequestWithOptions(req, WithParsed(parsed))
-		c.check(b, nil, result, err)
-
-		b.ReportAllocs()
-		for b.Loop() {
-			if _, err := ValidateRequestWithOptions(req, WithParsed(parsed)); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
+		})
+	}
 }
 
 // BenchmarkPathMatching benchmarks validating a request whose path has a
