@@ -432,6 +432,25 @@ paths:
 `,
 		},
 		{
+			// No key reaches this one today: a Parameter has every field a Request
+			// Body Object has.
+			name: "OAS 2.0 body parameter", target: "3.1.0", keys: fieldKeys(&parser.RequestBody{}),
+			spec: `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      parameters:
+        - name: body
+          in: body
+          schema: {type: object}
+          %s: ghost
+      responses:
+        "200": {description: ok}
+`,
+		},
+		{
 			name: "OAS 3 request body", target: "2.0", keys: fieldKeys(&parser.Parameter{}),
 			spec: `
 openapi: 3.0.3
@@ -466,7 +485,7 @@ paths:
 				// A key both types have a field for is converted, and may arrive.
 				assert.Equal(t, strings.Contains(asJSON, "ghost"), strings.Contains(asYAML, "ghost"), key)
 			}
-			assert.Positive(t, tried)
+			assert.Positive(t, tried, "documents converted")
 		})
 	}
 }
