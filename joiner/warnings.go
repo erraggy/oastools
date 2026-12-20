@@ -90,7 +90,8 @@ const (
 	// WarnFieldBeyondVersion indicates the joined document carries
 	// components.pathItems or components.mediaTypes, which its OAS version
 	// does not define. Such a map is carried whole, since any entry may be the
-	// target of a $ref, and the warning names every entry it holds.
+	// target of a $ref. The message names the first ten entries in sorted
+	// order and counts the rest, and Context["names"] holds every entry.
 	WarnFieldBeyondVersion WarningCategory = "field_beyond_version"
 	// WarnDialectChanged indicates a later document's schemas are read in the
 	// joined document against another dialect than their own: its
@@ -451,10 +452,11 @@ type fieldNotInVersion struct {
 	// path is the dot-joined path in sourceFile of what the warning is placed
 	// at: the field itself for a field of the root or of info or a license
 	// ("webhooks", "info.summary"), and the first object the message names
-	// for a field of the objects of a list ("tags[1]"). names lists what the
-	// message names, in its order: the entries of a map, the value of a root
-	// field, the field of info or a license, or the objects of a list (a
-	// tag's name, a server's url).
+	// for a field of the objects of a list ("tags[1]"). names lists everything
+	// the warning is about, in the message's order: the entries of a map, the
+	// value of a root field, the field of info or a license, or the objects of
+	// a list (a tag's name, a server's url). The message names the first
+	// namedInMessage of them and counts the rest.
 	path       string
 	names      []string
 	sourceFile string

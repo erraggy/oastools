@@ -17,13 +17,13 @@ func documentVersion(parsed *parser.ParseResult) parser.OASVersion {
 	return version
 }
 
-// dialectBase31 is the OAS dialect schema id of OAS 3.1: the dialect a Schema
-// Object of a 3.1.x document is read against when neither it nor its document
-// states one. The 3.2.0 text names this id as well, and the 3.2.1 text gives
-// OAS 3.2 "a URI of the form
-// https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD", which dialect32Prefix
-// and a date make. The id is read per minor version, so every 3.2.x document
-// stating none has the 3.2 form, dialect32.
+// dialectBase31 is the id the 3.1.0, 3.1.2 and 3.2.0 texts each give as "the
+// OpenAPI Schema Object dialect for this version of the specification": the
+// dialect a Schema Object of a document of 3.2.0 or lower is read against
+// when neither it nor its document states one. The
+// 3.2.1 text gives "a URI of the form
+// https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD" instead, which
+// dialect32Prefix and a date make.
 const (
 	dialectBase31   = "https://spec.openapis.org/oas/3.1/dialect/base"
 	dialect32Prefix = "https://spec.openapis.org/oas/3.2/dialect/"
@@ -41,11 +41,11 @@ type dialectOf struct {
 }
 
 // id returns the dialect's id, an id of the 3.2 form as dialect32. A
-// document stating none has the OAS dialect schema id of its minor version:
-// dialectBase31 for 3.1.x, dialect32 for 3.2.x.
+// document stating none has the id its own version's text names: dialectBase31
+// through 3.2.0, and dialect32 above 3.2.0.
 func (d dialectOf) id() string {
 	switch {
-	case d.stated == "" && d.version >= parser.OASVersion320:
+	case d.stated == "" && d.version > parser.OASVersion320:
 		return dialect32
 	case d.stated == "":
 		return dialectBase31
@@ -77,9 +77,9 @@ func isDialect32(id string) bool {
 }
 
 // sameDialect reports whether a and b are one dialect: whether their ids, as
-// id reads them, are equal. A document stating none and one stating the OAS
-// dialect schema id of its minor version agree, and any other two ids are
-// compared exactly.
+// id reads them, are equal. The versions count only through the default id a
+// document stating none has, so a document stating none and one stating that
+// id agree, and the comparison is transitive.
 func sameDialect(a, b dialectOf) bool {
 	return a.id() == b.id()
 }
@@ -130,14 +130,15 @@ func (j *Joiner) checkDialect(joined, source *parser.OAS3Document, ctx documentC
 }
 
 // reportDialectChanges warns, in document order, for each document
-// checkDialect remembered, when what joined holds of that document has a
-// schema the dialect governs. A document whose jsonSchemaDialect is dropped is
+// checkDialect remembered, when what the joined document holds of that
+// document, its view in views (from contributedViews), has a schema the
+// dialect governs. A document whose jsonSchemaDialect is dropped is
 // told so at that field; one stating none is told its schemas are read against
 // the joined document's dialect, at its openapi field, which decides the
 // default dialect they were written against.
-func (j *Joiner) reportDialectChanges(joined *parser.OAS3Document, result *JoinResult) {
+func (j *Joiner) reportDialectChanges(views []*parser.OAS3Document, result *JoinResult) {
 	for _, change := range result.dialectChanges {
-		if !undeclaredSchema(result.contributed(joined, change.ctx.docIndex), result) {
+		if !undeclaredSchema(views[change.ctx.docIndex], result) {
 			continue
 		}
 		first, second := sourceName(result.firstFilePath, 0), change.ctx.name()

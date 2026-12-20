@@ -314,8 +314,9 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	}
 	// From what the joined document holds of each document, so nothing a
 	// collision strategy discarded is reported.
-	reportWebhookRefs(joined, result)
-	j.reportDialectChanges(joined, result)
+	views := result.contributedViews(joined, result.viewsWanted())
+	reportWebhookRefs(views, result)
+	j.reportDialectChanges(views, result)
 	reportCarriedComponents(joined.Components, result)
 
 	j.rootInVersion(joined.Info, joined.ExternalDocs, joined.Servers, docs, rootServersFrom, result)

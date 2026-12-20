@@ -149,22 +149,25 @@
 // A jsonSchemaDialect is taken from the first document the same way, from OAS
 // 3.1 on, and written only when the first document wrote one. Dialects are
 // compared as they take effect. A document stating none is read against the
-// OAS dialect schema id of its minor version: every 3.1.x document's is
-// https://spec.openapis.org/oas/3.1/dialect/base, and every 3.2.x document's
-// is the id the 3.2.1 text gives, a URI of the form
-// https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD, every id of which
-// counts as that default (only the form of the date is checked). So a
-// document stating none and one stating its minor version's id agree, and so
-// do two documents of one minor version that each state none or that id. Any
-// other two ids are compared exactly. A later document whose dialect differs
-// adds a WarnDialectChanged warning when the joined document holds a schema
-// of that document that declares no $schema, which the joined document's
-// dialect now governs: its jsonSchemaDialect is dropped, or when it states
-// none, its schemas are read against another dialect than its version's
-// default, and the warning is placed at its openapi field, which decides that
-// default. A document before OAS 3.1 has no jsonSchemaDialect, and counts as
-// stating none in a document of the joined document's version, so its
-// schemas are read against that version's default dialect.
+// default its own version's text names: for 3.1.0 through 3.2.0,
+// https://spec.openapis.org/oas/3.1/dialect/base, and for 3.2.1, a URI of the
+// form https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD, every id of which
+// counts as that default (only the form of the date is checked). Ids are
+// compared alone: a 3.1.x and a 3.2.0 document that each state none agree, a
+// 3.2.0 and a 3.2.1 document that each state none do not, and a document
+// stating none agrees with one stating its version's default id. Any other two
+// ids are compared exactly. A later document whose dialect differs adds a
+// WarnDialectChanged warning when the joined document holds a schema of that
+// document that declares no $schema, which the joined document's dialect now
+// governs: its jsonSchemaDialect is dropped, or when it states none, its
+// schemas are read against another dialect than its version's default, and
+// the warning is placed at its openapi field, which decides that default. A
+// schema a collision strategy discarded is not counted, and a schema a
+// collision handler supplied with ResolutionCustom counts as the document
+// being merged when the collision arose, the right-hand one. A document
+// before OAS 3.1 has no jsonSchemaDialect, and counts as stating none in a
+// document of the joined document's version, so its schemas are read against
+// that version's default dialect.
 //
 // Below OAS 3.1 the joined document keeps no jsonSchemaDialect and gives no
 // WarnDialectChanged warning. A document that wrote a jsonSchemaDialect gets
@@ -563,7 +566,9 @@
 // components the joined document keeps of it, and names the first in bytewise
 // order: "reference '#/webhooks/hook/post' in links.yaml names nothing in the
 // joined document: ...". A reference in a path item or component a collision
-// strategy discarded is not counted.
+// strategy discarded is not counted. A path item or schema a collision handler
+// supplied with ResolutionCustom counts as the document being merged when the
+// collision arose, the right-hand one.
 //
 // components.pathItems (OAS 3.1) and components.mediaTypes (OAS 3.2) are
 // carried as written whatever version the joined document declares, since a

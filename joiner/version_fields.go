@@ -121,14 +121,15 @@ func (j *Joiner) keepWebhooks(webhooks map[string]*parser.PathItem, ctx document
 }
 
 // reportWebhookRefs warns, in document order, for each document whose
-// webhooks the joined document does not keep, when what joined holds of that
-// document has a $ref or operationRef into them, since it names nothing in the
-// joined document. A reference in a path item or component a collision
-// strategy discarded is not in joined, so it is not counted.
-func reportWebhookRefs(joined *parser.OAS3Document, result *JoinResult) {
+// webhooks the joined document does not keep, when what the joined document
+// holds of that document, its view in views (from contributedViews), has a
+// $ref or operationRef into them, since it names nothing in the joined
+// document. A reference in a path item or component a collision strategy
+// discarded is not in the joined document, so it is not counted.
+func reportWebhookRefs(views []*parser.OAS3Document, result *JoinResult) {
 	for _, ctx := range result.withheldWebhooks {
 		first, count := "", 0
-		walkRefs(result.contributed(joined, ctx.docIndex), func(ref *string) bool {
+		walkRefs(views[ctx.docIndex], func(ref *string) bool {
 			if _, into := pathutil.CutRefPrefix(*ref, "#/webhooks/"); !into {
 				return true
 			}

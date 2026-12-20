@@ -586,8 +586,8 @@ components:
 			},
 		},
 		{
-			name: "a later OAS 3.1 document stating none in a 3.2 join",
-			specs: []string{`openapi: 3.2.0
+			name: "a later OAS 3.1 document stating none in a 3.2.1 join",
+			specs: []string{`openapi: 3.2.1
 info:
   title: A
   version: "1"
@@ -608,7 +608,7 @@ components:
 					Category: WarnDialectChanged,
 					Path:     "jsonSchemaDialect",
 					Message: "doc1.yaml has no jsonSchemaDialect of its own, so its schemas that declare no $schema " +
-						"are read against the default dialect of OpenAPI 3.2.0, which the joined document declares, " +
+						"are read against the default dialect of OpenAPI 3.2.1, which the joined document declares, " +
 						"not the default dialect of OpenAPI 3.1.0 they were written against",
 					SourceFile: "doc1.yaml",
 					Line:       1,

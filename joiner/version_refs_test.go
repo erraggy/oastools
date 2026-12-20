@@ -184,6 +184,13 @@ components:
 				"doc1.yaml are not kept"},
 			wantCount: 1, wantExample: "#/webhooks/wa",
 		},
+		{
+			name: "the path kept", paths: StrategyAcceptRight, components: StrategyAcceptLeft,
+			wantRefs: []string{"reference '#/webhooks/wa' in doc1.yaml names nothing in the joined document: it " +
+				"declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0), so the webhooks of " +
+				"doc1.yaml are not kept"},
+			wantCount: 1, wantExample: "#/webhooks/wa",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,6 +229,76 @@ components:
 					"introduced_in":    "3.1.0",
 				},
 			}, refs[0])
+		})
+	}
+}
+
+// Of three documents holding one path and one component under the same
+// names, the references are counted for the document whose entries the joined
+// document holds: the last under accept-right, so the second gets no warning,
+// and the first under accept-left, so neither later document gets one.
+func TestWebhookReferencesFollowTheEntryTheJoinKeeps(t *testing.T) {
+	first := `openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths:
+  /shared:
+    get:
+      responses:
+        "200":
+          description: ok
+components:
+  callbacks:
+    cb:
+      '{$url}':
+        post:
+          responses:
+            "200":
+              description: ok
+`
+	later := func(title string) string {
+		return `openapi: 3.1.0
+info:
+  title: ` + title + `
+  version: "1"
+paths:
+  /shared:
+    $ref: '#/webhooks/w` + title + `'
+webhooks:
+  w` + title + `:
+    post:
+      responses:
+        "200":
+          description: ok
+components:
+  callbacks:
+    cb:
+      '{$url}':
+        $ref: '#/webhooks/w` + title + `'
+`
+	}
+	for _, tt := range []struct {
+		name     string
+		strategy CollisionStrategy
+		want     []string
+	}{
+		{name: "accept-right", strategy: StrategyAcceptRight, want: []string{"2 references in doc2.yaml (the first is " +
+			"'#/webhooks/wC') name nothing in the joined document: it declares OpenAPI 3.0.3, which has no webhooks " +
+			"(introduced in OpenAPI 3.1.0), so the webhooks of doc2.yaml are not kept"}},
+		{name: "accept-left", strategy: StrategyAcceptLeft},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := JoinWithOptions(WithParsed(parseDocs(t, first, later("B"), later("C"))...),
+				WithPathStrategy(tt.strategy), WithComponentStrategy(tt.strategy))
+			require.NoError(t, err)
+			var got []string
+			for _, w := range result.StructuredWarnings.ByCategory(WarnFieldNotInVersion) {
+				if w.Context["example"] != nil {
+					got = append(got, w.Message)
+				}
+			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

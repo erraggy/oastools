@@ -422,11 +422,13 @@ components:
 	}
 }
 
-// Every 3.x document that states no jsonSchemaDialect has the dialect of its
-// minor version, so one dialect is one dialect whichever document states it,
-// and the comparison is transitive.
+// A document stating no jsonSchemaDialect has the default its version's text
+// names: the 3.1 base id through 3.2.0, and an id of the 3.2 form from 3.2.1
+// on. Ids are compared alone, so one dialect is one dialect whichever document
+// states it, and the comparison is transitive.
 func TestSameDialectIsTransitive(t *testing.T) {
 	const custom = "https://example.com/custom"
+	const dated = "https://spec.openapis.org/oas/3.2/dialect/2025-09-17"
 	dialects := []struct {
 		dialect dialectOf
 		// group names the dialect: two of the table are one dialect exactly
@@ -435,12 +437,14 @@ func TestSameDialectIsTransitive(t *testing.T) {
 	}{
 		{dialectOf{version: parser.OASVersion310}, "3.1"},
 		{dialectOf{version: parser.OASVersion312}, "3.1"},
-		{dialectOf{version: parser.OASVersion320}, "3.2"},
+		{dialectOf{version: parser.OASVersion320}, "3.1"},
 		{dialectOf{version: parser.OASVersion321}, "3.2"},
 		{dialectOf{stated: dialectBase31, version: parser.OASVersion310}, "3.1"},
 		{dialectOf{stated: dialectBase31, version: parser.OASVersion312}, "3.1"},
-		{dialectOf{stated: "https://spec.openapis.org/oas/3.2/dialect/2025-09-17", version: parser.OASVersion320}, "3.2"},
-		{dialectOf{stated: "https://spec.openapis.org/oas/3.2/dialect/2025-09-17", version: parser.OASVersion321}, "3.2"},
+		{dialectOf{stated: dialectBase31, version: parser.OASVersion320}, "3.1"},
+		{dialectOf{stated: dialectBase31, version: parser.OASVersion321}, "3.1"},
+		{dialectOf{stated: dated, version: parser.OASVersion320}, "3.2"},
+		{dialectOf{stated: dated, version: parser.OASVersion321}, "3.2"},
 		{dialectOf{stated: custom, version: parser.OASVersion310}, "custom"},
 		{dialectOf{stated: custom, version: parser.OASVersion312}, "custom"},
 		{dialectOf{stated: custom, version: parser.OASVersion320}, "custom"},
@@ -489,10 +493,12 @@ paths: {}
 	assert.Equal(t, []int{1, 10}, []int{changed[0].Line, changed[0].Column})
 }
 
-// Two documents of one minor version that each state none, or their version's
-// OAS dialect schema id, agree in either order, as do two ids of the 3.2 form,
-// whatever their dates.
-func TestDialectDefaultsOfOneMinorVersionAgree(t *testing.T) {
+// A document stating no jsonSchemaDialect is read against the default its
+// own version's text names: the 3.1 base id for 3.1.x and 3.2.0, an id of the
+// 3.2 form for 3.2.1. Two documents agree, in either order, exactly when those
+// ids are equal, and any two ids of the 3.2 form are equal whatever their
+// dates.
+func TestDialectDefaultIsTheOneEachVersionsTextNames(t *testing.T) {
 	spec := func(version, dialect string) string {
 		stated := ""
 		if dialect != "" {
@@ -515,13 +521,19 @@ components:
 		a, b       string
 		wantChange bool
 	}{
-		{name: "3.2.0 and 3.2.1 stating none", a: spec("3.2.0", ""), b: spec("3.2.1", "")},
+		{name: "3.1.0 and 3.2.0 stating none", a: spec("3.1.0", ""), b: spec("3.2.0", "")},
+		{name: "3.2.0 stating the base id and 3.2.0 stating none", a: spec("3.2.0", "https://spec.openapis.org/oas/3.1/dialect/base"),
+			b: spec("3.2.0", "")},
 		{name: "3.2.1 stating none and stating an id of the 3.2 form", a: spec("3.2.1", ""),
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2025-09-17")},
 		{name: "two ids of the 3.2 form", a: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2025-09-17"),
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2030-01-31")},
+		{name: "3.2.0 and 3.2.1 stating none", a: spec("3.2.0", ""), b: spec("3.2.1", ""), wantChange: true},
+		{name: "3.2.0 stating the 3.1 base id and 3.2.1 stating none",
+			a: spec("3.2.0", "https://spec.openapis.org/oas/3.1/dialect/base"), b: spec("3.2.1", ""), wantChange: true},
+		{name: "3.2.0 stating none and stating an id of the 3.2 form", a: spec("3.2.0", ""),
+			b: spec("3.2.0", "https://spec.openapis.org/oas/3.2/dialect/2025-09-17"), wantChange: true},
 		{name: "3.1.1 and 3.2.1 stating none", a: spec("3.1.1", ""), b: spec("3.2.1", ""), wantChange: true},
-		{name: "3.1.0 and 3.2.0 stating none", a: spec("3.1.0", ""), b: spec("3.2.0", ""), wantChange: true},
 		{name: "an id with no date is not of the 3.2 form", a: spec("3.2.1", ""),
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/base"), wantChange: true},
 		{name: "an id with a short date is not of the 3.2 form", a: spec("3.2.1", ""),
@@ -551,6 +563,21 @@ components:
 				assert.LessOrEqual(t, len(changed), 1)
 			})
 		}
+	}
+
+	// Each side is named by the default dialect of its own version.
+	for _, tt := range []struct{ first, later, want string }{
+		{first: "3.2.0", later: "3.2.1", want: "doc1.yaml has no jsonSchemaDialect of its own, so its schemas that " +
+			"declare no $schema are read against the default dialect of OpenAPI 3.2.0, which the joined document " +
+			"declares, not the default dialect of OpenAPI 3.2.1 they were written against"},
+		{first: "3.2.1", later: "3.2.0", want: "doc1.yaml has no jsonSchemaDialect of its own, so its schemas that " +
+			"declare no $schema are read against the default dialect of OpenAPI 3.2.1, which the joined document " +
+			"declares, not the default dialect of OpenAPI 3.2.0 they were written against"},
+	} {
+		result, err := JoinWithOptions(WithParsed(parseDocs(t, spec(tt.first, ""), spec(tt.later, ""))...),
+			WithSchemaStrategy(StrategyRenameRight))
+		require.NoError(t, err)
+		assert.Equal(t, []string{tt.want}, result.StructuredWarnings.ByCategory(WarnDialectChanged).Strings())
 	}
 }
 

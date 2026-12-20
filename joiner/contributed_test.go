@@ -64,7 +64,10 @@ func TestContributedCarriesEveryComponentsMap(t *testing.T) {
 	require.NoError(t, err)
 	joined := result.Document.(*parser.OAS3Document)
 
-	view := result.contributed(joined, 0)
+	views := result.contributedViews(joined, []int{1, 0, 1})
+	require.Len(t, views, 2)
+	view := views[0]
+	require.NotNil(t, view)
 	assert.Equal(t, []string{"/a"}, maputil.SortedKeys(view.Paths))
 	assert.Equal(t, []string{"hook"}, maputil.SortedKeys(view.Webhooks))
 	require.NotNil(t, view.Components)
@@ -73,7 +76,8 @@ func TestContributedCarriesEveryComponentsMap(t *testing.T) {
 		assert.Equal(t, 1, carried.FieldByName(name).Len(), "components field %s", name)
 	}
 
-	other := result.contributed(joined, 1)
+	other := views[1]
+	require.NotNil(t, other)
 	assert.Equal(t, []string{"/b"}, maputil.SortedKeys(other.Paths))
 	assert.Empty(t, other.Webhooks)
 	if other.Components != nil {
@@ -82,6 +86,57 @@ func TestContributedCarriesEveryComponentsMap(t *testing.T) {
 			assert.Zero(t, carried.FieldByName(name).Len(), "components field %s", name)
 		}
 	}
+
+	// A document not wanted has no view, and nothing is built when none is.
+	only := result.contributedViews(joined, []int{1})
+	require.Len(t, only, 2)
+	assert.Nil(t, only[0])
+	assert.Equal(t, other, only[1])
+	assert.Nil(t, result.contributedViews(joined, nil))
+}
+
+// viewFixture returns a joined document of n paths and n schemas, spread over
+// documents documents, and a JoinResult recording each entry's origin.
+func viewFixture(n, documents int) (*parser.OAS3Document, *JoinResult) {
+	joined := &parser.OAS3Document{
+		OpenAPI:    "3.1.0",
+		OASVersion: parser.OASVersion310,
+		Paths:      make(parser.Paths, n),
+		Components: &parser.Components{Schemas: make(map[string]*parser.Schema, n)},
+	}
+	result := &JoinResult{origins: make(map[originKey]schemaOrigin, 2*n)}
+	for i := range n {
+		origin := documentContext{docIndex: i % documents}
+		path, schema := fmt.Sprintf("/p%d", i), fmt.Sprintf("S%d", i)
+		joined.Paths[path] = &parser.PathItem{}
+		joined.Components.Schemas[schema] = &parser.Schema{}
+		result.recordOrigin(sectionPaths, path, origin)
+		result.recordOrigin(sectionSchemas, schema, origin)
+	}
+	return joined, result
+}
+
+// The views of every document wanted are built in one pass over the joined
+// document, so the allocations for them grow with the entries and the
+// documents, not with their product. A pass per document would allocate at
+// least once per components entry for each document: n more for each of the
+// six documents eight adds over two. A tenth of that per added document is
+// allowed, many times what the views' own maps take to grow.
+func TestContributedViewsAllocationsDoNotGrowWithDocumentsTimesEntries(t *testing.T) {
+	const n = 4000
+	allocs := func(documents int) float64 {
+		joined, result := viewFixture(n, documents)
+		wanted := make([]int, documents)
+		for i := range wanted {
+			wanted[i] = i
+		}
+		return testing.AllocsPerRun(10, func() {
+			result.contributedViews(joined, wanted)
+		})
+	}
+	two, eight := allocs(2), allocs(8)
+	perAddedDocument := n / 10.0
+	assert.Less(t, eight, two+6*perAddedDocument, "2 documents: %v allocations, 8 documents: %v", two, eight)
 }
 
 // The warnings reported from what each document contributed come in one
