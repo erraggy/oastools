@@ -155,6 +155,15 @@ func (j *Joiner) reportDialectChanges(views []*parser.OAS3Document, result *Join
 // undeclaredSchema reports whether doc holds a schema that a document's
 // dialect governs: one with no $schema of its own and no $schema above it.
 func undeclaredSchema(doc *parser.OAS3Document, result *JoinResult) bool {
+	// A components schema answers without a walk, which visits every path
+	// item before it reaches components.
+	if doc.Components != nil {
+		for _, schema := range doc.Components.Schemas {
+			if schema != nil && schema.Schema == "" {
+				return true
+			}
+		}
+	}
 	found := false
 	walked := parser.ParseResult{Document: doc, OASVersion: result.OASVersion, Version: result.Version}
 	_ = walker.Walk(&walked, walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {

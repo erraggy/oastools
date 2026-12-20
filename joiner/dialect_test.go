@@ -1,6 +1,7 @@
 package joiner
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -615,4 +616,41 @@ paths: {}
 	assert.Equal(t, []string{"built.yaml has no jsonSchemaDialect of its own, so its schemas that declare no " +
 		"$schema are read against the jsonSchemaDialect 'https://example.com/a' the joined document keeps from " +
 		"doc0.yaml, not the default dialect they were written against"}, got)
+}
+
+// A components schema that declares no $schema answers undeclaredSchema by
+// itself, so a document's paths are not walked to find one. The walk allocates
+// more than once per path, and a tenth of one per path is allowed here.
+func TestUndeclaredSchemaReadsComponentsBeforeWalking(t *testing.T) {
+	const paths = 2000
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.1.0",
+		OASVersion: parser.OASVersion310,
+		Paths:      make(parser.Paths, paths),
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"Declared": {Schema: "https://example.com/dialect", Type: "string"},
+			"Plain":    {Type: "string"},
+		}},
+	}
+	for i := range paths {
+		doc.Paths[fmt.Sprintf("/p%d", i)] = &parser.PathItem{Get: &parser.Operation{
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{"200": {Description: "ok"}}},
+		}}
+	}
+	result := &JoinResult{Version: "3.1.0", OASVersion: parser.OASVersion310}
+
+	require.True(t, undeclaredSchema(doc, result))
+	allocs := testing.AllocsPerRun(10, func() { undeclaredSchema(doc, result) })
+	assert.Less(t, allocs, float64(paths)/10)
+
+	// With every components schema declaring its own, the walk decides: a
+	// schema in a path item still counts, and none anywhere gives false.
+	delete(doc.Components.Schemas, "Plain")
+	assert.False(t, undeclaredSchema(doc, result))
+	doc.Components.Schemas["Null"] = nil
+	assert.False(t, undeclaredSchema(doc, result))
+	doc.Paths["/p0"].Get.Responses.Codes["200"].Content = map[string]*parser.MediaType{
+		"application/json": {Schema: &parser.Schema{Type: "string"}},
+	}
+	assert.True(t, undeclaredSchema(doc, result))
 }
