@@ -62,7 +62,8 @@
 //	update: {404: {description: Not found}}
 //	update: {"404": {description: Not found}}
 //
-// An update holding a null key (`~: value`) is refused when the file is parsed.
+// An update holding a null key (`~: value`), or a `!!binary` key that is not
+// UTF-8 text, is refused when the file is parsed.
 //
 // # JSONPath Support
 //

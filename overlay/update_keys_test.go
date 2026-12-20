@@ -1,9 +1,12 @@
 package overlay
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -249,6 +252,70 @@ actions:
 				assert.Equal(t, want, doc.Paths["/a"]["get"].Responses)
 			})
 		}
+	}
+}
+
+// JSON writes every byte that is not UTF-8 as one replacement character, so two
+// such keys would be written as one member name twice. An update holding one is
+// refused, at any depth, and such a key outside an update is no concern of the
+// overlay.
+func TestParseOverlayRefusesAnUpdateKeyThatIsNotUTF8(t *testing.T) {
+	for name, update := range map[string]string{
+		"at the top":     `{!!binary /w==: 1}`,
+		"one level down": `{a: {!!binary /w==: 1}}`,
+		"in a list":      `{a: [{!!binary /w==: 1}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseOverlay([]byte(`
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $.info
+    update: ` + update + `
+`))
+			var parseErr *ParseError
+			require.ErrorAs(t, err, &parseErr)
+			assert.ErrorContains(t, err, "actions[0]: update holds an object with a key that is not text")
+		})
+	}
+
+	o, err := ParseOverlay([]byte(`
+overlay: 1.0.0
+info: {title: t, version: "1"}
+x-other: {!!binary /w==: 1}
+actions:
+  - target: $.info
+    update: {a: 1}
+`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"a": 1}, o.Actions[0].Update)
+}
+
+// An anchored `!!binary` scalar named by many keys is decoded once, wherever
+// the keys are: the YAML library never reads a part of the file the overlay has
+// no field for.
+func TestParseOverlayDecodesABinaryScalarOnceForItsAliasKeys(t *testing.T) {
+	const aliases = 2000
+	long := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("k"), 30000))
+	for name, scalar := range map[string]string{"base64": long, "not base64": long + "!"} {
+		t.Run(name, func(t *testing.T) {
+			doc := []byte(`overlay: 1.0.0
+info: {title: t, version: "1"}
+x-long: &long !!binary ` + scalar + `
+x-unread:
+` + strings.Repeat("  - {*long : 1}\n", aliases) + `actions:
+  - target: $.info
+    update: {a: 1}
+`)
+			_, err := ParseOverlay(doc)
+			require.NoError(t, err)
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, _ = ParseOverlay(doc)
+			runtime.ReadMemStats(&after)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(400*len(scalar)),
+				"bytes allocated for %d alias keys of a %d byte scalar", aliases, len(scalar))
+		})
 	}
 }
 

@@ -71,7 +71,7 @@ actions:
       404: {description: Not found}   # the same as "404"
 ```
 
-An update holding a null key (`~: value`) is refused when the file is parsed.
+An update holding a null key (`~: value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 
 ### Dry-Run Mode
 

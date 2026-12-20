@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/yamlutil"
@@ -30,7 +31,7 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 	}
 	// The keys are compared as the text they are read as, since two `!!binary`
 	// keys spelled differently can encode one text.
-	updateKeysAsText(&root)
+	updateKeysAsText(&root, map[*yaml.Node]binaryText{})
 	if err := yamlutil.UniqueKeys(&root); err != nil {
 		return nil, &ParseError{Cause: err}
 	}
@@ -39,7 +40,7 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 	}
 	for i, action := range o.Actions {
 		if !keysAreText(action.Update) {
-			return nil, &ParseError{Cause: fmt.Errorf("actions[%d]: update holds an object with a key that is not text, such as a null key", i)}
+			return nil, &ParseError{Cause: fmt.Errorf("actions[%d]: update holds an object with a key that is not text, such as a null key or a `!!binary` key that is not UTF-8", i)}
 		}
 	}
 
@@ -58,20 +59,23 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 // whatever its tag. The library compares two alias keys by the anchor's name,
 // and a name may be given to one scalar after another, so it would call keys of
 // different text one key, and build an error for each pair of them.
-func updateKeysAsText(n *yaml.Node) {
+//
+// texts holds what each anchored `!!binary` scalar met so far encodes.
+func updateKeysAsText(n *yaml.Node, texts map[*yaml.Node]binaryText) {
 	if n.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			key := unaliased(n.Content[i])
+			written := n.Content[i]
+			key := unaliased(written)
 			n.Content[i] = key
 			if key.ShortTag() != "!!binary" {
 				n.Content[i], _ = yamlutil.TextKey(key)
-			} else if text, ok := binaryKeyText(key); ok {
+			} else if text, ok := binaryKeyText(written, key, texts); ok {
 				n.Content[i] = text
 			}
 		}
 	}
 	for _, c := range n.Content {
-		updateKeysAsText(c)
+		updateKeysAsText(c, texts)
 	}
 }
 
@@ -93,26 +97,44 @@ func unaliased(key *yaml.Node) *yaml.Node {
 	return &named
 }
 
+// binaryText is what a `!!binary` scalar encodes, and whether it is base64.
+type binaryText struct {
+	text string
+	ok   bool
+}
+
 // binaryKeyText returns a string key holding the text that key, a `!!binary`
-// key, encodes.
-func binaryKeyText(key *yaml.Node) (*yaml.Node, bool) {
+// key, encodes. Where the key was written as an alias, the scalar it names is
+// decoded once for all the keys that name it: the scalar may be long and the
+// aliases many, and each decoding would cost its whole length again.
+func binaryKeyText(written, key *yaml.Node, texts map[*yaml.Node]binaryText) (*yaml.Node, bool) {
 	if key.Kind != yaml.ScalarNode {
 		return nil, false
 	}
-	text, err := base64.StdEncoding.DecodeString(key.Value)
-	if err != nil {
+	decoded, seen := texts[written.Alias]
+	if !seen {
+		text, err := base64.StdEncoding.DecodeString(key.Value)
+		decoded = binaryText{string(text), err == nil}
+		if written.Alias != nil {
+			texts[written.Alias] = decoded
+		}
+	}
+	if !decoded.ok {
 		return nil, false
 	}
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(text), Line: key.Line, Column: key.Column}, true
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: decoded.text, Line: key.Line, Column: key.Column}, true
 }
 
 // keysAreText reports whether every object in v, at any depth, is a
-// map[string]any, which is what a merge and the JSON form of a document take.
+// map[string]any with keys that are UTF-8, which is what a merge and the JSON
+// form of a document take.
 func keysAreText(v any) bool {
 	switch v := v.(type) {
 	case map[string]any:
-		for _, member := range v {
-			if !keysAreText(member) {
+		for key, member := range v {
+			// Only a `!!binary` key can hold bytes that are not UTF-8, and JSON
+			// writes every such byte as the same character.
+			if !utf8.ValidString(key) || !keysAreText(member) {
 				return false
 			}
 		}
