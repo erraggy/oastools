@@ -1859,6 +1859,18 @@ func main() {
 }
 ```
 
+An action that changes nothing is reported in `result.StructuredWarnings` under `WarnOverlayAction`, naming the overlay, the document and the action. A post-join overlay sees the joined document as it is written, so this action matches nothing when no source wrote `components`:
+
+```yaml
+actions:
+  - target: $.components
+    update:
+      schemas:
+        Added: {type: string}
+```
+
+Target `$` and update `components` to add it.
+
 **Example Pre-Join Overlay (normalize.yaml):**
 
 ```yaml

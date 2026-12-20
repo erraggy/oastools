@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/overlay"
 	"github.com/erraggy/oastools/parser"
 )
@@ -212,15 +213,19 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 	// Step 3: Apply pre-join overlays to all documents
 	// After overlay application, we must re-parse to restore typed documents
 	applier := overlay.NewApplier()
+	var overlayWarnings JoinWarnings
 	for i := range allDocs {
 		needsReparse := false
-		for _, o := range preOverlays {
+		source := allDocs[i].SourcePath
+		for n, o := range preOverlays {
 			result, err := applier.ApplyParsed(&allDocs[i], o)
 			if err != nil {
 				return nil, fmt.Errorf("joiner: applying pre-join overlay to doc %d: %w", i, err)
 			}
 			allDocs[i].Document = result.Document
 			needsReparse = true
+			stage := fmt.Sprintf("pre-join overlay[%d] on %s", n, overlayDocumentLabel(source, i))
+			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, source, result)
 		}
 
 		// Check for spec-specific overlay
@@ -231,6 +236,8 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			}
 			allDocs[i].Document = result.Document
 			needsReparse = true
+			stage := "overlay for " + overlayDocumentLabel(source, i)
+			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, source, result)
 		}
 
 		// Re-parse to restore typed document if overlays were applied
@@ -259,9 +266,46 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			return nil, fmt.Errorf("joiner: applying post-join overlay: %w", err)
 		}
 		joinResult.Document = postResult.Document
+		overlayWarnings = appendOverlayWarnings(overlayWarnings, "post-join overlay", "", postResult)
+	}
+	for _, w := range overlayWarnings {
+		joinResult.AddWarning(w)
 	}
 
 	return joinResult, nil
+}
+
+// overlayDocumentLabel names an input document in an overlay warning: its
+// source path, or its position among the inputs when it has none.
+func overlayDocumentLabel(sourcePath string, index int) string {
+	if sourcePath != "" {
+		return sourcePath
+	}
+	return fmt.Sprintf("document %d", index)
+}
+
+// appendOverlayWarnings adds one join warning for each action of an overlay
+// that changed nothing, so a target matching no node is reported by the join
+// as overlay.Apply reports it.
+func appendOverlayWarnings(warnings JoinWarnings, stage, sourceFile string, result *overlay.ApplyResult) JoinWarnings {
+	for _, w := range result.StructuredWarnings {
+		if w == nil {
+			continue
+		}
+		warnings = append(warnings, &JoinWarning{
+			Category:   WarnOverlayAction,
+			Path:       w.Target,
+			Message:    stage + ": " + w.String(),
+			SourceFile: sourceFile,
+			Severity:   severity.SeverityWarning,
+			Context: map[string]any{
+				"action_index": w.ActionIndex,
+				"target":       w.Target,
+				"category":     string(w.Category),
+			},
+		})
+	}
+	return warnings
 }
 
 // parseOverlayList parses and combines overlay instances and files

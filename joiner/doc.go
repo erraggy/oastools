@@ -386,6 +386,11 @@
 //
 // Pre-join overlays are applied to each input document before merging.
 // Post-join overlays are applied to the final merged result.
+// An action that changes nothing, such as a target matching no node, is
+// reported as a WarnOverlayAction warning naming the overlay, the document it
+// was applied to and the action. A post-join overlay sees the joined document
+// as it is written, so $.components matches nothing when no source wrote one;
+// target $ to add it.
 //
 // # Semantic Schema Deduplication
 //
