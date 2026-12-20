@@ -22,8 +22,33 @@ func EscapeRefToken(name string) string {
 	if !strings.ContainsAny(name, "~/") {
 		return name
 	}
-	name = strings.ReplaceAll(name, "~", "~0")
-	return strings.ReplaceAll(name, "/", "~1")
+	// The name is escaped a piece at a time on the stack, a piece of 64 bytes
+	// escaping to at most 128, so only the builder allocates.
+	var b strings.Builder
+	b.Grow(len(name) + strings.Count(name, "~") + strings.Count(name, "/"))
+	var stack [128]byte
+	for len(name) > 0 {
+		piece := name[:min(len(name), len(stack)/2)]
+		b.Write(AppendEscapedRefToken(stack[:0], piece))
+		name = name[len(piece):]
+	}
+	return b.String()
+}
+
+// AppendEscapedRefToken appends name to dst escaped as [EscapeRefToken]
+// escapes it, and returns the extended slice. It allocates only to grow dst.
+func AppendEscapedRefToken(dst []byte, name string) []byte {
+	for i := range len(name) {
+		switch name[i] {
+		case '~':
+			dst = append(dst, '~', '0')
+		case '/':
+			dst = append(dst, '~', '1')
+		default:
+			dst = append(dst, name[i])
+		}
+	}
+	return dst
 }
 
 // UnescapeRefToken reverses [EscapeRefToken], recovering a component name from
