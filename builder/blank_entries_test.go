@@ -387,6 +387,7 @@ securityDefinitions:
 				parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
 				require.NoError(t, err)
 				want := blankEntries(parsed.Document)
+				require.NotEmpty(t, want, "the document writes blank entries")
 				b := fromSpec(t, tt.spec, mode.owned, WithSemanticDeduplication(true))
 				var held []string
 				if b.source2 != nil {

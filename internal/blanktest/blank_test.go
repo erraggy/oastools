@@ -228,7 +228,7 @@ var strategies = []joiner.CollisionStrategy{
 // YAML) has to keep each blank entry.
 func TestBlankEntriesReachEveryEntryPoint(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs every entry point over documents of several megabytes")
+		t.Skip("runs every entry point over documents of more than a megabyte")
 	}
 	for _, in := range inputs() {
 		t.Run(in.name, func(t *testing.T) {
@@ -407,6 +407,11 @@ actions:
 				assert.Equal(t, blanktest.AsParsed(in.want), blanktest.Count(reparsed.Document), "an overlay that does not touch them drops blank entries")
 			}
 			writes(t, in, "an overlay", reparsed.Document, false)
+		})
+		notPanics(t, "DryRun "+name, func() {
+			spec := in.fresh()
+			_, err := overlay.NewApplier().DryRun(&spec, o)
+			require.NoError(t, err)
 		})
 	}
 }

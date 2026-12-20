@@ -27,7 +27,7 @@ import (
 // new tool is called here or named in skipped with the reason.
 func TestToolsTakeBlankEntries(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs every tool over documents of several megabytes")
+		t.Skip("runs every tool over documents of more than a megabyte")
 	}
 	plainOAS3 := `openapi: 3.2.0
 info:
