@@ -284,14 +284,11 @@ func overlayDocumentLabel(sourcePath string, index int) string {
 	return fmt.Sprintf("document %d", index)
 }
 
-// appendOverlayWarnings adds one join warning for each action of an overlay
-// that changed nothing, so a target matching no node is reported by the join
-// as overlay.Apply reports it.
+// appendOverlayWarnings adds one join warning for each action the overlay
+// package skipped, one whose target matched no node or that failed, so the
+// join reports it as overlay.Apply does.
 func appendOverlayWarnings(warnings JoinWarnings, stage, sourceFile string, result *overlay.ApplyResult) JoinWarnings {
 	for _, w := range result.StructuredWarnings {
-		if w == nil {
-			continue
-		}
 		warnings = append(warnings, &JoinWarning{
 			Category:   WarnOverlayAction,
 			Path:       w.Target,

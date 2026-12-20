@@ -76,7 +76,7 @@ const (
 	// off the end of the path of every url.
 	WarnPathServersDropped WarningCategory = "path_servers_dropped"
 	// WarnOverlayAction indicates an action of a pre-join, per-document or
-	// post-join overlay changed nothing, for example a target that matched no node.
+	// post-join overlay was skipped: its target matched no node, or it failed.
 	WarnOverlayAction WarningCategory = "overlay_action"
 )
 

@@ -141,3 +141,51 @@ func TestJoinGivesNoOverlayWarningWhenEveryActionApplies(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, result.StructuredWarnings.ByCategory(WarnOverlayAction))
 }
+
+// A pre-join overlay is named by its place in the order they are applied:
+// the ones given as values, then the ones given as files.
+func TestJoinNumbersPreJoinOverlaysInTheOrderApplied(t *testing.T) {
+	first, second := overlayWarningDocs(t)
+	file := filepath.Join(t.TempDir(), "pre.yaml")
+	require.NoError(t, os.WriteFile(file, []byte(`overlay: 1.0.0
+info:
+  title: From a file
+  version: "1"
+actions:
+  - target: $.externalDocs
+    update:
+      description: added
+`), 0o600))
+
+	result, err := JoinWithOptions(
+		WithFilePaths(first, second),
+		WithPreJoinOverlayFile(file),
+		WithPreJoinOverlay(overlayWith("$.security", map[string]any{"x-seen": true})),
+	)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{
+		`pre-join overlay[0] on ` + first + `: action[0] target "$.security": target matched no nodes`,
+		`pre-join overlay[1] on ` + first + `: action[0] target "$.externalDocs": target matched no nodes`,
+		`pre-join overlay[0] on ` + second + `: action[0] target "$.security": target matched no nodes`,
+		`pre-join overlay[1] on ` + second + `: action[0] target "$.externalDocs": target matched no nodes`,
+	}, result.StructuredWarnings.ByCategory(WarnOverlayAction).Strings())
+}
+
+// An action that fails is reported with the overlay package's own text.
+func TestJoinReportsAnOverlayActionThatFailed(t *testing.T) {
+	first, second := overlayWarningDocs(t)
+	remove := &overlay.Overlay{
+		Version: "1.0.0",
+		Info:    overlay.Info{Title: "Test", Version: "1"},
+		Actions: []overlay.Action{{Target: "$", Remove: true}},
+	}
+
+	result, err := JoinWithOptions(WithFilePaths(first, second), WithPostJoinOverlay(remove))
+	require.NoError(t, err)
+
+	warnings := result.StructuredWarnings.ByCategory(WarnOverlayAction)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0].Message, `post-join overlay: action[0] target "$": `)
+	assert.Contains(t, warnings[0].Message, "cannot remove root")
+}
