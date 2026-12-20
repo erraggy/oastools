@@ -152,6 +152,10 @@ func (j *Joiner) checkDialect(joined, source *parser.OAS3Document, ctx documentC
 // document's dialect governs, one with no $schema of its own and no $schema
 // above it, as a dot-joined path, which SourceMap.GetPath reads against the
 // keys the document holds.
+//
+// The path is the walker's JSON path with its brackets taken off, so a key
+// that itself holds [' or '] gives a path naming no position, and the
+// warning is then given without a line.
 func undeclaredSchema(doc *parser.OAS3Document, parsed *parser.ParseResult) (string, bool) {
 	at, found := "", false
 	walked := parser.ParseResult{Document: doc, OASVersion: parsed.OASVersion, Version: parsed.Version}
