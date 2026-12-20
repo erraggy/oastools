@@ -619,7 +619,7 @@ The servers of a path item or an operation are kept under `x-servers` on that ob
 
 **Requirements Naming a Dropped Scheme:**
 
-A security requirement that names a dropped scheme is kept as written, and each one is reported as critical at its own path, at the root and on each operation. The output then fails validation, since it names a definition it does not hold. Removing the requirement would change what a server enforces: an operation left with no requirement has no security at all, and a requirement naming several schemes asks for all of them together, so removing one name would loosen it.
+A security requirement that names a dropped scheme is kept as written, and each one is reported as critical at its own path, at the root and on each operation. The output then fails validation, since it names a definition it does not hold. The rule is read from the output, so it covers every name `securityDefinitions` does not hold, such as one the source declares no scheme for (`security: [{ghost: []}]` with no `ghost` under `securitySchemes`). Removing the requirement would change what a server enforces: an operation left with no requirement has no security at all, and a requirement naming several schemes asks for all of them together, so removing one name would loosen it.
 
 ```yaml
 # OAS 3.0
@@ -645,7 +645,7 @@ securityDefinitions:
 
 **Scheme References and URIs:**
 
-OAS 2.0 names a scheme only by its `securityDefinitions` key. A security scheme written as a `$ref` is written as a copy of the scheme it names, under its own name, with an Info issue, and is dropped like any other scheme when OAS 2.0 cannot define what it names; a `$ref` that names nothing, or leads back to itself, is critical. An OAS 3.1 or later `$ref` may carry a `description` that replaces the scheme's, so the copy takes it; OAS 3.0 ignores one. An OAS 3.2 requirement naming a declared scheme by URI is written with that scheme's name, with an Info issue, and one whose URI names something else is kept as written and reported as critical. A requirement naming the scheme both ways asks for the scopes of both, so they are merged under the name, and the Info issue gives the merged list: `{'#/components/securitySchemes/oa': [read], oa: [write]}` becomes `{oa: [write, read]}`.
+OAS 2.0 names a scheme only by its `securityDefinitions` key. A security scheme written as a `$ref` is written as a copy of the scheme it names, under its own name, with an Info issue, and is dropped like any other scheme when OAS 2.0 cannot define what it names; a `$ref` that names nothing, names something outside the document's security schemes (another file, for one) or leads into a loop of references is critical. An OAS 3.1 or later `$ref` may carry a `description` that replaces the scheme's, so the copy takes it; OAS 3.0 ignores one. An OAS 3.2 requirement naming by URI a scheme the output defines is written with that scheme's name, with an Info issue, and one whose URI names something else is kept as written and reported as critical. A requirement naming one scheme more than once (by URI and by name, or by two spellings of the URI) asks for the scopes of each, so they are merged under the name, and the Info issue gives the merged list: `{'#/components/securitySchemes/oa': [read], oa: [write]}` becomes `{oa: [write, read]}`.
 
 ```yaml
 # OAS 3.2

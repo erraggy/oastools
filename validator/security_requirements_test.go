@@ -18,7 +18,9 @@ func undefinedSchemeErrors(t *testing.T, spec string) []string {
 	var found []string
 	for _, e := range result.Errors {
 		if strings.Contains(e.Message, "references undefined security scheme") {
-			found = append(found, e.Path+" "+e.Value.(string))
+			value, ok := e.Value.(string)
+			require.True(t, ok, e.Path)
+			found = append(found, e.Path+" "+value)
 		}
 	}
 	return found
@@ -26,7 +28,7 @@ func undefinedSchemeErrors(t *testing.T, spec string) []string {
 
 // TestUndefinedSchemeInOperationRequirement checks that an operation's security
 // requirement naming an undefined scheme is reported at the operation, in OAS
-// 2.0 as in OAS 3.x, and that the root one still is (#778).
+// 2.0 as in OAS 3.x, and the document's own at the root (#778).
 func TestUndefinedSchemeInOperationRequirement(t *testing.T) {
 	tests := []struct {
 		name string

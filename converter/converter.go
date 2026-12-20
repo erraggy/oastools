@@ -190,12 +190,13 @@ type Converter struct {
 	paramEnds           chainEnds[parser.Parameter]
 	sourceRequestBodies map[string]*parser.RequestBody
 	bodyDefs            map[string]requestBodyDef
-	// droppedSchemes holds the security schemes the OAS 3.x to 2.0 conversion
-	// in progress could not write as security definitions.
-	droppedSchemes map[string]bool
-	// sourceSecuritySchemes holds the OAS 3.x component security schemes during
-	// the 3.x to 2.0 conversion, which security requirement names are read
+	// securityDefinitions holds the security definitions the OAS 3.x to 2.0
+	// conversion in progress wrote, which each security requirement is read
 	// against.
+	securityDefinitions map[string]*parser.SecurityScheme
+	// sourceSecuritySchemes holds the OAS 3.x component security schemes during
+	// the 3.x to 2.0 conversion, which a security requirement name written as
+	// a URI is looked up in.
 	sourceSecuritySchemes map[string]*parser.SecurityScheme
 }
 

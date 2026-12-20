@@ -40,12 +40,14 @@
 //
 // # Security Schemes OAS 2.0 Cannot Define
 //
-// Converting to OAS 2.0 drops an http scheme other than basic, openIdConnect,
-// mutualTLS and an apiKey in a cookie, each reported as critical. A security
+// Converting to OAS 2.0 drops four kinds of scheme, each reported as critical:
+// http with a scheme other than basic, openIdConnect, mutualTLS, and an apiKey
+// in a cookie. A security
 // requirement naming one is kept as written and reported as critical at its own
 // path, at the root and on each operation, so the output fails validation:
 // removing the requirement, or a name from it, would change what a server
-// enforces.
+// enforces. The same is said of any other name the output has no definition
+// for, such as one the source declares no scheme for.
 //
 //	security: [{bearer: []}]   # kept; critical at security[0].bearer
 //	components:
@@ -54,9 +56,9 @@
 //
 // OAS 2.0 names a scheme only by its key. A security scheme written as a $ref
 // is written as a copy of the scheme it names, under its own name, and the same
-// rule applies to it. An OAS 3.2 requirement naming a declared scheme by URI is
-// written with that scheme's name, as info, and one whose URI names anything
-// else is kept and reported as critical.
+// rule applies to it. An OAS 3.2 requirement naming by URI a scheme the output
+// defines is written with that scheme's name, as info, and one whose URI names
+// anything else is kept and reported as critical.
 //
 //	security: [{'#/components/securitySchemes/key': []}]   # becomes [{key: []}]
 //	components:
