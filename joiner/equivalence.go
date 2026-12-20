@@ -1283,57 +1283,54 @@ func compareDeep(left, right *parser.Schema, path *docpath.Path, st *compareStat
 
 // Helper functions
 
+// equalTypes reports whether two values of `type` name the same types. From OAS
+// 3.1 the keyword is a name or a list of names, and a list of one name means
+// what the name alone means, so the two are compared as the names they hold,
+// in any order. A list is []any when parsed and may be []string when built in
+// Go. An absent type equals only an absent one, and a list holding anything but
+// a name equals nothing (#860).
 func equalTypes(left, right any) bool {
-	// Handle nil cases
-	if left == nil && right == nil {
-		return true
-	}
 	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	// Two names, the usual case, need no list.
+	if leftName, ok := left.(string); ok {
+		if rightName, ok := right.(string); ok {
+			return leftName == rightName
+		}
+	}
+
+	leftNames, ok := typeNames(left)
+	if !ok {
 		return false
 	}
-
-	// Handle string type
-	leftStr, leftIsStr := left.(string)
-	rightStr, rightIsStr := right.(string)
-	if leftIsStr && rightIsStr {
-		return leftStr == rightStr
+	rightNames, ok := typeNames(right)
+	if !ok {
+		return false
 	}
+	return equalStringSlices(leftNames, rightNames)
+}
 
-	// Handle array type (OAS 3.1+)
-	leftArr, leftIsArr := left.([]string)
-	rightArr, rightIsArr := right.([]string)
-	if leftIsArr && rightIsArr {
-		return equalStringSlices(leftArr, rightArr)
-	}
-
-	// Handle any slice that might contain strings
-	leftIface, leftIsIface := left.([]any)
-	rightIface, rightIsIface := right.([]any)
-	if leftIsIface && rightIsIface {
-		if len(leftIface) != len(rightIface) {
-			return false
-		}
-		leftStrings := make([]string, len(leftIface))
-		rightStrings := make([]string, len(rightIface))
-		for i, v := range leftIface {
-			if s, ok := v.(string); ok {
-				leftStrings[i] = s
-			} else {
-				return false
+// typeNames returns the names a value of `type` holds, and false for a value
+// that is neither a name nor a list of names.
+func typeNames(typ any) ([]string, bool) {
+	switch v := typ.(type) {
+	case string:
+		return []string{v}, true
+	case []string:
+		return v, true
+	case []any:
+		names := make([]string, len(v))
+		for i, item := range v {
+			name, ok := item.(string)
+			if !ok {
+				return nil, false
 			}
+			names[i] = name
 		}
-		for i, v := range rightIface {
-			if s, ok := v.(string); ok {
-				rightStrings[i] = s
-			} else {
-				return false
-			}
-		}
-		return equalStringSlices(leftStrings, rightStrings)
+		return names, true
 	}
-
-	// Different types
-	return false
+	return nil, false
 }
 
 // equalXMLObjects compares two XML Objects field by field.
