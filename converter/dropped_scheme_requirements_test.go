@@ -43,6 +43,9 @@ func TestRequirementNamingDroppedSchemeIsReported(t *testing.T) {
 		name string
 		spec string
 		want []string
+		// other holds every issue that is not critical, as severity, path
+		// and message.
+		other []string
 	}{
 		{
 			name: "the issue's example",
@@ -129,7 +132,8 @@ components:
     blank:
     basic: {type: http, scheme: basic}
 `,
-			want: []string{"paths./p.get.security[0].blank", "security[0].blank"},
+			want:  []string{"paths./p.get.security[0].blank", "security[0].blank"},
+			other: []string{"warning components.securitySchemes.blank: Security scheme is written with no value, so no security definition is written"},
 		},
 		{
 			name: "a name the source declares no scheme for",
@@ -182,6 +186,13 @@ components:
 			res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
 			require.NoError(t, err)
 			assert.ElementsMatch(t, tt.want, droppedRequirementPaths(t, res))
+			var other []string
+			for _, issue := range res.Issues {
+				if issue.Severity != SeverityCritical {
+					other = append(other, fmt.Sprintf("%s %s: %s", issue.Severity, issue.Path, issue.Message))
+				}
+			}
+			assert.ElementsMatch(t, tt.other, other)
 
 			// Every requirement is kept as written.
 			out, ok := res.Document.(*parser.OAS2Document)
@@ -264,15 +275,15 @@ components:
           scopes: {read: r, write: w}
 `,
 			root: []parser.SecurityRequirement{{"oauth": {"write", "read"}}},
-			info: []string{"security[0].#/components/securitySchemes/oauth: Security scheme URI #/components/securitySchemes/oauth written as its name oauth, which the requirement names more than once, so the scopes are now [write read]"},
+			info: []string{"security[0].#/components/securitySchemes/oauth: Security scheme URI #/components/securitySchemes/oauth written as its name oauth, which the requirement names more than once, so the scopes of each are merged under it"},
 		},
 		{
 			name: "two URIs spelling one scheme, and a URI with no scopes",
 			spec: `openapi: 3.2.0
 info: {title: t, version: "1"}
 security:
-  - '#/components/securitySchemes/a~1b': [x, y]
-    '#/components/securitySchemes/a%7E1b': [y, z]
+  - '#/components/securitySchemes/a~1b': [x, x, y]
+    '#/components/securitySchemes/a%7E1b': [y, z, z]
   - '#/components/securitySchemes/a~1b':
 paths: {}
 components:
@@ -284,11 +295,52 @@ components:
           authorizationUrl: https://example.com/auth
           scopes: {x: x, y: y, z: z}
 `,
-			root: []parser.SecurityRequirement{{"a/b": {"y", "z", "x"}}, {"a/b": {}}},
+			// The first URI read is moved as written, repeats included, and
+			// the second's scopes are added once each.
+			root: []parser.SecurityRequirement{{"a/b": {"y", "z", "z", "x"}}, {"a/b": {}}},
 			info: []string{
 				"security[0].#/components/securitySchemes/a%7E1b: Security scheme URI #/components/securitySchemes/a%7E1b written as its name a/b",
-				"security[0].#/components/securitySchemes/a~1b: Security scheme URI #/components/securitySchemes/a~1b written as its name a/b, which the requirement names more than once, so the scopes are now [y z x]",
+				"security[0].#/components/securitySchemes/a~1b: Security scheme URI #/components/securitySchemes/a~1b written as its name a/b, which the requirement names more than once, so the scopes of each are merged under it",
 				"security[1].#/components/securitySchemes/a~1b: Security scheme URI #/components/securitySchemes/a~1b written as its name a/b",
+			},
+		},
+		{
+			name: "two schemes each named more than once, in two requirements",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+security:
+  - oa: [b]
+    '#/components/securitySchemes/oa': [c]
+    ob: [c]
+    '#/components/securitySchemes/ob': [d]
+    '#/components/securitySchemes/%6fb': [a]
+  - oa: [c]
+    '#/components/securitySchemes/oa': [d, b]
+paths: {}
+components:
+  securitySchemes:
+    oa:
+      type: oauth2
+      flows:
+        implicit:
+          authorizationUrl: https://example.com/auth
+          scopes: {a: a, b: b, c: c, d: d}
+    ob:
+      type: oauth2
+      flows:
+        implicit:
+          authorizationUrl: https://example.com/auth
+          scopes: {a: a, b: b, c: c, d: d}
+`,
+			root: []parser.SecurityRequirement{
+				{"oa": {"b", "c"}, "ob": {"c", "a", "d"}},
+				{"oa": {"c", "d", "b"}},
+			},
+			info: []string{
+				"security[0].#/components/securitySchemes/%6fb: Security scheme URI #/components/securitySchemes/%6fb written as its name ob, which the requirement names more than once, so the scopes of each are merged under it",
+				"security[0].#/components/securitySchemes/oa: Security scheme URI #/components/securitySchemes/oa written as its name oa, which the requirement names more than once, so the scopes of each are merged under it",
+				"security[0].#/components/securitySchemes/ob: Security scheme URI #/components/securitySchemes/ob written as its name ob, which the requirement names more than once, so the scopes of each are merged under it",
+				"security[1].#/components/securitySchemes/oa: Security scheme URI #/components/securitySchemes/oa written as its name oa, which the requirement names more than once, so the scopes of each are merged under it",
 			},
 		},
 		{
@@ -385,6 +437,7 @@ func TestSecuritySchemeRefIsFollowed(t *testing.T) {
 		spec     string
 		want     map[string]*parser.SecurityScheme
 		critical []string
+		warning  []string
 		info     []string
 	}{
 		{
@@ -435,6 +488,7 @@ components:
 `,
 			want:     map[string]*parser.SecurityScheme{},
 			critical: []string{"components.securitySchemes.alias: Security scheme $ref #/components/securitySchemes/blank names no security scheme, so the scheme is not written"},
+			warning:  []string{"components.securitySchemes.blank: Security scheme is written with no value, so no security definition is written"},
 		},
 		{
 			// A Reference Object takes a description that overrides its
@@ -506,11 +560,13 @@ components:
 			out, ok := res.Document.(*parser.OAS2Document)
 			require.True(t, ok)
 			assert.Equal(t, tt.want, out.SecurityDefinitions)
-			var critical, info []string
+			var critical, warning, info []string
 			for _, issue := range res.Issues {
 				switch issue.Severity {
 				case SeverityCritical:
 					critical = append(critical, issue.Path+": "+issue.Message)
+				case SeverityWarning:
+					warning = append(warning, issue.Path+": "+issue.Message)
 				case SeverityInfo:
 					info = append(info, issue.Path+": "+issue.Message)
 					assert.Equal(t, "An OAS 2.0 security definition cannot be a reference", issue.Context)
@@ -519,6 +575,7 @@ components:
 				}
 			}
 			assert.ElementsMatch(t, tt.critical, critical)
+			assert.ElementsMatch(t, tt.warning, warning)
 			assert.ElementsMatch(t, tt.info, info)
 		})
 	}

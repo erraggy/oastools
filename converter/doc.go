@@ -42,12 +42,11 @@
 //
 // Converting to OAS 2.0 drops four kinds of scheme, each reported as critical:
 // http with a scheme other than basic, openIdConnect, mutualTLS, and an apiKey
-// in a cookie. A security
-// requirement naming one is kept as written and reported as critical at its own
-// path, at the root and on each operation, so the output fails validation:
-// removing the requirement, or a name from it, would change what a server
-// enforces. The same is said of any other name the output has no definition
-// for, such as one the source declares no scheme for.
+// in a cookie. A security requirement naming one is kept as written and
+// reported as critical at its own path, at the root and on each operation, so
+// the output fails validation: removing the requirement, or a name from it,
+// would change what a server enforces. The same is said of any other name the
+// output has no definition for, such as one the source declares no scheme for.
 //
 //	security: [{bearer: []}]   # kept; critical at security[0].bearer
 //	components:

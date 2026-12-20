@@ -394,6 +394,9 @@ func (c *Converter) convertSecurityRequirementsToOAS2(requirements []parser.Secu
 		if c.requirementIsDefined(requirement) {
 			continue
 		}
+		// merged holds, for each name this requirement has merged scopes
+		// under, the scopes that name holds.
+		var merged map[string]map[string]bool
 		for _, name := range maputil.SortedKeys(requirement) {
 			if c.securityDefinitions[name] != nil {
 				continue
@@ -408,11 +411,30 @@ func (c *Converter) convertSecurityRequirementsToOAS2(requirements []parser.Secu
 			case ref == naming.SchemeDeclared && c.securityDefinitions[key] != nil:
 				scopes := dst[i][name]
 				delete(dst[i], name)
-				held, merged := dst[i][key]
 				message := fmt.Sprintf("Security scheme URI %s written as its name %s", name, key)
-				if merged {
-					scopes = unionScopes(held, scopes)
-					message += fmt.Sprintf(", which the requirement names more than once, so the scopes are now %v", scopes)
+				if held, named := dst[i][key]; named {
+					// A requirement naming one scheme more than once asks for a
+					// token holding every list, so the name gets the scopes it
+					// held and then those it lacks.
+					seen := merged[key]
+					if seen == nil {
+						seen = make(map[string]bool, len(held)+len(scopes))
+						for _, scope := range held {
+							seen[scope] = true
+						}
+						if merged == nil {
+							merged = make(map[string]map[string]bool)
+						}
+						merged[key] = seen
+					}
+					for _, scope := range scopes {
+						if !seen[scope] {
+							seen[scope] = true
+							held = append(held, scope)
+						}
+					}
+					scopes = held
+					message += ", which the requirement names more than once, so the scopes of each are merged under it"
 				}
 				if scopes == nil {
 					scopes = []string{}
@@ -442,23 +464,6 @@ func (c *Converter) requirementIsDefined(requirement parser.SecurityRequirement)
 	return true
 }
 
-// unionScopes returns the scopes of a and then those of b that a lacks. A
-// requirement naming one scheme twice asks for a token holding both lists.
-func unionScopes(a, b []string) []string {
-	held := make(map[string]bool, len(a)+len(b))
-	for _, scope := range a {
-		held[scope] = true
-	}
-	merged := a
-	for _, scope := range b {
-		if !held[scope] {
-			held[scope] = true
-			merged = append(merged, scope)
-		}
-	}
-	return merged
-}
-
 // convertSecuritySchemes converts OAS 3.x components.securitySchemes to OAS 2.0 securityDefinitions
 func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
 	if src.Components == nil || len(src.Components.SecuritySchemes) == 0 {
@@ -473,10 +478,11 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 
 	for _, name := range maputil.SortedKeys(src.Components.SecuritySchemes) {
 		scheme := src.Components.SecuritySchemes[name]
+		path := fmt.Sprintf("components.securitySchemes.%s", name)
 		if scheme == nil {
+			c.addIssue(result, path, "Security scheme is written with no value, so no security definition is written", SeverityWarning)
 			continue
 		}
-		path := fmt.Sprintf("components.securitySchemes.%s", name)
 		alias := scheme.Ref != ""
 		if alias {
 			if ends == nil {
