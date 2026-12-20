@@ -10,6 +10,8 @@ exclude = [
   "127\\.0\\.0\\.1",
   "pkg\\.go\\.dev",
   "oastools\\.robnrob\\.com",
+  # Answers the link checker with 403 Forbidden.
+  "opensource\\.org",
 ]
 
 exclude_path = ["node_modules", "vendor", "site"]
