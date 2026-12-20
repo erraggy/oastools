@@ -49,8 +49,9 @@ output validate (not strict): errors 6  warnings 1
 order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
 
 == convert 2.0
-issues: critical 3  warning 308  info 8
-  messages 319  kinds 19
+issues: critical 169  warning 308  info 8
+  messages 485  kinds 21
+  165 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: AdminApiKeyAuth; the requirement is kept as written
   72 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   68 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
   45 x warning components: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Property name validation has no OAS 2.0 equivalent)
@@ -65,24 +66,23 @@ issues: critical 3  warning 308  info 8
   3 x warning paths: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Property name validation has no OAS 2.0 equivalent)
   2 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   2 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
+  1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: ApiKeyAuth; the requirement is kept as written
   1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
   1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 319 lines 6f951ead7f2363bf1071235c6e8aad570d64d19796d7c78182ba8cb2546ef1fc
+  sha256 of all 485 lines a286d6633ef0365779258f882dc1ad88b1502f10d341e6c74e696a14dbcded66
 output sha256 0c3e8d92d8d128ae370d3baf7dc89bdbcad212e92ee3b63498cd52a109bda29c
 output parse: version 2.0  errors 0  warnings 0
-output validate (not strict): errors 7  warnings 1
-  error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
-  error paths./responses/input_tokens?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/input_tokens?beta=true"] [op path: /responses/input_tokens?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
-  error paths./responses/{response_id}/cancel?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/cancel?beta=true"] [op path: /responses/{response_id}/cancel?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
-  error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
-  error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
-  error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
-  error security[0].ApiKeyAuth: Security requirement references undefined security scheme: ApiKeyAuth [value "ApiKeyAuth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
-  warning definitions.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 5ddf6b61a622311c92a1aa733430a4f4a3cb3ea93553893613446e80524b15c4
+output validate (not strict): errors 172  warnings 1
+  messages 173  kinds 4
+  165 x error paths: Security requirement references undefined security scheme: AdminApiKeyAuth
+  6 x error paths: Invalid path template: path contains reserved character '_'
+  1 x error security[]: Security requirement references undefined security scheme: ApiKeyAuth
+  1 x warning definitions: Enum value must be a string (found time.Time)
+  sha256 of all 173 lines be91eecd367083833fa313d84e7534c4855a58de08a01451ee7009d6b6f8ccab
+order sha256 be91eecd367083833fa313d84e7534c4855a58de08a01451ee7009d6b6f8ccab
 
 == convert 3.0.3
 issues: critical 0  warning 1  info 1

@@ -549,6 +549,9 @@ What OAS 2.0 cannot hold, reported as Critical when converting from OAS 3.x:
 | `openIdConnect` and `mutualTLS` security schemes | OAS 2.0 has neither |
 | an `apiKey` scheme in a cookie, or a parameter `in: cookie` | OAS 2.0 has no cookie location |
 | an `http` scheme other than `basic` (for example `bearer`) | OAS 2.0 defines only `basic` |
+| a security requirement naming one of those schemes, or any other name the output has no definition for | Kept as written, and reported at its own path at the root and on each operation; the output then fails validation, but removing the requirement would change what a server enforces |
+| an OAS 3.2 security requirement naming a scheme by a URI outside the declared schemes | Kept as written, since OAS 2.0 names a scheme only by its key; a URI naming a scheme the output defines is written as that scheme's name, as Info |
+| a security scheme `$ref` that names nothing, names something outside the document's security schemes or leads into a loop | OAS 2.0 cannot hold a reference there; a `$ref` that can be followed is written as a copy of its scheme, as Info |
 
 Not reported: `oneOf`, `anyOf` and `not` in a body or component schema are written into the 2.0 output as they are, though OAS 2.0 does not define them.
 

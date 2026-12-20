@@ -159,6 +159,7 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	// and on the headers of its responses.
 	v.validateOAS2PrimitiveParameters(op.Parameters, path, result, baseURL)
 	v.validateDuplicateParameters(op.Parameters, path, result)
+	v.validateSecurityRequirements(op.Security, path, result)
 	if op.Responses != nil {
 		if op.Responses.Default != nil {
 			v.validateOAS2ResponseHeaders(op.Responses.Default, path+".responses.default", result, baseURL)
@@ -354,18 +355,9 @@ func (v *Validator) validateOAS2Items(items *parser.Items, path string, result *
 
 // validateOAS2Security validates security definitions and requirements in OAS 2.0
 func (v *Validator) validateOAS2Security(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
-	// Validate security requirements reference existing definitions
-	for i, secReq := range doc.Security {
-		for schemeName := range secReq {
-			if _, exists := doc.SecurityDefinitions[schemeName]; !exists {
-				v.addError(result, "security["+strconv.Itoa(i)+"]."+schemeName,
-					fmt.Sprintf("Security requirement references undefined security scheme: %s", schemeName),
-					withSpecRef(fmt.Sprintf("%s#security-requirement-object", baseURL)),
-					withValue(schemeName),
-				)
-			}
-		}
-	}
+	// The document's own requirements; an operation's are checked with the
+	// operation.
+	v.validateSecurityRequirements(doc.Security, "", result)
 
 	// Validate security definitions
 	for name, secDef := range doc.SecurityDefinitions {

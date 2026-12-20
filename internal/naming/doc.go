@@ -20,6 +20,13 @@
 // (with [FoldToASCII]) reduces an illegal name to a legal one, and the fixer and
 // the converter's 2.0 to 3.x rename share it.
 //
+// # Security Requirement Names
+//
+// [ReadSecurityRequirementName] reads a name a Security Requirement Object
+// writes: a scheme's key, or from OAS 3.2 a URI, which a name is taken to be
+// only when it cannot be a component name. The validator and the converter's
+// 3.x to 2.0 direction share it.
+//
 // As an internal package, these functions are not part of the public API
 // and may change without notice.
 package naming
