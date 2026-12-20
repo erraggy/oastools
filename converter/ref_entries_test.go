@@ -264,6 +264,32 @@ func TestCopiedEntriesShareTheRest(t *testing.T) {
 	assert.Nil(t, bare.Components)
 }
 
+// A callbacks entry is written in one of two maps, and copying it copies it
+// where it is written and shares the other map's entries.
+func TestCopiedCallbackEntryIsCopiedWhereItIsWritten(t *testing.T) {
+	inline := &parser.Callback{"{$request.body#/url}": &parser.PathItem{Post: &parser.Operation{}}}
+	ref := &parser.Reference{Ref: "#/components/callbacks/Inline"}
+	doc := &parser.OAS3Document{Components: &parser.Components{
+		Callbacks:    map[string]*parser.Callback{"Inline": inline},
+		CallbackRefs: map[string]*parser.Reference{"Ref": ref},
+	}}
+
+	copied := copyOAS3Entries(doc, map[docEntry]bool{{component: true, field: "callbacks", name: "Ref"}: true})
+	assert.Same(t, inline, copied.Components.Callbacks["Inline"])
+	assert.NotContains(t, copied.Components.Callbacks, "Ref")
+	assert.NotSame(t, ref, copied.Components.CallbackRefs["Ref"])
+	assert.Equal(t, ref, copied.Components.CallbackRefs["Ref"])
+
+	copied = copyOAS3Entries(doc, map[docEntry]bool{{component: true, field: "callbacks", name: "Inline"}: true})
+	assert.NotSame(t, inline, copied.Components.Callbacks["Inline"])
+	assert.Equal(t, inline, copied.Components.Callbacks["Inline"])
+	assert.Same(t, ref, copied.Components.CallbackRefs["Ref"])
+	assert.NotContains(t, copied.Components.CallbackRefs, "Inline")
+
+	assert.Same(t, inline, doc.Components.Callbacks["Inline"])
+	assert.Same(t, ref, doc.Components.CallbackRefs["Ref"])
+}
+
 // A conversion copies the source only where it writes, and the source is left
 // as it was.
 func TestDeepRefLeavesTheSourceAlone(t *testing.T) {
