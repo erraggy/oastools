@@ -304,6 +304,14 @@ type JoinResult struct {
 	// origins records which document contributed the value under each name, per
 	// section.
 	origins map[originKey]schemaOrigin
+	// withheldWebhooks holds, in document order, each document whose webhooks
+	// the joined document does not keep, so reportWebhookRefs can count the
+	// references into them in what the join keeps of it.
+	withheldWebhooks []documentContext
+	// dialectChanges holds, in document order, each later document whose
+	// dialect differs from the joined document's, so reportDialectChanges can
+	// warn for the ones whose schemas the join keeps.
+	dialectChanges []dialectChange
 	// deferred holds the collisions StrategyDeduplicateOrRename resolved by
 	// renaming, until the collapse decides which of those renames survive.
 	deferred []deferredRename

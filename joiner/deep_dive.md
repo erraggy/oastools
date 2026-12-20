@@ -76,7 +76,7 @@ webhooks:
   hook: {post: {responses: {"200": {description: ok}}}}
 ```
 
-gives a document whose `operationRef` names no operation, which `validate` does not report. The join reports it, in a second `WarnFieldNotInVersion` warning that counts the document's references into its `webhooks` from outside them and names the first in bytewise order:
+gives a document whose `operationRef` names no operation, which `validate` does not report. The join reports it, in a second `WarnFieldNotInVersion` warning that counts the references into the document's `webhooks` in the paths and components the joined document keeps of it (a reference in a path item or component a collision strategy discarded is not counted), and names the first in bytewise order:
 
 ```text
 reference '#/webhooks/hook/post' in links.yaml names nothing in the joined document: it declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0), so the webhooks of links.yaml are not kept
@@ -174,13 +174,13 @@ $self: https://a.example.com/api      paths: {/pets: {$ref: ./pets.yaml#/item}}
 - A `$ref` inside a schema with its own `$id` resolves against that `$id`, not against `$self`, and is counted all the same.
 - The document is read as it was given, so a reference in something the join did not take from it, such as a path another document won under the path strategy, is still counted.
 
-A `jsonSchemaDialect` is taken from the first document the same way, from OAS 3.1 on, and written only when the first document wrote one. Dialects are compared as they take effect. A document stating none is read against the OAS dialect schema id of its version, which the 3.1.0 through 3.2.0 texts give as `https://spec.openapis.org/oas/3.1/dialect/base` and the 3.2.1 text as a URI of the form `https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD`, every id of which counts as that default (only the form of the date is checked). So a document stating none and one stating its version's id agree, and so do two documents of one minor version that each state none or their version's id. Any other two ids are compared exactly. A later document whose dialect differs adds a `WarnDialectChanged` warning when it holds a schema that declares no `$schema`, which the joined document's dialect now governs. One whose `jsonSchemaDialect` the join drops is told so:
+A `jsonSchemaDialect` is taken from the first document the same way, from OAS 3.1 on, and written only when the first document wrote one. Dialects are compared as they take effect. A document stating none is read against the OAS dialect schema id of its minor version: every 3.1.x document's is `https://spec.openapis.org/oas/3.1/dialect/base`, and every 3.2.x document's is the id the 3.2.1 text gives, a URI of the form `https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD`, every id of which counts as that default (only the form of the date is checked). So a document stating none and one stating its minor version's id agree, and so do two documents of one minor version that each state none or that id. Any other two ids are compared exactly. A later document whose dialect differs adds a `WarnDialectChanged` warning when the joined document holds a schema of that document that declares no `$schema`, which the joined document's dialect now governs (a schema a collision strategy discarded is not counted). One whose `jsonSchemaDialect` the join drops is told so:
 
 ```text
 jsonSchemaDialect 'https://example.com/b' of second.yaml dropped: the joined document keeps 'https://example.com/a' from first.yaml, and the schemas in second.yaml were written against the one dropped
 ```
 
-A later document stating none gets the same category of warning when its default differs from the joined document's dialect, placed at the line of the first such schema's first key. A document before OAS 3.1 has no `jsonSchemaDialect`, and counts as stating none in a document of the joined document's version, so its schemas are read against that version's default dialect. Below OAS 3.1 the joined document keeps none, and the `WarnFieldNotInVersion` warning is the only one given.
+A later document stating none gets the same category of warning when its default differs from the joined document's dialect, placed at its `openapi` field, which decides that default. A document before OAS 3.1 has no `jsonSchemaDialect`, and counts as stating none in a document of the joined document's version, so its schemas are read against that version's default dialect. Below OAS 3.1 the joined document keeps none, and the `WarnFieldNotInVersion` warning is the only one given.
 
 ### Where Paths Are Served
 

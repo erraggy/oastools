@@ -3,6 +3,7 @@ package joiner
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -106,6 +107,121 @@ webhooks:
 				}
 			}
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// The references counted are the ones the joined document holds of the
+// document: a path item or component the collision strategy discards takes
+// its references with it.
+func TestWebhookReferencesAreCountedInWhatTheJoinKeeps(t *testing.T) {
+	first := `openapi: 3.0.3
+info:
+  title: A
+  version: "1"
+paths:
+  /shared:
+    get:
+      responses:
+        "200":
+          description: ok
+components:
+  callbacks:
+    cb:
+      '{$url}':
+        post:
+          responses:
+            "200":
+              description: ok
+`
+	later := `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+paths:
+  /shared:
+    get:
+      callbacks:
+        c1:
+          '{$url}':
+            $ref: '#/webhooks/wa'
+      responses:
+        "200":
+          description: ok
+webhooks:
+  wa:
+    post:
+      responses:
+        "200":
+          description: ok
+components:
+  callbacks:
+    cb:
+      '{$url}':
+        $ref: '#/webhooks/wa'
+`
+	withheld := "webhooks 'wa' of doc1.yaml is not kept: the joined document declares OpenAPI 3.0.3, which has no " +
+		"webhooks (introduced in OpenAPI 3.1.0)"
+	tests := []struct {
+		name              string
+		paths, components CollisionStrategy
+		wantRefs          []string
+		wantCount         int
+		wantExample       string
+	}{
+		{name: "both discarded", paths: StrategyAcceptLeft, components: StrategyAcceptLeft},
+		{
+			name: "both kept", paths: StrategyAcceptRight, components: StrategyAcceptRight,
+			wantRefs: []string{"2 references in doc1.yaml (the first is '#/webhooks/wa') name nothing in the joined " +
+				"document: it declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0), so the " +
+				"webhooks of doc1.yaml are not kept"},
+			wantCount: 2, wantExample: "#/webhooks/wa",
+		},
+		{
+			name: "the component kept", paths: StrategyAcceptLeft, components: StrategyAcceptRight,
+			wantRefs: []string{"reference '#/webhooks/wa' in doc1.yaml names nothing in the joined document: it " +
+				"declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0), so the webhooks of " +
+				"doc1.yaml are not kept"},
+			wantCount: 1, wantExample: "#/webhooks/wa",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := JoinWithOptions(WithParsed(parseDocs(t, first, later)...),
+				WithPathStrategy(tt.paths), WithComponentStrategy(tt.components))
+			require.NoError(t, err)
+			var refs, others []*JoinWarning
+			for _, w := range result.StructuredWarnings.ByCategory(WarnFieldNotInVersion) {
+				if w.Context["example"] != nil {
+					refs = append(refs, w)
+				} else {
+					others = append(others, w)
+				}
+			}
+			require.Len(t, others, 1)
+			assert.Equal(t, withheld, others[0].Message)
+			got := make([]string, 0, len(refs))
+			for _, w := range refs {
+				got = append(got, w.Message)
+			}
+			if len(tt.wantRefs) == 0 {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Equal(t, tt.wantRefs, got)
+			assert.Equal(t, &JoinWarning{
+				Category:   WarnFieldNotInVersion,
+				Path:       "webhooks",
+				Message:    tt.wantRefs[0],
+				SourceFile: "doc1.yaml",
+				Severity:   severity.SeverityWarning,
+				Context: map[string]any{
+					"example":          tt.wantExample,
+					"count":            tt.wantCount,
+					"declared_version": "3.0.3",
+					"introduced_in":    "3.1.0",
+				},
+			}, refs[0])
 		})
 	}
 }
@@ -255,10 +371,10 @@ components:
 	}
 }
 
-// The warning that a later document's schemas are read against another
-// dialect is placed in the document as written, also when the join folds
-// that document's server path into its path keys.
-func TestDialectAppliedWarningIsPlacedInAFoldedDocument(t *testing.T) {
+// A schema under a path key the join folds a server path into is still a
+// schema of the document that wrote it, and the warning is placed at that
+// document's openapi field.
+func TestDialectAppliedWarningIsGivenForAFoldedDocument(t *testing.T) {
 	first := `openapi: 3.1.0
 info:
   title: A
@@ -298,5 +414,5 @@ paths:
 	require.Contains(t, result.Document.(*parser.OAS3Document).Paths, "/v2/x")
 	changed := result.StructuredWarnings.ByCategory(WarnDialectChanged)
 	require.Len(t, changed, 1)
-	assert.Equal(t, []int{16, 17}, []int{changed[0].Line, changed[0].Column})
+	assert.Equal(t, []int{1, 10}, []int{changed[0].Line, changed[0].Column})
 }

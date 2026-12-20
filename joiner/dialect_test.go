@@ -339,9 +339,128 @@ paths: {}
 	}
 }
 
-// The warning that a later document's schemas are read against another
-// dialect is placed at the first schema it means.
-func TestDialectAppliedWarningIsPlacedAtTheSchema(t *testing.T) {
+// A dialect is reported only for a document some schema of which the joined
+// document holds: a collision strategy that discards every one of them leaves
+// nothing the dialect governs.
+func TestDialectIsReportedForTheSchemasTheJoinKeeps(t *testing.T) {
+	spec := func(title, dialect string) string {
+		return `openapi: 3.1.0
+info:
+  title: ` + title + `
+  version: "1"
+jsonSchemaDialect: ` + dialect + `
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: string
+`
+	}
+	dropped := "jsonSchemaDialect 'https://ex.com/E' of doc1.yaml dropped: the joined document keeps " +
+		"'https://ex.com/D' from doc0.yaml, and the schemas in doc1.yaml were written against the one dropped"
+	tests := []struct {
+		name     string
+		strategy CollisionStrategy
+		want     []string
+	}{
+		{name: "the path discarded", strategy: StrategyAcceptLeft},
+		{name: "the path kept", strategy: StrategyAcceptRight, want: []string{dropped}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			second := spec("l31s", "https://ex.com/E")
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(second)), parser.WithSourceMap(true))
+			require.NoError(t, err)
+			result, err := JoinWithOptions(WithParsed(parseDocs(t, spec("f31", "https://ex.com/D"), second)...),
+				WithPathStrategy(tt.strategy), WithSourceMaps(map[string]*parser.SourceMap{"doc1.yaml": parsed.SourceMap}))
+			require.NoError(t, err)
+			changed := result.StructuredWarnings.ByCategory(WarnDialectChanged)
+			if len(tt.want) == 0 {
+				assert.Empty(t, changed)
+				return
+			}
+			assert.Equal(t, tt.want, changed.Strings())
+			if len(changed) == 1 {
+				// At the jsonSchemaDialect the document wrote.
+				assert.Equal(t, []int{5, 20}, []int{changed[0].Line, changed[0].Column})
+			}
+		})
+	}
+}
+
+// A schema the join keeps under another name than the one its document gave
+// it is still a schema of that document.
+func TestDialectIsReportedForARenamedSchema(t *testing.T) {
+	spec := func(title, dialect, schemaType string) string {
+		return `openapi: 3.1.0
+info:
+  title: ` + title + `
+  version: "1"
+jsonSchemaDialect: ` + dialect + `
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: ` + schemaType + `
+`
+	}
+	for _, strategy := range []CollisionStrategy{StrategyRenameLeft, StrategyRenameRight} {
+		t.Run(string(strategy), func(t *testing.T) {
+			result, err := JoinWithOptions(WithParsed(parseDocs(t, spec("A", "https://ex.com/D", "object"),
+				spec("B", "https://ex.com/E", "string"))...), WithSchemaStrategy(strategy))
+			require.NoError(t, err)
+			assert.Len(t, result.Document.(*parser.OAS3Document).Components.Schemas, 2)
+			assert.Equal(t, []string{"jsonSchemaDialect 'https://ex.com/E' of doc1.yaml dropped: the joined document " +
+				"keeps 'https://ex.com/D' from doc0.yaml, and the schemas in doc1.yaml were written against the one dropped"},
+				result.StructuredWarnings.ByCategory(WarnDialectChanged).Strings())
+		})
+	}
+}
+
+// Every 3.x document that states no jsonSchemaDialect has the dialect of its
+// minor version, so one dialect is one dialect whichever document states it,
+// and the comparison is transitive.
+func TestSameDialectIsTransitive(t *testing.T) {
+	const custom = "https://example.com/custom"
+	dialects := []struct {
+		dialect dialectOf
+		// group names the dialect: two of the table are one dialect exactly
+		// when their groups are equal.
+		group string
+	}{
+		{dialectOf{version: parser.OASVersion310}, "3.1"},
+		{dialectOf{version: parser.OASVersion312}, "3.1"},
+		{dialectOf{version: parser.OASVersion320}, "3.2"},
+		{dialectOf{version: parser.OASVersion321}, "3.2"},
+		{dialectOf{stated: dialectBase31, version: parser.OASVersion310}, "3.1"},
+		{dialectOf{stated: dialectBase31, version: parser.OASVersion312}, "3.1"},
+		{dialectOf{stated: "https://spec.openapis.org/oas/3.2/dialect/2025-09-17", version: parser.OASVersion320}, "3.2"},
+		{dialectOf{stated: "https://spec.openapis.org/oas/3.2/dialect/2025-09-17", version: parser.OASVersion321}, "3.2"},
+		{dialectOf{stated: custom, version: parser.OASVersion310}, "custom"},
+		{dialectOf{stated: custom, version: parser.OASVersion312}, "custom"},
+		{dialectOf{stated: custom, version: parser.OASVersion320}, "custom"},
+		{dialectOf{stated: custom, version: parser.OASVersion321}, "custom"},
+	}
+	for _, a := range dialects {
+		for _, b := range dialects {
+			assert.Equal(t, a.group == b.group, sameDialect(a.dialect, b.dialect), "%+v and %+v", a.dialect, b.dialect)
+			for _, c := range dialects {
+				if sameDialect(a.dialect, b.dialect) && sameDialect(b.dialect, c.dialect) {
+					assert.True(t, sameDialect(a.dialect, c.dialect), "%+v, %+v and %+v", a.dialect, b.dialect, c.dialect)
+				}
+			}
+		}
+	}
+}
+
+// The applied form of the warning is placed at the later document's openapi
+// field, which decides the default dialect its schemas were written against.
+func TestDialectAppliedWarningIsPlacedAtTheOpenAPIField(t *testing.T) {
 	second := `openapi: 3.1.0
 info:
   title: B
@@ -367,8 +486,7 @@ paths: {}
 	require.NoError(t, err)
 	changed := result.StructuredWarnings.ByCategory(WarnDialectChanged)
 	require.Len(t, changed, 1)
-	// The source map places a mapping at its first key.
-	assert.Equal(t, []int{11, 7}, []int{changed[0].Line, changed[0].Column})
+	assert.Equal(t, []int{1, 10}, []int{changed[0].Line, changed[0].Column})
 }
 
 // Two documents of one minor version that each state none, or their version's
@@ -402,9 +520,8 @@ components:
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2025-09-17")},
 		{name: "two ids of the 3.2 form", a: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2025-09-17"),
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/2030-01-31")},
-		{name: "3.2.0 stating the 3.1 base and 3.2.1 stating none", a: spec("3.2.0", "https://spec.openapis.org/oas/3.1/dialect/base"),
-			b: spec("3.2.1", "")},
 		{name: "3.1.1 and 3.2.1 stating none", a: spec("3.1.1", ""), b: spec("3.2.1", ""), wantChange: true},
+		{name: "3.1.0 and 3.2.0 stating none", a: spec("3.1.0", ""), b: spec("3.2.0", ""), wantChange: true},
 		{name: "an id with no date is not of the 3.2 form", a: spec("3.2.1", ""),
 			b: spec("3.2.1", "https://spec.openapis.org/oas/3.2/dialect/base"), wantChange: true},
 		{name: "an id with a short date is not of the 3.2 form", a: spec("3.2.1", ""),
@@ -423,7 +540,11 @@ components:
 	for _, tt := range pairs {
 		for _, order := range [][2]string{{tt.a, tt.b}, {tt.b, tt.a}} {
 			t.Run(tt.name, func(t *testing.T) {
-				result, err := JoinWithOptions(WithParsed(parseDocs(t, order[0], order[1])...))
+				// Both documents name their schema Pet, and the joined
+				// document has to hold the later one's for its dialect to
+				// govern anything.
+				result, err := JoinWithOptions(WithParsed(parseDocs(t, order[0], order[1])...),
+					WithSchemaStrategy(StrategyRenameRight))
 				require.NoError(t, err)
 				changed := result.StructuredWarnings.ByCategory(WarnDialectChanged)
 				assert.Equal(t, tt.wantChange, len(changed) == 1, "%v", changed)

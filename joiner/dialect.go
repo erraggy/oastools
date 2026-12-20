@@ -17,11 +17,13 @@ func documentVersion(parsed *parser.ParseResult) parser.OASVersion {
 	return version
 }
 
-// dialectBase31 is the OAS dialect schema id the texts of 3.1.0 through 3.2.0
-// name: the dialect a Schema Object is read against when neither it nor its
-// document states one. From 3.2.1 the text names "a URI of the form
-// https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD" instead, which
-// dialect32Prefix and a date make.
+// dialectBase31 is the OAS dialect schema id of OAS 3.1: the dialect a Schema
+// Object of a 3.1.x document is read against when neither it nor its document
+// states one. The 3.2.0 text names this id as well, and the 3.2.1 text gives
+// OAS 3.2 "a URI of the form
+// https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD", which dialect32Prefix
+// and a date make. The id is read per minor version, so every 3.2.x document
+// stating none has the 3.2 form, dialect32.
 const (
 	dialectBase31   = "https://spec.openapis.org/oas/3.1/dialect/base"
 	dialect32Prefix = "https://spec.openapis.org/oas/3.2/dialect/"
@@ -38,23 +40,20 @@ type dialectOf struct {
 	version parser.OASVersion
 }
 
-// id returns the dialect's id, an id of the 3.2 form as dialect32, and
-// whether it is the OAS dialect schema id of the document's version, which a
-// document stating none has.
-func (d dialectOf) id() (id string, isDefault bool) {
-	byVersion := dialectBase31
-	if d.version > parser.OASVersion320 {
-		byVersion = dialect32
-	}
+// id returns the dialect's id, an id of the 3.2 form as dialect32. A
+// document stating none has the OAS dialect schema id of its minor version:
+// dialectBase31 for 3.1.x, dialect32 for 3.2.x.
+func (d dialectOf) id() string {
 	switch {
+	case d.stated == "" && d.version >= parser.OASVersion320:
+		return dialect32
 	case d.stated == "":
-		return byVersion, true
+		return dialectBase31
 	case isDialect32(d.stated):
-		id = dialect32
+		return dialect32
 	default:
-		id = d.stated
+		return d.stated
 	}
-	return id, id == byVersion
 }
 
 // isDialect32 reports whether id has the form the 3.2.1 text gives its OAS
@@ -77,40 +76,33 @@ func isDialect32(id string) bool {
 	return true
 }
 
-// sameDialect reports whether a and b are one dialect: a document stating
-// none and one stating its version's OAS dialect schema id agree, two
-// documents of one minor version that each state their version's agree, and
-// any other two are compared by id, exactly.
+// sameDialect reports whether a and b are one dialect: whether their ids, as
+// id reads them, are equal. A document stating none and one stating the OAS
+// dialect schema id of its minor version agree, and any other two ids are
+// compared exactly.
 func sameDialect(a, b dialectOf) bool {
-	aID, aDefault := a.id()
-	bID, bDefault := b.id()
-	if aDefault && bDefault && sameMinor(a.version, b.version) {
-		return true
-	}
-	return aID == bID
+	return a.id() == b.id()
 }
 
-// sameMinor reports whether a and b are versions of one minor version.
-func sameMinor(a, b parser.OASVersion) bool {
-	minor := func(v parser.OASVersion) string {
-		s := v.String()
-		if i := strings.LastIndexByte(s, '.'); i > 0 {
-			return s[:i]
-		}
-		return s
-	}
-	return minor(a) == minor(b)
+// dialectChange is a later document whose schemas the joined document reads
+// against another dialect than their own: stated is the jsonSchemaDialect it
+// states, "" when it states none, kept the joined document's, and version the
+// text of the openapi field it declares, "" for a document before OAS 3.1.
+type dialectChange struct {
+	ctx     documentContext
+	stated  string
+	kept    string
+	version string
 }
 
-// checkDialect warns when a later document's schemas are read in the joined
-// document against another dialect than their own, by sameDialect. A
-// document before OAS 3.1 has no jsonSchemaDialect, and counts as stating
-// none in a document of the joined document's version, so its schemas are
-// read against that version's default dialect. The joined document writes the
-// first document's jsonSchemaDialect only, so a later one that differs is
-// dropped, and a later document stating none has its schemas read against the
-// joined document's dialect. Either is reported only when the document holds
-// a schema that declares no $schema of its own, which the dialect governs.
+// checkDialect remembers a later document whose schemas are read in the
+// joined document against another dialect than their own, by sameDialect, for
+// reportDialectChanges. A document before OAS 3.1 has no jsonSchemaDialect,
+// and counts as stating none in a document of the joined document's version,
+// so its schemas are read against that version's default dialect. The joined
+// document writes the first document's jsonSchemaDialect only, so a later one
+// that differs is dropped, and a later document stating none has its schemas
+// read against the joined document's dialect.
 //
 // A joined document below OAS 3.1 keeps none, and keepDialect reports each one
 // it leaves out, so nothing is checked here.
@@ -128,45 +120,49 @@ func (j *Joiner) checkDialect(joined, source *parser.OAS3Document, ctx documentC
 	if sameDialect(own, kept) {
 		return
 	}
-	// The document as written, since a path key of the view the merge reads
-	// may carry a server path the source file does not hold.
-	written := source
-	if doc, ok := ctx.result.Document.(*parser.OAS3Document); ok && doc != nil {
-		written = doc
-	}
-	at, holds := undeclaredSchema(written, ctx.result)
-	if !holds {
-		return
-	}
-	if own.stated != "" {
-		line, col := j.getLocation(ctx.filePath, "$.jsonSchemaDialect")
-		result.AddWarning(newDialectDroppedWarning(own.stated, joined.JSONSchemaDialect, sourceName(result.firstFilePath, 0), ctx.name(), line, col))
-		return
-	}
-	line, col := j.getLocation(ctx.filePath, at)
-	result.AddWarning(newDialectAppliedWarning(joined.JSONSchemaDialect, result.Version, ownText,
-		sourceName(result.firstFilePath, 0), ctx.name(), line, col))
+	result.dialectChanges = append(result.dialectChanges, dialectChange{
+		ctx:     ctx,
+		stated:  own.stated,
+		kept:    joined.JSONSchemaDialect,
+		version: ownText,
+	})
 }
 
-// undeclaredSchema returns where doc holds its first schema that the
-// document's dialect governs, one with no $schema of its own and no $schema
-// above it, as a dot-joined path, which SourceMap.GetPath reads against the
-// keys the document holds.
-//
-// The path is the walker's JSON path with its brackets taken off, so a key
-// that itself holds [' or '] gives a path naming no position, and the
-// warning is then given without a line.
-func undeclaredSchema(doc *parser.OAS3Document, parsed *parser.ParseResult) (string, bool) {
-	at, found := "", false
-	walked := parser.ParseResult{Document: doc, OASVersion: parsed.OASVersion, Version: parsed.Version}
-	_ = walker.Walk(&walked, walker.WithSchemaHandler(func(wc *walker.WalkContext, schema *parser.Schema) walker.Action {
+// reportDialectChanges warns, in document order, for each document
+// checkDialect remembered, when what joined holds of that document has a
+// schema the dialect governs. A document whose jsonSchemaDialect is dropped is
+// told so at that field; one stating none is told its schemas are read against
+// the joined document's dialect, at its openapi field, which decides the
+// default dialect they were written against.
+func (j *Joiner) reportDialectChanges(joined *parser.OAS3Document, result *JoinResult) {
+	for _, change := range result.dialectChanges {
+		if !undeclaredSchema(result.contributed(joined, change.ctx.docIndex), result) {
+			continue
+		}
+		first, second := sourceName(result.firstFilePath, 0), change.ctx.name()
+		if change.stated != "" {
+			line, col := j.getLocation(change.ctx.filePath, "$.jsonSchemaDialect")
+			result.AddWarning(newDialectDroppedWarning(change.stated, change.kept, first, second, line, col))
+			continue
+		}
+		line, col := j.getLocation(change.ctx.filePath, "$.openapi")
+		result.AddWarning(newDialectAppliedWarning(change.kept, result.Version, change.version, first, second, line, col))
+	}
+}
+
+// undeclaredSchema reports whether doc holds a schema that a document's
+// dialect governs: one with no $schema of its own and no $schema above it.
+func undeclaredSchema(doc *parser.OAS3Document, result *JoinResult) bool {
+	found := false
+	walked := parser.ParseResult{Document: doc, OASVersion: result.OASVersion, Version: result.Version}
+	_ = walker.Walk(&walked, walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
 		if schema.Schema != "" {
 			return walker.SkipChildren
 		}
-		at, found = strings.NewReplacer("['", ".", "']", "").Replace(wc.JSONPath), true
+		found = true
 		return walker.Stop
 	}))
-	return at, found
+	return found
 }
 
 // newDialectDroppedWarning reports that dropped, the jsonSchemaDialect of
@@ -197,11 +193,12 @@ func newDialectDroppedWarning(dropped, kept, firstFile, secondFile string, line,
 }
 
 // newDialectAppliedWarning reports that secondFile states no jsonSchemaDialect,
-// so its schemas that declare no $schema, the first at line and col, are read
-// against the joined document's dialect: written, the one it keeps from
-// firstFile, or when it writes none, the default of declared, the version it
-// declares. own is the version secondFile declares, whose default dialect its
-// schemas were written against, "" for a document before OAS 3.1.
+// so its schemas that declare no $schema are read against the joined
+// document's dialect: written, the one it keeps from firstFile, or when it
+// writes none, the default of declared, the version it declares. own is the
+// version secondFile declares, whose default dialect its schemas were written
+// against, "" for a document before OAS 3.1. line and col are where
+// secondFile writes its openapi field, which decides that default.
 func newDialectAppliedWarning(written, declared, own, firstFile, secondFile string, line, col int) *JoinWarning {
 	readAgainst := fmt.Sprintf("the default dialect of OpenAPI %s, which the joined document declares", declared)
 	if written != "" {

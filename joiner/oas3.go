@@ -138,7 +138,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		webhooks := oas3Doc.Webhooks
 		if !j.keepWebhooks(webhooks, ctx, result) {
 			webhooks = nil
-			j.reportWebhookRefs(oas3Doc, ctx, result)
+			result.withheldWebhooks = append(result.withheldWebhooks, ctx)
 		}
 		for _, name := range maputil.SortedKeys(webhooks) {
 			webhook := oas3Doc.Webhooks[name]
@@ -312,6 +312,10 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	}) {
 		joined.Components = nil
 	}
+	// From what the joined document holds of each document, so nothing a
+	// collision strategy discarded is reported.
+	reportWebhookRefs(joined, result)
+	j.reportDialectChanges(joined, result)
 	reportCarriedComponents(joined.Components, result)
 
 	j.rootInVersion(joined.Info, joined.ExternalDocs, joined.Servers, docs, rootServersFrom, result)
