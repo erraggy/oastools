@@ -575,14 +575,39 @@ func compareSchemaMaps(
 	if left == nil {
 		return
 	}
+	compareSchemaEntries(field, left, right, path, st)
+}
+
+// compareSchemaEntries compares the entries of two schema maps holding the same
+// names, in the order of the names. The order decides the order the differences
+// are listed in, and, since a pair of schemas is compared once, which name a
+// difference inside a schema reached under two of them is reported at (#861).
+func compareSchemaEntries(
+	field string,
+	left, right map[string]*parser.Schema,
+	path *docpath.Path,
+	st *compareState,
+) {
 	path.Field(field)
-	for name, leftValue := range left {
-		// A nil entry needs no guard here: compareDeep checks its own operands and
-		// records at this path.
-		path.Key(name)
-		compareDeep(leftValue, right[name], path, st)
-		path.Pop()
+	if len(left) == 1 {
+		// One entry has one order, and ranging it costs no list of names.
+		for name := range left {
+			compareSchemaEntry(name, left, right, path, st)
+		}
+	} else {
+		for _, name := range maputil.SortedKeys(left) {
+			compareSchemaEntry(name, left, right, path, st)
+		}
 	}
+	path.Pop()
+}
+
+// compareSchemaEntry compares the entry two schema maps hold under name.
+func compareSchemaEntry(name string, left, right map[string]*parser.Schema, path *docpath.Path, st *compareState) {
+	// A nil entry needs no guard here: compareDeep checks its own operands and
+	// records at this path.
+	path.Key(name)
+	compareDeep(left[name], right[name], path, st)
 	path.Pop()
 }
 
@@ -1113,14 +1138,7 @@ func compareDeep(left, right *parser.Schema, path *docpath.Path, st *compareStat
 
 	// Compare properties recursively (property names already checked by compareCommonFields)
 	if equalPropertyNames(left.Properties, right.Properties) && left.Properties != nil {
-		path.Field("properties")
-		for name, leftProp := range left.Properties {
-			rightProp := right.Properties[name]
-			path.Key(name)
-			compareDeep(leftProp, rightProp, path, st)
-			path.Pop()
-		}
-		path.Pop()
+		compareSchemaEntries("properties", left.Properties, right.Properties, path, st)
 	}
 
 	// Compare the structural fields that are not written out above (issue #410).
@@ -1259,14 +1277,7 @@ func compareDeep(left, right *parser.Schema, path *docpath.Path, st *compareStat
 		})
 		path.Pop()
 	} else if left.DependentSchemas != nil && right.DependentSchemas != nil {
-		path.Field("dependentSchemas")
-		for name, leftSchema := range left.DependentSchemas {
-			rightSchema := right.DependentSchemas[name]
-			path.Key(name)
-			compareDeep(leftSchema, rightSchema, path, st)
-			path.Pop()
-		}
-		path.Pop()
+		compareSchemaEntries("dependentSchemas", left.DependentSchemas, right.DependentSchemas, path, st)
 	}
 }
 
