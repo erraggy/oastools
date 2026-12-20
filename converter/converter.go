@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
@@ -81,7 +82,8 @@ type ConversionResult struct {
 	TargetVersion string
 	// TargetOASVersion is the enumerated target OAS version
 	TargetOASVersion parser.OASVersion
-	// Issues contains all conversion issues, sorted by path and then message
+	// Issues contains all conversion issues, sorted by path and then message,
+	// with list entries in index order
 	Issues []ConversionIssue
 	// InfoCount is the total number of info messages
 	InfoCount int
@@ -689,15 +691,16 @@ func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
 }
 
 // sortIssues puts a conversion's issues in the order ConvertParsed returns
-// them: by path, then message, severity, context and source location. The
-// passes range maps, so the order they append in varies from run to run. The
-// fields compared are every field the converter sets, so only equal issues
-// tie.
+// them: by path, then message, severity, context and source location. Paths
+// and messages compare through docpath.Compare, so list entries come in index
+// order: parameters[2] before parameters[10]. The passes range maps, so the
+// order they append in varies from run to run. The fields compared are every
+// field the converter sets, so only equal issues tie.
 func sortIssues(issues []ConversionIssue) {
 	slices.SortFunc(issues, func(a, b ConversionIssue) int {
 		return cmp.Or(
-			strings.Compare(a.Path, b.Path),
-			strings.Compare(a.Message, b.Message),
+			docpath.Compare(a.Path, b.Path),
+			docpath.Compare(a.Message, b.Message),
 			cmp.Compare(a.Severity, b.Severity),
 			strings.Compare(a.Context, b.Context),
 			strings.Compare(a.File, b.File),

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -383,6 +384,6 @@ components:
 			paths = append(paths, issue.Path)
 		}
 		require.Len(t, paths, 6)
-		require.True(t, slices.IsSorted(paths), "issues out of order: %v", paths)
+		require.True(t, slices.IsSortedFunc(paths, docpath.Compare), "issues out of order: %v", paths)
 	}
 }

@@ -2,12 +2,14 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -22,7 +24,8 @@ func issueList(res *ConversionResult) string {
 }
 
 // The same document converts to the same issues in the same order on every
-// run, in every direction, sorted by path (#703).
+// run, in every direction, sorted by path with list positions in index order
+// (#703).
 func TestConversionIssuesComeInOneOrder(t *testing.T) {
 	tests := []struct {
 		name, target, spec string
@@ -231,7 +234,8 @@ components:
 				res, err := New().ConvertParsed(*parsed, tt.target)
 				require.NoError(t, err)
 				require.GreaterOrEqual(t, len(res.Issues), tt.atLeast)
-				assert.IsNonDecreasing(t, issuePaths(res))
+				assert.True(t, slices.IsSortedFunc(issuePaths(res), docpath.Compare),
+					"issues out of order: %v", issuePaths(res))
 				if tt.reports != "" {
 					require.Contains(t, issuePaths(res), tt.reports)
 				}
@@ -241,6 +245,96 @@ components:
 		})
 	}
 }
+
+// Issues at list positions come in index order, so the issue at position 2
+// comes before the one at position 10.
+func TestIssuesAtListPositionsComeInIndexOrder(t *testing.T) {
+	tests := []struct {
+		name, target, spec string
+		// before and after are paths the conversion reports, in that order.
+		before, after string
+	}{
+		{
+			name:   "parameters to OAS 3.0",
+			target: "3.0.3",
+			before: "paths./a.get.parameters[2].schema",
+			after:  "paths./a.get.parameters[10].schema",
+			spec:   twelveParameters,
+		},
+		{
+			name:   "parameters to OAS 2.0",
+			target: "2.0",
+			before: "paths./a.get.parameters[2]",
+			after:  "paths./a.get.parameters[10]",
+			spec:   twelveParameters,
+		},
+		{
+			name:   "allOf entries to OAS 3.1",
+			target: "3.1.0",
+			before: "components.schemas.S.allOf[2]",
+			after:  "components.schemas.S.allOf[10]",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S:
+      allOf:
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+        - {type: string, nullable: true}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			res, err := New().ConvertParsed(*parsed, tt.target)
+			require.NoError(t, err)
+			paths := issuePaths(res)
+			before, after := slices.Index(paths, tt.before), slices.Index(paths, tt.after)
+			require.NotEqual(t, -1, before, "no issue at %s in %v", tt.before, paths)
+			require.NotEqual(t, -1, after, "no issue at %s in %v", tt.after, paths)
+			assert.Less(t, before, after, "issues out of index order: %v", paths)
+			assert.True(t, slices.IsSortedFunc(paths, docpath.Compare), "issues out of order: %v", paths)
+		})
+	}
+}
+
+// twelveParameters is an OAS 3.1 document with twelve parameters, each
+// drawing an issue: a cookie parameter converting to OAS 2.0, and a
+// prefixItems schema converting to OAS 3.0.
+const twelveParameters = `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: p0, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p1, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p2, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p3, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p4, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p5, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p6, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p7, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p8, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p9, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p10, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+        - {name: p11, in: cookie, schema: {type: array, prefixItems: [{type: integer}]}}
+      responses:
+        "200": {description: ok}
+`
 
 func issuePaths(res *ConversionResult) []string {
 	paths := make([]string, len(res.Issues))
