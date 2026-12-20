@@ -2768,8 +2768,9 @@ paths: {}
 		result, err := joinWith(StrategyAcceptLeft, first, second)
 		require.NoError(t, err)
 		assert.Empty(t, result.Document.(*parser.OAS3Document).Self)
-		assert.Equal(t, []string{"$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps " +
-			"no $self from first.yaml, and relative references in second.yaml were written against the one dropped"},
+		assert.Equal(t, []string{"$self 'https://b.example.com/api' of second.yaml dropped: the joined document declares " +
+			"OpenAPI 3.0.3, which has no $self (introduced in OpenAPI 3.2.0), and relative references in second.yaml " +
+			"were written against the one dropped"},
 			result.StructuredWarnings.ByCategory(WarnSelfDropped).Strings())
 	})
 }

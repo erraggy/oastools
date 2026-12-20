@@ -84,6 +84,11 @@ const (
 	// does not define, which the joined document does not carry. The package
 	// documentation lists the fields, under "Documents of Different Versions".
 	WarnFieldNotInVersion WarningCategory = "field_not_in_version"
+	// WarnFieldBeyondVersion indicates the joined document carries entries of
+	// components.pathItems or components.mediaTypes, which its OAS version
+	// does not define, since leaving them out would leave each $ref to one
+	// naming nothing.
+	WarnFieldBeyondVersion WarningCategory = "field_beyond_version"
 	// WarnDialectChanged indicates a later document's schemas are read in the
 	// joined document against another dialect than their own: its
 	// jsonSchemaDialect differs from the one the joined document keeps from the
@@ -276,6 +281,81 @@ func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, co
 			"kept":            kept,
 			contextFirstFile:  firstFile,
 			contextSecondFile: secondFile,
+		},
+	}
+}
+
+// newSelfNotInVersionWarning reports that dropped, the $self of secondFile, a
+// document of a version that has $self, is not kept because declared, the
+// version the joined document declares, has none.
+func newSelfNotInVersionWarning(dropped, declared, secondFile string, line, col int) *JoinWarning {
+	return &JoinWarning{
+		Category: WarnSelfDropped,
+		Path:     "$self",
+		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document declares OpenAPI %s, which has no $self "+
+			"(introduced in OpenAPI %s), and relative references in %s were written against the one dropped",
+			dropped, secondFile, declared, selfIntroduced, secondFile),
+		SourceFile: secondFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"dropped":          dropped,
+			"kept":             "",
+			"declared_version": declared,
+			"introduced_in":    selfIntroduced.String(),
+			contextSecondFile:  secondFile,
+		},
+	}
+}
+
+// newWebhookRefsWarning reports that sourceFile holds count references into
+// its webhooks, the first in sorted order being example, which name nothing
+// in the joined document, since declared, the version it declares, has no
+// webhooks.
+func newWebhookRefsWarning(example string, count int, declared, sourceFile string) *JoinWarning {
+	refs := fmt.Sprintf("reference '%s' in %s names", example, sourceFile)
+	if count != 1 {
+		refs = fmt.Sprintf("%d references in %s (the first is '%s') name", count, sourceFile, example)
+	}
+	return &JoinWarning{
+		Category: WarnFieldNotInVersion,
+		Path:     "webhooks",
+		Message: fmt.Sprintf("%s nothing in the joined document: it declares OpenAPI %s, which has no webhooks "+
+			"(introduced in OpenAPI %s), so the webhooks of %s are not kept", refs, declared, webhooksIntroduced, sourceFile),
+		SourceFile: sourceFile,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"example":          example,
+			"count":            count,
+			"declared_version": declared,
+			"introduced_in":    webhooksIntroduced.String(),
+		},
+	}
+}
+
+// newFieldBeyondVersionWarning reports that names, the entries sourceFile
+// wrote in field, a components map, are kept in a joined document declaring
+// declared, a version before introduced, which defines the map.
+func newFieldBeyondVersionWarning(field string, names []string, declared string, introduced parser.OASVersion, sourceFile string, line, col int) *JoinWarning {
+	verb := "is"
+	if len(names) != 1 {
+		verb = "are"
+	}
+	return &JoinWarning{
+		Category: WarnFieldBeyondVersion,
+		Path:     field,
+		Message: fmt.Sprintf("%s %s of %s %s kept, since a $ref to one would otherwise name nothing, though the joined "+
+			"document declares OpenAPI %s, which has no %s (introduced in OpenAPI %s)",
+			field, boundedList(names), sourceFile, verb, declared, field, introduced),
+		SourceFile: sourceFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"names":            names,
+			"declared_version": declared,
+			"introduced_in":    introduced.String(),
 		},
 	}
 }

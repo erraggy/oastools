@@ -225,7 +225,7 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 // $self, pays nothing.
 func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentContext, result *JoinResult) {
 	states := statesSelf(ctx.result)
-	if source.Self != "" && result.OASVersion < selfIntroduced && (ctx.docIndex == 0 || !states) {
+	if source.Self != "" && result.OASVersion < selfIntroduced && !states {
 		j.withheld("$self", []string{source.Self}, "$.$self", selfIntroduced, ctx, result)
 	}
 	if ctx.docIndex == 0 {
@@ -246,6 +246,10 @@ func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentCont
 	}
 	if own != "" {
 		line, col := j.getLocation(ctx.filePath, "$.$self")
+		if result.OASVersion < selfIntroduced {
+			result.AddWarning(newSelfNotInVersionWarning(own, result.Version, ctx.name(), line, col))
+			return
+		}
 		result.AddWarning(NewSelfDroppedWarning(own, joined.Self, sourceName(result.firstFilePath, 0), ctx.name(), line, col))
 		return
 	}

@@ -128,7 +128,13 @@ func (j *Joiner) checkDialect(joined, source *parser.OAS3Document, ctx documentC
 	if sameDialect(own, kept) {
 		return
 	}
-	at, holds := undeclaredSchema(source, ctx.result)
+	// The document as written, since a path key of the view the merge reads
+	// may carry a server path the source file does not hold.
+	written := source
+	if doc, ok := ctx.result.Document.(*parser.OAS3Document); ok && doc != nil {
+		written = doc
+	}
+	at, holds := undeclaredSchema(written, ctx.result)
 	if !holds {
 		return
 	}

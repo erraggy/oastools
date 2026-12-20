@@ -224,7 +224,7 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			}
 			allDocs[i].Document = result.Document
 			needsReparse = true
-			stage := fmt.Sprintf("pre-join overlay[%d] on %s", n, overlayDocumentLabel(source, i))
+			stage := fmt.Sprintf("pre-join overlay[%d] on %s", n, sourceName(source, i))
 			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, source, result)
 		}
 
@@ -236,7 +236,7 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			}
 			allDocs[i].Document = result.Document
 			needsReparse = true
-			stage := "overlay for " + overlayDocumentLabel(source, i)
+			stage := "overlay for " + sourceName(source, i)
 			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, source, result)
 		}
 
@@ -273,15 +273,6 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 	}
 
 	return joinResult, nil
-}
-
-// overlayDocumentLabel names an input document in an overlay warning: its
-// source path, or its position among the inputs when it has none.
-func overlayDocumentLabel(sourcePath string, index int) string {
-	if sourcePath != "" {
-		return sourcePath
-	}
-	return fmt.Sprintf("document %d", index)
 }
 
 // appendOverlayWarnings adds one join warning for each action the overlay

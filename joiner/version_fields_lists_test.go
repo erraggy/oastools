@@ -216,7 +216,8 @@ paths: {}
 				"field_not_in_version: $self 'https://a.example.com/openapi' of doc0.yaml is not kept: the joined " +
 					"document declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0)",
 				"self_dropped: $self 'https://b.example.com/openapi' of doc1.yaml dropped: the joined document " +
-					"keeps no $self from doc0.yaml, and relative references in doc1.yaml were written against the one dropped",
+					"declares OpenAPI 3.1.0, which has no $self (introduced in OpenAPI 3.2.0), and relative references in " +
+					"doc1.yaml were written against the one dropped",
 			},
 		},
 		{

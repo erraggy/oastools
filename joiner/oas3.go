@@ -138,6 +138,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		webhooks := oas3Doc.Webhooks
 		if !j.keepWebhooks(webhooks, ctx, result) {
 			webhooks = nil
+			j.reportWebhookRefs(oas3Doc, ctx, result)
 		}
 		for _, name := range maputil.SortedKeys(webhooks) {
 			webhook := oas3Doc.Webhooks[name]
@@ -216,6 +217,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 		// Merge components
 		if oas3Doc.Components != nil {
+			j.reportCarriedComponents(oas3Doc.Components, ctx, result)
 			if err := j.mergeOAS3Components(joined.Components, oas3Doc.Components, ctx, result, graphs); err != nil {
 				return nil, err
 			}

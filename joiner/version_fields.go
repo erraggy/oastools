@@ -2,10 +2,12 @@ package joiner
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -115,6 +117,53 @@ func (j *Joiner) keepWebhooks(webhooks map[string]*parser.PathItem, ctx document
 	}
 	j.withheldEntries("webhooks", maputil.SortedKeys(webhooks), webhooksIntroduced, ctx, result)
 	return false
+}
+
+// reportWebhookRefs warns when source, whose webhooks the joined document
+// does not keep, holds a $ref or operationRef into them outside the webhooks
+// themselves, since it names nothing in the joined document.
+func (j *Joiner) reportWebhookRefs(source *parser.OAS3Document, ctx documentContext, result *JoinResult) {
+	kept := *source
+	kept.Webhooks = nil
+	first, count := "", 0
+	walkRefs(&kept, func(ref *string) bool {
+		if _, into := pathutil.CutRefPrefix(*ref, "#/webhooks/"); !into {
+			return true
+		}
+		if count == 0 || *ref < first {
+			first = *ref
+		}
+		count++
+		return true
+	})
+	if count > 0 {
+		result.AddWarning(newWebhookRefsWarning(first, count, result.Version, ctx.name()))
+	}
+}
+
+// reportCarriedComponents warns for each map of components that the joined
+// document's version does not define and that source holds entries in, which
+// the joined document carries all the same.
+func (j *Joiner) reportCarriedComponents(source *parser.Components, ctx documentContext, result *JoinResult) {
+	fields := newerFields[reflect.TypeFor[parser.Components]()]
+	if result.OASVersion >= fields.latest {
+		return
+	}
+	value := reflect.ValueOf(source).Elem()
+	for _, field := range fields.fields {
+		f := value.Field(field.index)
+		if result.OASVersion >= field.introduced || isUnset(f) {
+			continue
+		}
+		names := make([]string, 0, f.Len())
+		for _, key := range f.MapKeys() {
+			names = append(names, key.String())
+		}
+		slices.Sort(names)
+		at := "components." + field.name
+		line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.%s.%s", at, names[0]))
+		result.AddWarning(newFieldBeyondVersionWarning(at, names, result.Version, field.introduced, ctx.name(), line, col))
+	}
 }
 
 // keepDialect reports whether the joined document can hold the jsonSchemaDialect

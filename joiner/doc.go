@@ -513,7 +513,7 @@
 // document's included: a document that wrote one is reported by a
 // WarnFieldNotInVersion warning, except a later OAS 3.2 document, whose $self
 // gets the WarnSelfDropped warning described under "Extensions on the Root and
-// Components" instead.
+// Components" instead, worded to say the declared version has no $self.
 // What a document has left out is reported in one WarnFieldNotInVersion
 // warning per field. A warning names each value once, the first ten in
 // bytewise order and a count of the rest, and its Context holds every name:
@@ -525,8 +525,8 @@
 // The joined document is OAS 3.0.3 with /pets and no webhooks, and the warning
 // says "webhooks 'ping' of hooks.yaml is not kept: the joined document declares
 // OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0)". A tag
-// field is reported the same way, "kind on tags 'a', 'b' of hooks.yaml is not
-// kept: ...", once for each field.
+// field of an OAS 3.2 document is reported the same way, "kind on tags 'a',
+// 'b' of tags.yaml is not kept: ...", once for each field.
 //
 // A reference into webhooks the join leaves out is not rewritten, so it names
 // nothing in the joined document. Joined after a 3.0.3 document,
@@ -544,12 +544,17 @@
 //	  hook: {post: {responses: {"200": {description: ok}}}}
 //
 // gives a document whose operationRef names no operation, which validate does
-// not report.
+// not report. The join reports it, in a second WarnFieldNotInVersion warning
+// that counts the document's references into its webhooks from outside them
+// and names the first in bytewise order: "reference '#/webhooks/hook/post' in
+// links.yaml names nothing in the joined document: ...".
 //
 // components.pathItems (OAS 3.1) and components.mediaTypes (OAS 3.2) are
 // carried as written whatever version the joined document declares, since a
 // path item or media type that is a $ref to an entry of either would resolve
-// to nothing were the map left out.
+// to nothing were the map left out. A WarnFieldBeyondVersion warning names the
+// entries of each map a document has carried into a version without it, and
+// validate reports the map where it checks for it.
 //
 // Inside a path item, an operation and a schema, values are carried as the
 // later document wrote them, whatever version they need: an OAS 3.2 query
@@ -823,6 +828,9 @@
 //     the join moved where they are served
 //   - WarnFieldNotInVersion: A document wrote a field the joined document's
 //     version does not define, which the joined document does not carry
+//   - WarnFieldBeyondVersion: The joined document carries entries of
+//     components.pathItems or components.mediaTypes, which its version does
+//     not define
 //   - WarnDialectChanged: A later document's schemas are read against another
 //     jsonSchemaDialect than their own
 //   - WarnOverlayAction: An action of an overlay applied with the join was

@@ -36,7 +36,7 @@ The joined document writes `paths`, `webhooks` and `components` only when a docu
 
 ### Documents of Different Versions
 
-The joined document declares the first document's version, and what that version does not define is not written, whichever document wrote it, the first included: `webhooks`, `jsonSchemaDialect`, `info.summary` and a license's `identifier` below OAS 3.1, and a server's `name` and a tag's `summary`, `parent` and `kind` below OAS 3.2 (OAS 2.0 has none of them). A server's `name` is left out of the root `servers` and of the servers the join states on a document's path items. `$self` is never written below OAS 3.2 either, the first document's included: a document that wrote one is reported by a `WarnFieldNotInVersion` warning, except a later OAS 3.2 document, whose `$self` gets the `WarnSelfDropped` warning described under [Extensions on the Root and Components](#extensions-on-the-root-and-components) instead.
+The joined document declares the first document's version, and what that version does not define is not written, whichever document wrote it, the first included: `webhooks`, `jsonSchemaDialect`, `info.summary` and a license's `identifier` below OAS 3.1, and a server's `name` and a tag's `summary`, `parent` and `kind` below OAS 3.2 (OAS 2.0 has none of them). A server's `name` is left out of the root `servers` and of the servers the join states on a document's path items. `$self` is never written below OAS 3.2 either, the first document's included: a document that wrote one is reported by a `WarnFieldNotInVersion` warning, except a later OAS 3.2 document, whose `$self` gets the `WarnSelfDropped` warning described under [Extensions on the Root and Components](#extensions-on-the-root-and-components) instead, worded to say the declared version has no `$self`.
 
 What a document has left out is reported in one `WarnFieldNotInVersion` warning per field. A warning names each value once, the first ten in bytewise order and a count of the rest, and its `Context` holds every name. The version each field came in with is read from one table, `fieldVersions` in `joiner/field_versions.go`, taken from the specification texts, and a test fails for a new parser field the table does not name:
 
@@ -53,10 +53,10 @@ The joined document is OAS 3.0.3 with `/pets` and no `webhooks`, and the warning
 webhooks 'ping' of hooks.yaml is not kept: the joined document declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0)
 ```
 
-A tag field is reported once per field, naming the tags:
+A tag field of an OAS 3.2 document is reported once per field, naming the tags:
 
 ```text
-kind on tags 'a', 'b' of hooks.yaml is not kept: the joined document declares OpenAPI 3.0.3, which has no kind on a Tag Object (introduced in OpenAPI 3.2.0)
+kind on tags 'a', 'b' of tags.yaml is not kept: the joined document declares OpenAPI 3.0.3, which has no kind on a Tag Object (introduced in OpenAPI 3.2.0)
 ```
 
 A reference into `webhooks` the join leaves out is not rewritten, so it names nothing in the joined document. Joined after a 3.0.3 document,
@@ -76,9 +76,13 @@ webhooks:
   hook: {post: {responses: {"200": {description: ok}}}}
 ```
 
-gives a document whose `operationRef` names no operation, which `validate` does not report.
+gives a document whose `operationRef` names no operation, which `validate` does not report. The join reports it, in a second `WarnFieldNotInVersion` warning that counts the document's references into its `webhooks` from outside them and names the first in bytewise order:
 
-`components.pathItems` (OAS 3.1) and `components.mediaTypes` (OAS 3.2) are carried as written whatever version the joined document declares, since a path item or media type that is a `$ref` to an entry of either would resolve to nothing were the map left out.
+```text
+reference '#/webhooks/hook/post' in links.yaml names nothing in the joined document: it declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0), so the webhooks of links.yaml are not kept
+```
+
+`components.pathItems` (OAS 3.1) and `components.mediaTypes` (OAS 3.2) are carried as written whatever version the joined document declares, since a path item or media type that is a `$ref` to an entry of either would resolve to nothing were the map left out. A `WarnFieldBeyondVersion` warning names the entries of each map a document has carried into a version without it, and `validate` reports the map where it checks for it.
 
 Inside a path item, an operation and a schema, values are carried as the later document wrote them, whatever version they need: an OAS 3.2 `query` operation or `additionalOperations`, a 3.1 schema's `type` list, the `name` of a server a path item or operation states itself. So are the fields inside a components entry: a security scheme, example, response, parameter, header, request body, link, callback, path item or media type keeps every field it was written with:
 
