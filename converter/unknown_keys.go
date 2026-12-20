@@ -17,6 +17,22 @@ import (
 // field: the document would be read with it all the same. source and target
 // name the two objects in the message, and path is the source object's.
 func (c *Converter) leaveOutTargetFields(extra map[string]any, declares func(string) bool, result *ConversionResult, path, source, target string) {
+	for _, key := range takeTargetFields(extra, declares) {
+		keyPath := key
+		if path != "" {
+			keyPath = path + "." + key
+		}
+		c.addIssueWithContext(result, keyPath,
+			fmt.Sprintf("Key '%s' is left out: it is no field of %s, and would be read as a field of %s it becomes", key, source, target),
+			leftOutAdvice)
+	}
+}
+
+const leftOutAdvice = "Remove the key, or rename it to an 'x-' extension to have it carried"
+
+// takeTargetFields removes from extra each key declares reports, and returns
+// them sorted. An extra holding none costs no allocation.
+func takeTargetFields(extra map[string]any, declares func(string) bool) []string {
 	var found bool
 	for key := range extra {
 		if declares(key) {
@@ -25,26 +41,33 @@ func (c *Converter) leaveOutTargetFields(extra map[string]any, declares func(str
 		}
 	}
 	if !found {
-		return
+		return nil
 	}
+	var taken []string
 	for _, key := range maputil.SortedKeys(extra) {
-		if !declares(key) {
-			continue
+		if declares(key) {
+			delete(extra, key)
+			taken = append(taken, key)
 		}
-		delete(extra, key)
-		keyPath := key
-		if path != "" {
-			keyPath = path + "." + key
-		}
-		c.addIssueWithContext(result, keyPath,
-			fmt.Sprintf("Key '%s' is left out: it is no field of %s, and would be read as a field of %s it becomes", key, source, target),
-			"Remove the key, or rename it to an 'x-' extension to have it carried")
 	}
+	return taken
 }
 
 // leaveOutBodyParameterFields applies leaveOutTargetFields to a body parameter
-// made from the Request Body Object at path, or standing for a reference to one.
+// made from the Request Body Object at path, or standing for a reference
+// written there.
 func (c *Converter) leaveOutBodyParameterFields(param *parser.Parameter, result *ConversionResult, path string) {
 	c.leaveOutTargetFields(param.Extra, parser.Declares[parser.Parameter], result, path,
 		fmt.Sprintf("an OAS %s Request Body Object", result.SourceVersion), "the body parameter")
+}
+
+// leaveOutCopiedBodyFields does the same for a body parameter that is a copy of
+// the Request Body Object a reference at path leads to. The keys are written on
+// that object and not at path, so the issue is placed on the reference.
+func (c *Converter) leaveOutCopiedBodyFields(param *parser.Parameter, result *ConversionResult, path string) {
+	for _, key := range takeTargetFields(param.Extra, parser.Declares[parser.Parameter]) {
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("Key '%s' of the request body referenced here is left out of the copy written for it: it is no field of an OAS %s Request Body Object, and would be read as a field of the body parameter it becomes", key, result.SourceVersion),
+			leftOutAdvice)
+	}
 }

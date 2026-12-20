@@ -316,7 +316,10 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 }
 
 // convertOAS3RequestBodyToOAS2 converts an OAS 3.x requestBody to OAS 2.0 body parameter
-func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
+//
+// copied says the body is one a reference at bodyPath leads to, not the object
+// written there.
+func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, copied bool, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
 	if requestBody == nil {
 		return nil, nil
 	}
@@ -347,7 +350,11 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		Required:    requestBody.Required,
 		Extra:       parser.DeepCopyExtensions(requestBody.Extra),
 	}
-	c.leaveOutBodyParameterFields(bodyParam, result, bodyPath)
+	if copied {
+		c.leaveOutCopiedBodyFields(bodyParam, result, bodyPath)
+	} else {
+		c.leaveOutBodyParameterFields(bodyParam, result, bodyPath)
+	}
 
 	if firstContent != nil {
 		schemaPath := fmt.Sprintf("%s.content.%s.schema", bodyPath, firstMediaType)

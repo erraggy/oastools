@@ -432,7 +432,7 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 			c.addIssue(result, path, "Request body reference cannot be followed; dropped", SeverityCritical)
 			continue
 		}
-		param, consumes := c.convertOAS3RequestBodyToOAS2(body, result, path)
+		param, consumes := c.convertOAS3RequestBodyToOAS2(body, body != src.Components.RequestBodies[name], result, path)
 		if param == nil {
 			continue
 		}
@@ -516,7 +516,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 	}
 
 	if src.Ref == "" {
-		param, consumes = c.convertOAS3RequestBodyToOAS2(src, result, bodyPath)
+		param, consumes = c.convertOAS3RequestBodyToOAS2(src, copied != nil, result, bodyPath)
 		if copied != nil && param != nil {
 			if override != "" && c.isOAS31OrLater(result.SourceOASVersion) {
 				param.Description = override
