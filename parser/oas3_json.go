@@ -12,6 +12,9 @@ import (
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (d *OAS3Document) MarshalJSON() ([]byte, error) {
+	if d == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(d.Extra) == 0 {
 		type Alias OAS3Document
@@ -76,6 +79,9 @@ func (d *OAS3Document) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (c *Components) MarshalJSON() ([]byte, error) {
+	if c == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling. CallbackRefs is
 	// excluded because the struct tags cannot merge it back into the callbacks
 	// object; see [Callback].

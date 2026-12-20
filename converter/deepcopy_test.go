@@ -220,3 +220,98 @@ paths:
 		}
 	}
 }
+
+// TestConvertOAS3KeepsBlankEntries checks that a conversion between OAS 3
+// versions writes each key the source wrote with no value.
+func TestConvertOAS3KeepsBlankEntries(t *testing.T) {
+	tests := []struct {
+		name   string
+		target string
+		spec   string
+		want   string
+	}{
+		{
+			name:   "3.1 to 3.2",
+			target: "3.2.0",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Blank:
+components:
+  schemas:
+    Blank:
+webhooks:
+  hook:
+`,
+			want: `openapi: 3.2.0
+info:
+  title: t
+  version: "1"
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Blank:
+components:
+  schemas:
+    Blank:
+webhooks:
+  hook:
+`,
+		},
+		{
+			name:   "3.0 to 3.1",
+			target: "3.1.0",
+			spec: `openapi: 3.0.3
+info:
+  title: t
+  version: "1"
+paths: {}
+components:
+  schemas:
+    Obj:
+      type: object
+      properties:
+        blankProp:
+  responses:
+    Blank:
+`,
+			want: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths: {}
+components:
+  schemas:
+    Obj:
+      type: object
+      properties:
+        blankProp:
+  responses:
+    Blank:
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			result, err := New().ConvertParsed(*source, tt.target)
+			require.NoError(t, err)
+			want, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.want)))
+			require.NoError(t, err)
+			assert.Equal(t, want.Document, result.Document)
+		})
+	}
+}

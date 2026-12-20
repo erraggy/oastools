@@ -2224,3 +2224,47 @@ func TestPlacingUnderServersReservesOnlyWhatIsCopied(t *testing.T) {
 	// Twice one copy leaves room for the size classes an allocation is rounded to.
 	assert.LessOrEqual(t, copied, 2*oneCopy, "the copies for one path item that inherits its servers")
 }
+
+// TestMountKeepsBlankEntries covers a document whose path keys are folded
+// under its basePath while a $ref names one of them, which the mount rewrites
+// in a copy: the copy keeps each key written with no value.
+func TestMountKeepsBlankEntries(t *testing.T) {
+	first := parseNamed(t, "first.yaml", `swagger: "2.0"
+info:
+  title: a
+  version: "1"
+basePath: /v1
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+  /q:
+    $ref: '#/paths/~1p'
+definitions:
+  Blank:
+parameters:
+  Param:
+`)
+	second := parseNamed(t, "second.yaml", `swagger: "2.0"
+info:
+  title: b
+  version: "1"
+basePath: /v2
+paths:
+  /r:
+    get:
+      responses:
+        "200":
+          description: ok
+`)
+	result, err := joinWith(StrategyAcceptLeft, first, second)
+	require.NoError(t, err)
+	joined := result.Document.(*parser.OAS2Document)
+	assert.Equal(t, "#/paths/~1v1~1p", joined.Paths["/v1/q"].Ref)
+	require.Contains(t, joined.Definitions, "Blank")
+	assert.Nil(t, joined.Definitions["Blank"])
+	require.Contains(t, joined.Parameters, "Param")
+	assert.Nil(t, joined.Parameters["Param"])
+}

@@ -605,7 +605,7 @@ func (fs *FileSplitter) collectOAS3OperationTypes(op *parser.Operation, usedType
 	if op.RequestBody != nil {
 		if op.RequestBody.Content != nil {
 			for _, mediaType := range op.RequestBody.Content {
-				if mediaType.Schema != nil {
+				if mediaType != nil && mediaType.Schema != nil {
 					fs.collectSchemaRefs(mediaType.Schema, usedTypes)
 				}
 			}
@@ -617,7 +617,7 @@ func (fs *FileSplitter) collectOAS3OperationTypes(op *parser.Operation, usedType
 		// Check default response
 		if op.Responses.Default != nil && op.Responses.Default.Content != nil {
 			for _, mediaType := range op.Responses.Default.Content {
-				if mediaType.Schema != nil {
+				if mediaType != nil && mediaType.Schema != nil {
 					fs.collectSchemaRefs(mediaType.Schema, usedTypes)
 				}
 			}
@@ -626,7 +626,7 @@ func (fs *FileSplitter) collectOAS3OperationTypes(op *parser.Operation, usedType
 		for _, resp := range op.Responses.Codes {
 			if resp != nil && resp.Content != nil {
 				for _, mediaType := range resp.Content {
-					if mediaType.Schema != nil {
+					if mediaType != nil && mediaType.Schema != nil {
 						fs.collectSchemaRefs(mediaType.Schema, usedTypes)
 					}
 				}

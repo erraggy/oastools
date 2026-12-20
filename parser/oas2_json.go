@@ -13,6 +13,9 @@ import (
 // inline maps like yaml:",inline". The Extra map is merged after marshaling
 // the base struct to ensure specification extensions appear at the root level.
 func (d *OAS2Document) MarshalJSON() ([]byte, error) {
+	if d == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(d.Extra) == 0 {
 		type Alias OAS2Document

@@ -333,3 +333,48 @@ func TestGroupNameToTypeName(t *testing.T) {
 		})
 	}
 }
+
+// A media type written blank names no schema, so splitting the types by the
+// operations that use them passes over it.
+func TestSplitTypesPassesOverBlankMediaTypes(t *testing.T) {
+	spec := `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+paths:
+  /a:
+    post:
+      operationId: a
+      requestBody:
+        content:
+          application/json:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+        default:
+          description: error
+          content:
+            application/json:
+  /b:
+    get:
+      operationId: b
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+components:
+  schemas:
+    Pet:
+      type: object
+      properties:
+        name:
+          type: string
+`
+	result := generateFromSpec(t, spec, WithTypes(true), WithMaxOperationsPerFile(1))
+	assert.NotEmpty(t, goFiles(result))
+}

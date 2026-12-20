@@ -47,6 +47,9 @@ type SecurityScheme struct {
 // and an empty map is how a scheme with no scopes satisfies that, but the
 // omitempty tag drops it.
 func (ss *SecurityScheme) MarshalYAML() (any, error) {
+	if ss == nil {
+		return nil, nil
+	}
 	type Alias SecurityScheme
 	if ss.Scopes == nil || len(ss.Scopes) > 0 {
 		return (*Alias)(ss), nil

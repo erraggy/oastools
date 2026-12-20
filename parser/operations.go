@@ -8,7 +8,14 @@ import "github.com/erraggy/oastools/internal/httputil"
 //   - OAS 2.0: get, put, post, delete, options, head, patch
 //   - OAS 3.0-3.1: get, put, post, delete, options, head, patch, trace
 //   - OAS 3.2+: get, put, post, delete, options, head, patch, trace, query, plus any additionalOperations entry not keyed by a fixed-field method's name
+//
+// A nil Path Item has no operations, and the map returned for it is nil. A
+// Path Item written with no value is held as nil: an entry of paths, of
+// webhooks, of a Callback or of components.pathItems.
 func GetOperations(pathItem *PathItem, version OASVersion) map[string]*Operation {
+	if pathItem == nil {
+		return nil
+	}
 	ops := map[string]*Operation{
 		httputil.MethodGet:     pathItem.Get,
 		httputil.MethodPut:     pathItem.Put,

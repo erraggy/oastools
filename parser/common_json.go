@@ -11,6 +11,9 @@ import (
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (i *Info) MarshalJSON() ([]byte, error) {
+	if i == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(i.Extra) == 0 {
 		type Alias Info
@@ -49,6 +52,9 @@ func (i *Info) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (c *Contact) MarshalJSON() ([]byte, error) {
+	if c == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(c.Extra) == 0 {
 		type Alias Contact
@@ -82,6 +88,9 @@ func (c *Contact) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (l *License) MarshalJSON() ([]byte, error) {
+	if l == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(l.Extra) == 0 {
 		type Alias License
@@ -115,6 +124,9 @@ func (l *License) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (e *ExternalDocs) MarshalJSON() ([]byte, error) {
+	if e == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(e.Extra) == 0 {
 		type Alias ExternalDocs
@@ -148,6 +160,9 @@ func (e *ExternalDocs) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (t *Tag) MarshalJSON() ([]byte, error) {
+	if t == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(t.Extra) == 0 {
 		type Alias Tag
@@ -185,6 +200,9 @@ func (t *Tag) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (s *Server) MarshalJSON() ([]byte, error) {
+	if s == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(s.Extra) == 0 {
 		type Alias Server
@@ -285,6 +303,9 @@ func (sv *ServerVariable) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (r *Reference) MarshalJSON() ([]byte, error) {
+	if r == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(r.Extra) == 0 {
 		type Alias Reference

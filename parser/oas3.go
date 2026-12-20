@@ -35,6 +35,9 @@ type OAS3Document struct {
 // `components` or `webhooks`, and an empty map is how a document holding only
 // webhooks satisfies that, but the omitempty tag drops it.
 func (d *OAS3Document) MarshalYAML() (any, error) {
+	if d == nil {
+		return nil, nil
+	}
 	type Alias OAS3Document
 	if d.Webhooks == nil || len(d.Webhooks) > 0 {
 		return (*Alias)(d), nil

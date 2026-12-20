@@ -12,6 +12,9 @@ import (
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (p *PathItem) MarshalJSON() ([]byte, error) {
+	if p == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(p.Extra) == 0 {
 		type Alias PathItem
@@ -57,6 +60,9 @@ func (p *PathItem) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (o *Operation) MarshalJSON() ([]byte, error) {
+	if o == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields and nil security, use standard marshaling.
 	// An operation carrying security takes the map path below, which writes
 	// its keys sorted; the omitzero tag would write the list correctly here,
@@ -116,6 +122,9 @@ func (o *Operation) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (r *Response) MarshalJSON() ([]byte, error) {
+	if r == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(r.Extra) == 0 {
 		type Alias Response
@@ -156,6 +165,9 @@ func (r *Response) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (l *Link) MarshalJSON() ([]byte, error) {
+	if l == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(l.Extra) == 0 {
 		type Alias Link
@@ -193,6 +205,9 @@ func (l *Link) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (mt *MediaType) MarshalJSON() ([]byte, error) {
+	if mt == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(mt.Extra) == 0 {
 		type Alias MediaType
@@ -230,6 +245,9 @@ func (mt *MediaType) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (e *Example) MarshalJSON() ([]byte, error) {
+	if e == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(e.Extra) == 0 {
 		type Alias Example
@@ -267,6 +285,9 @@ func (e *Example) UnmarshalJSON(data []byte) error {
 // into the top-level JSON object, as Go's encoding/json doesn't support
 // inline maps like yaml:",inline".
 func (e *Encoding) MarshalJSON() ([]byte, error) {
+	if e == nil {
+		return []byte("null"), nil
+	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(e.Extra) == 0 {
 		type Alias Encoding
@@ -306,6 +327,9 @@ func (e *Encoding) UnmarshalJSON(data []byte) error {
 // becomes a direct field in the JSON output. The "default" response is also
 // included at the top level if present.
 func (r *Responses) MarshalJSON() ([]byte, error) {
+	if r == nil {
+		return []byte("null"), nil
+	}
 	m := make(map[string]any)
 
 	// Add default if present

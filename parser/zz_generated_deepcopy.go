@@ -26,72 +26,72 @@ func (in *Components) DeepCopyInto(out *Components) {
 	if in.Schemas != nil {
 		out.Schemas = make(map[string]*Schema, len(in.Schemas))
 		for k, v := range in.Schemas {
-			if v != nil {
-				out.Schemas[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Schemas[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Responses != nil {
 		out.Responses = make(map[string]*Response, len(in.Responses))
 		for k, v := range in.Responses {
-			if v != nil {
-				out.Responses[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Responses[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Parameters != nil {
 		out.Parameters = make(map[string]*Parameter, len(in.Parameters))
 		for k, v := range in.Parameters {
-			if v != nil {
-				out.Parameters[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Parameters[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Examples != nil {
 		out.Examples = make(map[string]*Example, len(in.Examples))
 		for k, v := range in.Examples {
-			if v != nil {
-				out.Examples[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Examples[k] = v.DeepCopy()
 		}
 	}
 
 	if in.RequestBodies != nil {
 		out.RequestBodies = make(map[string]*RequestBody, len(in.RequestBodies))
 		for k, v := range in.RequestBodies {
-			if v != nil {
-				out.RequestBodies[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.RequestBodies[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Headers != nil {
 		out.Headers = make(map[string]*Header, len(in.Headers))
 		for k, v := range in.Headers {
-			if v != nil {
-				out.Headers[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Headers[k] = v.DeepCopy()
 		}
 	}
 
 	if in.SecuritySchemes != nil {
 		out.SecuritySchemes = make(map[string]*SecurityScheme, len(in.SecuritySchemes))
 		for k, v := range in.SecuritySchemes {
-			if v != nil {
-				out.SecuritySchemes[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.SecuritySchemes[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Links != nil {
 		out.Links = make(map[string]*Link, len(in.Links))
 		for k, v := range in.Links {
-			if v != nil {
-				out.Links[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Links[k] = v.DeepCopy()
 		}
 	}
 
@@ -100,27 +100,27 @@ func (in *Components) DeepCopyInto(out *Components) {
 	if in.CallbackRefs != nil {
 		out.CallbackRefs = make(map[string]*Reference, len(in.CallbackRefs))
 		for k, v := range in.CallbackRefs {
-			if v != nil {
-				out.CallbackRefs[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.CallbackRefs[k] = v.DeepCopy()
 		}
 	}
 
 	if in.PathItems != nil {
 		out.PathItems = make(map[string]*PathItem, len(in.PathItems))
 		for k, v := range in.PathItems {
-			if v != nil {
-				out.PathItems[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.PathItems[k] = v.DeepCopy()
 		}
 	}
 
 	if in.MediaTypes != nil {
 		out.MediaTypes = make(map[string]*MediaType, len(in.MediaTypes))
 		for k, v := range in.MediaTypes {
-			if v != nil {
-				out.MediaTypes[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.MediaTypes[k] = v.DeepCopy()
 		}
 	}
 
@@ -180,9 +180,9 @@ func (in *Encoding) DeepCopyInto(out *Encoding) {
 	if in.Headers != nil {
 		out.Headers = make(map[string]*Header, len(in.Headers))
 		for k, v := range in.Headers {
-			if v != nil {
-				out.Headers[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Headers[k] = v.DeepCopy()
 		}
 	}
 
@@ -194,9 +194,9 @@ func (in *Encoding) DeepCopyInto(out *Encoding) {
 	if in.Encoding != nil {
 		out.Encoding = make(map[string]*Encoding, len(in.Encoding))
 		for k, v := range in.Encoding {
-			if v != nil {
-				out.Encoding[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Encoding[k] = v.DeepCopy()
 		}
 	}
 
@@ -282,18 +282,18 @@ func (in *Header) DeepCopyInto(out *Header) {
 	if in.Examples != nil {
 		out.Examples = make(map[string]*Example, len(in.Examples))
 		for k, v := range in.Examples {
-			if v != nil {
-				out.Examples[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Examples[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Content != nil {
 		out.Content = make(map[string]*MediaType, len(in.Content))
 		for k, v := range in.Content {
-			if v != nil {
-				out.Content[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Content[k] = v.DeepCopy()
 		}
 	}
 
@@ -493,18 +493,18 @@ func (in *MediaType) DeepCopyInto(out *MediaType) {
 	if in.Examples != nil {
 		out.Examples = make(map[string]*Example, len(in.Examples))
 		for k, v := range in.Examples {
-			if v != nil {
-				out.Examples[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Examples[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Encoding != nil {
 		out.Encoding = make(map[string]*Encoding, len(in.Encoding))
 		for k, v := range in.Encoding {
-			if v != nil {
-				out.Encoding[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Encoding[k] = v.DeepCopy()
 		}
 	}
 
@@ -566,36 +566,36 @@ func (in *OAS2Document) DeepCopyInto(out *OAS2Document) {
 	if in.Definitions != nil {
 		out.Definitions = make(map[string]*Schema, len(in.Definitions))
 		for k, v := range in.Definitions {
-			if v != nil {
-				out.Definitions[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Definitions[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Parameters != nil {
 		out.Parameters = make(map[string]*Parameter, len(in.Parameters))
 		for k, v := range in.Parameters {
-			if v != nil {
-				out.Parameters[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Parameters[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Responses != nil {
 		out.Responses = make(map[string]*Response, len(in.Responses))
 		for k, v := range in.Responses {
-			if v != nil {
-				out.Responses[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Responses[k] = v.DeepCopy()
 		}
 	}
 
 	if in.SecurityDefinitions != nil {
 		out.SecurityDefinitions = make(map[string]*SecurityScheme, len(in.SecurityDefinitions))
 		for k, v := range in.SecurityDefinitions {
-			if v != nil {
-				out.SecurityDefinitions[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.SecurityDefinitions[k] = v.DeepCopy()
 		}
 	}
 
@@ -649,9 +649,9 @@ func (in *OAS3Document) DeepCopyInto(out *OAS3Document) {
 	if in.Webhooks != nil {
 		out.Webhooks = make(map[string]*PathItem, len(in.Webhooks))
 		for k, v := range in.Webhooks {
-			if v != nil {
-				out.Webhooks[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Webhooks[k] = v.DeepCopy()
 		}
 	}
 
@@ -778,9 +778,9 @@ func (in *Operation) DeepCopyInto(out *Operation) {
 	if in.CallbackRefs != nil {
 		out.CallbackRefs = make(map[string]*Reference, len(in.CallbackRefs))
 		for k, v := range in.CallbackRefs {
-			if v != nil {
-				out.CallbackRefs[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.CallbackRefs[k] = v.DeepCopy()
 		}
 	}
 
@@ -841,18 +841,18 @@ func (in *Parameter) DeepCopyInto(out *Parameter) {
 	if in.Examples != nil {
 		out.Examples = make(map[string]*Example, len(in.Examples))
 		for k, v := range in.Examples {
-			if v != nil {
-				out.Examples[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Examples[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Content != nil {
 		out.Content = make(map[string]*MediaType, len(in.Content))
 		for k, v := range in.Content {
-			if v != nil {
-				out.Content[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Content[k] = v.DeepCopy()
 		}
 	}
 
@@ -973,9 +973,9 @@ func (in *PathItem) DeepCopyInto(out *PathItem) {
 	if in.AdditionalOperations != nil {
 		out.AdditionalOperations = make(map[string]*Operation, len(in.AdditionalOperations))
 		for k, v := range in.AdditionalOperations {
-			if v != nil {
-				out.AdditionalOperations[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.AdditionalOperations[k] = v.DeepCopy()
 		}
 	}
 
@@ -1016,9 +1016,9 @@ func (in *RequestBody) DeepCopyInto(out *RequestBody) {
 	if in.Content != nil {
 		out.Content = make(map[string]*MediaType, len(in.Content))
 		for k, v := range in.Content {
-			if v != nil {
-				out.Content[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Content[k] = v.DeepCopy()
 		}
 	}
 
@@ -1042,27 +1042,27 @@ func (in *Response) DeepCopyInto(out *Response) {
 	if in.Headers != nil {
 		out.Headers = make(map[string]*Header, len(in.Headers))
 		for k, v := range in.Headers {
-			if v != nil {
-				out.Headers[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Headers[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Content != nil {
 		out.Content = make(map[string]*MediaType, len(in.Content))
 		for k, v := range in.Content {
-			if v != nil {
-				out.Content[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Content[k] = v.DeepCopy()
 		}
 	}
 
 	if in.Links != nil {
 		out.Links = make(map[string]*Link, len(in.Links))
 		for k, v := range in.Links {
-			if v != nil {
-				out.Links[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Links[k] = v.DeepCopy()
 		}
 	}
 
@@ -1096,9 +1096,9 @@ func (in *Responses) DeepCopyInto(out *Responses) {
 	if in.Codes != nil {
 		out.Codes = make(map[string]*Response, len(in.Codes))
 		for k, v := range in.Codes {
-			if v != nil {
-				out.Codes[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Codes[k] = v.DeepCopy()
 		}
 	}
 
@@ -1289,18 +1289,18 @@ func (in *Schema) DeepCopyInto(out *Schema) {
 	if in.Properties != nil {
 		out.Properties = make(map[string]*Schema, len(in.Properties))
 		for k, v := range in.Properties {
-			if v != nil {
-				out.Properties[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Properties[k] = v.DeepCopy()
 		}
 	}
 
 	if in.PatternProperties != nil {
 		out.PatternProperties = make(map[string]*Schema, len(in.PatternProperties))
 		for k, v := range in.PatternProperties {
-			if v != nil {
-				out.PatternProperties[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.PatternProperties[k] = v.DeepCopy()
 		}
 	}
 
@@ -1309,9 +1309,9 @@ func (in *Schema) DeepCopyInto(out *Schema) {
 	if in.DependentSchemas != nil {
 		out.DependentSchemas = make(map[string]*Schema, len(in.DependentSchemas))
 		for k, v := range in.DependentSchemas {
-			if v != nil {
-				out.DependentSchemas[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.DependentSchemas[k] = v.DeepCopy()
 		}
 	}
 
@@ -1320,9 +1320,9 @@ func (in *Schema) DeepCopyInto(out *Schema) {
 	if in.Defs != nil {
 		out.Defs = make(map[string]*Schema, len(in.Defs))
 		for k, v := range in.Defs {
-			if v != nil {
-				out.Defs[k] = v.DeepCopy()
-			}
+			// A nil value is a key written with no value: DeepCopy returns
+			// nil for it, so the key is kept.
+			out.Defs[k] = v.DeepCopy()
 		}
 	}
 

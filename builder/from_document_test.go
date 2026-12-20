@@ -1513,3 +1513,48 @@ func TestBuildRefusesAddedWebhooksBelowOAS31(t *testing.T) {
 		assert.Equal(t, []string{"given"}, refusedWebhooks(t, b), "a second build fails the same way")
 	})
 }
+
+// TestFromDocumentKeepsBlankEntries checks that a key written with no value
+// is built back with no value, as the parser writes it.
+func TestFromDocumentKeepsBlankEntries(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+	}{
+		{
+			name: "OAS 3.1",
+			spec: `openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+components:
+  schemas:
+    Blank:
+webhooks:
+  hook:
+`,
+		},
+		{
+			name: "OAS 2.0",
+			spec: `swagger: "2.0"
+info:
+  title: t
+  version: "1"
+paths:
+  /p:
+definitions:
+  Blank:
+parameters:
+  Param:
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, asYAML, asJSON := builtFrom(t, tt.spec)
+			wantYAML, wantJSON := parserText(t, tt.spec)
+			assert.Equal(t, wantYAML, asYAML)
+			assert.Equal(t, wantJSON, asJSON)
+		})
+	}
+}
