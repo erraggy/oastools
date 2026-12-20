@@ -507,9 +507,19 @@ func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 // remember what it is inside is not mistaken for one that holds itself.
 func TestOverlayPlacesADeeplyNestedUpdate(t *testing.T) {
 	const depth = 3000
-	// One map held twice side by side is not a map that holds itself.
+	// One map or list held twice side by side is not one that holds itself,
+	// and neither is a list holding a shorter list that begins where it does.
 	shared := map[string]any{"type": "string"}
-	innermost := map[string]any{"leaf": true, "twice": []any{shared, shared}}
+	sharedList := []any{"a", "b"}
+	prefixed := make([]any, 2, 4)
+	prefixed[0] = "x"
+	prefixed[1] = prefixed[:1]
+	innermost := map[string]any{
+		"leaf":     true,
+		"twice":    []any{shared, shared},
+		"lists":    []any{sharedList, []any{sharedList}},
+		"prefixed": prefixed,
+	}
 	update := innermost
 	for range depth {
 		update = map[string]any{"in": update}
@@ -533,7 +543,12 @@ func TestOverlayPlacesADeeplyNestedUpdate(t *testing.T) {
 	for range depth {
 		placed = requireMember(t, placed, "in")
 	}
-	assert.Equal(t, map[string]any{"leaf": true, "twice": []any{shared, shared}}, placed)
+	assert.Equal(t, map[string]any{
+		"leaf":     true,
+		"twice":    []any{shared, shared},
+		"lists":    []any{sharedList, []any{sharedList}},
+		"prefixed": []any{"x", []any{"x"}},
+	}, placed)
 }
 
 // The same check guards a document given as a map: one deepCopyValue cannot
