@@ -274,7 +274,6 @@ paths:
 			target: "2.0",
 			issues: map[string]string{
 				"components.requestBodies.Body.in": "Key 'in' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
-				// An alias is written as a copy of its target, which leaves the key out too.
 				// An alias is written as a copy of its target, whose key is not written at the alias.
 				"components.requestBodies.Alias":      "Key 'in' of the request body referenced here is left out of the copy written for it: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
 				"components.requestBodies.Alias.type": "Key 'type' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
