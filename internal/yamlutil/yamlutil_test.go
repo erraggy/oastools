@@ -247,3 +247,87 @@ func manyKeys(size, repeat int) string {
 	}
 	return b.String()
 }
+
+// TextKey marks a scalar key as a string, which decodes it as the text written.
+func TestTextKeyMarksAScalarKeyAsAString(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(`
+plain: a
+"quoted": b
+404: c
+0x1F: d
+1.10: e
+true: f
+2001-01-01: g
+!!binary aGk=: h
+!!int "7": i
+`), &root))
+	mapping := root.Content[0]
+	var texts []string
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key := mapping.Content[i]
+		text, null := TextKey(key)
+		require.False(t, null, key.Value)
+		require.Same(t, key, text, "a key nothing else names is marked in place")
+		var decoded any
+		require.NoError(t, text.Decode(&decoded))
+		require.IsType(t, "", decoded, key.Value)
+		texts = append(texts, decoded.(string))
+	}
+	assert.Equal(t, []string{"plain", "quoted", "404", "0x1F", "1.10", "true", "2001-01-01", "aGk=", "7"}, texts)
+}
+
+// A scalar an alias may name as a value keeps its own type: the key is a copy.
+func TestTextKeyCopiesAScalarAnAliasMayName(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(`
+code: &code 404
+&anchored 200: by anchor
+*code : by alias
+`), &root))
+	mapping := root.Content[0]
+	value, anchored, alias := mapping.Content[1], mapping.Content[2], mapping.Content[4]
+
+	text, null := TextKey(anchored)
+	require.False(t, null)
+	assert.NotSame(t, anchored, text)
+	assert.Equal(t, yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "200", Line: 3, Column: 1}, *text)
+	assert.Equal(t, "!!int", anchored.Tag, "the anchored key is as written")
+	assert.Equal(t, "anchored", anchored.Anchor)
+
+	text, null = TextKey(alias)
+	require.False(t, null)
+	assert.Equal(t, yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "404", Line: 4, Column: 1}, *text,
+		"the copy is where the key was written")
+	assert.Equal(t, "!!int", value.Tag, "the value the alias names is as written")
+	var decoded any
+	require.NoError(t, value.Decode(&decoded))
+	assert.Equal(t, 404, decoded)
+}
+
+// A null key has no text, and a key that already decodes as text, a merge key
+// and a key that is no scalar are left as they are.
+func TestTextKeyLeavesOtherKeysAsTheyAre(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(`
+text: &text name
+nothing: &nothing ~
+~: null key
+null: null key
+*nothing : alias of null
+*text : alias of text
+<<: {merged: 1}
+[a, b]: list key
+{a: b}: object key
+`), &root))
+	mapping := root.Content[0]
+	wantNull := []bool{false, false, true, true, true, false, false, false, false}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key := mapping.Content[i]
+		before := *key
+		text, null := TextKey(key)
+		assert.Equal(t, wantNull[i/2], null, "key %d, line %d", i/2, key.Line)
+		assert.Same(t, key, text, "key %d, line %d", i/2, key.Line)
+		assert.Equal(t, before, *key, "key %d, line %d", i/2, key.Line)
+	}
+}

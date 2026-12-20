@@ -463,10 +463,10 @@ func exactInteger(holder map[string]any, key string, written any) bool {
 
 // decodeYAMLMap decodes a YAML document into map[string]any, with each object key
 // kept as the text the document wrote. Decoding straight into the map turns the
-// key `0x1F` into 31 and `1.10` into 1.1, makes `1` and `1.0` one key, and gives
-// an object with an unquoted `200:` key the type map[any]any, which decodeFromMap
-// cannot read. The typed YAML decode takes the key's text, so this does too. The
-// returned node is the document, for checkDocumentTypes to read dates from.
+// key `0x1F` into 31 and `1.10` into 1.1, and gives an object with an unquoted
+// `200:` key the type map[any]any, which decodeFromMap cannot read. The typed
+// YAML decode takes the key's text, so this does too. The returned node is the
+// document, for checkDocumentTypes to read dates from.
 func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
@@ -493,28 +493,11 @@ func retagKeysAsText(n *yaml.Node) {
 	if n.Kind == yaml.MappingNode {
 		kept := n.Content[:0]
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			key, value := n.Content[i], n.Content[i+1]
-			scalar := key
-			if scalar.Kind == yaml.AliasNode && scalar.Alias != nil {
-				scalar = scalar.Alias
+			key, null := yamlutil.TextKey(n.Content[i])
+			if null {
+				continue
 			}
-			if scalar.Kind == yaml.ScalarNode {
-				switch scalar.ShortTag() {
-				case "!!null":
-					continue
-				case yamlTagStr, "!!merge":
-				default:
-					if scalar.Anchor == "" {
-						scalar.Tag = yamlTagStr // nothing else can name this node
-						break
-					}
-					// A copy: an alias elsewhere may name this node as a value.
-					text := *scalar
-					text.Tag, text.Anchor = yamlTagStr, ""
-					key = &text
-				}
-			}
-			kept = append(kept, key, value)
+			kept = append(kept, key, n.Content[i+1])
 		}
 		n.Content = kept
 	}

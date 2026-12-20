@@ -55,6 +55,8 @@ type Action struct {
 	// Update specifies content to merge with selected nodes.
 	// For objects, properties are recursively merged.
 	// For arrays, the update value is appended.
+	// An object is a map[string]any at every depth, which is what ParseOverlay
+	// builds whatever way the file spells a key.
 	Update any `yaml:"update,omitempty" json:"update,omitempty"`
 
 	// Remove, when true, removes the target from its parent.

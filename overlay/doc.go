@@ -55,6 +55,15 @@
 // Remove actions delete matched nodes from their parent container.
 // When both update and remove are specified, remove takes precedence.
 //
+// The keys of an object in an update are read as the text the overlay file
+// wrote, as the parser reads the keys of an OpenAPI document, so these two
+// updates are the same and each merges into the responses it targets:
+//
+//	update: {404: {description: Not found}}
+//	update: {"404": {description: Not found}}
+//
+// An update holding a null key (`~: value`) is refused when the file is parsed.
+//
 // # JSONPath Support
 //
 // This package includes a built-in JSONPath implementation supporting:

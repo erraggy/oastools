@@ -62,6 +62,17 @@ actions:
 | **Update** | Merges content into matched nodes. Objects are recursively merged; arrays are appended. |
 | **Remove** | Deletes matched nodes from their parent container. Takes precedence if both specified. |
 
+The keys of an object in an update are read as the text the overlay file wrote, as the keys of an OpenAPI document are, so an unquoted status code merges like a quoted one:
+
+```yaml
+actions:
+  - target: $.paths['/pets'].get.responses
+    update:
+      404: {description: Not found}   # the same as "404"
+```
+
+An update holding a null key (`~: value`) is refused when the file is parsed.
+
 ### Dry-Run Mode
 
 See also: [Dry-run example](https://pkg.go.dev/github.com/erraggy/oastools/overlay#example-package-DryRun) on pkg.go.dev
