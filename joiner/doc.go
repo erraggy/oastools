@@ -727,6 +727,8 @@
 //   - WarnServersExtensionDropped: The root x-servers of an OAS 2.0 document was
 //     not kept, since the documents with paths did not all state it alike or
 //     the join moved where they are served
+//   - WarnOverlayAction: An action of an overlay applied with the join changed
+//     nothing, such as a target matching no node
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.
