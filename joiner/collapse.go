@@ -70,13 +70,13 @@ func (j *Joiner) reportDeferredRenames(result *JoinResult, aliases map[string]st
 		// class, whichever of the two is the one that survived.
 		if canonicalOf(aliases, deferred.name) == canonicalOf(aliases, deferred.newName) {
 			result.AddWarning(NewSchemaDedupWarning(
-				deferred.name, deferred.label, deferred.rightSource, deferred.line, deferred.column))
+				deferred.name, deferred.label, deferred.rightName, deferred.line, deferred.column))
 			j.recordCollisionEvent(result, deferred.name, deferred.leftSource, deferred.rightSource,
 				StrategyDeduplicateOrRename, resolutionDeduplicated, "")
 			continue
 		}
 		result.AddWarning(NewSchemaRenamedWarning(
-			deferred.name, deferred.newName, deferred.label, deferred.rightSource, deferred.line, deferred.column, false))
+			deferred.name, deferred.newName, deferred.label, deferred.rightName, deferred.line, deferred.column, false))
 		j.recordCollisionEvent(result, deferred.name, deferred.leftSource, deferred.rightSource,
 			StrategyDeduplicateOrRename, resolutionRenamed, deferred.newName)
 	}

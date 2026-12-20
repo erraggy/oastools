@@ -304,6 +304,14 @@ type JoinResult struct {
 	// origins records which document contributed the value under each name, per
 	// section.
 	origins map[originKey]schemaOrigin
+	// withheldWebhooks holds, in document order, each document whose webhooks
+	// the joined document does not keep, so reportWebhookRefs can count the
+	// references into them in what the join keeps of it.
+	withheldWebhooks []documentContext
+	// dialectChanges holds, in document order, each later document whose
+	// dialect differs from the joined document's, so reportDialectChanges can
+	// warn for the ones whose schemas the join keeps.
+	dialectChanges []dialectChange
 	// deferred holds the collisions StrategyDeduplicateOrRename resolved by
 	// renaming, until the collapse decides which of those renames survive.
 	deferred []deferredRename
@@ -345,8 +353,10 @@ type deferredRename struct {
 
 	leftSource  string
 	rightSource string
-	line        int
-	column      int
+	// rightName is how a warning names the right document.
+	rightName string
+	line      int
+	column    int
 }
 
 // The JSON path sections a merged value can live at, used as the origin key's
@@ -449,6 +459,11 @@ type documentContext struct {
 
 // JoinParsed joins already parsed documents.
 //
+// The joined document declares the version the first document's openapi field
+// states (its ParseResult.Version when the field is empty, else its
+// OASVersion), and that one value decides what the joined document keeps of
+// every document.
+//
 // The documents are not modified. A schema whose references change is copied
 // before it is rewritten, which relies on the generated deep copy, so a document
 // assembled in Go whose pointer graph contains a cycle is not supported and
@@ -480,20 +495,20 @@ func (j *Joiner) JoinParsed(parsedDocs []parser.ParseResult) (*JoinResult, error
 	}
 
 	// Verify all documents are the same major version
-	baseVersion := parsedDocs[0].OASVersion
+	baseText, baseVersion := declaredVersion(parsedDocs[0])
 	var versionWarnings JoinWarnings
-	for _, doc := range parsedDocs[1:] {
-		if !j.versionsCompatible(baseVersion, doc.OASVersion) {
+	for i, doc := range parsedDocs[1:] {
+		docText, docVersion := declaredVersion(doc)
+		if !j.versionsCompatible(baseVersion, docVersion) {
 			return nil, fmt.Errorf("joiner: incompatible versions: %s (%s) and %s (%s) cannot be joined",
-				parsedDocs[0].SourcePath, parsedDocs[0].Version, doc.SourcePath, doc.Version)
+				sourceName(parsedDocs[0].SourcePath, 0), baseText, sourceName(doc.SourcePath, i+1), docText)
 		}
 
 		// Warn about minor version mismatches (e.g., 3.0.x with 3.1.x)
-		if baseVersion != doc.OASVersion && j.hasMinorVersionMismatch(baseVersion, doc.OASVersion) {
+		if baseVersion != docVersion && j.hasMinorVersionMismatch(baseVersion, docVersion) {
 			versionWarnings = append(versionWarnings, NewVersionMismatchWarning(
-				parsedDocs[0].SourcePath, parsedDocs[0].Version,
-				doc.SourcePath, doc.Version,
-				parsedDocs[0].Version))
+				sourceName(parsedDocs[0].SourcePath, 0), baseText,
+				sourceName(doc.SourcePath, i+1), docText, baseText))
 		}
 	}
 
@@ -506,7 +521,7 @@ func (j *Joiner) JoinParsed(parsedDocs []parser.ParseResult) (*JoinResult, error
 	case baseVersion.IsValid():
 		result, err = j.joinOAS3Documents(parsedDocs)
 	default:
-		return nil, fmt.Errorf("joiner: unsupported OpenAPI version: %s", parsedDocs[0].Version)
+		return nil, fmt.Errorf("joiner: unsupported OpenAPI version: %s", baseText)
 	}
 
 	// Add early warnings to result (prepend so they appear first)
@@ -603,11 +618,16 @@ func (j *Joiner) WriteResult(result *JoinResult, outputPath string) error {
 //   - All OAS 3.x versions (3.0.x, 3.1.x, 3.2.x) can be joined together
 //   - The joined document will use the OpenAPI version of the first input document
 //
-// Note: Joining documents with different minor versions (e.g., 3.0.3 + 3.1.0) is allowed
-// but may result in a document that uses features from the later version while declaring
-// an earlier version (or vice versa). Users should verify the joined document is valid
-// for its declared version. Future OAS versions with breaking changes may require
-// stricter compatibility checks.
+// Note: Joining documents with different minor versions (e.g., 3.0.3 + 3.1.0) is allowed.
+// What the declared version does not define is left out of the root, info, license,
+// servers and tags, as the package documentation describes under "Documents of Different
+// Versions" (#771), but values inside a path item, an operation or a schema, the
+// components.pathItems and components.mediaTypes maps, and the fields inside a components
+// entry (a security scheme, example, response, parameter, header, request body, link,
+// callback, path item or media type), are carried as written, so the joined document
+// may still use features of a later version than it declares (or the reverse): a 3.2
+// security scheme's deprecated, say, or an example's dataValue. Future OAS versions with
+// breaking changes may require stricter compatibility checks.
 func (j *Joiner) versionsCompatible(v1, v2 parser.OASVersion) bool {
 	// OAS 2.0 documents can only be joined with other 2.0 documents
 	if v1 == parser.OASVersion20 || v2 == parser.OASVersion20 {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/severity"
+	"github.com/erraggy/oastools/parser"
 )
 
 // WarningCategory identifies the type of warning.
@@ -78,6 +79,26 @@ const (
 	// WarnOverlayAction indicates an action of a pre-join, per-document or
 	// post-join overlay was skipped: its target matched no node, or it failed.
 	WarnOverlayAction WarningCategory = "overlay_action"
+	// WarnFieldNotInVersion indicates a document wrote a field the joined
+	// document's OAS version does not define, which the joined document does
+	// not carry: a field of the root (such as webhooks, jsonSchemaDialect or
+	// $self), of info, of a license, of a server or of a tag. It is also given
+	// for the references a document holds into webhooks the joined document
+	// does not carry, which name nothing in it. The package documentation
+	// lists the fields, under "Documents of Different Versions".
+	WarnFieldNotInVersion WarningCategory = "field_not_in_version"
+	// WarnFieldBeyondVersion indicates the joined document carries
+	// components.pathItems or components.mediaTypes, which its OAS version
+	// does not define. Such a map is carried whole, since any entry may be the
+	// target of a $ref. The message names the first ten entries in sorted
+	// order and counts the rest, and Context["names"] holds every entry.
+	WarnFieldBeyondVersion WarningCategory = "field_beyond_version"
+	// WarnDialectChanged indicates a later document's schemas are read in the
+	// joined document against another dialect than their own: its
+	// jsonSchemaDialect differs from the one the joined document keeps from the
+	// first document and was dropped, or it states none and the first's now
+	// governs them.
+	WarnDialectChanged WarningCategory = "dialect_changed"
 )
 
 // contextFirstFile and contextSecondFile are the Context keys naming the
@@ -96,7 +117,11 @@ type JoinWarning struct {
 	Path string
 	// Message is a human-readable description.
 	Message string
-	// SourceFile is the file that triggered the warning.
+	// SourceFile names the document that triggered the warning: its source
+	// path, or when it was given none, "document N", N being its position
+	// among the documents joined, counted from 0. It is empty for a warning
+	// that concerns no one input document, such as one about the joined
+	// document as a whole or about an action of a post-join overlay.
 	SourceFile string
 	// Line is the 1-based line number (0 if unknown).
 	Line int
@@ -266,6 +291,74 @@ func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, co
 	}
 }
 
+// newSelfNotInVersionWarning reports that dropped, the $self of secondFile, a
+// document of a version that has $self, is not kept because declared, the
+// version the joined document declares, has none.
+func newSelfNotInVersionWarning(dropped, declared, secondFile string, line, col int) *JoinWarning {
+	return &JoinWarning{
+		Category: WarnSelfDropped,
+		Path:     "$self",
+		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document declares OpenAPI %s, which has no $self "+
+			"(introduced in OpenAPI %s), and relative references in %s were written against the one dropped",
+			dropped, secondFile, declared, selfIntroduced, secondFile),
+		SourceFile: secondFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"dropped":          dropped,
+			"kept":             "",
+			"declared_version": declared,
+			"introduced_in":    selfIntroduced.String(),
+			contextSecondFile:  secondFile,
+		},
+	}
+}
+
+// newWebhookRefsWarning reports that sourceFile holds count references into
+// its webhooks, the first in sorted order being example, which name nothing
+// in the joined document, since declared, the version it declares, has no
+// webhooks.
+func newWebhookRefsWarning(example string, count int, declared, sourceFile string) *JoinWarning {
+	refs := fmt.Sprintf("reference '%s' in %s names", example, sourceFile)
+	if count != 1 {
+		refs = fmt.Sprintf("%d references in %s (the first is '%s') name", count, sourceFile, example)
+	}
+	return &JoinWarning{
+		Category: WarnFieldNotInVersion,
+		Path:     "webhooks",
+		Message: fmt.Sprintf("%s nothing in the joined document: it declares OpenAPI %s, which has no webhooks "+
+			"(introduced in OpenAPI %s), so the webhooks of %s are not kept", refs, declared, webhooksIntroduced, sourceFile),
+		SourceFile: sourceFile,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"example":          example,
+			"count":            count,
+			"declared_version": declared,
+			"introduced_in":    webhooksIntroduced.String(),
+		},
+	}
+}
+
+// newFieldBeyondVersionWarning reports that the joined document keeps names,
+// the entries of field, a components map, though declared, the version it
+// declares, comes before introduced, which defines the map.
+func newFieldBeyondVersionWarning(field string, names []string, declared string, introduced parser.OASVersion) *JoinWarning {
+	return &JoinWarning{
+		Category: WarnFieldBeyondVersion,
+		Path:     field,
+		Message: fmt.Sprintf("the joined document keeps %s %s, so that a $ref to one still names it, though it "+
+			"declares OpenAPI %s, which has no %s (introduced in OpenAPI %s)",
+			field, boundedList(names), declared, field, introduced),
+		Severity: severity.SeverityWarning,
+		Context: map[string]any{
+			"names":            names,
+			"declared_version": declared,
+			"introduced_in":    introduced.String(),
+		},
+	}
+}
+
 // NewRelativeRefsRebasedWarning creates a warning for a later document that has
 // no $self of its own and holds count relative references ($ref or
 // operationRef values, counted as the joiner's relativeRefs counts them), which
@@ -345,6 +438,61 @@ func NewUnrecognizedKeysDroppedWarning(keys []string, object, path, sourceFile s
 			"object": object,
 		},
 	}
+}
+
+// fieldNotInVersion describes what a WarnFieldNotInVersion warning reports.
+type fieldNotInVersion struct {
+	// subject names what is not kept, as the start of the message
+	// ("webhooks 'ping'", "summary and kind on tag 'pets'"), and plural says
+	// whether it takes "are".
+	subject string
+	plural  bool
+	// missing names what the declared version has no place for.
+	missing string
+	// path is the dot-joined path in sourceFile of what the warning is placed
+	// at: the field itself for a field of the root or of info or a license
+	// ("webhooks", "info.summary"), and the first object the message names
+	// for a field of the objects of a list ("tags[1]"). names lists everything
+	// the warning is about, in the message's order: the entries of a map, the
+	// value of a root field, the field of info or a license, or the objects of
+	// a list (a tag's name, a server's url). The message names the first
+	// namedInMessage of them and counts the rest.
+	path       string
+	names      []string
+	sourceFile string
+	// declared is the version the joined document declares, as written, and
+	// introduced the first version defining what is not kept.
+	declared     string
+	introduced   parser.OASVersion
+	line, column int
+}
+
+// newFieldNotInVersionWarning creates a WarnFieldNotInVersion warning.
+func newFieldNotInVersionWarning(f fieldNotInVersion) *JoinWarning {
+	verb := "is"
+	if f.plural {
+		verb = "are"
+	}
+	return &JoinWarning{
+		Category: WarnFieldNotInVersion,
+		Path:     f.path,
+		Message: fmt.Sprintf("%s of %s %s not kept: the joined document declares OpenAPI %s, which has no %s "+
+			"(introduced in OpenAPI %s)", f.subject, f.sourceFile, verb, f.declared, f.missing, f.introduced),
+		SourceFile: f.sourceFile,
+		Line:       f.line,
+		Column:     f.column,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"names":            f.names,
+			"declared_version": f.declared,
+			"introduced_in":    f.introduced.String(),
+		},
+	}
+}
+
+// quotedList quotes each name and separates them with commas.
+func quotedList(names []string) string {
+	return "'" + strings.Join(names, "', '") + "'"
 }
 
 // newSchemesNotStatedWarning reports the paths of sourceFile, in sorted order,

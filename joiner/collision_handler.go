@@ -285,7 +285,7 @@ func (j *Joiner) applySchemaResolution(p schemaResolutionParams) (bool, error) {
 	// Record message as warning if provided
 	if p.resolution.Message != "" {
 		line, col := j.getLocation(p.ctx.filePath, p.collision.JSONPath)
-		p.result.AddWarning(NewHandlerResolutionWarning(p.collision.JSONPath, p.resolution.Message, p.ctx.filePath, line, col))
+		p.result.AddWarning(NewHandlerResolutionWarning(p.collision.JSONPath, p.resolution.Message, p.ctx.name(), line, col))
 	}
 
 	schema, ok := p.collision.RightValue.(*parser.Schema)
@@ -318,14 +318,14 @@ func (j *Joiner) applySchemaResolution(p schemaResolutionParams) (bool, error) {
 		// Only the incoming document referenced the renamed schema.
 		p.result.scope.registerRight(p.ctx.docIndex, p.sourceName, newName)
 		line, col := j.getLocation(p.ctx.filePath, p.collision.JSONPath)
-		p.result.AddWarning(NewSchemaRenamedWarning(p.collision.Name, newName, p.label, p.ctx.filePath, line, col, false))
+		p.result.AddWarning(NewSchemaRenamedWarning(p.collision.Name, newName, p.label, p.ctx.name(), line, col, false))
 		j.recordCollisionEvent(p.result, p.collision.Name, p.collision.LeftSource, p.collision.RightSource, p.collision.ConfiguredStrategy, resolutionRenamed, newName)
 		return true, nil
 
 	case ResolutionDeduplicate:
 		// Keep left, discard right (treat as equivalent)
 		line, col := j.getLocation(p.ctx.filePath, p.collision.JSONPath)
-		p.result.AddWarning(NewSchemaDedupWarning(p.collision.Name, p.label, p.ctx.filePath, line, col))
+		p.result.AddWarning(NewSchemaDedupWarning(p.collision.Name, p.label, p.ctx.name(), line, col))
 		j.recordCollisionEvent(p.result, p.collision.Name, p.collision.LeftSource, p.collision.RightSource, p.collision.ConfiguredStrategy, resolutionDeduplicated, "")
 		return true, nil
 
@@ -374,7 +374,7 @@ func (j *Joiner) applyComponentResolution(p componentResolutionParams) (handled 
 	// Record message as warning if provided
 	if p.resolution.Message != "" {
 		line, col := j.getLocation(p.ctx.filePath, p.collision.JSONPath)
-		p.result.AddWarning(NewHandlerResolutionWarning(p.collision.JSONPath, p.resolution.Message, p.ctx.filePath, line, col))
+		p.result.AddWarning(NewHandlerResolutionWarning(p.collision.JSONPath, p.resolution.Message, p.ctx.name(), line, col))
 	}
 
 	switch p.resolution.Action {
@@ -395,7 +395,7 @@ func (j *Joiner) applyComponentResolution(p componentResolutionParams) (handled 
 	case ResolutionDeduplicate:
 		// Keep left, discard right (treat as equivalent)
 		line, col := j.getLocation(p.ctx.filePath, p.collision.JSONPath)
-		p.result.AddWarning(NewSchemaDedupWarning(p.collision.Name, string(p.collision.Type), p.ctx.filePath, line, col))
+		p.result.AddWarning(NewSchemaDedupWarning(p.collision.Name, string(p.collision.Type), p.ctx.name(), line, col))
 		j.recordCollisionEvent(p.result, p.collision.Name, p.collision.LeftSource, p.collision.RightSource, p.collision.ConfiguredStrategy, resolutionDeduplicated, "")
 		return true, false, nil
 
