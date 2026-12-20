@@ -24,9 +24,8 @@
 // exported Builder and ServerBuilder method after FromDocument, copying the
 // document and owning it. Every join schema strategy runs on the parsed filled
 // documents and the unresolved reference documents, and accept-left on the
-// rest; every generator layout (one file, split by count, by tag and by path)
-// runs on the parsed filled documents, and the split-by-count layout on the
-// rest. The documents fix, convert, join, overlay and the builder return, and
+// rest; the generator writes one file and split files for the parsed filled
+// documents, and split files for the rest. The documents fix, convert, join, overlay and the builder return, and
 // the diff result, are written as JSON and YAML. No call may panic or fail,
 // but for a join that refuses a collision. The default fixes, a join with a
 // document holding no blank entry, an overlay that does not touch them and a

@@ -49,9 +49,10 @@ type input struct {
 	// resolved document is the unresolved one with its references followed, so
 	// each runs one strategy.
 	every bool
-	// layouts runs every generator layout, which only the filled documents
-	// need: the generated code is formatted, which is the slow part, and the
-	// documents of references reach no layout the filled ones do not.
+	// layouts runs the one file layout beside the split one, which only the
+	// filled documents need: the generated code is formatted, which is the
+	// slow part, and the documents of references reach nothing in the one
+	// file layout the filled ones do not.
 	layouts bool
 }
 
@@ -446,15 +447,17 @@ func sweepDiff(t *testing.T, in input) {
 }
 
 func sweepGenerate(t *testing.T, in input) {
-	// Each layout takes one router, and the two routers alternate.
+	// The limits of 1 make the generator split its output, which is where it
+	// collects the types each operation uses from every media type. How the
+	// split groups operations (by tag, by path prefix or alphabetically)
+	// reads tags and path keys only, and is not varied here. Each layout
+	// takes one of the two routers.
 	layouts := map[string][]generator.Option{
 		"one file": {generator.WithServerRouter("stdlib")},
 		"split": {
 			generator.WithServerRouter("chi"),
 			generator.WithMaxOperationsPerFile(1), generator.WithMaxTypesPerFile(1), generator.WithMaxLinesPerFile(1),
 		},
-		"split by tag":  {generator.WithServerRouter("stdlib"), generator.WithSplitByTag(true), generator.WithMaxOperationsPerFile(1)},
-		"split by path": {generator.WithServerRouter("chi"), generator.WithSplitByPathPrefix(true), generator.WithMaxOperationsPerFile(1)},
 	}
 	{
 		for layout, opts := range layouts {
@@ -479,7 +482,7 @@ func sweepGenerate(t *testing.T, in input) {
 func sweepWalk(t *testing.T, in input) {
 	notPanics(t, "Walk", func() {
 		spec := in.fresh()
-		_ = walker.Walk(&spec, walkEverything()...)
+		require.NoError(t, walker.Walk(&spec, walkEverything()...))
 	})
 }
 
@@ -492,10 +495,14 @@ func sweepHTTPValidator(t *testing.T, in input) {
 			for _, method := range []string{http.MethodGet, http.MethodPost, "filledAdditionalOperations"} {
 				req := httptest.NewRequest(method, target, strings.NewReader(`{"filledProperties":{}}`))
 				req.Header.Set("Content-Type", "application/json")
-				_, _ = v.ValidateRequest(req)
-				_, _ = v.ValidateResponseData(req, http.StatusOK, http.Header{"Content-Type": {"application/json"}}, []byte(`{}`))
-				_, _ = v.ValidateResponseData(req, http.StatusCreated, http.Header{"Content-Type": {"application/json"}}, []byte(`{}`))
-				_, _ = v.ValidateResponseData(req, http.StatusNoContent, http.Header{}, nil)
+				_, err := v.ValidateRequest(req)
+				require.NoError(t, err)
+				_, err = v.ValidateResponseData(req, http.StatusOK, http.Header{"Content-Type": {"application/json"}}, []byte(`{}`))
+				require.NoError(t, err)
+				_, err = v.ValidateResponseData(req, http.StatusCreated, http.Header{"Content-Type": {"application/json"}}, []byte(`{}`))
+				require.NoError(t, err)
+				_, err = v.ValidateResponseData(req, http.StatusNoContent, http.Header{}, nil)
+				require.NoError(t, err)
 			}
 		}
 	})
