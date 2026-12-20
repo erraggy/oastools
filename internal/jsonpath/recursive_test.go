@@ -2,6 +2,7 @@ package jsonpath
 
 import (
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -27,15 +28,19 @@ func TestChainedDescendantsDoNotMultiplyWork(t *testing.T) {
 	p, err := Parse("$..*..*..*..*..*")
 	require.NoError(t, err)
 
-	start := time.Now()
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
 	got := p.Get(doc)
-	elapsed := time.Since(start)
+	runtime.ReadMemStats(&after)
 
 	// A scalar can repeat once per ancestor map, so the result is bounded by
 	// nodes x depth (about 45,000 here). Without de-duplication it grows with
 	// depth to the power of the number of descents.
 	assert.LessOrEqual(t, len(got), 50_000)
-	assert.Less(t, elapsed, 500*time.Millisecond, "unbounded repetition took tens of seconds here")
+	// The work is held to a count of allocations (about 222,000 here), which
+	// is the same on every machine, where elapsed time is not.
+	assert.Less(t, after.Mallocs-before.Mallocs, uint64(1_000_000), "unbounded repetition allocates without end here")
 }
 
 func TestRecursiveSegmentReturnsEachMapOnce(t *testing.T) {
