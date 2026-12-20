@@ -90,6 +90,29 @@ func TestCompareSchemasListsMapEntriesInKeyOrder(t *testing.T) {
 	}
 }
 
+// TestCompareSchemasOrdersTwoEntries covers the smallest map that has an order:
+// one entry is walked without sorting, and two must not be.
+func TestCompareSchemasOrdersTwoEntries(t *testing.T) {
+	build := func(typ string) *parser.Schema {
+		return &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{
+			"b": {Type: typ},
+			"a": {Type: typ},
+		}}
+	}
+	left, right := build("string"), build("integer")
+
+	for range 200 {
+		result := CompareSchemas(left, right, EquivalenceModeDeep)
+		require.Equal(t, []string{"properties.a.type", "properties.b.type"}, differencePaths(result))
+	}
+
+	one := func(typ string) *parser.Schema {
+		return &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{"only": {Type: typ}}}
+	}
+	result := CompareSchemas(one("string"), one("integer"), EquivalenceModeDeep)
+	assert.Equal(t, []string{"properties.only.type"}, differencePaths(result))
+}
+
 // TestCompareSchemasReportsASharedSchemaAtItsFirstKey covers one schema value
 // reached under two keys. The comparison visits a pair of schemas once, so the
 // difference inside it was reported under whichever key the map gave first.

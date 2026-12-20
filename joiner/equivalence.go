@@ -589,13 +589,25 @@ func compareSchemaEntries(
 	st *compareState,
 ) {
 	path.Field(field)
-	for _, name := range maputil.SortedKeys(left) {
-		// A nil entry needs no guard here: compareDeep checks its own operands and
-		// records at this path.
-		path.Key(name)
-		compareDeep(left[name], right[name], path, st)
-		path.Pop()
+	if len(left) == 1 {
+		// One entry has one order, and ranging it costs no list of names.
+		for name := range left {
+			compareSchemaEntry(name, left, right, path, st)
+		}
+	} else {
+		for _, name := range maputil.SortedKeys(left) {
+			compareSchemaEntry(name, left, right, path, st)
+		}
 	}
+	path.Pop()
+}
+
+// compareSchemaEntry compares the entry two schema maps hold under name.
+func compareSchemaEntry(name string, left, right map[string]*parser.Schema, path *docpath.Path, st *compareState) {
+	// A nil entry needs no guard here: compareDeep checks its own operands and
+	// records at this path.
+	path.Key(name)
+	compareDeep(left[name], right[name], path, st)
 	path.Pop()
 }
 
