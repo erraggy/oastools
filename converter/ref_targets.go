@@ -493,12 +493,6 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 
 	moved.quoteOriginals(result.Issues)
 
-	slices.SortFunc(lost, func(a, b lostRef) int {
-		if n := strings.Compare(a.Path, b.Path); n != 0 {
-			return n
-		}
-		return strings.Compare(a.Message, b.Message)
-	})
 	for _, issue := range lost {
 		if issue.located {
 			c.populateIssueLocation(&issue.ConversionIssue, issue.Path)
