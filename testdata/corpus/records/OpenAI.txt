@@ -99,7 +99,7 @@ output validate (not strict): errors 1345  warnings 1
   1 x error document: oas 3.0.3: '_' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
   1 x warning components: Enum value must be a string (found time.Time)
   sha256 of all 1346 lines 69ab43693193f68dbf248f544cac56b6820dc27bbfc1d5b16011b8cbcd1216f5
-order sha256 69ab43693193f68dbf248f544cac56b6820dc27bbfc1d5b16011b8cbcd1216f5
+order sha256 6e4e997241de5f0d04906fe092d0865b379e4fb6e5c802c1333b12099f7b1d8b
 
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
