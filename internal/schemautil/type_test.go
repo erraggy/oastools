@@ -196,3 +196,29 @@ func TestHasNullableExtension(t *testing.T) {
 		})
 	}
 }
+
+func TestTypeNames(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  any
+		want []string
+		ok   bool
+	}{
+		{name: "a name", typ: "string", want: []string{"string"}, ok: true},
+		{name: "an empty name", typ: "", want: []string{""}, ok: true},
+		{name: "a parsed list", typ: []any{"string", "null"}, want: []string{"string", "null"}, ok: true},
+		{name: "a list built in Go", typ: []string{"string", "null"}, want: []string{"string", "null"}, ok: true},
+		{name: "an empty list", typ: []any{}, want: []string{}, ok: true},
+		{name: "a list holding a number", typ: []any{"string", 1}},
+		{name: "a list holding null", typ: []any{nil}},
+		{name: "no type", typ: nil},
+		{name: "a number", typ: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := TypeNames(tt.typ)
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

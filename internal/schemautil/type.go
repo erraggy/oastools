@@ -41,6 +41,30 @@ func GetSchemaTypes(schema *parser.Schema) []string {
 	return nil
 }
 
+// TypeNames returns the names a value of `type` holds, and false for a value
+// that is neither a name nor a list of names. Unlike [GetSchemaTypes] it keeps
+// an empty name and refuses a list holding anything else, so two values can be
+// compared by what it returns. A []string is returned as held, not copied.
+func TypeNames(typ any) ([]string, bool) {
+	switch v := typ.(type) {
+	case string:
+		return []string{v}, true
+	case []string:
+		return v, true
+	case []any:
+		names := make([]string, len(v))
+		for i, item := range v {
+			name, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			names[i] = name
+		}
+		return names, true
+	}
+	return nil, false
+}
+
 // GetPrimaryType returns the first non-null type from a schema.
 // This is useful for OAS 3.1+ where type arrays may include "null".
 //

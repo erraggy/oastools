@@ -10,6 +10,7 @@ import (
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -1283,57 +1284,32 @@ func compareDeep(left, right *parser.Schema, path *docpath.Path, st *compareStat
 
 // Helper functions
 
+// equalTypes reports whether two values of `type` name the same types. From OAS
+// 3.1 the keyword is a name or a list of names, and a list of one name means
+// what the name alone means, so the two are compared as the names they hold,
+// in any order. A list is []any when parsed and may be []string when built in
+// Go. An absent type equals only an absent one, and a list holding anything but
+// a name equals nothing (#860).
 func equalTypes(left, right any) bool {
-	// Handle nil cases
-	if left == nil && right == nil {
-		return true
-	}
 	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	// Two names, the usual case, need no list.
+	if leftName, ok := left.(string); ok {
+		if rightName, ok := right.(string); ok {
+			return leftName == rightName
+		}
+	}
+
+	leftNames, ok := schemautil.TypeNames(left)
+	if !ok {
 		return false
 	}
-
-	// Handle string type
-	leftStr, leftIsStr := left.(string)
-	rightStr, rightIsStr := right.(string)
-	if leftIsStr && rightIsStr {
-		return leftStr == rightStr
+	rightNames, ok := schemautil.TypeNames(right)
+	if !ok {
+		return false
 	}
-
-	// Handle array type (OAS 3.1+)
-	leftArr, leftIsArr := left.([]string)
-	rightArr, rightIsArr := right.([]string)
-	if leftIsArr && rightIsArr {
-		return equalStringSlices(leftArr, rightArr)
-	}
-
-	// Handle any slice that might contain strings
-	leftIface, leftIsIface := left.([]any)
-	rightIface, rightIsIface := right.([]any)
-	if leftIsIface && rightIsIface {
-		if len(leftIface) != len(rightIface) {
-			return false
-		}
-		leftStrings := make([]string, len(leftIface))
-		rightStrings := make([]string, len(rightIface))
-		for i, v := range leftIface {
-			if s, ok := v.(string); ok {
-				leftStrings[i] = s
-			} else {
-				return false
-			}
-		}
-		for i, v := range rightIface {
-			if s, ok := v.(string); ok {
-				rightStrings[i] = s
-			} else {
-				return false
-			}
-		}
-		return equalStringSlices(leftStrings, rightStrings)
-	}
-
-	// Different types
-	return false
+	return equalStringSlices(leftNames, rightNames)
 }
 
 // equalXMLObjects compares two XML Objects field by field.
