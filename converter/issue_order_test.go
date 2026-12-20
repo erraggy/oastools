@@ -506,6 +506,47 @@ func TestSharedMediaTypeIsReportedAtEverySite(t *testing.T) {
 	}
 }
 
+// Two media types whose paths are written the same, one in a request body and
+// one in a response, each have their itemSchema reported: the request body's
+// report does not stand for the response's.
+func TestMediaTypesAtOneWrittenPathAreReportedApart(t *testing.T) {
+	const spec = `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /x.get.responses.200.content.a:
+    post:
+      requestBody:
+        content:
+          b: {itemSchema: {type: string}}
+      responses:
+        "200": {description: ok}
+  /x:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            a.post.requestBody.content.b: {itemSchema: {type: string}}
+`
+	const written = "paths./x.get.responses.200.content.a.post.requestBody.content.b"
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	for range 50 {
+		res, err := New().ConvertParsed(*parsed, "2.0")
+		require.NoError(t, err)
+		var got []string
+		for _, issue := range res.Issues {
+			if strings.Contains(issue.Message, "itemSchema") {
+				got = append(got, issue.Path+"|"+issue.Message)
+			}
+		}
+		assert.Equal(t, []string{
+			written + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 2.0",
+			written + ".itemSchema|RequestBody itemSchema is dropped",
+		}, got)
+	}
+}
+
 // Issues at one path with one message are ordered by severity, then context,
 // file, line and column. Each issue differs from the next in one of these, and
 // the fields after it would order the two the other way.

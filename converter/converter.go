@@ -170,11 +170,13 @@ type Converter struct {
 	// moved is the deep $refs of the conversion in progress, nil when it has
 	// none.
 	moved *movedRefs
-	// reportedMedia holds the paths of the request body media types whose OAS
-	// 3.2 fields the conversion to OAS 2.0 in progress has reported as dropped.
-	// A path rather than the object, since one built in Go may be shared with a
-	// site whose fields are not reported that way.
-	reportedMedia map[string]bool
+	// reportedMedia holds the request body media types whose OAS 3.2 fields the
+	// conversion to OAS 2.0 in progress has reported as dropped, each as the
+	// object and the path it was reported at. The path, since one built in Go
+	// may be shared with a site whose fields are not reported that way; the
+	// object, since a written path does not mark where each key ends, so two
+	// media types at different places can be written the same.
+	reportedMedia map[reportedMediaAt]bool
 	// deep reads what the deep $refs of the conversion in progress name, nil when
 	// it has none.
 	deep *deepTargets
@@ -688,6 +690,12 @@ func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
 		issue.Column = loc.Column
 		issue.File = loc.File
 	}
+}
+
+// reportedMediaAt is a media type object and the path it is reported at.
+type reportedMediaAt struct {
+	media *parser.MediaType
+	path  string
 }
 
 // sortIssues puts a conversion's issues in the order ConvertParsed returns
