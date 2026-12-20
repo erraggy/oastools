@@ -274,6 +274,46 @@ func Example_schemaGeneration() {
 	// Has Address schema: true
 }
 
+// Example_fromOwnedDocument demonstrates building on a document the caller
+// gives up, which skips the copy FromDocument otherwise takes.
+func Example_fromOwnedDocument() {
+	// In real code this is a parsed document nothing else reads afterwards.
+	parsed := &parser.OAS3Document{
+		OpenAPI: "3.1.0",
+		Info:    &parser.Info{Title: "Existing API", Version: "1.0.0"},
+		Paths: parser.Paths{
+			"/existing": &parser.PathItem{
+				Get: &parser.Operation{
+					OperationID: "existingOperation",
+					Responses: &parser.Responses{
+						Codes: map[string]*parser.Response{"200": {Description: "OK"}},
+					},
+				},
+			},
+		},
+	}
+
+	spec := builder.FromDocument(parsed, builder.WithOwnedDocument(true))
+	spec.AddOperation(http.MethodGet, "/health",
+		builder.WithOperationID("healthCheck"),
+		builder.WithResponse(http.StatusOK, struct {
+			Status string `json:"status"`
+		}{}),
+	)
+
+	doc, err := spec.BuildOAS3()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Paths: %d\n", len(doc.Paths))
+	// The builder worked on the given document itself.
+	fmt.Printf("Given document has /health: %v\n", parsed.Paths["/health"] != nil)
+	// Output:
+	// Paths: 2
+	// Given document has /health: true
+}
+
 // Example_fromDocument demonstrates modifying an existing document.
 func Example_fromDocument() {
 	// Create an existing document (in real code, this would be parsed from a file)
