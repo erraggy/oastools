@@ -1281,5 +1281,5 @@ actions:
     remove: true
 `))
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "already set")
+	assert.ErrorContains(t, err, "already defined")
 }

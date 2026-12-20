@@ -15,6 +15,9 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
+// strTag is the YAML tag of a string scalar.
+const strTag = "!!str"
+
 // maxReportedKeys is how many repeated keys an error names before it stops
 // looking.
 const maxReportedKeys = 10
@@ -86,6 +89,51 @@ func Unmarshal(data []byte, out any) error {
 // into, needs the library's check as well.
 func DecodeTextKeys(root *yaml.Node, out *map[string]any) error {
 	return root.Load(out, yaml.WithUniqueKeys(false))
+}
+
+// TextKey returns the key to decode in place of key so that it is read as the
+// text the document wrote, and whether key is null, which has no text and is
+// returned as it is. Decoding a mapping as written turns the key `0x1F` into 31
+// and `1.10` into 1.1, and gives a mapping with an unquoted `200:` key the type
+// map[any]any.
+//
+// A scalar key that is not a string or a merge key is marked as a string: in
+// place when nothing else can name the node, and on a copy when it has an anchor
+// or is an alias, since an alias elsewhere may name that scalar as a value. The
+// copy is placed where the key is written. A key that is no scalar is returned
+// as it is.
+func TextKey(key *yaml.Node) (text *yaml.Node, null bool) {
+	// A string key, the common case, is answered here, in a form small enough
+	// for the compiler to inline into the caller's loop.
+	text = key
+	if key.Tag != strTag {
+		text, null = textKey(key)
+	}
+	return
+}
+
+func textKey(key *yaml.Node) (text *yaml.Node, null bool) {
+	scalar := key
+	if scalar.Kind == yaml.AliasNode && scalar.Alias != nil {
+		scalar = scalar.Alias
+	}
+	if scalar.Kind != yaml.ScalarNode {
+		return key, false
+	}
+	switch scalar.ShortTag() {
+	case "!!null":
+		return key, true
+	case strTag, "!!merge":
+		return key, false
+	}
+	if scalar.Anchor == "" {
+		scalar.Tag = strTag
+		return key, false
+	}
+	copied := *scalar
+	copied.Tag, copied.Anchor = strTag, ""
+	copied.Line, copied.Column = key.Line, key.Column
+	return &copied, false
 }
 
 // UniqueKeys returns a *DuplicateKeyError when a mapping under root holds a key
