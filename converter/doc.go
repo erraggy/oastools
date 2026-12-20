@@ -109,11 +109,11 @@
 // becomes. A discriminator converted to the OAS 2.0 string form is the exception:
 // that form is a bare string with nowhere to hold them, and the drop is reported.
 //
-// A key the source version does not define is carried the same way, unless the
-// object it would land on defines a field of that name. That key is left out
-// with a warning, and the converted field is what the output holds:
+// Any other key the parser has no field for on the source object is carried
+// the same way, unless the object it would land on has a field of that name.
+// That key is left out with a warning, and the converted field is what the
+// output holds. In an OAS 2.0 operation:
 //
-//	swagger: "2.0"
 //	parameters:
 //	  - name: tags
 //	    in: query

@@ -56,7 +56,7 @@ securityDefinitions:
 `,
 			target: "2.0",
 			issues: map[string]string{
-				"securityDefinitions": "Key 'securityDefinitions' is left out: an OAS 3.0.3 document defines no such field, and the OAS 2.0 document it becomes does",
+				"securityDefinitions": "Key 'securityDefinitions' is left out: it is no field of an OAS 3.0.3 document, and would be read as a field of the OAS 2.0 document it becomes",
 			},
 			kept: []string{"real", "apiKey"},
 			gone: []string{"ghost"},
@@ -86,14 +86,14 @@ paths: {}
 `,
 			target: "2.0",
 			issues: map[string]string{
-				"host":        "Key 'host' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
-				"basePath":    "Key 'basePath' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
-				"schemes":     "Key 'schemes' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
-				"consumes":    "Key 'consumes' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
-				"produces":    "Key 'produces' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
-				"definitions": "Key 'definitions' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
-				"parameters":  "Key 'parameters' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
-				"responses":   "Key 'responses' is left out: an OAS 3.1.0 document defines no such field, and the OAS 2.0 document it becomes does",
+				"host":        "Key 'host' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"basePath":    "Key 'basePath' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"schemes":     "Key 'schemes' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"consumes":    "Key 'consumes' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"produces":    "Key 'produces' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"definitions": "Key 'definitions' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"parameters":  "Key 'parameters' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"responses":   "Key 'responses' is left out: it is no field of an OAS 3.1.0 document, and would be read as a field of the OAS 2.0 document it becomes",
 			},
 			kept: []string{"real.example.com", "/v1", "Real"},
 			gone: []string{"ghost", "Ghost"},
@@ -119,11 +119,11 @@ paths: {}
 `,
 			target: "3.2.0",
 			issues: map[string]string{
-				"components":        "Key 'components' is left out: an OAS 2.0 document defines no such field, and the OAS 3.2.0 document it becomes does",
-				"servers":           "Key 'servers' is left out: an OAS 2.0 document defines no such field, and the OAS 3.2.0 document it becomes does",
-				"webhooks":          "Key 'webhooks' is left out: an OAS 2.0 document defines no such field, and the OAS 3.2.0 document it becomes does",
-				"jsonSchemaDialect": "Key 'jsonSchemaDialect' is left out: an OAS 2.0 document defines no such field, and the OAS 3.2.0 document it becomes does",
-				"$self":             "Key '$self' is left out: an OAS 2.0 document defines no such field, and the OAS 3.2.0 document it becomes does",
+				"components":        "Key 'components' is left out: it is no field of an OAS 2.0 document, and would be read as a field of the OAS 3.2.0 document it becomes",
+				"servers":           "Key 'servers' is left out: it is no field of an OAS 2.0 document, and would be read as a field of the OAS 3.2.0 document it becomes",
+				"webhooks":          "Key 'webhooks' is left out: it is no field of an OAS 2.0 document, and would be read as a field of the OAS 3.2.0 document it becomes",
+				"jsonSchemaDialect": "Key 'jsonSchemaDialect' is left out: it is no field of an OAS 2.0 document, and would be read as a field of the OAS 3.2.0 document it becomes",
+				"$self":             "Key '$self' is left out: it is no field of an OAS 2.0 document, and would be read as a field of the OAS 3.2.0 document it becomes",
 			},
 			kept: []string{"real.example.com", "Real"},
 			gone: []string{"ghost", "Ghost"},
@@ -157,9 +157,9 @@ paths:
 `,
 			target: "3.0.3",
 			issues: map[string]string{
-				"paths./a.get.parameters[0].items.description":         "Key 'description' is left out: an OAS 2.0 Items Object defines no such field, and the Schema Object it becomes does",
-				"paths./a.get.parameters[0].items.properties":          "Key 'properties' is left out: an OAS 2.0 Items Object defines no such field, and the Schema Object it becomes does",
-				"paths./a.get.responses.200.headers.X-A.items.example": "Key 'example' is left out: an OAS 2.0 Items Object defines no such field, and the Schema Object it becomes does",
+				"paths./a.get.parameters[0].items.description":         "Key 'description' is left out: it is no field of an OAS 2.0 Items Object, and would be read as a field of the Schema Object it becomes",
+				"paths./a.get.parameters[0].items.properties":          "Key 'properties' is left out: it is no field of an OAS 2.0 Items Object, and would be read as a field of the Schema Object it becomes",
+				"paths./a.get.responses.200.headers.X-A.items.example": "Key 'example' is left out: it is no field of an OAS 2.0 Items Object, and would be read as a field of the Schema Object it becomes",
 			},
 			kept: []string{"string", "integer"},
 			gone: []string{"ghost"},
@@ -185,8 +185,8 @@ paths:
 `,
 			target: "3.0.3",
 			issues: map[string]string{
-				"paths./a.post.requestBody.properties.f.title":    "Key 'title' is left out: an OAS 2.0 formData parameter defines no such field, and the Schema Object it becomes does",
-				"paths./a.post.requestBody.properties.f.readOnly": "Key 'readOnly' is left out: an OAS 2.0 formData parameter defines no such field, and the Schema Object it becomes does",
+				"paths./a.post.requestBody.properties.f.title":    "Key 'title' is left out: it is no field of an OAS 2.0 formData parameter, and would be read as a field of the Schema Object it becomes",
+				"paths./a.post.requestBody.properties.f.readOnly": "Key 'readOnly' is left out: it is no field of an OAS 2.0 formData parameter, and would be read as a field of the Schema Object it becomes",
 			},
 			kept: []string{"x-kept", "carried"},
 			gone: []string{"ghost", "readOnly"},
@@ -211,7 +211,7 @@ paths:
 `,
 			target: "3.0.3",
 			issues: map[string]string{
-				"paths./a.post.requestBody.properties.f.title": "Key 'title' is left out: an OAS 2.0 formData parameter defines no such field, and the Schema Object it becomes does",
+				"paths./a.post.requestBody.properties.f.title": "Key 'title' is left out: it is no field of an OAS 2.0 formData parameter, and would be read as a field of the Schema Object it becomes",
 			},
 			kept: []string{"x-kept", "carried"},
 			gone: []string{"ghost"},
@@ -238,10 +238,10 @@ paths:
 `,
 			target: "2.0",
 			issues: map[string]string{
-				"paths./a.post.requestBody.name":             "Key 'name' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
-				"paths./a.post.requestBody.in":               "Key 'in' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
-				"paths./a.post.requestBody.type":             "Key 'type' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
-				"paths./a.post.requestBody.collectionFormat": "Key 'collectionFormat' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
+				"paths./a.post.requestBody.name":             "Key 'name' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
+				"paths./a.post.requestBody.in":               "Key 'in' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
+				"paths./a.post.requestBody.type":             "Key 'type' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
+				"paths./a.post.requestBody.collectionFormat": "Key 'collectionFormat' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
 			},
 			kept: []string{`body`, "x-kept", "carried"},
 			gone: []string{"ghost"},
@@ -273,11 +273,11 @@ paths:
 `,
 			target: "2.0",
 			issues: map[string]string{
-				"components.requestBodies.Body.in": "Key 'in' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
+				"components.requestBodies.Body.in": "Key 'in' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
 				// An alias is written as a copy of its target, which leaves the key out too.
-				"components.requestBodies.Alias.in":   "Key 'in' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
-				"components.requestBodies.Alias.type": "Key 'type' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
-				"paths./a.post.requestBody.name":      "Key 'name' is left out: an OAS 3.0.3 Request Body Object defines no such field, and the body parameter it becomes does",
+				"components.requestBodies.Alias.in":   "Key 'in' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
+				"components.requestBodies.Alias.type": "Key 'type' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
+				"paths./a.post.requestBody.name":      "Key 'name' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
 			},
 			kept: []string{"x-kept", "carried"},
 			gone: []string{"ghost"},
@@ -446,6 +446,59 @@ paths:
           in: body
           schema: {type: object}
           %s: ghost
+      responses:
+        "200": {description: ok}
+`,
+		},
+		{
+			name: "OAS 3 request body component", target: "2.0", keys: fieldKeys(&parser.Parameter{}),
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+components:
+  requestBodies:
+    Body:
+      content:
+        application/json:
+          schema: {type: object}
+      %s: ghost
+paths: {}
+`,
+		},
+		{
+			name: "OAS 3 request body alias", target: "2.0", keys: fieldKeys(&parser.Parameter{}),
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+components:
+  requestBodies:
+    Body:
+      content:
+        application/json:
+          schema: {type: object}
+    Alias:
+      $ref: '#/components/requestBodies/Body'
+      %s: ghost
+paths: {}
+`,
+		},
+		{
+			name: "OAS 3 request body reference", target: "2.0", keys: fieldKeys(&parser.Parameter{}),
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+components:
+  requestBodies:
+    Body:
+      content:
+        application/json:
+          schema: {type: object}
+paths:
+  /a:
+    post:
+      requestBody:
+        $ref: '#/components/requestBodies/Body'
+        %s: ghost
       responses:
         "200": {description: ok}
 `,

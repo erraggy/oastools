@@ -12,8 +12,10 @@ import (
 // about to be the Extra of an object of another type, which may define as a
 // field what the source's type left unknown (#876).
 //
-// declares is the target type's parser.Declares. source and target name the two
-// objects in the message, and path is the source object's.
+// declares is the target type's parser.Declares, which answers for the type in
+// every version, so a key is left out even where the target version lacks the
+// field: the document would be read with it all the same. source and target
+// name the two objects in the message, and path is the source object's.
 func (c *Converter) leaveOutTargetFields(extra map[string]any, declares func(string) bool, result *ConversionResult, path, source, target string) {
 	var found bool
 	for key := range extra {
@@ -35,7 +37,7 @@ func (c *Converter) leaveOutTargetFields(extra map[string]any, declares func(str
 			keyPath = path + "." + key
 		}
 		c.addIssueWithContext(result, keyPath,
-			fmt.Sprintf("Key '%s' is left out: %s defines no such field, and %s it becomes does", key, source, target),
+			fmt.Sprintf("Key '%s' is left out: it is no field of %s, and would be read as a field of %s it becomes", key, source, target),
 			"Remove the key, or rename it to an 'x-' extension to have it carried")
 	}
 }
