@@ -53,7 +53,8 @@ All parser types include generated `DeepCopy()` methods for safe document mutati
 
 ```go
 // Safe mutation without affecting the original
-copy := result.OAS3Document.DeepCopy()
+doc, _ := result.OAS3Document()
+copy := doc.DeepCopy()
 copy.Info.Title = "Modified API"
 ```
 
@@ -72,6 +73,13 @@ import (
 
 result, err := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
 if err != nil {
+    log.Fatal(err)
+}
+
+// During a parse a $ref that cannot be resolved is a warning.
+// Driving the resolver directly returns the error itself.
+resolver := parser.NewRefResolver("/srv/specs", 0, 0, 0) // 0 means the default limit
+if err := resolver.ResolveAllRefs(result.Data); err != nil {
     // Check error category with errors.Is()
     if errors.Is(err, oaserrors.ErrPathTraversal) {
         log.Fatal("Security: path traversal attempt blocked")
@@ -94,8 +102,9 @@ Protect against resource exhaustion with configurable limits:
 ```go
 result, err := parser.ParseWithOptions(
     parser.WithFilePath("api.yaml"),
+    parser.WithResolveRefs(true),         // The $ref limits apply only when resolving
     parser.WithMaxRefDepth(50),           // Max $ref nesting (default: 100)
-    parser.WithMaxCachedDocuments(200),   // Max cached external docs (default: 100)
+    parser.WithMaxCachedDocuments(200),   // Max external documents that load (default: 100)
     parser.WithMaxFileSize(20*1024*1024), // Max file size in bytes (default: 10MB)
 )
 ```

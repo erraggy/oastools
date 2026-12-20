@@ -107,7 +107,8 @@ func defaultCompareOptions(mode EquivalenceMode) CompareOptions {
 	return CompareOptions{Mode: mode, Docs: EquivalenceDocsInclude}
 }
 
-// EquivalenceResult contains the outcome of schema comparison
+// EquivalenceResult contains the outcome of schema comparison. Differences
+// under a map of schemas (properties, $defs) are listed in the order of its keys.
 type EquivalenceResult struct {
 	Equivalent  bool
 	Differences []SchemaDifference

@@ -73,6 +73,14 @@ actions:
 
 An update holding a null key (`~: value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 
+The actions are applied to the document's JSON form, so `ApplyParsed` and `DryRun` refuse a document holding a number JSON cannot write:
+
+```yaml
+components:
+  schemas:
+    Reading: {type: number, example: .nan}   # .inf and -.inf likewise
+```
+
 ### Dry-Run Mode
 
 See also: [Dry-run example](https://pkg.go.dev/github.com/erraggy/oastools/overlay#example-package-DryRun) on pkg.go.dev

@@ -71,6 +71,11 @@ validator reads some undefined keys from `Extra` to report them, such as
 A key is matched exactly as written. `MaxLength` is not `maxLength`: it sets no
 field and is kept in `Extra`.
 
+Before moving an `Extra` map onto another parser type, drop each key that type
+has a field for. `parser.Declares[parser.Schema](key)` answers for `OAS2Document`,
+`OAS3Document`, `Parameter` and `Schema`, matching the field's name in any letter
+case, as `encoding/json` does when the output is read back.
+
 The types' own `UnmarshalJSON` and `UnmarshalYAML` methods, which
 `json.Unmarshal` or `yaml.Unmarshal` into a parser type reaches, keep the same
 keys. They are not a parse, though, and each library applies its own rules to
@@ -593,6 +598,15 @@ docCopy.Info.Title = "Modified API"
 
 // Original unchanged
 fmt.Println(doc.Info.Title) // Original title
+```
+
+A map entry written with no value keeps its key in a parse and in a copy, so check for nil when ranging a map of pointers:
+
+```yaml
+components:
+  schemas:
+    Pet: {type: object}
+    Draft:          # doc.Components.Schemas["Draft"] is nil
 ```
 
 ### Copying Individual Fields

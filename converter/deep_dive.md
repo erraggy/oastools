@@ -70,6 +70,7 @@ The converter follows these principles:
 - Links
 - TRACE HTTP method
 - Cookie parameters
+- Security schemes OAS 2.0 cannot define (`http` other than `basic`, `openIdConnect`, `mutualTLS`, an `apiKey` in a cookie): the scheme is dropped, and each requirement naming it is kept and reported as critical
 - Servers at more than one host or basePath, and server variables (written at their defaults; the list is kept under `x-servers`)
 - Content negotiation complexity
 - Schema keywords: `writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
@@ -566,6 +567,19 @@ The OAS 2.0 Path Item Object has no `summary`, `description` or `servers`. The f
 A local `$ref` may name something inside a component or a path, such as `#/definitions/Pair/items/0` or `#/paths/~1pets/get/responses/200/schema`. Conversion moves much of what such a pointer goes through, and the `$ref` is rewritten to wherever its target ends up: a tuple position under `prefixItems`, a response schema under its media type, a parameter at its new place in the list.
 
 A target the output does not hold (a dropped tuple position, a media type that was not kept, a parameter that became a request body) is reported as a critical issue. The `$ref` is then emptied, except that a parameter is removed from its list and a response is given a placeholder description. A `$ref` that named nothing in the source is left as it was apart from its component prefix (between 2.0 and 3.x a Path Item's is dropped, as above). A document built in Go that holds a cycle, or shares path items without bound, cannot be copied, so converting it returns an error. A rewritten pointer is percent-encoded where a URI fragment requires it, so `{id}` in a path template becomes `%7Bid%7D`.
+
+### Keys the Source Version Does Not Define
+
+A key the parser has no field for is carried to the object it becomes, unless that object has a field of the same name (in any letter case). Then the key is left out with a warning, and the converted field is what the output holds:
+
+```yaml
+# OAS 2.0 query parameter, converted to 3.x
+items:
+  type: string
+  description: One tag   # no field of an OAS 2.0 Items Object, but a field of the Schema it becomes
+```
+
+Rename such a key to an `x-` extension to have it carried.
 
 ### OAS 3.0 -> OAS 2.0
 
@@ -1113,7 +1127,7 @@ actions:
 | `WithFilePath(path)` | Path to specification file |
 | `WithParsed(result)` | Pre-parsed ParseResult |
 | `WithTargetVersion(v)` | Target OAS version (e.g., "3.0.3", "2.0") |
-| `WithStrictMode(bool)` | Fail on critical issues |
+| `WithStrictMode(bool)` | Return an error on any critical issue or warning |
 | `WithIncludeInfo(bool)` | Include info-level issues |
 | `WithPreConversionOverlayFile(path)` | Overlay to apply before conversion |
 | `WithPostConversionOverlayFile(path)` | Overlay to apply after conversion |
@@ -1122,7 +1136,7 @@ actions:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `StrictMode` | `bool` | `false` | Return error on critical issues |
+| `StrictMode` | `bool` | `false` | Return an error on any critical issue or warning |
 | `IncludeInfo` | `bool` | `true` | Include info-level issues in result |
 
 ### ConversionResult Fields
@@ -1131,7 +1145,7 @@ actions:
 |-------|------|-------------|
 | `Document` | `any` | Converted document (`OAS2Document` or `OAS3Document`) |
 | `TargetVersion` | `string` | Target OAS version string |
-| `Issues` | `[]ConversionIssue` | All conversion issues |
+| `Issues` | `[]ConversionIssue` | All conversion issues, sorted by path, then message (`parameters[2]` before `parameters[10]`) |
 | `CriticalCount` | `int` | Number of critical issues |
 | `WarningCount` | `int` | Number of warnings |
 | `InfoCount` | `int` | Number of info items |

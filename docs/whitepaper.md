@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.74.1<br>
+**Current as of:** v1.75.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -283,7 +283,7 @@ Structure checks (required fields, status code keys, duplicate operation IDs) ru
 
 Reads go through `os.OpenRoot` on that directory, so neither `../` nor a symlink can reach a file outside it.
 
-**A circular reference** is inlined until it would repeat. With `Node.next` pointing back at `Node`, `next` becomes a copy of `Node`, and the `$ref` stays in that copy's own `next`. The non-circular references resolve normally, and `Warnings` says circular references were found.
+**A circular reference** is inlined until it would repeat: the `$ref` that closes a cycle is left as written. With `Node.next` pointing back at `Node`, a use of `Node` becomes `Node` with `next` still the `$ref`, and `components.schemas.Node` itself gets one copy at `next`. The non-circular references resolve normally, and `Warnings` says circular references were found. The result depends on the document alone, never on map order.
 
 **Limits.** Resolution and input reading are bounded:
 
@@ -292,10 +292,10 @@ Reads go through `os.OpenRoot` on that directory, so neither `../` nor a symlink
 | Input size of the document being parsed (file, URL, reader or bytes) | 100 MiB | `WithMaxInputSize` |
 | Size of a file or URL a `$ref` names | 10 MiB | `WithMaxFileSize` |
 | Depth of nested `$ref` resolution | 100 | `WithMaxRefDepth` |
-| External documents cached in one parse | 100 | `WithMaxCachedDocuments` |
-| Values resolution may walk | 5,000,000 | `WithMaxResolvedNodes` |
+| Distinct external documents that load (a failed one is not counted) | 100 | `WithMaxCachedDocuments` |
+| Values a resolved document may hold | 5,000,000 | `WithMaxResolvedNodes` |
 
-Inlining copies a target at every use, so a few kilobytes of references can expand exponentially. Past `MaxResolvedNodes` the document is returned with its references unresolved and a warning. A `$ref` that exceeds the depth, file size or cache limit is left as written with a warning; only the primary document's input size returns an error.
+Inlining copies a target at every use, so a few kilobytes of references can expand exponentially. Past `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocuments` the whole document is returned exactly as written, with one warning naming the limit; it is never partly inlined. A `$ref` whose file is too large or fails to load is left as written with a warning. Only the primary document's input size returns an error.
 
 ### 4.3 How a Parse Decodes
 
@@ -308,7 +308,7 @@ Every parse follows the same path:
 What that means for a user:
 
 - **`Extra` keeps every unknown key.** Each parser type's `Extra` map holds every key the type has no field for, `x-` extensions and any other key alike, and both are written back on output. `Responses` is the exception: its other keys are responses.
-- **A blank entry keeps its key.** `components.responses.NotFound:` with no value is still a key, with a nil value.
+- **A blank entry keeps its key.** `components.responses.NotFound:` with no value is still a key, with a nil value. `DeepCopy` keeps it too, so code ranging a map of pointers, from a parse or a copy, checks for nil.
 - **An empty value the author wrote is kept.** `security: []` on an operation (no security) is not the same as a missing `security` (inherit the root's), and `paths: {}` is how a document with no paths stays valid. Both survive a round trip.
 - **Large integers are exact.** A JSON integer of 2^53 or more in an integer field is read again from its digits, so `maxLength: 9007199254740993` is not rounded. `3.0` and `1e1` in an integer field are the integers 3 and 10.
 - **An unquoted `info.version`** such as `version: 1.0` is read as the text written, with a warning.
@@ -347,7 +347,7 @@ for path, item := range doc.Paths {
 ### 4.5 Working with Documents
 
 - **`DocumentAccessor`** (`result.AsAccessor()`) reads the fields OAS 2.0 and 3.x share without a type switch: `GetInfo`, `GetPaths`, `GetTags`, `GetSecurity`, `GetExternalDocs`, `GetSchemas`, `GetSecuritySchemes`, `GetParameters`, `GetResponses`, `GetVersion`, `GetVersionString` and `SchemaRefPrefix` (`#/definitions/` or `#/components/schemas/`). The maps it returns are the document's own.
-- **`DeepCopy()`** is generated for every parser type and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, and every `Extra` key. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
+- **`DeepCopy()`** is generated for every parser type and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, every `Extra` key, and a map key written with no value. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
 - **`Equals()`** on `OAS2Document`, `OAS3Document`, `Schema` and `ParseResult` compares structure. `ParseResult.Equals` ignores load metadata (path, format, timing, errors); `DocumentEquals` ignores the version too.
 - **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling.
 
@@ -381,7 +381,7 @@ The validator checks a document against the OAS version it declares and returns 
 
 `ValidationResult` holds `Valid`, `Errors`, `Warnings`, their counts, the version and the validated `Document`. `ValidationError` is an alias for the shared `issues.Issue` type: `Path`, `Message`, `Severity`, `Field`, `Value`, `SpecRef`, `Line`, `Column`, `File`, `Context` and `OperationContext`. Both types live in `internal/` packages, so a caller reads the fields and methods but cannot import them. The severity type has four levels shared across packages (Info, Warning, Error, Critical); the validator reports errors and warnings.
 
-`Errors` and `Warnings` are each sorted by path, then message, so two runs over the same document print the same report. `OperationContext` names the method, path and operationId an issue belongs to; for an issue in a reusable component it says how many operations reach it, or that none does. Parser errors appear as validation errors at the path `document`.
+`Errors` and `Warnings` are each sorted by path, then message, with list entries in index order (`parameters[2]` before `parameters[10]`), so two runs over the same document print the same report. `OperationContext` names the method, path and operationId an issue belongs to; for an issue in a reusable component it says how many operations reach it, or that none does. Parser errors appear as validation errors at the path `document`.
 
 ### 5.2 What It Checks
 
@@ -526,7 +526,7 @@ See the [fixer deep dive](packages/fixer.md) for the naming strategies, stub con
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/converter) | [Deep Dive](packages/converter.md)
 
-The converter rewrites a document for another OAS version: OAS 2.0 to any of 3.0.0 through 3.2.1, any OAS 3.x to 2.0, and between OAS 3.x versions in either direction. It returns the converted document with a list of issues, each with a path, a message and a severity.
+The converter rewrites a document for another OAS version: OAS 2.0 to any of 3.0.0 through 3.2.1, any OAS 3.x to 2.0, and between OAS 3.x versions in either direction. It returns the converted document with a list of issues sorted by path, then message, each with a path, a message and a severity.
 
 ### 7.1 Reported Losses
 
@@ -585,6 +585,8 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 ```
 
 Info fields the target lacks (`info.summary`, `license.identifier` below 3.1) are removed from the output with a Warning. A source without `paths` gains an empty one when the target is 3.0. Validate the result against the target version before using it.
+
+**Keys the source version does not define.** A key the parser has no field for is carried, unless the object it becomes has a field of that name (a root `securityDefinitions` in a 3.x source going to 2.0). Then it is left out with a Warning.
 
 **Copies, not shared objects.** What the converter builds is a copy: Info, tags, external docs, security requirements, response headers, OAuth scope maps, extensions and schema values such as `default` and `enum`, so a write to the converted document does not reach the source. Between OAS 3.x versions the whole document is deep-copied. The one exception is a conversion to the source's own version, which returns the source document itself, with an Info issue.
 
@@ -654,6 +656,8 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 **Root and components extensions** are merged key by key. Equal values are not a collision; differing values follow `ExtensionStrategy` (`accept-left`, `accept-right` or `fail`). An OAS 3.2 `$self` is taken from the first document, and a later document whose `$self` differs, or whose relative references would resolve against the joined `$self` instead of its own location, gets a warning. A key on the root or on `components` that the specification does not define and that does not begin with `x-` is not carried, and a warning names it (`WarnUnrecognizedKeysDropped`).
 
+**Version and presence.** The joined document declares the first document's version and leaves out what that version does not define (`webhooks` and `jsonSchemaDialect` below 3.1, `$self` below 3.2), with a `WarnFieldNotInVersion` warning per document and field. `components.pathItems` and `components.mediaTypes` are kept whatever the version, so a `$ref` to them still resolves, and reported (`WarnFieldBeyondVersion`). `components` is written only when a document wrote one.
+
 **Arrays.** With `MergeArrays`, root `security` (and OAS 2.0 `consumes` and `produces`) are merged. Root `servers` are not: a list at the root applies to every path, so documents served at different places keep their servers on their own path items. Tags are deduplicated by name.
 
 **Inputs are not changed.** Anything whose references change is copied before it is rewritten. Entries the join does not rewrite are shared with the input they came from, so edit the result in place only when the inputs are no longer in use. External `$ref` values are kept as written and not resolved.
@@ -683,7 +687,7 @@ Each group of equivalent schemas keeps one name. A name a document wrote beats a
 
 A `CollisionHandler` (`WithCollisionHandler`, or `WithCollisionHandlerFor` for chosen collision types) sees both values, their sources and locations, and the strategy that would apply, and returns a resolution: continue with the strategy, accept left or right, rename, deduplicate, fail, or a custom merged value. `WithOperationContext(true)` gives a rename template the operation that uses the schema being renamed, read from the document that declared that schema (path, method, `operationId`, tags, usage), for names such as `CreateUserRequest`.
 
-`WithPreJoinOverlayFile` applies an [overlay](#9-overlay-package) to every input before the merge (`WithSpecOverlayFile` to one input), and `WithPostJoinOverlayFile` to the merged result, which leaves `JoinResult.Document` as a `map[string]any` (`overlay.ReparseDocument` turns it back).
+`WithPreJoinOverlayFile` applies an [overlay](#9-overlay-package) to every input before the merge (`WithSpecOverlayFile` to one input), and `WithPostJoinOverlayFile` to the merged result, which leaves `JoinResult.Document` as a `map[string]any` (`overlay.ReparseDocument` turns it back). An overlay action that is skipped is reported as a `WarnOverlayAction` warning.
 
 ### 8.5 Example
 
@@ -746,11 +750,11 @@ Two properties hold for every application:
 
 The source document is not changed: the applier works on a copy, which it holds as a `map[string]any`. `ApplyResult.Document` is that map. `ReparseDocument` turns it back into a typed `parser.ParseResult` for other packages; `ToParseResult()` passes the map along as it is, with an empty version and a warning saying so.
 
-An action whose target matches nothing is skipped with a `WarnNoMatch` warning; an action that fails is skipped with `WarnActionError`. `WithStrictTargets(true)` (`--strict`) makes either an error. A document with a wrong-typed value is refused, since the output would be written without it.
+An action whose target matches nothing is skipped with a `WarnNoMatch` warning; an action that fails is skipped with `WarnActionError`. `WithStrictTargets(true)` (`--strict`) makes either an error. A document with a wrong-typed value is refused, since the output would be written without it. So is a YAML document holding `.nan`, `.inf` or `-.inf`: it has no JSON form, and JSON is the form the actions are applied to.
 
 ### 9.2 Checking an Overlay Before Applying It
 
-`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
+`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
 
 ### 9.3 JSONPath Support
 
@@ -1063,7 +1067,9 @@ The httpvalidator package checks live HTTP requests and responses against an Ope
 
 **Responses:** the status code against the documented responses (the exact code first, then its range such as `2XX`, then `default`), response headers, and the body.
 
-Parameters are read in each OAS 3.x style: `simple`, `label` and `matrix` in a path, `form`, `spaceDelimited`, `pipeDelimited` and `deepObject` in a query, `simple` in a header and `form` in a cookie. An unwritten `style` and `explode` take the 3.x defaults from `internal/paramutil`.
+Parameters are read in each OAS 3.x style: `simple`, `label` and `matrix` in a path, `form`, `spaceDelimited`, `pipeDelimited` and `deepObject` in a query, `simple` in a header and `form` in a cookie. An unwritten `style` and `explode` take the 3.x defaults from `internal/paramutil`. A `deepObject` key names a property only when it is exactly `name[prop]`.
+
+Errors and warnings are sorted by path (an array index by its number), then message.
 
 ### 13.2 Fidelity
 
@@ -1077,6 +1083,7 @@ Parameters are read in each OAS 3.x style: `simple`, `label` and `matrix` in a p
 ### 13.3 Limits and Bounds
 
 - `New` refuses a parse result holding a value of the wrong type (`ParseResult.InvalidTypeError()`), since the validator would enforce a document missing that value.
+- `New` resolves each operation's parameters once, so treat the document as fixed after `New`. One Validator may be used from many goroutines.
 - Security requirements are not checked: a request missing the credentials an operation requires passes.
 - A body larger than the limit (10 MiB by default, `WithMaxBodySize`) is an error.
 - Compiled `pattern` regular expressions are cached, up to 1,000; past that the cache is cleared and refilled. Patterns are compiled with Go's `regexp`, which refuses some ECMA-262 patterns OpenAPI allows.
@@ -1542,10 +1549,10 @@ result, err := parser.ParseWithOptions(
 | Input size (`MaxInputSize`) | 100 MiB | the primary document, from any source |
 | `MaxFileSize` | 10 MiB | each external file or URL a `$ref` reads |
 | `MaxRefDepth` | 100 | nested `$ref` resolution |
-| `MaxCachedDocuments` | 100 | external documents held during resolution |
-| `MaxResolvedNodes` | 5,000,000 | values resolution may walk, since inlining a shared `$ref` at every use can grow a small document exponentially |
+| `MaxCachedDocuments` | 100 | distinct external documents that load (a failed one is not counted) |
+| `MaxResolvedNodes` | 5,000,000 | values a resolved document may hold, since inlining a shared `$ref` at every use can grow a small document exponentially |
 
-When resolution reaches `MaxResolvedNodes` the document is returned with its refs as written and a warning. A file or URL that failed to load is remembered for the rest of the pass, so one dead reference used many times costs one attempt.
+When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocuments`, the document is returned as written with a warning; the values are counted before anything is copied. A file or URL that failed to load is remembered for the rest of the pass, so one dead reference used many times costs one attempt.
 
 ### 21.2 YAML
 
