@@ -705,9 +705,13 @@ func TestDocReaderDecodesTheWholeDocumentOnce(t *testing.T) {
 				reader.find(first)
 				reader.find(second)
 			})
-			// The document holds thousands of values.
+			// The document holds thousands of values, and a second decode
+			// would cost as many allocations again. The bound is a share of
+			// that and not a small constant, since under the race detector
+			// sync.Pool drops what encoding/json puts back, which adds
+			// allocations that differ from run to run.
 			assert.Greater(t, once, 1000.0)
-			assert.Less(t, twice-once, 10.0)
+			assert.Less(t, twice-once, once/4)
 		})
 	}
 }
