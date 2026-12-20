@@ -10,6 +10,7 @@ import (
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -1300,37 +1301,15 @@ func equalTypes(left, right any) bool {
 		}
 	}
 
-	leftNames, ok := typeNames(left)
+	leftNames, ok := schemautil.TypeNames(left)
 	if !ok {
 		return false
 	}
-	rightNames, ok := typeNames(right)
+	rightNames, ok := schemautil.TypeNames(right)
 	if !ok {
 		return false
 	}
 	return equalStringSlices(leftNames, rightNames)
-}
-
-// typeNames returns the names a value of `type` holds, and false for a value
-// that is neither a name nor a list of names.
-func typeNames(typ any) ([]string, bool) {
-	switch v := typ.(type) {
-	case string:
-		return []string{v}, true
-	case []string:
-		return v, true
-	case []any:
-		names := make([]string, len(v))
-		for i, item := range v {
-			name, ok := item.(string)
-			if !ok {
-				return nil, false
-			}
-			names[i] = name
-		}
-		return names, true
-	}
-	return nil, false
 }
 
 // equalXMLObjects compares two XML Objects field by field.
