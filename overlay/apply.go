@@ -57,7 +57,10 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 	}
 
 	// Deep copy the document to avoid modifying the original
-	doc := deepCopy(spec.Document)
+	doc, err := deepCopy(spec.Document)
+	if err != nil {
+		return nil, err
+	}
 
 	result := &ApplyResult{
 		Document:     doc,
@@ -118,7 +121,10 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 	}
 
 	// Work with a copy to avoid any side effects
-	doc := deepCopy(spec.Document)
+	doc, err := deepCopy(spec.Document)
+	if err != nil {
+		return nil, err
+	}
 
 	result := &DryRunResult{}
 
@@ -335,15 +341,26 @@ func mergeDeep(target, source map[string]any) map[string]any {
 	return target
 }
 
-// deepCopy creates a deep copy of a document using recursive copying.
-//
-// This ensures the original document is not modified during overlay application.
-// Unlike JSON marshal/unmarshal, this preserves exact types and float precision.
-func deepCopy(doc any) any {
-	return deepCopyValue(doc)
+// deepCopy returns the copy of a document that the actions are applied to, so
+// the original is not modified. A typed parser document becomes its JSON form,
+// since JSONPath can only navigate maps and slices, and one that cannot be
+// written as JSON is an error, since no action could reach anything in it. Any
+// other document is copied as deepCopyValue copies a value.
+func deepCopy(doc any) (any, error) {
+	switch doc.(type) {
+	case *parser.OAS3Document, *parser.OAS2Document:
+		converted, err := typedDocToMap(doc)
+		if err != nil {
+			return nil, fmt.Errorf("overlay: cannot apply: the document cannot be written as JSON, the form the actions are applied to: %w", err)
+		}
+		return converted, nil
+	}
+	return deepCopyValue(doc), nil
 }
 
-// deepCopyValue recursively copies a value.
+// deepCopyValue recursively copies each map[string]any and []any in a value,
+// and turns a typed parser document found in it into its JSON form, or into an
+// empty map when it has none. A value of any other type is returned as it is.
 func deepCopyValue(v any) any {
 	if v == nil {
 		return nil
@@ -376,10 +393,15 @@ func deepCopyValue(v any) any {
 		// Primitives are immutable, return as-is
 		return val
 
-	// Parser types need to be converted to map[string]any for JSONPath navigation.
-	// JSONPath can only traverse unstructured map types, not typed Go structs.
+	// A typed document inside a value, which only a caller building the
+	// value in Go can place there, is converted for JSONPath navigation. This
+	// function has no error to return, so one with no JSON form is an empty map.
 	case *parser.OAS3Document, *parser.OAS2Document:
-		return typedDocToMap(val)
+		converted, err := typedDocToMap(val)
+		if err != nil {
+			return make(map[string]any)
+		}
+		return converted
 
 	default:
 		// For unknown types, return as-is (they may be immutable or
@@ -388,19 +410,19 @@ func deepCopyValue(v any) any {
 	}
 }
 
-// typedDocToMap converts a typed parser document to map[string]any.
-// This is necessary because JSONPath can only navigate unstructured maps.
-func typedDocToMap(doc any) map[string]any {
+// typedDocToMap converts a typed parser document to the map[string]any its
+// JSON form decodes to. A document JSON cannot hold is an error: YAML can write
+// `.nan` and `.inf`, and a document built in Go can hold any type.
+func typedDocToMap(doc any) (map[string]any, error) {
 	data, err := json.Marshal(doc)
 	if err != nil {
-		// Fallback: return empty map if marshal fails
-		return make(map[string]any)
+		return nil, err
 	}
 	var result map[string]any
 	if err := json.Unmarshal(data, &result); err != nil {
-		return make(map[string]any)
+		return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
 	}
-	return result
+	return result, nil
 }
 
 // ParseOverlaySingle is a helper that returns an overlay from either an instance or a file path.

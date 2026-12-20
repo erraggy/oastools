@@ -158,6 +158,39 @@ func TestOverlayApplyTool_InvalidSpec(t *testing.T) {
 	assert.Empty(t, output.Document)
 }
 
+// A document the overlay package refuses is a tool error, with no document in
+// the output.
+func TestOverlayApplyTool_DocumentJSONCannotHold(t *testing.T) {
+	spec := `openapi: "3.0.0"
+info:
+  title: Test API
+  version: "1.0.0"
+paths: {}
+components:
+  schemas:
+    Reading:
+      type: number
+      example: .nan
+`
+	for _, dryRun := range []bool{false, true} {
+		input := overlayApplyInput{
+			Spec:    specInput{Content: spec},
+			Overlay: specInput{Content: overlayTestOverlay},
+			DryRun:  dryRun,
+		}
+		result, output, err := handleOverlayApply(context.Background(), &mcp.CallToolRequest{}, input)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.True(t, result.IsError)
+		require.Len(t, result.Content, 1)
+		text, ok := result.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		assert.Contains(t, text.Text, "the document cannot be written as JSON")
+		assert.Empty(t, output.Document)
+		assert.Empty(t, output.Changes)
+	}
+}
+
 func TestOverlayApplyTool_InvalidOverlay(t *testing.T) {
 	input := overlayApplyInput{
 		Spec:    specInput{Content: overlayTestSpec},
