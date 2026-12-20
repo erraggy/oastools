@@ -912,6 +912,21 @@ func TestFromDocumentBuildsTwiceAlike(t *testing.T) {
 		assert.Equal(t, fullOAS3Document(), second)
 	})
 
+	for _, openAPI := range []string{"3.1", "3.0.5"} {
+		t.Run("openapi "+openAPI, func(t *testing.T) {
+			for _, mode := range modes {
+				given := &parser.OAS3Document{OpenAPI: openAPI, Info: &parser.Info{Title: "Pets", Version: "1.0.0"}}
+				b := FromDocument(given, WithOwnedDocument(mode.owned))
+				first, err := b.BuildOAS3()
+				require.NoError(t, err)
+				second, err := b.BuildOAS3()
+				require.NoError(t, err)
+				assert.Equal(t, openAPI, first.OpenAPI, mode.name)
+				assert.Equal(t, openAPI, second.OpenAPI, mode.name)
+			}
+		})
+	}
+
 	t.Run("OAS 2", func(t *testing.T) {
 		b := FromOAS2Document(fullOAS2Document())
 		first, err := b.BuildOAS2()

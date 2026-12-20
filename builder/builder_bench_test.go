@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/require"
 )
 
 // Test types for benchmarks
@@ -304,4 +305,35 @@ func BenchmarkBuilderFormParams(b *testing.B) {
 				)
 		}
 	})
+}
+
+// BenchmarkBuilderFromDocument benchmarks making a builder from a document
+// with 256 entries in each map the builder takes and building it, with the
+// default copy and with WithOwnedDocument(true). Nothing in the loop writes
+// through the builder, so the owned document is the same at every iteration.
+func BenchmarkBuilderFromDocument(b *testing.B) {
+	const count = 256
+	oas3, oas2 := wideOAS3Document(count), wideOAS2Document(count)
+	for _, mode := range []struct {
+		name string
+		opts []BuilderOption
+	}{
+		{name: "Copy"},
+		{name: "Owned", opts: []BuilderOption{WithOwnedDocument(true)}},
+	} {
+		b.Run("OAS3/"+mode.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_, err := FromDocument(oas3, mode.opts...).BuildOAS3()
+				require.NoError(b, err)
+			}
+		})
+		b.Run("OAS2/"+mode.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_, err := FromOAS2Document(oas2, mode.opts...).BuildOAS2()
+				require.NoError(b, err)
+			}
+		})
+	}
 }

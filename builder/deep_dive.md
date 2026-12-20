@@ -703,6 +703,14 @@ func main() {
 
 The built document keeps the fields of the one given, including the parts the builder has no methods for (such as `$self`, `jsonSchemaDialect`, `host`, `basePath`, component headers, links and callbacks, and `x-` extensions), and a `paths: {}` it wrote is written back. See `FromDocument` and `FromOAS2Document` for the few values a build derives. A Go type registered under the name of a schema the document holds replaces that schema, since a name is checked against the Go types the builder has named and not against the document's schemas.
 
+The builder works on a deep copy of the document, so `existingDoc` is left as it was. The copy is most of what `FromDocument` costs, since it allocates for every object the document holds. A caller that will not use the document again can skip it:
+
+```go
+spec := builder.FromDocument(existingDoc, builder.WithOwnedDocument(true))
+```
+
+The builder then works on `existingDoc` itself. An operation added at a path `existingDoc` holds goes into its Path Item, an entry added to its paths or webhooks or to a component map it has goes into that map, and the built document shares its objects. Some writes do not reach it: a map `existingDoc` lacks (all of `components`, say) is made new and held only by the built document, and a schema registered after semantic deduplication is not added to its map. A change to an object `existingDoc` shares with another document reaches that document too, so hand over a document only when nothing else still reads it or anything it holds. A document a build returns shares the maps and objects of the builder that built it. Read the result from the built document, and leave `existingDoc` alone while the builder is in use. `WithOwnedDocument` lists which writes reach the given document, and `FromOAS2Document` takes the same option.
+
 ### Building OAS 2.0 (Swagger) Documents
 
 The same API works for Swagger 2.0 with automatic schema placement:
@@ -1273,6 +1281,7 @@ result := srv.MustBuildServer()
 | `WithSchemaNameFunc(func)` | Custom naming function |
 | `WithSchemaTypeNameFunc(func)` | Name a struct type from its `reflect.Type`, asked first |
 | `WithSemanticDeduplication(bool)` | Enable schema consolidation |
+| `WithOwnedDocument(bool)` | Let `FromDocument` and `FromOAS2Document` work on the given document instead of a copy |
 
 ### Operation Options
 

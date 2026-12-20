@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,11 +52,15 @@ type Builder struct {
 	parameters      map[string]*parser.Parameter
 	securitySchemes map[string]*parser.SecurityScheme
 
-	// The copy FromDocument or FromOAS2Document made of its document, nil for
-	// a builder made with New. A build starts from it, so every field the
-	// builder does not own is written as the document gave it (#729).
+	// The document FromDocument or FromOAS2Document was given (a copy of it
+	// unless WithOwnedDocument is set), nil for a builder made with New. A
+	// build starts from it, so every field the builder does not own is written
+	// as the document gave it (#729).
 	source3 *parser.OAS3Document
 	source2 *parser.OAS2Document
+	// The openapi string a build from source3 writes; empty means the
+	// builder's version.
+	sourceOpenAPI string
 
 	// Reflection cache for schema generation
 	schemaCache *schemaCache
@@ -97,12 +100,11 @@ type Builder struct {
 //		SetVersion("1.0.0")
 //	doc, err := spec.BuildOAS3()
 func New(version parser.OASVersion, opts ...BuilderOption) *Builder {
-	// Apply options to get configuration
-	cfg := defaultBuilderConfig()
-	for _, opt := range opts {
-		opt(cfg)
-	}
+	return newWithConfig(version, newBuilderConfig(opts))
+}
 
+// newWithConfig creates a Builder for version configured by cfg.
+func newWithConfig(version parser.OASVersion, cfg *builderConfig) *Builder {
 	// Create namer from config
 	namer := newSchemaNamer()
 	namer.strategy = cfg.namingStrategy
@@ -407,9 +409,10 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 		b.webhooksAdded[name] = struct{}{}
 	}
 
-	// Get or create PathItem for webhook
-	pathItem, exists := b.webhooks[name]
-	if !exists {
+	// Get or create PathItem for webhook. A webhook written blank holds nil,
+	// which is no Path Item to add to.
+	pathItem := b.webhooks[name]
+	if pathItem == nil {
 		pathItem = &parser.PathItem{}
 		b.webhooks[name] = pathItem
 	}
@@ -426,7 +429,8 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 // package documentation for the full list of rules checked).
 //
 // The built document shares its maps and objects with the builder, so a
-// caller that builds again should not modify an earlier result.
+// caller that builds again should not modify an earlier result, and what the
+// builder adds afterwards can reach an earlier result.
 //
 // Beyond that the builder does not perform OAS specification validation. Use
 // the validator package to validate built documents.
@@ -495,7 +499,8 @@ func (b *Builder) BuildOAS2() (*parser.OAS2Document, error) {
 // package documentation for the full list of rules checked).
 //
 // The built document shares its maps and objects with the builder, so a
-// caller that builds again should not modify an earlier result.
+// caller that builds again should not modify an earlier result, and what the
+// builder adds afterwards can reach an earlier result.
 //
 // Beyond that the builder does not perform OAS specification validation. Use
 // the validator package to validate built documents.
@@ -525,6 +530,7 @@ func (b *Builder) BuildOAS3() (*parser.OAS3Document, error) {
 	doc := &parser.OAS3Document{}
 	if b.source3 != nil {
 		*doc = *b.source3
+		doc.OpenAPI = b.sourceOpenAPI
 	}
 	// FromDocument keeps the given openapi string only when it names the
 	// builder's version with no prerelease suffix.
@@ -785,9 +791,10 @@ func (b *Builder) WriteFile(path string) error {
 	return nil
 }
 
-// getOrCreatePathItem gets or creates a PathItem for the given path.
+// getOrCreatePathItem gets or creates a PathItem for the given path. A path
+// written blank holds nil, which is no Path Item to add to.
 func (b *Builder) getOrCreatePathItem(path string) *parser.PathItem {
-	if pathItem, exists := b.paths[path]; exists {
+	if pathItem := b.paths[path]; pathItem != nil {
 		return pathItem
 	}
 	pathItem := &parser.PathItem{}
@@ -815,7 +822,11 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 
 // FromDocument creates a builder from an existing OAS3Document.
 // This allows modifying an existing document by adding operations, webhooks
-// and components. The builder works on a copy, so doc is left as given.
+// and components. The builder works on a deep copy, so doc is left as given,
+// unless WithOwnedDocument(true) is among opts: then the builder works on doc
+// itself and saves the copy, and some of what the builder does reaches doc
+// (WithOwnedDocument says what). Any other option configures the builder as
+// for New.
 //
 // A build writes every field of doc back: what the builder adds is merged into
 // the paths, webhooks and the components it manages (schemas, responses,
@@ -839,8 +850,11 @@ func (b *Builder) RegisterTypeAs(name string, v any) *parser.Schema {
 // not against the document's schemas.
 //
 // For OAS 2.0 documents, use FromOAS2Document instead.
-func FromDocument(doc *parser.OAS3Document) *Builder {
-	doc = doc.DeepCopy()
+func FromDocument(doc *parser.OAS3Document, opts ...BuilderOption) *Builder {
+	cfg := newBuilderConfig(opts)
+	if !cfg.ownedDocument {
+		doc = doc.DeepCopy()
+	}
 	parsed, ok := parser.ParseVersion(doc.OpenAPI)
 	version := parsed
 	if !ok || version == parser.OASVersion20 {
@@ -854,31 +868,49 @@ func FromDocument(doc *parser.OAS3Document) *Builder {
 	// 3.0.5 included); any other, a prerelease such as 3.1.0-rc1 included, is
 	// replaced. ParseVersion reads past a suffix only at a '-' and refuses a
 	// '+' build suffix alone.
-	if version != parsed || strings.IndexByte(doc.OpenAPI, '-') >= 0 {
-		doc.OpenAPI = ""
+	openAPI := doc.OpenAPI
+	if version != parsed || strings.IndexByte(openAPI, '-') >= 0 {
+		openAPI = ""
 	}
 
-	b := New(version)
+	b := newWithConfig(version, cfg)
 	b.source3 = doc
+	b.sourceOpenAPI = openAPI
 	b.info = doc.Info
 	b.servers = doc.Servers
 	b.tags = doc.Tags
 	b.security = doc.Security
 	b.externalDocs = doc.ExternalDocs
-	maps.Copy(b.paths, doc.Paths)
-	maps.Copy(b.webhooks, doc.Webhooks)
+	b.paths = takeMap(b.paths, doc.Paths)
+	b.webhooks = takeMap(b.webhooks, doc.Webhooks)
 	if doc.Components != nil {
-		maps.Copy(b.schemas, doc.Components.Schemas)
-		maps.Copy(b.responses, doc.Components.Responses)
-		maps.Copy(b.parameters, doc.Components.Parameters)
-		maps.Copy(b.securitySchemes, doc.Components.SecuritySchemes)
+		b.schemas = takeMap(b.schemas, doc.Components.Schemas)
+		b.responses = takeMap(b.responses, doc.Components.Responses)
+		b.parameters = takeMap(b.parameters, doc.Components.Parameters)
+		b.securitySchemes = takeMap(b.securitySchemes, doc.Components.SecuritySchemes)
 	}
 	return b
 }
 
+// takeMap returns the map a builder made from a document keeps: the
+// document's own map when it has one, and dst otherwise. Unless
+// WithOwnedDocument is set the document is the builder's own deep copy, so
+// the caller's document does not hold the map. A document a build returns
+// does.
+func takeMap[M ~map[K]V, K comparable, V any](dst, src M) M {
+	if src != nil {
+		return src
+	}
+	return dst
+}
+
 // FromOAS2Document creates a builder from an existing OAS2Document (Swagger 2.0).
 // This allows modifying an existing document by adding operations and
-// definitions. The builder works on a copy, so doc is left as given.
+// definitions. The builder works on a deep copy, so doc is left as given,
+// unless WithOwnedDocument(true) is among opts: then the builder works on doc
+// itself and saves the copy, and some of what the builder does reaches doc
+// (WithOwnedDocument says what). Any other option configures the builder as
+// for New.
 //
 // A build writes every field of doc back: what the builder adds is merged into
 // the paths, definitions, parameters, responses and security definitions, and
@@ -894,19 +926,22 @@ func FromDocument(doc *parser.OAS3Document) *Builder {
 // replaces that definition, as for FromDocument.
 //
 // For OAS 3.x documents, use FromDocument instead.
-func FromOAS2Document(doc *parser.OAS2Document) *Builder {
-	doc = doc.DeepCopy()
-	b := New(parser.OASVersion20)
+func FromOAS2Document(doc *parser.OAS2Document, opts ...BuilderOption) *Builder {
+	cfg := newBuilderConfig(opts)
+	if !cfg.ownedDocument {
+		doc = doc.DeepCopy()
+	}
+	b := newWithConfig(parser.OASVersion20, cfg)
 	b.source2 = doc
 	b.info = doc.Info
 	b.tags = doc.Tags
 	b.security = doc.Security
 	b.externalDocs = doc.ExternalDocs
-	maps.Copy(b.paths, doc.Paths)
-	maps.Copy(b.schemas, doc.Definitions)
-	maps.Copy(b.parameters, doc.Parameters)
-	maps.Copy(b.responses, doc.Responses)
-	maps.Copy(b.securitySchemes, doc.SecurityDefinitions)
+	b.paths = takeMap(b.paths, doc.Paths)
+	b.schemas = takeMap(b.schemas, doc.Definitions)
+	b.parameters = takeMap(b.parameters, doc.Parameters)
+	b.responses = takeMap(b.responses, doc.Responses)
+	b.securitySchemes = takeMap(b.securitySchemes, doc.SecurityDefinitions)
 	return b
 }
 

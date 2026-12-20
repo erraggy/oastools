@@ -221,9 +221,11 @@ func (b *Builder) generateStructSchema(t reflect.Type) *parser.Schema {
 			}
 			// If embedded schema is a ref, resolve it for inlining
 			if embeddedSchema.Ref != "" {
-				// Get the referenced schema and merge its properties
+				// Get the referenced schema and merge its properties. A
+				// schema a document wrote blank holds nil, with nothing to
+				// merge.
 				refName := extractRefName(embeddedSchema.Ref)
-				if refSchema, ok := b.schemas[refName]; ok {
+				if refSchema := b.schemas[refName]; refSchema != nil {
 					for propName, propSchema := range refSchema.Properties {
 						if _, exists := properties[propName]; !exists {
 							properties[propName] = propSchema

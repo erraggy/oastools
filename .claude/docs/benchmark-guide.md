@@ -9,17 +9,16 @@
 ```go
 func BenchmarkOperation(b *testing.B) {
     // Setup (parsing, creating instances, etc.)
-    source, _ := parser.ParseWithOptions(
+    source, err := parser.ParseWithOptions(
         parser.WithFilePath("file.yaml"),
         parser.WithValidateStructure(true),
     )
+    require.NoError(b, err)
 
     b.ReportAllocs()
     for b.Loop() {  // ✅ Modern Go 1.24+ pattern
         _, err := Operation(source)
-        if err != nil {
-            b.Fatal(err)
-        }
+        require.NoError(b, err)
     }
 }
 ```
@@ -53,6 +52,6 @@ See [BENCHMARK_UPDATE_PROCESS.md](../../BENCHMARK_UPDATE_PROCESS.md) for detaile
 
 ## Corpus benchmarks need a build tag
 
-The `BenchmarkCorpus_*` benchmarks in parser, validator, fixer, differ, joiner and converter carry `//go:build corpus`, so a plain `go test -bench` never runs them and says nothing about their absence. Run them with `make bench-corpus` (or `-tags=corpus`). They read the real specs from `testdata/corpus` (`make corpus-download`) and are heavy: parsing Microsoft Graph allocates about 2.3 GB per operation.
+The `BenchmarkCorpus_*` benchmarks in parser, validator, fixer, differ, joiner, converter and builder carry `//go:build corpus`, so a plain `go test -bench` never runs them and says nothing about their absence. Run them with `make bench-corpus` (or `-tags=corpus`). They read the real specs from `testdata/corpus` (`make corpus-download`) and are heavy: parsing Microsoft Graph allocates about 2.3 GB per operation.
 
 To compare two revisions, export each with `git archive`, copy `testdata/corpus` into both, and alternate which one runs first over at least six rounds, then compare with `benchstat`. Trust allocations per operation over nanoseconds per operation (see "Benchmark Reliability" in CLAUDE.md).
