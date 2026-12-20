@@ -46,8 +46,6 @@ webhooks:
 	assert.Equal(t, []string{
 		"paths./a.get.parameters[0]: $ref '#/webhooks/wh/post/parameters/0' leads to a parameter reference chain too long to follow",
 		"paths./a.get.parameters[1]: $ref '#/webhooks/wh/post/parameters/1' leads to a parameter reference chain too long to follow",
-		"webhooks.wh.post.parameters[10]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
-		"webhooks.wh.post.parameters[11]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
 		"webhooks.wh.post.parameters[2]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
 		"webhooks.wh.post.parameters[3]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
 		"webhooks.wh.post.parameters[4]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
@@ -56,5 +54,7 @@ webhooks:
 		"webhooks.wh.post.parameters[7]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
 		"webhooks.wh.post.parameters[8]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
 		"webhooks.wh.post.parameters[9]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
+		"webhooks.wh.post.parameters[10]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
+		"webhooks.wh.post.parameters[11]: Duplicate parameter 'q' in 'query' (first at parameters[1])",
 	}, validationErrors(t, spec))
 }

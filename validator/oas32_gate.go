@@ -8,9 +8,6 @@
 package validator
 
 import (
-	"slices"
-	"strings"
-
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
@@ -92,18 +89,9 @@ func (v *Validator) validateOAS32FieldsNotYetIntroduced(doc *parser.OAS3Document
 	// reallocate. Its growth was the walk's only measured allocation.
 	g.path.Grow(16)
 
-	// Map order is randomized, so the same document reported its errors in a
-	// different order each run. Sorting afterwards rather than sorting every map's
-	// keys during the walk leaves a clean document sorting an empty range.
-	first := len(result.Errors)
+	// The walk ranges maps, so it finds its errors in an order that varies. The
+	// order they are reported in is sortIssues's, over the whole result.
 	g.document(doc)
-	added := result.Errors[first:]
-	slices.SortStableFunc(added, func(a, b ValidationError) int {
-		if c := strings.Compare(a.Path, b.Path); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Field, b.Field)
-	})
 }
 
 // report names the field, the version lacking it, and the object defining it.

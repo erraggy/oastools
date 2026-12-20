@@ -73,7 +73,8 @@
 //   - Version: Detected OpenAPI version (e.g., "3.0.3")
 //   - Errors: Validation errors with JSON path locations and optional OperationContext
 //   - Warnings: Best practice warnings, enum members no instance can match, contradictory bounds, and header names the specification ignores or that differ only in case (if IncludeWarnings is true)
-//   - Errors and Warnings are each sorted by path, then message
+//   - Errors and Warnings are each sorted by path, then message, with list
+//     entries in index order (parameters[2] before parameters[10])
 //   - ErrorCount, WarningCount: Issue counts
 //   - Document: The validated document for chaining with other packages
 //

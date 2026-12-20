@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/severity"
@@ -401,11 +402,14 @@ func (v *Validator) Validate(specPath string) (*ValidationResult, error) {
 
 // sortIssues orders issues by path, then message, then the fields that remain
 // (field, spec reference, value), so that two issues differing only in those keep
-// the same order whichever order they were found in. The value is compared last,
+// the same order whichever order they were found in. Paths and messages compare
+// through docpath.Compare, so list entries come in index order (parameters[2]
+// before parameters[10]), in a message as well, which is where an issue from the
+// parser's structure check names its place (#844). The value is compared last,
 // by its printed form, and only when everything before it matches.
 func sortIssues(issues []ValidationError) {
 	slices.SortStableFunc(issues, func(a, b ValidationError) int {
-		if c := cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Message, b.Message),
+		if c := cmp.Or(docpath.Compare(a.Path, b.Path), docpath.Compare(a.Message, b.Message),
 			strings.Compare(a.Field, b.Field), strings.Compare(a.SpecRef, b.SpecRef)); c != 0 {
 			return c
 		}
