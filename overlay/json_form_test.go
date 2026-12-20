@@ -696,6 +696,17 @@ func (c *countedValue) MarshalJSON() ([]byte, error) {
 	return []byte(`"counted"`), nil
 }
 
+// failsOnce cannot be written as JSON the first time it is asked.
+type failsOnce struct{ asked bool }
+
+func (f *failsOnce) MarshalJSON() ([]byte, error) {
+	if !f.asked {
+		f.asked = true
+		return nil, errors.New("the first writing fails")
+	}
+	return []byte(`"written"`), nil
+}
+
 // A typed document in an update is written as JSON once for the action, and
 // what that gave is what every match receives. An action that matches nothing,
 // applied or previewed, does not write it at all.
@@ -766,6 +777,58 @@ func TestOverlayConvertsATypedUpdateOncePerAction(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, preview.WouldSkip)
 		assert.Zero(t, counted.calls)
+	})
+
+	t.Run("at fault on the first writing only", func(t *testing.T) {
+		counted := &failsOnce{}
+		o := newOverlay("$.paths['/a']", nil)
+		o.Actions[0].Update.(map[string]any)["x-template"].(*parser.OAS3Document).Info.Extra["x-counted"] = counted
+
+		applied, err := NewApplier().ApplyParsed(newSpec(), o)
+		require.NoError(t, err)
+		require.Len(t, applied.StructuredWarnings, 1)
+		assert.Equal(t, WarnActionError, applied.StructuredWarnings[0].Category)
+		assert.ErrorContains(t, applied.StructuredWarnings[0].Cause, "the first writing fails")
+		assert.Empty(t, requireMember(t, requireMember(t, applied.Document, "paths"), "/a"))
+	})
+
+	t.Run("each match of a list, a scalar and a replaced map holds its own copy", func(t *testing.T) {
+		spec := &parser.ParseResult{
+			Document: map[string]any{
+				"openapi": "3.0.3",
+				"lists":   map[string]any{"a": []any{}, "b": []any{}, "c": []any{}},
+				"scalars": map[string]any{"a": 1, "b": 2, "c": 3},
+				"maps":    map[string]any{"a": map[string]any{}, "b": map[string]any{}, "c": map[string]any{}},
+			},
+			SourceFormat: parser.SourceFormatYAML,
+		}
+		update := map[string]any{"nested": map[string]any{"name": "as written"}}
+		o := &Overlay{
+			Version: "1.0.0",
+			Info:    Info{Title: "o", Version: "1"},
+			Actions: []Action{
+				{Target: "$.lists.*", Update: update},
+				{Target: "$.scalars.*", Update: []any{update}},
+				{Target: "$.maps.*", Update: []any{update}},
+			},
+		}
+		applied, err := (&Applier{StrictTargets: true}).ApplyParsed(spec, o)
+		require.NoError(t, err)
+
+		lists := requireMember(t, applied.Document, "lists")
+		requireMember(t, requireMember(t, lists, "a").([]any)[0], "nested").(map[string]any)["name"] = "edited"
+		scalars := requireMember(t, applied.Document, "scalars")
+		requireMember(t, requireMember(t, scalars, "a").([]any)[0], "nested").(map[string]any)["name"] = "edited"
+
+		replaced := requireMember(t, applied.Document, "maps")
+		requireMember(t, requireMember(t, replaced, "a").([]any)[0], "nested").(map[string]any)["name"] = "edited"
+
+		for _, key := range []string{"b", "c"} {
+			for _, placed := range []any{lists, scalars, replaced} {
+				assert.Equal(t, []any{map[string]any{"nested": map[string]any{"name": "as written"}}}, requireMember(t, placed, key))
+			}
+		}
+		assert.Equal(t, map[string]any{"nested": map[string]any{"name": "as written"}}, update)
 	})
 
 	t.Run("the update is the typed document", func(t *testing.T) {

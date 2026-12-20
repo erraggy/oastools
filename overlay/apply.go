@@ -413,8 +413,11 @@ func jsonForm(v any) (any, error) {
 		return form, nil
 	}
 	// Several values can be at fault, and the first one found names the
-	// error, so the value is read again in key order.
-	_, _, err = (&jsonFormReading{sorted: true}).value(v)
+	// error, so the value is read again in key order. A value that is at
+	// fault on one reading only keeps the error of the first.
+	if _, _, sortedErr := (&jsonFormReading{sorted: true}).value(v); sortedErr != nil {
+		err = sortedErr
+	}
 	return nil, err
 }
 
