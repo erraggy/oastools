@@ -90,8 +90,8 @@ paths:
 	}
 }
 
-// A webhook added under a name the document wrote blank goes into a new Path
-// Item.
+// A webhook added under a name an owned document wrote blank goes into a new
+// Path Item. The default copy holds no blank webhook (#827).
 func TestAddWebhookAtABlankWebhook(t *testing.T) {
 	spec := `openapi: 3.1.0
 info:
@@ -100,17 +100,15 @@ info:
 webhooks:
   petAdded:
 `
-	for _, mode := range modes {
-		t.Run(mode.name, func(t *testing.T) {
-			b := fromSpec(t, spec, mode.owned)
-			b.AddWebhook("petAdded", http.MethodPost, WithOperationID("onPetAdded"), WithResponse(http.StatusOK, struct{}{}))
-			built, err := b.BuildOAS3()
-			require.NoError(t, err)
-			require.NotNil(t, built.Webhooks["petAdded"])
-			require.NotNil(t, built.Webhooks["petAdded"].Post)
-			assert.Equal(t, "onPetAdded", built.Webhooks["petAdded"].Post.OperationID)
-		})
-	}
+	b := fromSpec(t, spec, true)
+	require.Contains(t, b.webhooks, "petAdded")
+	require.Nil(t, b.webhooks["petAdded"])
+	b.AddWebhook("petAdded", http.MethodPost, WithOperationID("onPetAdded"), WithResponse(http.StatusOK, struct{}{}))
+	built, err := b.BuildOAS3()
+	require.NoError(t, err)
+	require.NotNil(t, built.Webhooks["petAdded"])
+	require.NotNil(t, built.Webhooks["petAdded"].Post)
+	assert.Equal(t, "onPetAdded", built.Webhooks["petAdded"].Post.OperationID)
 }
 
 // An owned document's blank webhook the builder did not touch is written back
@@ -198,8 +196,9 @@ type BlankEmbedder struct {
 	Name string `json:"name"`
 }
 
-// A type that embeds itself, registered under the name of a schema the
-// document wrote blank, is generated from its fields.
+// A type that embeds itself, registered under the name of a schema an owned
+// document wrote blank, is generated from its fields. The default copy holds
+// no blank schema (#827).
 func TestRegisterTypeEmbeddingItselfOverABlankSchema(t *testing.T) {
 	spec := `openapi: 3.1.0
 info:
@@ -209,17 +208,15 @@ components:
   schemas:
     builder.BlankEmbedder:
 `
-	for _, mode := range modes {
-		t.Run(mode.name, func(t *testing.T) {
-			b := fromSpec(t, spec, mode.owned)
-			ref := b.RegisterType(BlankEmbedder{})
-			assert.Equal(t, "#/components/schemas/builder.BlankEmbedder", ref.Ref)
-			built, err := b.BuildOAS3()
-			require.NoError(t, err)
-			require.NotNil(t, built.Components.Schemas["builder.BlankEmbedder"])
-			assert.Contains(t, built.Components.Schemas["builder.BlankEmbedder"].Properties, "name")
-		})
-	}
+	b := fromSpec(t, spec, true)
+	require.Contains(t, b.schemas, "builder.BlankEmbedder")
+	require.Nil(t, b.schemas["builder.BlankEmbedder"])
+	ref := b.RegisterType(BlankEmbedder{})
+	assert.Equal(t, "#/components/schemas/builder.BlankEmbedder", ref.Ref)
+	built, err := b.BuildOAS3()
+	require.NoError(t, err)
+	require.NotNil(t, built.Components.Schemas["builder.BlankEmbedder"])
+	assert.Contains(t, built.Components.Schemas["builder.BlankEmbedder"].Properties, "name")
 }
 
 // isNilEntry reports whether entry is a nil pointer or a nil map, which is

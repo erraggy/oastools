@@ -894,8 +894,9 @@ func FromDocument(doc *parser.OAS3Document, opts ...BuilderOption) *Builder {
 
 // takeMap returns the map a builder made from a document keeps: the
 // document's own map when it has one, and dst otherwise. Unless
-// WithOwnedDocument is set the document is the builder's own deep copy, so no
-// one else holds the map.
+// WithOwnedDocument is set the document is the builder's own deep copy, so
+// the caller's document does not hold the map. A document a build returns
+// does.
 func takeMap[M ~map[K]V, K comparable, V any](dst, src M) M {
 	if src != nil {
 		return src
