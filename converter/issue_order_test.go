@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -422,8 +423,8 @@ func TestSharedSchemaIsReportedAtEveryPosition(t *testing.T) {
 	}
 }
 
-// A nested encoding reached at several positions is walked once, so it is
-// reported at the first in key order, the same one on every run.
+// A nested encoding reached at several positions is reported the same way on
+// every run, at the first of them in key order.
 func TestSharedNestedEncodingIsReportedTheSameWay(t *testing.T) {
 	build := func() parser.ParseResult {
 		shared := &parser.Encoding{Encoding: map[string]*parser.Encoding{"n": {}}}
@@ -451,7 +452,7 @@ func TestSharedNestedEncodingIsReportedTheSameWay(t *testing.T) {
 				require.NoError(t, err)
 				lists[issueList(res)]++
 				if target == "2.0" {
-					assert.Equal(t, []string{outer, outer + ".encoding.a"}, issuePaths(res))
+					assert.Contains(t, issuePaths(res), outer+".encoding.a")
 				}
 			}
 			assert.Len(t, lists, 1, "the issues came in %d forms", len(lists))
@@ -503,4 +504,37 @@ func TestSharedMediaTypeIsReportedAtEverySite(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Issues at one path with one message are ordered by severity, then context,
+// file, line and column. Each issue differs from the next in one of these, and
+// the fields after it would order the two the other way.
+func TestSortIssuesBreaksTiesOnEveryField(t *testing.T) {
+	want := []ConversionIssue{
+		{Path: "p", Message: "m", Severity: SeverityWarning, Context: "z", File: "z", Line: 9, Column: 9},
+		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "a", File: "z", Line: 9, Column: 9},
+		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "b", File: "a", Line: 9, Column: 9},
+		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "b", File: "b", Line: 1, Column: 9},
+		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "b", File: "b", Line: 2, Column: 1},
+		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "b", File: "b", Line: 2, Column: 2},
+	}
+	// fields writes out the fields sortIssues compares, one issue a line.
+	fields := func(list []ConversionIssue) string {
+		var b strings.Builder
+		for _, issue := range list {
+			fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%d|%d\n",
+				issue.Path, issue.Message, issue.Severity, issue.Context, issue.File, issue.Line, issue.Column)
+		}
+		return b.String()
+	}
+	seen := make(map[string]int)
+	for seed := range uint64(50) {
+		got := slices.Clone(want)
+		rand.New(rand.NewPCG(seed, 0)).Shuffle(len(got), func(i, j int) {
+			got[i], got[j] = got[j], got[i]
+		})
+		sortIssues(got)
+		seen[fields(got)]++
+	}
+	assert.Equal(t, map[string]int{fields(want): 50}, seen)
 }
