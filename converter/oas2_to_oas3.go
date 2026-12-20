@@ -27,6 +27,8 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 		Tags:       deepCopyTags(src.Tags),
 		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
+	c.leaveOutTargetFields(dst.Extra, parser.Declares[parser.OAS3Document], result, "",
+		"an OAS 2.0 document", fmt.Sprintf("the OAS %s document", result.TargetVersion))
 	dst.Servers = c.convertServers(src, dst.Extra, result)
 	c.dropOAS31InfoFields(dst.Info, targetVersion, result)
 	c.dropFreeTextTermsOfService(dst.Info, result)
@@ -325,6 +327,9 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		// place its extensions can go.
 		propSchema.Extra = parser.DeepCopyExtensions(param.Extra)
 		mergeRefExtensions(&propSchema.Extra, c.refs2.refExtra[param])
+		c.leaveOutTargetFields(propSchema.Extra, parser.Declares[parser.Schema], result,
+			fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name),
+			"an OAS 2.0 formData parameter", "the Schema Object")
 		schema.Properties[param.Name] = propSchema
 		if param.Required {
 			required = append(required, param.Name)
@@ -388,6 +393,8 @@ func convertOAS2ItemsToSchema(c *Converter, items *parser.Items, result *Convers
 		MultipleOf:  clonePtr(items.MultipleOf),
 		Extra:       parser.DeepCopyExtensions(items.Extra),
 	}
+	c.leaveOutTargetFields(s.Extra, parser.Declares[parser.Schema], result, path,
+		"an OAS 2.0 Items Object", "the Schema Object")
 	if items.ExclusiveMaximum {
 		if c.isOAS31OrLater(result.TargetOASVersion) {
 			if items.Maximum != nil {

@@ -109,6 +109,25 @@
 // becomes. A discriminator converted to the OAS 2.0 string form is the exception:
 // that form is a bare string with nowhere to hold them, and the drop is reported.
 //
+// Any other key the parser has no field for on the source object is carried
+// the same way, unless the object it would land on has a field of that name,
+// in any letter case, since a JSON reader in Go matches a field ignoring case.
+// That key is left out with a warning, and the converted field is what the
+// output holds. In an OAS 2.0 operation:
+//
+//	parameters:
+//	  - name: tags
+//	    in: query
+//	    type: array
+//	    items:
+//	      type: string
+//	      description: One tag   # no field of an OAS 2.0 Items Object
+//
+// The items object becomes a Schema Object, which has a description field, so
+// the key is left out. The same holds for a root key of the other version (an
+// OAS 3.x document holding securityDefinitions), for a formData parameter and
+// for a request body that becomes a body parameter.
+//
 // The objects the converter rebuilds are copies, not the source's. Info, tags,
 // externalDocs, security, response headers and OAuth scope maps are all copied,
 // so writing to any of those in the result never reaches the parsed input.

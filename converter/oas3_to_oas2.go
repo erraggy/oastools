@@ -68,6 +68,8 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		Tags:       deepCopyTags(src.Tags),
 		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
+	c.leaveOutTargetFields(dst.Extra, parser.Declares[parser.OAS2Document], result, "",
+		fmt.Sprintf("an OAS %s document", result.SourceVersion), "the OAS 2.0 document")
 	c.dropOAS31InfoFields(dst.Info, parser.OASVersion20, result)
 
 	// Convert servers to host/basePath/schemes
@@ -314,7 +316,10 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 }
 
 // convertOAS3RequestBodyToOAS2 converts an OAS 3.x requestBody to OAS 2.0 body parameter
-func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
+//
+// copied says the body is one a reference at bodyPath leads to, not the object
+// written there.
+func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, copied bool, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
 	if requestBody == nil {
 		return nil, nil
 	}
@@ -344,6 +349,11 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		Description: requestBody.Description,
 		Required:    requestBody.Required,
 		Extra:       parser.DeepCopyExtensions(requestBody.Extra),
+	}
+	if copied {
+		c.leaveOutCopiedBodyFields(bodyParam, result, bodyPath)
+	} else {
+		c.leaveOutBodyParameterFields(bodyParam, result, bodyPath)
 	}
 
 	if firstContent != nil {
