@@ -205,15 +205,18 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 	return first.Self
 }
 
-// checkSelf reports a $self the joined document does not keep. Below OAS 3.2
-// the joined document has none, so one a document wrote is reported as a field
-// the version does not define, unless a later OAS 3.2 document wrote it,
-// which the WarnSelfDropped warning below reports instead.
+// checkSelf reports a $self the joined document does not keep, but for one
+// written by a document before OAS 3.2 in a join declaring OAS 3.2 or later,
+// which is dropped with no warning (see below). Below OAS 3.2 the joined
+// document has none, so one a document wrote is reported as a field the
+// version does not define, unless a later OAS 3.2 document wrote it, which
+// the WarnSelfDropped warning below reports instead.
 //
 // It also warns when a later document's $self differs from the one the
 // joined document keeps. The later one is dropped, though relative references
 // in its document were written against it. $self has that meaning from OAS 3.2
-// on, so an earlier document's is not warned about, and counts as none.
+// on, so in a join declaring OAS 3.2 or later an earlier document's is not
+// warned about, and counts as none.
 //
 // A later document with no $self of its own resolved its relative references
 // against its own location, and in the joined document they resolve against

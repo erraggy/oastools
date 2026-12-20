@@ -67,8 +67,9 @@ func statedVersion(doc parser.ParseResult) string {
 }
 
 // sourceName names a document in a warning or an error message: its source
-// path, or its position among the documents joined when it has none, as the
-// WarnGenericSourceName warning names it. Renaming, the namespace prefix, the
+// path, or when it has none, its position among the documents joined, counted
+// from 0 ("document 0" is the first), as the WarnGenericSourceName warning
+// names it. Renaming, the namespace prefix, the
 // collision handler and the collision report read the source path as given.
 func sourceName(path string, index int) string {
 	if path != "" {
@@ -337,9 +338,10 @@ func article(object string) string {
 // rootInVersion clears from the joined document's own objects each field its
 // declared version does not define, and reports it: info and externalDocs,
 // which the first document wrote, and servers, which the document serversFrom
-// names wrote. The root's own such fields are decided as the document is
-// built: webhooks by keepWebhooks, jsonSchemaDialect by keepDialect, and
-// $self by joinedSelf.
+// names wrote. The root's own fields of that kind are left out and reported
+// as each document is merged: webhooks by keepWebhooks, jsonSchemaDialect by
+// keepDialect, and $self by checkSelf (joinedSelf decides the one the joined
+// document keeps).
 func (j *Joiner) rootInVersion(info *parser.Info, externalDocs *parser.ExternalDocs, servers []*parser.Server, docs []parser.ParseResult, serversFrom int, result *JoinResult) {
 	first := documentContext{filePath: docs[0].SourcePath}
 	if info != nil {

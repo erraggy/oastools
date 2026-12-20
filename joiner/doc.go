@@ -132,9 +132,11 @@
 // is OAS 3.2 or later, and otherwise the joined document has none. A later OAS
 // 3.2 document whose $self differs from the joined one adds a WarnSelfDropped
 // warning, since relative references in that document were written against the
-// $self the join drops. $self means nothing before OAS 3.2, so an earlier
-// document's is dropped without one, and counts as none. A later document with
-// no $self of its own resolved its relative references against its own
+// $self the join drops. $self means nothing before OAS 3.2, so in a join
+// declaring OAS 3.2 or later an earlier document's is dropped without one,
+// and counts as none (below OAS 3.2 each one written is reported, as
+// "Documents of Different Versions" describes). A later document with no
+// $self of its own resolved its relative references against its own
 // location. When the joined document keeps a $self they resolve against that
 // one, so a document holding a $ref or operationRef that is neither "#..." nor
 // absolute gets a WarnRelativeRefsRebased warning, which names one and counts
@@ -162,9 +164,19 @@
 // default, and the warning is placed at its openapi field, which decides that
 // default. A document before OAS 3.1 has no jsonSchemaDialect, and counts as
 // stating none in a document of the joined document's version, so its
-// schemas are read against that version's default dialect. Below OAS 3.1 the
-// joined document keeps none, and the WarnFieldNotInVersion warning is the
-// only one given.
+// schemas are read against that version's default dialect.
+//
+// Below OAS 3.1 the joined document keeps no jsonSchemaDialect and gives no
+// WarnDialectChanged warning. A document that wrote a jsonSchemaDialect gets
+// the WarnFieldNotInVersion warning, and a later document that states none
+// gets no warning about its dialect:
+//
+//	# first.yaml: openapi: 3.0.3          # later.yaml: openapi: 3.1.0
+//	paths: {}                             components: {schemas: {Pet: {type: [string, "null"]}}}
+//
+// Pet, written against the default dialect of OAS 3.1, is carried into the
+// OAS 3.0.3 document as written, and only the WarnVersionMismatch warning
+// says the two documents' versions differ.
 //
 // # Advanced Collision Handling
 //
@@ -831,7 +843,8 @@
 //     not kept, since the documents with paths did not all state it alike or
 //     the join moved where they are served
 //   - WarnFieldNotInVersion: A document wrote a field the joined document's
-//     version does not define, which the joined document does not carry
+//     version does not define, which the joined document does not carry, or
+//     holds references into webhooks the joined document does not carry
 //   - WarnFieldBeyondVersion: The joined document carries entries of
 //     components.pathItems or components.mediaTypes, which its version does
 //     not define

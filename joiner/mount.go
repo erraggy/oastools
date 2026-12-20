@@ -639,7 +639,9 @@ func cutToBases(servers []*parser.Server, bases []string) {
 // servers share one fixed path has that path folded into its keys when the
 // documents differ in it, so equal keys under different prefixes stay apart.
 // The first document's view carries the servers the joined document states,
-// and serversFrom is the index of the document that wrote them.
+// and serversFrom is the index of the document that wrote them: 0 when they
+// are the first document's own, or when the joined document states none
+// because the documents name different servers.
 func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseResult, result *JoinResult) (serversFrom int) {
 	served := servedDocs(len(sources), func(i int) parser.Paths { return sources[i].Paths })
 	if len(served) == 0 {

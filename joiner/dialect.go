@@ -87,7 +87,8 @@ func sameDialect(a, b dialectOf) bool {
 // dialectChange is a later document whose schemas the joined document reads
 // against another dialect than their own: stated is the jsonSchemaDialect it
 // states, "" when it states none, kept the joined document's, and version the
-// text of the openapi field it declares, "" for a document before OAS 3.1.
+// version it declares as statedVersion reads it, "" for a document before OAS
+// 3.1.
 type dialectChange struct {
 	ctx     documentContext
 	stated  string

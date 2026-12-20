@@ -79,15 +79,18 @@ const (
 	// WarnOverlayAction indicates an action of a pre-join, per-document or
 	// post-join overlay was skipped: its target matched no node, or it failed.
 	WarnOverlayAction WarningCategory = "overlay_action"
-	// WarnFieldNotInVersion indicates a document wrote a field of the root,
-	// info, license, a server or a tag that the joined document's OAS version
-	// does not define, which the joined document does not carry. The package
-	// documentation lists the fields, under "Documents of Different Versions".
+	// WarnFieldNotInVersion indicates a document wrote a field the joined
+	// document's OAS version does not define, which the joined document does
+	// not carry: a field of the root (such as webhooks, jsonSchemaDialect or
+	// $self), of info, of a license, of a server or of a tag. It is also given
+	// for the references a document holds into webhooks the joined document
+	// does not carry, which name nothing in it. The package documentation
+	// lists the fields, under "Documents of Different Versions".
 	WarnFieldNotInVersion WarningCategory = "field_not_in_version"
-	// WarnFieldBeyondVersion indicates the joined document carries entries of
+	// WarnFieldBeyondVersion indicates the joined document carries
 	// components.pathItems or components.mediaTypes, which its OAS version
-	// does not define, since leaving them out would leave each $ref to one
-	// naming nothing.
+	// does not define. Such a map is carried whole, since any entry may be the
+	// target of a $ref, and the warning names every entry it holds.
 	WarnFieldBeyondVersion WarningCategory = "field_beyond_version"
 	// WarnDialectChanged indicates a later document's schemas are read in the
 	// joined document against another dialect than their own: its
@@ -113,9 +116,11 @@ type JoinWarning struct {
 	Path string
 	// Message is a human-readable description.
 	Message string
-	// SourceFile is the file that triggered the warning: its source path, or
-	// "document N", its position among the documents joined, when it was
-	// given none.
+	// SourceFile names the document that triggered the warning: its source
+	// path, or when it was given none, "document N", N being its position
+	// among the documents joined, counted from 0. It is empty for a warning
+	// that concerns no one input document, such as one about the joined
+	// document as a whole or about an action of a post-join overlay.
 	SourceFile string
 	// Line is the 1-based line number (0 if unknown).
 	Line int
@@ -443,8 +448,13 @@ type fieldNotInVersion struct {
 	plural  bool
 	// missing names what the declared version has no place for.
 	missing string
-	// path is the dot-joined path of what is not kept in sourceFile, and names
-	// the entries or fields left out, in order.
+	// path is the dot-joined path in sourceFile of what the warning is placed
+	// at: the field itself for a field of the root or of info or a license
+	// ("webhooks", "info.summary"), and the first object the message names
+	// for a field of the objects of a list ("tags[1]"). names lists what the
+	// message names, in its order: the entries of a map, the value of a root
+	// field, the field of info or a license, or the objects of a list (a
+	// tag's name, a server's url).
 	path       string
 	names      []string
 	sourceFile string

@@ -159,7 +159,7 @@ paths: {/pets: ...}           paths: {/stores: ...}
 
 An `x-servers` inside a path item or an operation follows a `basePath` the join folds into the path key, or is left out with a `WarnPathServersDropped` warning; see [Where Paths Are Served](#where-paths-are-served).
 
-An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. `$self` means nothing before OAS 3.2, so an earlier document's is dropped without one, and counts as none.
+An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. `$self` means nothing before OAS 3.2, so in a join declaring OAS 3.2 or later an earlier document's is dropped without one, and counts as none (below OAS 3.2 each one written is reported, as [Documents of Different Versions](#documents-of-different-versions) describes).
 
 A later document with no `$self` of its own resolved its relative references against its own location, and in the joined document they resolve against the kept `$self`:
 
@@ -180,7 +180,17 @@ A `jsonSchemaDialect` is taken from the first document the same way, from OAS 3.
 jsonSchemaDialect 'https://example.com/b' of second.yaml dropped: the joined document keeps 'https://example.com/a' from first.yaml, and the schemas in second.yaml were written against the one dropped
 ```
 
-A later document stating none gets the same category of warning when its default differs from the joined document's dialect, placed at its `openapi` field, which decides that default. A document before OAS 3.1 has no `jsonSchemaDialect`, and counts as stating none in a document of the joined document's version, so its schemas are read against that version's default dialect. Below OAS 3.1 the joined document keeps none, and the `WarnFieldNotInVersion` warning is the only one given.
+A later document stating none gets the same category of warning when its default differs from the joined document's dialect, placed at its `openapi` field, which decides that default. A document before OAS 3.1 has no `jsonSchemaDialect`, and counts as stating none in a document of the joined document's version, so its schemas are read against that version's default dialect.
+
+Below OAS 3.1 the joined document keeps no `jsonSchemaDialect` and gives no `WarnDialectChanged` warning. A document that wrote a `jsonSchemaDialect` gets the `WarnFieldNotInVersion` warning, and a later document that states none gets no warning about its dialect:
+
+```yaml
+# first.yaml                    # later.yaml
+openapi: 3.0.3                  openapi: 3.1.0
+paths: {}                       components: {schemas: {Pet: {type: [string, "null"]}}}
+```
+
+`Pet`, written against the default dialect of OAS 3.1, is carried into the OAS 3.0.3 document as written, and only the `WarnVersionMismatch` warning says the two documents' versions differ.
 
 ### Where Paths Are Served
 
