@@ -136,6 +136,19 @@
 // the resulting ParseResult will be empty. For full version tracking, ensure the input
 // document is a typed document obtained from parsing.
 //
+// # Values JSON Cannot Hold
+//
+// The actions are applied to the JSON form of a typed document, so one holding
+// a number JSON has no spelling for is refused with an error, by [Applier.ApplyParsed]
+// and [Applier.DryRun] alike:
+//
+//	components:
+//	  schemas:
+//	    Reading: {type: number, example: .nan} # .inf and -.inf likewise
+//
+// A typed document built in Go that holds a value of a type JSON has no form
+// for is refused the same way.
+//
 // # Related Packages
 //
 // The overlay package integrates with other oastools packages:

@@ -1463,6 +1463,19 @@ Proposed Changes:
 ℹ️  No changes were made (dry-run mode)
 ```
 
+#### Numbers JSON Cannot Write
+
+The actions are applied to the specification's JSON form. A YAML specification
+holding `.nan`, `.inf` or `-.inf` has none, so `overlay apply` refuses it, with
+or without `--dry-run`, writes nothing and exits 1. `join` does the same when
+`--pre-overlay` or `--post-overlay` meets one:
+
+```yaml
+components:
+  schemas:
+    Reading: {type: number, example: .nan}
+```
+
 ### overlay validate
 
 Validate an overlay document against the OpenAPI Overlay Specification.
