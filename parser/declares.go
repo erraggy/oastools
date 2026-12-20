@@ -1,19 +1,23 @@
 package parser
 
-// Declares reports whether T has a field for key. A parse puts such a key's
-// value in that field and keeps every other key of the object in Extra, so an
-// Extra map moved to a T must not hold a key T declares: the YAML writer panics
-// on it and the JSON writer lets it replace the field.
+// Declares reports whether a reader of T places key in a field. A parse does
+// for the field's own name, and encoding/json, which T's UnmarshalJSON reads
+// with, does for that name spelled in another letter case too. Every other key
+// of the object is kept in Extra.
+//
+// So an Extra map moved to a T must not hold a key T declares: the YAML writer
+// panics on the field's own name, and written as JSON the object holds two
+// values for the field, of which a reader that places the key there keeps one.
 func Declares[T OAS2Document | OAS3Document | Parameter | Schema](key string) bool {
 	switch any((*T)(nil)).(type) {
 	case *OAS2Document:
-		return declaresOAS2Document(key)
+		return declaresOAS2DocumentJSON([]byte(key))
 	case *OAS3Document:
-		return declaresOAS3Document(key)
+		return declaresOAS3DocumentJSON([]byte(key))
 	case *Parameter:
-		return declaresParameter(key)
+		return declaresParameterJSON([]byte(key))
 	case *Schema:
-		return declaresSchema(key)
+		return declaresSchemaJSON([]byte(key))
 	}
 	return false
 }

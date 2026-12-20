@@ -129,6 +129,35 @@ paths: {}
 			gone: []string{"ghost", "Ghost"},
 		},
 		{
+			name: "keys spelled in another letter case",
+			spec: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - url: https://real.example.com/v1
+Host: ghost.example.com
+BASEPATH: /ghost
+paths:
+  /a:
+    post:
+      requestBody:
+        IN: ghost
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "200": {description: ok}
+`,
+			target: "2.0",
+			issues: map[string]string{
+				"Host":                         "Key 'Host' is left out: it is no field of an OAS 3.0.3 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"BASEPATH":                     "Key 'BASEPATH' is left out: it is no field of an OAS 3.0.3 document, and would be read as a field of the OAS 2.0 document it becomes",
+				"paths./a.post.requestBody.IN": "Key 'IN' is left out: it is no field of an OAS 3.0.3 Request Body Object, and would be read as a field of the body parameter it becomes",
+			},
+			kept: []string{"real.example.com", "/v1"},
+			gone: []string{"ghost"},
+		},
+		{
 			name: "OAS 2.0 items object",
 			spec: `
 swagger: "2.0"
@@ -580,7 +609,7 @@ paths:
 func TestLeaveOutTargetFieldsAllocatesNothingForExtensions(t *testing.T) {
 	c := New()
 	result := &ConversionResult{}
-	extra := map[string]any{"x-a": 1, "x-b": 2, "unknown": 3}
+	extra := map[string]any{"x-a": 1, "x-b": 2, "x-description": 3}
 	allocs := testing.AllocsPerRun(100, func() {
 		c.leaveOutTargetFields(extra, parser.Declares[parser.Schema], result, "path", "a source", "the target")
 	})

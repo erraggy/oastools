@@ -40,8 +40,10 @@ func TestDeclares(t *testing.T) {
 			assert.NotEmpty(t, tt.keys)
 			for _, key := range tt.keys {
 				assert.True(t, tt.declares(key), key)
+				assert.True(t, tt.declares(strings.ToUpper(key)), "in capitals: %s", key)
 			}
 			assert.False(t, tt.declares("x-extension"))
+			assert.False(t, tt.declares("X-"+tt.own), "an extension is no field in any case")
 			assert.False(t, tt.declares("unknown"))
 			assert.False(t, tt.declares(""))
 			for _, other := range types {
