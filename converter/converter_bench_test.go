@@ -311,6 +311,25 @@ func BenchmarkConvertParsedManyDeepRefs(b *testing.B) {
 			parsed := parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
 			c := New()
 
+			// A conversion losing a $ref is not the one to time.
+			res, err := c.ConvertParsed(parsed, "3.1.0")
+			require.NoError(b, err)
+			converted, ok := res.Document.(*parser.OAS3Document)
+			require.True(b, ok)
+			require.NotNil(b, converted.Components)
+			arrived := converted.Components.Schemas["Use"]
+			require.NotNil(b, arrived)
+			require.Len(b, arrived.Properties, k)
+			root := decodedValue(converted)
+			for i := range k {
+				name := "p" + strconv.Itoa(i)
+				property := arrived.Properties[name]
+				require.NotNil(b, property, name)
+				require.NotEmpty(b, property.Ref, name)
+				_, found := pathutil.ResolvePointer(root, property.Ref)
+				require.True(b, found, "%s: %s names nothing in the converted document", name, property.Ref)
+			}
+
 			b.ReportAllocs()
 			for b.Loop() {
 				if _, err := c.ConvertParsed(parsed, "3.1.0"); err != nil {

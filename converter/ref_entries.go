@@ -62,6 +62,8 @@ func entryOf(doc any, tokens []string) (docEntry, int, bool) {
 
 // docReader finds values in a document as JSON writes it, decoding only the
 // entries asked about. A pointer into no entry decodes the whole document.
+// Each entry is written alone, so whether YAML stands in for JSON (see
+// [decodedValue]) is decided for that entry and not for the document.
 type docReader struct {
 	doc     any
 	entries map[docEntry]decodedEntry
