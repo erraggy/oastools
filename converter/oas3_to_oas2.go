@@ -279,9 +279,9 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 		}
 		if media.ItemSchema != nil || media.ItemEncoding != nil || len(media.PrefixEncoding) > 0 {
 			if c.reportedMedia == nil {
-				c.reportedMedia = make(map[*parser.MediaType]bool)
+				c.reportedMedia = make(map[string]bool)
 			}
-			c.reportedMedia[media] = true
+			c.reportedMedia[bodyPath+".content."+mediaType] = true
 		}
 		for _, field := range [...]struct {
 			name    string

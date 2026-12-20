@@ -264,8 +264,8 @@ paths: {}
 	fmt.Printf("Converted summary: %q\n", doc.Info.Summary)
 	fmt.Printf("Source summary: %q\n", parsed.Document.(*parser.OAS3Document).Info.Summary)
 	// Output:
-	// WARNING [info.summary]: 'summary' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped
 	// WARNING [info.license.identifier]: 'identifier' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped
+	// WARNING [info.summary]: 'summary' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped
 	// Converted summary: ""
 	// Source summary: "Manage pets"
 }

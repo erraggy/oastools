@@ -128,7 +128,7 @@ func TestDowngradeReadsReferencedSchemaIntoInlineDeclaration(t *testing.T) {
 
 			assert.Equal(t, "string", params["missing"].Type)
 			require.NotEmpty(t, reports("missing"))
-			assert.Contains(t, reports("missing")[0], "#/components/schemas/Absent")
+			assert.Contains(t, strings.Join(reports("missing"), "\n"), "#/components/schemas/Absent")
 
 			assert.Equal(t, "string", params["loop"].Type)
 			assert.NotEmpty(t, reports("loop"))

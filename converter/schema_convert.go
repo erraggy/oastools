@@ -355,7 +355,9 @@ func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, resul
 //
 // It walks the subschema keywords itself rather than through walkSchemasTrail
 // because it leaves a schema holding a $ref, and everything below it, alone,
-// and visits a schema reached more than once only the first time.
+// and visits a schema reached more than once only the first time. Both callers
+// pass a schema built by DeepCopy, which shares no schema between positions, so
+// the order a map of subschemas is ranged in decides nothing.
 func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] || schema.Ref != "" {
 		return
@@ -645,10 +647,12 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 }
 
 // walkSchemaFeatures recursively walks a schema and all nested schemas to detect
-// OAS 3.x-only features that are incompatible with OAS 2.0. The visited map provides
-// identity-based cycle detection using schema pointer identity. A referenced
-// definition is checked separately at the top level, so a $ref is not followed.
-// What stands beside one is checked from OAS 3.1, which applies it.
+// OAS 3.x-only features that are incompatible with OAS 2.0. A schema reached at
+// several positions, as one built in Go may be, is reported at each of them;
+// the inside set holds the schemas being walked, by pointer, so a cycle ends. A
+// referenced definition is checked separately at the top level, so a $ref is
+// not followed. What stands beside one is checked from OAS 3.1, which applies
+// it.
 func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
 	if schema == nil {
 		return
@@ -658,11 +662,12 @@ func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionR
 
 // walkSchemaFeaturesAt is walkSchemaFeatures for the schema at locates under
 // base, written out only for an issue.
-func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, visited map[*parser.Schema]bool) {
-	if schema == nil || visited[schema] {
+func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool) {
+	if schema == nil || inside[schema] {
 		return
 	}
-	visited[schema] = true
+	inside[schema] = true
+	defer delete(inside, schema)
 
 	// OAS 3.0 ignores whatever stands beside a $ref.
 	if schema.Ref != "" && !c.isOAS31OrLater(result.SourceOASVersion) {
@@ -675,28 +680,28 @@ func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *Conversio
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, s := range schemas {
 			at.Child(keyword, name)
-			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside)
 			at.Pop()
 		}
 	}
 	listed := func(keyword string, schemas []*parser.Schema) {
 		for i, s := range schemas {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside)
 			at.Pop()
 		}
 	}
 	schemaOrBool := func(keyword string, value any) {
 		for i, s := range schemautil.SchemaOrBoolSchemas(value) {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside)
 			at.Pop()
 		}
 	}
 	single := func(keyword string, s *parser.Schema) {
 		if s != nil {
 			at.Field(keyword)
-			walkSchemaFeaturesAt(c, s, result, base, at, visited)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside)
 			at.Pop()
 		}
 	}

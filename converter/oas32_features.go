@@ -9,6 +9,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -30,16 +31,6 @@ import (
 // nothing.
 func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *ConversionResult) {
 	target := result.TargetVersion
-
-	// The section walks below range over maps, and Go randomizes that order, so the
-	// same document reported these issues in a different order on each run — four
-	// orderings in eight runs of the full-field fixture. Sorting what this pass
-	// appended costs one sort of a short slice and leaves the walks readable, where
-	// ordering every map's keys would allocate on documents that report nothing.
-	// The fixed order of the Tag fields below is the same concern, caught
-	// earlier and solved locally.
-	first := len(result.Issues)
-	defer func() { sortIssuesByLocation(result.Issues[first:]) }()
 
 	// The oas32Reporter used here and passed into the downstream detectors.
 	report := func(at *docpath.Path, field string) {
@@ -348,7 +339,9 @@ func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpa
 		return
 	}
 	// A request body converted to OAS 2.0 has these reported as dropped already.
-	if !c.reportedMedia[mt] {
+	// The path is written out only when there is something to report.
+	sequential := mt.ItemSchema != nil || mt.ItemEncoding != nil || len(mt.PrefixEncoding) > 0
+	if sequential && (c.reportedMedia == nil || !c.reportedMedia[at.String()]) {
 		if mt.ItemSchema != nil {
 			report(at, "itemSchema")
 		}
@@ -405,11 +398,13 @@ const maxEncodingNestingDepth = 100
 // detectOAS32EncodingFeatures reports the nesting fields 3.2 added to Encoding.
 // https://spec.openapis.org/oas/v3.2.0.html#encoding-object
 //
-// visited is what makes a cyclic graph terminate. The depth bound alone does not
-// contain one: nested encodings that lead back to their parent branch, so the
-// walk goes exponential in depth long before the bound is reached. It stays nil
-// until an encoding actually nests, so a document without nesting allocates
-// nothing.
+// visited holds the encodings already walked, so a nested encoding is reported
+// once, at the first position the walk reaches it in, which is the same on
+// every run because nested encodings are walked in key order. Reporting each
+// position instead would cost a walk per position, and the number of positions
+// an encoding shared at every level is reached at grows exponentially with
+// depth. visited stays nil until an encoding actually nests, so a document
+// without nesting allocates nothing.
 func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report oas32Reporter, visited map[*parser.Encoding]bool, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return
@@ -435,9 +430,9 @@ func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report 
 	}
 	visited[enc] = true
 
-	for name, nested := range enc.Encoding {
+	for _, name := range maputil.SortedKeys(enc.Encoding) {
 		at.Child("encoding", name)
-		detectOAS32EncodingFeatures(nested, at, report, visited, depth+1)
+		detectOAS32EncodingFeatures(enc.Encoding[name], at, report, visited, depth+1)
 		at.Pop()
 	}
 	if enc.ItemEncoding != nil {
@@ -509,17 +504,20 @@ func detectOAS32SecuritySchemeFeatures(scheme *parser.SecurityScheme, at *docpat
 // `xml.nodeType` on the Schema Object at locates and on its nested schemas.
 //
 // A schema with a `$ref` is skipped for the same reason walkSchemaFeatures skips
-// one: the definition it names is walked at the top level.
+// one: the definition it names is walked at the top level. As there, a schema
+// reached at several positions is reported at each, and inside holds the
+// schemas being walked so that a cycle ends.
 func (c *Converter) detectOAS32SchemaFeatures(
 	schema *parser.Schema,
 	at *docpath.Path,
 	report oas32Reporter,
-	visited map[*parser.Schema]bool,
+	inside map[*parser.Schema]bool,
 ) {
-	if schema == nil || visited[schema] || schema.Ref != "" {
+	if schema == nil || inside[schema] || schema.Ref != "" {
 		return
 	}
-	visited[schema] = true
+	inside[schema] = true
+	defer delete(inside, schema)
 
 	if schema.Discriminator != nil && schema.Discriminator.DefaultMapping != "" {
 		at.Field("discriminator")
@@ -535,14 +533,14 @@ func (c *Converter) detectOAS32SchemaFeatures(
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, sub := range schemas {
 			at.Child(keyword, name)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}
 	listed := func(keyword string, schemas []*parser.Schema) {
 		for i, sub := range schemas {
 			at.At(keyword, i)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}
@@ -551,14 +549,14 @@ func (c *Converter) detectOAS32SchemaFeatures(
 	schemaOrBool := func(keyword string, value any) {
 		for i, sub := range schemautil.SchemaOrBoolSchemas(value) {
 			at.At(keyword, i)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}
 	single := func(keyword string, sub *parser.Schema) {
 		if sub != nil {
 			at.Field(keyword)
-			c.detectOAS32SchemaFeatures(sub, at, report, visited)
+			c.detectOAS32SchemaFeatures(sub, at, report, inside)
 			at.Pop()
 		}
 	}

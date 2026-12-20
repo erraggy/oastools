@@ -203,7 +203,7 @@ func TestDownconvertIssueOrderIsDeterministic(t *testing.T) {
 		path, _, _ := strings.Cut(issue, ": ")
 		paths = append(paths, path)
 	}
-	assert.True(t, slices.IsSorted(paths),
+	assert.True(t, slices.IsSortedFunc(paths, docpath.Compare),
 		"sorted by path, so the order is predictable and not merely stable: %v", paths)
 }
 

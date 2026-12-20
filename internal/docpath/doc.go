@@ -21,4 +21,7 @@
 // *Path does nothing, so a walk that reports nothing can pass nil and pay for
 // nothing. A Path describes the visit in progress: a caller that needs it
 // afterwards keeps the string, not the Path.
+//
+// [Compare] orders paths written this way with list positions in index
+// order, so parameters[2] comes before parameters[10].
 package docpath

@@ -1,11 +1,13 @@
 package converter
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
@@ -80,7 +82,8 @@ type ConversionResult struct {
 	TargetVersion string
 	// TargetOASVersion is the enumerated target OAS version
 	TargetOASVersion parser.OASVersion
-	// Issues contains all conversion issues grouped by severity
+	// Issues contains all conversion issues, sorted by path and then message,
+	// with list entries in index order
 	Issues []ConversionIssue
 	// InfoCount is the total number of info messages
 	InfoCount int
@@ -167,9 +170,11 @@ type Converter struct {
 	// moved is the deep $refs of the conversion in progress, nil when it has
 	// none.
 	moved *movedRefs
-	// reportedMedia holds the request body media types whose OAS 3.2 fields the
-	// conversion to OAS 2.0 in progress has reported as dropped.
-	reportedMedia map[*parser.MediaType]bool
+	// reportedMedia holds the paths of the request body media types whose OAS
+	// 3.2 fields the conversion to OAS 2.0 in progress has reported as dropped.
+	// A path rather than the object, since one built in Go may be shared with a
+	// site whose fields are not reported that way.
+	reportedMedia map[string]bool
 	// deep reads what the deep $refs of the conversion in progress name, nil when
 	// it has none.
 	deep *deepTargets
@@ -524,6 +529,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	if sourceIsOAS2 != targetIsOAS2 {
 		c.checkLocalPathItemRefs(result)
 	}
+	sortIssues(result.Issues)
 
 	// Update counts and success status
 	c.updateCounts(result)
@@ -618,12 +624,9 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 
 	// Last: the detections above read the document as the caller wrote it, and a
 	// pass that clears a field would take the value out from under them.
-	// The positions are held in maps, so what the passes report is sorted.
-	first := len(result.Issues)
 	forEachOAS3Schema(converted, func(schema *parser.Schema, path string) {
 		c.applyOAS3SchemaPasses(schema, targetVersion, result, path)
 	})
-	sortIssuesByLocation(result.Issues[first:])
 
 	return nil
 }
@@ -687,12 +690,26 @@ func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
 	}
 }
 
-// sortIssuesByLocation orders issues by path, then message.
-func sortIssuesByLocation(issues []ConversionIssue) {
-	slices.SortStableFunc(issues, func(a, b ConversionIssue) int {
-		if n := strings.Compare(a.Path, b.Path); n != 0 {
-			return n
-		}
-		return strings.Compare(a.Message, b.Message)
+// sortIssues puts a conversion's issues in the order ConvertParsed returns
+// them: by path, then message, severity, context and source location. Paths
+// and messages compare through docpath.Compare, so list entries come in index
+// order: parameters[2] before parameters[10]. A path is compared as text, not
+// key by key, so a key is ordered by what follows it too: with paths /pets
+// (get and post), /pets-x and /pets.json, the issues under paths./pets-x come
+// before those under paths./pets.get, and paths./pets.json.get falls between
+// paths./pets.get and paths./pets.post. The passes range maps, so the
+// order they append in varies from run to run. The fields compared are every
+// field the converter sets, so only equal issues tie.
+func sortIssues(issues []ConversionIssue) {
+	slices.SortFunc(issues, func(a, b ConversionIssue) int {
+		return cmp.Or(
+			docpath.Compare(a.Path, b.Path),
+			docpath.Compare(a.Message, b.Message),
+			cmp.Compare(a.Severity, b.Severity),
+			strings.Compare(a.Context, b.Context),
+			strings.Compare(a.File, b.File),
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Column, b.Column),
+		)
 	})
 }
