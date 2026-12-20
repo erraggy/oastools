@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -477,6 +478,65 @@ func TestEachStringReadsEveryString(t *testing.T) {
 		"name", "in any", "any key", "any value", "list", "pointer", "array", "",
 		"key", "outer", "inner", "deep", "struct key", "struct value",
 	}, got)
+}
+
+// reachesItself reaches itself through a field no encoding writes. Before it is
+// a string only the scan reads, and after it one only the written document
+// shows.
+type reachesItself struct {
+	Unwritten string         `json:"-" yaml:"-"`
+	Self      *reachesItself `json:"-" yaml:"-"`
+	Name      string
+}
+
+// A value that reaches itself where no encoding looks has no end to scan, so the
+// scan stops, and the prefixes are chosen from the document as it is written.
+func TestUnwrittenCycleIsReadAsWritten(t *testing.T) {
+	// A scan without its limit ends the process: at this size it does so at once.
+	defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
+
+	value := &reachesItself{Unwritten: "x-oastools-ref-target-x-x-x-", Name: "x-oastools-ref-target-x-"}
+	value.Self = value
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.0.3",
+		OASVersion: parser.OASVersion303,
+		Info:       &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-value": value}},
+		Paths:      parser.Paths{},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"Pet": {Type: "object", Description: "#/x-oastools-ref/x/", Properties: map[string]*parser.Schema{"id": {Type: "integer"}}},
+			"Use": {Ref: "#/components/schemas/Pet/properties/id"},
+		}},
+	}
+
+	var seen []string
+	assert.False(t, eachString(doc, func(s string) { seen = append(seen, s) }))
+	assert.Contains(t, seen, value.Unwritten)
+	assert.NotContains(t, seen, "#/x-oastools-ref/x/", "the scan stopped before the schemas")
+	assert.True(t, eachString(schemaDocument(10, ""), func(string) {}))
+
+	want := [2]string{"x-oastools-ref-target-x-x-", "#/x-oastools-ref/x/x/"}
+	got := unusedPrefixes(doc, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"x-", "x/"})
+	assert.Equal(t, want, got)
+
+	// JSON cannot write a NaN, so this document is read as YAML writes it.
+	unwritable := *doc
+	unwritable.Components = &parser.Components{Schemas: map[string]*parser.Schema{
+		"Pet": doc.Components.Schemas["Pet"],
+		"NaN": {Type: "number", Example: math.NaN()},
+	}}
+	got = unusedPrefixes(&unwritable, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"x-", "x/"})
+	assert.Equal(t, want, got)
+
+	res, err := New().ConvertParsed(parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}, "3.1.0")
+	require.NoError(t, err)
+	converted := res.Document.(*parser.OAS3Document)
+	assert.Equal(t, "#/components/schemas/Pet/properties/id", converted.Components.Schemas["Use"].Ref)
+	kept, ok := converted.Info.Extra["x-value"].(*reachesItself)
+	require.True(t, ok)
+	assert.Equal(t, "x-oastools-ref-target-x-", kept.Name)
+	pet := converted.Components.Schemas["Pet"]
+	assert.Empty(t, pet.Extra, "no mark is left")
+	assert.Empty(t, pet.Properties["id"].Extra, "no mark is left")
 }
 
 // The scan allocates by how deeply maps nest, never by how many values the

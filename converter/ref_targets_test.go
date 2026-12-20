@@ -379,8 +379,13 @@ func convertSpecText(t *testing.T, spec, target string) *ConversionResult {
 	t.Helper()
 	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
 	require.NoError(t, err)
+	// JSON cannot write every document (a NaN), and one it cannot is not compared.
+	before, unwritten := json.Marshal(parsed.Document)
 	res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(target))
 	require.NoError(t, err)
+	if unwritten == nil {
+		assert.Equal(t, string(before), documentText(t, parsed.Document), "the conversion changed its source")
+	}
 	return res
 }
 

@@ -4,9 +4,18 @@
 package converter
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
+
+	"go.yaml.in/yaml/v4"
 )
+
+// scanDepthLimit is how many values deep eachString follows a document. A value
+// built in Go can reach itself through a field no encoding writes, and has no
+// end. A schema costs three values a level (a pointer, a struct and a map), so
+// a written document nested some 3,300 schemas deep reaches the limit too.
+const scanDepthLimit = 10000
 
 // eachString calls visit with every string root holds: each string field, map
 // key and value, and each string inside an interface, slice or array, through
@@ -14,9 +23,13 @@ import (
 //
 // It allocates per level of map nesting and per map type at that level, never
 // per value, so a document costs what its deepest nesting does.
-func eachString(root any, visit func(string)) {
+//
+// It reports false when it stopped at scanDepthLimit, having visited only some
+// of the strings.
+func eachString(root any, visit func(string)) (complete bool) {
 	s := &stringScan{visit: visit}
 	s.value(reflect.ValueOf(root))
+	return !s.cut
 }
 
 type stringScan struct {
@@ -26,6 +39,10 @@ type stringScan struct {
 	// allocate for each entry.
 	levels []*scanLevel
 	depth  int
+	// nesting counts the values being followed, and cut records that it reached
+	// scanDepthLimit.
+	nesting int
+	cut     bool
 }
 
 type scanLevel struct {
@@ -40,6 +57,14 @@ type scanSlot struct {
 }
 
 func (s *stringScan) value(v reflect.Value) {
+	if s.cut {
+		return
+	}
+	if s.nesting == scanDepthLimit {
+		s.cut = true
+		return
+	}
+	s.nesting++
 	switch v.Kind() {
 	case reflect.String:
 		s.visit(v.String())
@@ -62,6 +87,7 @@ func (s *stringScan) value(v reflect.Value) {
 			s.entries(v)
 		}
 	}
+	s.nesting--
 }
 
 func (s *stringScan) entries(m reflect.Value) {
@@ -121,16 +147,37 @@ func longestRun(text, prefix, lengthen string) int {
 // no string of doc holds it. A prefix must not overlap itself (no proper suffix
 // of it is also its prefix), since longestRun resumes after each match; both
 // prefixes the converter passes satisfy this.
+//
+// A document eachString cannot read to its end is read as it is written, which
+// holds every string a conversion can meet. What the scan read before it
+// stopped is left out, since which strings those are depends on map order.
 func unusedPrefixes(doc any, prefixes, lengthen [2]string) [2]string {
 	most := [2]int{-1, -1}
-	eachString(doc, func(text string) {
+	read := func(text string) {
 		for i, prefix := range prefixes {
 			most[i] = max(most[i], longestRun(text, prefix, lengthen[i]))
 		}
-	})
+	}
+	if !eachString(doc, read) {
+		most = [2]int{-1, -1}
+		read(writtenText(doc))
+	}
 	var out [2]string
 	for i, prefix := range prefixes {
 		out[i] = prefix + strings.Repeat(lengthen[i], most[i]+1)
 	}
 	return out
+}
+
+// writtenText returns doc as JSON writes it, or as YAML does where JSON cannot
+// (see [decodedValue]), and nothing where neither can.
+func writtenText(doc any) string {
+	data, err := json.Marshal(doc)
+	if err != nil {
+		data, err = yaml.Marshal(doc)
+	}
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
