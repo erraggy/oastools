@@ -32,6 +32,8 @@ When organizations maintain multiple API specifications—whether from different
 
 The joiner supports OAS 2.0 documents merging with other 2.0 documents, and all OAS 3.x versions together (3.0.x, 3.1.x, 3.2.x). It uses the version and format (JSON or YAML) from the first document as the result format, ensuring consistency in the output.
 
+The joined document writes `paths`, `webhooks` and `components` only when a document wrote one, even empty: a join of documents that have no `components` writes none, and a document's `components: {}` is kept.
+
 [↑ Back to top](#top)
 
 ## Key Concepts
@@ -1856,6 +1858,18 @@ func main() {
     log.Printf("Join with overlays completed: %d paths", result.Stats.PathCount)
 }
 ```
+
+An action that is skipped, because its target matched no node or it failed, is reported in `result.StructuredWarnings` under `WarnOverlayAction`, naming the overlay, the document and the action. A pre-join overlay is named by its position in the order they are applied (`pre-join overlay[0]`): the ones given as values first, then the ones given as files. A post-join overlay sees the joined document as it is written, so this action matches nothing when no source wrote `components`:
+
+```yaml
+actions:
+  - target: $.components
+    update:
+      schemas:
+        Added: {type: string}
+```
+
+Target `$` and update `components` to add it.
 
 **Example Pre-Join Overlay (normalize.yaml):**
 

@@ -128,5 +128,5 @@ warnings 4
   warning path_collision paths./flights/international: path '/flights/international' kept existing value: <corpus>/vendored/flight-tags-3.2.json -> <corpus>/vendored/flight-tags-3.2.json
   warning path_collision paths./flights: path '/flights' kept existing value: <corpus>/vendored/flight-tags-3.2.json -> <corpus>/vendored/flight-tags-3.2.json
 paths 4  operations 4  schemas 0
-output sha256 d52933d007249209cf60b4dc0ee8b7d4166088603d77c08d4da2173a12e31899
+output sha256 1fa732d3dc62e7d875ede7810ac6c37e85410778304bb2e8c5dd8215d48bd054
 changes from source 0

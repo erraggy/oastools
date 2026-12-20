@@ -386,6 +386,14 @@
 //
 // Pre-join overlays are applied to each input document before merging.
 // Post-join overlays are applied to the final merged result.
+// An action that is skipped, because its target matched no node or it failed,
+// is reported as a WarnOverlayAction warning naming the overlay, the document
+// it was applied to and the action. A pre-join overlay is named by its
+// position in the order they are applied, "pre-join overlay[0]": the ones
+// given as values first, then the ones given as files. An action that matches
+// and leaves the document as it was is not reported. A post-join overlay sees
+// the joined document as it is written, so $.components matches nothing when
+// no source wrote one; target $ to add it.
 //
 // # Semantic Schema Deduplication
 //
@@ -468,6 +476,10 @@
 // restrictive 0600 permissions, deduplicates tags, and optionally merges arrays
 // (security, and the consumes and produces of OAS 2.0). It uses the info object
 // from the first document; subsequent info sections are ignored.
+//
+// The joined document writes paths, webhooks and components only when a
+// document wrote one, even empty: a join of documents that have no components
+// writes none, and a document's `components: {}` is kept.
 //
 // # Where Paths Are Served
 //
@@ -718,6 +730,8 @@
 //   - WarnServersExtensionDropped: The root x-servers of an OAS 2.0 document was
 //     not kept, since the documents with paths did not all state it alike or
 //     the join moved where they are served
+//   - WarnOverlayAction: An action of an overlay applied with the join was
+//     skipped, since its target matched no node or it failed
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.

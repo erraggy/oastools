@@ -75,6 +75,9 @@ const (
 	// it, which takes a list of Server Objects where the basePath can be taken
 	// off the end of the path of every url.
 	WarnPathServersDropped WarningCategory = "path_servers_dropped"
+	// WarnOverlayAction indicates an action of a pre-join, per-document or
+	// post-join overlay was skipped: its target matched no node, or it failed.
+	WarnOverlayAction WarningCategory = "overlay_action"
 )
 
 // contextFirstFile and contextSecondFile are the Context keys naming the

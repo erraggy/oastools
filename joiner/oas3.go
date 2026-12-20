@@ -72,9 +72,6 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	}
 
 	// Initialize component maps
-	if joined.Components == nil {
-		joined.Components = &parser.Components{}
-	}
 	joined.Components.Schemas = make(map[string]*parser.Schema, capacity.schemas)
 	joined.Components.Responses = make(map[string]*parser.Response)
 	joined.Components.Parameters = make(map[string]*parser.Parameter)
@@ -290,6 +287,14 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 			return doc.Webhooks != nil
 		}) {
 		joined.Webhooks = nil
+	}
+	// The merge writes into a non-nil Components as well, which is written as
+	// `components: {}` even when empty, so it is kept only when a document wrote
+	// one, which is also the only way the merge puts anything in it (#788).
+	if !slices.ContainsFunc(sources, func(doc *parser.OAS3Document) bool {
+		return doc.Components != nil
+	}) {
+		joined.Components = nil
 	}
 
 	result.Stats = parser.GetDocumentStats(joined)
