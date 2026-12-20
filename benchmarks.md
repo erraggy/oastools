@@ -17,7 +17,7 @@ Many operations are measured two ways:
 
 These files are produced in CI by the `Benchmarks` workflow (`.github/workflows/benchmark.yml`). It is started by hand: `.claude/scripts/prepare-release.sh` triggers it on the release branch with `output_mode=commit`, so the file is committed to that branch before the release is tagged. The workflow runs one job per package, for parser, validator, fixer, httpvalidator, converter, joiner, differ, generator, builder and walker, each with `go test -bench=. -benchmem -benchtime=5s`. A last job joins the ten outputs into one file and compares it with the previous release's file using `benchstat`.
 
-The overlay benchmarks and the corpus benchmarks are not in these files.
+The overlay, `internal/jsonpath`, `internal/docpath` and corpus benchmarks are not in these files.
 
 `benchmarks/local/` holds older results measured on an Apple M4 by hand. They are kept for reference and are not comparable with the CI files.
 
@@ -61,7 +61,7 @@ All targets pass `-benchmem`. `BENCH_TIME` sets the time per benchmark and defau
 | `make bench-quick` | Only the benchmarks whose names contain `Core`, `Parsed` or `Bytes`, at `2s` each |
 | `make bench-fast` | `make bench` with `BENCH_TIME=1s` |
 | `make bench-parallel` | The `make bench` packages, all at once; faster, but they compete for the CPU |
-| `make bench-save` | `make bench` plus overlay and jsonpath, saved to `benchmark-<timestamp>.txt` |
+| `make bench-save` | `make bench` plus overlay, `internal/jsonpath` and `internal/docpath`, saved to `benchmark-<timestamp>.txt` |
 | `make bench-baseline` | The same set, saved to `benchmark-baseline.txt` |
 | `make bench-compare OLD=a.txt NEW=b.txt` | `benchstat a.txt b.txt` (a plain `diff` if `benchstat` is not installed) |
 | `make bench-cpu`, `make bench-mem`, `make bench-profile` | Benchmarks with a CPU profile, a memory profile, or both, for `go tool pprof` |

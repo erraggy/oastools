@@ -198,8 +198,8 @@ result, err := parser.ParseWithOptions(
     parser.WithResolveRefs(true),
 )
 
-// Security: References are restricted to base directory and subdirectories
-// HTTP(S) references are NOT supported for security reasons
+// Security: file references resolve only inside the parsed file's directory.
+// HTTP(S) references need parser.WithResolveHTTPRefs(true).
 ```
 
 **Order-Preserving Marshaling:**
@@ -230,6 +230,9 @@ if doc, ok := result.OAS3Document(); ok {
 
     // QUERY method and custom HTTP methods
     for path, pathItem := range doc.Paths {
+        if pathItem == nil { // a path written with no value
+            continue
+        }
         if pathItem.Query != nil {
             fmt.Printf("QUERY at %s\n", path)
         }

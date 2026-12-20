@@ -658,7 +658,13 @@ role=admin&enabled=true → map[string]interface{}{"role": "admin", "enabled": "
 filter[name]=John&filter[age]=30 → map[string]interface{}{"name": "John", "age": "30"}
 ```
 
-This style is particularly useful for complex query parameters representing structured data.
+A key names a property only when it is exactly `name[prop]`. Any other key is not read, and in strict mode it is an unknown query parameter:
+
+```
+?filter[a]=5      read as filter.a = 5
+?filter[a]x=5     not read
+?filter[a][b]=5   not read
+```
 
 ### SpaceDelimited and PipeDelimited Styles
 
@@ -1035,7 +1041,8 @@ type RequestValidationResult struct {
     // Valid is true if the request passes all validation checks.
     Valid bool
 
-    // Errors contains all validation errors found.
+    // Errors contains all validation errors found, ordered by path
+    // (an array index by its number), then message.
     Errors []ValidationError
 
     // Warnings contains best-practice warnings (if IncludeWarnings is enabled).
@@ -1072,7 +1079,8 @@ type ResponseValidationResult struct {
     // Valid is true if the response passes all validation checks.
     Valid bool
 
-    // Errors contains all validation errors found.
+    // Errors contains all validation errors found, ordered by path
+    // (an array index by its number), then message.
     Errors []ValidationError
 
     // Warnings contains best-practice warnings (if IncludeWarnings is enabled).

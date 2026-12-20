@@ -227,6 +227,9 @@
 //
 // # What "Equivalent" Compares
 //
+// A schema's type is compared as the names it holds, in any order, so
+// `type: string` equals `type: [string]`.
+//
 // Deep comparison reads every field of parser.Schema. It once read 38 of 65,
 // which made schemas differing only in an unread field look equivalent, so
 // StrategyDeduplicateEquivalent merged them and SemanticDeduplication collapsed

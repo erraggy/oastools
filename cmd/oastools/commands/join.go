@@ -245,7 +245,7 @@ func SetupJoinFlags() (*flag.FlagSet, *JoinFlags) {
 		Writef(fs.Output(), "  oastools join -q spec1.yaml spec2.yaml | oastools convert -q -t 3.1.0 -\n")
 		Writef(fs.Output(), "\nNotes:\n")
 		Writef(fs.Output(), "  - All input files must be the same major OAS version (2.0 or 3.x)\n")
-		Writef(fs.Output(), "  - The output will use the version of the first input file\n")
+		Writef(fs.Output(), "  - The output will use the version of the first input file, and leaves out\n    fields that version does not define, with a warning\n")
 		Writef(fs.Output(), "  - Info section is taken from the first document by default\n")
 		Writef(fs.Output(), "  - When -o is specified, file is written with restrictive permissions (0600)\n")
 	}
