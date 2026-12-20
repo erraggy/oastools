@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/overlay"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
@@ -68,6 +69,13 @@ func TestJoinReportsAPostJoinOverlayTargetThatMatchesNothing(t *testing.T) {
 	require.Len(t, warnings, 1)
 	assert.Equal(t, `post-join overlay: action[0] target "$.components": target matched no nodes`, warnings[0].Message)
 	assert.Equal(t, "$.components", warnings[0].Path)
+	assert.Equal(t, severity.SeverityWarning, warnings[0].Severity)
+	assert.Empty(t, warnings[0].SourceFile)
+	assert.Equal(t, map[string]any{
+		"action_index": 0,
+		"target":       "$.components",
+		"category":     "no_match",
+	}, warnings[0].Context)
 	assert.Contains(t, result.Warnings, warnings[0].Message)
 }
 
@@ -103,6 +111,7 @@ func TestJoinReportsAnOverlayForOneDocument(t *testing.T) {
 	warnings := result.StructuredWarnings.ByCategory(WarnOverlayAction)
 	require.Len(t, warnings, 1)
 	assert.Equal(t, `overlay for `+second+`: action[0] target "$.servers": target matched no nodes`, warnings[0].Message)
+	assert.Equal(t, second, warnings[0].SourceFile)
 }
 
 func TestJoinNamesAParsedDocumentByItsPositionInAnOverlayWarning(t *testing.T) {
@@ -186,6 +195,6 @@ func TestJoinReportsAnOverlayActionThatFailed(t *testing.T) {
 
 	warnings := result.StructuredWarnings.ByCategory(WarnOverlayAction)
 	require.Len(t, warnings, 1)
-	assert.Contains(t, warnings[0].Message, `post-join overlay: action[0] target "$": `)
-	assert.Contains(t, warnings[0].Message, "cannot remove root")
+	assert.Equal(t, `post-join overlay: action[0] target "$": overlay: action[0] target="$": jsonpath: cannot remove root`, warnings[0].Message)
+	assert.Equal(t, "action_error", warnings[0].Context["category"])
 }

@@ -392,9 +392,8 @@
 // position in the order they are applied, "pre-join overlay[0]": the ones
 // given as values first, then the ones given as files. An action that matches
 // and leaves the document as it was is not reported. A post-join overlay sees
-// the joined document
-// as it is written, so $.components matches nothing when no source wrote one;
-// target $ to add it.
+// the joined document as it is written, so $.components matches nothing when
+// no source wrote one; target $ to add it.
 //
 // # Semantic Schema Deduplication
 //
