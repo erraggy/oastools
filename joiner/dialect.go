@@ -17,7 +17,7 @@ func documentVersion(parsed *parser.ParseResult) parser.OASVersion {
 	return version
 }
 
-// dialectBase31 is the id the 3.1.0, 3.1.2 and 3.2.0 texts each give as "the
+// dialectBase31 is the id the 3.1.0, 3.1.1, 3.1.2 and 3.2.0 texts each give as "the
 // OpenAPI Schema Object dialect for this version of the specification": the
 // dialect a Schema Object of a document of 3.2.0 or lower is read against
 // when neither it nor its document states one. The
