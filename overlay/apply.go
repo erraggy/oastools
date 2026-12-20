@@ -2,9 +2,12 @@ package overlay
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 	"go.yaml.in/yaml/v4"
 )
@@ -194,6 +197,9 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	if action.Remove {
 		change.Operation = "remove"
 	} else if action.Update != nil {
+		if err := updateError(action.Update); err != nil {
+			return nil, &ApplyError{ActionIndex: index, Target: action.Target, Cause: err}
+		}
 		// Peek at first match to determine operation type
 		if len(matches) > 0 {
 			switch target := matches[0].(type) {
@@ -279,6 +285,9 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 
 	// Update operation
 	if action.Update != nil {
+		if err := updateError(action.Update); err != nil {
+			return nil, &ApplyError{ActionIndex: index, Target: action.Target, Cause: err}
+		}
 		matches := path.Get(doc)
 		record.MatchCount = len(matches)
 
@@ -345,19 +354,144 @@ func mergeDeep(target, source map[string]any) map[string]any {
 // the original is not modified. A typed parser document becomes its JSON form,
 // since JSONPath can only navigate maps and slices, and one that cannot be
 // written as JSON is an error, since no action could reach anything in it. Any
-// other document is copied as deepCopyValue copies a value.
+// other document is copied as deepCopyValue copies a value, and is an error
+// when jsonFormError finds one in it.
 func deepCopy(doc any) (any, error) {
+	var converted any
+	var err error
 	switch doc.(type) {
 	case *parser.OAS3Document, *parser.OAS2Document:
-		return typedDocToMap(doc)
+		converted, err = typedDocToMap(doc)
+	default:
+		if err = jsonFormError(doc); err == nil {
+			converted = deepCopyValue(doc)
+		}
 	}
-	return deepCopyValue(doc), nil
+	if err != nil {
+		return nil, fmt.Errorf("overlay: cannot apply: the document cannot be written as JSON, the form the actions are applied to: %w", err)
+	}
+	return converted, nil
+}
+
+// updateError reports why an action's update cannot be placed, or nil.
+func updateError(update any) error {
+	if err := jsonFormError(update); err != nil {
+		return fmt.Errorf("the update cannot be written as JSON: %w", err)
+	}
+	return nil
+}
+
+// cycleCheckDepth is how many maps and lists deep a jsonFormCheck goes before
+// it starts to remember the ones it is inside. A value nested less deeply
+// costs no allocation to check.
+const cycleCheckDepth = 1000
+
+var errHoldsItself = errors.New("a map or list in it holds itself")
+
+// jsonFormError reports why deepCopyValue cannot copy a value: a typed parser
+// document in it has no JSON form, or a map or list in it holds itself. It is
+// asked before the value is copied, since deepCopyValue has no error to return
+// and follows a map that holds itself without end.
+func jsonFormError(v any) error {
+	if (&jsonFormCheck{}).value(v) == nil {
+		return nil
+	}
+	// Several values can be at fault, and the first one found names the
+	// error, so the value is read again in key order.
+	return (&jsonFormCheck{sorted: true}).value(v)
+}
+
+// jsonFormCheck is one reading of a value by jsonFormError.
+type jsonFormCheck struct {
+	// sorted makes the members of a map be read in key order.
+	sorted bool
+	// depth is how many maps and lists the value being read is nested in.
+	depth int
+	// inside holds those of them that lie deeper than cycleCheckDepth.
+	inside map[container]struct{}
+}
+
+// container identifies one map or list by where its storage is. A list also
+// needs its length, since two lists can begin at one address.
+type container struct {
+	storage uintptr
+	length  int
+}
+
+func (c *jsonFormCheck) value(v any) error {
+	switch val := v.(type) {
+	case map[string]any:
+		self, err := c.enter(v, len(val))
+		if err != nil {
+			return err
+		}
+		if c.sorted {
+			for _, key := range maputil.SortedKeys(val) {
+				if err := c.value(val[key]); err != nil {
+					return err
+				}
+			}
+		} else {
+			for _, member := range val {
+				if err := c.value(member); err != nil {
+					return err
+				}
+			}
+		}
+		c.leave(self)
+
+	case []any:
+		if len(val) == 0 {
+			return nil // an empty list has no storage to tell it by, and no members
+		}
+		self, err := c.enter(v, len(val))
+		if err != nil {
+			return err
+		}
+		for _, member := range val {
+			if err := c.value(member); err != nil {
+				return err
+			}
+		}
+		c.leave(self)
+
+	case *parser.OAS3Document, *parser.OAS2Document:
+		_, err := typedDocToMap(val)
+		return err
+	}
+	return nil
+}
+
+// enter goes one level down into v, a map or a list of the given length, and
+// reports errHoldsItself when v is one of those the reading is already inside.
+func (c *jsonFormCheck) enter(v any, length int) (container, error) {
+	c.depth++
+	if c.depth <= cycleCheckDepth {
+		return container{}, nil
+	}
+	self := container{storage: reflect.ValueOf(v).Pointer(), length: length}
+	if _, ok := c.inside[self]; ok {
+		return container{}, errHoldsItself
+	}
+	if c.inside == nil {
+		c.inside = make(map[container]struct{})
+	}
+	c.inside[self] = struct{}{}
+	return self, nil
+}
+
+// leave undoes enter.
+func (c *jsonFormCheck) leave(self container) {
+	if c.depth > cycleCheckDepth {
+		delete(c.inside, self)
+	}
+	c.depth--
 }
 
 // deepCopyValue recursively copies each map[string]any and []any in a value,
-// and turns a typed parser document found in it into its JSON form, or into a
-// copy of itself when it has none. A value of any other type is returned as it
-// is.
+// and turns a typed parser document found in it into its JSON form. A value of
+// any other type is returned as it is. Every value it is given has been passed
+// to jsonFormError first, so a typed document met here has a JSON form.
 func deepCopyValue(v any) any {
 	if v == nil {
 		return nil
@@ -390,17 +524,9 @@ func deepCopyValue(v any) any {
 		// Primitives are immutable, return as-is
 		return val
 
-	case *parser.OAS3Document:
-		if converted, err := typedDocToMap(val); err == nil {
-			return converted
-		}
-		return val.DeepCopy() // kept typed: JSONPath cannot reach into it
-
-	case *parser.OAS2Document:
-		if converted, err := typedDocToMap(val); err == nil {
-			return converted
-		}
-		return val.DeepCopy() // kept typed: JSONPath cannot reach into it
+	case *parser.OAS3Document, *parser.OAS2Document:
+		converted, _ := typedDocToMap(val)
+		return converted
 
 	default:
 		// For unknown types, return as-is (they may be immutable or
@@ -415,11 +541,11 @@ func deepCopyValue(v any) any {
 func typedDocToMap(doc any) (map[string]any, error) {
 	data, err := json.Marshal(doc)
 	if err != nil {
-		return nil, fmt.Errorf("overlay: cannot apply: the document cannot be written as JSON, the form the actions are applied to: %w", err)
+		return nil, err
 	}
 	var result map[string]any
 	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, fmt.Errorf("overlay: cannot apply: the document's JSON form cannot be read back: %w", err)
+		return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
 	}
 	return result, nil
 }
