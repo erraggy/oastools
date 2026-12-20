@@ -301,9 +301,11 @@ func checkOAS3Document(m map[string]any, f *faults) {}
 	fmt.Printf("Generated %s\n", outputPath)
 }
 
-// declaresJSONName matches the generated key predicates the hand-written
-// UnmarshalJSON methods pass to jsonhelpers.ExtractUndeclared.
-var declaresJSONName = regexp.MustCompile(`\bdeclares[A-Za-z0-9]+JSON\b`)
+// declaresName matches the generated key predicates the hand-written files
+// name: the ones ending in JSON, which the UnmarshalJSON methods pass to
+// jsonhelpers.ExtractUndeclared, and the ones taking a string, which Declares
+// answers from.
+var declaresName = regexp.MustCompile(`\bdeclares[A-Za-z0-9]+\b`)
 
 // declaresStubs returns a stub for each key predicate the package's own files
 // name, so the package loads before the file that defines them is written. The
@@ -324,13 +326,17 @@ func declaresStubs(parserDir, generated string) []byte {
 		if err != nil {
 			fatal("failed to read %s: %v", name, err)
 		}
-		for _, found := range declaresJSONName.FindAll(src, -1) {
+		for _, found := range declaresName.FindAll(src, -1) {
 			names[string(found)] = true
 		}
 	}
 	var stubs bytes.Buffer
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		fmt.Fprintf(&stubs, "func %s(key []byte) bool { return false }\n", name)
+		keyType := "string"
+		if strings.HasSuffix(name, "JSON") {
+			keyType = "[]byte"
+		}
+		fmt.Fprintf(&stubs, "func %s(key %s) bool { return false }\n", name, keyType)
 	}
 	return stubs.Bytes()
 }

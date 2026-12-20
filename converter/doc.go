@@ -109,6 +109,24 @@
 // becomes. A discriminator converted to the OAS 2.0 string form is the exception:
 // that form is a bare string with nowhere to hold them, and the drop is reported.
 //
+// A key the source version does not define is carried the same way, unless the
+// object it would land on defines a field of that name. That key is left out
+// with a warning, and the converted field is what the output holds:
+//
+//	swagger: "2.0"
+//	parameters:
+//	  - name: tags
+//	    in: query
+//	    type: array
+//	    items:
+//	      type: string
+//	      description: One tag   # no field of an OAS 2.0 Items Object
+//
+// The items object becomes a Schema Object, which has a description field, so
+// the key is left out. The same holds for a root key of the other version (an
+// OAS 3.x document holding securityDefinitions), for a formData parameter and
+// for a request body that becomes a body parameter.
+//
 // The objects the converter rebuilds are copies, not the source's. Info, tags,
 // externalDocs, security, response headers and OAuth scope maps are all copied,
 // so writing to any of those in the result never reaches the parsed input.

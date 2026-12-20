@@ -68,6 +68,8 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		Tags:       deepCopyTags(src.Tags),
 		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
+	c.leaveOutTargetFields(dst.Extra, parser.Declares[parser.OAS2Document], result, "",
+		fmt.Sprintf("an OAS %s document", result.SourceVersion), "the OAS 2.0 document")
 	c.dropOAS31InfoFields(dst.Info, parser.OASVersion20, result)
 
 	// Convert servers to host/basePath/schemes
@@ -345,6 +347,7 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		Required:    requestBody.Required,
 		Extra:       parser.DeepCopyExtensions(requestBody.Extra),
 	}
+	c.leaveOutBodyParameterFields(bodyParam, result, bodyPath)
 
 	if firstContent != nil {
 		schemaPath := fmt.Sprintf("%s.content.%s.schema", bodyPath, firstMediaType)
