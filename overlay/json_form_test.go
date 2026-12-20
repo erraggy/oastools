@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"runtime/debug"
 	"testing"
@@ -352,9 +353,11 @@ func TestOverlayPlacesATypedDocumentGivenAsAnUpdateValue(t *testing.T) {
 	})
 }
 
-// An update is checked before anything is placed: a typed document in it that
-// JSON cannot hold, or a map or list that holds itself, makes the action fail,
-// and the document is left as it was.
+// The update of an action whose target matches is checked before anything is
+// placed: a typed document in it that JSON cannot hold, or a map or list that
+// holds itself, makes the action fail, and the document is left as it was. An
+// action whose target matches nothing places nothing, so its update is not
+// read.
 func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 	// A value that holds itself is followed without end by a copy that does
 	// not check for it, so the stack is kept small enough to fail at once.
@@ -417,7 +420,11 @@ func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 
 	newSpec := func() *parser.ParseResult {
 		return &parser.ParseResult{
-			Document:     map[string]any{"openapi": "3.0.3", "info": map[string]any{"title": "t", "version": "1"}},
+			Document: map[string]any{
+				"openapi": "3.0.3",
+				"info":    map[string]any{"title": "t", "version": "1"},
+				"tags":    []any{},
+			},
 			SourceFormat: parser.SourceFormatYAML,
 		}
 	}
@@ -425,14 +432,15 @@ func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 	// written over a scalar, the three ways an update is placed, and once at a
 	// target nothing matches.
 	placements := []struct {
-		name   string
-		target string
-		wrap   bool
+		name      string
+		target    string
+		wrap      bool
+		unmatched bool
 	}{
 		{name: "merged", target: "$", wrap: true},
 		{name: "appended", target: "$.tags"},
 		{name: "replacing", target: "$.info.title"},
-		{name: "unmatched", target: "$.nothing"},
+		{name: "unmatched", target: "$.nothing", unmatched: true},
 	}
 
 	for _, tt := range tests {
@@ -450,14 +458,19 @@ func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 						{Target: "$.info", Update: map[string]any{"description": "still applied"}},
 					},
 				}
-				spec := newSpec()
-				spec.Document.(map[string]any)["tags"] = []any{}
-
-				applied, err := NewApplier().ApplyParsed(spec, o)
+				applied, err := NewApplier().ApplyParsed(newSpec(), o)
 				require.NoError(t, err)
-				preview, err := NewApplier().DryRun(newSpec(), o)
+				// A dry run reports a warning and no error, strict or not.
+				preview, err := (&Applier{StrictTargets: true}).DryRun(newSpec(), o)
 				require.NoError(t, err)
 
+				if placement.unmatched {
+					require.Len(t, applied.StructuredWarnings, 1)
+					assert.Equal(t, WarnNoMatch, applied.StructuredWarnings[0].Category)
+					require.Len(t, preview.StructuredWarnings, 1)
+					assert.Equal(t, WarnNoMatch, preview.StructuredWarnings[0].Category)
+					return
+				}
 				if tt.refused == "" {
 					for _, warning := range applied.StructuredWarnings {
 						assert.NotEqual(t, WarnActionError, warning.Category, warning.String())
@@ -661,9 +674,196 @@ func TestOverlayUpdateCheckAllocatesNothing(t *testing.T) {
 	update["x-wide"] = wide
 
 	allocations := testing.AllocsPerRun(100, func() {
-		if err := updateError(update); err != nil {
+		if _, err := jsonForm(update); err != nil {
 			panic(err)
 		}
 	})
 	assert.Zero(t, allocations)
+}
+
+// countedValue counts how often it is written as JSON, and can be told to fail
+// from one call on.
+type countedValue struct {
+	calls    int
+	failFrom int
+}
+
+func (c *countedValue) MarshalJSON() ([]byte, error) {
+	c.calls++
+	if c.failFrom > 0 && c.calls >= c.failFrom {
+		return nil, errors.New("written once too often")
+	}
+	return []byte(`"counted"`), nil
+}
+
+// A typed document in an update is written as JSON once for the action, and
+// what that gave is what every match receives. An action that matches nothing,
+// applied or previewed, does not write it at all.
+func TestOverlayConvertsATypedUpdateOncePerAction(t *testing.T) {
+	newSpec := func() *parser.ParseResult {
+		return &parser.ParseResult{
+			Document: map[string]any{
+				"openapi": "3.0.3",
+				"paths": map[string]any{
+					"/a": map[string]any{},
+					"/b": map[string]any{},
+					"/c": map[string]any{},
+				},
+			},
+			SourceFormat: parser.SourceFormatYAML,
+		}
+	}
+	newOverlay := func(target string, counted *countedValue) *Overlay {
+		template := &parser.OAS3Document{
+			OpenAPI: "3.0.3",
+			Info:    &parser.Info{Title: "template", Version: "1", Extra: map[string]any{"x-counted": counted}},
+			Paths:   parser.Paths{},
+		}
+		return &Overlay{
+			Version: "1.0.0",
+			Info:    Info{Title: "o", Version: "1"},
+			Actions: []Action{{Target: target, Update: map[string]any{"x-template": template}}},
+		}
+	}
+
+	t.Run("three matches", func(t *testing.T) {
+		// A second writing would fail, and a discarded failure would place nil.
+		counted := &countedValue{failFrom: 2}
+		applied, err := (&Applier{StrictTargets: true}).ApplyParsed(newSpec(), newOverlay("$.paths.*", counted))
+		require.NoError(t, err)
+		assert.Empty(t, applied.StructuredWarnings)
+		assert.Equal(t, 1, counted.calls)
+
+		paths := requireMember(t, applied.Document, "paths")
+		placed := make([]any, 0, 3)
+		for _, path := range []string{"/a", "/b", "/c"} {
+			template := requireMember(t, requireMember(t, paths, path), "x-template")
+			info := requireMember(t, template, "info")
+			assert.Equal(t, "counted", requireMember(t, info, "x-counted"))
+			placed = append(placed, template)
+		}
+		// Each match holds its own copy.
+		placed[0].(map[string]any)["info"].(map[string]any)["title"] = "edited"
+		assert.Equal(t, "template", requireMember(t, requireMember(t, placed[1], "info"), "title"))
+		assert.Equal(t, "template", requireMember(t, requireMember(t, placed[2], "info"), "title"))
+	})
+
+	t.Run("previewed", func(t *testing.T) {
+		counted := &countedValue{}
+		preview, err := NewApplier().DryRun(newSpec(), newOverlay("$.paths.*", counted))
+		require.NoError(t, err)
+		assert.Equal(t, 1, preview.WouldApply)
+		assert.Equal(t, 1, counted.calls)
+	})
+
+	t.Run("no match", func(t *testing.T) {
+		counted := &countedValue{}
+		o := newOverlay("$.nothing", counted)
+		applied, err := NewApplier().ApplyParsed(newSpec(), o)
+		require.NoError(t, err)
+		assert.Equal(t, 1, applied.ActionsSkipped)
+		preview, err := NewApplier().DryRun(newSpec(), o)
+		require.NoError(t, err)
+		assert.Equal(t, 1, preview.WouldSkip)
+		assert.Zero(t, counted.calls)
+	})
+
+	t.Run("the update is the typed document", func(t *testing.T) {
+		// A typed document that is the whole update replaces a map it is
+		// placed on: it is not merged into it.
+		counted := &countedValue{failFrom: 2}
+		o := newOverlay("$.paths['/a']", counted)
+		o.Actions[0].Update = o.Actions[0].Update.(map[string]any)["x-template"]
+		spec := newSpec()
+		spec.Document.(map[string]any)["paths"].(map[string]any)["/a"] = map[string]any{"get": map[string]any{}}
+
+		applied, err := NewApplier().ApplyParsed(spec, o)
+		require.NoError(t, err)
+		require.Len(t, applied.Changes, 1)
+		assert.Equal(t, "replace", applied.Changes[0].Operation)
+		placed := requireMember(t, requireMember(t, applied.Document, "paths"), "/a")
+		assert.NotContains(t, placed, "get")
+		assert.Equal(t, "3.0.3", requireMember(t, placed, "openapi"))
+	})
+}
+
+// A typed document becomes its JSON form wherever an update places it, and in
+// a document given as a map. What the caller gave still holds the typed
+// document afterwards.
+func TestOverlayPlacesTheJSONFormOfATypedDocumentEverywhere(t *testing.T) {
+	newTemplate := func() *parser.OAS3Document {
+		return &parser.OAS3Document{
+			OpenAPI: "3.0.3",
+			Info:    &parser.Info{Title: "template", Version: "1"},
+			Paths:   parser.Paths{},
+		}
+	}
+	newSpec := func() *parser.ParseResult {
+		return &parser.ParseResult{
+			Document: map[string]any{
+				"openapi": "3.0.3",
+				"info":    map[string]any{"title": "t", "version": "1"},
+				"tags":    []any{},
+			},
+			SourceFormat: parser.SourceFormatYAML,
+		}
+	}
+	apply := func(t *testing.T, spec *parser.ParseResult, actions ...Action) any {
+		t.Helper()
+		o := &Overlay{Version: "1.0.0", Info: Info{Title: "o", Version: "1"}, Actions: actions}
+		applied, err := (&Applier{StrictTargets: true}).ApplyParsed(spec, o)
+		require.NoError(t, err)
+		return applied.Document
+	}
+	requireJSONForm := func(t *testing.T, placed any) {
+		t.Helper()
+		assert.Equal(t, "template", requireMember(t, requireMember(t, placed, "info"), "title"))
+	}
+
+	t.Run("appended to a list", func(t *testing.T) {
+		template := newTemplate()
+		document := apply(t, newSpec(), Action{Target: "$.tags", Update: template})
+		tags, ok := requireMember(t, document, "tags").([]any)
+		require.True(t, ok)
+		require.Len(t, tags, 1)
+		requireJSONForm(t, tags[0])
+	})
+
+	t.Run("written over a scalar", func(t *testing.T) {
+		document := apply(t, newSpec(), Action{Target: "$.info.title", Update: newTemplate()})
+		requireJSONForm(t, requireMember(t, requireMember(t, document, "info"), "title"))
+	})
+
+	t.Run("inside a list and a map of the update", func(t *testing.T) {
+		template := newTemplate()
+		list := []any{"first", template}
+		update := map[string]any{"x-nested": map[string]any{"list": list, "kept": "as written"}}
+		document := apply(t, newSpec(), Action{Target: "$", Update: update})
+
+		nested := requireMember(t, document, "x-nested")
+		assert.Equal(t, "as written", requireMember(t, nested, "kept"))
+		placed, ok := requireMember(t, nested, "list").([]any)
+		require.True(t, ok)
+		require.Len(t, placed, 2)
+		assert.Equal(t, "first", placed[0])
+		requireJSONForm(t, placed[1])
+
+		// The overlay's own update is as the caller built it.
+		assert.Same(t, template, list[1])
+		assert.Equal(t, map[string]any{"x-nested": map[string]any{"list": []any{"first", template}, "kept": "as written"}}, update)
+	})
+
+	t.Run("in a document given as a map", func(t *testing.T) {
+		template := newTemplate()
+		spec := newSpec()
+		given := spec.Document.(map[string]any)
+		given["x-template"] = template
+
+		document := apply(t, spec, Action{Target: "$['x-template'].info", Update: map[string]any{"title": "renamed"}})
+		info := requireMember(t, requireMember(t, document, "x-template"), "info")
+		assert.Equal(t, "renamed", requireMember(t, info, "title"))
+
+		assert.Same(t, template, given["x-template"])
+		assert.Equal(t, "template", template.Info.Title)
+	})
 }
