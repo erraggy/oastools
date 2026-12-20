@@ -373,6 +373,10 @@ func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 		name    string
 		update  any
 		refused string
+		// previewed is whether a dry run reports the refusal. It does not
+		// write a typed document as JSON, so it reports only what it can see
+		// without doing so.
+		previewed bool
 	}{
 		{
 			name: "an OAS 3 document holding an infinity",
@@ -403,14 +407,16 @@ func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 			refused: "cycle",
 		},
 		{
-			name:    "a map that holds itself",
-			update:  selfHoldingMap,
-			refused: "holds itself",
+			name:      "a map that holds itself",
+			update:    selfHoldingMap,
+			refused:   "holds itself",
+			previewed: true,
 		},
 		{
-			name:    "a list that holds itself",
-			update:  selfHoldingList,
-			refused: "holds itself",
+			name:      "a list that holds itself",
+			update:    selfHoldingList,
+			refused:   "holds itself",
+			previewed: true,
 		},
 		{
 			name:   "one map placed twice",
@@ -498,12 +504,18 @@ func TestOverlayRefusesAnUpdateJSONCannotHold(t *testing.T) {
 				assert.Equal(t, "t", requireMember(t, info, "title"))
 				assert.Equal(t, "still applied", requireMember(t, info, "description"))
 
-				require.Len(t, preview.StructuredWarnings, 1)
-				assert.Equal(t, WarnActionError, preview.StructuredWarnings[0].Category)
-				require.Error(t, preview.StructuredWarnings[0].Cause)
-				assert.Contains(t, preview.StructuredWarnings[0].Cause.Error(), tt.refused)
-				assert.Equal(t, 1, preview.WouldApply)
-				assert.Equal(t, 1, preview.WouldSkip)
+				if tt.previewed {
+					require.Len(t, preview.StructuredWarnings, 1)
+					assert.Equal(t, WarnActionError, preview.StructuredWarnings[0].Category)
+					require.Error(t, preview.StructuredWarnings[0].Cause)
+					assert.Contains(t, preview.StructuredWarnings[0].Cause.Error(), "the update cannot be written as JSON")
+					assert.Contains(t, preview.StructuredWarnings[0].Cause.Error(), tt.refused)
+					assert.Equal(t, 1, preview.WouldApply)
+					assert.Equal(t, 1, preview.WouldSkip)
+				} else {
+					assert.Empty(t, preview.StructuredWarnings)
+					assert.Equal(t, 2, preview.WouldApply)
+				}
 
 				strict := &Applier{StrictTargets: true}
 				_, err = strict.ApplyParsed(newSpec(), o)
@@ -708,8 +720,8 @@ func (f *failsOnce) MarshalJSON() ([]byte, error) {
 }
 
 // A typed document in an update is written as JSON once for the action, and
-// what that gave is what every match receives. An action that matches nothing,
-// applied or previewed, does not write it at all.
+// what that gave is what every match receives. An action that matches nothing
+// does not write it at all, and neither does a dry run.
 func TestOverlayConvertsATypedUpdateOncePerAction(t *testing.T) {
 	newSpec := func() *parser.ParseResult {
 		return &parser.ParseResult{
@@ -764,7 +776,7 @@ func TestOverlayConvertsATypedUpdateOncePerAction(t *testing.T) {
 		preview, err := NewApplier().DryRun(newSpec(), newOverlay("$.paths.*", counted))
 		require.NoError(t, err)
 		assert.Equal(t, 1, preview.WouldApply)
-		assert.Equal(t, 1, counted.calls)
+		assert.Zero(t, counted.calls)
 	})
 
 	t.Run("no match", func(t *testing.T) {
@@ -929,4 +941,40 @@ func TestOverlayPlacesTheJSONFormOfATypedDocumentEverywhere(t *testing.T) {
 		assert.Same(t, template, given["x-template"])
 		assert.Equal(t, "template", template.Info.Title)
 	})
+}
+
+// A dry run reads a typed document in an update without writing it as JSON,
+// so it completes for one whose schemas hold each other, which the JSON
+// encoder follows without end (#837).
+func TestOverlayDryRunDoesNotWriteATypedUpdateAsJSON(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(1 << 20))
+
+	node := &parser.Schema{Type: "object"}
+	node.Properties = map[string]*parser.Schema{"next": node}
+	template := &parser.OAS3Document{
+		OpenAPI:    "3.0.3",
+		Info:       &parser.Info{Title: "template", Version: "1"},
+		Paths:      parser.Paths{},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Node": node}},
+	}
+	o := &Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "o", Version: "1"},
+		Actions: []Action{
+			{Target: "$", Update: map[string]any{"x-template": template}},
+			{Target: "$.info.title", Update: template},
+			{Target: "$.nothing", Update: template},
+		},
+	}
+	spec := &parser.ParseResult{
+		Document:     map[string]any{"openapi": "3.0.3", "info": map[string]any{"title": "t", "version": "1"}},
+		SourceFormat: parser.SourceFormatYAML,
+	}
+
+	preview, err := NewApplier().DryRun(spec, o)
+	require.NoError(t, err)
+	assert.Equal(t, 2, preview.WouldApply)
+	assert.Equal(t, 1, preview.WouldSkip)
+	require.Len(t, preview.StructuredWarnings, 1)
+	assert.Equal(t, WarnNoMatch, preview.StructuredWarnings[0].Category)
 }

@@ -201,8 +201,10 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	} else if action.Update != nil {
 		// Peek at first match to determine operation type
 		if len(matches) > 0 {
-			if _, err := updateForm(action.Update); err != nil {
-				return nil, &ApplyError{ActionIndex: index, Target: action.Target, Cause: err}
+			// A preview writes no typed document as JSON, so it reports
+			// only an update that holds itself.
+			if _, _, err := (&jsonFormReading{typedAsWritten: true}).value(action.Update); err != nil {
+				return nil, &ApplyError{ActionIndex: index, Target: action.Target, Cause: updateFormError(err)}
 			}
 			switch target := matches[0].(type) {
 			case map[string]any:
@@ -387,9 +389,13 @@ func deepCopy(doc any) (any, error) {
 func updateForm(update any) (any, error) {
 	form, err := jsonForm(update)
 	if err != nil {
-		return nil, fmt.Errorf("the update cannot be written as JSON: %w", err)
+		return nil, updateFormError(err)
 	}
 	return form, nil
+}
+
+func updateFormError(err error) error {
+	return fmt.Errorf("the update cannot be written as JSON: %w", err)
 }
 
 // cycleCheckDepth is how many maps and lists deep a jsonFormReading goes
@@ -425,6 +431,9 @@ func jsonForm(v any) (any, error) {
 type jsonFormReading struct {
 	// sorted makes the members of a map be read in key order.
 	sorted bool
+	// typedAsWritten leaves a typed parser document as it is, so the reading
+	// writes nothing as JSON and finds only a map or list that holds itself.
+	typedAsWritten bool
 	// depth is how many maps and lists the value being read is nested in.
 	depth int
 	// inside holds those of them that lie deeper than cycleCheckDepth.
@@ -499,6 +508,9 @@ func (r *jsonFormReading) value(v any) (any, bool, error) {
 		}
 
 	case *parser.OAS3Document, *parser.OAS2Document:
+		if r.typedAsWritten {
+			return v, false, nil
+		}
 		form, err := typedDocToMap(val)
 		if err != nil {
 			return nil, false, err

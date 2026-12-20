@@ -153,8 +153,9 @@
 // target of an action matches and its update holds a typed document with no
 // JSON form, or a map or list that holds itself, the action fails as one with
 // an invalid target does: [Applier.ApplyParsed] skips it with a warning, or
-// returns the error when StrictTargets is set, and [Applier.DryRun] reports the
-// warning.
+// returns the error when StrictTargets is set. [Applier.DryRun] writes no typed
+// document as JSON, so of the two it reports only an update that holds itself,
+// as a warning.
 //
 // # Related Packages
 //
