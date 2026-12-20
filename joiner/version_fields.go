@@ -141,15 +141,16 @@ func (j *Joiner) reportWebhookRefs(source *parser.OAS3Document, ctx documentCont
 	}
 }
 
-// reportCarriedComponents warns for each map of components that the joined
-// document's version does not define and that source holds entries in, which
-// the joined document carries all the same.
-func (j *Joiner) reportCarriedComponents(source *parser.Components, ctx documentContext, result *JoinResult) {
+// reportCarriedComponents warns for each map of joined, the joined document's
+// components, that its version does not define and that holds entries all the
+// same. It reads the merged maps, so it names what the collision strategy
+// kept, whichever document wrote it.
+func reportCarriedComponents(joined *parser.Components, result *JoinResult) {
 	fields := newerFields[reflect.TypeFor[parser.Components]()]
-	if result.OASVersion >= fields.latest {
+	if joined == nil || result.OASVersion >= fields.latest {
 		return
 	}
-	value := reflect.ValueOf(source).Elem()
+	value := reflect.ValueOf(joined).Elem()
 	for _, field := range fields.fields {
 		f := value.Field(field.index)
 		if result.OASVersion >= field.introduced || isUnset(f) {
@@ -160,9 +161,7 @@ func (j *Joiner) reportCarriedComponents(source *parser.Components, ctx document
 			names = append(names, key.String())
 		}
 		slices.Sort(names)
-		at := "components." + field.name
-		line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.%s.%s", at, names[0]))
-		result.AddWarning(newFieldBeyondVersionWarning(at, names, result.Version, field.introduced, ctx.name(), line, col))
+		result.AddWarning(newFieldBeyondVersionWarning("components."+field.name, names, result.Version, field.introduced))
 	}
 }
 

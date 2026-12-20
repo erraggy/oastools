@@ -334,24 +334,17 @@ func newWebhookRefsWarning(example string, count int, declared, sourceFile strin
 	}
 }
 
-// newFieldBeyondVersionWarning reports that names, the entries sourceFile
-// wrote in field, a components map, are kept in a joined document declaring
-// declared, a version before introduced, which defines the map.
-func newFieldBeyondVersionWarning(field string, names []string, declared string, introduced parser.OASVersion, sourceFile string, line, col int) *JoinWarning {
-	verb := "is"
-	if len(names) != 1 {
-		verb = "are"
-	}
+// newFieldBeyondVersionWarning reports that the joined document keeps names,
+// the entries of field, a components map, though declared, the version it
+// declares, comes before introduced, which defines the map.
+func newFieldBeyondVersionWarning(field string, names []string, declared string, introduced parser.OASVersion) *JoinWarning {
 	return &JoinWarning{
 		Category: WarnFieldBeyondVersion,
 		Path:     field,
-		Message: fmt.Sprintf("%s %s of %s %s kept, since a $ref to one would otherwise name nothing, though the joined "+
-			"document declares OpenAPI %s, which has no %s (introduced in OpenAPI %s)",
-			field, boundedList(names), sourceFile, verb, declared, field, introduced),
-		SourceFile: sourceFile,
-		Line:       line,
-		Column:     col,
-		Severity:   severity.SeverityWarning,
+		Message: fmt.Sprintf("the joined document keeps %s %s, so that a $ref to one still names it, though it "+
+			"declares OpenAPI %s, which has no %s (introduced in OpenAPI %s)",
+			field, boundedList(names), declared, field, introduced),
+		Severity: severity.SeverityWarning,
 		Context: map[string]any{
 			"names":            names,
 			"declared_version": declared,

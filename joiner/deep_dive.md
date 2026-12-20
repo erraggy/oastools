@@ -82,7 +82,7 @@ gives a document whose `operationRef` names no operation, which `validate` does 
 reference '#/webhooks/hook/post' in links.yaml names nothing in the joined document: it declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0), so the webhooks of links.yaml are not kept
 ```
 
-`components.pathItems` (OAS 3.1) and `components.mediaTypes` (OAS 3.2) are carried as written whatever version the joined document declares, since a path item or media type that is a `$ref` to an entry of either would resolve to nothing were the map left out. A `WarnFieldBeyondVersion` warning names the entries of each map a document has carried into a version without it, and `validate` reports the map where it checks for it.
+`components.pathItems` (OAS 3.1) and `components.mediaTypes` (OAS 3.2) are carried as written whatever version the joined document declares, since a path item or media type that is a `$ref` to an entry of either would resolve to nothing were the map left out. A `WarnFieldBeyondVersion` warning names the entries the joined document keeps in each map its version lacks, and `validate` reports the map where it checks for it.
 
 Inside a path item, an operation and a schema, values are carried as the later document wrote them, whatever version they need: an OAS 3.2 `query` operation or `additionalOperations`, a 3.1 schema's `type` list, the `name` of a server a path item or operation states itself. So are the fields inside a components entry: a security scheme, example, response, parameter, header, request body, link, callback, path item or media type keeps every field it was written with:
 

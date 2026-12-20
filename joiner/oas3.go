@@ -217,7 +217,6 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 		// Merge components
 		if oas3Doc.Components != nil {
-			j.reportCarriedComponents(oas3Doc.Components, ctx, result)
 			if err := j.mergeOAS3Components(joined.Components, oas3Doc.Components, ctx, result, graphs); err != nil {
 				return nil, err
 			}
@@ -313,6 +312,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 	}) {
 		joined.Components = nil
 	}
+	reportCarriedComponents(joined.Components, result)
 
 	j.rootInVersion(joined.Info, joined.ExternalDocs, joined.Servers, docs, rootServersFrom, result)
 

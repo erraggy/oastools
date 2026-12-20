@@ -225,7 +225,7 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			allDocs[i].Document = result.Document
 			needsReparse = true
 			stage := fmt.Sprintf("pre-join overlay[%d] on %s", n, sourceName(source, i))
-			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, source, result)
+			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, sourceName(source, i), result)
 		}
 
 		// Check for spec-specific overlay
@@ -237,7 +237,7 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			allDocs[i].Document = result.Document
 			needsReparse = true
 			stage := "overlay for " + sourceName(source, i)
-			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, source, result)
+			overlayWarnings = appendOverlayWarnings(overlayWarnings, stage, sourceName(source, i), result)
 		}
 
 		// Re-parse to restore typed document if overlays were applied

@@ -149,38 +149,33 @@ paths:
     $ref: '#/components/pathItems/Beta'
 components:
   pathItems:
+    Epsilon: {}
     Beta:
       get:
         responses:
           "200":
             description: ok
-    Alpha:
-      get:
-        responses:
-          "200":
-            description: ok
+    Delta: {}
+    Alpha: {}
+    Gamma: {}
   mediaTypes:
     Json:
       schema:
         type: object
 `
+	pathItems := "the joined document keeps components.pathItems 'Alpha', 'Beta', 'Delta', 'Epsilon', 'Gamma', so " +
+		"that a $ref to one still names it, though it declares OpenAPI 3.0.3, which has no components.pathItems " +
+		"(introduced in OpenAPI 3.1.0)"
+	mediaTypes := func(declared string) string {
+		return "the joined document keeps components.mediaTypes 'Json', so that a $ref to one still names it, though " +
+			"it declares OpenAPI " + declared + ", which has no components.mediaTypes (introduced in OpenAPI 3.2.0)"
+	}
 	tests := []struct {
 		name  string
 		first string
 		want  []string
 	}{
-		{
-			name:  "into a 3.0 result",
-			first: oas30WithOnePath,
-			want: []string{
-				"components.pathItems 'Alpha', 'Beta' of doc1.yaml are kept, since a $ref to one would otherwise name " +
-					"nothing, though the joined document declares OpenAPI 3.0.3, which has no components.pathItems " +
-					"(introduced in OpenAPI 3.1.0)",
-				"components.mediaTypes 'Json' of doc1.yaml is kept, since a $ref to one would otherwise name nothing, " +
-					"though the joined document declares OpenAPI 3.0.3, which has no components.mediaTypes (introduced " +
-					"in OpenAPI 3.2.0)",
-			},
-		},
+		{name: "into a 3.0 result", first: oas30WithOnePath, want: []string{pathItems, mediaTypes("3.0.3")}},
 		{
 			name: "into a 3.1 result",
 			first: `openapi: 3.1.0
@@ -189,11 +184,7 @@ info:
   version: "1"
 paths: {}
 `,
-			want: []string{
-				"components.mediaTypes 'Json' of doc1.yaml is kept, since a $ref to one would otherwise name nothing, " +
-					"though the joined document declares OpenAPI 3.1.0, which has no components.mediaTypes (introduced " +
-					"in OpenAPI 3.2.0)",
-			},
+			want: []string{mediaTypes("3.1.0")},
 		},
 		{
 			name: "into a 3.2 result",
@@ -217,14 +208,15 @@ paths: {}
 			}
 			components := result.Document.(*parser.OAS3Document).Components
 			require.NotNil(t, components)
-			assert.Len(t, components.PathItems, 2)
+			assert.Len(t, components.PathItems, 5)
 			assert.Len(t, components.MediaTypes, 1)
 		})
 	}
 }
 
-// The first document's own entries are carried and reported the same way.
-func TestJoinReportsTheFirstDocumentsComponentsBeyondItsVersion(t *testing.T) {
+// The warning names what the joined document holds, so an entry two documents
+// wrote is named once, whichever the collision strategy kept.
+func TestCarriedComponentsAreNamedOnceUnderEveryStrategy(t *testing.T) {
 	first := `openapi: 3.0.3
 info:
   title: A
@@ -232,17 +224,35 @@ info:
 paths: {}
 components:
   pathItems:
-    Own:
+    Shared:
       get:
         responses:
           "200":
-            description: ok
+            description: first
 `
-	result, err := JoinWithOptions(WithParsed(parseDocs(t, first, oas30WithOnePath)...))
-	require.NoError(t, err)
-	assert.Equal(t, []string{"components.pathItems 'Own' of doc0.yaml is kept, since a $ref to one would otherwise name " +
-		"nothing, though the joined document declares OpenAPI 3.0.3, which has no components.pathItems (introduced in " +
-		"OpenAPI 3.1.0)"}, result.StructuredWarnings.ByCategory(WarnFieldBeyondVersion).Strings())
+	later := `openapi: 3.1.0
+info:
+  title: B
+  version: "1"
+paths: {}
+components:
+  pathItems:
+    Shared:
+      post:
+        responses:
+          "200":
+            description: later
+    Own: {}
+`
+	for _, strategy := range []CollisionStrategy{StrategyAcceptLeft, StrategyAcceptRight} {
+		t.Run(string(strategy), func(t *testing.T) {
+			result, err := JoinWithOptions(WithParsed(parseDocs(t, first, later)...), WithComponentStrategy(strategy))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"the joined document keeps components.pathItems 'Own', 'Shared', so that a $ref " +
+				"to one still names it, though it declares OpenAPI 3.0.3, which has no components.pathItems (introduced " +
+				"in OpenAPI 3.1.0)"}, result.StructuredWarnings.ByCategory(WarnFieldBeyondVersion).Strings())
+		})
+	}
 }
 
 // The warning that a later document's schemas are read against another

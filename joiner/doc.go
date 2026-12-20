@@ -553,7 +553,7 @@
 // carried as written whatever version the joined document declares, since a
 // path item or media type that is a $ref to an entry of either would resolve
 // to nothing were the map left out. A WarnFieldBeyondVersion warning names the
-// entries of each map a document has carried into a version without it, and
+// entries the joined document keeps in each map its version lacks, and
 // validate reports the map where it checks for it.
 //
 // Inside a path item, an operation and a schema, values are carried as the
