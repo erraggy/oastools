@@ -230,7 +230,9 @@ func forEachMediaTypeSchema(media *parser.MediaType, at *docpath.Path, visit sch
 
 // forEachEncodingSchema reaches the Header Objects an Encoding carries. The
 // visited set and depth bound match detectOAS32EncodingFeatures, because Convert
-// takes the caller's document rather than a parsed one.
+// takes the caller's document rather than a parsed one. It walks only the
+// document convertOAS3ToOAS3 built with DeepCopy, which shares no Encoding
+// between positions, so the order enc.Encoding is ranged in decides nothing.
 func forEachEncodingSchema(enc *parser.Encoding, at *docpath.Path, visit schemaVisitor, visited map[*parser.Encoding]bool, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return

@@ -693,7 +693,11 @@ func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
 // sortIssues puts a conversion's issues in the order ConvertParsed returns
 // them: by path, then message, severity, context and source location. Paths
 // and messages compare through docpath.Compare, so list entries come in index
-// order: parameters[2] before parameters[10]. The passes range maps, so the
+// order: parameters[2] before parameters[10]. A path is compared as text, not
+// key by key, so a key is ordered by what follows it too: with paths /pets
+// (get and post), /pets-x and /pets.json, the issues under paths./pets-x come
+// before those under paths./pets.get, and paths./pets.json.get falls between
+// paths./pets.get and paths./pets.post. The passes range maps, so the
 // order they append in varies from run to run. The fields compared are every
 // field the converter sets, so only equal issues tie.
 func sortIssues(issues []ConversionIssue) {

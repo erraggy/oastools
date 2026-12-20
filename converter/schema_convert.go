@@ -355,7 +355,9 @@ func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, resul
 //
 // It walks the subschema keywords itself rather than through walkSchemasTrail
 // because it leaves a schema holding a $ref, and everything below it, alone,
-// and visits a schema reached more than once only the first time.
+// and visits a schema reached more than once only the first time. Both callers
+// pass a schema built by DeepCopy, which shares no schema between positions, so
+// the order a map of subschemas is ranged in decides nothing.
 func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] || schema.Ref != "" {
 		return
