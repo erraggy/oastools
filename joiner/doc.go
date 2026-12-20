@@ -545,6 +545,12 @@
 // field of an OAS 3.2 document is reported the same way, "kind on tags 'a',
 // 'b' of tags.yaml is not kept: ...", once for each field.
 //
+// Webhooks the join leaves out are not compared with one another. Two later
+// documents that each write a webhook named ping are each reported, and no
+// collision strategy is applied to the two, the default that stops the join
+// included: a join that has to stop on such a pair takes documents of OAS 3.1
+// or later first.
+//
 // A reference into webhooks the join leaves out is not rewritten, so it names
 // nothing in the joined document. Joined after a 3.0.3 document,
 //

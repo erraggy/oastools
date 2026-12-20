@@ -53,6 +53,8 @@ The joined document is OAS 3.0.3 with `/pets` and no `webhooks`, and the warning
 webhooks 'ping' of hooks.yaml is not kept: the joined document declares OpenAPI 3.0.3, which has no webhooks (introduced in OpenAPI 3.1.0)
 ```
 
+Webhooks the join leaves out are not compared with one another. Two later documents that each write a webhook named `ping` are each reported, and no collision strategy is applied to the two, the default that stops the join included: a join that has to stop on such a pair takes documents of OAS 3.1 or later first.
+
 A tag field of an OAS 3.2 document is reported once per field, naming the tags:
 
 ```text
