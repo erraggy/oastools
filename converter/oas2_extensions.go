@@ -47,11 +47,13 @@ func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schem
 
 // keywordsFromOAS2Extensions replaces, in schema and everything nested in it,
 // each of x-nullable, x-write-only and x-deprecated with the keyword the target
-// version has for it.
+// version has for it. Beside a $ref they are left as written unless
+// ApplyExtensionsBesideRef is set and one of them is true: false and a value
+// that is not a boolean say nothing for the option to apply.
 func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *ConversionResult, path string) {
 	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
 	for _, p := range slices.Backward(found) {
-		if p.schema.Ref != "" && !c.ApplyExtensionsBesideRef {
+		if p.schema.Ref != "" && !(c.ApplyExtensionsBesideRef && holdsTrueOAS2Extension(p.schema)) {
 			c.reportExtensionsBesideRef(p.schema, result, p.at)
 			continue
 		}
@@ -66,12 +68,9 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *Co
 // ignores a keyword beside a $ref, would otherwise ignore the writeOnly or
 // deprecated an extension beside it was converted to.
 //
-// Only those two decide it, not hasAppliedRefSibling: OAS 2.0 has neither
-// keyword, so either one here is an extension read as applying, and that is
-// what oas2RefSiblingsBecomeLive predicted when dropIgnoredRefSiblings dropped
-// the keywords, a readOnly among them, that would otherwise come alive.
-// Anything else beside the $ref was ignored by the source, so a minLength or
-// readOnly beside a $ref whose extensions are false stays beside it, ignored.
+// Its caller passes only a schema with a true extension, from which
+// dropIgnoredRefSiblings has dropped every keyword the source wrote beside the
+// $ref, so a writeOnly or deprecated here is one an extension set.
 func (c *Converter) wrapRefBesideFlags(s *parser.Schema, result *ConversionResult, at string) {
 	if s.Ref == "" || !s.WriteOnly && !s.Deprecated || c.isOAS31OrLater(result.TargetOASVersion) {
 		return
@@ -121,6 +120,14 @@ func holdsOAS2KeywordExtension(s *parser.Schema) bool {
 	_, writeOnly := s.Extra[schemautil.ExtensionWriteOnly]
 	_, deprecated := s.Extra[schemautil.ExtensionDeprecated]
 	return nullable || writeOnly || deprecated
+}
+
+// holdsTrueOAS2Extension reports whether s holds x-nullable, x-write-only or
+// x-deprecated with the value true.
+func holdsTrueOAS2Extension(s *parser.Schema) bool {
+	return s.Extra[schemautil.ExtensionNullable] == true ||
+		s.Extra[schemautil.ExtensionWriteOnly] == true ||
+		s.Extra[schemautil.ExtensionDeprecated] == true
 }
 
 // extensionFlag reads the boolean extension key from extra. It reports a value

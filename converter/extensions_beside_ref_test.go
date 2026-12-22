@@ -166,15 +166,20 @@ func TestExtensionsBesideRefApplyWhenAsked(t *testing.T) {
 			assert.Equal(t, flags, schemas["Flags"])
 			assert.Equal(t, flagSib, schemas["FlagSib"])
 			requireIssue(t, result, "components.schemas.FlagSib.maxLength", SeverityWarning, "beside a $ref dropped")
-			assert.Equal(t, ref, schemas["False"])
+			// Neither is true, so there is nothing to apply.
+			assert.Equal(t, &parser.Schema{Ref: ref.Ref, Extra: map[string]any{"x-nullable": false}}, schemas["False"])
+			assert.Empty(t, issuesAt(result, "components.schemas.False"))
 			assert.Equal(t, &parser.Schema{Ref: ref.Ref, Extra: map[string]any{"x-nullable": "yes"}}, schemas["Odd"])
 
 			requireIssue(t, result, "components.schemas.Bare", SeverityInfo, "")
 			requireIssue(t, result, "components.schemas.Sib.minLength", SeverityWarning, "beside a $ref dropped")
-			requireIssue(t, result, "components.schemas.Odd", SeverityWarning, `'x-nullable' is "yes", not true or false`)
 			for _, issue := range result.Issues {
-				assert.NotContains(t, issue.Message, "beside a $ref left as written")
+				if strings.Contains(issue.Message, "beside a $ref left as written") {
+					assert.Equal(t, "components.schemas.Odd", issue.Path)
+				}
 			}
+			assert.Equal(t, []string{`'x-nullable: "yes"' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref, and it is not true or false | Only a boolean says what an OAS 3.x keyword can`},
+				reportsAt(result, "components.schemas.Odd"))
 		})
 	}
 }
@@ -374,28 +379,93 @@ definitions:
 	}
 }
 
-// TestIgnoredRefSiblingsStayIgnoredWhenExtensionsAreFalse checks that, with
-// ApplyExtensionsBesideRef on, a keyword an OAS 2.0 source writes beside a
-// $ref stays ignored going to OAS 3.0 when no extension beside it is true, so
-// nothing the source ignored starts to apply.
+// TestIgnoredRefSiblingsStayIgnoredWhenExtensionsAreFalse checks that a
+// keyword an OAS 2.0 source writes beside a $ref, which it ignores there, does
+// not start applying where no extension beside it is true, and that
+// ApplyExtensionsBesideRef changes neither the schema nor the report there.
 func TestIgnoredRefSiblingsStayIgnoredWhenExtensionsAreFalse(t *testing.T) {
 	const spec = `swagger: "2.0"
 info: {title: t, version: "1"}
+host: example.com
+schemes: [https]
 paths: {}
 definitions:
   Str: {type: string}
   L: {$ref: '#/definitions/Str', minLength: 3, x-deprecated: false}
   R: {$ref: '#/definitions/Str', readOnly: true, x-write-only: false}
+  W: {$ref: '#/definitions/Str', writeOnly: true, x-write-only: false}
+  D: {$ref: '#/definitions/Str', deprecated: true, x-deprecated: false}
+  X: {$ref: '#/definitions/Str', writeOnly: true, minLength: 3, x-deprecated: false}
+  T: {$ref: '#/definitions/Str', writeOnly: true, x-deprecated: "true"}
 `
-	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
-	require.NoError(t, err)
-	result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"), WithApplyExtensionsBesideRef(true))
-	require.NoError(t, err)
-	doc, ok := result.Document.(*parser.OAS3Document)
-	require.True(t, ok)
+	const (
+		ref      = "#/components/schemas/Str"
+		notABool = `components.schemas.T|'x-deprecated: "true"' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref, and it is not true or false|Only a boolean says what an OAS 3.x keyword can`
+	)
 	minLength := 3
-	assert.Equal(t, &parser.Schema{Ref: "#/components/schemas/Str", MinLength: &minLength}, doc.Components.Schemas["L"])
-	assert.Equal(t, &parser.Schema{Ref: "#/components/schemas/Str", ReadOnly: true}, doc.Components.Schemas["R"])
+	dropped := func(at, keyword string) string {
+		return "components.schemas." + at + "." + keyword + "|'" + keyword + "' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it|Move it into an 'allOf' with the $ref if it is meant to apply"
+	}
+	no := func(key string) map[string]any { return map[string]any{key: false} }
+	tests := []struct {
+		target  string
+		want    map[string]*parser.Schema
+		reports []string
+	}{
+		{
+			target: "3.0.3",
+			want: map[string]*parser.Schema{
+				"Str": {Type: "string"},
+				"L":   {Ref: ref, MinLength: &minLength, Extra: no("x-deprecated")},
+				"R":   {Ref: ref, ReadOnly: true, Extra: no("x-write-only")},
+				"W":   {Ref: ref, WriteOnly: true, Extra: no("x-write-only")},
+				"D":   {Ref: ref, Deprecated: true, Extra: no("x-deprecated")},
+				"X":   {Ref: ref, WriteOnly: true, MinLength: &minLength, Extra: no("x-deprecated")},
+				"T":   {Ref: ref, WriteOnly: true, Extra: map[string]any{"x-deprecated": "true"}},
+			},
+			reports: []string{notABool},
+		},
+		{
+			target: "3.1.0",
+			want: map[string]*parser.Schema{
+				"Str": {Type: "string"},
+				"L":   {Ref: ref, Extra: no("x-deprecated")},
+				"R":   {Ref: ref, Extra: no("x-write-only")},
+				"W":   {Ref: ref, Extra: no("x-write-only")},
+				"D":   {Ref: ref, Extra: no("x-deprecated")},
+				"X":   {Ref: ref, Extra: no("x-deprecated")},
+				"T":   {Ref: ref, Extra: map[string]any{"x-deprecated": "true"}},
+			},
+			reports: []string{
+				dropped("D", "deprecated"),
+				dropped("L", "minLength"),
+				dropped("R", "readOnly"),
+				notABool,
+				dropped("T", "writeOnly"),
+				dropped("W", "writeOnly"),
+				dropped("X", "minLength"),
+				dropped("X", "writeOnly"),
+			},
+		},
+	}
+	for _, tt := range tests {
+		for _, apply := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, option %t", tt.target, apply), func(t *testing.T) {
+				parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+				require.NoError(t, err)
+				result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithApplyExtensionsBesideRef(apply))
+				require.NoError(t, err)
+				doc, ok := result.Document.(*parser.OAS3Document)
+				require.True(t, ok)
+				assert.Equal(t, tt.want, doc.Components.Schemas)
+				var reports []string
+				for _, issue := range result.Issues {
+					reports = append(reports, issue.Path+"|"+issue.Message+"|"+issue.Context)
+				}
+				assert.Equal(t, tt.reports, reports)
+			})
+		}
+	}
 }
 
 // TestNoEffectKeywordsBesideRefAreDroppedGoingToOAS2 checks that a nullable,

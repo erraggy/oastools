@@ -159,7 +159,8 @@ type Converter struct {
 	// written beside a $ref in an OAS 2.0 document as applying, as go-swagger
 	// writes and reads them, so they are converted as they are anywhere else.
 	// OAS 2.0 ignores every keyword beside a $ref, so by default (false) they are
-	// left as written, with a warning. The form the builder writes,
+	// left as written, with a warning. Beside a $ref with none of the three true,
+	// the setting changes nothing. The form the builder writes,
 	// `allOf: [{$ref}]` beside the extension, converts either way.
 	ApplyExtensionsBesideRef bool
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion

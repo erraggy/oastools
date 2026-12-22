@@ -103,7 +103,8 @@
 // extensions written beside a bare $ref are left as written, with a warning.
 // go-swagger writes them there meaning that they apply, and
 // [Converter.ApplyExtensionsBesideRef] ([WithApplyExtensionsBesideRef], CLI
-// --apply-extensions-beside-ref) converts them as it does anywhere else:
+// --apply-extensions-beside-ref) converts them as it does anywhere else where
+// one of them is true:
 //
 //	# OAS 2.0
 //	owner: {$ref: '#/definitions/Owner', x-nullable: true}
@@ -114,7 +115,7 @@
 //
 // A value that is not a boolean, and an extension contradicting the keyword
 // beside it, are left as written and reported. false says what no keyword says,
-// so it is removed. Each change is reported as info. Converting to OAS 2.0, a
+// so it is removed, except beside a $ref. Each change is reported as info. Converting to OAS 2.0, a
 // schema declared inline (a parameter outside the body, a header, an Items
 // Object) has no keywords for these, so they are dropped and reported, as are
 // those of a component its $ref names, while its extensions are carried to the

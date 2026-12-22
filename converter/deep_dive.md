@@ -586,7 +586,7 @@ The other cases:
 ```yaml
 a: {type: string, x-nullable: "yes"}                  # not a boolean: warning naming the value "yes"
 b: {type: string, writeOnly: true, x-write-only: false} # they disagree: warning
-c: {type: string, x-nullable: false}                  # false is what no keyword says: removed, no report
+c: {type: string, x-nullable: false}                  # false is what no keyword says: removed, no report (kept beside a $ref)
 d: {description: d, x-nullable: true}                 # no type: null is already admitted, removed with Info
 g: {enum: [a, s], x-nullable: true}                   # no type, and the enum refuses null in both versions: removed with Info
 ```
