@@ -115,8 +115,8 @@
 //
 // A value that is not a boolean, and an extension contradicting the keyword
 // beside it, are left as written and reported. false says what no keyword says,
-// so it is removed, except beside a $ref. Each change is reported as info.
-// Converting to OAS 2.0, a schema declared inline (a parameter outside the
+// so it is removed, except beside a $ref left as written. Each change is
+// reported as info. Converting to OAS 2.0, a schema declared inline (a parameter outside the
 // body, a header, an Items Object) has no keywords for these, so they are
 // dropped and reported, as are those of a component its $ref names, while the
 // extensions it writes itself are carried to the object declaring it. A

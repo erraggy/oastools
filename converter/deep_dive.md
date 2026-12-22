@@ -586,7 +586,7 @@ The other cases:
 ```yaml
 a: {type: string, x-nullable: "yes"}                  # not a boolean: warning naming the value "yes"
 b: {type: string, writeOnly: true, x-write-only: false} # they disagree: warning
-c: {type: string, x-nullable: false}                  # false is what no keyword says: removed, no report (kept beside a $ref)
+c: {type: string, x-nullable: false}                  # false is what no keyword says: removed, no report (kept beside a $ref left as written)
 d: {description: d, x-nullable: true}                 # no type: null is already admitted, removed with Info
 g: {enum: [a, s], x-nullable: true}                   # no type, and the enum refuses null in both versions: removed with Info
 ```
@@ -1135,7 +1135,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Multiple content types | Deterministic selection | `application/json` wins, then any `+json` suffix type, then the alphabetically first of the rest |
 | TRACE method | Dropped | Use custom extension if needed |
 | Schema keywords (`if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
-| `nullable`, `writeOnly`, `deprecated` in a schema OAS 2.0 declares inline (a parameter outside the body, a header) | Dropped | Warning issued; a declaration has no schema to hold the extensions that say them |
+| `nullable`, `writeOnly`, `deprecated` in a schema OAS 2.0 declares inline (a parameter outside the body, a header) | Dropped | Warning issued; the extensions that say them do not describe the value there, so say it in the description if clients need it |
 | `discriminator.mapping` and its extensions | Complete loss | Warning issued; rename target definitions to match discriminator values |
 | Header `content` field | Dropped | OAS 2.0 headers use primitive types only |
 | `style` with no `collectionFormat`, `allowReserved` | Dropped | Warning issued; see [Array serialization](#array-serialization) |

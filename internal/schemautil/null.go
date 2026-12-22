@@ -128,7 +128,8 @@ const (
 //   - Otherwise a keyword that [LeavesNullUnsettled] names leaves it unsettled.
 //
 // Before OAS 3.1 a $ref hides everything beside it, so it is always unsettled.
-// A const of null reads as no const, which [parser.Schema] cannot tell from it.
+// A const of null reads as no const, which [parser.Schema] cannot tell from it,
+// and an empty enum, which admits nothing, reads as no enum.
 func ReadNull(s *parser.Schema, version parser.OASVersion) NullReading {
 	switch {
 	case s.Ref != "" && version < parser.OASVersion310:

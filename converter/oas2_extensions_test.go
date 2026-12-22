@@ -1672,7 +1672,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|OAS 2.0 declares this value with no schema to hold the extension that says it",
+				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|OAS 2.0 declares the enum too, which refuses null there as well",
 			},
 		},
 		{
@@ -1692,7 +1692,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with no schema to hold the extension that says it",
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it",
 			},
 		},
 		{
@@ -1712,7 +1712,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with no schema to hold the extension that says it",
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it",
 			},
 		},
 		{

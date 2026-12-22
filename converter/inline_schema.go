@@ -147,10 +147,10 @@ func (c *Converter) reportInlineFlags(flags []flagAt, before int, result *Conver
 
 // inlineFlagContext is the context of a report of a keyword a declaration loses.
 // The extensions a schema writes are carried to the parameter, header or Items
-// Object declaring it, but none is written there for a keyword: x-nullable is
-// not read there, and x-deprecated says that the parameter or header is
-// deprecated, which its schema's keyword does not.
-const inlineFlagContext = "OAS 2.0 declares this value with no schema to hold the extension that says it"
+// Object declaring it, but none is written there for a keyword: x-nullable and
+// x-write-only are not read there, and x-deprecated says that the parameter or
+// header is deprecated, which its schema's keyword does not.
+const inlineFlagContext = "OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it"
 
 // inlineFlag is the report of a keyword an inline declaration does not carry.
 type inlineFlag struct {
@@ -160,7 +160,8 @@ type inlineFlag struct {
 
 // inlineFlags returns a report for each of nullable, writeOnly and deprecated
 // that schema holds. OAS 2.0 spells them as extensions on a schema, and has no
-// keyword for them in a declaration. A nullable that let no null through is no
+// keyword for them in a declaration. A nullable that has no effect at the source
+// version, or that stands beside an enum of its own with no null member, is no
 // loss.
 func inlineFlags(schema *parser.Schema, result *ConversionResult) []inlineFlag {
 	var flags []inlineFlag
@@ -173,7 +174,8 @@ func inlineFlags(schema *parser.Schema, result *ConversionResult) []inlineFlag {
 		message, context := nullableWithoutEffect(result)
 		flags = append(flags, inlineFlag{SeverityInfo, message, context})
 	case schemautil.ReadNull(schema, result.SourceOASVersion) == schemautil.NullRefused:
-		flags = append(flags, inlineFlag{SeverityInfo, "'nullable: true' dropped, where 'enum' has no null member and refuses null", inlineFlagContext})
+		flags = append(flags, inlineFlag{SeverityInfo, "'nullable: true' dropped, where 'enum' has no null member and refuses null",
+			"OAS 2.0 declares the enum too, which refuses null there as well"})
 	default:
 		lost("nullable")
 	}
