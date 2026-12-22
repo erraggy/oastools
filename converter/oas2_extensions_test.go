@@ -1328,3 +1328,32 @@ components:
 		"'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so | OAS 3.x gives the extension no meaning. Remove it if that is not meant",
 	}, reportsAt(result, "components.schemas.S"))
 }
+
+// TestDroppedExamplesAdviceFitsTheParameter checks what the report of a dropped
+// examples map advises: an example where none is written, and nothing to add
+// where x-example already holds a value, the example's or its own.
+func TestDroppedExamplesAdviceFitsTheParameter(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: beside, in: query, schema: {type: string}, example: e1, examples: {only: {value: e3}}}
+        - {name: held, in: query, schema: {type: string}, x-example: h, examples: {a: {value: b}, c: {value: d}}}
+        - {name: none, in: query, schema: {type: string}, examples: {a: {value: b}, c: {value: d}}}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"x-example": "e1"}, doc.Paths["/a"].Get.Parameters[0].Extra)
+	assert.Equal(t, []string{
+		"'example' written as 'x-example' | OAS 2.0 has no 'example' here",
+		"'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them | 'x-example' holds one value, and one is already there",
+	}, reportsAt(result, "paths./a.get.parameters[0]"))
+	assert.Contains(t, reportsAt(result, "paths./a.get.parameters[1]"),
+		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them | 'x-example' holds one value, and one is already there")
+	assert.Equal(t, []string{
+		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them | Give it an 'example' to keep one value, which is written as 'x-example'",
+	}, reportsAt(result, "paths./a.get.parameters[2]"))
+}

@@ -574,10 +574,11 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 	if len(examples) == 0 {
 		return
 	}
-	if len(examples) == 1 {
+	_, held := (*extra)[schemautil.ExtensionExample]
+	if len(examples) == 1 && !held {
 		for name, example := range examples {
 			value, ok := exampleValue(example)
-			if _, held := (*extra)[schemautil.ExtensionExample]; !ok || held {
+			if !ok {
 				break
 			}
 			if *extra == nil {
@@ -592,9 +593,13 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 			return
 		}
 	}
+	context := "Give it an 'example' to keep one value, which is written as 'x-example'"
+	if held {
+		context = "'x-example' holds one value, and one is already there"
+	}
 	c.addIssueWithContext(result, path,
 		fmt.Sprintf("'examples' dropped, with %d named example(s): an OAS 2.0 %s has no field for them", len(examples), subject),
-		"Give it an 'example' to keep one value, which is written as 'x-example'")
+		context)
 }
 
 // exampleValue returns the value an Example Object holds in the document,
