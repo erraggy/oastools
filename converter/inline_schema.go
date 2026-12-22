@@ -29,8 +29,17 @@ const maxInlineSchemaSteps = 1000
 // inlineReader reads one declaration and records what it could not carry.
 type inlineReader struct {
 	schemas map[string]*parser.Schema
-	// siblings reports whether the keywords beside a $ref apply (OAS 3.1+).
-	siblings bool
+	// siblings returns whether the keywords beside a $ref apply in a schema read
+	// by a dialect.
+	siblings func(dialect string) refSiblingReading
+	// consts is set where the source gives const meaning (OAS 3.1+).
+	consts bool
+	// dialect is the one the schema being read is written in, and
+	// documentDialect the one a component that names none is.
+	dialect, documentDialect string
+	// unread holds each $ref whose siblings are left out, since its dialect is
+	// not known.
+	unread []unreadSiblings
 	// open holds the schemas being read, to stop at a cycle.
 	open  map[*parser.Schema]bool
 	steps int
@@ -49,6 +58,9 @@ type inlineReader struct {
 	at   docpath.Path
 }
 
+// unreadSiblings is where a $ref stands, and its dialect.
+type unreadSiblings struct{ path, dialect string }
+
 // origin says where the values of a declaration read came from.
 type origin struct {
 	// flags holds each schema read that has a flag no declaration carries.
@@ -64,8 +76,8 @@ type elements struct {
 	read bool
 	from []origin
 	// holder is where the schema holding elements not yet read stands, or ""
-	// where that is the schema being read.
-	holder string
+	// where that is the schema being read, and dialect the one it is written in.
+	holder, dialect string
 }
 
 // flagAt is a schema with a nullable, writeOnly or deprecated and where it was
@@ -90,8 +102,20 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	before := len(result.Issues)
 	walkSchemaFeatures(c, schema, result, path+".schema", true)
 
-	r := inlineReader{schemas: c.sourceSchemas, siblings: c.isOAS31OrLater(result.SourceOASVersion)}
+	r := inlineReader{
+		schemas: c.sourceSchemas,
+		siblings: func(dialect string) refSiblingReading {
+			return c.refSiblingsUnder(result.SourceOASVersion, dialect)
+		},
+		consts:  c.isOAS31OrLater(result.SourceOASVersion),
+		dialect: c.documentDialect, documentDialect: c.documentDialect,
+	}
 	declared, from := r.read(schema)
+	for _, u := range r.unread {
+		c.addIssueWithContext(result, path+".schema"+u.path,
+			fmt.Sprintf("Keywords beside a $ref left out: the converter does not know the dialect '%s', so it cannot tell whether they apply", u.dialect),
+			"An OAS 2.0 inline declaration has no $ref to leave them beside. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not")
+	}
 	if flags := declaredFlags(nil, declared, from); len(flags) > 0 {
 		c.reportInlineFlags(flags, before, result, path+".schema")
 	}
@@ -283,8 +307,15 @@ func (r *inlineReader) read(schema *parser.Schema) (*parser.Schema, origin) {
 	if schema == nil {
 		return nil, from
 	}
-	// OAS 3.0 ignores whatever stands beside a $ref.
-	if schema.Ref == "" || r.siblings {
+	defer func(outer string) { r.dialect = outer }(r.dialect)
+	if schema.Schema != "" {
+		r.dialect = schema.Schema
+	}
+	siblings := refSiblingsApply
+	if schema.Ref != "" {
+		siblings = r.siblings(r.dialect)
+	}
+	if siblings == refSiblingsApply {
 		for _, keyword := range unsayableKeywords(schema) {
 			r.cannotSay(keyword)
 		}
@@ -317,9 +348,14 @@ func (r *inlineReader) read(schema *parser.Schema) (*parser.Schema, origin) {
 			if !found || target == nil {
 				r.unfollowed = schema.Ref
 			}
+			own := r.dialect
+			r.dialect = r.documentDialect
 			referenced, behind = r.read(target)
-			// OAS 3.0 ignores whatever stands beside a $ref.
-			if !r.siblings {
+			r.dialect = own
+			if siblings != refSiblingsApply {
+				if siblings == refSiblingsUnknown && hasAppliedRefSibling(schema) {
+					r.unread = append(r.unread, unreadSiblings{r.at.Under(r.base), r.dialect})
+				}
 				return referenced, behind
 			}
 		}
@@ -370,7 +406,7 @@ func (r *inlineReader) placeElements(from *origin, schema *parser.Schema) {
 		*elements
 	}{{schema.Items != nil, &from.items}, {len(schema.PrefixItems) > 0, &from.prefixItems}} {
 		if e.present && e.holder == "" {
-			e.holder = r.at.Under(r.base)
+			e.holder, e.dialect = r.at.Under(r.base), r.dialect
 		}
 	}
 }
@@ -438,9 +474,9 @@ func hasPlainElements(array *parser.Schema) bool {
 func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.Schema {
 	read := func(e *elements, keyword string, i int, s *parser.Schema) *parser.Schema {
 		if e.holder != "" {
-			base, at := r.base, r.at
-			defer func() { r.base, r.at = base, at }()
-			r.base, r.at = e.holder, docpath.Path{}
+			base, at, dialect := r.base, r.at, r.dialect
+			defer func() { r.base, r.at, r.dialect = base, at, dialect }()
+			r.base, r.at, r.dialect = e.holder, docpath.Path{}, e.dialect
 		}
 		r.at.At(keyword, i)
 		defer r.at.Pop()
@@ -567,7 +603,7 @@ func (r *inlineReader) typesOnly(schema *parser.Schema) *parser.Schema {
 	out := &parser.Schema{Type: schema.Type}
 	if schemautil.GetPrimaryType(schema) == "" {
 		values := schema.Enum
-		if r.siblings && schema.Const != nil {
+		if r.consts && schema.Const != nil {
 			values = []any{schema.Const}
 		}
 		if t := typeOfValues(values); t != "" {

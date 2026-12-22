@@ -663,26 +663,31 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 // several positions, as one built in Go may be, is reported at each of them;
 // the inside set holds the schemas being walked, by pointer, so a cycle ends. A
 // referenced definition is checked separately at the top level, so a $ref is
-// not followed. What stands beside one is checked from OAS 3.1, which applies
-// it.
+// not followed. What stands beside one is checked where it applies, which the
+// schema's dialect says from OAS 3.1.
 func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string, inline bool) {
 	if schema == nil {
 		return
 	}
-	walkSchemaFeaturesAt(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool), inline)
+	walkSchemaFeaturesAt(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool), c.documentDialect, inline)
 }
 
 // walkSchemaFeaturesAt is walkSchemaFeatures for the schema at locates under
-// base, written out only for an issue.
-func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool, inline bool) {
+// base, written out only for an issue. dialect is the one the schema holding it
+// is read by, or the document's.
+func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool, dialect string, inline bool) {
 	if schema == nil || inside[schema] {
 		return
 	}
 	inside[schema] = true
 	defer delete(inside, schema)
 
-	// OAS 3.0 ignores whatever stands beside a $ref.
-	if schema.Ref != "" && !c.isOAS31OrLater(result.SourceOASVersion) {
+	if schema.Schema != "" {
+		dialect = schema.Schema
+	}
+	// The keywords beside a $ref say nothing where they are ignored, and
+	// wrapRefsBesideKeywords or inlineSchema reports them where that is not known.
+	if schema.Ref != "" && c.refSiblingsUnder(result.SourceOASVersion, dialect) != refSiblingsApply {
 		return
 	}
 
@@ -692,28 +697,28 @@ func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *Conversio
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, s := range schemas {
 			at.Child(keyword, name)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
 			at.Pop()
 		}
 	}
 	listed := func(keyword string, schemas []*parser.Schema) {
 		for i, s := range schemas {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
 			at.Pop()
 		}
 	}
 	schemaOrBool := func(keyword string, value any) {
 		for i, s := range schemautil.SchemaOrBoolSchemas(value) {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
 			at.Pop()
 		}
 	}
 	single := func(keyword string, s *parser.Schema) {
 		if s != nil {
 			at.Field(keyword)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, inline)
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
 			at.Pop()
 		}
 	}

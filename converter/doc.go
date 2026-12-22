@@ -150,10 +150,16 @@
 //	# OAS 3.0
 //	code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
 //
-// JSON Schema ignored such a keyword until 2019-09, so where the nearest
-// $schema, or else the document's jsonSchemaDialect, names draft-07, draft-06 or
-// draft-04, the schema is left as written. So is one whose dialect the converter
-// does not know, with a warning:
+// JSON Schema ignored such a keyword until 2019-09, so in an OAS 3.1 or later
+// document the schema's dialect, its nearest $schema or else the document's
+// jsonSchemaDialect, says whether it applies. The dialect decides that, and
+// whether a const, if or $dynamicRef can refuse null going to OAS 2.0, and
+// nothing else. Under draft-07, draft-06 or draft-04 the schema is left as an OAS
+// 3.0 source's is: as written, but for a writeOnly or deprecated, still dropped
+// and reported going to OAS 2.0. Under a dialect the converter does not know it is
+// left as written with a warning. An OAS 2.0 parameter or header declared inline
+// has no $ref to leave a keyword beside, so in both cases it is left out, with a
+// warning where the dialect is not known:
 //
 //	jsonSchemaDialect: http://json-schema.org/draft-07/schema#
 //	code: {$ref: '#/components/schemas/Str', minLength: 3}   # unchanged in OAS 3.0

@@ -77,14 +77,20 @@ const (
 	refSiblingsUnknown
 )
 
-// refSiblingsIn returns what a keyword beside the $ref of s does in a document
-// of version. OAS 2.0 and 3.0 ignore it. From OAS 3.1 the dialect of s says:
-// JSON Schema ignores it through draft-07 and applies it from 2019-09.
+// refSiblingsIn is refSiblingsUnder for the dialect of s.
 func (c *Converter) refSiblingsIn(version parser.OASVersion, s *parser.Schema, held schemaSurvey) refSiblingReading {
+	return c.refSiblingsUnder(version, c.dialectOf(s, held))
+}
+
+// refSiblingsUnder returns what a keyword beside a $ref does in a schema read by
+// dialect in a document of version. OAS 2.0 and 3.0 ignore it. From OAS 3.1 the
+// dialect says: JSON Schema ignores it through draft-07 and applies it from
+// 2019-09.
+func (c *Converter) refSiblingsUnder(version parser.OASVersion, dialect string) refSiblingReading {
 	if !c.isOAS31OrLater(version) {
 		return refSiblingsIgnored
 	}
-	switch draft := draftOf(c.dialectOf(s, held)); {
+	switch draft := draftOf(dialect); {
 	case draft == draftUnknown:
 		return refSiblingsUnknown
 	case draft < draft2019:

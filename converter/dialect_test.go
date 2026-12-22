@@ -557,3 +557,233 @@ definitions:
 		})
 	}
 }
+
+// TestInlineDeclarationFollowsTheDialect checks that an OAS 2.0 parameter or
+// header takes the keywords beside a $ref of its schema only where the schema's
+// dialect applies them, as a schema does, and that a dialect that is not known is
+// reported once.
+func TestInlineDeclarationFollowsTheDialect(t *testing.T) {
+	unread := func(dialect string) []string {
+		return []string{"Keywords beside a $ref left out: the converter does not know the dialect '" + dialect +
+			"', so it cannot tell whether they apply | An OAS 2.0 inline declaration has no $ref to leave them beside. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not"}
+	}
+	tests := []struct {
+		name      string
+		spec      string
+		minLength *int
+		// below is where the $ref stands, under the declaration's schema.
+		below   string
+		reports []string
+	}{
+		{
+			name: "draft-07",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {$ref: '#/components/schemas/Str', minLength: 3, not: {type: integer}, if: {type: string}, writeOnly: true}}
+      responses:
+        "200": {description: ok, headers: {X-A: {schema: {$ref: '#/components/schemas/Str', minLength: 3, not: {type: integer}, if: {type: string}, writeOnly: true}}}}
+components:
+  schemas:
+    Str: {type: string}
+`,
+			reports: []string{},
+		},
+		{
+			name: "not known",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {$ref: '#/components/schemas/Str', minLength: 3, not: {type: integer}, if: {type: string}, writeOnly: true}}
+      responses:
+        "200": {description: ok, headers: {X-A: {schema: {$ref: '#/components/schemas/Str', minLength: 3, not: {type: integer}, if: {type: string}, writeOnly: true}}}}
+components:
+  schemas:
+    Str: {type: string}
+`,
+			reports: unread("https://example.com/d"),
+		},
+		{
+			name: "draft-07 on the schema",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {$schema: 'http://json-schema.org/draft-07/schema#', $ref: '#/components/schemas/Str', minLength: 3}}
+      responses:
+        "200": {description: ok, headers: {X-A: {schema: {$schema: 'http://json-schema.org/draft-07/schema#', $ref: '#/components/schemas/Str', minLength: 3}}}}
+components:
+  schemas:
+    Str: {type: string}
+`,
+			reports: []string{},
+		},
+		{
+			name: "2020-12 on the schema of a draft-07 document",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {$schema: 'https://json-schema.org/draft/2020-12/schema', $ref: '#/components/schemas/Str', minLength: 3}}
+      responses:
+        "200": {description: ok, headers: {X-A: {schema: {$schema: 'https://json-schema.org/draft/2020-12/schema', $ref: '#/components/schemas/Str', minLength: 3}}}}
+components:
+  schemas:
+    Str: {type: string}
+`,
+			minLength: new(3),
+			reports:   []string{},
+		},
+		{
+			name: "a component is not read by the dialect of the schema naming it",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {$schema: 'https://example.com/d', $ref: '#/components/schemas/Three'}}
+      responses:
+        "200": {description: ok, headers: {X-A: {schema: {$schema: 'https://example.com/d', $ref: '#/components/schemas/Three'}}}}
+components:
+  schemas:
+    Str: {type: string}
+    Three: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			minLength: new(3),
+			reports:   []string{},
+		},
+		{
+			name: "under an allOf member that names it",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {allOf: [{$schema: 'https://example.com/d', allOf: [{$ref: '#/components/schemas/Str', minLength: 3}]}]}}
+      responses:
+        "200": {description: ok, headers: {X-A: {schema: {allOf: [{$schema: 'https://example.com/d', allOf: [{$ref: '#/components/schemas/Str', minLength: 3}]}]}}}}
+components:
+  schemas:
+    Str: {type: string}
+`,
+			below:   ".allOf[0].allOf[0]",
+			reports: unread("https://example.com/d"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			get := doc.Paths["/a"].Get
+			require.Len(t, get.Parameters, 1)
+			assert.Equal(t, "string", get.Parameters[0].Type)
+			assert.Equal(t, tt.minLength, get.Parameters[0].MinLength)
+			header := get.Responses.Codes["200"].Headers["X-A"]
+			assert.Equal(t, "string", header.Type)
+			assert.Equal(t, tt.minLength, header.MinLength)
+			for _, at := range []string{"paths./a.get.parameters[0]", "paths./a.get.responses.200.headers.X-A"} {
+				assert.Equal(t, tt.reports, reportsAt(result, at+".schema"+tt.below))
+			}
+			assert.Equal(t, 2*len(tt.reports), result.WarningCount)
+		})
+	}
+}
+
+// TestInlineElementsKeepTheirDialect checks that the elements of an array are
+// read by the dialect of the schema they are written in, where the type that
+// makes it an array is written in another.
+func TestInlineElementsKeepTheirDialect(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - name: a
+          in: query
+          schema:
+            type: array
+            allOf:
+              - $schema: http://json-schema.org/draft-07/schema#
+                items: {$ref: '#/components/schemas/Str', minLength: 3}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Str: {type: string}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Items{Type: "string"}, doc.Paths["/a"].Get.Parameters[0].Items)
+}
+
+// TestFeaturesBesideRefFollowTheDialect checks that a keyword OAS 2.0 lacks is
+// reported beside a $ref only where the schema's dialect applies it.
+func TestFeaturesBesideRefFollowTheDialect(t *testing.T) {
+	const feature = "Schema uses 'if' which is OAS 3.1+ (JSON Schema 2020-12)"
+	tests := []struct {
+		name     string
+		spec     string
+		warnings int
+	}{
+		{
+			name: "draft-07",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', if: {type: string}}
+`,
+		},
+		{
+			name: "draft-07 on the schema above",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$schema: 'http://json-schema.org/draft-07/schema#', items: {$ref: '#/components/schemas/Str', if: {type: string}}}
+`,
+		},
+		{
+			name: "2020-12",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', if: {type: string}}
+`,
+			warnings: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			assert.Equal(t, tt.warnings, result.WarningCount, "%v", result.Issues)
+			if tt.warnings > 0 {
+				requireIssue(t, result, "components.schemas.S", SeverityWarning, feature)
+			}
+		})
+	}
+}

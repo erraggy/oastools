@@ -529,7 +529,7 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | OAS 3.x schema | OAS 2.0 declaration |
 |----------------|---------------------|
 | `$ref` to a component schema, through any chain | The target's keywords |
-| Keywords beside a `$ref` | Applied from OAS 3.1; ignored in 3.0, as 3.0 requires |
+| Keywords beside a `$ref` | Applied from OAS 3.1, unless the schema's [dialect](#keywords-oas-20-lacks) ignores them or is not known; ignored in 3.0, as 3.0 requires |
 | `allOf` | The members merged; a keyword set twice differently keeps the first and is reported |
 | `anyOf` or `oneOf` with one alternative beside `null` | That alternative, with a warning |
 | `anyOf` or `oneOf` with several alternatives | One type (and its element types), with a warning; no alternative's constraints. A `false` alternative is not counted |
@@ -641,7 +641,15 @@ code: {$ref: '#/components/schemas/Str', minLength: 3}
 code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
 ```
 
-JSON Schema ignored a keyword beside a `$ref` until 2019-09, so the schema's dialect decides: the nearest `$schema`, or else the document's `jsonSchemaDialect`. Where it names draft-07, draft-06 or draft-04 the schema is left as written, as a 3.0 source's is, and where it names a dialect the converter does not know the schema is left as written with a warning. The same reading decides what a `jsonSchemaDialect` or `$schema` carried into a 3.1 output does with a keyword the source ignored.
+JSON Schema ignored a keyword beside a `$ref` until 2019-09, so in an OAS 3.1 or later document the schema's dialect says whether it applies: the nearest `$schema`, or else the document's `jsonSchemaDialect`. The dialect decides that, and whether a `const`, `if` or `$dynamicRef` can refuse null going to OAS 2.0 (`const` came with draft-06, `if` with draft-07, `$dynamicRef` with 2020-12), and nothing else.
+
+| Dialect | A keyword beside a `$ref` | Going to 3.0 or 2.0 |
+|---------|---------------------------|---------------------|
+| None named, an OAS dialect, 2020-12, 2019-09 | Applies | The `$ref` moves into an `allOf` |
+| draft-07, draft-06, draft-04 | Ignored | Left as written, as from a 3.0 source; going to 2.0, `writeOnly` and `deprecated` are still dropped, with Info |
+| Any other | Not known | Left as written, with one warning |
+
+A parameter or header that OAS 2.0 declares inline has no `$ref` to leave a keyword beside, so an ignored one is left out, and so is one whose dialect is not known, with a warning. The same reading decides what a `jsonSchemaDialect` or `$schema` carried into a 3.1 output does with a keyword the source ignored.
 
 ```yaml
 # OAS 3.1
