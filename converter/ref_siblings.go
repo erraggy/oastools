@@ -72,6 +72,7 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 // removing it would leave that $ref naming nothing; it is reported as now
 // applying. An additionalItems is kept only with the tuple in items that gives
 // it meaning, and keeps that tuple: without one the tuple rewrites remove it.
+// A keyword that extensionSets names is removed with no report.
 //
 // A keyword that was meant to apply belongs in an allOf with the $ref, which
 // every version reads, and is not touched here.
@@ -100,6 +101,10 @@ func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *Conver
 			if field.IsZero() {
 				continue
 			}
+			if c.extensionSets(s, k.keyword, result) {
+				field.SetZero()
+				continue
+			}
 			keep := named(k)
 			since := "kept, since a $ref points into it"
 			switch {
@@ -121,6 +126,22 @@ func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *Conver
 				"Move it into an 'allOf' with the $ref if it is meant to apply")
 		}
 	})
+}
+
+// extensionSets reports whether an OAS 2.0 extension beside the $ref of s is to
+// set keyword, a writeOnly or deprecated also written there, so that the output
+// holds the keyword and flagFromExtension reports where it came from.
+func (c *Converter) extensionSets(s *parser.Schema, keyword string, result *ConversionResult) bool {
+	if !c.ApplyExtensionsBesideRef || result.SourceOASVersion != parser.OASVersion20 {
+		return false
+	}
+	switch keyword {
+	case "writeOnly":
+		return s.Extra[schemautil.ExtensionWriteOnly] == true
+	case "deprecated":
+		return s.Extra[schemautil.ExtensionDeprecated] == true
+	}
+	return false
 }
 
 // holdsRefMark reports whether the field of parser.Schema at index, holding

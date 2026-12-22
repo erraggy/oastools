@@ -649,3 +649,115 @@ components:
 		`'nullable: true' dropped, where it had no effect | OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type'`,
 	}, reportsAt(result, "components.schemas.T"))
 }
+
+// TestFlagTheExtensionSetsIsNotReportedAsDropped checks that a writeOnly or
+// deprecated beside a $ref, ignored by OAS 2.0, is not reported as dropped
+// where ApplyExtensionsBesideRef sets it from the extension beside it, and is
+// where nothing does.
+func TestFlagTheExtensionSetsIsNotReportedAsDropped(t *testing.T) {
+	const spec = `swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+schemes: [https]
+paths: {}
+definitions:
+  Str: {type: string}
+  A: {$ref: '#/definitions/Str', deprecated: true, x-deprecated: true, writeOnly: true, x-write-only: true, x-nullable: true}
+  B: {$ref: '#/definitions/Str', deprecated: true, x-write-only: true}
+`
+	const (
+		left       = "components.schemas.A|'x-nullable: true' and 'x-write-only: true' and 'x-deprecated: true' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref | Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an 'allOf' in the source"
+		leftB      = "components.schemas.B|'x-write-only: true' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref | Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an 'allOf' in the source"
+		moveAdvice = " | Move it into an 'allOf' with the $ref if it is meant to apply"
+	)
+	ref := &parser.Schema{Ref: "#/components/schemas/Str"}
+	replaced := func(target string) []string {
+		return []string{
+			"components.schemas.A|'x-deprecated: true' replaced by 'deprecated: true' | OAS " + target + " has the keyword",
+			"components.schemas.A|'x-nullable: true' replaced by an 'anyOf' of the schema and null | OAS " + target + " has no 'x-nullable'. A $ref or composition has no type to widen, and refuses null on its own",
+			"components.schemas.A|'x-write-only: true' replaced by 'writeOnly: true' | OAS " + target + " has the keyword",
+		}
+	}
+	tests := []struct {
+		name   string
+		apply  bool
+		target string
+		a, b   *parser.Schema
+		want   []string
+	}{
+		{
+			name: "on to 3.0", apply: true, target: "3.0.3",
+			a: &parser.Schema{AnyOf: []*parser.Schema{ref, {Enum: []any{nil}}}, WriteOnly: true, Deprecated: true},
+			b: &parser.Schema{AllOf: []*parser.Schema{ref}, WriteOnly: true},
+			want: append(replaced("3.0.3"),
+				"components.schemas.B|$ref #/components/schemas/Str moved into 'allOf', so the keywords beside it apply | OAS 3.0 ignores a keyword beside a $ref",
+				"components.schemas.B|'x-write-only: true' replaced by 'writeOnly: true' | OAS 3.0.3 has the keyword",
+				"components.schemas.B.deprecated|'deprecated' beside a $ref dropped: OAS 2.0 ignores it there, and the 'allOf' the $ref moves into so the extensions beside it apply would apply it"+moveAdvice,
+			),
+		},
+		{
+			name: "on to 3.1", apply: true, target: "3.1.0",
+			a: &parser.Schema{AnyOf: []*parser.Schema{ref, {Type: "null"}}, WriteOnly: true, Deprecated: true},
+			b: &parser.Schema{Ref: ref.Ref, WriteOnly: true},
+			want: append(replaced("3.1.0"),
+				"components.schemas.B|'x-write-only: true' replaced by 'writeOnly: true' | OAS 3.1.0 has the keyword",
+				"components.schemas.B.deprecated|'deprecated' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it"+moveAdvice,
+			),
+		},
+		{
+			name: "off to 3.0", target: "3.0.3",
+			a:    &parser.Schema{Ref: ref.Ref, WriteOnly: true, Deprecated: true, Extra: map[string]any{"x-nullable": true, "x-write-only": true, "x-deprecated": true}},
+			b:    &parser.Schema{Ref: ref.Ref, Deprecated: true, Extra: map[string]any{"x-write-only": true}},
+			want: []string{left, leftB},
+		},
+		{
+			name: "off to 3.1", target: "3.1.0",
+			a: &parser.Schema{Ref: ref.Ref, Extra: map[string]any{"x-nullable": true, "x-write-only": true, "x-deprecated": true}},
+			b: &parser.Schema{Ref: ref.Ref, Extra: map[string]any{"x-write-only": true}},
+			want: []string{
+				left,
+				"components.schemas.A.deprecated|'deprecated' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it" + moveAdvice,
+				"components.schemas.A.writeOnly|'writeOnly' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it" + moveAdvice,
+				leftB,
+				"components.schemas.B.deprecated|'deprecated' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it" + moveAdvice,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			require.NoError(t, err)
+			result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithApplyExtensionsBesideRef(tt.apply))
+			require.NoError(t, err)
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.a, doc.Components.Schemas["A"])
+			assert.Equal(t, tt.b, doc.Components.Schemas["B"])
+			var got []string
+			for _, issue := range result.Issues {
+				got = append(got, issue.Path+"|"+issue.Message+" | "+issue.Context)
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestExtensionsBesideRefDecideNothingFromOAS30 checks that an OAS 3.0 source,
+// whose extensions no option reads, has a writeOnly beside a $ref reported as
+// dropped whatever its x-write-only says.
+func TestExtensionsBesideRefDecideNothingFromOAS30(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {$ref: '#/components/schemas/Str', writeOnly: true, x-write-only: true}
+`)))
+	require.NoError(t, err)
+	result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.1.0"), WithApplyExtensionsBesideRef(true))
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"'writeOnly' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.1.0 would apply it | Move it into an 'allOf' with the $ref if it is meant to apply",
+	}, reportsAt(result, "components.schemas.A.writeOnly"))
+}
