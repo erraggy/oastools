@@ -457,12 +457,6 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		return
 	}
 	refused := schemautil.ConstRefusesNull(s, result.SourceOASVersion)
-	if v, present := s.Extra[schemautil.ExtensionNullable]; present && v != true && !refused {
-		c.addIssueWithContext(result, at,
-			fmt.Sprintf("Schema admits null, which cannot be written as 'x-nullable', which already holds %s; left as written", renderValue(v)),
-			"OAS 2.0 has no keyword for null. Remove the one that is wrong")
-		return
-	}
 
 	// The keywords beside it that x-nullable would override. An anyOf with a
 	// member is one of a schema and null, which is not among them.
@@ -481,6 +475,20 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 				"An 'anyOf' of a schema and null left as written, since the keywords beside it leave open whether null is admitted",
 				"OAS 2.0 defines no 'anyOf', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here")
 		}
+		return
+	}
+
+	// Null is admitted here unless the const or the enum refuses it.
+	if v, present := s.Extra[schemautil.ExtensionNullable]; present && v != true && !refused {
+		if schemautil.EnumRefusesNull(s) {
+			c.addIssueWithContext(result, at,
+				fmt.Sprintf("Null, which 'enum' refuses, cannot be written as 'x-nullable', which already holds %s; left as written", renderValue(v)),
+				"The enum refuses null whatever 'x-nullable' says. Remove 'x-nullable' to let the keywords for null be converted")
+			return
+		}
+		c.addIssueWithContext(result, at,
+			fmt.Sprintf("Schema admits null, which cannot be written as 'x-nullable', which already holds %s; left as written", renderValue(v)),
+			"OAS 2.0 has no keyword for null. Remove the one that is wrong")
 		return
 	}
 

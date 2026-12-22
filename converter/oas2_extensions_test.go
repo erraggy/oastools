@@ -2016,6 +2016,164 @@ components:
 	}
 }
 
+// TestNullBesideAnExtensionOfFalse checks a schema with a keyword for null and
+// an x-nullable of false going to OAS 2.0: it is left as written, and is said to
+// admit null only where it does.
+func TestNullBesideAnExtensionOfFalse(t *testing.T) {
+	const (
+		admits         = "Schema admits null, which cannot be written as 'x-nullable', which already holds false; left as written | OAS 2.0 has no keyword for null. Remove the one that is wrong"
+		enumRefuses    = "Null, which 'enum' refuses, cannot be written as 'x-nullable', which already holds false; left as written | The enum refuses null whatever 'x-nullable' says. Remove 'x-nullable' to let the keywords for null be converted"
+		anyOfUnsettled = "An 'anyOf' of a schema and null left as written, since the keywords beside it leave open whether null is admitted | OAS 2.0 defines no 'anyOf', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here"
+		typeUnsettled  = "Schema admits null only where its other keywords do; left as written | 'x-nullable' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here"
+		ifUsed         = "Schema uses 'if' which is OAS 3.1+ (JSON Schema 2020-12) | Conditional schema composition has no OAS 2.0 equivalent"
+	)
+	tests := []struct {
+		name    string
+		spec    string
+		want    *parser.Schema
+		reports []string
+	}{
+		{
+			name: "an anyOf beside a type that refuses null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: string, anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], x-nullable: false}
+`,
+			want: &parser.Schema{Type: "string", AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}, Extra: map[string]any{"x-nullable": false}},
+		},
+		{
+			name: "an anyOf that admits null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], x-nullable: false}
+`,
+			want:    &parser.Schema{AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{admits},
+		},
+		{
+			name: "an anyOf beside an if",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], if: {type: string}, x-nullable: false}
+`,
+			want:    &parser.Schema{AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}, If: &parser.Schema{Type: "string"}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{anyOfUnsettled, ifUsed},
+		},
+		{
+			name: "an anyOf beside an enum that refuses null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {enum: [a], anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], x-nullable: false}
+`,
+			want:    &parser.Schema{Enum: []any{"a"}, AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{enumRefuses},
+		},
+		{
+			name: "null in type",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: [string, "null"], x-nullable: false}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{admits},
+		},
+		{
+			name: "null in type beside an enum that refuses null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: [string, "null"], enum: [a], x-nullable: false}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}, Enum: []any{"a"}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{enumRefuses},
+		},
+		{
+			name: "null in type beside an if",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: [string, "null"], if: {type: string}, x-nullable: false}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}, If: &parser.Schema{Type: "string"}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{typeUnsettled, ifUsed},
+		},
+		{
+			name: "nullable",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: string, nullable: true, x-nullable: false}
+`,
+			want:    &parser.Schema{Type: "string", Nullable: true, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{admits},
+		},
+		{
+			name: "nullable beside an enum that refuses null",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: string, nullable: true, enum: [a], x-nullable: false}
+`,
+			want:    &parser.Schema{Type: "string", Nullable: true, Enum: []any{"a"}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{enumRefuses},
+		},
+		{
+			name: "nullable beside an allOf",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: string, nullable: true, allOf: [{minLength: 1}], x-nullable: false}
+`,
+			want:    &parser.Schema{Type: "string", Nullable: true, AllOf: []*parser.Schema{{MinLength: new(1)}}, Extra: map[string]any{"x-nullable": false}},
+			reports: []string{typeUnsettled},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, doc.Definitions["S"])
+			assert.ElementsMatch(t, tt.reports, reportsAt(result, "components.schemas.S"))
+		})
+	}
+}
+
 // TestNullOnlyTypeKeepsItsAnyOf checks that an anyOf of a schema and null beside
 // a type of null alone, which admits null and nothing else, is not turned into
 // x-nullable, which would say nothing the type does not.
