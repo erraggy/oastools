@@ -85,8 +85,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		// Convert schemas
 		if len(src.Components.Schemas) > 0 {
 			dst.Definitions = make(map[string]*parser.Schema)
-			for _, name := range maputil.SortedKeys(src.Components.Schemas) {
-				schema := src.Components.Schemas[name]
+			for name, schema := range src.Components.Schemas {
 				path := fmt.Sprintf("components.schemas.%s", name)
 				dst.Definitions[name] = c.convertOAS3SchemaToOAS2(schema, result, path)
 			}
@@ -99,8 +98,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		// Convert responses
 		if len(src.Components.Responses) > 0 {
 			dst.Responses = make(map[string]*parser.Response)
-			for _, name := range maputil.SortedKeys(src.Components.Responses) {
-				response := src.Components.Responses[name]
+			for name, response := range src.Components.Responses {
 				path := fmt.Sprintf("components.responses.%s", name)
 				convertedResponse, produces := c.convertOAS3ResponseToOAS2(response, result, path)
 				if convertedResponse != nil {
@@ -187,7 +185,7 @@ func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.
 	}
 
 	// AdditionalOperations (custom HTTP methods) are OAS 3.2+ only
-	for _, method := range maputil.SortedKeys(src.AdditionalOperations) {
+	for method := range src.AdditionalOperations {
 		c.addIssue(result, fmt.Sprintf("%s.additionalOperations.%s", pathPrefix, method),
 			fmt.Sprintf("Custom HTTP method %s is OAS 3.2+ only and cannot be converted to OAS 2.0", method), SeverityCritical)
 	}
