@@ -537,7 +537,7 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | `enum` or `const` with no `type` | The type its values share |
 | An inclusive and an exclusive bound together (OAS 3.1+) | The one that admits less |
 | `false`, `not`, several types, closed tuple tails, `$dynamicRef` | Reported: a declaration cannot say them |
-| `nullable`, `writeOnly`, `deprecated`, on the schema or on a component a `$ref` leads to | Dropped, with a warning at the place in the declaration that lost it |
+| `nullable`, `writeOnly`, `deprecated`, on the schema or on a component a `$ref` leads to | Dropped, with a warning at the place in the declaration that lost it; a `nullable` that had no effect, or whose `enum` has no null member, with Info |
 | Any other `$ref`, or a schema that refers to itself | Reported; the declaration falls back to `string` |
 
 ### Keywords OAS 2.0 Lacks
@@ -608,6 +608,7 @@ examples: {a: {value: 1}, b: {value: 2}} # Warning: dropped
 S: {type: string, x-nullable: true}  # warning: OAS 2.0 reads it as admitting null
 T: {type: string, nullable: true, x-nullable: true}  # Info only: they agree
 U: {description: d, x-nullable: true}  # no report: a schema with no type admits null already
+W: {type: string, enum: [a], x-nullable: true}  # no report: the enum refuses null in OAS 2.0 too
 V: {allOf: [{$ref: '#/components/schemas/O'}], x-nullable: true}  # warning: OAS 2.0 reads it as admitting null whatever the allOf refuses
 ```
 

@@ -2,6 +2,7 @@ package schemautil
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -89,4 +90,74 @@ func AdmitNull(s *parser.Schema, version parser.OASVersion) (widened, wrapped bo
 		}
 	}
 	return typed, composed
+}
+
+// NullReading is what [ReadNull] finds a schema to say about null.
+type NullReading int
+
+const (
+	// NullUnsettled: another schema decides, one named by a $ref or held in a
+	// composition.
+	NullUnsettled NullReading = iota
+	// NullAdmitted: null is accepted.
+	NullAdmitted
+	// NullRefused: null is not accepted.
+	NullRefused
+)
+
+// ReadNull reports whether s, read at version, accepts null, from the keywords
+// of s alone:
+//
+//   - An enum with no null member refuses it at every version, and from OAS 3.1
+//     a const that is not null does.
+//   - At OAS 2.0 nothing else stands against `x-nullable: true`.
+//   - A type that [TypeAdmitsNull] does not find to admit null refuses it.
+//   - Otherwise a keyword holding or naming another schema leaves it unsettled,
+//     but for an anyOf with a member that is null alone.
+//
+// Before OAS 3.1 a $ref hides everything beside it, so it is always unsettled.
+// A const of null reads as no const, which [parser.Schema] cannot tell from it.
+func ReadNull(s *parser.Schema, version parser.OASVersion) NullReading {
+	is31 := version >= parser.OASVersion310
+	switch {
+	case s.Ref != "" && !is31:
+		return NullUnsettled
+	case EnumRefusesNull(s) || ConstRefusesNull(s, version):
+		return NullRefused
+	case version < parser.OASVersion300 && HasNullableExtension(s):
+		return NullAdmitted
+	case !TypeAdmitsNull(s, version):
+		return NullRefused
+	case s.Ref != "", len(s.AllOf) > 0, len(s.OneOf) > 0, s.Not != nil,
+		len(s.AnyOf) > 0 && !slices.ContainsFunc(s.AnyOf, IsNullOnly),
+		is31 && (s.DynamicRef != "" || s.If != nil):
+		return NullUnsettled
+	}
+	return NullAdmitted
+}
+
+// EnumRefusesNull reports whether s has an enum that leaves null out.
+func EnumRefusesNull(s *parser.Schema) bool {
+	return len(s.Enum) > 0 && !slices.Contains(s.Enum, nil)
+}
+
+// ConstRefusesNull reports whether s has a const that is not null, which only
+// OAS 3.1 and later give meaning.
+func ConstRefusesNull(s *parser.Schema, version parser.OASVersion) bool {
+	return s.Const != nil && version >= parser.OASVersion310
+}
+
+// TypeAdmitsNull reports whether the type of s lets null through at version: s
+// has no type, names "null" in it, or has a nullable that applies.
+func TypeAdmitsNull(s *parser.Schema, version parser.OASVersion) bool {
+	types := GetSchemaTypes(s)
+	return len(types) == 0 || slices.Contains(types, "null") || NullableApplies(s, version)
+}
+
+// NullableApplies reports whether s has a `nullable: true` that version gives
+// effect: only OAS 3.0 has the keyword, and applies it only beside a type, and
+// not beside a $ref.
+func NullableApplies(s *parser.Schema, version parser.OASVersion) bool {
+	return s.Nullable && s.Ref == "" && version >= parser.OASVersion300 && version < parser.OASVersion310 &&
+		len(GetSchemaTypes(s)) > 0
 }

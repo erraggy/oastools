@@ -242,7 +242,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	converted.Deprecated = header.Deprecated
 	c.flagToExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
 	converted.Example = deepCopyValue(header.Example)
-	c.exampleToExtension(&converted.Extra, &converted.Example, result, path)
+	c.exampleToExtension(&converted.Extra, &converted.Example, header.Examples, result, path)
 	c.examplesToExtension(header.Examples, &converted.Extra, "header", result, path)
 
 	// 'type' is required on an OAS 2.0 Header Object, and several paths reach

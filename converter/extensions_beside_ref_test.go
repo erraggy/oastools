@@ -489,7 +489,7 @@ components:
     S: {$ref: '#/components/schemas/Str', nullable: true, writeOnly: true, deprecated: true}
 `,
 			want: []string{
-				"'nullable: true' without 'type' dropped, where it had no effect | OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object",
+				"'nullable: true' beside a $ref dropped, where it had no effect | OAS 3.0.3 ignores a keyword beside a $ref, and OAS 2.0 has no 'nullable'",
 				"'writeOnly: true' beside a $ref dropped, where it had no effect | OAS 3.0.3 ignores a keyword beside a $ref, and OAS 2.0 has no 'writeOnly'",
 				"'deprecated: true' beside a $ref dropped, where it had no effect | OAS 3.0.3 ignores a keyword beside a $ref, and OAS 2.0 has no 'deprecated'",
 			},
@@ -744,7 +744,7 @@ definitions:
 	replaced := func(target string) []string {
 		return []string{
 			"components.schemas.A|'x-deprecated: true' replaced by 'deprecated: true' | OAS " + target + " has the keyword",
-			"components.schemas.A|'x-nullable: true' replaced by an 'anyOf' of the schema and null | OAS " + target + " has no 'x-nullable'. A $ref or composition has no type to widen, and refuses null on its own",
+			"components.schemas.A|'x-nullable: true' replaced by an 'anyOf' of the schema and null | OAS " + target + " has no 'x-nullable'. A $ref or composition has no type to widen, and may refuse null",
 			"components.schemas.A|'x-write-only: true' replaced by 'writeOnly: true' | OAS " + target + " has the keyword",
 		}
 	}

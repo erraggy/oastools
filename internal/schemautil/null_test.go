@@ -202,3 +202,50 @@ func TestNullOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestReadNull(t *testing.T) {
+	str := &parser.Schema{Type: "string"}
+	const v20, v30, v31 = parser.OASVersion20, parser.OASVersion303, parser.OASVersion310
+	tests := []struct {
+		name    string
+		schema  *parser.Schema
+		version parser.OASVersion
+		want    NullReading
+	}{
+		{"no keyword", &parser.Schema{}, v30, NullAdmitted},
+		{"a type", &parser.Schema{Type: "string"}, v31, NullRefused},
+		{"null in a list", &parser.Schema{Type: []any{"string", "null"}}, v31, NullAdmitted},
+		{"null alone", &parser.Schema{Type: "null"}, v31, NullAdmitted},
+		{"nullable with a type", &parser.Schema{Type: "string", Nullable: true}, v30, NullAdmitted},
+		{"nullable with a type at 3.1", &parser.Schema{Type: "string", Nullable: true}, v31, NullRefused},
+		{"nullable with a type at 2.0", &parser.Schema{Type: "string", Nullable: true}, v20, NullRefused},
+		{"x-nullable at 2.0", &parser.Schema{Type: "string", Extra: map[string]any{"x-nullable": true}}, v20, NullAdmitted},
+		{"x-nullable at 2.0 beside allOf", &parser.Schema{AllOf: []*parser.Schema{str}, Extra: map[string]any{"x-nullable": true}}, v20, NullAdmitted},
+		{"x-nullable at 3.0", &parser.Schema{Type: "string", Extra: map[string]any{"x-nullable": true}}, v30, NullRefused},
+		{"a const", &parser.Schema{Const: "a"}, v31, NullRefused},
+		{"a const at 3.0", &parser.Schema{Const: "a"}, v30, NullAdmitted},
+		{"an enum without null", &parser.Schema{Enum: []any{"a"}}, v31, NullRefused},
+		{"an enum without null beside x-nullable", &parser.Schema{Enum: []any{"a"}, Extra: map[string]any{"x-nullable": true}}, v20, NullRefused},
+		{"an enum without null beside nullable", &parser.Schema{Type: "string", Nullable: true, Enum: []any{"a"}}, v30, NullRefused},
+		{"an enum with null", &parser.Schema{Enum: []any{"a", nil}}, v30, NullAdmitted},
+		{"a $ref", &parser.Schema{Ref: "#/x"}, v31, NullUnsettled},
+		{"a type beside a $ref", &parser.Schema{Ref: "#/x", Type: "string"}, v31, NullRefused},
+		{"a type beside a $ref that hides it", &parser.Schema{Ref: "#/x", Type: "string"}, v30, NullUnsettled},
+		{"a $dynamicRef", &parser.Schema{DynamicRef: "#x"}, v31, NullUnsettled},
+		{"a $dynamicRef at 3.0", &parser.Schema{DynamicRef: "#x"}, v30, NullAdmitted},
+		{"an allOf", &parser.Schema{AllOf: []*parser.Schema{str}}, v31, NullUnsettled},
+		{"a type beside an allOf", &parser.Schema{Type: "string", AllOf: []*parser.Schema{str}}, v31, NullRefused},
+		{"an anyOf", &parser.Schema{AnyOf: []*parser.Schema{str}}, v31, NullUnsettled},
+		{"an anyOf with null", &parser.Schema{AnyOf: []*parser.Schema{str, {Type: "null"}}}, v31, NullAdmitted},
+		{"an anyOf with null beside an allOf", &parser.Schema{AllOf: []*parser.Schema{str}, AnyOf: []*parser.Schema{str, {Type: "null"}}}, v31, NullUnsettled},
+		{"a oneOf", &parser.Schema{OneOf: []*parser.Schema{str, {Type: "null"}}}, v31, NullUnsettled},
+		{"a not", &parser.Schema{Not: str}, v31, NullUnsettled},
+		{"an if", &parser.Schema{If: str}, v31, NullUnsettled},
+		{"an if at 3.0", &parser.Schema{If: str}, v30, NullAdmitted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, ReadNull(tt.schema, tt.version))
+		})
+	}
+}

@@ -756,11 +756,11 @@ paths:
 components:
   schemas:
     Alias: {$ref: '#/components/schemas/Id', deprecated: true, writeOnly: true}
-    Id: {type: string, nullable: true, writeOnly: true, deprecated: true}
+    Id: {type: string, writeOnly: true, deprecated: true}
 `,
 			want: []string{
-				q + " deprecated", q + " nullable", q + " writeOnly",
-				h + " deprecated", h + " nullable", h + " writeOnly",
+				q + " deprecated", q + " writeOnly",
+				h + " deprecated", h + " writeOnly",
 			},
 		},
 		{

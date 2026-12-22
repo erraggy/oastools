@@ -1418,6 +1418,318 @@ components:
 	assert.Equal(t, 18, checked)
 }
 
+// TestNullReportsSayWhatTheSourceAdmits checks each report on x-nullable,
+// nullable and x-example against what the schema says at its own version. The
+// whole list of reports at one path is compared, so a report that is not true
+// there fails as an extra one.
+func TestNullReportsSayWhatTheSourceAdmits(t *testing.T) {
+	tests := []struct {
+		name   string
+		spec   string
+		target string
+		path   string
+		want   []string
+	}{
+		{
+			name: "an enum with no null member refuses null at OAS 2.0 too",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: string, enum: [a], x-nullable: true}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+		},
+		{
+			name: "an enum with a null member beside a type that refuses it",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: string, enum: [a, null], x-nullable: true}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so|OAS 3.x gives the extension no meaning. Remove it if that is not meant",
+			},
+		},
+		{
+			name: "a $dynamicRef may refuse null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {$dynamicRef: '#x', x-nullable: true}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|'x-nullable: true' left as written, which OAS 2.0 reads as admitting null whatever the schema's other keywords refuse|OAS 3.x gives the extension no meaning. Remove it if that is not meant",
+			},
+		},
+		{
+			name: "a nullable an x-nullable of false contradicts, to a version without nullable",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  O: {type: object}
+  S: {type: string, nullable: true, x-nullable: false}
+`,
+			target: "3.1.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|'nullable: true' and 'x-nullable: false' disagree; both left as written|OAS 3.1.0 has no 'nullable' keyword, so 'nullable: true' says nothing in the output. Remove the one that is wrong",
+			},
+		},
+		{
+			name: "a nullable an x-nullable of false contradicts, to OAS 3.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  O: {type: object}
+  S: {type: string, nullable: true, x-nullable: false}
+`,
+			target: "3.0.3",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|'nullable: true' and 'x-nullable: false' disagree; both left as written|The output says what 'nullable' says. Remove the one that is wrong",
+			},
+		},
+		{
+			name: "a type and nullable beside a $ref",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {$ref: '#/components/schemas/O', type: string, nullable: true}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"info|'nullable: true' beside a $ref dropped, where it had no effect|OAS 3.0.3 ignores a keyword beside a $ref, and OAS 2.0 has no 'nullable'",
+			},
+		},
+		{
+			name: "a composition beside a type",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  O: {type: object}
+  S: {type: object, allOf: [{description: q}], x-nullable: true}
+`,
+			target: "3.1.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"info|'x-nullable: true' replaced by an 'anyOf' of the schema and null|OAS 3.1.0 has no 'x-nullable'. A $ref or composition has no type to widen, and may refuse null",
+			},
+		},
+		{
+			name: "a declaration in a version without nullable",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: string, nullable: true}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema",
+			want: []string{
+				`info|'nullable: true' dropped, where it had no effect|OAS 3.2.0 has no 'nullable' keyword, and admits null with "null" in 'type'`,
+			},
+		},
+		{
+			name: "a declaration whose nullable has no type",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {allOf: [{type: string}], nullable: true}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema",
+			want: []string{
+				"info|'nullable: true' without 'type' dropped, where it had no effect|OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object",
+			},
+		},
+		{
+			name: "a declaration whose enum refuses null",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: string, nullable: true, enum: [a]}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema",
+			want: []string{
+				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|OAS 2.0 declares this value with a type, which carries no extension to say it with",
+			},
+		},
+		{
+			name: "a declaration whose enum admits null",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: string, nullable: true, enum: [a, null]}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema",
+			want: []string{
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with a type, which carries no extension to say it with",
+			},
+		},
+		{
+			name: "a declaration that admits null where its allOf does",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: string, nullable: true, allOf: [{minLength: 1}]}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema",
+			want: []string{
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with a type, which carries no extension to say it with",
+			},
+		},
+		{
+			name: "a declaration read through a $ref in a version without nullable",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {$ref: '#/components/schemas/N'}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+    N: {type: string, nullable: true}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema",
+			want: []string{
+				`info|'nullable: true' dropped, where it had no effect|OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type'`,
+			},
+		},
+		{
+			name: "an x-example that the one named example says",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: integer}, x-example: 5, examples: {a: {value: 5}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0]",
+			want: []string{
+				"warning|'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them|'x-example' holds one value, and one is already there",
+			},
+		},
+		{
+			name: "an x-example that one of several named examples says",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: integer}, x-example: 5, examples: {a: {value: 4}, b: {dataValue: 5}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0]",
+			want: []string{
+				"warning|'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them|'x-example' holds one value, and one is already there",
+			},
+		},
+		{
+			name: "an x-example that no named example says",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: integer}, x-example: 6, examples: {a: {value: 5}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0]",
+			want: []string{
+				"warning|'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them|'x-example' holds one value, and one is already there",
+				"warning|'x-example' left as written, which OAS 2.0 reads as the example though the source does not say so|OAS 3.x gives the extension no meaning. Remove it if that is not meant",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, issue := range issuesAt(convertSpec(t, tt.spec, tt.target), tt.path) {
+				got = append(got, issue.Severity.String()+"|"+issue.Message+"|"+issue.Context)
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 // TestNullOnlyTypeKeepsItsAnyOf checks that an anyOf of a schema and null beside
 // a type of null alone, which admits null and nothing else, is left as written.
 func TestNullOnlyTypeKeepsItsAnyOf(t *testing.T) {

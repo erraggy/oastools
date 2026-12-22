@@ -128,7 +128,7 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	converted.Deprecated = param.Deprecated
 	c.flagToExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
 	converted.Example = deepCopyValue(param.Example)
-	c.exampleToExtension(&converted.Extra, &converted.Example, result, path)
+	c.exampleToExtension(&converted.Extra, &converted.Example, param.Examples, result, path)
 	c.examplesToExtension(param.Examples, &converted.Extra, "parameter", result, path)
 
 	return converted

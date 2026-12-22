@@ -55,10 +55,11 @@ type inlineReader struct {
 	flags []flagAt
 }
 
-// flagAt is a nullable, writeOnly or deprecated and where it was met.
+// flagAt is a schema with a nullable, writeOnly or deprecated and where it was
+// met.
 type flagAt struct {
-	keyword string
-	path    string
+	schema *parser.Schema
+	path   string
 }
 
 // inlineSchema returns schema with its references and compositions read into the
@@ -121,36 +122,60 @@ func (c *Converter) reportFlagsPastRefs(flags []flagAt, before int, result *Conv
 		reported[report{issue.Path, issue.Message}] = true
 	}
 	for _, flag := range flags {
-		r := report{path + flag.path, inlineFlagMessage(flag.keyword)}
-		if !reported[r] {
-			reported[r] = true
-			c.addIssueWithContext(result, r.path, r.message, inlineFlagContext)
+		for _, f := range inlineFlags(flag.schema, result) {
+			r := report{path + flag.path, f.message}
+			if !reported[r] {
+				reported[r] = true
+				c.reportInlineFlag(f, result, r.path)
+			}
 		}
 	}
 }
 
-// inlineFlagContext is the context of an issue with an inlineFlagMessage.
+// inlineFlagContext is the context of a report of a keyword a declaration loses.
 const inlineFlagContext = "OAS 2.0 declares this value with a type, which carries no extension to say it with"
 
-// inlineFlagMessage reports a flag a declaration does not carry.
-func inlineFlagMessage(keyword string) string {
-	return fmt.Sprintf("Schema uses '%s' which is OAS 3.0+; dropped", keyword)
+// inlineFlag is the report of a keyword an inline declaration does not carry.
+type inlineFlag struct {
+	severity         Severity
+	message, context string
 }
 
-// inlineFlags returns the keywords of schema that OAS 2.0 spells as an
-// extension on a schema and cannot say in a declaration.
-func inlineFlags(schema *parser.Schema) []string {
-	var keywords []string
-	if schema.Nullable {
-		keywords = append(keywords, "nullable")
+// inlineFlags returns a report for each of nullable, writeOnly and deprecated
+// that schema holds. OAS 2.0 spells them as extensions on a schema, and has no
+// keyword for them in a declaration. A nullable that let no null through is no
+// loss.
+func inlineFlags(schema *parser.Schema, result *ConversionResult) []inlineFlag {
+	var flags []inlineFlag
+	lost := func(keyword string) {
+		flags = append(flags, inlineFlag{SeverityWarning, fmt.Sprintf("Schema uses '%s' which is OAS 3.0+; dropped", keyword), inlineFlagContext})
+	}
+	switch {
+	case !schema.Nullable:
+	case !schemautil.NullableApplies(schema, result.SourceOASVersion):
+		message, context := nullableWithoutEffect(result)
+		flags = append(flags, inlineFlag{SeverityInfo, message, context})
+	case schemautil.ReadNull(schema, result.SourceOASVersion) == schemautil.NullRefused:
+		flags = append(flags, inlineFlag{SeverityInfo, "'nullable: true' dropped, where 'enum' has no null member and refuses null", inlineFlagContext})
+	default:
+		lost("nullable")
 	}
 	if schema.WriteOnly {
-		keywords = append(keywords, "writeOnly")
+		lost("writeOnly")
 	}
 	if schema.Deprecated {
-		keywords = append(keywords, "deprecated")
+		lost("deprecated")
 	}
-	return keywords
+	return flags
+}
+
+// reportInlineFlag adds the issue flag describes.
+func (c *Converter) reportInlineFlag(flag inlineFlag, result *ConversionResult, path string) {
+	if flag.severity == SeverityInfo {
+		c.addInfoWithContext(result, path, flag.message, flag.context)
+		return
+	}
+	c.addIssueWithContext(result, path, flag.message, flag.context)
 }
 
 // inlineEnum returns the enum of an inline declaration. OAS 2.0 declares no
@@ -288,8 +313,8 @@ func (r *inlineReader) noteFlags(schema *parser.Schema) {
 	if r.refs == 0 || r.merged || schema.Ref != "" && !r.siblings {
 		return
 	}
-	for _, keyword := range inlineFlags(schema) {
-		r.flags = append(r.flags, flagAt{keyword, r.at.Under("")})
+	if schema.Nullable || schema.WriteOnly || schema.Deprecated {
+		r.flags = append(r.flags, flagAt{schema, r.at.Under("")})
 	}
 }
 

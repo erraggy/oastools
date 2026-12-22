@@ -615,8 +615,8 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 	}
 
 	if inline {
-		for _, keyword := range inlineFlags(schema) {
-			c.addIssueWithContext(result, where(), inlineFlagMessage(keyword), inlineFlagContext)
+		for _, flag := range inlineFlags(schema, result) {
+			c.reportInlineFlag(flag, result, where())
 		}
 	}
 

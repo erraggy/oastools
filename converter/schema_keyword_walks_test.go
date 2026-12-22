@@ -94,7 +94,7 @@ func TestExclusiveBoundsRewrittenUnderEverySchemaKeyword(t *testing.T) {
 // parser.Schema that can hold a schema is checked against it.
 func TestSchemaFeaturesReportedUnderEverySchemaKeyword(t *testing.T) {
 	for _, tt := range schemaKeywordCases(func() *parser.Schema {
-		return &parser.Schema{Nullable: true}
+		return &parser.Schema{Type: "string", Nullable: true}
 	}) {
 		t.Run(tt.field, func(t *testing.T) {
 			result := &ConversionResult{TargetVersion: "2.0", SourceOASVersion: parser.OASVersion303}
