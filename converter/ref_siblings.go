@@ -65,7 +65,7 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 
 // dropIgnoredRefSiblings removes, from each schema holding a $ref in schema and
 // everything nested in it, the keywords beside the $ref that the source version
-// ignores and the output would apply, and reports each at its path. becomeLive
+// ignores and the output would apply, and reports each at its path. whyApplied
 // says why the output would apply them to a schema, or "" where it would not.
 // The annotations are kept: they refuse nothing either way. So is a keyword
 // holding a schema, or a boolean, that a $ref elsewhere points into, since
@@ -76,13 +76,13 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 //
 // A keyword that was meant to apply belongs in an allOf with the $ref, which
 // every version reads, and is not touched here.
-func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *ConversionResult, path string, becomeLive func(*parser.Schema) string) {
+func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *ConversionResult, path string, whyApplied func(*parser.Schema) string) {
 	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
 		if s.Ref == "" || !hasAppliedRefSibling(s) {
 			return
 		}
-		why := becomeLive(s)
+		why := whyApplied(s)
 		if why == "" {
 			return
 		}
@@ -188,8 +188,10 @@ func moveRefIntoAllOf(s *parser.Schema) string {
 }
 
 // hasAppliedRefSibling reports whether s holds a keyword that
-// appliedRefSiblings names. A flag written false is the zero value, so it is
-// not one: it says nothing in either reading, and the output omits it.
+// appliedRefSiblings names. A readOnly, writeOnly, deprecated or uniqueItems
+// written false is the zero value, so it is not one: it says nothing in either
+// reading, and the output omits it. An exclusive bound written false is one,
+// since the field holds the false.
 //
 // The builder's wrapRef answers a different question: it wraps for any keyword
 // beside the $ref, extensions included, and puts the $ref first, since the
@@ -212,18 +214,18 @@ func sourceVersionName(result *ConversionResult) string {
 	return "3.0"
 }
 
-// refSiblingsApplyAtTarget is the becomeLive of a conversion to OAS 3.1 or
-// later, which applies every keyword beside a $ref.
+// refSiblingsApplyAtTarget says why a conversion to OAS 3.1 or later applies
+// every keyword beside a $ref.
 func refSiblingsApplyAtTarget(result *ConversionResult) func(*parser.Schema) string {
 	why := "OAS " + result.TargetVersion
 	return func(*parser.Schema) string { return why }
 }
 
-// oas2RefSiblingsBecomeLive is the becomeLive of an OAS 2.0 source: every
-// keyword beside a $ref at a 3.1 or later target, and at 3.0 those beside a
-// $ref that an extension read as applying moves into an anyOf or an allOf,
-// which leaves them standing alone.
-func (c *Converter) oas2RefSiblingsBecomeLive(result *ConversionResult) func(*parser.Schema) string {
+// whyOAS2RefSiblingsApply says why a conversion of an OAS 2.0 source applies
+// what it ignored beside a $ref: every keyword at a 3.1 or later target, and at
+// 3.0 those beside a $ref that an extension read as applying moves into an
+// anyOf or an allOf, which leaves them standing alone.
+func (c *Converter) whyOAS2RefSiblingsApply(result *ConversionResult) func(*parser.Schema) string {
 	if c.isOAS31OrLater(result.TargetOASVersion) {
 		return refSiblingsApplyAtTarget(result)
 	}

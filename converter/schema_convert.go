@@ -44,7 +44,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 
 	// Before the tuple rewrite, so paths name what was written, and the keywords
 	// beside a $ref first, since an x-nullable rewrite can move the $ref.
-	c.dropIgnoredRefSiblings(converted, result, path, c.oas2RefSiblingsBecomeLive(result))
+	c.dropIgnoredRefSiblings(converted, result, path, c.whyOAS2RefSiblingsApply(result))
 	c.keywordsFromOAS2Extensions(converted, result, path)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
@@ -471,8 +471,9 @@ func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject
 }
 
 // rewriteOAS3SchemaToOAS2 returns a copy of schema in the OAS 2.0 spelling.
-// inline marks a schema OAS 2.0 declares as a type on a parameter or header,
-// which carries none of the schema's extensions.
+// inline marks a schema OAS 2.0 declares as a type on a parameter or header. It
+// keeps the extensions it was written with, which are carried to the object
+// declaring it, but its nullable, writeOnly and deprecated become none.
 func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string, inline bool) *parser.Schema {
 	// Deep copy to avoid mutations on the returned schema
 	converted := schema.DeepCopy()

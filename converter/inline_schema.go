@@ -146,7 +146,11 @@ func (c *Converter) reportInlineFlags(flags []flagAt, before int, result *Conver
 }
 
 // inlineFlagContext is the context of a report of a keyword a declaration loses.
-const inlineFlagContext = "OAS 2.0 declares this value with a type, which carries no extension to say it with"
+// The extensions a schema writes are carried to the parameter, header or Items
+// Object declaring it, but none is written there for a keyword: x-nullable is
+// not read there, and x-deprecated says that the parameter or header is
+// deprecated, which its schema's keyword does not.
+const inlineFlagContext = "OAS 2.0 declares this value with no schema to hold the extension that says it"
 
 // inlineFlag is the report of a keyword an inline declaration does not carry.
 type inlineFlag struct {

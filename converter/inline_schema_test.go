@@ -859,7 +859,7 @@ components:
 			var want []string
 			for _, lost := range tt.want {
 				path, keyword, _ := strings.Cut(lost, " ")
-				want = append(want, path+"|warning|Schema uses '"+keyword+"' which is OAS 3.0+; dropped|OAS 2.0 declares this value with a type, which carries no extension to say it with")
+				want = append(want, path+"|warning|Schema uses '"+keyword+"' which is OAS 3.0+; dropped|OAS 2.0 declares this value with no schema to hold the extension that says it")
 			}
 			var got []string
 			for _, issue := range convertSpec(t, tt.spec, "2.0").Issues {

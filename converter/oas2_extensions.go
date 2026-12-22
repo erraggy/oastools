@@ -6,6 +6,9 @@
 //	x-deprecated  deprecated (schema, parameter, header)
 //	x-example     example (parameter, header, form field)
 //
+// A form field is a property of a body schema in OAS 3.x, and comes back as one,
+// where OAS 2.0 has an example of its own, so its x-example is not written back.
+//
 // The names are the builder's, from internal/schemautil, so a document the
 // builder writes at OAS 2.0 survives a conversion to OAS 3.x and back.
 
@@ -435,7 +438,10 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 
 	// The keywords OAS 2.0 reads that x-nullable would override.
 	composed := len(s.AllOf) > 0 || len(s.OneOf) > 0 || s.Not != nil || len(s.AnyOf) > 0 && member == nil
-	if composed || !schemautil.TypeAdmitsNull(s, result.SourceOASVersion) {
+	// A null that is only removed leaves what stands beside it as it was, but an
+	// anyOf becomes an allOf, which may be there already.
+	removable := refused && member == nil
+	if composed && !removable || !schemautil.TypeAdmitsNull(s, result.SourceOASVersion) {
 		if s.Nullable || typeNull {
 			c.addIssueWithContext(result, at,
 				"Schema admits null only where its other keywords do; left as written",
@@ -606,8 +612,8 @@ func namesExample(examples map[string]*parser.Example, value any) bool {
 // OAS 2.0 has no field for. One named example holding a value is written as
 // x-example, which chooses nothing for the author. Any other map is reported as
 // dropped, since x-example holds one value and keeping one of several would
-// choose, and an example given by $ref or by an external or serialized value
-// has no value here to write.
+// choose, and x-example has no place for the form of an example given by $ref or
+// with an external or serialized value.
 func (c *Converter) examplesToExtension(examples map[string]*parser.Example, extra *map[string]any, subject string, result *ConversionResult, path string) {
 	if len(examples) == 0 {
 		return
@@ -642,7 +648,8 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 
 // exampleValue returns the value an Example Object holds in the document,
 // dataValue taking the place of value from OAS 3.2. It reports false for one
-// given by $ref, by an external value or by a serialized one.
+// given by $ref, and for one with an external or a serialized value, though a
+// dataValue stands beside it.
 func exampleValue(example *parser.Example) (any, bool) {
 	if example == nil || example.Ref != "" || example.ExternalValue != "" || example.SerializedValue != "" {
 		return nil, false

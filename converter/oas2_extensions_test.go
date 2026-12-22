@@ -1296,6 +1296,18 @@ components:
 			reports: []string{fromType},
 		},
 		{
+			name: "null in type beside an allOf, which has nothing left to refuse",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, type: [string, "null"], allOf: [{minLength: 1}]}
+`,
+			want:    &parser.Schema{Const: "a", Type: "string", AllOf: []*parser.Schema{{MinLength: new(1)}}},
+			reports: []string{fromType},
+		},
+		{
 			name: "an x-nullable of false, which agrees",
 			spec: `openapi: 3.1.0
 info: {title: t, version: "1"}
@@ -1361,8 +1373,8 @@ components:
 // TestExtensionNullableIsReportedByWhatTheSourceAdmits checks x-nullable, which
 // an OAS 3.x source gives no meaning, going to OAS 2.0: it is reported as
 // gaining a meaning where the source refuses null, not reported where the
-// source admits it or an enum refuses it in OAS 2.0 too, and reported without saying which where the answer lies in
-// a composition.
+// source admits it or an enum refuses it in OAS 2.0 too, and reported without
+// saying which where the answer lies in a composition.
 func TestExtensionNullableIsReportedByWhatTheSourceAdmits(t *testing.T) {
 	const advice = " | OAS 3.x gives the extension no meaning. Remove it if that is not meant"
 	const gained = "'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so" + advice
@@ -1593,7 +1605,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|OAS 2.0 declares this value with a type, which carries no extension to say it with",
+				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|OAS 2.0 declares this value with no schema to hold the extension that says it",
 			},
 		},
 		{
@@ -1613,7 +1625,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with a type, which carries no extension to say it with",
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with no schema to hold the extension that says it",
 			},
 		},
 		{
@@ -1633,7 +1645,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with a type, which carries no extension to say it with",
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value with no schema to hold the extension that says it",
 			},
 		},
 		{
