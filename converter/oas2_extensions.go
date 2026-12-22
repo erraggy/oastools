@@ -394,11 +394,27 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	if s.Nullable && (len(types) == 0 || c.isOAS31OrLater(result.SourceOASVersion)) {
 		c.dropNullableWithNoEffect(s, result, at)
 	}
-	if !s.Nullable && !typeNull && member == nil {
-		// A type of null alone admits null without the extension.
-		if s.Extra[schemautil.ExtensionNullable] == true && !slices.Contains(types, "null") {
+
+	// Whether the source admits null: its type and const settle it, and a
+	// composition may still refuse it. An enum that does refuses it in OAS 2.0
+	// too, so it is not asked.
+	refused := c.constRefusesNull(s, result)
+	typeAdmits := len(types) == 0 || slices.Contains(types, "null") || s.Nullable
+	composed := s.Ref != "" || len(s.AllOf) > 0 || len(s.OneOf) > 0 || s.Not != nil || len(s.AnyOf) > 0 && member == nil
+	if s.Extra[schemautil.ExtensionNullable] == true {
+		switch {
+		case !typeAdmits || refused:
 			c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
+		case composed || s.If != nil:
+			c.addIssueWithContext(result, at,
+				"'x-nullable: true' left as written, which OAS 2.0 reads as admitting null whatever the schema's other keywords refuse",
+				noExtensionMeaning)
 		}
+	}
+
+	// A type of null alone says nothing x-nullable could stand in for.
+	nullOnly := len(types) == 1 && types[0] == "null"
+	if !s.Nullable && !typeNull && (member == nil || nullOnly) {
 		if refNamesNullMember(s.AnyOf) {
 			c.addIssueWithContext(result, at,
 				"An 'anyOf' of a schema and null left as written, since a $ref points to its null member, which 'x-nullable: true' would leave nothing to point to",
@@ -406,7 +422,6 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		}
 		return
 	}
-	refused := c.constRefusesNull(s, result)
 	if v, present := s.Extra[schemautil.ExtensionNullable]; present && v != true && !refused {
 		c.addIssueWithContext(result, at,
 			fmt.Sprintf("Schema admits null, which cannot be written as 'x-nullable', which already holds %s; left as written", renderValue(v)),
@@ -414,10 +429,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		return
 	}
 
-	// What admits null at the top of the schema.
-	typeAdmits := len(types) == 0 || typeNull || s.Nullable
-	otherAnyOf := len(s.AnyOf) > 0 && member == nil
-	if s.Ref != "" || len(s.AllOf) > 0 || len(s.OneOf) > 0 || s.Not != nil || otherAnyOf || !typeAdmits {
+	if composed || !typeAdmits {
 		if s.Nullable || typeNull {
 			c.addIssueWithContext(result, at,
 				"Schema admits null only where its other keywords do; left as written",
@@ -523,7 +535,7 @@ func (c *Converter) reportExtensionsGainedBesideRef(s *parser.Schema, result *Co
 		}
 		c.addIssueWithContext(result, at,
 			fmt.Sprintf("'%s: true' beside a $ref left as written: OAS 2.0 ignores it there, and tools that read it beside a $ref, such as go-swagger, take it as %s", e.key, e.meaning),
-			"OAS 3.x gives the extension no meaning. Remove it if that is not meant")
+			noExtensionMeaning)
 	}
 }
 
@@ -534,8 +546,12 @@ func (c *Converter) reportExtensionsGainedBesideRef(s *parser.Schema, result *Co
 func (c *Converter) reportGainedMeaning(extension, meaning string, result *ConversionResult, at string) {
 	c.addIssueWithContext(result, at,
 		fmt.Sprintf("%s left as written, which OAS 2.0 reads as %s though the source does not say so", extension, meaning),
-		"OAS 3.x gives the extension no meaning. Remove it if that is not meant")
+		noExtensionMeaning)
 }
+
+// noExtensionMeaning is the context of a report on an extension an OAS 3.x
+// source writes.
+const noExtensionMeaning = "OAS 3.x gives the extension no meaning. Remove it if that is not meant"
 
 // onlyAllOf reports whether s holds an allOf and nothing else.
 func onlyAllOf(s parser.Schema) bool {

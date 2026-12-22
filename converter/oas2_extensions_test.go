@@ -1358,24 +1358,80 @@ components:
 	}
 }
 
-// TestNullOnlyTypeIsNotSaidToGainNull checks that x-nullable beside a type of
-// null alone, which an OAS 3.1 source admits null with, is not reported as
-// admitting a null the source does not, and that one beside another type is.
-func TestNullOnlyTypeIsNotSaidToGainNull(t *testing.T) {
+// TestExtensionNullableIsReportedByWhatTheSourceAdmits checks x-nullable, which
+// an OAS 3.x source gives no meaning, going to OAS 2.0: it is reported as
+// gaining a meaning where the source refuses null, not reported where the
+// source admits it or an enum refuses it in OAS 2.0 too, and reported without saying which where the answer lies in
+// a composition.
+func TestExtensionNullableIsReportedByWhatTheSourceAdmits(t *testing.T) {
+	const advice = " | OAS 3.x gives the extension no meaning. Remove it if that is not meant"
+	const gained = "'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so" + advice
+	const unsettled = "'x-nullable: true' left as written, which OAS 2.0 reads as admitting null whatever the schema's other keywords refuse" + advice
 	result := convertSpec(t, `openapi: 3.1.0
 info: {title: t, version: "1"}
 paths: {}
 components:
   schemas:
-    L: {type: ["null"], x-nullable: true}
-    N: {type: "null", x-nullable: true}
-    S: {type: [string], x-nullable: true}
+    O: {type: object}
+    AdmitsUntyped: {description: d, x-nullable: true}
+    AdmitsNullOnly: {type: ["null"], x-nullable: true}
+    AdmitsNullString: {type: "null", x-nullable: true}
+    AdmitsEnum: {enum: [a, null], x-nullable: true}
+    AdmitsConst: {const: null, x-nullable: true}
+    AdmitsWritten: {type: [string, "null"], x-nullable: true}
+    AdmitsAnyOf: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], x-nullable: true}
+    RefusesType: {type: string, x-nullable: true}
+    RefusesTypeBesideAnyOf: {type: object, anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], x-nullable: true}
+    BothRefuseEnum: {enum: [a], x-nullable: true}
+    BothRefuseEnumBesideNull: {enum: [a], type: [string, "null"], x-nullable: true}
+    RefusesConst: {const: a, x-nullable: true}
+    RefusesConstBesideNull: {const: a, type: [string, "null"], x-nullable: true}
+    AskAllOf: {allOf: [{$ref: '#/components/schemas/O'}], x-nullable: true}
+    AskAnyOf: {anyOf: [{minLength: 1}, {maxLength: 3}], x-nullable: true}
+    AskOneOf: {type: [string, "null"], oneOf: [{minLength: 1}], x-nullable: true}
+    AskNot: {not: {type: string}, x-nullable: true}
+    AskIf: {if: {type: string}, then: {minLength: 1}, else: {type: integer}, x-nullable: true}
 `, "2.0")
-	assert.Empty(t, reportsAt(result, "components.schemas.L"))
-	assert.Empty(t, reportsAt(result, "components.schemas.N"))
-	assert.Equal(t, []string{
-		"'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so | OAS 3.x gives the extension no meaning. Remove it if that is not meant",
-	}, reportsAt(result, "components.schemas.S"))
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	checked := 0
+	for name, schema := range doc.Definitions {
+		var want []string
+		switch {
+		case strings.HasPrefix(name, "Refuses"):
+			want = []string{gained}
+		case strings.HasPrefix(name, "Ask"):
+			want = []string{unsettled}
+		case !strings.HasPrefix(name, "Admits") && !strings.HasPrefix(name, "BothRefuse"):
+			continue
+		}
+		var got []string
+		for _, report := range reportsAt(result, "components.schemas."+name) {
+			if strings.Contains(report, "left as written, which OAS 2.0 reads as") {
+				got = append(got, report)
+			}
+		}
+		assert.Equal(t, want, got, name)
+		assert.Equal(t, map[string]any{"x-nullable": true}, schema.Extra, name)
+		checked++
+	}
+	assert.Equal(t, 18, checked)
+}
+
+// TestNullOnlyTypeKeepsItsAnyOf checks that an anyOf of a schema and null beside
+// a type of null alone, which admits null and nothing else, is left as written.
+func TestNullOnlyTypeKeepsItsAnyOf(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {type: ["null"], anyOf: [{type: string}, {type: "null"}]}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Schema{Type: []any{"null"}, AnyOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}}, doc.Definitions["S"])
+	assert.Empty(t, reportsAt(result, "components.schemas.S"))
 }
 
 // TestDroppedExamplesAdviceFitsTheParameter checks what the report of a dropped
