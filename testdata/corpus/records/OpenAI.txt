@@ -49,8 +49,8 @@ output validate (not strict): errors 6  warnings 1
 order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
 
 == convert 2.0
-issues: critical 169  warning 255  info 1772
-  messages 2196  kinds 40
+issues: critical 169  warning 242  info 1772
+  messages 2183  kinds 39
   1309 x info components: An '_' of a schema and null written as '_' with '_' (context: OAS 2.0 has no keyword for null)
   363 x info components: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   165 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: AdminApiKeyAuth; the requirement is kept as written
@@ -60,7 +60,6 @@ issues: critical 169  warning 255  info 1772
   42 x warning components: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Conditional schema composition has no OAS 2.0 equivalent)
   24 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   19 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
-  13 x warning paths: '_' in '_' dropped, so the declaration does not admit null (context: OAS 2.0 declares this value with a type, which carries no extension to say it with)
   10 x warning components: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Array containment validation has no OAS 2.0 equivalent)
   10 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   7 x info components: '_' dropped, where it had no effect (context: OAS 3.1.0 has no '_' keyword, and admits null with '_' in '_')
@@ -91,7 +90,7 @@ issues: critical 169  warning 255  info 1772
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 2196 lines 47edbdcb2a450b6250ea9a198c2c4ada44d3374de117115e8893d0dbf8d2d427
+  sha256 of all 2183 lines 4dfc015dbdc94fd41a69af5dda1703cfcb2f6385a69113dbe20672973082f8d4
 output sha256 a8942ffece73569b1c2bf1033e5fd7a820190fbdd72bf2c1f973499a2592010b
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 172  warnings 1
