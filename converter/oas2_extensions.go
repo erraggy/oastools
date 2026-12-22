@@ -446,6 +446,12 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	}
 	s.Extra[schemautil.ExtensionNullable] = true
 	c.addInfoWithContext(result, at, written, "OAS 2.0 has no keyword for null")
+	// Only OAS 3.1 and later give const meaning.
+	if s.Const != nil && c.isOAS31OrLater(result.SourceOASVersion) {
+		c.addInfoWithContext(result, at,
+			"'const' is not null, so null is not accepted in the source, though 'x-nullable: true' is written",
+			"OAS 2.0 has no 'const', so a tool reading the output takes null as accepted. Write the value as an 'enum' of one member to keep refusing it")
+	}
 }
 
 // dropNullableWithNoEffect drops the nullable of s, which had no effect in the

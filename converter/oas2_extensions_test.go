@@ -1243,3 +1243,68 @@ func TestSharedExampleIsReportedAtEverySite(t *testing.T) {
 		}, oas32FieldPaths(result))
 	}
 }
+
+// TestConstBesideNullGoingToOAS2 checks that a const that is not null, which
+// refuses the null the rest of an OAS 3.1 schema admits, is reported where
+// x-nullable is written, since OAS 2.0 has no const to refuse it with.
+func TestConstBesideNullGoingToOAS2(t *testing.T) {
+	const refused = "'const' is not null, so null is not accepted in the source, though 'x-nullable: true' is written | OAS 2.0 has no 'const', so a tool reading the output takes null as accepted. Write the value as an 'enum' of one member to keep refusing it"
+	tests := []struct {
+		name    string
+		spec    string
+		want    *parser.Schema
+		reports []string
+	}{
+		{
+			name: "an anyOf of a schema and null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, anyOf: [{type: string}, {type: "null"}]}
+`,
+			want: &parser.Schema{Const: "a", AllOf: []*parser.Schema{{Type: "string"}}, Extra: map[string]any{"x-nullable": true}},
+			reports: []string{
+				refused,
+				"An 'anyOf' of a schema and null written as 'allOf' with 'x-nullable: true' | OAS 2.0 has no keyword for null",
+			},
+		},
+		{
+			name: "null in type",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, type: [string, "null"]}
+`,
+			want: &parser.Schema{Const: "a", Type: "string", Extra: map[string]any{"x-nullable": true}},
+			reports: []string{
+				refused,
+				"'null' in 'type' written as 'x-nullable: true' | OAS 2.0 has no keyword for null",
+			},
+		},
+		{
+			name: "an OAS 3.0 source, which has no const",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, type: string, nullable: true}
+`,
+			want:    &parser.Schema{Const: "a", Type: "string", Extra: map[string]any{"x-nullable": true}},
+			reports: []string{"'nullable: true' written as 'x-nullable: true' | OAS 2.0 has no keyword for null"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, doc.Definitions["S"])
+			assert.ElementsMatch(t, tt.reports, reportsAt(result, "components.schemas.S"))
+		})
+	}
+}
