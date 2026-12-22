@@ -369,7 +369,7 @@ func TestSharedSchemaIsReportedAtEveryPosition(t *testing.T) {
 		shared  func() *parser.Schema
 	}{
 		{
-			name: "nullable to 2.0", source: "3.0.3", target: "2.0", keyword: "Schema uses 'nullable'",
+			name: "nullable to 2.0", source: "3.0.3", target: "2.0", keyword: "'nullable: true' written as 'x-nullable: true'",
 			shared: func() *parser.Schema { return &parser.Schema{Type: "string", Nullable: true} },
 		},
 		{
