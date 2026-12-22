@@ -601,7 +601,7 @@ func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionR
 // that are incompatible with OAS 2.0 and records issues in the conversion result.
 // The schema is the one at locates under base, written out at the first issue.
 //
-// nullable, writeOnly and deprecated are reported only for an inline schema:
+// The flags of inlineFlagMessages are reported only for an inline schema:
 // elsewhere extensionsFromOAS3Keywords writes them as the extensions OAS 2.0
 // documents use.
 func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inline bool) {
@@ -615,8 +615,8 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 	}
 
 	if inline {
-		for _, keyword := range inlineFlags(schema) {
-			c.addIssueWithContext(result, where(), inlineFlagMessage(keyword), inlineFlagContext)
+		for _, message := range inlineFlagMessages(schema) {
+			c.addIssueWithContext(result, where(), message, inlineFlagContext)
 		}
 	}
 

@@ -856,3 +856,54 @@ components:
 		})
 	}
 }
+
+// TestInlineDeclarationReportsNullInType checks that null in the type list of a
+// schema an OAS 2.0 declaration is read from, which the declaration does not
+// admit, is reported once where it was written, or where a component a $ref
+// names stands, and not where a const or enum refuses the null. A type of null
+// alone has a report of its own.
+func TestInlineDeclarationReportsNullInType(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: direct, in: query, schema: {type: [string, "null"]}}
+        - {name: ref, in: query, schema: {$ref: '#/components/schemas/Alias', type: [string, "null"]}}
+        - {name: items, in: query, schema: {type: array, items: {type: [string, "null"]}}}
+        - {name: refitems, in: query, schema: {$ref: '#/components/schemas/Ids'}}
+        - {name: const, in: query, schema: {type: [string, "null"], const: a}}
+        - {name: enum, in: query, schema: {type: [string, "null"], enum: [a]}}
+        - {name: enumnull, in: query, schema: {type: [string, "null"], enum: [a, null]}}
+        - {name: plain, in: query, schema: {type: [string]}}
+        - {name: only, in: query, schema: {type: ["null"]}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {schema: {$ref: '#/components/schemas/Id'}}
+components:
+  schemas:
+    Alias: {$ref: '#/components/schemas/Id'}
+    Id: {type: [string, "null"]}
+    Ids: {type: array, items: {$ref: '#/components/schemas/Id'}}
+`, "2.0")
+	var got []string
+	for _, issue := range result.Issues {
+		if strings.HasPrefix(issue.Path, "paths.") {
+			assert.Equal(t, SeverityWarning, issue.Severity)
+			got = append(got, issue.Path+"|"+issue.Message+"|"+issue.Context)
+		}
+	}
+	const lost = "|'null' in 'type' dropped, so the declaration does not admit null|OAS 2.0 declares this value with a type, which carries no extension to say it with"
+	assert.Equal(t, []string{
+		"paths./a.get.parameters[0].schema" + lost,
+		"paths./a.get.parameters[1].schema" + lost,
+		"paths./a.get.parameters[2].schema.items" + lost,
+		"paths./a.get.parameters[3].schema.items" + lost,
+		"paths./a.get.parameters[6].schema" + lost,
+		"paths./a.get.parameters[8]|Parameter has type 'null', which OAS 2.0 cannot name here; recorded as 'string'|A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed",
+		"paths./a.get.responses.200.headers.X-A.schema" + lost,
+	}, got)
+}
