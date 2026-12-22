@@ -60,11 +60,11 @@ issues: critical 1  warning 122  info 4934
   220 x info components: An '_' of a schema and null written as '_' with '_' (context: OAS 2.0 has no keyword for null)
   202 x info paths: Inlined component header ref #/components/headers/link
   88 x info paths: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
-  86 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
+  86 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   19 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   13 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   8 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
-  8 x warning paths: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
+  8 x warning paths: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   4 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   4 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   4 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
@@ -85,7 +85,7 @@ issues: critical 1  warning 122  info 4934
   1 x warning paths: RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema (context: A Swagger 2.0 body parameter must carry '_'. Describe the body in the request body's content to keep the constraint)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 5057 lines 6fe8e0bc603a8427a0e12a26c0a6eb94a67d543f2ab3b9cd32b2c7eacf9dda49
+  sha256 of all 5057 lines 85d3e6d93209f93558573fa8b685dab34ea5c3d2b985408e0b4498d64739564c
 output sha256 ce31a6ea662732ee12f2e864eaeca673619cbb074789a49dfdae484240fab771
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 0

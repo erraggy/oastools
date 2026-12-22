@@ -41,13 +41,13 @@ issues: critical 313  warning 11  info 691
   70 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
   14 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
-  10 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value with no schema to hold the extension that says it)
+  10 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
   2 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: personalAccessToken; the requirement is kept as written
   1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
-  1 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
-  sha256 of all 1015 lines b9937dbad209055432edaff26b9286b5729781951c2eea104b021180fc80fb6e
+  1 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
+  sha256 of all 1015 lines b2c91d205761ad16c1c5c041a05534e48f7fe5ca6e5f36687cc137ad0b6d0fa5
 output sha256 95c7207a3c79c2c58b3e5fc005eb83eff9d7f857f2f1280875640f50468aadaa
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 312  warnings 0

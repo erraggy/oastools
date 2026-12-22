@@ -56,7 +56,7 @@ issues: critical 994  warning 56  info 7282
   6 x info paths: Inlined component header ref #/components/headers/X-Endpoint-Id
   5 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
   5 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  4 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
+  4 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   3 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   2 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   2 x critical components: Response contains links which are not supported in OAS 2.0
@@ -72,7 +72,7 @@ issues: critical 994  warning 56  info 7282
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: servers[0]: Server URL cannot be read: its host is not valid. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 8332 lines 494ad475a9e4762c38b710e9e3c0699b8c9a599daf27b129a557c56473da9ed0
+  sha256 of all 8332 lines 8ee88c1308f489b7b440b0b9573eea2f025ce70a6392e255a1aa2b027aa83365
 output sha256 6ab80d8ad6798ecd18537c16bb8dd474fb6009dc798b1631b15b6041d48c56af
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 990  warnings 0

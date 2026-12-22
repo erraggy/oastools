@@ -70,7 +70,7 @@ issues: critical 169  warning 242  info 1772
   4 x warning paths: Parameter uses style '_' (context: OAS 2.0 has no equivalent; the value is described without it)
   3 x warning paths: Schema uses '_' which is OAS 3.1+ (JSON Schema 2020-12) (context: Property name validation has no OAS 2.0 equivalent)
   2 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
-  2 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
+  2 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   2 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: ApiKeyAuth; the requirement is kept as written
   1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
@@ -90,7 +90,7 @@ issues: critical 169  warning 242  info 1772
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 2183 lines 4dfc015dbdc94fd41a69af5dda1703cfcb2f6385a69113dbe20672973082f8d4
+  sha256 of all 2183 lines 9907470867ae789fb38819f0bfc06fe3ce00c92e63442f8b15b1bb2a3c563570
 output sha256 a8942ffece73569b1c2bf1033e5fd7a820190fbdd72bf2c1f973499a2592010b
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 172  warnings 1

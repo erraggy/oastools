@@ -32,14 +32,14 @@ issues: critical 0  warning 51991  info 23325
   8023 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
   3258 x info paths: '_' written as '_' (context: OAS 2.0 has no keyword for null)
   443 x info paths: The one named example '_' written as '_', without its summary and description (context: OAS 2.0 has no '_' here, and '_' holds one value)
-  404 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value with no schema to hold the extension that says it)
+  404 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
   292 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   14 x warning paths: RequestBody has multiple media types (7), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   14 x warning paths: Response has multiple media types (7), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   12 x warning paths: Could not infer type from schema, defaulting to '_' (context: OAS 2.0 requires explicit type for non-body parameters)
   5 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
-  sha256 of all 75316 lines b94b23e6135c091881225e442db36495d8857da4a7f9b2ae7957b4a5954a37a1
+  sha256 of all 75316 lines 0132f5574326d542092ecab0c3d4c5c3c10ff2b258e01fcdd987d316f2df9fc3
 output sha256 4c3ea75de0bfa017c2885b2cd3d6440d2d93e8e97895c5d8111fc9e6928c37e8
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0

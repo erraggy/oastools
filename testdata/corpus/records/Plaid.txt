@@ -39,12 +39,12 @@ issues: critical 0  warning 21  info 2448
   182 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   42 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
   22 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
-  15 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
+  15 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   4 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   1 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
   1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
-  sha256 of all 2469 lines c26c0045f43878a131ac36b5646756d2585d1b2b7eeda772644ead47e2cef1a8
+  sha256 of all 2469 lines 0eb400dd4b0c281e7ad2db8848bb17df09ec0f82ce722538b53e4d8ef55186dc
 output sha256 8a18e07ad33b7c69b5bd3ac88988cfc919804727ed26230bb5333e4fc455266f
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 2

@@ -70,8 +70,8 @@ issues: critical 0  warning 34  info 4954
   2 x info components: The one named example '_' written as '_' (context: OAS 2.0 has no '_' here, and '_' holds one value)
   2 x info paths: Inlined component header ref #/components/headers/location
   2 x info paths: Inlined component header ref #/components/headers/x-common-marker-version
-  2 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
-  2 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value with no schema to hold the extension that says it)
+  2 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
+  2 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   1 x info paths: Inlined component header ref #/components/headers/content-type
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-limit
@@ -80,14 +80,14 @@ issues: critical 0  warning 34  info 4954
   1 x warning components: '_' dropped, with 3 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
-  1 x warning components: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value with no schema to hold the extension that says it)
+  1 x warning components: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema (context: A Swagger 2.0 body parameter must carry '_'. Describe the body in the request body's content to keep the constraint)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  1 x warning paths: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here)
-  sha256 of all 4988 lines e03fbb63c0dc1b75fffcd0608acb25aaa0139bda2d9190c7cda58a2eefd45b7f
+  1 x warning paths: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
+  sha256 of all 4988 lines 6a1712a33efe6f514e9c879f5f350d7d34c60f47154a7f32678ea496cdc87135
 output sha256 4fb7a6f1e5e9ad5034a5f2423f3d68316a3f39ff425995b7da82c14bb40feb3a
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 0
