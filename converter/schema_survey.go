@@ -22,10 +22,15 @@ type schemaSurvey struct {
 }
 
 // surveySchemas calls first, if there is one, for schema and everything nested
-// in it, and returns what each holds after that call. A pass that runs on the
-// strength of a survey may take out what a later pass would have found, never add
-// to it, so a survey can send a later pass to look for nothing but never skip one
-// that has something to do.
+// in it, and returns what they hold after that call. A pass that runs on the
+// strength of a survey may take out what a later pass would have found, so a
+// survey can send a later pass to look for nothing.
+//
+// One pass adds to what a later one finds: wrapRefsBesideKeywords clears the
+// $ref of a schema, and holdsOAS3KeywordToWrite reads a null in a type list or
+// in an anyOf only where there is no $ref. Each schema it does that to is a $ref
+// with a keyword beside it, which sets oas3Keyword as well, so no pass that has
+// something to do is skipped.
 func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*parser.Schema)) schemaSurvey {
 	fromOAS2 := result.SourceOASVersion < parser.OASVersion300
 	toOAS2 := result.TargetOASVersion < parser.OASVersion300
