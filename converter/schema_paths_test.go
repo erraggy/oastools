@@ -236,7 +236,7 @@ var siblingAndExtensionPasses = []struct {
 		name:   "keywords beside a $ref from OAS 3.0 to 3.1",
 		source: parser.OASVersion303, target: parser.OASVersion310,
 		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
-			c.dropIgnoredRefSiblings(schema, held, result, path, refSiblingsApplyAtTarget(result))
+			c.dropIgnoredRefSiblings(schema, held, result, path, c.refSiblingsApplyAtTarget(held, result))
 		},
 		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
 		below:   ".minLength",
@@ -245,7 +245,7 @@ var siblingAndExtensionPasses = []struct {
 		name:   "keywords beside a $ref from OAS 2.0 to 3.1",
 		source: parser.OASVersion20, target: parser.OASVersion310,
 		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
-			c.dropIgnoredRefSiblings(schema, held, result, path, c.whyOAS2RefSiblingsApply(result))
+			c.dropIgnoredRefSiblings(schema, held, result, path, c.whyOAS2RefSiblingsApply(held, result))
 		},
 		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
 		below:   ".minLength",

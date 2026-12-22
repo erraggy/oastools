@@ -62,25 +62,33 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schem
 		c.writeOnlyFromExtension(p.schema, result, p.at)
 		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
 		c.nullFromExtension(p.schema, result, p.at)
-		c.wrapRefBesideFlags(p.schema, result, p.at)
+		c.wrapRefBesideFlags(p.schema, held, result, p.at)
 	}
 }
 
-// wrapRefBesideFlags moves the $ref of s into an allOf where OAS 3.0, which
-// ignores a keyword beside a $ref, would otherwise ignore the writeOnly or
-// deprecated an extension beside it was converted to.
+// wrapRefBesideFlags moves the $ref of s into an allOf where the output, which
+// does not apply a keyword beside a $ref at OAS 3.0 or in some dialects, would
+// otherwise ignore the writeOnly or deprecated an extension beside it was
+// converted to.
 //
 // Its caller passes only a schema with a true extension, from which
 // dropIgnoredRefSiblings has dropped every keyword the source wrote beside the
 // $ref, so a writeOnly or deprecated here is one an extension set.
-func (c *Converter) wrapRefBesideFlags(s *parser.Schema, result *ConversionResult, at string) {
-	if s.Ref == "" || !s.WriteOnly && !s.Deprecated || c.isOAS31OrLater(result.TargetOASVersion) {
+func (c *Converter) wrapRefBesideFlags(s *parser.Schema, held schemaSurvey, result *ConversionResult, at string) {
+	if s.Ref == "" || !s.WriteOnly && !s.Deprecated {
 		return
+	}
+	reading := c.refSiblingsIn(result.TargetOASVersion, s, held)
+	if reading == refSiblingsApply {
+		return
+	}
+	context := c.refSiblingIgnorer(result.TargetOASVersion, "3.0", s, held) + " ignores a keyword beside a $ref"
+	if reading == refSiblingsUnknown {
+		context = fmt.Sprintf("The converter does not know the dialect '%s', which may ignore a keyword beside a $ref", c.dialectOf(s, held))
 	}
 	ref := moveRefIntoAllOf(s)
 	c.addInfoWithContext(result, at,
-		fmt.Sprintf("$ref %s moved into 'allOf', so the keywords beside it apply", ref),
-		"OAS 3.0 ignores a keyword beside a $ref")
+		fmt.Sprintf("$ref %s moved into 'allOf', so the keywords beside it apply", ref), context)
 }
 
 // reportExtensionsBesideRef reports the x-nullable, x-write-only and
@@ -307,7 +315,7 @@ func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, held schem
 	}
 	c.writeAsExtensions(schemasHolding(schema, path, func(s *parser.Schema) bool {
 		return holdsOAS3KeywordToWrite(s, result.SourceOASVersion)
-	}), result)
+	}), held, result)
 }
 
 // holdsOAS3KeywordToWrite reports whether s, as the source wrote it, is a schema
@@ -324,20 +332,24 @@ func holdsOAS3KeywordToWrite(s *parser.Schema, source parser.OASVersion) bool {
 
 // writeAsExtensions writes the keywords of each schema of found, deepest last,
 // as the extensions that stand for them.
-func (c *Converter) writeAsExtensions(found []placedSchema, result *ConversionResult) {
-	// A $ref still here has nothing beside it to convert: OAS 3.0 ignores what
-	// stands there, and wrapRefsBesideKeywords has moved the $ref of each 3.1
-	// schema whose keywords keep applying. What OAS 2.0 would spell as an
-	// extension is dropped, and the extensions are only reported.
+func (c *Converter) writeAsExtensions(found []placedSchema, held schemaSurvey, result *ConversionResult) {
+	// A $ref still here has nothing beside it to convert: OAS 3.0 and the older
+	// dialects ignore what stands there, and wrapRefsBesideKeywords has moved the
+	// $ref of each 3.1 schema whose keywords keep applying. What OAS 2.0 would
+	// spell as an extension is dropped, and the extensions are only reported.
+	// Beside a $ref that wrapRefsBesideKeywords reported, since its dialect is not
+	// known, nothing is dropped.
 	for _, p := range slices.Backward(found) {
 		if p.schema.Ref != "" {
-			c.dropFlagsBesideRef(p.schema, result, p.at)
+			if !hasAppliedRefSibling(p.schema) || c.refSiblingsIn(result.SourceOASVersion, p.schema, held) != refSiblingsUnknown {
+				c.dropFlagsBesideRef(p.schema, held, result, p.at)
+			}
 			c.reportExtensionsGainedBesideRef(p.schema, result, p.at)
 			continue
 		}
 		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
 		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
-		c.nullToExtension(p.schema, result, p.at)
+		c.nullToExtension(p.schema, c.dialectOf(p.schema, held), result, p.at)
 	}
 }
 
@@ -454,7 +466,10 @@ func hasRefMark(extra map[string]any) bool {
 //
 // A null that a const refuses is removed with no x-nullable written, since OAS
 // 2.0 has no const to refuse it with.
-func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, at string) {
+//
+// A keyword that dialect, the one s is read by, does not have refuses nothing in
+// the source.
+func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *ConversionResult, at string) {
 	member := nullAnyOfMember(s.AnyOf, result.SourceOASVersion)
 	types := schemautil.GetSchemaTypes(s)
 	typeNull := len(types) > 1 && slices.Contains(types, "null")
@@ -463,10 +478,11 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		message, context := nullableWithoutEffect(result)
 		c.addInfoWithContext(result, at, message, context)
 	}
+	source := withoutUnreadKeywords(s, dialect)
 
 	// Nothing is gained where the output refuses null whatever x-nullable says.
 	if schemautil.HasNullableExtension(s) && schemautil.ReadNull(s, result.TargetOASVersion) != schemautil.NullRefused {
-		switch schemautil.ReadNull(s, result.SourceOASVersion) {
+		switch schemautil.ReadNull(source, result.SourceOASVersion) {
 		case schemautil.NullRefused:
 			c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
 		case schemautil.NullUnsettled:
@@ -486,11 +502,11 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		}
 		return
 	}
-	refused := schemautil.ConstRefusesNull(s, result.SourceOASVersion)
+	refused := schemautil.ConstRefusesNull(source, result.SourceOASVersion)
 
 	// The keywords beside it that x-nullable would override. An anyOf with a
 	// member is one of a schema and null, which is not among them.
-	composed := schemautil.LeavesNullUnsettled(s, result.SourceOASVersion)
+	composed := schemautil.LeavesNullUnsettled(source, result.SourceOASVersion)
 	// A null that is only removed leaves what stands beside it as it was, but an
 	// anyOf becomes an allOf, which may be there already.
 	removable := refused && member == nil
@@ -500,7 +516,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 			c.addIssueWithContext(result, at,
 				"Schema admits null only where its other keywords do; left as written",
 				"'x-nullable' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here")
-		case schemautil.ReadNull(s, result.SourceOASVersion) == schemautil.NullUnsettled:
+		case schemautil.ReadNull(source, result.SourceOASVersion) == schemautil.NullUnsettled:
 			c.addIssueWithContext(result, at,
 				"An 'anyOf' of a schema and null left as written, since the keywords beside it leave open whether null is admitted",
 				"OAS 2.0 defines no 'anyOf', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here")
@@ -571,11 +587,12 @@ func nullableWithoutEffect(result *ConversionResult) (message, context string) {
 
 // dropFlagsBesideRef drops the nullable, writeOnly and deprecated beside the
 // $ref of s, which had no effect in the source: OAS 3.0 ignores a keyword
-// beside a $ref, OAS 3.1 has no nullable, and a 3.1 writeOnly or deprecated
-// there has moved the $ref into an allOf. OAS 2.0 has none of the three, and
+// beside a $ref, as does an OAS 3.1 dialect up to draft-07, OAS 3.1 has no
+// nullable, and a 3.1 writeOnly or deprecated that applied there has moved the
+// $ref into an allOf. OAS 2.0 has none of the three, and
 // the extensions that spell them are read beside a $ref by tools such as
 // go-swagger, so writing one would give the schema a meaning it did not have.
-func (c *Converter) dropFlagsBesideRef(s *parser.Schema, result *ConversionResult, at string) {
+func (c *Converter) dropFlagsBesideRef(s *parser.Schema, held schemaSurvey, result *ConversionResult, at string) {
 	if s.Nullable && c.isOAS31OrLater(result.SourceOASVersion) {
 		s.Nullable = false
 		message, context := nullableWithoutEffect(result)
@@ -591,7 +608,8 @@ func (c *Converter) dropFlagsBesideRef(s *parser.Schema, result *ConversionResul
 		*f.field = false
 		c.addInfoWithContext(result, at,
 			fmt.Sprintf("'%s: true' beside a $ref dropped, where it had no effect", f.keyword),
-			fmt.Sprintf("OAS %s ignores a keyword beside a $ref, and OAS 2.0 has no '%s'", result.SourceVersion, f.keyword))
+			fmt.Sprintf("%s ignores a keyword beside a $ref, and OAS 2.0 has no '%s'",
+				c.refSiblingIgnorer(result.SourceOASVersion, result.SourceVersion, s, held), f.keyword))
 	}
 }
 

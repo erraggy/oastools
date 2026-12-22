@@ -23,7 +23,7 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 		// Only a 3.0 source gives nullable a meaning: later versions have no
 		// such keyword. Before the tuple rewrite, so paths name what was written.
 		if c.isOAS30(result.SourceOASVersion) {
-			c.dropIgnoredRefSiblings(schema, held, result, path, refSiblingsApplyAtTarget(result))
+			c.dropIgnoredRefSiblings(schema, held, result, path, c.refSiblingsApplyAtTarget(held, result))
 			c.rewriteNullable(schema, result, path)
 		}
 		fixSchemaExclusiveMinMaxForOAS31(c, schema, result, path)

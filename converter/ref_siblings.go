@@ -1,5 +1,6 @@
 // ref_siblings.go handles the keywords a schema writes beside a $ref. OAS 2.0
-// and 3.0 ignore them, and OAS 3.1 applies them, so a conversion that carries
+// and 3.0 ignore them, and OAS 3.1 applies them unless the schema names a
+// dialect that does not (see dialect.go), so a conversion that carries
 // them across as written, or moves the $ref away from them, makes a keyword that
 // refused nothing start refusing values, and one going the other way makes a
 // keyword that refused values stop.
@@ -65,8 +66,8 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 // dropIgnoredRefSiblings removes, from each schema holding a $ref in schema and
 // everything nested in it, the keywords beside the $ref that the source version
 // ignores and the output would apply, and reports each at its path. whyApplied
-// says why the output would apply them to a schema, or "" where it would not,
-// and is nil where the output applies none.
+// says what in the output would apply them to a schema, the zero value where
+// nothing would, and is nil where the output applies none.
 // The annotations are kept: they refuse nothing either way. So is a keyword
 // holding a schema, or a boolean, that a $ref elsewhere points into, since
 // removing it would leave that $ref naming nothing; it is reported as now
@@ -76,13 +77,17 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 //
 // A keyword that was meant to apply belongs in an allOf with the $ref, which
 // every version reads, and is not touched here.
-func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string, whyApplied func(*parser.Schema) string) {
+func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string, whyApplied func(*parser.Schema) siblingApplier) {
 	if !held.refSibling || whyApplied == nil {
 		return
 	}
-	applied := func(s *parser.Schema) bool { return holdsRefWithSibling(s) && whyApplied(s) != "" }
+	applied := func(s *parser.Schema) bool { return holdsRefWithSibling(s) && whyApplied(s).name != "" }
 	walkSchemasHolding(schema, path, applied, func(s *parser.Schema, at string) {
 		why := whyApplied(s)
+		would, applies := "would", "applies"
+		if why.unsure {
+			would, applies = "may", "may apply"
+		}
 		source := sourceVersionName(result)
 		v := reflect.ValueOf(s).Elem()
 		named := func(k schemaKeyword) bool {
@@ -112,16 +117,24 @@ func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, held schemaSur
 			}
 			if keep {
 				c.addIssueWithContext(result, at+"."+k.keyword,
-					fmt.Sprintf("'%s' beside a $ref %s, so %s applies what OAS %s ignored", k.keyword, since, why, source),
+					fmt.Sprintf("'%s' beside a $ref %s, so %s %s what OAS %s ignored", k.keyword, since, why.name, applies, source),
 					"Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply")
 				continue
 			}
 			field.SetZero()
 			c.addIssueWithContext(result, at+"."+k.keyword,
-				fmt.Sprintf("'%s' beside a $ref dropped: OAS %s ignores it there, and %s would apply it", k.keyword, source, why),
+				fmt.Sprintf("'%s' beside a $ref dropped: OAS %s ignores it there, and %s %s apply it", k.keyword, source, why.name, would),
 				"Move it into an 'allOf' with the $ref if it is meant to apply")
 		}
 	})
+}
+
+// siblingApplier is what in an output applies the keywords beside a $ref.
+type siblingApplier struct {
+	// name is what applies them, as an issue names it.
+	name string
+	// unsure is set where it may apply them and may not.
+	unsure bool
 }
 
 // extensionSets reports whether an OAS 2.0 extension beside the $ref of s is to
@@ -157,12 +170,22 @@ func holdsRefMark(index int, value reflect.Value) bool {
 // keyword keeps applying in an OAS 2.0 or 3.0 output, which ignores a keyword
 // beside a $ref, as the OAS 3.1 or later source applied it. The $ref is
 // appended to any allOf already there, so a $ref into one of its members keeps
-// its position. Any other $ref is left as it is.
+// its position. Any other $ref is left as it is, as is one whose dialect ignores
+// the keywords beside it, and one whose dialect is not known, which is reported.
 func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
 	if !held.refSibling || !c.isOAS31OrLater(result.SourceOASVersion) {
 		return
 	}
-	walkSchemasHolding(schema, path, holdsRefWithSibling, func(s *parser.Schema, at string) {
+	read := func(s *parser.Schema) bool {
+		return holdsRefWithSibling(s) && c.refSiblingsIn(result.SourceOASVersion, s, held) != refSiblingsIgnored
+	}
+	walkSchemasHolding(schema, path, read, func(s *parser.Schema, at string) {
+		if c.refSiblingsIn(result.SourceOASVersion, s, held) == refSiblingsUnknown {
+			c.addIssueWithContext(result, at,
+				fmt.Sprintf("Keywords beside a $ref left as written: the converter does not know the dialect '%s', so it cannot tell whether they apply", c.dialectOf(s, held)),
+				fmt.Sprintf("OAS %s ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not", result.TargetVersion))
+			return
+		}
 		ref := moveRefIntoAllOf(s)
 		c.addInfoWithContext(result, at,
 			fmt.Sprintf("$ref %s moved into 'allOf' with the keywords beside it, which OAS %s applies and OAS %s ignores beside a $ref", ref, result.SourceVersion, result.TargetVersion),
@@ -221,31 +244,46 @@ func sourceVersionName(result *ConversionResult) string {
 	return "3.0"
 }
 
-// refSiblingsApplyAtTarget says why a conversion to OAS 3.1 or later applies
-// every keyword beside a $ref.
-func refSiblingsApplyAtTarget(result *ConversionResult) func(*parser.Schema) string {
-	return func(*parser.Schema) string { return "OAS " + result.TargetVersion }
+// refSiblingsApplyAtTarget says what applies the keywords beside a $ref in an
+// output of OAS 3.1 or later: the version, unless the schema's dialect ignores
+// them. It is unsure for a dialect that is not known.
+func (c *Converter) refSiblingsApplyAtTarget(held schemaSurvey, result *ConversionResult) func(*parser.Schema) siblingApplier {
+	return func(s *parser.Schema) siblingApplier {
+		switch c.refSiblingsIn(result.TargetOASVersion, s, held) {
+		case refSiblingsApply:
+			return siblingApplier{name: "OAS " + result.TargetVersion}
+		case refSiblingsUnknown:
+			return siblingApplier{name: fmt.Sprintf("the dialect '%s', which the converter does not know,", c.dialectOf(s, held)), unsure: true}
+		}
+		return siblingApplier{}
+	}
 }
 
-// whyOAS2RefSiblingsApply says why a conversion of an OAS 2.0 source applies
-// what it ignored beside a $ref: every keyword at a 3.1 or later target, and at
-// 3.0 those beside a $ref that an extension read as applying moves into an
-// anyOf or an allOf, which leaves them standing alone. It is nil at 3.0 where no
+// whyOAS2RefSiblingsApply says what applies, in a conversion of an OAS 2.0
+// source, the keywords it ignored beside a $ref: at a 3.1 or later target what
+// refSiblingsApplyAtTarget says, and where the output does not apply them there,
+// as at 3.0, the anyOf or allOf that a $ref moves into for an extension read as
+// applying, which leaves them standing alone. It is nil at 3.0 where no
 // extension is read that way.
-func (c *Converter) whyOAS2RefSiblingsApply(result *ConversionResult) func(*parser.Schema) string {
-	if c.isOAS31OrLater(result.TargetOASVersion) {
-		return refSiblingsApplyAtTarget(result)
-	}
+func (c *Converter) whyOAS2RefSiblingsApply(held schemaSurvey, result *ConversionResult) func(*parser.Schema) siblingApplier {
+	atTarget := c.refSiblingsApplyAtTarget(held, result)
 	if !c.ApplyExtensionsBesideRef {
+		if c.isOAS31OrLater(result.TargetOASVersion) {
+			return atTarget
+		}
 		return nil
 	}
-	return func(s *parser.Schema) string {
+	return func(s *parser.Schema) siblingApplier {
+		applier := atTarget(s)
+		if applier.name != "" && !applier.unsure {
+			return applier
+		}
 		switch {
 		case s.Extra[schemautil.ExtensionNullable] == true:
-			return "the 'anyOf' that 'x-nullable: true' becomes"
+			return siblingApplier{name: "the 'anyOf' that 'x-nullable: true' becomes"}
 		case s.Extra[schemautil.ExtensionWriteOnly] == true || s.Extra[schemautil.ExtensionDeprecated] == true:
-			return "the 'allOf' the $ref moves into so the extensions beside it apply"
+			return siblingApplier{name: "the 'allOf' the $ref moves into so the extensions beside it apply"}
 		}
-		return ""
+		return applier
 	}
 }

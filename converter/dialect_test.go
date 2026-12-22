@@ -1,0 +1,531 @@
+package converter
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+// TestDraftOf checks which draft each dialect id is read as, with and without
+// the empty fragment, and that nothing looser is accepted.
+func TestDraftOf(t *testing.T) {
+	for dialect, want := range map[string]schemaDraft{
+		"": draft2020,
+		"http://json-schema.org/draft-04/schema#":              draft04,
+		"http://json-schema.org/draft-04/schema":               draft04,
+		"http://json-schema.org/draft-06/schema#":              draft06,
+		"http://json-schema.org/draft-07/schema#":              draft07,
+		"http://json-schema.org/draft-07/schema":               draft07,
+		"https://json-schema.org/draft/2019-09/schema":         draft2019,
+		"https://json-schema.org/draft/2020-12/schema":         draft2020,
+		"https://json-schema.org/draft/2020-12/schema#":        draft2020,
+		"https://spec.openapis.org/oas/3.1/dialect/base":       draft2020,
+		"https://spec.openapis.org/oas/3.2/dialect/2025-09-17": draft2020,
+		"https://spec.openapis.org/oas/3.2/dialect/base":       draftUnknown,
+		"https://json-schema.org/draft-07/schema#":             draftUnknown,
+		"http://json-schema.org/draft-07/schema/":              draftUnknown,
+		"HTTP://json-schema.org/draft-07/schema#":              draftUnknown,
+		"https://example.com/dialect":                          draftUnknown,
+	} {
+		assert.Equal(t, want, draftOf(dialect), dialect)
+	}
+}
+
+// schemasOf returns the component schemas or definitions of a conversion.
+func schemasOf(t *testing.T, result *ConversionResult) map[string]*parser.Schema {
+	t.Helper()
+	if doc, ok := result.Document.(*parser.OAS3Document); ok {
+		return doc.Components.Schemas
+	}
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	return doc.Definitions
+}
+
+// TestRefSiblingsFollowTheDialect checks that a keyword beside a $ref in an OAS
+// 3.1 or later source is read as the schema's dialect reads it going to OAS 3.0
+// and 2.0: moved with the $ref into an allOf where the dialect applies it, left
+// where it ignores it, and left with a warning where it is not known.
+func TestRefSiblingsFollowTheDialect(t *testing.T) {
+	const (
+		applied = iota
+		ignored
+		unknown
+	)
+	tests := []struct {
+		name    string
+		spec    string
+		reading int
+		// schema and dialect are the $schema the converted S holds, and the
+		// dialect a warning names.
+		schema, dialect string
+		// property is set where S is under the property p of O, whose $schema is
+		// outer.
+		property bool
+		outer    string
+	}{
+		{
+			name: "document draft-07",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			reading: ignored,
+		},
+		{
+			name: "document 2019-09",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://json-schema.org/draft/2019-09/schema
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			reading: applied,
+		},
+		{
+			name: "document 2020-12",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			reading: applied,
+		},
+		{
+			name: "document OAS 3.1 base",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			reading: applied,
+		},
+		{
+			name: "document OAS 3.2",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://spec.openapis.org/oas/3.2/dialect/2025-09-17
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			reading: applied,
+		},
+		{
+			name: "document unknown",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/dialect
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			reading: unknown,
+			dialect: "https://example.com/dialect",
+		},
+		{
+			name: "the schema itself",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', $schema: 'http://json-schema.org/draft-07/schema#', minLength: 3}
+`,
+			reading: ignored,
+			schema:  "http://json-schema.org/draft-07/schema#",
+		},
+		{
+			name: "an ancestor",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    O:
+      $schema: http://json-schema.org/draft-06/schema#
+      properties:
+        p: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			reading:  ignored,
+			property: true,
+			outer:    "http://json-schema.org/draft-06/schema#",
+		},
+		{
+			name: "a schema overriding the document",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', $schema: 'https://json-schema.org/draft/2020-12/schema', minLength: 3}
+`,
+			reading: applied,
+			schema:  "https://json-schema.org/draft/2020-12/schema",
+		},
+		{
+			name: "a schema overriding an ancestor",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    O:
+      $schema: http://json-schema.org/draft-04/schema#
+      properties:
+        p: {$ref: '#/components/schemas/Str', $schema: 'https://example.com/dialect', minLength: 3}
+`,
+			reading:  unknown,
+			schema:   "https://example.com/dialect",
+			dialect:  "https://example.com/dialect",
+			property: true,
+			outer:    "http://json-schema.org/draft-04/schema#",
+		},
+	}
+	for _, tt := range tests {
+		for target, ref := range map[string]string{"3.0.3": "#/components/schemas/Str", "2.0": "#/definitions/Str"} {
+			t.Run(tt.name+" to "+target, func(t *testing.T) {
+				result := convertSpec(t, tt.spec, target)
+				want := &parser.Schema{Ref: ref, Schema: tt.schema, MinLength: new(3)}
+				if tt.reading == applied {
+					want.Ref, want.AllOf = "", []*parser.Schema{{Ref: ref}}
+				}
+				name, path := "S", "components.schemas.S"
+				if tt.property {
+					want = &parser.Schema{Schema: tt.outer, Properties: map[string]*parser.Schema{"p": want}}
+					name, path = "O", "components.schemas.O.properties.p"
+				}
+				assert.Equal(t, want, schemasOf(t, result)[name])
+
+				issues := issuesAt(result, path)
+				if tt.reading == ignored {
+					assert.Empty(t, issues)
+					return
+				}
+				require.Len(t, issues, 1)
+				if tt.reading == applied {
+					assert.Equal(t, SeverityInfo, issues[0].Severity)
+					assert.Contains(t, issues[0].Message, "moved into 'allOf'")
+					return
+				}
+				assert.Equal(t, SeverityWarning, issues[0].Severity)
+				assert.Equal(t, []string{"Keywords beside a $ref left as written: the converter does not know the dialect '" + tt.dialect +
+					"', so it cannot tell whether they apply | OAS " + target + " ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not"},
+					reportsAt(result, path))
+			})
+		}
+	}
+}
+
+// TestDialectScopeEndsWithItsSchema checks that a $schema reaches what is nested
+// in its schema and nothing beside it, on every run, whatever order the
+// properties are visited in.
+func TestDialectScopeEndsWithItsSchema(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    O:
+      properties:
+        a: {$ref: '#/components/schemas/Str', minLength: 1}
+        b:
+          $schema: http://json-schema.org/draft-07/schema#
+          properties:
+            p: {items: {$ref: '#/components/schemas/Str', minLength: 1}}
+        c: {items: {$ref: '#/components/schemas/Str', minLength: 1}}
+      not: {$ref: '#/components/schemas/Str', minLength: 1}
+`
+	ref := "#/components/schemas/Str"
+	moved := &parser.Schema{AllOf: []*parser.Schema{{Ref: ref}}, MinLength: new(1)}
+	left := &parser.Schema{Ref: ref, MinLength: new(1)}
+	want := &parser.Schema{
+		Properties: map[string]*parser.Schema{
+			"a": moved,
+			"b": {
+				Schema:     "http://json-schema.org/draft-07/schema#",
+				Properties: map[string]*parser.Schema{"p": {Items: left}},
+			},
+			"c": {Items: moved},
+		},
+		Not: moved,
+	}
+	for range 50 {
+		require.Equal(t, want, schemasOf(t, convertSpec(t, spec, "3.0.3"))["O"])
+	}
+}
+
+// TestFlagsBesideRefFollowTheDialect checks what becomes of writeOnly,
+// deprecated and nullable beside a $ref going from OAS 3.1 to 2.0 where the
+// dialect ignores them and where it is not known.
+func TestFlagsBesideRefFollowTheDialect(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    string
+		want    *parser.Schema
+		reports []string
+	}{
+		{
+			name: "ignored",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', writeOnly: true, deprecated: true, type: [string, "null"]}
+`,
+			want: &parser.Schema{Ref: "#/definitions/Str", Type: []any{"string", "null"}},
+			reports: []string{
+				"'deprecated: true' beside a $ref dropped, where it had no effect | The dialect 'http://json-schema.org/draft-07/schema#' ignores a keyword beside a $ref, and OAS 2.0 has no 'deprecated'",
+				"'writeOnly: true' beside a $ref dropped, where it had no effect | The dialect 'http://json-schema.org/draft-07/schema#' ignores a keyword beside a $ref, and OAS 2.0 has no 'writeOnly'",
+			},
+		},
+		{
+			name: "not known",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/dialect
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', writeOnly: true, nullable: true}
+`,
+			want: &parser.Schema{Ref: "#/definitions/Str", WriteOnly: true, Nullable: true},
+			reports: []string{
+				"Keywords beside a $ref left as written: the converter does not know the dialect 'https://example.com/dialect', so it cannot tell whether they apply | OAS 2.0 ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			assert.Equal(t, tt.want, schemasOf(t, result)["S"])
+			assert.Equal(t, tt.reports, reportsAt(result, "components.schemas.S"))
+		})
+	}
+}
+
+// TestNullReadByTheDialect checks that a keyword the schema's dialect does not
+// have is not counted as refusing null going to OAS 2.0, and that one it has is.
+func TestNullReadByTheDialect(t *testing.T) {
+	const written = "'null' in 'type' written as 'x-nullable: true'"
+	extension := map[string]any{"x-nullable": true}
+	tests := []struct {
+		name    string
+		spec    string
+		want    *parser.Schema
+		message string
+	}{
+		{
+			name: "draft-07 has no $dynamicRef",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    S: {type: [string, "null"], $dynamicRef: '#x'}
+`,
+			want:    &parser.Schema{Type: "string", DynamicRef: "#x", Extra: extension},
+			message: written,
+		},
+		{
+			name: "2020-12 has $dynamicRef",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {type: [string, "null"], $dynamicRef: '#x'}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}, DynamicRef: "#x"},
+			message: "Schema admits null only where its other keywords do; left as written",
+		},
+		{
+			name: "draft-04 has no const",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {$schema: 'http://json-schema.org/draft-04/schema#', type: [string, "null"], const: a}
+`,
+			want:    &parser.Schema{Schema: "http://json-schema.org/draft-04/schema#", Type: "string", Const: "a", Extra: extension},
+			message: written,
+		},
+		{
+			name: "draft-07 has const",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    S: {type: [string, "null"], const: a}
+`,
+			want:    &parser.Schema{Type: "string", Const: "a"},
+			message: "'null' in 'type' removed, with no 'x-nullable: true' written, since 'const' is not null and refuses null",
+		},
+		{
+			name: "draft-06 has no if",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-06/schema#
+paths: {}
+components:
+  schemas:
+    S: {type: [string, "null"], if: {type: string}}
+`,
+			want:    &parser.Schema{Type: "string", If: &parser.Schema{Type: "string"}, Extra: extension},
+			message: written,
+		},
+		{
+			name: "draft-07 has if",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    S: {type: [string, "null"], if: {type: string}}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}, If: &parser.Schema{Type: "string"}},
+			message: "Schema admits null only where its other keywords do; left as written",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			assert.Equal(t, tt.want, schemasOf(t, result)["S"])
+			assert.Contains(t, messagesAt(result, "components.schemas.S"), tt.message)
+		})
+	}
+}
+
+// TestIgnoredRefSiblingsFollowTheOutputDialect checks a source that ignores the
+// keywords beside a $ref and carries a dialect into an OAS 3.1 output: they are
+// left where that dialect ignores them too, and dropped where it is not known.
+func TestIgnoredRefSiblingsFollowTheOutputDialect(t *testing.T) {
+	const ref = "#/components/schemas/Str"
+	tests := []struct {
+		name    string
+		spec    string
+		apply   bool
+		want    *parser.Schema
+		path    string
+		reports []string
+	}{
+		{
+			name: "3.0 to draft-07",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			want:    &parser.Schema{Ref: ref, MinLength: new(3)},
+			path:    "components.schemas.S.minLength",
+			reports: []string{},
+		},
+		{
+			name: "3.0 to one not known",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/dialect
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`,
+			want: &parser.Schema{Ref: ref},
+			path: "components.schemas.S.minLength",
+			reports: []string{
+				"'minLength' beside a $ref dropped: OAS 3.0 ignores it there, and the dialect 'https://example.com/dialect', which the converter does not know, may apply it | Move it into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "2.0 to draft-07 with the option",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  S: {$ref: '#/definitions/Str', $schema: 'http://json-schema.org/draft-07/schema#', x-deprecated: true}
+`,
+			apply: true,
+			want: &parser.Schema{
+				Schema: "http://json-schema.org/draft-07/schema#", AllOf: []*parser.Schema{{Ref: ref}}, Deprecated: true,
+			},
+			path: "components.schemas.S",
+			reports: []string{
+				"$ref " + ref + " moved into 'allOf', so the keywords beside it apply | The dialect 'http://json-schema.org/draft-07/schema#' ignores a keyword beside a $ref",
+				"'x-deprecated: true' replaced by 'deprecated: true' | OAS 3.1.0 has the keyword",
+			},
+		},
+		{
+			name: "2.0 to one not known with the option",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  S: {$ref: '#/definitions/Str', $schema: 'https://example.com/dialect', x-deprecated: true, minLength: 3}
+`,
+			apply: true,
+			want: &parser.Schema{
+				Schema: "https://example.com/dialect", AllOf: []*parser.Schema{{Ref: ref}}, Deprecated: true,
+			},
+			path: "components.schemas.S",
+			reports: []string{
+				"$ref " + ref + " moved into 'allOf', so the keywords beside it apply | The converter does not know the dialect 'https://example.com/dialect', which may ignore a keyword beside a $ref",
+				"'x-deprecated: true' replaced by 'deprecated: true' | OAS 3.1.0 has the keyword",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.1.0"), WithApplyExtensionsBesideRef(tt.apply))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, schemasOf(t, result)["S"])
+			assert.Equal(t, tt.reports, reportsAt(result, tt.path))
+		})
+	}
+}

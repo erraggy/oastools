@@ -2596,7 +2596,7 @@ func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
 					c.extensionsFromOAS3Keywords(got, held, gotResult, "S")
 					want, wantResult := build()
 					c.wrapRefsBesideKeywords(want, schemaSurvey{refSibling: true}, wantResult, "S")
-					c.writeAsExtensions(schemasHolding(want, "S", func(*parser.Schema) bool { return true }), wantResult)
+					c.writeAsExtensions(schemasHolding(want, "S", func(*parser.Schema) bool { return true }), schemaSurvey{}, wantResult)
 					sortIssues(gotResult.Issues)
 					sortIssues(wantResult.Issues)
 					name := fmt.Sprintf("OAS %s, %s: %s, %s", source, parentName, firstName, secondName)

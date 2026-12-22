@@ -169,6 +169,9 @@ type Converter struct {
 	// sourceSchemas holds the OAS 3.x component schemas during a conversion to
 	// 2.0, for the declarations that must be written inline.
 	sourceSchemas map[string]*parser.Schema
+	// documentDialect is the jsonSchemaDialect of the document in conversion, ""
+	// where it names none.
+	documentDialect string
 	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
 	// progress, nil outside one.
 	renames *componentRenames
@@ -531,7 +534,10 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		return nil, fmt.Errorf("converter: source document holds a cycle, or shares path items without bound, cannot convert")
 	}
 	c.moved = moved
-	defer func() { c.moved = nil }()
+	defer func() { c.moved, c.documentDialect = nil, "" }()
+	if doc, ok := parseResult.OAS3Document(); ok {
+		c.documentDialect = doc.JSONSchemaDialect
+	}
 
 	// Determine conversion direction
 	sourceIsOAS2 := parseResult.OASVersion == parser.OASVersion20

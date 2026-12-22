@@ -46,7 +46,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 
 	// Before the tuple rewrite, so paths name what was written, and the keywords
 	// beside a $ref first, since an x-nullable rewrite can move the $ref.
-	c.dropIgnoredRefSiblings(converted, held, result, path, c.whyOAS2RefSiblingsApply(result))
+	c.dropIgnoredRefSiblings(converted, held, result, path, c.whyOAS2RefSiblingsApply(held, result))
 	c.keywordsFromOAS2Extensions(converted, held, result, path)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)

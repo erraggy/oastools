@@ -22,6 +22,9 @@ type schemaSurvey struct {
 	// readAndWriteOnly is set, in a conversion from OAS 3.1 or later to 3.0, for
 	// a schema holding both readOnly and writeOnly as true.
 	readAndWriteOnly bool
+	// dialects holds the dialect of each schema that a `$schema` names, its own
+	// or the nearest above it, and is nil where none is written.
+	dialects map[*parser.Schema]string
 }
 
 // surveySchemas calls first, if there is one, for schema and everything nested
@@ -39,10 +42,12 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 	toOAS2 := result.TargetOASVersion < parser.OASVersion300
 	forbidsPair := result.SourceOASVersion >= parser.OASVersion310 && !toOAS2 && result.TargetOASVersion < parser.OASVersion310
 	var held schemaSurvey
+	namesDialect := false
 	walkSchemas(schema, func(s *parser.Schema) {
 		if first != nil {
 			first(s)
 		}
+		namesDialect = namesDialect || s.Schema != ""
 		sibling := holdsRefWithSibling(s)
 		held.refSibling = held.refSibling || sibling
 		if forbidsPair {
@@ -55,5 +60,8 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 			held.oas3Keyword = held.oas3Keyword || sibling || holdsOAS3KeywordToWrite(s, result.SourceOASVersion)
 		}
 	})
+	if namesDialect {
+		held.dialects = enclosingDialects(schema)
+	}
 	return held
 }

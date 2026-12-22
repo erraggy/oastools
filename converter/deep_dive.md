@@ -640,6 +640,16 @@ code: {$ref: '#/components/schemas/Str', minLength: 3}
 code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
 ```
 
+JSON Schema ignored a keyword beside a `$ref` until 2019-09, so the schema's dialect decides: the nearest `$schema`, or else the document's `jsonSchemaDialect`. Where it names draft-07, draft-06 or draft-04 the schema is left as written, as a 3.0 source's is, and where it names a dialect the converter does not know the schema is left as written with a warning. The same reading decides what a `jsonSchemaDialect` or `$schema` carried into a 3.1 output does with a keyword the source ignored.
+
+```yaml
+# OAS 3.1
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+components:
+  schemas:
+    code: {$ref: '#/components/schemas/Str', minLength: 3}  # unchanged in OAS 3.0 and 2.0 (as #/definitions/Str)
+```
+
 ```yaml
 # OAS 2.0
 code: {$ref: '#/definitions/Str', minLength: 3, description: d}

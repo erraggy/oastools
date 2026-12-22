@@ -2,8 +2,8 @@ package joiner
 
 import (
 	"fmt"
-	"strings"
 
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
@@ -23,13 +23,12 @@ func documentVersion(parsed *parser.ParseResult) parser.OASVersion {
 // when neither it nor its document states one. The
 // 3.2.1 text gives "a URI of the form
 // https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD" instead, which
-// dialect32Prefix and a date make.
+// [schemautil.IsDialectOAS32] reads.
 const (
-	dialectBase31   = "https://spec.openapis.org/oas/3.1/dialect/base"
-	dialect32Prefix = "https://spec.openapis.org/oas/3.2/dialect/"
+	dialectBase31 = schemautil.DialectOAS31
 	// dialect32 stands for every id of the 3.2 form, which are one dialect
 	// here.
-	dialect32 = dialect32Prefix + "YYYY-MM-DD"
+	dialect32 = schemautil.DialectOAS32Prefix + "YYYY-MM-DD"
 )
 
 // dialectOf is the dialect a document's schemas that declare no $schema are
@@ -49,31 +48,11 @@ func (d dialectOf) id() string {
 		return dialect32
 	case d.stated == "":
 		return dialectBase31
-	case isDialect32(d.stated):
+	case schemautil.IsDialectOAS32(d.stated):
 		return dialect32
 	default:
 		return d.stated
 	}
-}
-
-// isDialect32 reports whether id has the form the 3.2.1 text gives its OAS
-// dialect schema id: dialect32Prefix and a date, YYYY-MM-DD. Only the form of
-// the date is checked, not that it names a day or a published dialect.
-func isDialect32(id string) bool {
-	date, ok := strings.CutPrefix(id, dialect32Prefix)
-	if !ok || len(date) != len("YYYY-MM-DD") {
-		return false
-	}
-	for i := range len(date) {
-		if i == 4 || i == 7 {
-			if date[i] != '-' {
-				return false
-			}
-		} else if date[i] < '0' || date[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // sameDialect reports whether a and b are one dialect: whether their ids, as

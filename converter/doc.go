@@ -150,6 +150,14 @@
 //	# OAS 3.0
 //	code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
 //
+// JSON Schema ignored such a keyword until 2019-09, so where the nearest
+// $schema, or else the document's jsonSchemaDialect, names draft-07, draft-06 or
+// draft-04, the schema is left as written. So is one whose dialect the converter
+// does not know, with a warning:
+//
+//	jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+//	code: {$ref: '#/components/schemas/Str', minLength: 3}   # unchanged in OAS 3.0
+//
 // # Array Serialization
 //
 // OAS 2.0 collectionFormat and OAS 3.x style with explode are mapped in both

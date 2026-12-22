@@ -82,6 +82,14 @@ func (p *Path) Pop() {
 	}
 }
 
+// Len returns the number of segments pushed and not popped.
+func (p *Path) Len() int {
+	if p == nil {
+		return 0
+	}
+	return len(p.segs)
+}
+
 // String writes the path with its segments joined by dots. The empty path is
 // the empty string, and a path of one field or one key is that string itself.
 func (p *Path) String() string {
