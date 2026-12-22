@@ -146,7 +146,8 @@ func enclosingDialects(schema *parser.Schema) map[*parser.Schema]string {
 
 // withoutUnreadKeywords returns s, or a shallow copy of it without the keywords
 // that can refuse null and that dialect does not have: const came with draft-06,
-// if with draft-07 and $dynamicRef with 2020-12.
+// if with draft-07 and $dynamicRef with 2020-12. Which keywords a dialect that is
+// not known has is not known, so s is returned as it is.
 func withoutUnreadKeywords(s *parser.Schema, dialect string) *parser.Schema {
 	draft := draftOf(dialect)
 	if draft == draftUnknown || draft == draft2020 || s.Const == nil && s.If == nil && s.DynamicRef == "" {

@@ -333,7 +333,7 @@ func holdsOAS3KeywordToWrite(s *parser.Schema, source parser.OASVersion) bool {
 		return true
 	}
 	return s.Ref == "" &&
-		(typeListHoldsNull(s.Type) || nullAnyOfMember(s.AnyOf, source) != nil || refNamesNullMember(s.AnyOf, source))
+		(typeListHoldsNull(s.Type) || s.Type == "null" && !schemautil.IsNullOnly(s) || nullAnyOfMember(s.AnyOf, source) != nil || refNamesNullMember(s.AnyOf, source))
 }
 
 // writeAsExtensions writes the keywords of each schema of found, deepest last,
@@ -343,12 +343,16 @@ func (c *Converter) writeAsExtensions(found []placedSchema, held schemaSurvey, r
 	// dialects ignore what stands there, and wrapRefsBesideKeywords has moved the
 	// $ref of each 3.1 schema whose keywords keep applying. What OAS 2.0 would
 	// spell as an extension is dropped, and the extensions are only reported.
-	// Beside a $ref that wrapRefsBesideKeywords reported, since its dialect is not
-	// known, nothing is dropped.
+	// Beside a $ref whose dialect is not known nothing is dropped, and only a
+	// nullable alone there is still to be reported: wrapRefsBesideKeywords has
+	// reported every other keyword.
 	for _, p := range slices.Backward(found) {
 		if p.schema.Ref != "" {
-			if !hasAppliedRefSibling(p.schema) || c.refSiblingsIn(result.SourceOASVersion, p.schema, held) != refSiblingsUnknown {
+			switch unknown := c.refSiblingsIn(result.SourceOASVersion, p.schema, held) == refSiblingsUnknown; {
+			case !unknown:
 				c.dropFlagsBesideRef(p.schema, held, result, p.at)
+			case p.schema.Nullable && !hasAppliedRefSibling(p.schema):
+				c.reportUnknownNull(c.dialectOf(p.schema, held), result, p.at)
 			}
 			c.reportExtensionsGainedBesideRef(p.schema, result, p.at)
 			continue
@@ -474,11 +478,21 @@ func hasRefMark(extra map[string]any) bool {
 // 2.0 has no const to refuse it with.
 //
 // A keyword that dialect, the one s is read by, does not have refuses nothing in
-// the source.
+// the source. What an OAS 3.1 or later source says about null in a dialect that
+// is not known is not known either, so there every keyword for it, a nullable
+// included, is left as written with one report.
 func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *ConversionResult, at string) {
 	member := nullAnyOfMember(s.AnyOf, result.SourceOASVersion)
 	types := schemautil.GetSchemaTypes(s)
 	typeNull := len(types) > 1 && slices.Contains(types, "null")
+	// A type of null alone says nothing x-nullable could stand in for.
+	nullOnly := len(types) == 1 && types[0] == "null"
+	unknown := c.isOAS31OrLater(result.SourceOASVersion) && draftOf(dialect) == draftUnknown
+	if unknown && (s.Nullable || typeNull || member != nil || refNamesNullMember(s.AnyOf, result.SourceOASVersion) ||
+		nullOnly && !schemautil.IsNullOnly(withoutRefMarks(s))) {
+		c.reportUnknownNull(dialect, result, at)
+		return
+	}
 	if s.Nullable && !schemautil.NullableApplies(s, result.SourceOASVersion) {
 		s.Nullable = false
 		message, context := nullableWithoutEffect(result)
@@ -488,7 +502,12 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 
 	// Nothing is gained where the output refuses null whatever x-nullable says.
 	if schemautil.HasNullableExtension(s) && schemautil.ReadNull(s, result.TargetOASVersion) != schemautil.NullRefused {
-		switch schemautil.ReadNull(source, result.SourceOASVersion) {
+		reading := schemautil.ReadNull(source, result.SourceOASVersion)
+		if unknown && reading == schemautil.NullRefused {
+			// The keyword that refuses null may be one the dialect does not have.
+			reading = schemautil.NullUnsettled
+		}
+		switch reading {
 		case schemautil.NullRefused:
 			c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
 		case schemautil.NullUnsettled:
@@ -498,8 +517,6 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 		}
 	}
 
-	// A type of null alone says nothing x-nullable could stand in for.
-	nullOnly := len(types) == 1 && types[0] == "null"
 	if !s.Nullable && !typeNull && (member == nil || nullOnly) {
 		if refNamesNullMember(s.AnyOf, result.SourceOASVersion) {
 			c.addIssueWithContext(result, at,
@@ -576,6 +593,14 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 	}
 	s.Extra[schemautil.ExtensionNullable] = true
 	c.addInfoWithContext(result, at, written, "OAS 2.0 has no keyword for null")
+}
+
+// reportUnknownNull reports the keywords for null of a schema whose dialect is
+// not known, which are left as written.
+func (c *Converter) reportUnknownNull(dialect string, result *ConversionResult, at string) {
+	c.addIssueWithContext(result, at,
+		fmt.Sprintf("Keywords for null left as written: the converter does not know the dialect '%s', so it cannot tell whether null is admitted", dialect),
+		"OAS 2.0 documents admit null with 'x-nullable: true'. Write it in the output if null is meant to be accepted, or name a dialect the converter knows")
 }
 
 // nullableWithoutEffect returns the report of a nullable that had no effect in

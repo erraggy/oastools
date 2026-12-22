@@ -787,3 +787,182 @@ components:
 		})
 	}
 }
+
+// TestNullUnderAnUnknownDialect checks that a schema with a keyword for null,
+// in a dialect the converter does not know, is left as written going to OAS 2.0
+// with one report, and that one with none is not reported.
+func TestNullUnderAnUnknownDialect(t *testing.T) {
+	const (
+		null      = "Keywords for null left as written: the converter does not know the dialect 'https://example.com/d', so it cannot tell whether null is admitted | OAS 2.0 documents admit null with 'x-nullable: true'. Write it in the output if null is meant to be accepted, or name a dialect the converter knows"
+		siblings  = "Keywords beside a $ref left as written: the converter does not know the dialect 'https://example.com/d', so it cannot tell whether they apply | OAS 2.0 ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not"
+		extension = "'x-nullable: true' left as written, which OAS 2.0 reads as admitting null whatever the schema's other keywords refuse | OAS 3.x gives the extension no meaning. Remove it if that is not meant"
+	)
+	tests := []struct {
+		name, spec string
+		want       *parser.Schema
+		reports    []string
+	}{
+		{
+			name: "a type list beside a const",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {type: [string, "null"], const: a}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}, Const: "a"},
+			reports: []string{null},
+		},
+		{
+			name: "a type list alone",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {type: [string, "null"]}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}},
+			reports: []string{null},
+		},
+		{
+			name: "a null type beside a const",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {type: "null", const: a}
+`,
+			want:    &parser.Schema{Type: "null", Const: "a"},
+			reports: []string{null},
+		},
+		{
+			name: "an anyOf with a null member",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {anyOf: [{type: string}, {type: "null"}]}
+`,
+			want:    &parser.Schema{AnyOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}},
+			reports: []string{null},
+		},
+		{
+			name: "a nullable",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {type: string, nullable: true}
+`,
+			want:    &parser.Schema{Type: "string", Nullable: true},
+			reports: []string{null},
+		},
+		{
+			name: "a nullable beside a $ref",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', nullable: true}
+`,
+			want:    &parser.Schema{Ref: "#/definitions/Str", Nullable: true},
+			reports: []string{null},
+		},
+		{
+			name: "a type list beside a $ref",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', type: [string, "null"]}
+`,
+			want:    &parser.Schema{Ref: "#/definitions/Str", Type: []any{"string", "null"}},
+			reports: []string{siblings},
+		},
+		{
+			name: "an x-nullable beside a type list",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {type: [string, "null"], x-nullable: true}
+`,
+			want:    &parser.Schema{Type: []any{"string", "null"}, Extra: map[string]any{"x-nullable": true}},
+			reports: []string{null},
+		},
+		{
+			name: "an x-nullable beside a const",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {const: a, x-nullable: true}
+`,
+			want:    &parser.Schema{Const: "a", Extra: map[string]any{"x-nullable": true}},
+			reports: []string{extension},
+		},
+		{
+			name: "null alone",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {type: "null"}
+`,
+			want:    &parser.Schema{Type: "null"},
+			reports: []string{},
+		},
+		{
+			name: "no keyword for null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {type: string, const: a}
+`,
+			want:    &parser.Schema{Type: "string", Const: "a"},
+			reports: []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			assert.Equal(t, tt.want, schemasOf(t, result)["S"])
+			assert.Equal(t, tt.reports, reportsAt(result, "components.schemas.S"))
+			assert.Equal(t, len(tt.reports), result.WarningCount, "%v", result.Issues)
+		})
+	}
+}

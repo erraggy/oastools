@@ -157,7 +157,7 @@
 // nothing else. Under draft-07, draft-06 or draft-04 the schema is left as an OAS
 // 3.0 source's is: as written, but for a writeOnly or deprecated, still dropped
 // and reported going to OAS 2.0. Under a dialect the converter does not know it is
-// left as written with a warning. An OAS 2.0 parameter or header declared inline
+// left as written with a warning, as is any keyword for null going to OAS 2.0. An OAS 2.0 parameter or header declared inline
 // has no $ref to leave a keyword beside, so in both cases it is left out, with a
 // warning where the dialect is not known:
 //

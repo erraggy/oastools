@@ -641,7 +641,11 @@ code: {$ref: '#/components/schemas/Str', minLength: 3}
 code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
 ```
 
-JSON Schema ignored a keyword beside a `$ref` until 2019-09, so in an OAS 3.1 or later document the schema's dialect says whether it applies: the nearest `$schema`, or else the document's `jsonSchemaDialect`. The dialect decides that, and whether a `const`, `if` or `$dynamicRef` can refuse null going to OAS 2.0 (`const` came with draft-06, `if` with draft-07, `$dynamicRef` with 2020-12), and nothing else.
+JSON Schema ignored a keyword beside a `$ref` until 2019-09, so in an OAS 3.1 or later document the schema's dialect says whether it applies: the nearest `$schema`, or else the document's `jsonSchemaDialect`. The dialect decides that, and whether a `const`, `if` or `$dynamicRef` can refuse null going to OAS 2.0 (`const` came with draft-06, `if` with draft-07, `$dynamicRef` with 2020-12), and nothing else. Under a dialect the converter does not know, a schema with a keyword for null (`"null"` in `type`, an `anyOf` of a schema and null, a `nullable`) is left as written going to 2.0, with one warning, since what else stands there may or may not refuse null:
+
+```yaml
+S: {$schema: 'https://example.com/my-dialect', type: [string, "null"], const: a}  # warning: left as written
+```
 
 | Dialect | A keyword beside a `$ref` | Going to 3.0 or 2.0 |
 |---------|---------------------------|---------------------|
