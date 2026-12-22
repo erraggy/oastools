@@ -119,8 +119,8 @@
 //
 // A value that is not a boolean, and an extension contradicting the keyword
 // beside it, are left as written and reported. So is an x-write-only beside
-// "readOnly: true" going to OAS 3.0, which forbids both being true, and a pair
-// of the keywords an OAS 3.1 or later source holds is reported going there. false says what no keyword says,
+// "readOnly: true" going to OAS 3.0, which forbids both being true, and a schema
+// that holds both keywords is reported going there from any version. false says what no keyword says,
 // so it is removed, except beside a $ref left as written. Each change is
 // reported as info. Converting to OAS 2.0, a schema declared inline (a
 // parameter outside the body, a header, an Items Object) has no keywords for

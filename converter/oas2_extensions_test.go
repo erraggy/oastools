@@ -504,6 +504,59 @@ components:
 	}
 }
 
+// TestReadOnlyAndWriteOnlyAreReportedFromEveryVersion checks that a source which
+// writes both keywords as true is told that OAS 3.0 forbids the pair, whether or
+// not an x-write-only stands beside them, and not where the pair is beside a
+// $ref, where OAS 3.0 ignores it.
+func TestReadOnlyAndWriteOnlyAreReportedFromEveryVersion(t *testing.T) {
+	const report = "'readOnly: true' and 'writeOnly: true' both left as written, which OAS 3.0.3 forbids together | Neither says which is meant, so neither is dropped. Remove one of them for a valid OAS 3.0.3 document"
+	tests := []struct {
+		name, spec string
+		reported   []string
+	}{
+		{
+			name: "from 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  A: {type: string, readOnly: true, writeOnly: true}
+  B: {properties: {p: {type: string, readOnly: true, writeOnly: true, x-write-only: true}}}
+  R: {$ref: '#/definitions/Str', readOnly: true, writeOnly: true}
+`,
+			reported: []string{"components.schemas.A", "components.schemas.B.properties.p"},
+		},
+		{
+			name: "from 3.0",
+			spec: `openapi: 3.0.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {type: string, readOnly: true, writeOnly: true}
+    R: {$ref: '#/components/schemas/Str', readOnly: true, writeOnly: true}
+`,
+			reported: []string{"components.schemas.A"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "3.0.3")
+			assert.Equal(t, &parser.Schema{Type: "string", ReadOnly: true, WriteOnly: true}, schemasOf(t, result)["A"])
+			var reported []string
+			for _, issue := range result.Issues {
+				if issue.Severity == SeverityWarning {
+					assert.Equal(t, report, issue.Message+" | "+issue.Context)
+					reported = append(reported, issue.Path)
+				}
+			}
+			assert.Equal(t, tt.reported, reported)
+		})
+	}
+}
+
 // TestOAS2ExtensionsWhereOAS3HasNoKeyword checks that an extension on an
 // object whose OAS 3.x counterpart has no keyword for it stays an extension,
 // with nothing reported: null and write-only on a value sent as text, and a

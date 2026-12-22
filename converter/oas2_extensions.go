@@ -200,7 +200,9 @@ func (c *Converter) flagFromExtension(extra *map[string]any, key, keyword string
 // writeOnlyFromExtension replaces x-write-only on s with writeOnly. OAS 3.0
 // forbids both readOnly and writeOnly being true, so beside a readOnly of true
 // an x-write-only of true is left as written there. OAS 3.1 and later take both
-// keywords from JSON Schema, which allows the pair.
+// keywords from JSON Schema, which allows the pair. Beside a writeOnly already
+// written the extension adds nothing, and reportReadOnlyAndWriteOnly reports the
+// two keywords.
 func (c *Converter) writeOnlyFromExtension(s *parser.Schema, result *ConversionResult, at string) {
 	if s.ReadOnly && !s.WriteOnly && s.Extra[schemautil.ExtensionWriteOnly] == true && c.isOAS30(result.TargetOASVersion) {
 		c.addIssueWithContext(result, at,
@@ -212,18 +214,22 @@ func (c *Converter) writeOnlyFromExtension(s *parser.Schema, result *ConversionR
 }
 
 // reportReadOnlyAndWriteOnly reports each schema in schema and everything
-// nested in it that holds both readOnly and writeOnly as true, which OAS 3.1
-// and later allow and OAS 3.0 forbids. Both are left as written, since neither
-// says which is meant. A pair beside a $ref is not reported: OAS 3.0 ignores it.
+// nested in it, converted for OAS 3.0, that holds both readOnly and writeOnly as
+// true, which OAS 3.0 forbids. Both are left as written, since neither says which
+// is meant. A pair beside a $ref is not reported: OAS 3.0 ignores it.
 func (c *Converter) reportReadOnlyAndWriteOnly(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
 	if !held.readAndWriteOnly {
 		return
+	}
+	reason := "Neither says which is meant"
+	if c.isOAS31OrLater(result.SourceOASVersion) {
+		reason = fmt.Sprintf("OAS %s allows the pair", result.SourceVersion)
 	}
 	pair := func(s *parser.Schema) bool { return s.Ref == "" && s.ReadOnly && s.WriteOnly }
 	walkSchemasHolding(schema, path, pair, func(_ *parser.Schema, at string) {
 		c.addIssueWithContext(result, at,
 			"'readOnly: true' and 'writeOnly: true' both left as written, which OAS "+result.TargetVersion+" forbids together",
-			fmt.Sprintf("OAS %s allows the pair, so neither is dropped. Remove one of them for a valid OAS %s document", result.SourceVersion, result.TargetVersion))
+			fmt.Sprintf("%s, so neither is dropped. Remove one of them for a valid OAS %s document", reason, result.TargetVersion))
 	})
 }
 

@@ -4,7 +4,10 @@
 
 package converter
 
-import "github.com/erraggy/oastools/parser"
+import (
+	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/parser"
+)
 
 // schemaSurvey says what a schema and everything nested in it hold.
 type schemaSurvey struct {
@@ -19,8 +22,8 @@ type schemaSurvey struct {
 	// beside it is one, since wrapRefsBesideKeywords moves the $ref away from
 	// keywords that say nothing here until then.
 	oas3Keyword bool
-	// readAndWriteOnly is set, in a conversion from OAS 3.1 or later to 3.0, for
-	// a schema holding both readOnly and writeOnly as true.
+	// readAndWriteOnly is set, in a conversion to OAS 3.0, for a schema holding
+	// readOnly as true with writeOnly, or the x-write-only that can become it.
 	readAndWriteOnly bool
 	// dialects holds the dialect of each schema that a `$schema` names, its own
 	// or the nearest above it, and is nil where none is written.
@@ -40,7 +43,7 @@ type schemaSurvey struct {
 func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*parser.Schema)) schemaSurvey {
 	fromOAS2 := result.SourceOASVersion < parser.OASVersion300
 	toOAS2 := result.TargetOASVersion < parser.OASVersion300
-	forbidsPair := result.SourceOASVersion >= parser.OASVersion310 && !toOAS2 && result.TargetOASVersion < parser.OASVersion310
+	toOAS30 := !toOAS2 && result.TargetOASVersion < parser.OASVersion310
 	var held schemaSurvey
 	namesDialect := false
 	walkSchemas(schema, func(s *parser.Schema) {
@@ -50,8 +53,8 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 		namesDialect = namesDialect || s.Schema != ""
 		sibling := holdsRefWithSibling(s)
 		held.refSibling = held.refSibling || sibling
-		if forbidsPair {
-			held.readAndWriteOnly = held.readAndWriteOnly || s.ReadOnly && s.WriteOnly
+		if toOAS30 {
+			held.readAndWriteOnly = held.readAndWriteOnly || s.ReadOnly && (s.WriteOnly || s.Extra[schemautil.ExtensionWriteOnly] == true)
 		}
 		if fromOAS2 {
 			held.oas2Extension = held.oas2Extension || holdsOAS2KeywordExtension(s)

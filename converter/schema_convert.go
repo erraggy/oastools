@@ -48,6 +48,8 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	// beside a $ref first, since an x-nullable rewrite can move the $ref.
 	c.dropIgnoredRefSiblings(converted, held, result, path, c.whyOAS2RefSiblingsApply(held, result))
 	c.keywordsFromOAS2Extensions(converted, held, result, path)
+	// After both, which can drop a readOnly or write a writeOnly.
+	c.reportReadOnlyAndWriteOnly(converted, held, result, path)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
 
