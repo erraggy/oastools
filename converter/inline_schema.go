@@ -43,16 +43,29 @@ type inlineReader struct {
 	// unsaid names the constraints met that have no inline spelling.
 	unsaid map[string]bool
 
-	// at is where read stands under the schema being declared, with what a $ref
-	// names standing in the $ref's place, and refs counts the $refs followed to
-	// get there.
+	// at is where read stands: under base, a path under the schema being
+	// declared, with what a $ref names standing in the $ref's place.
+	base string
 	at   docpath.Path
-	refs int
-	// merged is set while reading elements that merge took from another schema,
-	// which were read where that schema holds them.
-	merged bool
-	// flags holds the flags no declaration carries that were met past a $ref.
+}
+
+// origin says where the values of a declaration read came from.
+type origin struct {
+	// flags holds each schema read that has a flag no declaration carries.
 	flags []flagAt
+	// items and prefixItems say where the elements under each keyword came from.
+	items, prefixItems elements
+}
+
+// elements says where the elements an array holds under one keyword came from.
+type elements struct {
+	// read is set once they have been read, and from then says where each came
+	// from.
+	read bool
+	from []origin
+	// holder is where the schema holding elements not yet read stands, or ""
+	// where that is the schema being read.
+	holder string
 }
 
 // flagAt is a schema with a nullable, writeOnly or deprecated and where it was
@@ -78,8 +91,10 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	walkSchemaFeatures(c, schema, result, path+".schema", true)
 
 	r := inlineReader{schemas: c.sourceSchemas, siblings: c.isOAS31OrLater(result.SourceOASVersion)}
-	declared := r.read(schema)
-	c.reportFlagsPastRefs(r.flags, before, result, path+".schema")
+	declared, from := r.read(schema)
+	if flags := declaredFlags(nil, declared, from); len(flags) > 0 {
+		c.reportInlineFlags(flags, before, result, path+".schema")
+	}
 
 	if r.unfollowed != "" {
 		c.addIssueWithContext(result, path,
@@ -110,12 +125,10 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	return declared
 }
 
-// reportFlagsPastRefs reports each of flags, met reading the schema at path,
-// that no issue from the one numbered before on already reports.
-func (c *Converter) reportFlagsPastRefs(flags []flagAt, before int, result *ConversionResult, path string) {
-	if len(flags) == 0 {
-		return
-	}
+// reportInlineFlags reports each of flags, met reading the schema at path, that
+// no issue from the one numbered before on already reports: walkSchemaFeatures
+// reports those no $ref led to.
+func (c *Converter) reportInlineFlags(flags []flagAt, before int, result *ConversionResult, path string) {
 	type report struct{ path, message string }
 	reported := make(map[report]bool)
 	for _, issue := range result.Issues[before:] {
@@ -234,11 +247,33 @@ func admitsNothing(schema *parser.Schema) bool {
 	return isBool && !value
 }
 
+// declaredFlags adds to flags those of the schemas declared was read from, whose
+// values are the ones in the declaration: its own, and those of its elements
+// where it is an array.
+func declaredFlags(flags []flagAt, declared *parser.Schema, from origin) []flagAt {
+	flags = append(flags, from.flags...)
+	if declared == nil || schemautil.GetPrimaryType(declared) != schemaTypeArray {
+		return flags
+	}
+	for i, items := range schemautil.SchemaOrBoolSchemas(declared.Items) {
+		if at := max(i, 0); at < len(from.items.from) {
+			flags = declaredFlags(flags, items, from.items.from[at])
+		}
+	}
+	for i, items := range declared.PrefixItems {
+		if i < len(from.prefixItems.from) {
+			flags = declaredFlags(flags, items, from.prefixItems.from[i])
+		}
+	}
+	return flags
+}
+
 // read returns the declaration schema amounts to, or nil when reading it would
-// not end.
-func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
+// not end, and where its values came from.
+func (r *inlineReader) read(schema *parser.Schema) (*parser.Schema, origin) {
+	var from origin
 	if schema == nil {
-		return nil
+		return nil, from
 	}
 	// OAS 3.0 ignores whatever stands beside a $ref.
 	if schema.Ref == "" || r.siblings {
@@ -247,21 +282,16 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 		}
 	}
 	composed := isComposed(schema)
+	isArray := schemautil.GetPrimaryType(schema) == schemaTypeArray
 	// The common declarations need no reading, and cost nothing.
-	if !composed && (schemautil.GetPrimaryType(schema) != schemaTypeArray || hasPlainElements(schema)) {
-		r.noteFlags(schema)
-		if r.refs > 0 && schemautil.GetPrimaryType(schema) == schemaTypeArray {
-			for i, items := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-				r.at.At(fieldItems, i)
-				r.noteFlags(items)
-				r.at.Pop()
-			}
-		}
-		return schema
+	if !composed && (!isArray || hasPlainElements(schema)) {
+		r.noteFlags(&from, schema)
+		r.placeElements(&from, schema)
+		return schema, from
 	}
 	if r.open[schema] || r.steps >= maxInlineSchemaSteps {
 		r.incomplete = true
-		return nil
+		return nil, from
 	}
 	r.steps++
 	if r.open == nil {
@@ -269,52 +299,71 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	}
 	r.open[schema] = true
 	defer delete(r.open, schema)
-	r.noteFlags(schema)
 
 	declared := schema
 	if composed {
 		var referenced *parser.Schema
+		var behind origin
 		if schema.Ref != "" {
 			_, target, found := pathutil.LookupComponent(r.schemas, schema.Ref, pathutil.RefPrefixSchemas)
 			if !found || target == nil {
 				r.unfollowed = schema.Ref
 			}
-			r.refs++
-			referenced = r.read(target)
-			r.refs--
+			referenced, behind = r.read(target)
 			// OAS 3.0 ignores whatever stands beside a $ref.
 			if !r.siblings {
-				return referenced
+				return referenced, behind
 			}
 		}
 		own := *schema
 		own.Ref, own.AllOf, own.AnyOf, own.OneOf = "", nil, nil, nil
 		declared = &own
-		r.merge(declared, referenced)
+		r.merge(declared, referenced, &from, behind)
 		for i, member := range schema.AllOf {
 			r.at.At("allOf", i)
-			r.merge(declared, r.read(member))
+			read, behind := r.read(member)
 			r.at.Pop()
+			r.merge(declared, read, &from, behind)
 		}
-		r.choose(declared, "anyOf", schema.AnyOf)
-		r.choose(declared, "oneOf", schema.OneOf)
+		r.choose(declared, &from, "anyOf", schema.AnyOf)
+		r.choose(declared, &from, "oneOf", schema.OneOf)
 	}
+	r.noteFlags(&from, schema)
 	if schemautil.GetPrimaryType(declared) == schemaTypeArray {
-		declared = r.readElements(declared, schema)
+		declared = r.readElements(declared, &from)
 	}
-	return declared
+	r.placeElements(&from, declared)
+	return declared, from
 }
 
-// noteFlags records the flags of schema that a declaration does not carry, where
-// a $ref led to it. Those of a schema no $ref led to are reported by
-// walkSchemaFeatures.
-func (r *inlineReader) noteFlags(schema *parser.Schema) {
-	// OAS 3.0 ignores whatever stands beside a $ref.
-	if r.refs == 0 || r.merged || schema.Ref != "" && !r.siblings {
+// holdsInlineFlag reports whether schema has a flag that a declaration does not
+// carry.
+func holdsInlineFlag(schema *parser.Schema) bool {
+	return schema.Nullable || schema.WriteOnly || schema.Deprecated
+}
+
+// noteFlags records schema in from where it has a flag that a declaration does
+// not carry.
+func (r *inlineReader) noteFlags(from *origin, schema *parser.Schema) {
+	if holdsInlineFlag(schema) {
+		from.flags = append(from.flags, flagAt{schema, r.at.Under(r.base)})
+	}
+}
+
+// placeElements records in from where schema stands, if it holds elements that
+// were not read, since it is not an array. The type that makes it one may be on
+// the schema it is merged into, which then reads them.
+func (r *inlineReader) placeElements(from *origin, schema *parser.Schema) {
+	if schemautil.GetPrimaryType(schema) == schemaTypeArray {
 		return
 	}
-	if schema.Nullable || schema.WriteOnly || schema.Deprecated {
-		r.flags = append(r.flags, flagAt{schema, r.at.Under("")})
+	for _, e := range [...]struct {
+		present bool
+		*elements
+	}{{schema.Items != nil, &from.items}, {len(schema.PrefixItems) > 0, &from.prefixItems}} {
+		if e.present && e.holder == "" {
+			e.holder = r.at.Under(r.base)
+		}
 	}
 }
 
@@ -367,27 +416,32 @@ func isComposed(schema *parser.Schema) bool {
 }
 
 // hasPlainElements reports whether an array declares a single element schema
-// that is neither composed nor itself an array.
+// that is neither composed nor itself an array, and has no flag to record.
 func hasPlainElements(array *parser.Schema) bool {
 	items, ok := array.Items.(*parser.Schema)
 	return ok && items != nil && len(array.PrefixItems) == 0 &&
 		!isComposed(items) && schemautil.GetPrimaryType(items) != schemaTypeArray &&
-		len(unsayableKeywords(items)) == 0
+		!holdsInlineFlag(items) && len(unsayableKeywords(items)) == 0
 }
 
-// readElements reads the element schemas of an array declaration, copying it
-// only when one of them changes. written is the schema the declaration was read
-// from, whose own elements are the ones not read before.
-func (r *inlineReader) readElements(array, written *parser.Schema) *parser.Schema {
-	outer := r.merged
-	defer func() { r.merged = outer }()
-	element := func(s *parser.Schema, keyword string, i int) *parser.Schema {
+// readElements reads the element schemas of an array declaration that have not
+// been read, each where the schema holding it stands, and records in from where
+// they came from. It copies the array only when one of them changes.
+func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.Schema {
+	read := func(e *elements, keyword string, i int, s *parser.Schema) *parser.Schema {
+		if e.holder != "" {
+			base, at := r.base, r.at
+			defer func() { r.base, r.at = base, at }()
+			r.base, r.at = e.holder, docpath.Path{}
+		}
 		r.at.At(keyword, i)
 		defer r.at.Pop()
-		if read := r.read(s); read != nil || s == nil {
-			return read
+		declared, behind := r.read(s)
+		e.from = append(e.from, behind)
+		if declared == nil && s != nil {
+			return &parser.Schema{}
 		}
-		return &parser.Schema{}
+		return declared
 	}
 	out := array
 	set := func() *parser.Schema {
@@ -397,30 +451,32 @@ func (r *inlineReader) readElements(array, written *parser.Schema) *parser.Schem
 		}
 		return out
 	}
-	r.merged = outer || written.Items == nil
-	switch items := array.Items.(type) {
-	case *parser.Schema:
-		if read := element(items, fieldItems, schemautil.SingleForm); read != items {
-			set().Items = read
+	if !from.items.read {
+		switch items := array.Items.(type) {
+		case *parser.Schema:
+			if declared := read(&from.items, fieldItems, schemautil.SingleForm, items); declared != items {
+				set().Items = declared
+			}
+		case []*parser.Schema:
+			declared := slices.Clone(items)
+			for i, s := range items {
+				declared[i] = read(&from.items, fieldItems, i, s)
+			}
+			if !slices.Equal(declared, items) {
+				set().Items = declared
+			}
 		}
-	case []*parser.Schema:
-		read := slices.Clone(items)
-		for i, s := range items {
-			read[i] = element(s, fieldItems, i)
-		}
-		if !slices.Equal(read, items) {
-			set().Items = read
-		}
+		from.items.read = true
 	}
-	r.merged = outer || len(written.PrefixItems) == 0
-	if len(array.PrefixItems) > 0 {
-		read := slices.Clone(array.PrefixItems)
+	if !from.prefixItems.read && len(array.PrefixItems) > 0 {
+		declared := slices.Clone(array.PrefixItems)
 		for i, s := range array.PrefixItems {
-			read[i] = element(s, fieldPrefixItems, i)
+			declared[i] = read(&from.prefixItems, fieldPrefixItems, i, s)
 		}
-		if !slices.Equal(read, array.PrefixItems) {
-			set().PrefixItems = read
+		if !slices.Equal(declared, array.PrefixItems) {
+			set().PrefixItems = declared
 		}
+		from.prefixItems.read = true
 	}
 	return out
 }
@@ -430,19 +486,24 @@ func (r *inlineReader) readElements(array, written *parser.Schema) *parser.Schem
 // alternative admits nothing and so is none. A lone alternative beside "null" is
 // read in full. Of several, only the types of the first OAS 2.0 can name are
 // taken, since one alternative's constraints would narrow what the value may be.
-func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches []*parser.Schema) {
+// from gains where the alternative read came from.
+func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword string, branches []*parser.Schema) {
 	if len(branches) == 0 {
 		return
 	}
 	live := 0
-	var candidates []*parser.Schema
+	type candidate struct {
+		*parser.Schema
+		from origin
+	}
+	var candidates []candidate
 	for i, branch := range branches {
 		if branch == nil {
 			continue
 		}
 		reported := r.unsaid[unsaidFalse]
 		r.at.At(keyword, i)
-		read := r.read(branch)
+		read, behind := r.read(branch)
 		r.at.Pop()
 		if admitsNothing(read) {
 			if !reported {
@@ -452,7 +513,7 @@ func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches 
 		}
 		live++
 		if schemautil.GetPrimaryType(read) != "null" {
-			candidates = append(candidates, read)
+			candidates = append(candidates, candidate{read, behind})
 		}
 	}
 	if live == 0 {
@@ -463,27 +524,29 @@ func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches 
 		r.alternatives = keyword
 	}
 	if len(candidates) == 1 {
-		r.merge(declared, candidates[0])
+		r.merge(declared, candidates[0].Schema, from, candidates[0].from)
 		return
 	}
-	var chosen *parser.Schema
+	var chosen candidate
 	for _, read := range candidates {
-		types := r.typesOnly(read)
+		types := r.typesOnly(read.Schema)
 		t := schemautil.GetPrimaryType(types)
 		if t == "" {
 			continue
 		}
-		if chosen == nil {
-			chosen = types
+		if chosen.Schema == nil {
+			chosen = candidate{types, read.from}
 		}
 		if oas2PrimitiveTypes[t] {
-			chosen = types
+			chosen = candidate{types, read.from}
 			break
 		}
 	}
-	if chosen != nil && schemautil.GetPrimaryType(declared) == "" {
+	if chosen.Schema != nil && schemautil.GetPrimaryType(declared) == "" {
 		declared.Type = chosen.Type
 		declared.Items, declared.PrefixItems = chosen.Items, chosen.PrefixItems
+		from.flags = append(from.flags, chosen.from.flags...)
+		from.items, from.prefixItems = chosen.from.items, chosen.from.prefixItems
 	}
 }
 
@@ -527,10 +590,19 @@ func (r *inlineReader) typesOnly(schema *parser.Schema) *parser.Schema {
 
 // merge fills the keywords of an inline declaration that dst leaves unset from
 // src, and records a keyword the two set differently. A default is an
-// annotation, so the one already held stands without remark.
-func (r *inlineReader) merge(dst, src *parser.Schema) {
+// annotation, so the one already held stands without remark. from, where dst came
+// from, gains behind, where src did, with the elements only where dst takes
+// them.
+func (r *inlineReader) merge(dst, src *parser.Schema, from *origin, behind origin) {
 	if src == nil {
 		return
+	}
+	from.flags = append(from.flags, behind.flags...)
+	if dst.Items == nil {
+		from.items = behind.items
+	}
+	if len(dst.PrefixItems) == 0 {
+		from.prefixItems = behind.prefixItems
 	}
 	// A conjunct that admits nothing leaves the whole admitting nothing.
 	if admitsNothing(src) {

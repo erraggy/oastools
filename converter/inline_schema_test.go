@@ -838,6 +838,21 @@ components:
 `,
 			want: []string{q + ".anyOf[0] writeOnly", q + ".anyOf[1] deprecated"},
 		},
+		{
+			name: "array alternatives, of which the first is taken",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {anyOf: [{type: array, items: {$ref: '#/components/schemas/Id'}}, {type: array, items: {type: integer}}]}}]
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Id: {type: string, writeOnly: true}
+`,
+			want: []string{q + ".anyOf[0].items writeOnly"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -855,4 +870,169 @@ components:
 			assert.Equal(t, want, got)
 		})
 	}
+}
+
+// TestInlineDeclarationReportsFlagsWhereItReadThem builds a declaration of a
+// string, an array or an array of arrays whose innermost schema is deprecated,
+// for each number of $refs in front of each part and each place its type can
+// stand, and checks that the flag is reported once, at the schema that holds it.
+func TestInlineDeclarationReportsFlagsWhereItReadThem(t *testing.T) {
+	// part is a schema without its type, and where the innermost schema stands
+	// under it.
+	type part struct {
+		schema *parser.Schema
+		leaf   string
+	}
+	// Each way of giving a part its type. follow puts the $refs in front of a
+	// schema.
+	type typing struct {
+		name string
+		give func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part
+	}
+	all := func(schemas ...*parser.Schema) *parser.Schema { return &parser.Schema{AllOf: schemas} }
+	typings := []typing{
+		{"on the part", func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part {
+			p.schema.Type = typ
+			return part{follow(p.schema), p.leaf}
+		}},
+		{"on a later member of an allOf", func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part {
+			return part{all(follow(p.schema), &parser.Schema{Type: typ}), ".allOf[0]" + p.leaf}
+		}},
+		{"on an earlier member of an allOf, behind the same $refs", func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part {
+			return part{all(follow(&parser.Schema{Type: typ}), follow(p.schema)), ".allOf[1]" + p.leaf}
+		}},
+		{"on the schema holding the allOf", func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part {
+			return part{&parser.Schema{Type: typ, AllOf: []*parser.Schema{follow(p.schema)}}, ".allOf[0]" + p.leaf}
+		}},
+		{"above two nested allOfs", func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part {
+			return part{&parser.Schema{Type: typ, AllOf: []*parser.Schema{all(follow(p.schema))}}, ".allOf[0].allOf[0]" + p.leaf}
+		}},
+		{"on the schema holding an anyOf of one", func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part {
+			return part{&parser.Schema{Type: typ, AnyOf: []*parser.Schema{follow(p.schema)}}, ".anyOf[0]" + p.leaf}
+		}},
+		{"beside the $ref", func(p part, typ string, follow func(*parser.Schema) *parser.Schema) part {
+			target := follow(p.schema)
+			if target.Ref == "" {
+				p.schema.Type = typ
+				return p
+			}
+			return part{&parser.Schema{Ref: target.Ref, Type: typ}, p.leaf}
+		}},
+	}
+	// Each keyword an array holds its elements under.
+	holdings := []struct {
+		at   string
+		hold func(*parser.Schema) *parser.Schema
+		held func(*parser.Schema) any
+	}{
+		{
+			".items",
+			func(s *parser.Schema) *parser.Schema { return &parser.Schema{Items: s} },
+			func(s *parser.Schema) any { return s.Items },
+		},
+		{
+			".items[1]",
+			func(s *parser.Schema) *parser.Schema {
+				return &parser.Schema{Items: []*parser.Schema{{Type: "integer"}, s}}
+			},
+			func(s *parser.Schema) any { return s.Items.([]*parser.Schema)[1] },
+		},
+		{
+			".prefixItems[1]",
+			func(s *parser.Schema) *parser.Schema {
+				return &parser.Schema{PrefixItems: []*parser.Schema{{Type: "integer"}, s}}
+			},
+			func(s *parser.Schema) any { return s.PrefixItems[1] },
+		},
+	}
+	type combination struct{ typing, holding, refs, depth int }
+	var combinations []combination
+	for typing := range typings {
+		for holding := range holdings {
+			for refs := range 3 {
+				for depth := range 3 {
+					combinations = append(combinations, combination{typing, holding, refs, depth})
+				}
+			}
+		}
+	}
+	for _, tt := range combinations {
+		typing, holding, refs, depth := typings[tt.typing], holdings[tt.holding], tt.refs, tt.depth
+		t.Run(fmt.Sprintf("type %s, %d $refs, flag under %d of %s", typing.name, refs, depth, holding.at), func(t *testing.T) {
+			schemas := map[string]*parser.Schema{}
+			follow := func(s *parser.Schema) *parser.Schema {
+				for range refs {
+					name := fmt.Sprintf("S%d", len(schemas))
+					schemas[name] = s
+					s = &parser.Schema{Ref: "#/components/schemas/" + name}
+				}
+				return s
+			}
+			p := typing.give(part{&parser.Schema{Deprecated: true}, ""}, "string", follow)
+			for range depth {
+				p = typing.give(part{holding.hold(p.schema), holding.at + p.leaf}, "array", follow)
+			}
+
+			c := newConverter()
+			c.sourceSchemas = schemas
+			result := &ConversionResult{SourceVersion: "3.1.0", SourceOASVersion: parser.OASVersion310}
+			declared := c.inlineSchema(p.schema, "Parameter", result, "p")
+
+			for range depth {
+				require.Equal(t, "array", declared.Type)
+				declared, _ = holding.held(declared).(*parser.Schema)
+				require.NotNil(t, declared)
+			}
+			assert.Equal(t, "string", declared.Type)
+			assert.Equal(t, []string{"p.schema" + p.leaf}, issuePathsWith(result.Issues, "Schema uses 'deprecated'"))
+		})
+	}
+}
+
+// TestInlineDeclarationReadsElementsOnce checks that the elements of a merged
+// array are not read again by the schema it is merged into, which would spend
+// the steps one declaration may take on arrays nested this deep.
+func TestInlineDeclarationReadsElementsOnce(t *testing.T) {
+	for name, hold := range map[string]func(*parser.Schema) *parser.Schema{
+		"items": func(s *parser.Schema) *parser.Schema { return &parser.Schema{Type: "array", Items: s} },
+		"prefixItems": func(s *parser.Schema) *parser.Schema {
+			return &parser.Schema{Type: "array", PrefixItems: []*parser.Schema{s}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			schema := &parser.Schema{Type: "string"}
+			for range 100 {
+				schema = &parser.Schema{AllOf: []*parser.Schema{hold(schema)}}
+			}
+			result := &ConversionResult{}
+			newConverter().inlineSchema(schema, "Parameter", result, "p")
+			assert.Empty(t, result.Issues)
+		})
+	}
+}
+
+// TestInlineDeclarationReportsNoFlagItDidNotRead checks that a flag of a
+// component is not reported where the declaration took no value from it.
+func TestInlineDeclarationReportsNoFlagItDidNotRead(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: alternative, in: query, schema: {anyOf: [{type: integer}, {$ref: '#/components/schemas/F'}]}}
+        - {name: typed, in: query, schema: {type: integer, anyOf: [{$ref: '#/components/schemas/F'}, {type: integer}]}}
+        - {name: nothing, in: query, schema: {anyOf: [{type: string}, {$ref: '#/components/schemas/Null'}]}}
+        - {name: unused, in: query, schema: {$ref: '#/components/schemas/NotAnArray'}}
+        - {name: conflicttype, in: query, schema: {allOf: [{type: string}, {$ref: '#/components/schemas/Fs'}]}}
+        - {name: conflict, in: query, schema: {allOf: [{type: array, items: {type: integer}}, {$ref: '#/components/schemas/Fs'}]}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    F: {type: string, deprecated: true}
+    "Null": {type: "null", deprecated: true}
+    NotAnArray: {type: string, items: {$ref: '#/components/schemas/F'}}
+    Fs: {type: array, items: {$ref: '#/components/schemas/F'}}
+`, "2.0")
+	assert.Empty(t, issuePathsWith(result.Issues, "Schema uses"))
 }
