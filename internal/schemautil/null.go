@@ -22,20 +22,33 @@ func NullOnly(version parser.OASVersion) *parser.Schema {
 // of null alone. Any other keyword, an extension included, makes it something
 // else.
 func IsNullOnly(s *parser.Schema) bool {
-	if s == nil {
+	// The type and enum settle it for most schemas, before the copy below, which
+	// allocates.
+	switch {
+	case s == nil:
+		return false
+	case len(s.Enum) == 0:
+		if !namesOnlyNull(s.Type) {
+			return false
+		}
+	case len(s.Enum) != 1 || s.Enum[0] != nil || len(GetSchemaTypes(s)) > 0:
 		return false
 	}
 	rest := *s
 	rest.Type, rest.Enum = nil, nil
-	if !reflect.ValueOf(rest).IsZero() {
-		return false
-	}
-	types := GetSchemaTypes(s)
-	switch {
-	case len(s.Enum) == 0:
-		return len(types) == 1 && types[0] == "null"
-	case len(types) == 0:
-		return len(s.Enum) == 1 && s.Enum[0] == nil
+	return reflect.ValueOf(rest).IsZero()
+}
+
+// namesOnlyNull reports whether typ, a schema's `type`, is "null" or a list of
+// "null" alone.
+func namesOnlyNull(typ any) bool {
+	switch t := typ.(type) {
+	case string:
+		return t == "null"
+	case []any:
+		return len(t) == 1 && t[0] == "null"
+	case []string:
+		return len(t) == 1 && t[0] == "null"
 	}
 	return false
 }

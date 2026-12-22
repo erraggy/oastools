@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -201,4 +202,139 @@ components:
 			assert.Equal(t, tt.want, paths)
 		})
 	}
+}
+
+// siblingAndExtensionPasses are the passes that look for a keyword beside a
+// $ref, or for one that OAS 2.0 spells as an extension, with the versions each
+// runs between and a schema it changes.
+var siblingAndExtensionPasses = []struct {
+	name           string
+	source, target parser.OASVersion
+	pass           func(c *Converter, schema *parser.Schema, result *ConversionResult, path string)
+	changes        func() *parser.Schema
+	// below is where the change is reported, under the schema's path.
+	below string
+}{
+	{
+		name:   "extensions from OAS 2.0",
+		source: parser.OASVersion20, target: parser.OASVersion303,
+		pass:    (*Converter).keywordsFromOAS2Extensions,
+		changes: func() *parser.Schema { return &parser.Schema{Extra: map[string]any{"x-write-only": true}} },
+	},
+	{
+		name:   "extensions to OAS 2.0",
+		source: parser.OASVersion310, target: parser.OASVersion20,
+		pass:    (*Converter).extensionsFromOAS3Keywords,
+		changes: func() *parser.Schema { return &parser.Schema{WriteOnly: true} },
+	},
+	{
+		name:   "keywords beside a $ref from OAS 3.0 to 3.1",
+		source: parser.OASVersion303, target: parser.OASVersion310,
+		pass: func(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+			c.dropIgnoredRefSiblings(schema, result, path, refSiblingsApplyAtTarget(result))
+		},
+		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
+		below:   ".minLength",
+	},
+	{
+		name:   "keywords beside a $ref from OAS 2.0 to 3.1",
+		source: parser.OASVersion20, target: parser.OASVersion310,
+		pass: func(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+			c.dropIgnoredRefSiblings(schema, result, path, c.whyOAS2RefSiblingsApply(result))
+		},
+		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
+		below:   ".minLength",
+	},
+	{
+		name:   "keywords beside a $ref from OAS 3.1 to 3.0",
+		source: parser.OASVersion310, target: parser.OASVersion303,
+		pass:    (*Converter).wrapRefsBesideKeywords,
+		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
+	},
+}
+
+// Each pass changes a schema under every field of parser.Schema that can hold
+// one, and reports it at its path.
+func TestSiblingAndExtensionPassesReachEverySchemaKeyword(t *testing.T) {
+	for _, tt := range siblingAndExtensionPasses {
+		for _, kc := range schemaKeywordCases(tt.changes) {
+			t.Run(tt.name+", "+kc.field, func(t *testing.T) {
+				result := &ConversionResult{
+					SourceVersion: tt.source.String(), SourceOASVersion: tt.source,
+					TargetVersion: tt.target.String(), TargetOASVersion: tt.target,
+				}
+				tt.pass(New(), kc.root, result, "root")
+				require.Len(t, result.Issues, 1)
+				assert.Equal(t, kc.want+tt.below, result.Issues[0].Path)
+				assert.NotEqual(t, tt.changes(), kc.child)
+			})
+		}
+	}
+}
+
+// A document holds many small schemas, and each pass runs over each of them, so
+// one that a pass has nothing to change in costs that pass no allocation. Each
+// case is one shape alone, so a trail, a path or a message built for it costs at
+// least one for each schema.
+func TestSiblingAndExtensionPassesCostNothingWithNothingToChange(t *testing.T) {
+	const schemas = 100
+	shapes := []struct {
+		name  string
+		build func() *parser.Schema
+	}{
+		{"typed", func() *parser.Schema { return &parser.Schema{Type: "string"} }},
+		{"a type list", func() *parser.Schema { return &parser.Schema{Type: []any{"string", "integer"}} }},
+		{"a $ref alone", func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A"} }},
+		{"a $ref beside a description", func() *parser.Schema {
+			return &parser.Schema{Ref: "#/components/schemas/A", Description: "d"}
+		}},
+		{"another extension", func() *parser.Schema {
+			return &parser.Schema{Type: "string", Extra: map[string]any{"x-a": 1}}
+		}},
+		{"an anyOf of two", func() *parser.Schema {
+			return &parser.Schema{AnyOf: []*parser.Schema{{Type: "string"}, {Ref: "#/components/schemas/A"}}}
+		}},
+		{"an anyOf of two enums", func() *parser.Schema {
+			return &parser.Schema{AnyOf: []*parser.Schema{{Enum: []any{"a"}}, {Type: "string", Enum: []any{"a", nil}}}}
+		}},
+		{"a tuple", func() *parser.Schema {
+			return &parser.Schema{Type: "array", Items: []*parser.Schema{{Type: "string"}}}
+		}},
+		{"a not", func() *parser.Schema { return &parser.Schema{Not: &parser.Schema{Type: "string"}} }},
+	}
+	for _, tt := range siblingAndExtensionPasses {
+		for _, shape := range shapes {
+			t.Run(tt.name+", "+shape.name, func(t *testing.T) {
+				roots := make([]*parser.Schema, schemas)
+				for i := range roots {
+					roots[i] = &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{"p": shape.build()}}
+				}
+				c := New()
+				result := &ConversionResult{
+					SourceVersion: tt.source.String(), SourceOASVersion: tt.source,
+					TargetVersion: tt.target.String(), TargetOASVersion: tt.target,
+				}
+				allocs := testing.AllocsPerRun(10, func() {
+					for _, root := range roots {
+						tt.pass(c, root, result, "root")
+					}
+				})
+				require.Empty(t, result.Issues)
+				assert.Less(t, allocs, float64(schemas)/10)
+			})
+		}
+	}
+}
+
+// A walk that records where it is allocates nothing for a schema with nothing
+// nested in it, whatever keywords it could have held one under.
+func TestWalkSchemasTrailCostsNothingForALeaf(t *testing.T) {
+	leaf := &parser.Schema{Type: "string"}
+	visited := 0
+	allocs := testing.AllocsPerRun(100, func() {
+		var trail docpath.Path
+		walkSchemasTrail(leaf, &trail, func(*parser.Schema) { visited++ })
+	})
+	assert.Positive(t, visited)
+	assert.Zero(t, allocs)
 }

@@ -22,7 +22,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -39,11 +38,8 @@ type placedSchema struct {
 // moves has already been reported where the document wrote it.
 func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schema) bool) []placedSchema {
 	var found []placedSchema
-	var trail docpath.Path
-	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
-		if holds(s) {
-			found = append(found, placedSchema{s, trail.Under(path)})
-		}
+	walkSchemasHolding(schema, path, holds, func(s *parser.Schema, at string) {
+		found = append(found, placedSchema{s, at})
 	})
 	return found
 }
@@ -210,7 +206,7 @@ func (c *Converter) nullFromExtension(s *parser.Schema, result *ConversionResult
 	s.Nullable = false
 
 	widened, wrapped := schemautil.AdmitNull(s, result.TargetOASVersion)
-	context := fmt.Sprintf("OAS %s has no 'x-nullable'", result.TargetVersion)
+	context := "OAS " + result.TargetVersion + " has no 'x-nullable'"
 	switch {
 	case wrapped:
 		c.addInfoWithContext(result, at,
@@ -281,8 +277,8 @@ func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, result *Co
 		if s.Ref != "" {
 			return s.Nullable || s.WriteOnly || s.Deprecated || holdsOAS2KeywordExtension(s)
 		}
-		return s.Nullable || s.WriteOnly || s.Deprecated || len(s.AnyOf) == 2 || typeListHoldsNull(s.Type) ||
-			holdsOAS2KeywordExtension(s)
+		return s.Nullable || s.WriteOnly || s.Deprecated || typeListHoldsNull(s.Type) || holdsOAS2KeywordExtension(s) ||
+			nullAnyOfMember(s.AnyOf) != nil || refNamesNullMember(s.AnyOf)
 	})
 	for _, p := range slices.Backward(found) {
 		if p.schema.Ref != "" {

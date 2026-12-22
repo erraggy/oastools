@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -77,16 +76,9 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 // A keyword that was meant to apply belongs in an allOf with the $ref, which
 // every version reads, and is not touched here.
 func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *ConversionResult, path string, whyApplied func(*parser.Schema) string) {
-	var trail docpath.Path
-	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
-		if s.Ref == "" || !hasAppliedRefSibling(s) {
-			return
-		}
+	applied := func(s *parser.Schema) bool { return holdsRefWithSibling(s) && whyApplied(s) != "" }
+	walkSchemasHolding(schema, path, applied, func(s *parser.Schema, at string) {
 		why := whyApplied(s)
-		if why == "" {
-			return
-		}
-		at := trail.Under(path)
 		source := sourceVersionName(result)
 		v := reflect.ValueOf(s).Elem()
 		named := func(k schemaKeyword) bool {
@@ -166,16 +158,18 @@ func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, result *Conver
 	if !c.isOAS31OrLater(result.SourceOASVersion) {
 		return
 	}
-	var trail docpath.Path
-	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
-		if s.Ref == "" || !hasAppliedRefSibling(s) {
-			return
-		}
+	walkSchemasHolding(schema, path, holdsRefWithSibling, func(s *parser.Schema, at string) {
 		ref := moveRefIntoAllOf(s)
-		c.addInfoWithContext(result, trail.Under(path),
+		c.addInfoWithContext(result, at,
 			fmt.Sprintf("$ref %s moved into 'allOf' with the keywords beside it, which OAS %s applies and OAS %s ignores beside a $ref", ref, result.SourceVersion, result.TargetVersion),
 			"An 'allOf' is read in every version, so the keywords keep applying")
 	})
+}
+
+// holdsRefWithSibling reports whether s has a $ref with a keyword beside it that
+// appliedRefSiblings names.
+func holdsRefWithSibling(s *parser.Schema) bool {
+	return s.Ref != "" && hasAppliedRefSibling(s)
 }
 
 // moveRefIntoAllOf moves the $ref of s to the end of its allOf, so a $ref into
@@ -217,8 +211,7 @@ func sourceVersionName(result *ConversionResult) string {
 // refSiblingsApplyAtTarget says why a conversion to OAS 3.1 or later applies
 // every keyword beside a $ref.
 func refSiblingsApplyAtTarget(result *ConversionResult) func(*parser.Schema) string {
-	why := "OAS " + result.TargetVersion
-	return func(*parser.Schema) string { return why }
+	return func(*parser.Schema) string { return "OAS " + result.TargetVersion }
 }
 
 // whyOAS2RefSiblingsApply says why a conversion of an OAS 2.0 source applies

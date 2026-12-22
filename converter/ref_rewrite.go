@@ -105,6 +105,11 @@ func walkSchemasTrail(schema *parser.Schema, trail *docpath.Path, visit func(*pa
 		}
 	}
 	single := func(keyword string, sub *parser.Schema) {
+		// An absent keyword pushes nothing, so the trail of a schema with nothing
+		// nested in it allocates nothing.
+		if sub == nil {
+			return
+		}
 		trail.Field(keyword)
 		walkSchemasTrail(sub, trail, visit)
 		trail.Pop()
@@ -153,6 +158,26 @@ func walkSchemasTrail(schema *parser.Schema, trail *docpath.Path, visit func(*pa
 
 	// Schema definitions
 	named("$defs", schema.Defs)
+}
+
+// walkSchemasHolding calls visit, with its path under base, for each schema in
+// schema and everything nested in it for which holds reports true when the walk
+// reaches it. Where holds is true of none before the walk, no trail is recorded,
+// so a holds that allocates nothing makes a schema with nothing to visit cost
+// nothing. visit may take keywords out of the schema it is given, and may add
+// only schemas for which holds is false.
+func walkSchemasHolding(schema *parser.Schema, base string, holds func(*parser.Schema) bool, visit func(s *parser.Schema, at string)) {
+	found := false
+	walkSchemas(schema, func(s *parser.Schema) { found = found || holds(s) })
+	if !found {
+		return
+	}
+	var trail docpath.Path
+	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
+		if holds(s) {
+			visit(s, trail.Under(base))
+		}
+	})
 }
 
 // walkSchemaRefs recursively walks a schema and rewrites all $ref values using the provided rewriter function.
