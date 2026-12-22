@@ -9,6 +9,7 @@ package converter
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -67,8 +68,10 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 // ignores and the output would apply, and reports each at its path. becomeLive
 // says why the output would apply them to a schema, or "" where it would not.
 // The annotations are kept: they refuse nothing either way. So is a keyword
-// holding a schema that a $ref elsewhere points into, since removing it would
-// leave that $ref naming nothing; it is reported as now applying.
+// holding a schema, or a boolean, that a $ref elsewhere points into, since
+// removing it would leave that $ref naming nothing; it is reported as now
+// applying. An additionalItems is kept only with the tuple in items that gives
+// it meaning, and keeps that tuple: without one the tuple rewrites remove it.
 //
 // A keyword that was meant to apply belongs in an allOf with the $ref, which
 // every version reads, and is not touched here.
@@ -85,14 +88,30 @@ func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *Conver
 		at := trail.Under(path)
 		source := sourceVersionName(result)
 		v := reflect.ValueOf(s).Elem()
+		named := func(k schemaKeyword) bool {
+			return holdsRefMark(k.index, v.Field(k.index)) || c.moved.namesBoolean(s, k.keyword)
+		}
+		_, tuple := schemautil.SchemaTuple(s.Items)
+		restNamed := tuple && slices.ContainsFunc(appliedRefSiblings(), func(k schemaKeyword) bool {
+			return k.keyword == fieldAdditionalItems && named(k)
+		})
 		for _, k := range appliedRefSiblings() {
 			field := v.Field(k.index)
 			if field.IsZero() {
 				continue
 			}
-			if holdsRefMark(k.index, field) {
+			keep := named(k)
+			since := "kept, since a $ref points into it"
+			switch {
+			case k.keyword == fieldAdditionalItems:
+				keep = restNamed
+			case k.keyword == fieldItems && !keep && restNamed:
+				keep = true
+				since = "kept with 'additionalItems', which a $ref points into and which says nothing without it"
+			}
+			if keep {
 				c.addIssueWithContext(result, at+"."+k.keyword,
-					fmt.Sprintf("'%s' beside a $ref kept, since a $ref points into it, so %s applies what OAS %s ignored", k.keyword, why, source),
+					fmt.Sprintf("'%s' beside a $ref %s, so %s applies what OAS %s ignored", k.keyword, since, why, source),
 					"Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply")
 				continue
 			}

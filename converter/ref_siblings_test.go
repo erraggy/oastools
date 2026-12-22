@@ -249,6 +249,271 @@ definitions:
 	}
 }
 
+// TestBooleanRefSiblingAPointerNamesIsKept checks that a keyword beside a $ref
+// whose boolean another $ref names is kept, as one holding a schema a $ref
+// names is, and that $ref still lands on it. An additionalItems is kept with
+// the tuple that gives it meaning.
+func TestBooleanRefSiblingAPointerNamesIsKept(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+		want *parser.Schema
+		// ref is the keyword of S that U names in the output.
+		ref     string
+		reports []string
+	}{
+		{
+			name: "items from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  S: {$ref: '#/definitions/X', items: false}
+  U: {$ref: '#/definitions/S/items'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", Items: false},
+			ref:  "items",
+			reports: []string{
+				"components.schemas.S.items|'items' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "items from OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {type: object}
+    S: {$ref: '#/components/schemas/X', items: false}
+    U: {$ref: '#/components/schemas/S/items'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", Items: false},
+			ref:  "items",
+			reports: []string{
+				"components.schemas.S.items|'items' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "additionalProperties from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  S: {$ref: '#/definitions/X', additionalProperties: false}
+  U: {$ref: '#/definitions/S/additionalProperties'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", AdditionalProperties: false},
+			ref:  "additionalProperties",
+			reports: []string{
+				"components.schemas.S.additionalProperties|'additionalProperties' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "additionalProperties from OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {type: object}
+    S: {$ref: '#/components/schemas/X', additionalProperties: false}
+    U: {$ref: '#/components/schemas/S/additionalProperties'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", AdditionalProperties: false},
+			ref:  "additionalProperties",
+			reports: []string{
+				"components.schemas.S.additionalProperties|'additionalProperties' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "unevaluatedItems from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  S: {$ref: '#/definitions/X', unevaluatedItems: false}
+  U: {$ref: '#/definitions/S/unevaluatedItems'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", UnevaluatedItems: false},
+			ref:  "unevaluatedItems",
+			reports: []string{
+				"components.schemas.S.unevaluatedItems|'unevaluatedItems' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "unevaluatedItems from OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {type: object}
+    S: {$ref: '#/components/schemas/X', unevaluatedItems: false}
+    U: {$ref: '#/components/schemas/S/unevaluatedItems'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", UnevaluatedItems: false},
+			ref:  "unevaluatedItems",
+			reports: []string{
+				"components.schemas.S.unevaluatedItems|'unevaluatedItems' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "unevaluatedProperties from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  S: {$ref: '#/definitions/X', unevaluatedProperties: true}
+  U: {$ref: '#/definitions/S/unevaluatedProperties'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", UnevaluatedProperties: true},
+			ref:  "unevaluatedProperties",
+			reports: []string{
+				"components.schemas.S.unevaluatedProperties|'unevaluatedProperties' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "unevaluatedProperties from OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {type: object}
+    S: {$ref: '#/components/schemas/X', unevaluatedProperties: true}
+    U: {$ref: '#/components/schemas/S/unevaluatedProperties'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", UnevaluatedProperties: true},
+			ref:  "unevaluatedProperties",
+			reports: []string{
+				"components.schemas.S.unevaluatedProperties|'unevaluatedProperties' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "additionalItems, which moves to items with the tuple beside it from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  S: {$ref: '#/definitions/X', items: [{type: string}], additionalItems: false}
+  U: {$ref: '#/definitions/S/additionalItems'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", PrefixItems: []*parser.Schema{{Type: "string"}}, Items: false},
+			ref:  "items",
+			reports: []string{
+				"components.schemas.S.additionalItems|'additionalItems' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+				"components.schemas.S.items|'items' beside a $ref kept with 'additionalItems', which a $ref points into and which says nothing without it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "additionalItems, which moves to items with the tuple beside it from OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {type: object}
+    S: {$ref: '#/components/schemas/X', items: [{type: string}], additionalItems: false}
+    U: {$ref: '#/components/schemas/S/additionalItems'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", PrefixItems: []*parser.Schema{{Type: "string"}}, Items: false},
+			ref:  "items",
+			reports: []string{
+				"components.schemas.S.additionalItems|'additionalItems' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+				"components.schemas.S.items|'items' beside a $ref kept with 'additionalItems', which a $ref points into and which says nothing without it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "additionalItems holding a schema, with the tuple beside it from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  S: {$ref: '#/definitions/X', items: [{type: string}], additionalItems: {type: integer}}
+  U: {$ref: '#/definitions/S/additionalItems'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", PrefixItems: []*parser.Schema{{Type: "string"}}, Items: &parser.Schema{Type: "integer"}},
+			ref:  "items",
+			reports: []string{
+				"components.schemas.S.additionalItems|'additionalItems' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+				"components.schemas.S.items|'items' beside a $ref kept with 'additionalItems', which a $ref points into and which says nothing without it, so OAS 3.1.0 applies what OAS 2.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+		{
+			name: "additionalItems holding a schema, with the tuple beside it from OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    X: {type: object}
+    S: {$ref: '#/components/schemas/X', items: [{type: string}], additionalItems: {type: integer}}
+    U: {$ref: '#/components/schemas/S/additionalItems'}
+`,
+			want: &parser.Schema{Ref: "#/components/schemas/X", PrefixItems: []*parser.Schema{{Type: "string"}}, Items: &parser.Schema{Type: "integer"}},
+			ref:  "items",
+			reports: []string{
+				"components.schemas.S.additionalItems|'additionalItems' beside a $ref kept, since a $ref points into it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+				"components.schemas.S.items|'items' beside a $ref kept with 'additionalItems', which a $ref points into and which says nothing without it, so OAS 3.1.0 applies what OAS 3.0 ignored | Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "3.1.0")
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, doc.Components.Schemas["S"])
+			assert.Equal(t, &parser.Schema{Ref: "#/components/schemas/S/" + tt.ref}, doc.Components.Schemas["U"])
+			var reports []string
+			for _, issue := range result.Issues {
+				if issue.Severity != SeverityInfo {
+					assert.Equal(t, SeverityWarning, issue.Severity)
+					reports = append(reports, issue.Path+"|"+issue.Message+" | "+issue.Context)
+				}
+			}
+			assert.Equal(t, tt.reports, reports)
+		})
+	}
+}
+
+// TestBooleanRefSiblingNoPointerNamesIsDropped checks that a $ref naming one
+// boolean beside a $ref, or the schema holding it, keeps no other keyword.
+func TestBooleanRefSiblingNoPointerNamesIsDropped(t *testing.T) {
+	result := convertSpec(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  S:
+    properties:
+      a: {$ref: '#/definitions/X', additionalProperties: false, unevaluatedProperties: false}
+      b: {$ref: '#/definitions/X', additionalProperties: false}
+  U: {$ref: '#/definitions/S/properties/a/additionalProperties'}
+  V: {$ref: '#/definitions/S/properties/b'}
+`, "3.1.0")
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	assert.Equal(t, map[string]*parser.Schema{
+		"a": {Ref: "#/components/schemas/X", AdditionalProperties: false},
+		"b": {Ref: "#/components/schemas/X"},
+	}, doc.Components.Schemas["S"].Properties)
+	for path, keyword := range map[string]string{
+		"components.schemas.S.properties.a.unevaluatedProperties": "unevaluatedProperties",
+		"components.schemas.S.properties.b.additionalProperties":  "additionalProperties",
+	} {
+		assert.Equal(t, []string{"'" + keyword + "' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it | Move it into an 'allOf' with the $ref if it is meant to apply"},
+			reportsAt(result, path))
+	}
+}
+
 // TestRefSiblingsKeepApplyingBelowOAS31 checks that a keyword an OAS 3.1 or
 // later source applies beside a $ref keeps applying in an OAS 3.0 or 2.0
 // output, which ignore it there, by moving the $ref into an allOf, and that
