@@ -1,0 +1,47 @@
+// schema_survey.go finds, in a walk a conversion makes anyway, which of the
+// passes over keywords and extensions have something to do, so that one with
+// nothing to do walks nothing.
+
+package converter
+
+import "github.com/erraggy/oastools/parser"
+
+// schemaSurvey says what a schema and everything nested in it hold.
+type schemaSurvey struct {
+	// refSibling is set for a $ref with a keyword beside it that
+	// appliedRefSiblings names.
+	refSibling bool
+	// oas2Extension is set, in a conversion from OAS 2.0, for an x-nullable,
+	// x-write-only or x-deprecated.
+	oas2Extension bool
+	// oas3Keyword is set, in a conversion to OAS 2.0, for a schema that
+	// extensionsFromOAS3Keywords has to change or report. A $ref with a keyword
+	// beside it is one, since wrapRefsBesideKeywords moves the $ref away from
+	// keywords that say nothing here until then.
+	oas3Keyword bool
+}
+
+// surveySchemas calls first, if there is one, for schema and everything nested
+// in it, and returns what each holds after that call. A pass that runs on the
+// strength of a survey may take out what a later pass would have found, never add
+// to it, so a survey can send a later pass to look for nothing but never skip one
+// that has something to do.
+func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*parser.Schema)) schemaSurvey {
+	fromOAS2 := result.SourceOASVersion < parser.OASVersion300
+	toOAS2 := result.TargetOASVersion < parser.OASVersion300
+	var held schemaSurvey
+	walkSchemas(schema, func(s *parser.Schema) {
+		if first != nil {
+			first(s)
+		}
+		sibling := holdsRefWithSibling(s)
+		held.refSibling = held.refSibling || sibling
+		if fromOAS2 {
+			held.oas2Extension = held.oas2Extension || holdsOAS2KeywordExtension(s)
+		}
+		if toOAS2 {
+			held.oas3Keyword = held.oas3Keyword || sibling || holdsOAS3KeywordToWrite(s, result.SourceOASVersion)
+		}
+	})
+	return held
+}

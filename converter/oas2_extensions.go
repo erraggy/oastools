@@ -49,7 +49,10 @@ func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schem
 // version has for it. Beside a $ref they are left as written unless
 // ApplyExtensionsBesideRef is set and one of them is true: false and a value
 // that is not a boolean say nothing for the option to apply.
-func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *ConversionResult, path string) {
+func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+	if !held.oas2Extension {
+		return
+	}
 	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
 	for _, p := range slices.Backward(found) {
 		if p.schema.Ref != "" && (!c.ApplyExtensionsBesideRef || !holdsTrueOAS2Extension(p.schema)) {
@@ -268,7 +271,10 @@ func (c *Converter) exampleFromExtension(extra *map[string]any, field *any, resu
 // extensionsFromOAS3Keywords writes, in schema and everything nested in it,
 // nullable, "null" in type, an anyOf of a schema and null, writeOnly and
 // deprecated as the extensions OAS 2.0 documents use for them.
-func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, result *ConversionResult, path string) {
+func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+	if !held.oas3Keyword {
+		return
+	}
 	c.writeAsExtensions(schemasHolding(schema, path, func(s *parser.Schema) bool {
 		return holdsOAS3KeywordToWrite(s, result.SourceOASVersion)
 	}), result)

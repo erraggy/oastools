@@ -1919,7 +1919,8 @@ components:
 }
 
 // TestExtensionPassSkipsOnlySchemasItLeavesAlone compares the pass that writes
-// OAS 3.x keywords as extensions with the same work done on every schema, over
+// OAS 3.x keywords as extensions, as the conversion to OAS 2.0 runs it after
+// moving each $ref that has keywords beside it, with the same work done on every schema, over
 // every pair of members an anyOf can hold from a small set, so a schema the pass
 // does not collect is one the work would have left alone and not reported.
 func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
@@ -1937,6 +1938,12 @@ func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
 		"string or null":           func() *parser.Schema { return &parser.Schema{Type: []any{"string", "null"}} },
 		"$ref":                     func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/O"} },
 		"$ref and nullable":        func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/O", Nullable: true} },
+		"$ref and a null type list": func() *parser.Schema {
+			return &parser.Schema{Ref: "#/components/schemas/O", Type: []any{"object", "null"}}
+		},
+		"$ref and an anyOf of a string and null": func() *parser.Schema {
+			return &parser.Schema{Ref: "#/components/schemas/O", AnyOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}}
+		},
 		"anyOf of a string and null": func() *parser.Schema {
 			return &parser.Schema{AnyOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}}
 		},
@@ -1951,6 +1958,7 @@ func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
 		"alone":           func() *parser.Schema { return &parser.Schema{} },
 		"beside a type":   func() *parser.Schema { return &parser.Schema{Type: "string"} },
 		"beside a const":  func() *parser.Schema { return &parser.Schema{Const: "a"} },
+		"beside a $ref":   func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/O"} },
 		"beside an allOf": func() *parser.Schema { return &parser.Schema{AllOf: []*parser.Schema{{Type: "string"}}} },
 	}
 	for _, source := range []parser.OASVersion{parser.OASVersion303, parser.OASVersion310} {
@@ -1964,8 +1972,11 @@ func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
 					}
 					c := New()
 					got, gotResult := build()
-					c.extensionsFromOAS3Keywords(got, gotResult, "S")
+					held := surveySchemas(got, gotResult, nil)
+					c.wrapRefsBesideKeywords(got, held, gotResult, "S")
+					c.extensionsFromOAS3Keywords(got, held, gotResult, "S")
 					want, wantResult := build()
+					c.wrapRefsBesideKeywords(want, schemaSurvey{refSibling: true}, wantResult, "S")
 					c.writeAsExtensions(schemasHolding(want, "S", func(*parser.Schema) bool { return true }), wantResult)
 					sortIssues(gotResult.Issues)
 					sortIssues(wantResult.Issues)

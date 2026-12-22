@@ -65,7 +65,8 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 // dropIgnoredRefSiblings removes, from each schema holding a $ref in schema and
 // everything nested in it, the keywords beside the $ref that the source version
 // ignores and the output would apply, and reports each at its path. whyApplied
-// says why the output would apply them to a schema, or "" where it would not.
+// says why the output would apply them to a schema, or "" where it would not,
+// and is nil where the output applies none.
 // The annotations are kept: they refuse nothing either way. So is a keyword
 // holding a schema, or a boolean, that a $ref elsewhere points into, since
 // removing it would leave that $ref naming nothing; it is reported as now
@@ -75,7 +76,10 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 //
 // A keyword that was meant to apply belongs in an allOf with the $ref, which
 // every version reads, and is not touched here.
-func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, result *ConversionResult, path string, whyApplied func(*parser.Schema) string) {
+func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string, whyApplied func(*parser.Schema) string) {
+	if !held.refSibling || whyApplied == nil {
+		return
+	}
 	applied := func(s *parser.Schema) bool { return holdsRefWithSibling(s) && whyApplied(s) != "" }
 	walkSchemasHolding(schema, path, applied, func(s *parser.Schema, at string) {
 		why := whyApplied(s)
@@ -154,8 +158,8 @@ func holdsRefMark(index int, value reflect.Value) bool {
 // beside a $ref, as the OAS 3.1 or later source applied it. The $ref is
 // appended to any allOf already there, so a $ref into one of its members keeps
 // its position. Any other $ref is left as it is.
-func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, result *ConversionResult, path string) {
-	if !c.isOAS31OrLater(result.SourceOASVersion) {
+func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+	if !held.refSibling || !c.isOAS31OrLater(result.SourceOASVersion) {
 		return
 	}
 	walkSchemasHolding(schema, path, holdsRefWithSibling, func(s *parser.Schema, at string) {
@@ -187,17 +191,26 @@ func moveRefIntoAllOf(s *parser.Schema) string {
 // reading, and the output omits it. An exclusive bound written false is one,
 // since the field holds the false.
 //
+// It runs on every $ref of a document, so it names the fields rather than
+// reading them by reflection.
+//
 // The builder's wrapRef answers a different question: it wraps for any keyword
 // beside the $ref, extensions included, and puts the $ref first, since the
 // schema it builds holds no deep $ref whose position it has to keep.
 func hasAppliedRefSibling(s *parser.Schema) bool {
-	v := reflect.ValueOf(s).Elem()
-	for _, k := range appliedRefSiblings() {
-		if !v.Field(k.index).IsZero() {
-			return true
-		}
-	}
-	return false
+	return s.Type != nil || s.Enum != nil || s.Const != nil || s.Format != "" || s.Pattern != "" ||
+		s.MultipleOf != nil || s.Maximum != nil || s.Minimum != nil ||
+		s.ExclusiveMaximum != nil || s.ExclusiveMinimum != nil ||
+		s.MaxLength != nil || s.MinLength != nil || s.MaxItems != nil || s.MinItems != nil ||
+		s.MaxContains != nil || s.MinContains != nil || s.MaxProperties != nil || s.MinProperties != nil ||
+		s.UniqueItems || s.ReadOnly || s.WriteOnly || s.Deprecated ||
+		s.Items != nil || s.PrefixItems != nil || s.AdditionalItems != nil || s.UnevaluatedItems != nil || s.Contains != nil ||
+		s.Properties != nil || s.PatternProperties != nil || s.PropertyNames != nil ||
+		s.AdditionalProperties != nil || s.UnevaluatedProperties != nil ||
+		s.Required != nil || s.DependentRequired != nil || s.DependentSchemas != nil ||
+		s.AllOf != nil || s.AnyOf != nil || s.OneOf != nil || s.Not != nil ||
+		s.If != nil || s.Then != nil || s.Else != nil ||
+		s.DynamicRef != "" || s.CollectionFormat != ""
 }
 
 // sourceVersionName is the source version as an issue names it: 2.0 or 3.0.
@@ -217,15 +230,17 @@ func refSiblingsApplyAtTarget(result *ConversionResult) func(*parser.Schema) str
 // whyOAS2RefSiblingsApply says why a conversion of an OAS 2.0 source applies
 // what it ignored beside a $ref: every keyword at a 3.1 or later target, and at
 // 3.0 those beside a $ref that an extension read as applying moves into an
-// anyOf or an allOf, which leaves them standing alone.
+// anyOf or an allOf, which leaves them standing alone. It is nil at 3.0 where no
+// extension is read that way.
 func (c *Converter) whyOAS2RefSiblingsApply(result *ConversionResult) func(*parser.Schema) string {
 	if c.isOAS31OrLater(result.TargetOASVersion) {
 		return refSiblingsApplyAtTarget(result)
 	}
+	if !c.ApplyExtensionsBesideRef {
+		return nil
+	}
 	return func(s *parser.Schema) string {
 		switch {
-		case !c.ApplyExtensionsBesideRef:
-			return ""
 		case s.Extra[schemautil.ExtensionNullable] == true:
 			return "the 'anyOf' that 'x-nullable: true' becomes"
 		case s.Extra[schemautil.ExtensionWriteOnly] == true || s.Extra[schemautil.ExtensionDeprecated] == true:

@@ -162,16 +162,9 @@ func walkSchemasTrail(schema *parser.Schema, trail *docpath.Path, visit func(*pa
 
 // walkSchemasHolding calls visit, with its path under base, for each schema in
 // schema and everything nested in it for which holds reports true when the walk
-// reaches it. Where holds is true of none before the walk, no trail is recorded,
-// so a holds that allocates nothing makes a schema with nothing to visit cost
-// nothing. visit may take keywords out of the schema it is given, and may add
+// reaches it. visit may take keywords out of the schema it is given, and may add
 // only schemas for which holds is false.
 func walkSchemasHolding(schema *parser.Schema, base string, holds func(*parser.Schema) bool, visit func(s *parser.Schema, at string)) {
-	found := false
-	walkSchemas(schema, func(s *parser.Schema) { found = found || holds(s) })
-	if !found {
-		return
-	}
 	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
 		if holds(s) {
@@ -182,24 +175,28 @@ func walkSchemasHolding(schema *parser.Schema, base string, holds func(*parser.S
 
 // walkSchemaRefs recursively walks a schema and rewrites all $ref values using the provided rewriter function.
 func walkSchemaRefs(schema *parser.Schema, rewrite refRewriter) {
-	walkSchemas(schema, func(s *parser.Schema) {
-		if s.Ref != "" {
-			s.Ref = rewrite(s.Ref)
-		}
+	walkSchemas(schema, func(s *parser.Schema) { rewriteOwnRefs(s, rewrite) })
+}
 
-		// Discriminator mapping values are schema refs too
-		if s.Discriminator != nil {
-			for key, ref := range s.Discriminator.Mapping {
-				s.Discriminator.Mapping[key] = rewrite(ref)
-			}
-			// defaultMapping (OAS 3.2+) is a schema ref on the same terms. Left
-			// alone, a downconvert would emit an OAS 2.0 document whose fallback
-			// still points into #/components/schemas/.
-			if s.Discriminator.DefaultMapping != "" {
-				s.Discriminator.DefaultMapping = rewrite(s.Discriminator.DefaultMapping)
-			}
+// rewriteOwnRefs rewrites the $ref values s itself holds, and those of nothing
+// nested in it.
+func rewriteOwnRefs(s *parser.Schema, rewrite refRewriter) {
+	if s.Ref != "" {
+		s.Ref = rewrite(s.Ref)
+	}
+
+	// Discriminator mapping values are schema refs too
+	if s.Discriminator != nil {
+		for key, ref := range s.Discriminator.Mapping {
+			s.Discriminator.Mapping[key] = rewrite(ref)
 		}
-	})
+		// defaultMapping (OAS 3.2+) is a schema ref on the same terms. Left
+		// alone, a downconvert would emit an OAS 2.0 document whose fallback
+		// still points into #/components/schemas/.
+		if s.Discriminator.DefaultMapping != "" {
+			s.Discriminator.DefaultMapping = rewrite(s.Discriminator.DefaultMapping)
+		}
+	}
 }
 
 // rewriteSchemaRefsOAS2ToOAS3With recursively rewrites all $ref values in a schema from OAS 2.0 to OAS 3.x format.

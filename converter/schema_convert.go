@@ -36,16 +36,18 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	// Deep copy to avoid mutations
 	converted := schema.DeepCopy()
 
-	// Rewrite all $ref paths from OAS 2.0 to OAS 3.x format
-	rewriteSchemaRefsOAS2ToOAS3With(converted, c.oas2RefRewriter())
-
-	// Promote the OAS 2.0 bare-string discriminator to the OAS 3.x object form
-	discriminatorToObjectForm(converted)
+	// Rewrite all $ref paths from OAS 2.0 to OAS 3.x format, and promote the
+	// OAS 2.0 bare-string discriminator to the OAS 3.x object form
+	rewrite := c.oas2RefRewriter()
+	held := surveySchemas(converted, result, func(s *parser.Schema) {
+		rewriteOwnRefs(s, rewrite)
+		discriminatorToObjectForm(s)
+	})
 
 	// Before the tuple rewrite, so paths name what was written, and the keywords
 	// beside a $ref first, since an x-nullable rewrite can move the $ref.
-	c.dropIgnoredRefSiblings(converted, result, path, c.whyOAS2RefSiblingsApply(result))
-	c.keywordsFromOAS2Extensions(converted, result, path)
+	c.dropIgnoredRefSiblings(converted, held, result, path, c.whyOAS2RefSiblingsApply(result))
+	c.keywordsFromOAS2Extensions(converted, held, result, path)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
 
@@ -73,28 +75,32 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 // still decodes one, because these fields are `any` and it is permissive, which
 // is how such values reach a conversion at all.
 func dropArrayValuedSchemaOrBool(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
-	walkSchemas(schema, func(s *parser.Schema) {
-		drop := func(field string, value any) (any, bool) {
-			arr, ok := value.([]*parser.Schema)
-			if !ok {
-				return value, false
-			}
-			c.addIssueWithContext(result, path,
-				fmt.Sprintf("Schema holds a %d element array in '%s', which no OAS version accepts there; dropped", len(arr), field),
-				fmt.Sprintf("'%s' takes a schema or a boolean in every JSON Schema dialect the OAS versions use. Describe the constraint with a single schema", field))
-			return nil, true
-		}
+	walkSchemas(schema, func(s *parser.Schema) { dropOwnArrayValues(c, s, result, path) })
+}
 
-		if v, dropped := drop(fieldAdditionalProperties, s.AdditionalProperties); dropped {
-			s.AdditionalProperties = v
+// dropOwnArrayValues is dropArrayValuedSchemaOrBool for s alone, and nothing
+// nested in it.
+func dropOwnArrayValues(c *Converter, s *parser.Schema, result *ConversionResult, path string) {
+	drop := func(field string, value any) (any, bool) {
+		arr, ok := value.([]*parser.Schema)
+		if !ok {
+			return value, false
 		}
-		if v, dropped := drop(fieldUnevaluatedItems, s.UnevaluatedItems); dropped {
-			s.UnevaluatedItems = v
-		}
-		if v, dropped := drop(fieldUnevaluatedProperties, s.UnevaluatedProperties); dropped {
-			s.UnevaluatedProperties = v
-		}
-	})
+		c.addIssueWithContext(result, path,
+			fmt.Sprintf("Schema holds a %d element array in '%s', which no OAS version accepts there; dropped", len(arr), field),
+			fmt.Sprintf("'%s' takes a schema or a boolean in every JSON Schema dialect the OAS versions use. Describe the constraint with a single schema", field))
+		return nil, true
+	}
+
+	if v, dropped := drop(fieldAdditionalProperties, s.AdditionalProperties); dropped {
+		s.AdditionalProperties = v
+	}
+	if v, dropped := drop(fieldUnevaluatedItems, s.UnevaluatedItems); dropped {
+		s.UnevaluatedItems = v
+	}
+	if v, dropped := drop(fieldUnevaluatedProperties, s.UnevaluatedProperties); dropped {
+		s.UnevaluatedProperties = v
+	}
 }
 
 // tupleToPrefixItems rewrites the OAS 2.0 tuple spelling of `items` into the one
@@ -294,15 +300,13 @@ func uniformTupleElement(s *parser.Schema, tuple []*parser.Schema, moved *movedR
 	}
 }
 
-// discriminatorToObjectForm clears StringForm on every discriminator in the
-// schema tree so they serialize as OAS 3.x objects. The property name carries
-// over unchanged; only the spelling differs between dialects.
-func discriminatorToObjectForm(schema *parser.Schema) {
-	walkSchemas(schema, func(s *parser.Schema) {
-		if s.Discriminator != nil {
-			s.Discriminator.StringForm = false
-		}
-	})
+// discriminatorToObjectForm clears StringForm on the discriminator s itself
+// holds, so it serializes as an OAS 3.x object. The property name carries over
+// unchanged; only the spelling differs between dialects.
+func discriminatorToObjectForm(s *parser.Schema) {
+	if s.Discriminator != nil {
+		s.Discriminator.StringForm = false
+	}
 }
 
 // discriminatorToStringForm sets StringForm on every discriminator in the
@@ -479,14 +483,14 @@ func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 	converted := schema.DeepCopy()
 
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format on the deep copy
-	rewriteSchemaRefsOAS3ToOAS2(converted)
+	held := surveySchemas(converted, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewriteRefOAS3ToOAS2) })
 
 	// Before the extensions are written, so a writeOnly, readOnly or deprecated
 	// beside a $ref is moved with it and becomes an extension OAS 2.0 reads,
 	// and before the tuple rewrite, so paths name what was written.
-	c.wrapRefsBesideKeywords(converted, result, path)
+	c.wrapRefsBesideKeywords(converted, held, result, path)
 	if !inline {
-		c.extensionsFromOAS3Keywords(converted, result, path)
+		c.extensionsFromOAS3Keywords(converted, held, result, path)
 	}
 
 	// Demote the OAS 3.x discriminator object to the OAS 2.0 bare-string form

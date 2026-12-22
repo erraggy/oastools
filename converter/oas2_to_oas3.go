@@ -330,7 +330,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		propPath := fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name)
 		c.leaveOutTargetFields(propSchema.Extra, parser.Declares[parser.Schema], result,
 			propPath, "an OAS 2.0 formData parameter", "the Schema Object")
-		c.keywordsFromOAS2Extensions(propSchema, result, propPath)
+		c.keywordsFromOAS2Extensions(propSchema, surveySchemas(propSchema, result, nil), result, propPath)
 		c.exampleFromExtension(&propSchema.Extra, &propSchema.Example, result, propPath)
 		schema.Properties[param.Name] = propSchema
 		if param.Required {

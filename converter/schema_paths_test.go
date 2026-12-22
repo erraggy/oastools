@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -35,13 +36,15 @@ func TestSchemaPassesWritePathsOnlyForIssues(t *testing.T) {
 		{
 			name: "OAS 2.0 extensions to keywords",
 			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
-				c.keywordsFromOAS2Extensions(schema, result, "definitions.Clean")
+				result.SourceOASVersion, result.TargetOASVersion = parser.OASVersion20, parser.OASVersion303
+				c.keywordsFromOAS2Extensions(schema, surveySchemas(schema, result, nil), result, "definitions.Clean")
 			},
 		},
 		{
 			name: "keywords to OAS 2.0 extensions",
 			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
-				c.extensionsFromOAS3Keywords(schema, result, "components.schemas.Clean")
+				result.TargetOASVersion = parser.OASVersion20
+				c.extensionsFromOAS3Keywords(schema, surveySchemas(schema, result, nil), result, "components.schemas.Clean")
 			},
 		},
 	}
@@ -210,7 +213,7 @@ components:
 var siblingAndExtensionPasses = []struct {
 	name           string
 	source, target parser.OASVersion
-	pass           func(c *Converter, schema *parser.Schema, result *ConversionResult, path string)
+	pass           func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string)
 	changes        func() *parser.Schema
 	// below is where the change is reported, under the schema's path.
 	below string
@@ -230,8 +233,8 @@ var siblingAndExtensionPasses = []struct {
 	{
 		name:   "keywords beside a $ref from OAS 3.0 to 3.1",
 		source: parser.OASVersion303, target: parser.OASVersion310,
-		pass: func(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
-			c.dropIgnoredRefSiblings(schema, result, path, refSiblingsApplyAtTarget(result))
+		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+			c.dropIgnoredRefSiblings(schema, held, result, path, refSiblingsApplyAtTarget(result))
 		},
 		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
 		below:   ".minLength",
@@ -239,8 +242,8 @@ var siblingAndExtensionPasses = []struct {
 	{
 		name:   "keywords beside a $ref from OAS 2.0 to 3.1",
 		source: parser.OASVersion20, target: parser.OASVersion310,
-		pass: func(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
-			c.dropIgnoredRefSiblings(schema, result, path, c.whyOAS2RefSiblingsApply(result))
+		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+			c.dropIgnoredRefSiblings(schema, held, result, path, c.whyOAS2RefSiblingsApply(result))
 		},
 		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
 		below:   ".minLength",
@@ -263,7 +266,7 @@ func TestSiblingAndExtensionPassesReachEverySchemaKeyword(t *testing.T) {
 					SourceVersion: tt.source.String(), SourceOASVersion: tt.source,
 					TargetVersion: tt.target.String(), TargetOASVersion: tt.target,
 				}
-				tt.pass(New(), kc.root, result, "root")
+				tt.pass(New(), kc.root, surveySchemas(kc.root, result, nil), result, "root")
 				require.Len(t, result.Issues, 1)
 				assert.Equal(t, kc.want+tt.below, result.Issues[0].Path)
 				assert.NotEqual(t, tt.changes(), kc.child)
@@ -316,7 +319,7 @@ func TestSiblingAndExtensionPassesCostNothingWithNothingToChange(t *testing.T) {
 				}
 				allocs := testing.AllocsPerRun(10, func() {
 					for _, root := range roots {
-						tt.pass(c, root, result, "root")
+						tt.pass(c, root, surveySchemas(root, result, nil), result, "root")
 					}
 				})
 				require.Empty(t, result.Issues)
@@ -337,4 +340,39 @@ func TestWalkSchemasTrailCostsNothingForALeaf(t *testing.T) {
 	})
 	assert.Positive(t, visited)
 	assert.Zero(t, allocs)
+}
+
+// hasAppliedRefSibling names the fields that appliedRefSiblings finds by
+// reflection, so each field of parser.Schema is set alone and the two compared.
+// A slice or map is set to an empty one, which is written and so counts.
+func TestHasAppliedRefSiblingNamesEveryField(t *testing.T) {
+	applied := make(map[int]bool)
+	for _, k := range appliedRefSiblings() {
+		applied[k.index] = true
+	}
+	require.NotEmpty(t, applied)
+	schemaType := reflect.TypeFor[parser.Schema]()
+	for i := range schemaType.NumField() {
+		t.Run(schemaType.Field(i).Name, func(t *testing.T) {
+			var s parser.Schema
+			field := reflect.ValueOf(&s).Elem().Field(i)
+			switch field.Kind() {
+			case reflect.String:
+				field.SetString("a")
+			case reflect.Bool:
+				field.SetBool(true)
+			case reflect.Interface:
+				field.Set(reflect.ValueOf(false))
+			case reflect.Pointer:
+				field.Set(reflect.New(field.Type().Elem()))
+			case reflect.Slice:
+				field.Set(reflect.MakeSlice(field.Type(), 0, 0))
+			case reflect.Map:
+				field.Set(reflect.MakeMap(field.Type()))
+			default:
+				require.Fail(t, "no value to set", "field kind %s", field.Kind())
+			}
+			assert.Equal(t, applied[i], hasAppliedRefSibling(&s))
+		})
+	}
 }
