@@ -514,6 +514,26 @@ definitions:
 	}
 }
 
+// TestAdditionalItemsWithoutATupleIsNotReportedAsKept checks that an
+// additionalItems beside a $ref with no tuple to follow, which the output does
+// not hold, is reported as dropped though another $ref names it.
+func TestAdditionalItemsWithoutATupleIsNotReportedAsKept(t *testing.T) {
+	result := convertSpec(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  X: {type: object}
+  B: {$ref: '#/definitions/X', additionalItems: false}
+  S: {$ref: '#/definitions/X', additionalItems: {type: integer}}
+  U: {$ref: '#/definitions/B/additionalItems'}
+  V: {$ref: '#/definitions/S/additionalItems'}
+`, "3.1.0")
+	for _, name := range []string{"B", "S"} {
+		assert.Equal(t, []string{"'additionalItems' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it | Move it into an 'allOf' with the $ref if it is meant to apply"},
+			reportsAt(result, "components.schemas."+name+".additionalItems"))
+	}
+}
+
 // TestRefSiblingsKeepApplyingBelowOAS31 checks that a keyword an OAS 3.1 or
 // later source applies beside a $ref keeps applying in an OAS 3.0 or 2.0
 // output, which ignore it there, by moving the $ref into an allOf, and that
