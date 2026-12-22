@@ -580,10 +580,12 @@ func TestSortIssuesBreaksTiesOnEveryField(t *testing.T) {
 	assert.Equal(t, map[string]int{fields(want): 50}, seen)
 }
 
-// TestIssueOrderIsTheSameOnEveryRun checks that converting one document gives
-// the same issues in the same order every time, though the document holds its
-// components, paths, response codes, headers and properties in maps.
-func TestIssueOrderIsTheSameOnEveryRun(t *testing.T) {
+// TestConversionIsTheSameOnEveryRun checks that converting one document gives
+// the same issues in the same order, and the same document, every time, though
+// it holds its components, paths, response codes, headers and properties in
+// maps. The document is compared as well because the issues are sorted at the
+// end, which hides the order a list in the output was filled in.
+func TestConversionIsTheSameOnEveryRun(t *testing.T) {
 	tests := []struct {
 		name    string
 		spec    string
@@ -666,11 +668,20 @@ paths:
     additionalOperations:
       PURGE: {responses: {"200": {description: ok}}}
       LINK: {responses: {"200": {description: ok}}}
+  /e: {$ref: '#/components/pathItems/Shared'}
+  /f: {$ref: '#/components/pathItems/Shared'}
+  /g:
+    post:
+      security: [{'#/components/securitySchemes/oa': [write], '#/components/securitySchemes/o%61': [read]}]
+      requestBody: {content: {application/xml: {schema: {type: string}}, text/csv: {schema: {type: string}}}}
+      responses: {"200": {description: ok}}
   /b:
     get:
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/A'}}}}
 components:
+  pathItems:
+    Shared: {get: {operationId: shared, responses: {"200": {description: ok}}}}
   headers:
     A: {schema: {type: string}, deprecated: true}
     B: {schema: {type: string}, deprecated: true}
@@ -686,10 +697,11 @@ components:
     C: {type: [integer, "null"]}
   responses:
     R1: {description: r, content: {application/json: {schema: {type: [string, "null"]}}}}
-    R2: {description: r, content: {application/json: {schema: {type: [string, "null"]}}}}
+    R2: {description: r, content: {text/plain: {schema: {type: [string, "null"]}}}}
   securitySchemes:
     s1: {type: http, scheme: bearer}
     s2: {type: http, scheme: digest}
+    oa: {type: oauth2, flows: {implicit: {authorizationUrl: 'https://example.com/a', scopes: {read: r, write: w}}}}
 `,
 			targets: []string{"2.0", "3.0.3"},
 		},
@@ -697,19 +709,16 @@ components:
 	for _, tt := range tests {
 		for _, target := range tt.targets {
 			t.Run(tt.name+" to "+target, func(t *testing.T) {
-				var first []ConversionIssue
-				for i := range 20 {
+				outcomes := make(map[string]int)
+				for range 50 {
 					parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
 					require.NoError(t, err)
 					res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(target))
 					require.NoError(t, err)
-					if i == 0 {
-						first = res.Issues
-						require.Greater(t, len(first), 1)
-						continue
-					}
-					require.Equal(t, first, res.Issues, "run %d", i)
+					require.Greater(t, len(res.Issues), 1)
+					outcomes[documentText(t, res.Issues)+documentText(t, res.Document)]++
 				}
+				assert.Len(t, outcomes, 1)
 			})
 		}
 	}

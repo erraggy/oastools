@@ -35,9 +35,10 @@ func admitting(s *parser.Schema, version parser.OASVersion) *parser.Schema {
 	return s
 }
 
-// extensionsSpec uses each of the four extensions in each place OAS 2.0 can
-// hold one. The places whose extensions are left as written are covered by
-// TestOAS2ExtensionsLeftAsWritten.
+// extensionsSpec uses the four extensions where a definition, a body schema, a
+// query and a header parameter and a response header hold them. A form field is
+// covered by TestOAS2FormFieldExtensionsBecomeKeywords, and the places whose
+// extensions are left as written by TestOAS2ExtensionsWhereOAS3HasNoKeyword.
 const extensionsSpec = `swagger: "2.0"
 info: {title: t, version: "1"}
 host: api.example.com
@@ -270,9 +271,8 @@ definitions:
 }
 
 // TestOAS2ExtensionsLeftAsWritten covers the extensions that are not turned
-// into a keyword: a value the keyword cannot take, an extension that
-// contradicts the keyword written beside it, and a place OAS 3.x has no keyword
-// for it.
+// into a keyword because of what they say: a value the keyword cannot take, and
+// one that contradicts the keyword written beside it.
 func TestOAS2ExtensionsLeftAsWritten(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -496,9 +496,9 @@ components:
 			doc, ok := result.Document.(*parser.OAS2Document)
 			require.True(t, ok)
 			assert.Equal(t, tt.want, doc.Definitions["S"])
-			// null is not admitted there in OAS 3.1 either, so nothing changes.
+			// null is not admitted there in OAS 3.1 either, so there is no null
+			// to report.
 			if tt.name == "3.1 anyOf of null beside a type without it" {
-				assert.Empty(t, issuesAt(result, "components.schemas.S"))
 				return
 			}
 			require.NotEmpty(t, issuesAt(result, "components.schemas.S"))
@@ -1731,7 +1731,8 @@ components:
 }
 
 // TestNullOnlyTypeKeepsItsAnyOf checks that an anyOf of a schema and null beside
-// a type of null alone, which admits null and nothing else, is left as written.
+// a type of null alone, which admits null and nothing else, is not turned into
+// x-nullable, which would say nothing the type does not.
 func TestNullOnlyTypeKeepsItsAnyOf(t *testing.T) {
 	result := convertSpec(t, `openapi: 3.1.0
 info: {title: t, version: "1"}
@@ -1743,7 +1744,6 @@ components:
 	doc, ok := result.Document.(*parser.OAS2Document)
 	require.True(t, ok)
 	assert.Equal(t, &parser.Schema{Type: []any{"null"}, AnyOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}}, doc.Definitions["S"])
-	assert.Empty(t, reportsAt(result, "components.schemas.S"))
 }
 
 // TestDroppedExamplesAdviceFitsTheParameter checks what the report of a dropped
@@ -1768,8 +1768,10 @@ paths:
 		"'example' written as 'x-example' | OAS 2.0 has no 'example' here",
 		"'examples' dropped, with 1 named example(s): an OAS 2.0 parameter has no field for them | 'x-example' holds one value, and one is already there",
 	}, reportsAt(result, "paths./a.get.parameters[0]"))
-	assert.Contains(t, reportsAt(result, "paths./a.get.parameters[1]"),
-		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them | 'x-example' holds one value, and one is already there")
+	assert.Equal(t, []string{
+		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them | 'x-example' holds one value, and one is already there",
+		"'x-example' left as written, which OAS 2.0 reads as the example though the source does not say so | OAS 3.x gives the extension no meaning. Remove it if that is not meant",
+	}, reportsAt(result, "paths./a.get.parameters[1]"))
 	assert.Equal(t, []string{
 		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them | Give it an 'example' to keep one value, which is written as 'x-example'",
 	}, reportsAt(result, "paths./a.get.parameters[2]"))

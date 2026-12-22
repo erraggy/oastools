@@ -95,7 +95,8 @@ components:
 
 // TestRefSiblingsAdmitWhatTheSourceDid sends the same request bodies to
 // httpvalidator against an OAS 2.0 document with keywords beside a $ref and
-// against each conversion of it.
+// against each conversion of it. httpvalidator ignores a keyword beside a $ref
+// at every version, so the converted schemas are compared too.
 func TestRefSiblingsAdmitWhatTheSourceDid(t *testing.T) {
 	const spec = `swagger: "2.0"
 info: {title: t, version: "1"}
@@ -145,7 +146,22 @@ definitions:
 	assert.Equal(t, []bool{true, true, false, true, true, false, true, true, false}, want)
 	for _, target := range oas3Targets {
 		t.Run(target.name, func(t *testing.T) {
-			assert.Equal(t, want, admits(t, documentText(t, convertSpec(t, spec, target.name).Document)))
+			result := convertSpec(t, spec, target.name)
+			assert.Equal(t, want, admits(t, documentText(t, result.Document)))
+
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			body := func(path string) *parser.Schema {
+				return doc.Paths[path].Post.RequestBody.Content["application/json"].Schema
+			}
+			minimum := &parser.Schema{Ref: "#/components/schemas/Str"}
+			enum := &parser.Schema{Ref: "#/components/schemas/Str"}
+			if target.version < parser.OASVersion310 {
+				// OAS 3.0 ignores them beside a $ref, as OAS 2.0 does.
+				minimum.MinLength, enum.Enum = new(3), []any{"zz"}
+			}
+			assert.Equal(t, minimum, body("/min"))
+			assert.Equal(t, enum, body("/enum"))
 		})
 	}
 }

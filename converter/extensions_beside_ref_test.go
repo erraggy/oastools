@@ -186,7 +186,8 @@ func TestExtensionsBesideRefApplyWhenAsked(t *testing.T) {
 
 // TestExtensionsBesideRefDefaultKeepsMeaning sends the same request bodies to
 // httpvalidator against the source and each conversion under the default,
-// which leaves what OAS 2.0 ignores ignored.
+// which leaves what OAS 2.0 ignores ignored. httpvalidator ignores a keyword
+// beside a $ref at every version, so the schema with one is compared too.
 func TestExtensionsBesideRefDefaultKeepsMeaning(t *testing.T) {
 	bodies := []string{`null`, `"a"`, `"abc"`, `1`, `{}`, `{"p": null}`, `{"p": "a"}`, `{"p": 1}`, `[]`, `[null]`, `["a"]`, `[1]`}
 	paths := []string{"/body", "/props", "/items", "/addl", "/sib"}
@@ -212,8 +213,14 @@ func TestExtensionsBesideRefDefaultKeepsMeaning(t *testing.T) {
 	want := admits(t, extensionsBesideRefSpec)
 	for _, target := range []string{"3.0.3", "3.1.0", "3.2.0"} {
 		t.Run(target, func(t *testing.T) {
-			result, _ := convertBesideRef(t, false, target)
+			result, schemas := convertBesideRef(t, false, target)
 			assert.Equal(t, want, admits(t, documentText(t, result.Document)))
+			sib := &parser.Schema{Ref: "#/components/schemas/Str", Extra: map[string]any{"x-nullable": true}}
+			if target == "3.0.3" {
+				// OAS 3.0 ignores minLength beside a $ref, as OAS 2.0 does.
+				sib.MinLength = new(3)
+			}
+			assert.Equal(t, sib, schemas["Sib"])
 		})
 	}
 }
