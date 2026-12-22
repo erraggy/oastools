@@ -94,8 +94,8 @@ issues: critical 0  warning 19  info 874
   1 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   1 x warning paths: Parameter items has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
   1 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  1 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
-  sha256 of all 893 lines d60558c5780ec0d7bfd7414142d3262ca7394f29eb8b88a44539e6925a776f3c
+  1 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
+  sha256 of all 893 lines 002aa9b80a989f9593196ccc159f02ea3ee44365b95553898fe8066802ced756
 output sha256 f0aba36715303d731285b8f19b34fb67bf10a5bc8b721bd8733f2f54eae99752
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
