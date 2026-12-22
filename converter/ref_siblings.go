@@ -158,8 +158,14 @@ func (c *Converter) extensionSets(s *parser.Schema, keyword string, result *Conv
 func holdsRefMark(index int, value reflect.Value) bool {
 	var holder parser.Schema
 	reflect.ValueOf(&holder).Elem().Field(index).Set(value)
+	return holdsRefMarkWithin(&holder)
+}
+
+// holdsRefMarkWithin reports whether a $ref of this conversion points to schema
+// or to a schema nested in it.
+func holdsRefMarkWithin(schema *parser.Schema) bool {
 	found := false
-	walkSchemas(&holder, func(s *parser.Schema) {
+	walkSchemas(schema, func(s *parser.Schema) {
 		found = found || hasRefMark(s.Extra)
 	})
 	return found

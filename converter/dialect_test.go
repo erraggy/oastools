@@ -966,3 +966,170 @@ components:
 		})
 	}
 }
+
+// TestFeaturesARefPointsToBesideARefAreReported checks that a schema in a
+// keyword an ignoring dialect or version leaves beside a $ref is checked for what
+// OAS 2.0 lacks where another $ref points to it or into it, and not otherwise,
+// on every run.
+func TestFeaturesARefPointsToBesideARefAreReported(t *testing.T) {
+	const feature = "Schema uses 'contains' which is OAS 3.1+ (JSON Schema 2020-12)"
+	tests := []struct {
+		name, spec string
+		want       []string
+	}{
+		{
+			name: "draft-07",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      contains: {type: string}
+      properties:
+        p: {type: array, contains: {type: string}}
+        q: {type: object, properties: {r: {type: array, contains: {type: string}}}}
+        s: {type: array, contains: {type: string}}
+        t: {$ref: '#/components/schemas/Str', contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/p'}
+    C: {$ref: '#/components/schemas/A/properties/q/properties/r'}
+    D: {$ref: '#/components/schemas/A/properties/t'}
+`,
+			want: []string{
+				"components.schemas.A.properties.p",
+				"components.schemas.A.properties.q.properties.r",
+			},
+		},
+		{
+			name: "OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      contains: {type: string}
+      properties:
+        p: {type: array, contains: {type: string}}
+        q: {type: object, properties: {r: {type: array, contains: {type: string}}}}
+        s: {type: array, contains: {type: string}}
+        t: {$ref: '#/components/schemas/Str', contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/p'}
+    C: {$ref: '#/components/schemas/A/properties/q/properties/r'}
+    D: {$ref: '#/components/schemas/A/properties/t'}
+`,
+			want: []string{
+				"components.schemas.A.properties.p",
+				"components.schemas.A.properties.q.properties.r",
+			},
+		},
+		{
+			name: "draft-07 with nothing pointing in",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      contains: {type: string}
+      properties:
+        p: {type: array, contains: {type: string}}
+        q: {type: object, properties: {r: {type: array, contains: {type: string}}}}
+        s: {type: array, contains: {type: string}}
+        t: {$ref: '#/components/schemas/Str', contains: {type: string}}
+`,
+		},
+		{
+			name: "OAS 3.0 with nothing pointing in",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      contains: {type: string}
+      properties:
+        p: {type: array, contains: {type: string}}
+        q: {type: object, properties: {r: {type: array, contains: {type: string}}}}
+        s: {type: array, contains: {type: string}}
+        t: {$ref: '#/components/schemas/Str', contains: {type: string}}
+`,
+		},
+		{
+			name: "a dialect not known",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      contains: {type: string}
+      properties:
+        p: {type: array, contains: {type: string}}
+        q: {type: object, properties: {r: {type: array, contains: {type: string}}}}
+        s: {type: array, contains: {type: string}}
+        t: {$ref: '#/components/schemas/Str', contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/p'}
+    C: {$ref: '#/components/schemas/A/properties/q/properties/r'}
+    D: {$ref: '#/components/schemas/A/properties/t'}
+`,
+			want: []string{
+				"components.schemas.A.properties.p",
+				"components.schemas.A.properties.q.properties.r",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var first string
+			for i := range 50 {
+				result := convertSpec(t, tt.spec, "2.0")
+				require.Equal(t, tt.want, issuePathsWith(result.Issues, feature))
+				if i == 0 {
+					first = issueList(result)
+				}
+				require.Equal(t, first, issueList(result))
+			}
+		})
+	}
+}
+
+// TestKeywordsARefPointsToBesideARefAreConverted checks that a schema in a
+// keyword OAS 3.0 ignores beside a $ref is written in the OAS 2.0 spelling where
+// another $ref points to it.
+func TestKeywordsARefPointsToBesideARefAreConverted(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        p: {type: string, nullable: true, writeOnly: true}
+    B: {$ref: '#/components/schemas/A/properties/p'}
+`, "2.0")
+	schemas := schemasOf(t, result)
+	assert.Equal(t, &parser.Schema{
+		Ref: "#/definitions/Str",
+		Properties: map[string]*parser.Schema{
+			"p": {Type: "string", Extra: map[string]any{"x-nullable": true, "x-write-only": true}},
+		},
+	}, schemas["A"])
+	assert.Equal(t, &parser.Schema{Ref: "#/definitions/A/properties/p"}, schemas["B"])
+	assert.Zero(t, result.WarningCount)
+}

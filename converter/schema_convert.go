@@ -664,7 +664,7 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 // the inside set holds the schemas being walked, by pointer, so a cycle ends. A
 // referenced definition is checked separately at the top level, so a $ref is
 // not followed. What stands beside one is checked where it applies, which the
-// schema's dialect says from OAS 3.1.
+// schema's dialect says from OAS 3.1, and where another $ref points into it.
 func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string, inline bool) {
 	if schema == nil {
 		return
@@ -687,38 +687,46 @@ func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *Conversio
 	}
 	// The keywords beside a $ref say nothing where they are ignored, and
 	// wrapRefsBesideKeywords or inlineSchema reports them where that is not known.
-	if schema.Ref != "" && c.refSiblingsUnder(result.SourceOASVersion, dialect) != refSiblingsApply {
+	// A schema in one of them that another $ref points to, or into, is read
+	// through that $ref, and an inline declaration holds none of them.
+	unread := schema.Ref != "" && c.refSiblingsUnder(result.SourceOASVersion, dialect) != refSiblingsApply
+	if unread && (inline || c.moved == nil) {
 		return
 	}
+	if !unread {
+		detectOAS3SchemaFeatures(c, schema, result, base, at, inline)
+	}
 
-	// Detect OAS 3.x features on the current schema
-	detectOAS3SchemaFeatures(c, schema, result, base, at, inline)
-
+	below := func(s *parser.Schema) {
+		if !unread || holdsRefMarkWithin(s) {
+			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
+		}
+	}
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, s := range schemas {
 			at.Child(keyword, name)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
+			below(s)
 			at.Pop()
 		}
 	}
 	listed := func(keyword string, schemas []*parser.Schema) {
 		for i, s := range schemas {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
+			below(s)
 			at.Pop()
 		}
 	}
 	schemaOrBool := func(keyword string, value any) {
 		for i, s := range schemautil.SchemaOrBoolSchemas(value) {
 			at.At(keyword, i)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
+			below(s)
 			at.Pop()
 		}
 	}
 	single := func(keyword string, s *parser.Schema) {
 		if s != nil {
 			at.Field(keyword)
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
+			below(s)
 			at.Pop()
 		}
 	}
