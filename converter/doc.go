@@ -116,15 +116,15 @@
 // A value that is not a boolean, and an extension contradicting the keyword
 // beside it, are left as written and reported. false says what no keyword says,
 // so it is removed, except beside a $ref left as written. Each change is
-// reported as info. Converting to OAS 2.0, a schema declared inline (a parameter outside the
-// body, a header, an Items Object) has no keywords for these, so they are
-// dropped and reported, as are those of a component its $ref names, while the
-// extensions it writes itself are carried to the object declaring it. A
-// parameter's or header's examples map has no OAS 2.0 field: one named example
-// is written as x-example, and any other map is reported as dropped. One of the
-// four extensions in an OAS 3.x source, where it means nothing, is left as
-// written and reported where OAS 2.0 would read it as a keyword the source does
-// not say.
+// reported as info. Converting to OAS 2.0, a schema declared inline (a
+// parameter outside the body, a header, an Items Object) has no keywords for
+// these, so they are dropped and reported, as are those of a component its $ref
+// names, while the extensions it writes itself are carried to the object
+// declaring it. A parameter's or header's examples map has no OAS 2.0 field:
+// one named example is written as x-example, and any other map is reported as
+// dropped. One of the four extensions in an OAS 3.x source, where it means
+// nothing, is left as written and reported where OAS 2.0 would read it as a
+// keyword the source does not say.
 //
 // OAS 2.0 and 3.0 ignore every keyword beside a $ref, and OAS 3.1 applies
 // them, so one that can refuse a value, or a readOnly, writeOnly or
