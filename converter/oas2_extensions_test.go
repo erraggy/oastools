@@ -1744,7 +1744,87 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|OAS 2.0 declares the enum too, which refuses null there as well",
+				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|The enum refuses null in the source whatever 'nullable' says, so dropping 'nullable' loses nothing",
+			},
+		},
+		{
+			name: "an alternative the declaration does not take, whose enum refuses null",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {oneOf: [{type: integer}, {type: string, nullable: true, enum: [a]}]}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema.oneOf[1]",
+			want: []string{
+				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|The enum refuses null in the source whatever 'nullable' says, so dropping 'nullable' loses nothing",
+			},
+		},
+		{
+			name: "a property the declaration does not hold, whose enum refuses null",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: object, properties: {k: {type: string, nullable: true, enum: [a]}}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema.properties.k",
+			want: []string{
+				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|The enum refuses null in the source whatever 'nullable' says, so dropping 'nullable' loses nothing",
+			},
+		},
+		{
+			name: "an allOf member whose enum gives way to the outer one",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: string, enum: [b], allOf: [{type: string, nullable: true, enum: [a]}]}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema.allOf[0]",
+			want: []string{
+				"info|'nullable: true' dropped, where 'enum' has no null member and refuses null|The enum refuses null in the source whatever 'nullable' says, so dropping 'nullable' loses nothing",
+			},
+		},
+		{
+			name: "a property the declaration does not hold, which admits null",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, schema: {type: object, properties: {k: {type: string, nullable: true}}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    O: {type: object}
+`,
+			target: "2.0",
+			path:   "paths./a.get.parameters[0].schema.properties.k",
+			want: []string{
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it",
 			},
 		},
 		{
@@ -1764,7 +1844,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it",
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it",
 			},
 		},
 		{
@@ -1784,7 +1864,7 @@ components:
 			target: "2.0",
 			path:   "paths./a.get.parameters[0].schema",
 			want: []string{
-				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it",
+				"warning|Schema uses 'nullable' which is OAS 3.0+; dropped|OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it",
 			},
 		},
 		{

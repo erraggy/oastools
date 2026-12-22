@@ -145,12 +145,14 @@ func (c *Converter) reportInlineFlags(flags []flagAt, before int, result *Conver
 	}
 }
 
-// inlineFlagContext is the context of a report of a keyword a declaration loses.
+// inlineFlagContext is the context of a report of a keyword a declaration loses,
+// at the schema declared or at any nested in it, whether or not the declaration
+// takes anything from that one.
 // The extensions a schema writes are carried to the parameter, header or Items
 // Object declaring it, but none is written there for a keyword: x-nullable and
 // x-write-only are not read there, and x-deprecated says that the parameter or
 // header is deprecated, which its schema's keyword does not.
-const inlineFlagContext = "OAS 2.0 declares this value without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it"
+const inlineFlagContext = "OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it"
 
 // inlineFlag is the report of a keyword an inline declaration does not carry.
 type inlineFlag struct {
@@ -175,7 +177,7 @@ func inlineFlags(schema *parser.Schema, result *ConversionResult) []inlineFlag {
 		flags = append(flags, inlineFlag{SeverityInfo, message, context})
 	case schemautil.ReadNull(schema, result.SourceOASVersion) == schemautil.NullRefused:
 		flags = append(flags, inlineFlag{SeverityInfo, "'nullable: true' dropped, where 'enum' has no null member and refuses null",
-			"OAS 2.0 declares the enum too, which refuses null there as well"})
+			"The enum refuses null in the source whatever 'nullable' says, so dropping 'nullable' loses nothing"})
 	default:
 		lost("nullable")
 	}
