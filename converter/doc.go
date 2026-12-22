@@ -91,6 +91,10 @@
 //	x-deprecated: true   deprecated: true (schema, parameter, header)
 //	x-example: v         example: v (parameter, header)
 //
+// The extensions of a formData parameter become keywords of the property it
+// turns into. An Items Object keeps its own as written, under any parameter or
+// header.
+//
 // x-nullable beside an allOf, which has no type to widen, becomes an anyOf of
 // the schema and null, as the builder writes it:
 //

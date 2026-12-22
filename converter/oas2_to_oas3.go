@@ -270,12 +270,6 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		case paramTypeFile:
 			propSchema.Type = "string"
 			propSchema.Format = "binary"
-		case "array":
-			propSchema.Type = "array"
-			propSchema.Format = param.Format
-			if param.Items != nil {
-				propSchema.Items = convertOAS2ItemsToSchema(c, param.Items, result, fmt.Sprintf("%s.requestBody.properties.%s.items", opPath, param.Name))
-			}
 		default:
 			propSchema.Type = param.Type
 			propSchema.Format = param.Format
@@ -332,6 +326,11 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 			propPath, "an OAS 2.0 formData parameter", "the Schema Object")
 		c.keywordsFromOAS2Extensions(propSchema, surveySchemas(propSchema, result, nil), result, propPath)
 		c.exampleFromExtension(&propSchema.Extra, &propSchema.Example, result, propPath)
+		// After the passes above, since an Items Object keeps its extensions here
+		// as it does under any other parameter.
+		if param.Type == "array" && param.Items != nil {
+			propSchema.Items = convertOAS2ItemsToSchema(c, param.Items, result, propPath+".items")
+		}
 		schema.Properties[param.Name] = propSchema
 		if param.Required {
 			required = append(required, param.Name)

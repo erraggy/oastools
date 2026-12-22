@@ -443,6 +443,146 @@ paths:
 	assert.Len(t, messagesAt(result, "paths./a.post.requestBody.properties.f"), 3)
 }
 
+// TestOAS2FormItemsKeepTheirExtensions checks a formData array: its own
+// extensions become keywords of its property, while those of the Items Objects
+// below it stay as written with nothing reported, and converting back gives each
+// of them where the source had it.
+func TestOAS2FormItemsKeepTheirExtensions(t *testing.T) {
+	const form = "application/x-www-form-urlencoded"
+	const path = "paths./a.post.requestBody.properties.ids"
+	kept := map[string]any{"x-nullable": true, "x-write-only": true, "x-deprecated": true, "x-example": 1}
+	tests := []struct {
+		name  string
+		spec  string
+		items *parser.Schema
+	}{
+		{
+			name: "declared on the operation",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      consumes: [application/x-www-form-urlencoded]
+      parameters:
+        - {name: ids, in: formData, type: array, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: [1], items: {type: integer, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: 1}}
+      responses: {"200": {description: ok}}
+`,
+			items: &parser.Schema{Type: "integer", Extra: kept},
+		},
+		{
+			name: "items of items",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      consumes: [application/x-www-form-urlencoded]
+      parameters:
+        - {name: ids, in: formData, type: array, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: [1], items: {type: array, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: 1, items: {type: integer, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: 1}}}
+      responses: {"200": {description: ok}}
+`,
+			items: &parser.Schema{Type: "array", Extra: kept, Items: &parser.Schema{Type: "integer", Extra: kept}},
+		},
+		{
+			name: "a $ref to a root parameter",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+parameters:
+  Ids: {name: ids, in: formData, type: array, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: [1], items: {type: integer, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: 1}}
+paths:
+  /a:
+    post:
+      consumes: [application/x-www-form-urlencoded]
+      parameters:
+        - {$ref: '#/parameters/Ids'}
+      responses: {"200": {description: ok}}
+`,
+			items: &parser.Schema{Type: "integer", Extra: kept},
+		},
+		{
+			name: "declared on the path item",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    parameters:
+      - {name: ids, in: formData, type: array, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: [1], items: {type: integer, x-nullable: true, x-write-only: true, x-deprecated: true, x-example: 1}}
+    post:
+      consumes: [application/x-www-form-urlencoded]
+      responses: {"200": {description: ok}}
+`,
+			items: &parser.Schema{Type: "integer", Extra: kept},
+		},
+	}
+	for _, tt := range tests {
+		for _, target := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+			t.Run(tt.name+" to "+target, func(t *testing.T) {
+				result := convertSpec(t, tt.spec, target)
+				requireValidOutput(t, result)
+				doc, ok := result.Document.(*parser.OAS3Document)
+				require.True(t, ok)
+				want := &parser.Schema{Type: "array", WriteOnly: true, Deprecated: true, Example: []any{1}, Items: tt.items}
+				if target == "3.0.3" {
+					want.Nullable = true
+				} else {
+					want.Type = []any{"array", "null"}
+				}
+				assert.Equal(t, want, doc.Paths["/a"].Post.RequestBody.Content[form].Schema.Properties["ids"])
+				var replaced []string
+				for _, message := range messagesAt(result, path) {
+					if strings.Contains(message, "' replaced by ") {
+						replaced = append(replaced, message)
+					}
+				}
+				assert.Len(t, replaced, 4)
+				for _, issue := range result.Issues {
+					assert.NotContains(t, issue.Path, ".items")
+				}
+
+				back, err := New().ConvertParsed(*result.ToParseResult(), "2.0")
+				require.NoError(t, err)
+				old, ok := back.Document.(*parser.OAS2Document)
+				require.True(t, ok)
+				params := old.Paths["/a"].Post.Parameters
+				require.Len(t, params, 1)
+				assert.Equal(t, &parser.Schema{
+					Type: "array", Example: []any{1}, Items: tt.items,
+					Extra: map[string]any{"x-nullable": true, "x-write-only": true, "x-deprecated": true},
+				}, params[0].Schema.Properties["ids"])
+			})
+		}
+	}
+}
+
+// TestOAS2FormItemsExtensionAloneReportsNothing checks a formData array whose
+// only extension is on its Items Object.
+func TestOAS2FormItemsExtensionAloneReportsNothing(t *testing.T) {
+	for _, target := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(target, func(t *testing.T) {
+			result := convertSpec(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      consumes: [application/x-www-form-urlencoded]
+      parameters:
+        - {name: ids, in: formData, type: array, collectionFormat: multi, items: {type: integer, x-nullable: true}}
+      responses: {"200": {description: ok}}
+`, target)
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			assert.Equal(t, &parser.Schema{
+				Type:  "array",
+				Items: &parser.Schema{Type: "integer", Extra: map[string]any{"x-nullable": true}},
+			}, doc.Paths["/a"].Post.RequestBody.Content["application/x-www-form-urlencoded"].Schema.Properties["ids"])
+			for _, issue := range result.Issues {
+				assert.NotContains(t, issue.Path, "requestBody")
+			}
+		})
+	}
+}
+
 // TestOAS3KeywordsBecomeOAS2Extensions checks the other direction: each keyword
 // is written as the extension, except where OAS 2.0 declares the value inline.
 func TestOAS3KeywordsBecomeOAS2Extensions(t *testing.T) {
