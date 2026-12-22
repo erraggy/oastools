@@ -7,6 +7,7 @@ package converter
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -29,9 +30,14 @@ const (
 
 // draftOf returns the draft dialect is built on. "" is a schema and document
 // that name none, which the version's own dialect reads. An id is known with or
-// without the empty fragment that ends the older ones.
+// without the empty fragment that ends the older ones, and that fragment alone
+// names nothing known.
 func draftOf(dialect string) schemaDraft {
-	switch id := strings.TrimSuffix(dialect, "#"); id {
+	if dialect == "" {
+		return draft2020
+	}
+	id := strings.TrimSuffix(dialect, "#")
+	switch id {
 	case "http://json-schema.org/draft-04/schema":
 		return draft04
 	case "http://json-schema.org/draft-06/schema":
@@ -40,14 +46,25 @@ func draftOf(dialect string) schemaDraft {
 		return draft07
 	case "https://json-schema.org/draft/2019-09/schema":
 		return draft2019
-	case "", "https://json-schema.org/draft/2020-12/schema", schemautil.DialectOAS31:
+	case "https://json-schema.org/draft/2020-12/schema":
 		return draft2020
-	default:
-		if schemautil.IsDialectOAS32(id) {
-			return draft2020
-		}
-		return draftUnknown
 	}
+	if isOASDialect(id) {
+		return draft2020
+	}
+	return draftUnknown
+}
+
+// isOASDialect reports whether id is one of the OAS 3.1 or 3.2 dialects, named
+// as the base one or by the date it was published. All are built on 2020-12.
+func isOASDialect(id string) bool {
+	for _, prefix := range []string{"https://spec.openapis.org/oas/3.1/dialect/", schemautil.DialectOAS32Prefix} {
+		if name, ok := strings.CutPrefix(id, prefix); ok {
+			_, err := time.Parse(time.DateOnly, name)
+			return name == "base" || err == nil
+		}
+	}
+	return false
 }
 
 // refSiblingReading is what a keyword beside a $ref does in a schema.

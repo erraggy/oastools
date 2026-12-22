@@ -24,14 +24,42 @@ func TestDraftOf(t *testing.T) {
 		"https://json-schema.org/draft/2020-12/schema#":        draft2020,
 		"https://spec.openapis.org/oas/3.1/dialect/base":       draft2020,
 		"https://spec.openapis.org/oas/3.2/dialect/2025-09-17": draft2020,
-		"https://spec.openapis.org/oas/3.2/dialect/base":       draftUnknown,
-		"https://json-schema.org/draft-07/schema#":             draftUnknown,
-		"http://json-schema.org/draft-07/schema/":              draftUnknown,
-		"HTTP://json-schema.org/draft-07/schema#":              draftUnknown,
-		"https://example.com/dialect":                          draftUnknown,
+		"https://spec.openapis.org/oas/3.2/dialect/base":       draft2020,
+		"https://spec.openapis.org/oas/3.1/dialect/2024-11-10": draft2020,
+		"https://spec.openapis.org/oas/3.1/dialect/2024-13-10": draftUnknown,
+		"https://spec.openapis.org/oas/3.1/dialect/2024-1-10":  draftUnknown,
+		"https://spec.openapis.org/oas/3.2/dialect/":           draftUnknown,
+		"https://spec.openapis.org/oas/3.2/dialect/base/x":     draftUnknown,
+		"https://spec.openapis.org/oas/3.3/dialect/base":       draftUnknown,
+		"#": draftUnknown,
+		"https://json-schema.org/draft-07/schema#": draftUnknown,
+		"http://json-schema.org/draft-07/schema/":  draftUnknown,
+		"HTTP://json-schema.org/draft-07/schema#":  draftUnknown,
+		"https://example.com/dialect":              draftUnknown,
 	} {
 		assert.Equal(t, want, draftOf(dialect), dialect)
 	}
+}
+
+// TestOAS32BaseDialectIsKnown checks that a document naming the OAS 3.2 base
+// dialect is read as applying what stands beside a $ref.
+func TestOAS32BaseDialectIsKnown(t *testing.T) {
+	result, err := ConvertWithOptions(WithFilePath("../testdata/petstore-3.2.yaml"), WithTargetVersion("3.0.3"))
+	require.NoError(t, err)
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "does not know the dialect", issue.Path)
+	}
+
+	result = convertSpec(t, `openapi: 3.2.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://spec.openapis.org/oas/3.2/dialect/base
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    S: {$ref: '#/components/schemas/Str', minLength: 3}
+`, "3.0.3")
+	assert.Equal(t, &parser.Schema{AllOf: []*parser.Schema{{Ref: "#/components/schemas/Str"}}, MinLength: new(3)}, schemasOf(t, result)["S"])
 }
 
 // schemasOf returns the component schemas or definitions of a conversion.
