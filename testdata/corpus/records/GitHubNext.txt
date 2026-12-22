@@ -52,8 +52,8 @@ output validate (not strict): errors 2  warnings 1
 order sha256 f108480e74059a822fff3a8fa41b7cfc2a14bbdae7f8c4cb259c7fab6af5f947
 
 == convert 2.0
-issues: critical 1  warning 122  info 4934
-  messages 5057  kinds 31
+issues: critical 1  warning 125  info 4934
+  messages 5060  kinds 33
   3743 x info components: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   376 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   262 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
@@ -71,6 +71,7 @@ issues: critical 1  warning 122  info 4934
   2 x info components: The one named example '_' written as '_' (context: OAS 2.0 has no '_' here, and '_' holds one value)
   2 x info paths: Inlined component header ref #/components/headers/location
   2 x info paths: Inlined component header ref #/components/headers/x-common-marker-version
+  2 x warning paths: '_' in '_' dropped, so the declaration does not admit null (context: OAS 2.0 declares this value with a type, which carries no extension to say it with)
   1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   1 x info paths: Inlined component header ref #/components/headers/content-type
@@ -78,6 +79,7 @@ issues: critical 1  warning 122  info 4934
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-remaining
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-reset
   1 x warning components: '_' dropped, with 3 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
+  1 x warning components: '_' in '_' dropped, so the declaration does not admit null (context: OAS 2.0 declares this value with a type, which carries no extension to say it with)
   1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
@@ -85,7 +87,7 @@ issues: critical 1  warning 122  info 4934
   1 x warning paths: RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema (context: A Swagger 2.0 body parameter must carry '_'. Describe the body in the request body's content to keep the constraint)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 5057 lines 6fe8e0bc603a8427a0e12a26c0a6eb94a67d543f2ab3b9cd32b2c7eacf9dda49
+  sha256 of all 5060 lines d8a3bc1ab8d7bd68904bafbf137ab1dbb46e9f05aff335202fc965d143328af7
 output sha256 ce31a6ea662732ee12f2e864eaeca673619cbb074789a49dfdae484240fab771
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 0

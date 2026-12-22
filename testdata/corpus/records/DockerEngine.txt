@@ -33,9 +33,9 @@ output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 171  info 2
-  messages 173  kinds 9
-  110 x warning components: '_' left as written, which OAS 2.0 reads as admitting null though the source does not say so (context: OAS 3.x gives the extension no meaning. Remove it if that is not meant)
+issues: critical 0  warning 170  info 2
+  messages 172  kinds 9
+  109 x warning components: '_' left as written, which OAS 2.0 reads as admitting null though the source does not say so (context: OAS 3.x gives the extension no meaning. Remove it if that is not meant)
   22 x warning paths: Response has multiple media types (2) and none carries a schema (context: No source schema was kept. The media types are listed in '_', and an OAS 2.0 response may carry none)
   15 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   12 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
@@ -44,7 +44,7 @@ issues: critical 0  warning 171  info 2
   1 x info components: $ref #/definitions/RootFSStorage moved into '_' with the keywords beside it, which OAS 3.2.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x info components: $ref #/definitions/RootFSStorageSnapshot moved into '_' with the keywords beside it, which OAS 3.2.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 173 lines 2eb8e344542945e802b1340ac36d21267c1928fc963b4e8045808b7c4e7df575
+  sha256 of all 172 lines 3812cb0e97b001f8eeb72c9c9ef8c1871a1af0f9e3da19992bbc3f7456d0e731
 output sha256 7af1054c747920d4b30be869bb946ac0e8f8e569f94d464d0788628e373826e1
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
