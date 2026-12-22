@@ -125,15 +125,13 @@ const (
 //     a const that is not null does.
 //   - At OAS 2.0 nothing else stands against `x-nullable: true`.
 //   - A type that [TypeAdmitsNull] does not find to admit null refuses it.
-//   - Otherwise a keyword holding or naming another schema leaves it unsettled,
-//     but for an anyOf with a member that is null alone.
+//   - Otherwise a keyword that [LeavesNullUnsettled] names leaves it unsettled.
 //
 // Before OAS 3.1 a $ref hides everything beside it, so it is always unsettled.
 // A const of null reads as no const, which [parser.Schema] cannot tell from it.
 func ReadNull(s *parser.Schema, version parser.OASVersion) NullReading {
-	is31 := version >= parser.OASVersion310
 	switch {
-	case s.Ref != "" && !is31:
+	case s.Ref != "" && version < parser.OASVersion310:
 		return NullUnsettled
 	case EnumRefusesNull(s) || ConstRefusesNull(s, version):
 		return NullRefused
@@ -141,12 +139,20 @@ func ReadNull(s *parser.Schema, version parser.OASVersion) NullReading {
 		return NullAdmitted
 	case !TypeAdmitsNull(s, version):
 		return NullRefused
-	case s.Ref != "", len(s.AllOf) > 0, len(s.OneOf) > 0, s.Not != nil,
-		len(s.AnyOf) > 0 && !slices.ContainsFunc(s.AnyOf, IsNullOnly),
-		is31 && (s.DynamicRef != "" || s.If != nil):
+	case LeavesNullUnsettled(s, version):
 		return NullUnsettled
 	}
 	return NullAdmitted
+}
+
+// LeavesNullUnsettled reports whether s has a keyword holding or naming another
+// schema that can refuse null whatever the type of s admits: a $ref, allOf,
+// oneOf, not, an anyOf with no member that is null alone, and from OAS 3.1 a
+// $dynamicRef or if.
+func LeavesNullUnsettled(s *parser.Schema, version parser.OASVersion) bool {
+	return s.Ref != "" || len(s.AllOf) > 0 || len(s.OneOf) > 0 || s.Not != nil ||
+		len(s.AnyOf) > 0 && !slices.ContainsFunc(s.AnyOf, IsNullOnly) ||
+		version >= parser.OASVersion310 && (s.DynamicRef != "" || s.If != nil)
 }
 
 // EnumRefusesNull reports whether s has an enum that leaves null out.

@@ -407,8 +407,8 @@ func hasRefMark(extra map[string]any) bool {
 // nullToExtension writes what admits null in s as x-nullable, the reverse of
 // [schemautil.AdmitNull]. x-nullable admits null whatever else the schema says
 // short of an enum, so it is written only where null is admitted that widely: a
-// type that admits it, or an anyOf of a schema and null, with no other $ref or
-// composition that could refuse it. Elsewhere the keywords are left as written.
+// type that admits it, or an anyOf of a schema and null, with nothing else that
+// [schemautil.LeavesNullUnsettled] names. Elsewhere the keywords are left as written.
 //
 // OAS 3.0 applies nullable only beside a type in the same Schema Object, so
 // without one it had no effect, and it is dropped as in the 3.0 to 3.1
@@ -456,8 +456,9 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		return
 	}
 
-	// The keywords OAS 2.0 reads that x-nullable would override.
-	composed := len(s.AllOf) > 0 || len(s.OneOf) > 0 || s.Not != nil || len(s.AnyOf) > 0 && member == nil
+	// The keywords beside it that x-nullable would override. An anyOf with a
+	// member is one of a schema and null, which is not among them.
+	composed := schemautil.LeavesNullUnsettled(s, result.SourceOASVersion)
 	// A null that is only removed leaves what stands beside it as it was, but an
 	// anyOf becomes an allOf, which may be there already.
 	removable := refused && member == nil
@@ -465,7 +466,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		if s.Nullable || typeNull {
 			c.addIssueWithContext(result, at,
 				"Schema admits null only where its other keywords do; left as written",
-				"'x-nullable' would admit null whatever the schema's $ref, allOf, anyOf, oneOf or not say, so it cannot stand in here")
+				"'x-nullable' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here")
 		}
 		return
 	}

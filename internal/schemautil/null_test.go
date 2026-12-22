@@ -241,6 +241,7 @@ func TestReadNull(t *testing.T) {
 		{"a oneOf", &parser.Schema{OneOf: []*parser.Schema{str, {Type: "null"}}}, v31, NullUnsettled},
 		{"a not", &parser.Schema{Not: str}, v31, NullUnsettled},
 		{"an if", &parser.Schema{If: str}, v31, NullUnsettled},
+		{"null in a list beside an if", &parser.Schema{Type: []any{"string", "null"}, If: str}, v31, NullUnsettled},
 		{"an if at 3.0", &parser.Schema{If: str}, v30, NullAdmitted},
 	}
 	for _, tt := range tests {

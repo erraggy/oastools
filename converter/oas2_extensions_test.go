@@ -1488,6 +1488,73 @@ components:
 			},
 		},
 		{
+			name: "null in type beside an if that may refuse it",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: [string, "null"], if: {type: "null"}, then: false}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|Schema admits null only where its other keywords do; left as written|'x-nullable' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here",
+				"warning|Schema uses 'if' which is OAS 3.1+ (JSON Schema 2020-12)|Conditional schema composition has no OAS 2.0 equivalent",
+				"warning|Schema uses 'then' which is OAS 3.1+ (JSON Schema 2020-12)|Conditional schema composition has no OAS 2.0 equivalent",
+			},
+		},
+		{
+			name: "null in type beside a $dynamicRef",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: [object, "null"], $dynamicRef: '#node'}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|Schema admits null only where its other keywords do; left as written|'x-nullable' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here",
+			},
+		},
+		{
+			name: "an anyOf of a schema and null beside an if",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{type: string}, {type: "null"}], if: {type: "null"}, then: false}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|Schema uses 'if' which is OAS 3.1+ (JSON Schema 2020-12)|Conditional schema composition has no OAS 2.0 equivalent",
+				"warning|Schema uses 'then' which is OAS 3.1+ (JSON Schema 2020-12)|Conditional schema composition has no OAS 2.0 equivalent",
+			},
+		},
+		{
+			name: "null in type and in an anyOf of three",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: [string, "null"], anyOf: [{minLength: 1}, {maxLength: 3}, {type: "null"}]}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"info|'null' in 'type' written as 'x-nullable: true'|OAS 2.0 has no keyword for null",
+			},
+		},
+		{
 			name: "a nullable an x-nullable of false contradicts, to a version without nullable",
 			spec: `swagger: "2.0"
 info: {title: t, version: "1"}
