@@ -1788,3 +1788,125 @@ paths:
 		"'examples' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them | Give it an 'example' to keep one value, which is written as 'x-example'",
 	}, reportsAt(result, "paths./a.get.parameters[2]"))
 }
+
+// TestNullMemberWithAnIdleNullable checks an anyOf of a schema and null whose
+// null member also holds a nullable the source version gives no effect: the
+// nullable is dropped at the member, and the anyOf becomes x-nullable as if the
+// member had never held it.
+func TestNullMemberWithAnIdleNullable(t *testing.T) {
+	const converted = "components.schemas.A|info|An 'anyOf' of a schema and null written as 'allOf' with 'x-nullable: true'|OAS 2.0 has no keyword for null"
+	tests := []struct {
+		name string
+		spec string
+		want []string
+	}{
+		{
+			name: "OAS 3.0, where the member has no type",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    A: {anyOf: [{$ref: '#/components/schemas/O'}, {nullable: true, enum: [null]}]}
+`,
+			want: []string{
+				converted,
+				"components.schemas.A.anyOf[1]|info|'nullable: true' without 'type' dropped, where it had no effect|OAS 3.0 applies 'nullable' only beside 'type' in the same Schema Object",
+			},
+		},
+		{
+			name: "OAS 3.1, which has no nullable",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    A: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null", nullable: true}]}
+`,
+			want: []string{
+				converted,
+				"components.schemas.A.anyOf[1]|info|'nullable: true' dropped, where it had no effect|OAS 3.1.0 has no 'nullable' keyword, and admits null with \"null\" in 'type'",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, &parser.Schema{
+				AllOf: []*parser.Schema{{Ref: "#/definitions/O"}},
+				Extra: map[string]any{"x-nullable": true},
+			}, doc.Definitions["A"])
+			var got []string
+			for _, issue := range result.Issues {
+				if strings.HasPrefix(issue.Path, "components.schemas.") {
+					got = append(got, issue.Path+"|"+issue.Severity.String()+"|"+issue.Message+"|"+issue.Context)
+				}
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestExtensionPassSkipsOnlySchemasItLeavesAlone compares the pass that writes
+// OAS 3.x keywords as extensions with the same work done on every schema, over
+// every pair of members an anyOf can hold from a small set, so a schema the pass
+// does not collect is one the work would have left alone and not reported.
+func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
+	members := map[string]func() *parser.Schema{
+		"null type":                func() *parser.Schema { return &parser.Schema{Type: "null"} },
+		"null type list":           func() *parser.Schema { return &parser.Schema{Type: []any{"null"}} },
+		"null enum":                func() *parser.Schema { return &parser.Schema{Enum: []any{nil}} },
+		"null type and nullable":   func() *parser.Schema { return &parser.Schema{Type: "null", Nullable: true} },
+		"null enum and nullable":   func() *parser.Schema { return &parser.Schema{Enum: []any{nil}, Nullable: true} },
+		"null const":               func() *parser.Schema { return &parser.Schema{Const: nil} },
+		"null type and writeOnly":  func() *parser.Schema { return &parser.Schema{Type: "null", WriteOnly: true} },
+		"null type and x-nullable": func() *parser.Schema { return &parser.Schema{Type: "null", Extra: map[string]any{"x-nullable": true}} },
+		"string":                   func() *parser.Schema { return &parser.Schema{Type: "string"} },
+		"string and nullable":      func() *parser.Schema { return &parser.Schema{Type: "string", Nullable: true} },
+		"string or null":           func() *parser.Schema { return &parser.Schema{Type: []any{"string", "null"}} },
+		"$ref":                     func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/O"} },
+		"$ref and nullable":        func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/O", Nullable: true} },
+		"anyOf of a string and null": func() *parser.Schema {
+			return &parser.Schema{AnyOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}}
+		},
+		"marked null type": func() *parser.Schema {
+			return &parser.Schema{Type: "null", Extra: map[string]any{refMarkPrefix + "0": true}}
+		},
+		"marked null enum and nullable": func() *parser.Schema {
+			return &parser.Schema{Enum: []any{nil}, Nullable: true, Extra: map[string]any{refMarkPrefix + "0": true}}
+		},
+	}
+	parents := map[string]func() *parser.Schema{
+		"alone":           func() *parser.Schema { return &parser.Schema{} },
+		"beside a type":   func() *parser.Schema { return &parser.Schema{Type: "string"} },
+		"beside a const":  func() *parser.Schema { return &parser.Schema{Const: "a"} },
+		"beside an allOf": func() *parser.Schema { return &parser.Schema{AllOf: []*parser.Schema{{Type: "string"}}} },
+	}
+	for _, source := range []parser.OASVersion{parser.OASVersion303, parser.OASVersion310} {
+		for parentName, parent := range parents {
+			for firstName, first := range members {
+				for secondName, second := range members {
+					build := func() (*parser.Schema, *ConversionResult) {
+						s := parent()
+						s.AnyOf = []*parser.Schema{first(), second()}
+						return s, &ConversionResult{SourceVersion: source.String(), SourceOASVersion: source, TargetVersion: "2.0", TargetOASVersion: parser.OASVersion20}
+					}
+					c := New()
+					got, gotResult := build()
+					c.extensionsFromOAS3Keywords(got, gotResult, "S")
+					want, wantResult := build()
+					c.writeAsExtensions(schemasHolding(want, "S", func(*parser.Schema) bool { return true }), wantResult)
+					sortIssues(gotResult.Issues)
+					sortIssues(wantResult.Issues)
+					name := fmt.Sprintf("OAS %s, %s: %s, %s", source, parentName, firstName, secondName)
+					assert.Equal(t, want, got, name)
+					assert.Equal(t, wantResult.Issues, gotResult.Issues, name)
+				}
+			}
+		}
+	}
+}

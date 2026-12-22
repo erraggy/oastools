@@ -269,17 +269,30 @@ func (c *Converter) exampleFromExtension(extra *map[string]any, field *any, resu
 // nullable, "null" in type, an anyOf of a schema and null, writeOnly and
 // deprecated as the extensions OAS 2.0 documents use for them.
 func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, result *ConversionResult, path string) {
+	c.writeAsExtensions(schemasHolding(schema, path, func(s *parser.Schema) bool {
+		return holdsOAS3KeywordToWrite(s, result.SourceOASVersion)
+	}), result)
+}
+
+// holdsOAS3KeywordToWrite reports whether s, as the source wrote it, is a schema
+// that writeAsExtensions changes or reports. An anyOf is read by the functions
+// writeAsExtensions reads it with, which find the same null member before and
+// after the schemas below it are changed.
+func holdsOAS3KeywordToWrite(s *parser.Schema, source parser.OASVersion) bool {
+	if s.Nullable || s.WriteOnly || s.Deprecated || holdsOAS2KeywordExtension(s) {
+		return true
+	}
+	return s.Ref == "" &&
+		(typeListHoldsNull(s.Type) || nullAnyOfMember(s.AnyOf, source) != nil || refNamesNullMember(s.AnyOf, source))
+}
+
+// writeAsExtensions writes the keywords of each schema of found, deepest last,
+// as the extensions that stand for them.
+func (c *Converter) writeAsExtensions(found []placedSchema, result *ConversionResult) {
 	// A $ref still here has nothing beside it to convert: OAS 3.0 ignores what
 	// stands there, and wrapRefsBesideKeywords has moved the $ref of each 3.1
 	// schema whose keywords keep applying. What OAS 2.0 would spell as an
 	// extension is dropped, and the extensions are only reported.
-	found := schemasHolding(schema, path, func(s *parser.Schema) bool {
-		if s.Ref != "" {
-			return s.Nullable || s.WriteOnly || s.Deprecated || holdsOAS2KeywordExtension(s)
-		}
-		return s.Nullable || s.WriteOnly || s.Deprecated || typeListHoldsNull(s.Type) || holdsOAS2KeywordExtension(s) ||
-			nullAnyOfMember(s.AnyOf) != nil || refNamesNullMember(s.AnyOf)
-	})
 	for _, p := range slices.Backward(found) {
 		if p.schema.Ref != "" {
 			c.dropFlagsBesideRef(p.schema, result, p.at)
@@ -324,28 +337,39 @@ func (c *Converter) flagToExtension(extra *map[string]any, key, keyword string, 
 // The members are read as they are, marks included, so a null member that a
 // $ref names is not one: the anyOf is then left as written, and the $ref keeps
 // its target.
-func nullAnyOfMember(anyOf []*parser.Schema) *parser.Schema {
+func nullAnyOfMember(anyOf []*parser.Schema, source parser.OASVersion) *parser.Schema {
 	if len(anyOf) != 2 || anyOf[0] == nil || anyOf[1] == nil {
 		return nil
 	}
-	isNull := schemautil.IsNullOnly
+	first, second := isNullOnlyAt(anyOf[0], source), isNullOnlyAt(anyOf[1], source)
 	switch {
-	case isNull(anyOf[1]) && !isNull(anyOf[0]):
+	case second && !first:
 		return anyOf[0]
-	case isNull(anyOf[0]) && !isNull(anyOf[1]):
+	case first && !second:
 		return anyOf[1]
 	}
 	return nil
 }
 
+// isNullOnlyAt is [schemautil.IsNullOnly] taking no account of a nullable that
+// has no effect at source, which this conversion drops.
+func isNullOnlyAt(s *parser.Schema, source parser.OASVersion) bool {
+	if s.Nullable && !schemautil.NullableApplies(s, source) {
+		without := *s
+		without.Nullable = false
+		s = &without
+	}
+	return schemautil.IsNullOnly(s)
+}
+
 // refNamesNullMember reports whether anyOf is of a schema and null, as
 // nullAnyOfMember reads one, but for the mark a $ref of this conversion left on
 // the null member.
-func refNamesNullMember(anyOf []*parser.Schema) bool {
+func refNamesNullMember(anyOf []*parser.Schema, source parser.OASVersion) bool {
 	if len(anyOf) != 2 || anyOf[0] == nil || anyOf[1] == nil || !hasRefMark(anyOf[0].Extra) && !hasRefMark(anyOf[1].Extra) {
 		return false
 	}
-	first, second := schemautil.IsNullOnly(withoutRefMarks(anyOf[0])), schemautil.IsNullOnly(withoutRefMarks(anyOf[1]))
+	first, second := isNullOnlyAt(withoutRefMarks(anyOf[0]), source), isNullOnlyAt(withoutRefMarks(anyOf[1]), source)
 	return first != second
 }
 
@@ -393,7 +417,7 @@ func hasRefMark(extra map[string]any) bool {
 // A null that a const refuses is removed with no x-nullable written, since OAS
 // 2.0 has no const to refuse it with.
 func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, at string) {
-	member := nullAnyOfMember(s.AnyOf)
+	member := nullAnyOfMember(s.AnyOf, result.SourceOASVersion)
 	types := schemautil.GetSchemaTypes(s)
 	typeNull := len(types) > 1 && slices.Contains(types, "null")
 	if s.Nullable && !schemautil.NullableApplies(s, result.SourceOASVersion) {
@@ -417,7 +441,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	// A type of null alone says nothing x-nullable could stand in for.
 	nullOnly := len(types) == 1 && types[0] == "null"
 	if !s.Nullable && !typeNull && (member == nil || nullOnly) {
-		if refNamesNullMember(s.AnyOf) {
+		if refNamesNullMember(s.AnyOf, result.SourceOASVersion) {
 			c.addIssueWithContext(result, at,
 				"An 'anyOf' of a schema and null left as written, since a $ref points to its null member, which 'x-nullable: true' would leave nothing to point to",
 				"OAS 2.0 defines no 'anyOf'. Point the $ref at a schema of its own to let the 'anyOf' become 'x-nullable'")
