@@ -414,7 +414,9 @@ func hasRefMark(extra map[string]any) bool {
 // [schemautil.AdmitNull]. x-nullable admits null whatever else the schema says
 // short of an enum, so it is written only where null is admitted that widely: a
 // type that admits it, or an anyOf of a schema and null, with nothing else that
-// [schemautil.LeavesNullUnsettled] names. Elsewhere the keywords are left as written.
+// [schemautil.LeavesNullUnsettled] names. Elsewhere the keywords are left as written,
+// and reported, but for an anyOf of a schema and null beside a type, enum or
+// const that refuses null, whose null member admits nothing.
 //
 // OAS 3.0 applies nullable only beside a type in the same Schema Object, so
 // without one it had no effect, and it is dropped as in the 3.0 to 3.1
@@ -469,10 +471,15 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	// anyOf becomes an allOf, which may be there already.
 	removable := refused && member == nil
 	if composed && !removable || !schemautil.TypeAdmitsNull(s, result.SourceOASVersion) {
-		if s.Nullable || typeNull {
+		switch {
+		case s.Nullable || typeNull:
 			c.addIssueWithContext(result, at,
 				"Schema admits null only where its other keywords do; left as written",
 				"'x-nullable' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here")
+		case schemautil.ReadNull(s, result.SourceOASVersion) == schemautil.NullUnsettled:
+			c.addIssueWithContext(result, at,
+				"An 'anyOf' of a schema and null left as written, since the keywords beside it leave open whether null is admitted",
+				"OAS 2.0 defines no 'anyOf', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here")
 		}
 		return
 	}

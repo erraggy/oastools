@@ -1534,9 +1534,81 @@ components:
 			target: "2.0",
 			path:   "components.schemas.S",
 			want: []string{
+				"warning|An 'anyOf' of a schema and null left as written, since the keywords beside it leave open whether null is admitted|OAS 2.0 defines no 'anyOf', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here",
 				"warning|Schema uses 'if' which is OAS 3.1+ (JSON Schema 2020-12)|Conditional schema composition has no OAS 2.0 equivalent",
 				"warning|Schema uses 'then' which is OAS 3.1+ (JSON Schema 2020-12)|Conditional schema composition has no OAS 2.0 equivalent",
 			},
+		},
+		{
+			name: "an anyOf of a schema and null beside a $dynamicRef",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], $dynamicRef: '#n'}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|An 'anyOf' of a schema and null left as written, since the keywords beside it leave open whether null is admitted|OAS 2.0 defines no 'anyOf', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here",
+			},
+		},
+		{
+			name: "an anyOf of a schema and null beside an allOf",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], allOf: [{type: object}]}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+			want: []string{
+				"warning|An 'anyOf' of a schema and null left as written, since the keywords beside it leave open whether null is admitted|OAS 2.0 defines no 'anyOf', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here",
+			},
+		},
+		{
+			name: "an anyOf of a schema and null beside a type that refuses null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {type: object, anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}]}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+		},
+		{
+			name: "an anyOf of a schema and null beside an allOf and an enum that refuses null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {enum: [a], anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], allOf: [{type: object}]}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
+		},
+		{
+			name: "an anyOf of a schema and null beside an allOf and a const that refuses null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {const: a, anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], allOf: [{type: object}]}
+`,
+			target: "2.0",
+			path:   "components.schemas.S",
 		},
 		{
 			name: "null in type and in an anyOf of three",
@@ -1805,6 +1877,61 @@ components:
 				got = append(got, issue.Severity.String()+"|"+issue.Message+"|"+issue.Context)
 			}
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestUnsettledNullMemberKeepsItsAnyOf checks that an anyOf of a schema and null
+// beside a keyword that may refuse null is not turned into x-nullable, which
+// would admit null whatever that keyword says.
+func TestUnsettledNullMemberKeepsItsAnyOf(t *testing.T) {
+	tests := []struct {
+		name string
+		spec string
+		want *parser.Schema
+	}{
+		{
+			name: "$dynamicRef",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], $dynamicRef: '#n'}
+`,
+			want: &parser.Schema{AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}, DynamicRef: "#n"},
+		},
+		{
+			name: "allOf",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], allOf: [{type: object}]}
+`,
+			want: &parser.Schema{AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}, AllOf: []*parser.Schema{{Type: "object"}}},
+		},
+		{
+			name: "if",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    O: {type: object}
+    S: {anyOf: [{$ref: '#/components/schemas/O'}, {type: "null"}], if: {type: object}}
+`,
+			want: &parser.Schema{AnyOf: []*parser.Schema{{Ref: "#/definitions/O"}, {Type: "null"}}, If: &parser.Schema{Type: "object"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc, ok := convertSpec(t, tt.spec, "2.0").Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, doc.Definitions["S"])
 		})
 	}
 }
