@@ -1244,11 +1244,15 @@ func TestSharedExampleIsReportedAtEverySite(t *testing.T) {
 	}
 }
 
-// TestConstBesideNullGoingToOAS2 checks that a const that is not null, which
-// refuses the null the rest of an OAS 3.1 schema admits, is reported where
-// x-nullable is written, since OAS 2.0 has no const to refuse it with.
-func TestConstBesideNullGoingToOAS2(t *testing.T) {
-	const refused = "'const' is not null, so null is not accepted in the source, though 'x-nullable: true' is written | OAS 2.0 has no 'const', so a tool reading the output takes null as accepted. Write the value as an 'enum' of one member to keep refusing it"
+// TestConstRefusingNullGoingToOAS2 checks that a schema whose const is not null
+// is not given x-nullable for the null its type or anyOf names, which the const
+// refuses, and that OAS 2.0, which has no const, is not told null is accepted.
+func TestConstRefusingNullGoingToOAS2(t *testing.T) {
+	const (
+		refused  = ", since 'const' is not null and refuses null | OAS 3.1.0 applies 'const' whatever the other keywords admit"
+		fromType = "'null' in 'type' removed, with no 'x-nullable: true' written" + refused
+		fromAny  = "An 'anyOf' of a schema and null written as 'allOf', with no 'x-nullable: true' written" + refused
+	)
 	tests := []struct {
 		name    string
 		spec    string
@@ -1264,11 +1268,8 @@ components:
   schemas:
     S: {const: a, anyOf: [{type: string}, {type: "null"}]}
 `,
-			want: &parser.Schema{Const: "a", AllOf: []*parser.Schema{{Type: "string"}}, Extra: map[string]any{"x-nullable": true}},
-			reports: []string{
-				refused,
-				"An 'anyOf' of a schema and null written as 'allOf' with 'x-nullable: true' | OAS 2.0 has no keyword for null",
-			},
+			want:    &parser.Schema{Const: "a", AllOf: []*parser.Schema{{Type: "string"}}},
+			reports: []string{fromAny},
 		},
 		{
 			name: "null in type",
@@ -1279,11 +1280,56 @@ components:
   schemas:
     S: {const: a, type: [string, "null"]}
 `,
-			want: &parser.Schema{Const: "a", Type: "string", Extra: map[string]any{"x-nullable": true}},
-			reports: []string{
-				refused,
-				"'null' in 'type' written as 'x-nullable: true' | OAS 2.0 has no keyword for null",
-			},
+			want:    &parser.Schema{Const: "a", Type: "string"},
+			reports: []string{fromType},
+		},
+		{
+			name: "null in type and an enum that lists it",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, enum: [a, null], type: [string, "null"]}
+`,
+			want:    &parser.Schema{Const: "a", Enum: []any{"a", nil}, Type: "string"},
+			reports: []string{fromType},
+		},
+		{
+			name: "an x-nullable of false, which agrees",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, type: [string, "null"], x-nullable: false}
+`,
+			want:    &parser.Schema{Const: "a", Type: "string", Extra: map[string]any{"x-nullable": false}},
+			reports: []string{fromType},
+		},
+		{
+			name: "a const of null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: null, type: [string, "null"]}
+`,
+			want:    &parser.Schema{Type: "string", Extra: map[string]any{"x-nullable": true}},
+			reports: []string{"'null' in 'type' written as 'x-nullable: true' | OAS 2.0 has no keyword for null"},
+		},
+		{
+			name: "an enum, which OAS 2.0 has",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {enum: [a], type: [string, "null"]}
+`,
+			want:    &parser.Schema{Enum: []any{"a"}, Type: "string", Extra: map[string]any{"x-nullable": true}},
+			reports: []string{"'null' in 'type' written as 'x-nullable: true' | OAS 2.0 has no keyword for null"},
 		},
 		{
 			name: "an OAS 3.0 source, which has no const",
@@ -1305,6 +1351,9 @@ components:
 			require.True(t, ok)
 			assert.Equal(t, tt.want, doc.Definitions["S"])
 			assert.ElementsMatch(t, tt.reports, reportsAt(result, "components.schemas.S"))
+			for _, issue := range issuesAt(result, "components.schemas.S") {
+				assert.Equal(t, SeverityInfo, issue.Severity)
+			}
 		})
 	}
 }

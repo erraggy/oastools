@@ -384,6 +384,9 @@ func hasRefMark(extra map[string]any) bool {
 // OAS 3.0 applies nullable only beside a type in the same Schema Object, so
 // without one it had no effect, and it is dropped as in the 3.0 to 3.1
 // conversion.
+//
+// A null that a const refuses is removed with no x-nullable written, since OAS
+// 2.0 has no const to refuse it with.
 func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, at string) {
 	member := nullAnyOfMember(s.AnyOf)
 	types := schemautil.GetSchemaTypes(s)
@@ -403,7 +406,8 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		}
 		return
 	}
-	if v, present := s.Extra[schemautil.ExtensionNullable]; present && v != true {
+	refused := c.constRefusesNull(s, result)
+	if v, present := s.Extra[schemautil.ExtensionNullable]; present && v != true && !refused {
 		c.addIssueWithContext(result, at,
 			fmt.Sprintf("Schema admits null, which cannot be written as 'x-nullable', which already holds %s; left as written", renderValue(v)),
 			"OAS 2.0 has no keyword for null. Remove the one that is wrong")
@@ -422,7 +426,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		return
 	}
 
-	written := "'nullable: true' written as 'x-nullable: true'"
+	written, dropped := "'nullable: true' written as 'x-nullable: true'", ""
 	if typeNull {
 		kept := slices.DeleteFunc(slices.Clone(types), func(t string) bool { return t == "null" })
 		if len(kept) == 1 {
@@ -430,7 +434,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		} else {
 			s.Type = stringsToAny(kept)
 		}
-		written = "'null' in 'type' written as 'x-nullable: true'"
+		written, dropped = "'null' in 'type' written as 'x-nullable: true'", "'null' in 'type' removed"
 	}
 	if member != nil {
 		s.AnyOf = nil
@@ -440,6 +444,13 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 			s.AllOf = []*parser.Schema{member}
 		}
 		written = "An 'anyOf' of a schema and null written as 'allOf' with 'x-nullable: true'"
+		dropped = "An 'anyOf' of a schema and null written as 'allOf'"
+	}
+	if refused {
+		c.addInfoWithContext(result, at,
+			dropped+", with no 'x-nullable: true' written, since 'const' is not null and refuses null",
+			fmt.Sprintf("OAS %s applies 'const' whatever the other keywords admit", result.SourceVersion))
+		return
 	}
 	s.Nullable = false
 	if s.Extra == nil {
@@ -447,12 +458,12 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 	}
 	s.Extra[schemautil.ExtensionNullable] = true
 	c.addInfoWithContext(result, at, written, "OAS 2.0 has no keyword for null")
-	// Only OAS 3.1 and later give const meaning.
-	if s.Const != nil && c.isOAS31OrLater(result.SourceOASVersion) {
-		c.addInfoWithContext(result, at,
-			"'const' is not null, so null is not accepted in the source, though 'x-nullable: true' is written",
-			"OAS 2.0 has no 'const', so a tool reading the output takes null as accepted. Write the value as an 'enum' of one member to keep refusing it")
-	}
+}
+
+// constRefusesNull reports whether s has a const that is not null. Only OAS 3.1
+// and later give const meaning.
+func (c *Converter) constRefusesNull(s *parser.Schema, result *ConversionResult) bool {
+	return s.Const != nil && c.isOAS31OrLater(result.SourceOASVersion)
 }
 
 // dropNullableWithNoEffect drops the nullable of s, which had no effect in the
