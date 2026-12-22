@@ -1091,10 +1091,10 @@ paths:
 	assert.Empty(t, issuesAt(result, "paths./a.post.requestBody.content.application/json.examples.s"))
 }
 
-// TestReportedExamplesAreForgottenAfterAConversion checks that a Converter
-// used again forgets the examples an OAS 2.0 conversion wrote as x-example, so
-// a conversion of the same document to 3.0 still reports their dataValue.
-func TestReportedExamplesAreForgottenAfterAConversion(t *testing.T) {
+// TestReusedConverterReportsDataValue checks that a Converter which has written
+// a dataValue as x-example, converting a document to OAS 2.0, still reports the
+// dataValue when it converts the same document to 3.0.
+func TestReusedConverterReportsDataValue(t *testing.T) {
 	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.2.0
 info: {title: t, version: "1"}
 paths:
@@ -1103,6 +1103,11 @@ paths:
       parameters:
         - {name: d, in: query, schema: {type: integer}, examples: {only: {dataValue: 7}}}
       responses: {"200": {description: ok}}
+    post:
+      requestBody:
+        content:
+          application/json: {schema: {type: integer}, examples: {only: {dataValue: 8}}}
+      responses: {"200": {description: ok}}
 `)))
 	require.NoError(t, err)
 	c := New()
@@ -1110,5 +1115,131 @@ paths:
 	require.NoError(t, err)
 	result, err := c.ConvertParsed(*parsed, "3.0.3")
 	require.NoError(t, err)
-	requireIssue(t, result, "paths./a.get.parameters[0].examples.only", SeverityWarning, "'dataValue' is OAS 3.2+ only")
+	for _, path := range []string{
+		"paths./a.get.parameters[0].examples.only",
+		"paths./a.post.requestBody.content.application/json.examples.only",
+	} {
+		assert.Equal(t, []string{"'dataValue' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 | The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2"},
+			reportsAt(result, path))
+	}
+}
+
+// oas32FieldPaths returns the path of each issue reporting an OAS 3.2 field.
+func oas32FieldPaths(result *ConversionResult) []string {
+	var paths []string
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "is OAS 3.2+ only") {
+			paths = append(paths, issue.Path)
+		}
+	}
+	return paths
+}
+
+// TestReferencedExampleIsReportedOnce checks that a dataValue of a header, a
+// parameter or a request body reached through a $ref, which going to OAS 2.0
+// is written as x-example or dropped with its map, is not also reported as a
+// field the output keeps.
+func TestReferencedExampleIsReportedOnce(t *testing.T) {
+	const written = "The one named example 'one' written as 'x-example' | OAS 2.0 has no 'examples' here, and 'x-example' holds one value"
+	const dropped = "RequestBody examples are dropped | An OAS 2.0 body parameter carries no example"
+	tests := []struct {
+		name   string
+		spec   string
+		path   string
+		report string
+	}{
+		{
+			name: "a header in components.headers",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {$ref: '#/components/headers/H'}
+components:
+  headers:
+    H: {schema: {type: string}, examples: {one: {dataValue: v}}}
+`,
+			path:   "paths./a.get.responses.200.headers.X-A",
+			report: written,
+		},
+		{
+			name: "a parameter in components.pathItems",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /b: {$ref: '#/components/pathItems/PI'}
+components:
+  pathItems:
+    PI:
+      get:
+        parameters: [{name: q, in: query, schema: {type: string}, examples: {one: {dataValue: w}}}]
+        responses: {"200": {description: ok}}
+`,
+			path:   "paths./b.get.parameters[0]",
+			report: written,
+		},
+		{
+			name: "a request body in components.requestBodies",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /c:
+    post:
+      requestBody: {$ref: '#/components/requestBodies/B'}
+      responses: {"200": {description: ok}}
+components:
+  requestBodies:
+    B: {content: {application/json: {schema: {type: string}, examples: {one: {dataValue: v}}}}}
+`,
+			path:   "components.requestBodies.B.content.application/json.examples",
+			report: dropped,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpec(t, tt.spec, "2.0")
+			assert.Contains(t, reportsAt(result, tt.path), tt.report)
+			assert.Empty(t, oas32FieldPaths(result))
+		})
+	}
+}
+
+// TestSharedExampleIsReportedAtEverySite checks that an Example Object reached
+// at several sites, as one built in Go may be, has its dataValue reported at
+// each site no other issue speaks for, and not at a parameter, header or
+// request body, whose examples are reported as written or dropped.
+func TestSharedExampleIsReportedAtEverySite(t *testing.T) {
+	shared := &parser.Example{DataValue: "v"}
+	examples := func() map[string]*parser.Example { return map[string]*parser.Example{"one": shared} }
+	schema := func() *parser.Schema { return &parser.Schema{Type: "string"} }
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0", OASVersion: parser.OASVersion320,
+		Info: &parser.Info{Title: "t", Version: "1"},
+		Paths: parser.Paths{"/p": &parser.PathItem{Post: &parser.Operation{
+			Parameters: []*parser.Parameter{{Name: "q", In: "query", Schema: schema(), Examples: examples()}},
+			RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{
+				"application/json": {Schema: schema(), Examples: examples()},
+			}},
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{"200": {
+				Description: "ok",
+				Headers:     map[string]*parser.Header{"X-A": {Schema: schema(), Examples: examples()}},
+				Content:     map[string]*parser.MediaType{"application/json": {Schema: schema(), Examples: examples()}},
+			}}},
+		}}},
+		Components: &parser.Components{Examples: examples()},
+	}
+	source := parser.ParseResult{Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320}
+	for range 50 {
+		result, err := New().ConvertParsed(source, "2.0")
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"components.examples.one",
+			"paths./p.post.responses.200.content.application/json.examples.one",
+		}, oas32FieldPaths(result))
+	}
 }

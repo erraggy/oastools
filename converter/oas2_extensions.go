@@ -567,7 +567,6 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 	if len(examples) == 0 {
 		return
 	}
-	c.markExamplesReported(examples)
 	if len(examples) == 1 {
 		for name, example := range examples {
 			value, ok := exampleValue(example)
@@ -589,18 +588,6 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 	c.addIssueWithContext(result, path,
 		fmt.Sprintf("'examples' dropped, with %d named example(s): an OAS 2.0 %s has no field for them", len(examples), subject),
 		"Give it an 'example' to keep one value, which is written as 'x-example'")
-}
-
-// markExamplesReported records each example in examples as written or
-// reported by the conversion to OAS 2.0, so the OAS 3.2 feature pass does not
-// report its fields again.
-func (c *Converter) markExamplesReported(examples map[string]*parser.Example) {
-	if c.reportedExamples == nil {
-		c.reportedExamples = make(map[*parser.Example]bool, len(examples))
-	}
-	for _, ex := range examples {
-		c.reportedExamples[ex] = true
-	}
 }
 
 // exampleValue returns the value an Example Object holds in the document,

@@ -184,9 +184,6 @@ type Converter struct {
 	// object, since a written path does not mark where each key ends, so two
 	// media types at different places can be written the same.
 	reportedMedia map[reportedMediaAt]bool
-	// reportedExamples holds the examples the conversion to OAS 2.0 in
-	// progress has written as x-example or reported as dropped with their map.
-	reportedExamples map[*parser.Example]bool
 	// deep reads what the deep $refs of the conversion in progress name, nil when
 	// it has none.
 	deep *deepTargets

@@ -43,7 +43,6 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
 	defer func() {
 		c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep, c.reportedMedia = nil, nil, nil, nil, nil, nil
-		c.reportedExamples = nil
 		c.sourceSchemas, c.securityDefinitions, c.sourceSecuritySchemes = nil, nil, nil
 	}()
 	if c.moved != nil {
@@ -285,7 +284,7 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 		if media == nil {
 			continue
 		}
-		if media.ItemSchema != nil || media.ItemEncoding != nil || len(media.PrefixEncoding) > 0 {
+		if holdsReportedOnceField(media) {
 			if c.reportedMedia == nil {
 				c.reportedMedia = make(map[reportedMediaAt]bool)
 			}
@@ -312,7 +311,6 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 				"RequestBody example is dropped", "An OAS 2.0 body parameter carries no example")
 		}
 		if len(media.Examples) > 0 {
-			c.markExamplesReported(media.Examples)
 			c.addInfoWithContext(result, fmt.Sprintf("%s.content.%s.examples", bodyPath, mediaType),
 				"RequestBody examples are dropped", "An OAS 2.0 body parameter carries no example")
 		}
