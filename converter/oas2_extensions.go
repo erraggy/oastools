@@ -56,7 +56,7 @@ func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schem
 func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, result *ConversionResult, path string) {
 	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
 	for _, p := range slices.Backward(found) {
-		if p.schema.Ref != "" && !(c.ApplyExtensionsBesideRef && holdsTrueOAS2Extension(p.schema)) {
+		if p.schema.Ref != "" && (!c.ApplyExtensionsBesideRef || !holdsTrueOAS2Extension(p.schema)) {
 			c.reportExtensionsBesideRef(p.schema, result, p.at)
 			continue
 		}

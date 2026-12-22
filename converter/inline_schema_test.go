@@ -946,7 +946,7 @@ func TestInlineDeclarationReportsFlagsWhereItReadThem(t *testing.T) {
 		},
 	}
 	type combination struct{ typing, holding, refs, depth int }
-	var combinations []combination
+	combinations := make([]combination, 0, 9*len(typings)*len(holdings))
 	for typing := range typings {
 		for holding := range holdings {
 			for refs := range 3 {
