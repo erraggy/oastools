@@ -1308,3 +1308,23 @@ components:
 		})
 	}
 }
+
+// TestNullOnlyTypeIsNotSaidToGainNull checks that x-nullable beside a type of
+// null alone, which an OAS 3.1 source admits null with, is not reported as
+// admitting a null the source does not, and that one beside another type is.
+func TestNullOnlyTypeIsNotSaidToGainNull(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    L: {type: ["null"], x-nullable: true}
+    N: {type: "null", x-nullable: true}
+    S: {type: [string], x-nullable: true}
+`, "2.0")
+	assert.Empty(t, reportsAt(result, "components.schemas.L"))
+	assert.Empty(t, reportsAt(result, "components.schemas.N"))
+	assert.Equal(t, []string{
+		"'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so | OAS 3.x gives the extension no meaning. Remove it if that is not meant",
+	}, reportsAt(result, "components.schemas.S"))
+}

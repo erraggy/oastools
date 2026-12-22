@@ -392,7 +392,8 @@ func (c *Converter) nullToExtension(s *parser.Schema, result *ConversionResult, 
 		c.dropNullableWithNoEffect(s, result, at)
 	}
 	if !s.Nullable && !typeNull && member == nil {
-		if s.Extra[schemautil.ExtensionNullable] == true {
+		// A type of null alone admits null without the extension.
+		if s.Extra[schemautil.ExtensionNullable] == true && !slices.Contains(types, "null") {
 			c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
 		}
 		if refNamesNullMember(s.AnyOf) {
