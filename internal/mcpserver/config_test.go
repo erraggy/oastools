@@ -17,6 +17,7 @@ func clearOASTOOLSEnv(t *testing.T) {
 		"OASTOOLS_WALK_LIMIT", "OASTOOLS_WALK_DETAIL_LIMIT",
 		"OASTOOLS_JOIN_PATH_STRATEGY", "OASTOOLS_JOIN_SCHEMA_STRATEGY",
 		"OASTOOLS_VALIDATE_STRICT", "OASTOOLS_VALIDATE_NO_WARNINGS",
+		"OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF",
 		"OASTOOLS_MAX_INLINE_SIZE", "OASTOOLS_MAX_LIMIT",
 		"OASTOOLS_MAX_JOIN_SPECS", "OASTOOLS_ALLOW_PRIVATE_IPS",
 	} {
@@ -41,6 +42,7 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	assert.Empty(t, c.JoinSchemaStrategy)
 	assert.False(t, c.ValidateStrict)
 	assert.False(t, c.ValidateNoWarnings)
+	assert.False(t, c.ConvertApplyExtensionsBesideRef)
 	assert.Equal(t, int64(10*1024*1024), c.MaxInlineSize)
 	assert.Equal(t, 1000, c.MaxLimit)
 	assert.Equal(t, 20, c.MaxJoinSpecs)
@@ -61,6 +63,7 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	t.Setenv("OASTOOLS_JOIN_SCHEMA_STRATEGY", "rename-right")
 	t.Setenv("OASTOOLS_VALIDATE_STRICT", "true")
 	t.Setenv("OASTOOLS_VALIDATE_NO_WARNINGS", "true")
+	t.Setenv("OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF", "true")
 	t.Setenv("OASTOOLS_MAX_INLINE_SIZE", "5242880")
 	t.Setenv("OASTOOLS_MAX_LIMIT", "500")
 	t.Setenv("OASTOOLS_MAX_JOIN_SPECS", "50")
@@ -80,6 +83,7 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	assert.Equal(t, "rename-right", c.JoinSchemaStrategy)
 	assert.True(t, c.ValidateStrict)
 	assert.True(t, c.ValidateNoWarnings)
+	assert.True(t, c.ConvertApplyExtensionsBesideRef)
 	assert.Equal(t, int64(5242880), c.MaxInlineSize)
 	assert.Equal(t, 500, c.MaxLimit)
 	assert.Equal(t, 50, c.MaxJoinSpecs)

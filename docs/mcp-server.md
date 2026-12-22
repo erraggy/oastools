@@ -68,6 +68,7 @@ All server defaults are configurable via `OASTOOLS_*` environment variables. The
 | `OASTOOLS_WALK_DETAIL_LIMIT` | int | `25` | Default limit in detail mode |
 | `OASTOOLS_VALIDATE_STRICT` | bool | `false` | Enable strict validation by default |
 | `OASTOOLS_VALIDATE_NO_WARNINGS` | bool | `false` | Suppress warnings by default |
+| `OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF` | bool | `false` | Default for convert's `apply_extensions_beside_ref` |
 | `OASTOOLS_JOIN_PATH_STRATEGY` | string | *(none)* | Default path collision strategy for join |
 | `OASTOOLS_JOIN_SCHEMA_STRATEGY` | string | *(none)* | Default schema collision strategy for join |
 | `OASTOOLS_ALLOW_PRIVATE_IPS` | bool | `false` | Allow resolution of private/loopback IPs |
@@ -297,6 +298,7 @@ Convert an OAS document between versions.
 | `spec` | object | The OAS document |
 | `target` | string | Target version (`2.0`, `3.0`, `3.1`, or `3.2`) — **required** |
 | `output` | string | File path to write the converted document |
+| `apply_extensions_beside_ref` | boolean | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying, as go-swagger does (default: `OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF`, else `false`) |
 
 **Output:**
 

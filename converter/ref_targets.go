@@ -53,10 +53,30 @@ type movedRefs struct {
 }
 
 // booleanSlot is the keyword of a schema that a boolean schema is under once
-// converted, and its value.
+// converted, the keyword the source wrote it under, and its value.
 type booleanSlot struct {
 	keyword string
+	written string
 	value   bool
+}
+
+// namesBoolean reports whether a deep $ref names the boolean schema the source
+// wrote under keyword of s.
+func (m *movedRefs) namesBoolean(s *parser.Schema, keyword string) bool {
+	if m == nil {
+		return false
+	}
+	for number, slot := range m.booleans {
+		if slot.written != keyword {
+			continue
+		}
+		for key := range s.Extra {
+			if id, mark := m.marks[key]; mark && id == m.targets[number] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // standsIn reports whether ref is a placeholder for a deep $ref, which
@@ -376,7 +396,8 @@ func booleanTarget(source *docReader, tokens []string, targets map[string]int, t
 	if !boolean || len(tokens) < 2 {
 		return 0, booleanSlot{}, false
 	}
-	parent, keyword := tokens[:len(tokens)-1], tokens[len(tokens)-1]
+	parent, written := tokens[:len(tokens)-1], tokens[len(tokens)-1]
+	keyword := written
 	switch keyword {
 	case fieldItems, fieldAdditionalItems, fieldAdditionalProperties, fieldUnevaluatedItems, fieldUnevaluatedProperties:
 	default:
@@ -396,7 +417,7 @@ func booleanTarget(source *docReader, tokens []string, targets map[string]int, t
 			keyword = fieldItems
 		}
 	}
-	return id, booleanSlot{keyword, value}, true
+	return id, booleanSlot{keyword: keyword, written: written, value: value}, true
 }
 
 // markedAt is a mark found in the converted document on one sort of object.

@@ -25,19 +25,22 @@ output parse: version 3.0.4  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 63272  info 11600
-  messages 74872  kinds 9
+issues: critical 0  warning 51991  info 23325
+  messages 75316  kinds 12
   51250 x warning paths: Wildcard response range '_' is not supported in OAS 2.0 (context: Converted to '_', the first code the range covers)
   11600 x info paths: Path item description is dropped (context: The OAS 2.0 Path Item Object does not define it)
-  8023 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
-  3662 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+  8023 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  3258 x info paths: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  443 x info paths: The one named example '_' written as '_', without its summary and description (context: OAS 2.0 has no '_' here, and '_' holds one value)
+  404 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
   292 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   14 x warning paths: RequestBody has multiple media types (7), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   14 x warning paths: Response has multiple media types (7), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   12 x warning paths: Could not infer type from schema, defaulting to '_' (context: OAS 2.0 requires explicit type for non-body parameters)
   5 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
-  sha256 of all 74872 lines 59469e543d3587c8f24b3d52bcb092a9870706b12e05c96dc04292fffd1b5a75
-output sha256 5a77a5b72412c3c9df243884b693b43d9b288c2b548caa4c64fc0f806413c719
+  1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
+  sha256 of all 75316 lines 8ad551cc7a225ed48a0936c14f2763d63df65d69e8036e5b59a81e63ce9f9ed5
+output sha256 4c3ea75de0bfa017c2885b2cd3d6440d2d93e8e97895c5d8111fc9e6928c37e8
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

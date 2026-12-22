@@ -15,6 +15,8 @@ type convertInput struct {
 	Spec   specInput `json:"spec"               jsonschema:"The OAS document to convert"`
 	Target string    `json:"target"             jsonschema:"Target OAS version (2.0\\, 3.0\\, 3.1\\, or 3.2)"`
 	Output string    `json:"output,omitempty"   jsonschema:"File path to write converted document. If omitted the document is returned inline."`
+
+	ApplyExtensionsBesideRef *bool `json:"apply_extensions_beside_ref,omitempty" jsonschema:"Read x-nullable\\, x-write-only and x-deprecated beside a $ref in an OAS 2.0 document as applying\\, as go-swagger does (OAS 2.0 ignores them there)"`
 }
 
 type convertIssue struct {
@@ -94,15 +96,22 @@ func handleConvert(_ context.Context, _ *mcp.CallToolRequest, input convertInput
 }
 
 // buildConverterOptions translates the MCP input into converter options: the
-// resolved specification and the target version.
+// resolved specification, the target version, and whether extensions beside a
+// $ref apply, which the configured default decides when the input leaves it out.
 func buildConverterOptions(input convertInput) ([]converter.Option, error) {
 	parseResult, err := input.Spec.resolve()
 	if err != nil {
 		return nil, err
 	}
 
+	apply := cfg.ConvertApplyExtensionsBesideRef
+	if input.ApplyExtensionsBesideRef != nil {
+		apply = *input.ApplyExtensionsBesideRef
+	}
+
 	return []converter.Option{
 		converter.WithParsed(*parseResult),
 		converter.WithTargetVersion(input.Target),
+		converter.WithApplyExtensionsBesideRef(apply),
 	}, nil
 }

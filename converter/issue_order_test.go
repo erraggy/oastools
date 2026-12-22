@@ -369,7 +369,7 @@ func TestSharedSchemaIsReportedAtEveryPosition(t *testing.T) {
 		shared  func() *parser.Schema
 	}{
 		{
-			name: "nullable to 2.0", source: "3.0.3", target: "2.0", keyword: "Schema uses 'nullable'",
+			name: "nullable to 2.0", source: "3.0.3", target: "2.0", keyword: "'nullable: true' written as 'x-nullable: true'",
 			shared: func() *parser.Schema { return &parser.Schema{Type: "string", Nullable: true} },
 		},
 		{
@@ -578,4 +578,148 @@ func TestSortIssuesBreaksTiesOnEveryField(t *testing.T) {
 		seen[fields(got)]++
 	}
 	assert.Equal(t, map[string]int{fields(want): 50}, seen)
+}
+
+// TestConversionIsTheSameOnEveryRun checks that converting one document gives
+// the same issues in the same order, and the same document, every time, though
+// it holds its components, paths, response codes, headers and properties in
+// maps. The document is compared as well because the issues are sorted at the
+// end, which hides the order a list in the output was filled in.
+func TestConversionIsTheSameOnEveryRun(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    string
+		targets []string
+	}{
+		{
+			name: "from OAS 2.0",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: q, in: query, type: string, x-deprecated: true, x-example: one}
+      responses:
+        "200": {description: ok, headers: {X-A: {type: string, x-example: a}, X-B: {type: string, x-example: b}}}
+        "201": {description: ok, schema: {type: string, x-nullable: true}}
+        "202": {description: ok, schema: {type: integer, x-nullable: true}}
+  /b:
+    get:
+      responses:
+        "200": {description: ok, schema: {$ref: '#/definitions/A', minLength: 1}}
+  /c:
+    get:
+      responses:
+        "200": {description: ok, schema: {$ref: '#/definitions/B', maxLength: 1}}
+definitions:
+  A:
+    type: object
+    properties:
+      a: {type: string, x-nullable: true}
+      b: {type: string, x-write-only: true}
+      c: {type: string, x-deprecated: true}
+      d: {type: string, x-nullable: "yes"}
+      e: {$ref: '#/definitions/B', pattern: x}
+  B:
+    type: object
+    properties:
+      a: {type: integer, x-nullable: true}
+      b: {type: integer, x-nullable: true}
+  C: {type: string, x-nullable: true}
+  D: {type: string, x-nullable: true}
+responses:
+  R1: {description: r, schema: {type: string, x-nullable: true}}
+  R3:
+    description: r
+    headers:
+      X-A: {type: string, x-example: a}
+      X-B: {type: string, x-example: b}
+      X-C: {type: string, x-example: c}
+      X-D: {type: string, x-example: d}
+  R2: {description: r, schema: {type: string, x-nullable: true}}
+securityDefinitions:
+  k1: {type: apiKey, name: a, in: header, x-a: 1}
+  k2: {type: apiKey, name: b, in: header, x-a: 1}
+`,
+			targets: []string{"3.0.3", "3.1.0"},
+		},
+		{
+			name: "from OAS 3.2",
+			spec: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {$ref: '#/components/headers/A'}
+            X-B: {$ref: '#/components/headers/B'}
+          content:
+            text/plain: {}
+            text/html: {}
+        "201":
+          description: ok
+          content:
+            text/plain: {}
+            text/html: {}
+    additionalOperations:
+      PURGE: {responses: {"200": {description: ok}}}
+      LINK: {responses: {"200": {description: ok}}}
+  /e: {$ref: '#/components/pathItems/Shared'}
+  /f: {$ref: '#/components/pathItems/Shared'}
+  /g:
+    post:
+      security: [{'#/components/securitySchemes/oa': [write], '#/components/securitySchemes/o%61': [read]}]
+      requestBody: {content: {application/xml: {schema: {type: string}}, text/csv: {schema: {type: string}}}}
+      responses: {"200": {description: ok}}
+  /b:
+    get:
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/A'}}}}
+components:
+  pathItems:
+    Shared: {get: {operationId: shared, responses: {"200": {description: ok}}}}
+  headers:
+    A: {schema: {type: string}, deprecated: true}
+    B: {schema: {type: string}, deprecated: true}
+  schemas:
+    A:
+      type: object
+      properties:
+        a: {type: [string, "null"]}
+        b: {type: string, writeOnly: true}
+        c: {type: string, deprecated: true}
+        d: {type: [string, "null"], oneOf: [{minLength: 1}, {maxLength: 0}]}
+    B: {type: [integer, "null"]}
+    C: {type: [integer, "null"]}
+  responses:
+    R1: {description: r, content: {application/json: {schema: {type: [string, "null"]}}}}
+    R2: {description: r, content: {text/plain: {schema: {type: [string, "null"]}}}}
+  securitySchemes:
+    s1: {type: http, scheme: bearer}
+    s2: {type: http, scheme: digest}
+    oa: {type: oauth2, flows: {implicit: {authorizationUrl: 'https://example.com/a', scopes: {read: r, write: w}}}}
+`,
+			targets: []string{"2.0", "3.0.3"},
+		},
+	}
+	for _, tt := range tests {
+		for _, target := range tt.targets {
+			t.Run(tt.name+" to "+target, func(t *testing.T) {
+				outcomes := make(map[string]int)
+				for range 50 {
+					parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+					require.NoError(t, err)
+					res, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(target))
+					require.NoError(t, err)
+					require.Greater(t, len(res.Issues), 1)
+					outcomes[documentText(t, res.Issues)+documentText(t, res.Document)]++
+				}
+				assert.Len(t, outcomes, 1)
+			})
+		}
+	}
 }

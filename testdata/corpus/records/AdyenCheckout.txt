@@ -46,20 +46,24 @@ output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 80  info 62
-  messages 142  kinds 4
-  75 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+issues: critical 0  warning 5  info 139
+  messages 144  kinds 7
+  73 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   39 x info paths: Inlined component header ref #/components/headers/Idempotency-Key
   23 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   5 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
-  sha256 of all 142 lines 5be0974a87b2284ef1abb47c912cfe43820d697a5c97f1574cdcab0f7c926ec3
-output sha256 100bbda93f059308808afdc8d7423f4d8d73370c461db14fabd567438a22ac6d
+  2 x info components: '_' dropped, where it had no effect (context: OAS 3.1.0 has no '_' keyword, and admits null with '_' in '_')
+  1 x info components: $ref #/definitions/ShopperTaxInfo moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
+  sha256 of all 144 lines 96739ed149ab95c99d94b42cd981b2a24bf002127583b6e2045a410f502ae384
+output sha256 bf7a507ba42d86e5454d6a0eb9a24ddedca2d0e7b2ffd9ea1812cae8d1da4647
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 1911, column 30: line 1912, column 21: found a tab character where an indentation space is expected
 
 == convert 3.0.3
-issues: critical 0  warning 0  info 1
+issues: critical 0  warning 0  info 2
+  info components.schemas.PaymentRequest.properties.shopperTaxInfo: $ref #/components/schemas/ShopperTaxInfo moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
   info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 b7510b79530c84a860956256e0e87b270ca0d1a248a01db98cd762017d17c753
+output sha256 7e7a824ae8cfdaa7bca906acaefd8c4d27647df4112acbf0419cb19de8a88c25
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
 
 == convert 3.2.0

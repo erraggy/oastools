@@ -877,8 +877,11 @@ func TestSchemaPassesReportEveryKeyword(t *testing.T) {
 		name    string
 		target  string
 		message string
-		spec    string
-		want    []string
+		// inline, when set, is the message the walk for a schema OAS 2.0
+		// declares inline reports at the same paths.
+		inline string
+		spec   string
+		want   []string
 	}{
 		{
 			name:    "exclusive bounds for 3.1",
@@ -988,9 +991,10 @@ components:
 			},
 		},
 		{
-			name:    "features OAS 2.0 lacks",
+			name:    "keywords OAS 2.0 writes as extensions",
 			target:  "2.0",
-			message: "Schema uses 'writeOnly' which is OAS 3.0+",
+			message: "'writeOnly: true' written as 'x-write-only: true'",
+			inline:  "Schema uses 'writeOnly' which is OAS 3.0+",
 			spec: `openapi: 3.1.0
 info:
   title: t
@@ -1110,6 +1114,24 @@ components:
 			}
 			slices.Sort(got)
 			assert.Equal(t, tt.want, got)
+
+			if tt.inline == "" {
+				return
+			}
+			doc, ok := parsed.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			inline := &ConversionResult{SourceOASVersion: parsed.OASVersion}
+			for name, schema := range doc.Components.Schemas {
+				walkSchemaFeatures(New(), schema, inline, "components.schemas."+name, true)
+			}
+			got = got[:0]
+			for _, issue := range inline.Issues {
+				if strings.HasPrefix(issue.Message, tt.inline) {
+					got = append(got, issue.Path)
+				}
+			}
+			slices.Sort(got)
+			assert.Equal(t, tt.want, got, "inline")
 		})
 	}
 }

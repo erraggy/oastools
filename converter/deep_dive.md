@@ -73,7 +73,7 @@ The converter follows these principles:
 - Security schemes OAS 2.0 cannot define (`http` other than `basic`, `openIdConnect`, `mutualTLS`, an `apiKey` in a cookie): the scheme is dropped, and each requirement naming it is kept and reported as critical
 - Servers at more than one host or basePath, and server variables (written at their defaults; the list is kept under `x-servers`)
 - Content negotiation complexity
-- Schema keywords: `writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
+- Schema keywords: `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted). `nullable`, `writeOnly` and `deprecated` are written as extensions; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks)
 
 **OAS 2.0 -> OAS 3.x:**
 
@@ -441,6 +441,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
 | `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
 | `info.termsOfService` (free text) | Dropped unless it is a URL | Warning issued; OAS 3.x requires a URL |
+| `x-nullable`, `x-write-only`, `x-deprecated`, `x-example` | `nullable` (3.0) or `"null"` in `type` (3.1+), `writeOnly`, `deprecated`, `example` | See [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
 
 **Server URL Construction:**
 
@@ -528,7 +529,7 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | OAS 3.x schema | OAS 2.0 declaration |
 |----------------|---------------------|
 | `$ref` to a component schema, through any chain | The target's keywords |
-| Keywords beside a `$ref` | Applied from OAS 3.1; ignored in 3.0, as 3.0 requires |
+| Keywords beside a `$ref` | Applied from OAS 3.1, unless the schema's [dialect](#keywords-oas-20-lacks) ignores them or is not known; ignored in 3.0, as 3.0 requires |
 | `allOf` | The members merged; a keyword set twice differently keeps the first and is reported |
 | `anyOf` or `oneOf` with one alternative beside `null` | That alternative, with a warning |
 | `anyOf` or `oneOf` with several alternatives | One type (and its element types), with a warning; no alternative's constraints. A `false` alternative is not counted |
@@ -536,7 +537,176 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | `enum` or `const` with no `type` | The type its values share |
 | An inclusive and an exclusive bound together (OAS 3.1+) | The one that admits less |
 | `false`, `not`, several types, closed tuple tails, `$dynamicRef` | Reported: a declaration cannot say them |
+| `nullable`, `writeOnly`, `deprecated`, on the schema or on a component a `$ref` leads to | Dropped, with a warning at the place in the declaration that lost it; a `nullable` that had no effect, or whose `enum` has no null member, with Info |
 | Any other `$ref`, or a schema that refers to itself | Reported; the declaration falls back to `string` |
+
+### Keywords OAS 2.0 Lacks
+
+OAS 2.0 has no `nullable`, `writeOnly`, `deprecated` on a schema or a parameter, or `example` on a parameter, so 2.0 documents say them with extensions. The converter turns each into the target's keyword and back, under the names the builder writes at OAS 2.0, so a document survives a conversion to OAS 3.x and back (#806):
+
+| OAS 2.0 | OAS 3.0 | OAS 3.1 and 3.2 | Where |
+|---------|---------|-----------------|-------|
+| `x-nullable: true` | `nullable: true` | `"null"` in `type` | A Schema Object, anywhere |
+| `x-write-only: true` | `writeOnly: true` | same | A Schema Object, anywhere |
+| `x-deprecated: true` | `deprecated: true` | same | A Schema Object, a parameter outside the body, a header |
+| `x-example` | `example` | same | A parameter outside the body, a header |
+
+A `formData` parameter becomes a property of the request body, so its extensions become that property's keywords; those of an Items Object below it stay extensions, as under any other parameter. Each change is reported as Info.
+
+`x-nullable: true` beside an `allOf` has no type to widen, and the reference would still refuse null, so it becomes the `anyOf` the builder writes from OAS 3.0 (one shared rule, `schemautil.AdmitNull`). An `allOf` of one schema is that schema:
+
+```yaml
+# OAS 2.0
+owner:
+  allOf: [{$ref: '#/definitions/Owner'}]
+  description: who
+  x-nullable: true
+
+# Converts to OAS 3.0
+owner:
+  anyOf: [{$ref: '#/components/schemas/Owner'}, {enum: [null]}]
+  description: who
+
+# Converts to OAS 3.1
+owner:
+  anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]
+  description: who
+```
+
+Converting back writes the `allOf` form with `x-nullable: true`. It is written only where null is admitted whatever the schema's other keywords say, as `x-nullable` admits it: a type that admits null, or an `anyOf` of a schema and null, with no `$ref`, `allOf`, `oneOf`, `not` or other `anyOf` beside it (an `anyOf` with a member that is null alone admits null too), and from OAS 3.1 no `$dynamicRef` or `if`. Elsewhere `nullable` is left as written and reported as a warning, since the output keeps a keyword OAS 2.0 does not define. An `anyOf` of a schema and null left as written there is reported as a warning too, unless a `type`, `enum` or `const` beside it refuses null, since its null member then admits nothing. An OAS 3.0 `nullable` with no `type` beside it, and any `nullable` in an OAS 3.1 or later source, which has no such keyword, had no effect, so it is dropped with Info, as in the 3.0 to 3.1 conversion: the two refuse null alike, and the warning is for the keyword that stays in the output. Beside a `const` that is not null, which refuses null in an OAS 3.1 or later source whatever else stands beside it, a null in `type`, or an `anyOf` of a schema and null with no other composition beside it, is removed and no `x-nullable` is written, with Info, since OAS 2.0 has no `const` to refuse it with. An `anyOf` whose null member a `$ref` points to is left as written, with a warning at its path, so the `$ref` keeps its target.
+
+```yaml
+# OAS 3.0
+e: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/O'}]}  # warning: left as written
+f: {nullable: true, allOf: [{$ref: '#/components/schemas/O'}]}                # Info: dropped, it had no effect
+```
+
+The other cases:
+
+```yaml
+a: {type: string, x-nullable: "yes"}                  # not a boolean: warning naming the value "yes"
+b: {type: string, writeOnly: true, x-write-only: false} # they disagree: warning
+c: {type: string, x-nullable: false}                  # false is what no keyword says: removed, no report (kept beside a $ref left as written)
+d: {description: d, x-nullable: true}                 # no type: null is already admitted, removed with Info
+g: {enum: [a, s], x-nullable: true}                   # no type, and the enum refuses null in both versions: removed with Info
+h: {type: string, readOnly: true, x-write-only: true} # OAS 3.0 forbids both keywords being true: warning, left as written; writeOnly from 3.1
+i: {type: string, readOnly: true, writeOnly: true}    # both kept, as OAS 3.0 forbids: warning, from any version going to 3.0
+```
+
+`x-nullable` and `x-write-only` on a parameter that stays a parameter, on a header and on an Items Object stay extensions with nothing reported, since such a value is sent as text, which has no null, and so do `x-deprecated` and `x-example` on an Items Object. Every extension of an Items Object is carried back to OAS 2.0 (below a `formData` parameter, inside the schema of the body parameter its form comes back as, where OAS 2.0 reads `x-nullable`, `x-write-only` and `x-deprecated` as keywords, so one that is `true` and says what the schema does not is reported as a warning), as are those a schema declared inline on a parameter or header writes itself (or, from OAS 3.0, the component its `$ref` names), which are added to the parameter or header (one it already holds with another value is kept, with a warning). Its `nullable`, `writeOnly` and `deprecated` are not written as extensions there, since `x-nullable` and `x-write-only` are not read there and `x-deprecated` says the parameter itself is deprecated. `x-deprecated` and `x-example` on a body parameter stay extensions too, since it becomes a request body, a Request Body Object having neither keyword. An `enum` is left as written, so one without a null member still refuses null, as it did in OAS 2.0; that is reported as Info.
+
+Converting to OAS 2.0, a parameter's or header's `examples` map with one named example is written as `x-example`, with Info, which chooses nothing for the author and reads back as `example`. Any other map is dropped with a warning: OAS 2.0 has no field for named examples, and `x-example` holds one value, so keeping one of several would choose. So is one example given by `$ref`, or with an `externalValue` or a `serializedValue`, even beside a `dataValue`, since `x-example` has no place for the form the author gave, and any map beside an `example` or an `x-example`, which is the value kept.
+
+```yaml
+# OAS 3.x parameter
+examples: {only: {value: 5}}           # Info: written as x-example: 5
+examples: {a: {value: 1}, b: {value: 2}} # Warning: dropped
+```
+
+**Extensions OAS 3.x gives no meaning:** the four extensions mean nothing in an OAS 3.x document, but OAS 2.0 reads them as keywords. One a 3.x source writes where its keywords do not say the same is left as written, as this package leaves what it does not convert, and reported as a warning at its path, since the OAS 2.0 output now says it:
+
+```yaml
+# OAS 3.0
+S: {type: string, x-nullable: true}  # warning: OAS 2.0 reads it as admitting null
+T: {type: string, nullable: true, x-nullable: true}  # Info only: they agree
+U: {description: d, x-nullable: true}  # no report: a schema with no type admits null already
+W: {type: string, enum: [a], x-nullable: true}  # no report: the enum refuses null in OAS 2.0 too
+V: {allOf: [{$ref: '#/components/schemas/O'}], x-nullable: true}  # warning: OAS 2.0 reads it as admitting null whatever the allOf refuses
+```
+
+**Keywords beside a `$ref`:** OAS 2.0 and 3.0 ignore every keyword beside a `$ref`, and OAS 3.1 applies them. A keyword that can refuse a value, and `readOnly`, `writeOnly` and `deprecated`, which say when a value is sent and whether to use it, is dropped, with a warning at its own path, wherever the output would apply it: at every `$ref` going from 2.0 or 3.0 to 3.1 or later, and, with `ApplyExtensionsBesideRef` on, going from 2.0 to 3.0 where `x-nullable` moves the `$ref` into an `anyOf` or `x-write-only` or `x-deprecated` moves it into an `allOf`, either of which leaves the keyword standing alone. Annotations (`description`, `title`, `example`, `default`, `discriminator`, `contentSchema` and the like) are kept, since they say the same whether or not they apply, and so are `$id`, `$anchor`, `$dynamicAnchor`, `$vocabulary` and `$defs`, which another `$ref` may name. A keyword holding what another `$ref` points into, a schema or a boolean, is kept too, with a warning that the output now applies it, since dropping it would leave that `$ref` naming nothing; `additionalItems` is kept together with the tuple beside it. A `readOnly`, `writeOnly`, `deprecated` or `uniqueItems` written `false` says nothing in either reading and is omitted from the output. An `exclusiveMinimum` or `exclusiveMaximum` written `false` is kept or dropped as any other keyword. A keyword meant to apply belongs in an `allOf` with the `$ref`, which every version reads.
+
+```yaml
+# OAS 3.0
+RO: {$ref: '#/components/schemas/Str', readOnly: true}
+# OAS 3.1, with a warning at RO.readOnly
+RO: {$ref: '#/components/schemas/Str'}
+```
+
+Going the other way, from 3.1 or 3.2 to 3.0 or 2.0, a `$ref` with a keyword beside it that can refuse a value, or with `readOnly`, `writeOnly` or `deprecated` beside it, is moved into an `allOf`, appended after any members already there, so the keyword keeps applying; this is Info. Going to 2.0, `writeOnly` and `deprecated` then become `x-write-only` and `x-deprecated` beside the `allOf`, where OAS 2.0 reads them. A `$ref` with only other annotations beside it is left as it is.
+
+```yaml
+# OAS 3.1
+D: {$ref: '#/components/schemas/Str', deprecated: true}
+# OAS 2.0
+D: {allOf: [{$ref: '#/definitions/Str'}], x-deprecated: true}
+```
+
+An `x-nullable`, `x-write-only` or `x-deprecated` that a 3.x source writes beside a `$ref` is left as written going to 2.0, with a warning: OAS 2.0 ignores it there, but go-swagger takes it as applying. A `nullable`, `writeOnly` or `deprecated` still beside a `$ref` going to 2.0 had no effect in the source (3.0 ignores it there, and 3.1 has no `nullable`), so it is dropped with Info rather than written as an extension go-swagger would apply.
+
+```yaml
+# OAS 3.1
+code: {$ref: '#/components/schemas/Str', minLength: 3}
+# Converts to OAS 3.0 (and back to 3.1 as written here)
+code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
+```
+
+JSON Schema ignored a keyword beside a `$ref` until 2019-09, so in an OAS 3.1 or later document the schema's dialect says whether it applies: the nearest `$schema`, or else the document's `jsonSchemaDialect`. The dialect decides that, and whether a `const`, `if` or `$dynamicRef` can refuse null going to OAS 2.0 (`const` came with draft-06, `if` with draft-07, `$dynamicRef` with 2020-12), and nothing else. Under a dialect the converter does not know, a schema with a keyword for null (`"null"` in `type`, an `anyOf` of a schema and null, a `nullable`) keeps those keywords as written going to 2.0, with one warning, since what else stands there may or may not refuse null:
+
+```yaml
+S: {$schema: 'https://example.com/my-dialect', type: [string, "null"], const: a}  # warning: null left as written
+```
+
+| Dialect | A keyword beside a `$ref` | Going to 3.0 or 2.0 |
+|---------|---------------------------|---------------------|
+| None named, an OAS dialect, 2020-12, 2019-09 | Applies | The `$ref` moves into an `allOf` |
+| draft-07, draft-06, draft-04 | Ignored | The keywords stay beside the `$ref`, as from a 3.0 source, with no `allOf`; going to 2.0, `writeOnly` and `deprecated` are still dropped, with Info |
+| Any other | Not known | The keywords stay beside the `$ref`, with no `allOf` and one warning |
+
+A schema inside a keyword that stays is still spelled for the target version, which changes nothing the source applied where the dialect or the version ignores the keyword:
+
+```yaml
+# OAS 3.1, draft-07
+A: {$ref: '#/components/schemas/Str', properties: {p: {type: [string, "null"]}}}
+# OAS 2.0, with Info at A.properties.p
+A: {$ref: '#/definitions/Str', properties: {p: {type: string, x-nullable: true}}}
+```
+
+Going to 2.0, a feature OAS 2.0 lacks is reported for a schema inside an ignored keyword only where another `$ref` names that schema, or one applying it:
+
+```yaml
+# OAS 3.1, draft-07
+A: {$ref: '#/components/schemas/Str', properties: {p: {type: array, contains: {type: string}}}}
+B: {$ref: '#/components/schemas/A/properties/p'}  # without B, no warning for the contains
+```
+
+A schema with its own `$id`, `$anchor` or `$dynamicAnchor` counts as named. Every schema there does where the document holds a reference whose target the converter does not know: a `$dynamicRef`, a `$ref` to another file or URI, or one inside an extension or a keyword the parser does not decode, such as `definitions`.
+
+A parameter or header that OAS 2.0 declares inline has no `$ref` to leave a keyword beside, so an ignored one is left out, and so is one whose dialect is not known, with a warning. The same reading decides what a `jsonSchemaDialect` or `$schema` carried into a 3.1 output does with a keyword the source ignored.
+
+```yaml
+# OAS 3.1
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+components:
+  schemas:
+    code: {$ref: '#/components/schemas/Str', minLength: 3}  # no allOf in OAS 3.0 or 2.0
+```
+
+```yaml
+# OAS 2.0
+code: {$ref: '#/definitions/Str', minLength: 3, description: d}
+
+# Converts to OAS 3.0, which ignores minLength there as 2.0 does
+code: {$ref: '#/components/schemas/Str', minLength: 3, description: d}
+
+# Converts to OAS 3.1; warning at code.minLength
+code: {$ref: '#/components/schemas/Str', description: d}
+```
+
+**Extensions beside a bare `$ref`:** OAS 2.0 ignores every keyword beside a `$ref`, which is why the builder writes `allOf: [{$ref}]` beside these extensions. By default `x-nullable`, `x-write-only` and `x-deprecated` written beside a bare `$ref` are left as written, with a warning at that path, and nothing is wrapped, so nothing beside the `$ref` is dropped for their sake; one that is `false` says nothing either way and is not reported. go-swagger writes them beside a bare `$ref` meaning that they apply. `Converter.ApplyExtensionsBesideRef` (`WithApplyExtensionsBesideRef(true)`, CLI `--apply-extensions-beside-ref`, MCP `apply_extensions_beside_ref` or `OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF`) reads them that way: they convert as anywhere else, with Info, and at OAS 3.0, which ignores a keyword beside a `$ref` too, the `$ref` moves into the `anyOf` or into an `allOf` so they apply.
+
+```yaml
+# OAS 2.0
+owner: {$ref: '#/definitions/Owner', x-nullable: true}
+
+# Converts to OAS 3.1 by default; warning: 'x-nullable: true' beside a $ref left as written
+owner: {$ref: '#/components/schemas/Owner', x-nullable: true}
+
+# Converts to OAS 3.1 with --apply-extensions-beside-ref; Info
+owner: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+```
+
+The setting reads OAS 2.0 only; the other direction is the same either way. Converting back to OAS 2.0 writes the `anyOf` as `allOf: [{$ref}]` beside `x-nullable: true`, which OAS 2.0 reads, so a go-swagger document converted up with the setting on and back says what it said.
 
 ### Component Names OAS 3.x Forbids
 
@@ -594,7 +764,8 @@ Rename such a key to an `x-` extension to have it carried.
 | `links` | Dropped | Critical issue logged |
 | `cookie` parameters | Dropped | Critical issue logged |
 | TRACE method | Dropped | Critical issue logged |
-| `writeOnly`, `deprecated` | Detected | Warning issued (no OAS 2.0 equivalent) |
+| `nullable`, `writeOnly`, `deprecated`, parameter and header `deprecated` and `example` | `x-nullable`, `x-write-only`, `x-deprecated`, `x-example` | Info issued; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
+| parameter and header `examples` | `x-example` for one named example, else dropped | Info for one, Warning otherwise; OAS 2.0 has no field for named examples |
 | `if`/`then`/`else` | Detected | Warning issued (JSON Schema 2020-12) |
 | `prefixItems`, `contains`, `propertyNames` | Detected | Warning issued (JSON Schema 2020-12) |
 | `discriminator` object | Bare string | `propertyName` preserved as the OAS 2.0 string form |
@@ -756,6 +927,8 @@ table).
 | `exclusiveMaximum: <value>` | `exclusiveMaximum: true` + `maximum` | Numeric to boolean + value pair |
 | `$comment`, `unevaluatedProperties` | Kept, with no issue | JSON Schema keywords OAS 3.0 does not define |
 | `prefixItems` | `items` tuple form | Positions are preserved: draft 4 spells a tuple as an array in `items` |
+| A keyword beside `$ref` that can refuse a value, or `readOnly`, `writeOnly` or `deprecated` | The `$ref` moved into `allOf` | Info issued; OAS 3.0 ignores a keyword beside a `$ref`. See [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
+| `readOnly: true` with `writeOnly: true` | Kept | Warning issued; OAS 3.0 forbids both being true, and neither says which is meant |
 | `info.summary`, `info.license.identifier` | Dropped | Warning issued; introduced in 3.1 |
 | No `paths` | `paths: {}` | Info issue issued; OAS 3.0 requires the field, which 3.1 made optional. Also applies to a 3.2 source |
 
@@ -821,7 +994,7 @@ Expect to lose these OAS 3.x features:
 - Links (cannot be represented)
 - Cookie parameters (not supported)
 - Multiple content types per request/response (simplified)
-- Schema keywords without OAS 2.0 equivalents: `writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
+- Schema keywords without OAS 2.0 equivalents: `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted)
 
 **Best Practices:**
 
@@ -1005,12 +1178,12 @@ Understanding what information is lost during conversion is crucial for making i
 | Multiple servers, server variables | First server at its defaults | The list is kept under `x-servers`, which a conversion back to 3.x restores |
 | Multiple content types | Deterministic selection | `application/json` wins, then any `+json` suffix type, then the alphabetically first of the rest |
 | TRACE method | Dropped | Use custom extension if needed |
-| Schema keywords (`writeOnly`, `deprecated`, `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
+| Schema keywords (`if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
+| `nullable`, `writeOnly`, `deprecated` in a schema OAS 2.0 declares inline (a parameter outside the body, a header) | Dropped | Warning issued; the extensions that say them do not describe the value there, so say it in the description if clients need it |
 | `discriminator.mapping` and its extensions | Complete loss | Warning issued; rename target definitions to match discriminator values |
 | Header `content` field | Dropped | OAS 2.0 headers use primitive types only |
-| `style` with no `collectionFormat`, `allowReserved`, parameter `deprecated` | Dropped | Warning issued; see [Array serialization](#array-serialization) |
+| `style` with no `collectionFormat`, `allowReserved` | Dropped | Warning issued; see [Array serialization](#array-serialization) |
 | Header `required` (response) | Dropped | OAS 2.0 has no way to mark response headers required |
-| Header `deprecated` | Dropped | OAS 2.0 has no way to mark response headers deprecated |
 | Header `$ref` | Dropped | A Swagger 2.0 Header Object has no `$ref` member; the reference is reported and removed |
 | Header or non-body parameter of a tuple type | First position only | `items` naming several positions cannot be spelled here; the count is reported |
 | Header or non-body parameter of a type OAS 2.0 cannot name | Recorded as `string` | Only string, number, integer, boolean and array are available |
@@ -1129,6 +1302,7 @@ actions:
 | `WithTargetVersion(v)` | Target OAS version (e.g., "3.0.3", "2.0") |
 | `WithStrictMode(bool)` | Return an error on any critical issue or warning |
 | `WithIncludeInfo(bool)` | Include info-level issues |
+| `WithApplyExtensionsBesideRef(bool)` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
 | `WithPreConversionOverlayFile(path)` | Overlay to apply before conversion |
 | `WithPostConversionOverlayFile(path)` | Overlay to apply after conversion |
 
@@ -1138,6 +1312,7 @@ actions:
 |-------|------|---------|-------------|
 | `StrictMode` | `bool` | `false` | Return an error on any critical issue or warning |
 | `IncludeInfo` | `bool` | `true` | Include info-level issues in result |
+| `ApplyExtensionsBesideRef` | `bool` | `false` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying |
 
 ### ConversionResult Fields
 

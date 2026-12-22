@@ -35,6 +35,9 @@ type serverConfig struct {
 	ValidateStrict     bool
 	ValidateNoWarnings bool
 
+	// Convert tool defaults.
+	ConvertApplyExtensionsBesideRef bool
+
 	// Security settings.
 	MaxInlineSize   int64 // max inline content size in bytes (default 10 MiB)
 	MaxLimit        int   // max pagination limit (default 1000)
@@ -61,10 +64,13 @@ func loadConfig() *serverConfig {
 		JoinSchemaStrategy: envStrategy("OASTOOLS_JOIN_SCHEMA_STRATEGY"),
 		ValidateStrict:     envBool("OASTOOLS_VALIDATE_STRICT", false),
 		ValidateNoWarnings: envBool("OASTOOLS_VALIDATE_NO_WARNINGS", false),
-		MaxInlineSize:      envInt64("OASTOOLS_MAX_INLINE_SIZE", 10*1024*1024),
-		MaxLimit:           envInt("OASTOOLS_MAX_LIMIT", 1000),
-		MaxJoinSpecs:       envInt("OASTOOLS_MAX_JOIN_SPECS", 20),
-		AllowPrivateIPs:    envBool("OASTOOLS_ALLOW_PRIVATE_IPS", false),
+
+		ConvertApplyExtensionsBesideRef: envBool("OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF", false),
+
+		MaxInlineSize:   envInt64("OASTOOLS_MAX_INLINE_SIZE", 10*1024*1024),
+		MaxLimit:        envInt("OASTOOLS_MAX_LIMIT", 1000),
+		MaxJoinSpecs:    envInt("OASTOOLS_MAX_JOIN_SPECS", 20),
+		AllowPrivateIPs: envBool("OASTOOLS_ALLOW_PRIVATE_IPS", false),
 	}
 }
 

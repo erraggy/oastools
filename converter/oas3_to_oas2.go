@@ -282,7 +282,7 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 		if media == nil {
 			continue
 		}
-		if media.ItemSchema != nil || media.ItemEncoding != nil || len(media.PrefixEncoding) > 0 {
+		if holdsReportedOnceField(media) {
 			if c.reportedMedia == nil {
 				c.reportedMedia = make(map[reportedMediaAt]bool)
 			}

@@ -155,12 +155,28 @@ type Converter struct {
 	// SourceMap provides source location lookup for conversion issues.
 	// When set, issues will include Line, Column, and File information.
 	SourceMap *parser.SourceMap
+	// ApplyExtensionsBesideRef reads x-nullable, x-write-only and x-deprecated
+	// written beside a $ref in an OAS 2.0 document as applying, as go-swagger
+	// writes and reads them, so they are converted as they are anywhere else.
+	// OAS 2.0 ignores every keyword beside a $ref, so by default (false) they are
+	// left as written, with a warning. Beside a $ref with none of the three true,
+	// the setting changes nothing. The form the builder writes,
+	// `allOf: [{$ref}]` beside the extension, converts either way.
+	ApplyExtensionsBesideRef bool
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
 	// sourceSchemas holds the OAS 3.x component schemas during a conversion to
 	// 2.0, for the declarations that must be written inline.
 	sourceSchemas map[string]*parser.Schema
+	// documentDialect is the jsonSchemaDialect of the document in conversion, ""
+	// where it names none.
+	documentDialect string
+	// source is the document in conversion, with its deep $refs marked.
+	source any
+	// refNaming is whether every $ref of source is one whose target the
+	// converter knows, once everyRefKnown has been asked.
+	refNaming refNaming
 	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
 	// progress, nil outside one.
 	renames *componentRenames
@@ -221,9 +237,10 @@ type convertConfig struct {
 	targetVersion string
 
 	// Configuration options
-	strictMode  bool
-	includeInfo bool
-	userAgent   string
+	strictMode               bool
+	includeInfo              bool
+	userAgent                string
+	applyExtensionsBesideRef bool
 
 	// Source map for line/column tracking
 	sourceMap *parser.SourceMap
@@ -264,6 +281,8 @@ func ConvertWithOptions(opts ...Option) (*ConversionResult, error) {
 		IncludeInfo: cfg.includeInfo,
 		UserAgent:   cfg.userAgent,
 		SourceMap:   cfg.sourceMap,
+
+		ApplyExtensionsBesideRef: cfg.applyExtensionsBesideRef,
 	}
 
 	// Check if any overlays are configured
@@ -426,6 +445,17 @@ func WithIncludeInfo(enabled bool) Option {
 	}
 }
 
+// WithApplyExtensionsBesideRef reads x-nullable, x-write-only and x-deprecated
+// written beside a $ref in an OAS 2.0 document as applying, as go-swagger does.
+// See [Converter.ApplyExtensionsBesideRef].
+// Default: false
+func WithApplyExtensionsBesideRef(enabled bool) Option {
+	return func(cfg *convertConfig) error {
+		cfg.applyExtensionsBesideRef = enabled
+		return nil
+	}
+}
+
 // WithUserAgent sets the User-Agent string for HTTP requests
 // Default: "" (uses parser default)
 func WithUserAgent(ua string) Option {
@@ -509,7 +539,11 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		return nil, fmt.Errorf("converter: source document holds a cycle, or shares path items without bound, cannot convert")
 	}
 	c.moved = moved
-	defer func() { c.moved = nil }()
+	c.source, c.refNaming = parseResult.Document, refNamingUnread
+	defer func() { c.moved, c.documentDialect, c.source = nil, "", nil }()
+	if doc, ok := parseResult.OAS3Document(); ok {
+		c.documentDialect = doc.JSONSchemaDialect
+	}
 
 	// Determine conversion direction
 	sourceIsOAS2 := parseResult.OASVersion == parser.OASVersion20

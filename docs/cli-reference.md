@@ -518,6 +518,7 @@ oastools convert [flags] <file|url|->
 | `--strict` | | Fail on any conversion issues (even warnings) |
 | `--no-warnings` | | Suppress warning and info messages |
 | `--source-map` | `-s` | Include line numbers in output (IDE-friendly format) |
+| `--apply-extensions-beside-ref` | | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying, as go-swagger does. OAS 2.0 ignores them there, so by default they are left as written with a warning |
 | `-q, --quiet` | | Quiet mode: only output the document, no diagnostic messages |
 | `-h, --help` | | Display help for convert command |
 
@@ -552,6 +553,9 @@ oastools convert --strict -t 3.0.3 -o openapi.yaml swagger.yaml
 
 # Suppress informational messages
 oastools convert --no-warnings -t 3.0.3 -o openapi.yaml swagger.yaml
+
+# Convert a go-swagger document, whose x-nullable beside a $ref applies
+oastools convert --apply-extensions-beside-ref -t 3.1.0 -o openapi.yaml swagger.yaml
 
 # Update OpenAPI 3.0.x to 3.1.0
 oastools convert -t 3.1.0 -o openapi-3.1.yaml openapi-3.0.yaml

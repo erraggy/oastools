@@ -7,6 +7,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -62,6 +63,14 @@ func (c *Converter) convertOAS2ParameterToOAS3(param *parser.Parameter, result *
 	}
 	c.writeOAS3Serialization(param, converted, result, path)
 
+	// A body or formData parameter becomes a request body or a property, which
+	// take its extensions elsewhere.
+	switch param.In {
+	case parser.ParamInQuery, parser.ParamInHeader, parser.ParamInPath:
+		c.flagFromExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
+		c.exampleFromExtension(&converted.Extra, &converted.Example, result, path)
+	}
+
 	return converted
 }
 
@@ -101,7 +110,9 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 		} else if schema := c.convertOAS3InlineSchemaToOAS2(param.Schema, "Parameter", result, path); schema != nil {
 			// Elsewhere OAS 2.0 defines no 'schema' field, so it is read into
 			// the type declaration rather than carried alongside it.
-			c.oas2TypedValueFromSchema(schema, "Parameter", result, path).applyToParameter(converted)
+			value := c.oas2TypedValueFromSchema(schema, "Parameter", result, path)
+			value.applyToParameter(converted)
+			c.mergeInlineExtensions(&converted.Extra, value.Extra, "Parameter", result, path)
 		}
 	}
 
@@ -114,11 +125,11 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	}
 
 	c.writeOAS2Serialization(param, converted, result, path)
-	if param.Deprecated {
-		c.addIssueWithContext(result, path,
-			"Parameter uses 'deprecated', which OAS 2.0 does not define; dropped",
-			"OAS 2.0 has no way to mark a parameter deprecated")
-	}
+	converted.Deprecated = param.Deprecated
+	c.flagToExtension(&converted.Extra, schemautil.ExtensionDeprecated, "deprecated", &converted.Deprecated, result, path)
+	converted.Example = deepCopyValue(param.Example)
+	c.exampleToExtension(&converted.Extra, &converted.Example, param.Examples, result, path)
+	c.examplesToExtension(param.Examples, &converted.Extra, "parameter", result, path)
 
 	return converted
 }

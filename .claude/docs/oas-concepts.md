@@ -57,7 +57,8 @@ Deliberately not enforced:
   MUST, and the published schema dropped its `format: media-range` assertion in the same
   release, so a check would be stricter than the schema
 - **The default dialect URI**, now `https://spec.openapis.org/oas/3.2/dialect/YYYY-MM-DD` rather
-  than `.../3.1/dialect/base`. Nothing reads `jsonSchemaDialect` or `$schema` as a dialect
+  than `.../3.1/dialect/base`. `joiner` compares `jsonSchemaDialect` and `converter/dialect.go` reads
+  it and `$schema` for what a keyword beside a `$ref` does
 - **`prefixEncoding` / `itemEncoding` entries with no matching item** are ignored by the
   specification, and need the data instance to check
 

@@ -1063,28 +1063,6 @@ func TestKeywordsBesideARefAreWrapped(t *testing.T) {
 	}
 }
 
-func TestHasType(t *testing.T) {
-	tests := []struct {
-		name string
-		typ  any
-		want bool
-	}{
-		{"no type", nil, false},
-		{"empty string", "", false},
-		{"string", "string", true},
-		{"empty list", []any{}, false},
-		{"list", []any{"string", "null"}, true},
-		{"empty string list", []string{}, false},
-		{"string list", []string{"string"}, true},
-		{"not a type", 5, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, hasType(tt.typ))
-		})
-	}
-}
-
 func TestSoleType(t *testing.T) {
 	tests := []struct {
 		name string

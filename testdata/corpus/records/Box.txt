@@ -82,15 +82,21 @@ output validate (not strict): errors 19  warnings 0
 order sha256 c3d755b2852d9722c05460dd48d426525e14f83f63b38dd65ed1a6016d1cd099
 
 == convert 2.0
-issues: critical 0  warning 320  info 0
-  messages 320  kinds 5
-  269 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
-  34 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
+issues: critical 0  warning 19  info 874
+  messages 893  kinds 11
+  573 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
+  252 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  31 x info paths: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
   15 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
+  2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
+  1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
+  1 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   1 x warning paths: Parameter items has type '_', which OAS 2.0 cannot name here; recorded as '_' (context: A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed)
   1 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 320 lines f4f8671cf5611780bd7d09803de38e615152cc4b98fe66011451bbd62df80a4f
-output sha256 2d87472a8554424b8a6fa29721c439a0144c8ef305300dbf5cbfb2eb7c2de174
+  1 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
+  sha256 of all 893 lines 002aa9b80a989f9593196ccc159f02ea3ee44365b95553898fe8066802ced756
+output sha256 f0aba36715303d731285b8f19b34fb67bf10a5bc8b721bd8733f2f54eae99752
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
   error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]

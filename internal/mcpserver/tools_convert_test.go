@@ -138,3 +138,48 @@ func TestConvertTool_OAS20ToOAS30(t *testing.T) {
 	assert.Contains(t, output.TargetVersion, "3.0")
 	assert.NotEmpty(t, output.Document)
 }
+
+// TestConvertTool_ApplyExtensionsBesideRef checks that the call's
+// apply_extensions_beside_ref decides, and that the configured default decides
+// when the call leaves it out.
+func TestConvertTool_ApplyExtensionsBesideRef(t *testing.T) {
+	const spec = `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  Bare: {$ref: '#/definitions/Str', x-nullable: true}
+`
+	on, off := true, false
+	tests := []struct {
+		name       string
+		configured bool
+		input      *bool
+		apply      bool
+	}{
+		{"default", false, nil, false},
+		{"configured on", true, nil, true},
+		{"call on", false, &on, true},
+		{"call off over configured on", true, &off, false},
+	}
+	origCfg := cfg
+	t.Cleanup(func() { cfg = origCfg })
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := *origCfg
+			c.ConvertApplyExtensionsBesideRef = tt.configured
+			cfg = &c
+			_, output, err := handleConvert(context.Background(), &mcp.CallToolRequest{}, convertInput{
+				Spec:                     specInput{Content: spec},
+				Target:                   "3.1.0",
+				ApplyExtensionsBesideRef: tt.input,
+			})
+			require.NoError(t, err)
+			if tt.apply {
+				assert.Contains(t, output.Document, "anyOf")
+			} else {
+				assert.Contains(t, output.Document, "x-nullable: true")
+			}
+		})
+	}
+}

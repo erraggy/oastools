@@ -138,7 +138,7 @@ func TestDiscriminatorFormNormalizationReachesNestedSchemas(t *testing.T) {
 		},
 	}
 
-	discriminatorToObjectForm(nested)
+	walkSchemas(nested, discriminatorToObjectForm)
 	assert.False(t, nested.Properties["pet"].AllOf[0].Discriminator.StringForm)
 
 	discriminatorToStringForm(New(), nested, &ConversionResult{}, "test")

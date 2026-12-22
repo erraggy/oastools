@@ -17,17 +17,22 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 		return
 	}
 
-	dropArrayValuedSchemaOrBool(c, schema, result, path)
+	held := surveySchemas(schema, result, func(s *parser.Schema) { dropOwnArrayValues(c, s, result, path) })
 
 	if c.isOAS31OrLater(targetVersion) {
 		// Only a 3.0 source gives nullable a meaning: later versions have no
 		// such keyword. Before the tuple rewrite, so paths name what was written.
 		if c.isOAS30(result.SourceOASVersion) {
+			c.dropIgnoredRefSiblings(schema, held, result, path, c.refSiblingsApplyAtTarget(held, result))
 			c.rewriteNullable(schema, result, path)
 		}
 		fixSchemaExclusiveMinMaxForOAS31(c, schema, result, path)
 		tupleToPrefixItems(c, schema, result, path)
 	} else {
+		// Before the tuple rewrite, so paths name what was written.
+		c.wrapRefsBesideKeywords(schema, held, result, path)
+		// After the wrap, since OAS 3.0 ignores the pair beside a $ref left there.
+		c.reportReadOnlyAndWriteOnly(schema, held, result, path)
 		c.fixSchemaExclusiveMinMaxForOAS30(schema, result, path)
 		prefixItemsForOAS30(c, schema, result, path)
 	}

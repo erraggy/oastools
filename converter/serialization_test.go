@@ -283,7 +283,7 @@ func TestDowngradeMapsStyleToCollectionFormat(t *testing.T) {
 		{name: "queryScalar"},
 		{name: "X-Simple"},
 		{name: "X-Form", reports: []string{"style 'form'"}},
-		{name: "emptyReserved", reports: []string{"'allowReserved'", "'deprecated'"}},
+		{name: "emptyReserved", reports: []string{"'deprecated'", "'allowReserved'"}},
 	} {
 		p := params[tc.name]
 		require.NotNil(t, p, tc.name)

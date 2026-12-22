@@ -524,16 +524,6 @@ func TestConvertOAS3ToOAS2_SchemaFeatureDetection(t *testing.T) {
 		expectedKeyword string
 	}{
 		{
-			name:            "writeOnly in component schema",
-			schema:          &parser.Schema{Type: "string", WriteOnly: true},
-			expectedKeyword: "writeOnly",
-		},
-		{
-			name:            "deprecated in component schema",
-			schema:          &parser.Schema{Type: "object", Deprecated: true},
-			expectedKeyword: "deprecated",
-		},
-		{
 			name: "if in component schema",
 			schema: &parser.Schema{
 				Type: "object",
@@ -780,19 +770,23 @@ func TestConvertOAS3ToOAS2_NestedSchemaFeatureDetection(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
-	// Verify that the nested writeOnly feature was detected
+	// The nested writeOnly is written as the extension OAS 2.0 documents use,
+	// and reported where it is.
 	found := false
 	for _, issue := range result.Issues {
 		if strings.Contains(issue.Message, "writeOnly") &&
-			strings.Contains(issue.Path, "properties.password") {
+			issue.Path == "components.schemas.User.properties.password" {
 			found = true
-			assert.Equal(t, SeverityWarning, issue.Severity,
-				"Nested feature detection issues should be warnings")
+			assert.Equal(t, SeverityInfo, issue.Severity)
 			break
 		}
 	}
-	assert.True(t, found,
-		"Should detect writeOnly in nested property User.properties.password")
+	assert.True(t, found, "writeOnly in User.properties.password is reported")
+	out, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	password := out.Definitions["User"].Properties["password"]
+	assert.False(t, password.WriteOnly)
+	assert.Equal(t, map[string]any{"x-write-only": true}, password.Extra)
 }
 
 // TestOAS2ResponseKey pins the mapping a wildcard range takes on its way to OAS

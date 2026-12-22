@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -28,8 +29,17 @@ const maxInlineSchemaSteps = 1000
 // inlineReader reads one declaration and records what it could not carry.
 type inlineReader struct {
 	schemas map[string]*parser.Schema
-	// siblings reports whether the keywords beside a $ref apply (OAS 3.1+).
-	siblings bool
+	// siblings returns whether the keywords beside a $ref apply in a schema read
+	// by a dialect.
+	siblings func(dialect string) refSiblingReading
+	// consts is set where the source gives const meaning (OAS 3.1+).
+	consts bool
+	// dialect is the one the schema being read is written in, and
+	// documentDialect the one a component that names none is.
+	dialect, documentDialect string
+	// unread holds each $ref whose siblings are left out, since its dialect is
+	// not known.
+	unread []unreadSiblings
 	// open holds the schemas being read, to stop at a cycle.
 	open  map[*parser.Schema]bool
 	steps int
@@ -41,18 +51,74 @@ type inlineReader struct {
 	incomplete   bool
 	// unsaid names the constraints met that have no inline spelling.
 	unsaid map[string]bool
+
+	// at is where read stands: under base, a path under the schema being
+	// declared, with what a $ref names standing in the $ref's place.
+	base string
+	at   docpath.Path
+}
+
+// unreadSiblings is where a $ref stands, and its dialect.
+type unreadSiblings struct{ path, dialect string }
+
+// origin says where the values of a declaration read came from.
+type origin struct {
+	// flags holds each schema read that has a flag no declaration carries.
+	flags []flagAt
+	// items and prefixItems say where the elements under each keyword came from.
+	items, prefixItems elements
+}
+
+// elements says where the elements an array holds under one keyword came from.
+type elements struct {
+	// read is set once they have been read, and from then says where each came
+	// from.
+	read bool
+	from []origin
+	// holder is where the schema holding elements not yet read stands, or ""
+	// where that is the schema being read, and dialect the one it is written in.
+	holder, dialect string
+}
+
+// flagAt is a schema with a nullable, writeOnly or deprecated and where it was
+// met.
+type flagAt struct {
+	schema *parser.Schema
+	path   string
 }
 
 // inlineSchema returns schema with its references and compositions read into the
 // keywords an inline declaration has, and reports what that loses. A schema
 // holding neither is returned as it is, and one that only refers back to itself
 // reads as nil. The source is not written to.
+//
+// The OAS 3.x features reported are those the schema itself uses, and the
+// nullable, writeOnly and deprecated of the components it was read from. Both
+// can name one place, and one flag there is reported once.
 func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
 	if schema == nil {
 		return nil
 	}
-	r := inlineReader{schemas: c.sourceSchemas, siblings: c.isOAS31OrLater(result.SourceOASVersion)}
-	declared := r.read(schema)
+	before := len(result.Issues)
+	walkSchemaFeatures(c, schema, result, path+".schema", true)
+
+	r := inlineReader{
+		schemas: c.sourceSchemas,
+		siblings: func(dialect string) refSiblingReading {
+			return c.refSiblingsUnder(result.SourceOASVersion, dialect)
+		},
+		consts:  c.isOAS31OrLater(result.SourceOASVersion),
+		dialect: c.documentDialect, documentDialect: c.documentDialect,
+	}
+	declared, from := r.read(schema)
+	for _, u := range r.unread {
+		c.addIssueWithContext(result, path+".schema"+u.path,
+			fmt.Sprintf("Keywords beside a $ref left out: the converter does not know the dialect '%s', so it cannot tell whether they apply", u.dialect),
+			"An OAS 2.0 inline declaration has no $ref to leave them beside. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not")
+	}
+	if flags := declaredFlags(nil, declared, from); len(flags) > 0 {
+		c.reportInlineFlags(flags, before, result, path+".schema")
+	}
 
 	if r.unfollowed != "" {
 		c.addIssueWithContext(result, path,
@@ -81,6 +147,80 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 			"An OAS 2.0 inline declaration cannot be recursive; the unread part is left out")
 	}
 	return declared
+}
+
+// reportInlineFlags reports each of flags, met reading the schema at path, that
+// no issue from the one numbered before on already reports: walkSchemaFeatures
+// reports those no $ref led to.
+func (c *Converter) reportInlineFlags(flags []flagAt, before int, result *ConversionResult, path string) {
+	type report struct{ path, message string }
+	reported := make(map[report]bool)
+	for _, issue := range result.Issues[before:] {
+		reported[report{issue.Path, issue.Message}] = true
+	}
+	for _, flag := range flags {
+		for _, f := range inlineFlags(flag.schema, result) {
+			r := report{path + flag.path, f.message}
+			if !reported[r] {
+				reported[r] = true
+				c.reportInlineFlag(f, result, r.path)
+			}
+		}
+	}
+}
+
+// inlineFlagContext is the context of a report of a keyword a declaration loses,
+// at the schema declared or at any nested in it, whether or not the declaration
+// takes anything from that one.
+// The extensions a schema writes are carried to the parameter, header or Items
+// Object declaring it, but none is written there for a keyword: x-nullable and
+// x-write-only are not read there, and x-deprecated says that the parameter or
+// header is deprecated, which its schema's keyword does not.
+const inlineFlagContext = "OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it"
+
+// inlineFlag is the report of a keyword an inline declaration does not carry.
+type inlineFlag struct {
+	severity         Severity
+	message, context string
+}
+
+// inlineFlags returns a report for each of nullable, writeOnly and deprecated
+// that schema holds. OAS 2.0 spells them as extensions on a schema, and has no
+// keyword for them in a declaration. A nullable that has no effect at the source
+// version, or that stands beside an enum of its own with no null member, is no
+// loss.
+func inlineFlags(schema *parser.Schema, result *ConversionResult) []inlineFlag {
+	var flags []inlineFlag
+	lost := func(keyword string) {
+		flags = append(flags, inlineFlag{SeverityWarning, fmt.Sprintf("Schema uses '%s' which is OAS 3.0+; dropped", keyword), inlineFlagContext})
+	}
+	switch {
+	case !schema.Nullable:
+	case !schemautil.NullableApplies(schema, result.SourceOASVersion):
+		message, context := nullableWithoutEffect(result)
+		flags = append(flags, inlineFlag{SeverityInfo, message, context})
+	case schemautil.ReadNull(schema, result.SourceOASVersion) == schemautil.NullRefused:
+		flags = append(flags, inlineFlag{SeverityInfo, "'nullable: true' dropped, where 'enum' has no null member and refuses null",
+			"The enum refuses null in the source whatever 'nullable' says, so dropping 'nullable' loses nothing"})
+	default:
+		lost("nullable")
+	}
+	if schema.WriteOnly {
+		lost("writeOnly")
+	}
+	if schema.Deprecated {
+		lost("deprecated")
+	}
+	return flags
+}
+
+// reportInlineFlag adds the issue flag describes.
+func (c *Converter) reportInlineFlag(flag inlineFlag, result *ConversionResult, path string) {
+	if flag.severity == SeverityInfo {
+		c.addInfoWithContext(result, path, flag.message, flag.context)
+		return
+	}
+	c.addIssueWithContext(result, path, flag.message, flag.context)
 }
 
 // inlineEnum returns the enum of an inline declaration. OAS 2.0 declares no
@@ -139,26 +279,58 @@ func admitsNothing(schema *parser.Schema) bool {
 	return isBool && !value
 }
 
-// read returns the declaration schema amounts to, or nil when reading it would
-// not end.
-func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
-	if schema == nil {
-		return nil
+// declaredFlags adds to flags those of the schemas declared was read from, whose
+// values are the ones in the declaration: its own, and those of its elements
+// where it is an array.
+func declaredFlags(flags []flagAt, declared *parser.Schema, from origin) []flagAt {
+	flags = append(flags, from.flags...)
+	if declared == nil || schemautil.GetPrimaryType(declared) != schemaTypeArray {
+		return flags
 	}
-	// OAS 3.0 ignores whatever stands beside a $ref.
-	if schema.Ref == "" || r.siblings {
+	for i, items := range schemautil.SchemaOrBoolSchemas(declared.Items) {
+		if at := max(i, 0); at < len(from.items.from) {
+			flags = declaredFlags(flags, items, from.items.from[at])
+		}
+	}
+	for i, items := range declared.PrefixItems {
+		if i < len(from.prefixItems.from) {
+			flags = declaredFlags(flags, items, from.prefixItems.from[i])
+		}
+	}
+	return flags
+}
+
+// read returns the declaration schema amounts to, or nil when reading it would
+// not end, and where its values came from.
+func (r *inlineReader) read(schema *parser.Schema) (*parser.Schema, origin) {
+	var from origin
+	if schema == nil {
+		return nil, from
+	}
+	defer func(outer string) { r.dialect = outer }(r.dialect)
+	if schema.Schema != "" {
+		r.dialect = schema.Schema
+	}
+	siblings := refSiblingsApply
+	if schema.Ref != "" {
+		siblings = r.siblings(r.dialect)
+	}
+	if siblings == refSiblingsApply {
 		for _, keyword := range unsayableKeywords(schema) {
 			r.cannotSay(keyword)
 		}
 	}
 	composed := isComposed(schema)
+	isArray := schemautil.GetPrimaryType(schema) == schemaTypeArray
 	// The common declarations need no reading, and cost nothing.
-	if !composed && (schemautil.GetPrimaryType(schema) != schemaTypeArray || hasPlainElements(schema)) {
-		return schema
+	if !composed && (!isArray || hasPlainElements(schema)) {
+		r.noteFlags(&from, schema)
+		r.placeElements(&from, schema)
+		return schema, from
 	}
 	if r.open[schema] || r.steps >= maxInlineSchemaSteps {
 		r.incomplete = true
-		return nil
+		return nil, from
 	}
 	r.steps++
 	if r.open == nil {
@@ -170,31 +342,73 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	declared := schema
 	if composed {
 		var referenced *parser.Schema
+		var behind origin
 		if schema.Ref != "" {
 			_, target, found := pathutil.LookupComponent(r.schemas, schema.Ref, pathutil.RefPrefixSchemas)
 			if !found || target == nil {
 				r.unfollowed = schema.Ref
 			}
-			referenced = r.read(target)
-			// OAS 3.0 ignores whatever stands beside a $ref.
-			if !r.siblings {
-				return referenced
+			own := r.dialect
+			r.dialect = r.documentDialect
+			referenced, behind = r.read(target)
+			r.dialect = own
+			if siblings != refSiblingsApply {
+				if siblings == refSiblingsUnknown && hasAppliedRefSibling(schema) {
+					r.unread = append(r.unread, unreadSiblings{r.at.Under(r.base), r.dialect})
+				}
+				return referenced, behind
 			}
 		}
 		own := *schema
 		own.Ref, own.AllOf, own.AnyOf, own.OneOf = "", nil, nil, nil
 		declared = &own
-		r.merge(declared, referenced)
-		for _, member := range schema.AllOf {
-			r.merge(declared, r.read(member))
+		r.merge(declared, referenced, &from, behind)
+		for i, member := range schema.AllOf {
+			r.at.At("allOf", i)
+			read, behind := r.read(member)
+			r.at.Pop()
+			r.merge(declared, read, &from, behind)
 		}
-		r.choose(declared, "anyOf", schema.AnyOf)
-		r.choose(declared, "oneOf", schema.OneOf)
+		r.choose(declared, &from, "anyOf", schema.AnyOf)
+		r.choose(declared, &from, "oneOf", schema.OneOf)
 	}
+	r.noteFlags(&from, schema)
 	if schemautil.GetPrimaryType(declared) == schemaTypeArray {
-		declared = r.readElements(declared)
+		declared = r.readElements(declared, &from)
 	}
-	return declared
+	r.placeElements(&from, declared)
+	return declared, from
+}
+
+// holdsInlineFlag reports whether schema has a flag that a declaration does not
+// carry.
+func holdsInlineFlag(schema *parser.Schema) bool {
+	return schema.Nullable || schema.WriteOnly || schema.Deprecated
+}
+
+// noteFlags records schema in from where it has a flag that a declaration does
+// not carry.
+func (r *inlineReader) noteFlags(from *origin, schema *parser.Schema) {
+	if holdsInlineFlag(schema) {
+		from.flags = append(from.flags, flagAt{schema, r.at.Under(r.base)})
+	}
+}
+
+// placeElements records in from where schema stands, if it holds elements that
+// were not read, since it is not an array. The type that makes it one may be on
+// the schema it is merged into, which then reads them.
+func (r *inlineReader) placeElements(from *origin, schema *parser.Schema) {
+	if schemautil.GetPrimaryType(schema) == schemaTypeArray {
+		return
+	}
+	for _, e := range [...]struct {
+		present bool
+		*elements
+	}{{schema.Items != nil, &from.items}, {len(schema.PrefixItems) > 0, &from.prefixItems}} {
+		if e.present && e.holder == "" {
+			e.holder, e.dialect = r.at.Under(r.base), r.dialect
+		}
+	}
 }
 
 // unsaidFalse names the boolean schema false among the unsayable constraints.
@@ -246,22 +460,32 @@ func isComposed(schema *parser.Schema) bool {
 }
 
 // hasPlainElements reports whether an array declares a single element schema
-// that is neither composed nor itself an array.
+// that is neither composed nor itself an array, and has no flag to record.
 func hasPlainElements(array *parser.Schema) bool {
 	items, ok := array.Items.(*parser.Schema)
 	return ok && items != nil && len(array.PrefixItems) == 0 &&
 		!isComposed(items) && schemautil.GetPrimaryType(items) != schemaTypeArray &&
-		len(unsayableKeywords(items)) == 0
+		!holdsInlineFlag(items) && len(unsayableKeywords(items)) == 0
 }
 
-// readElements reads the element schemas of an array declaration, copying it
-// only when one of them changes.
-func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
-	element := func(s *parser.Schema) *parser.Schema {
-		if read := r.read(s); read != nil || s == nil {
-			return read
+// readElements reads the element schemas of an array declaration that have not
+// been read, each where the schema holding it stands, and records in from where
+// they came from. It copies the array only when one of them changes.
+func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.Schema {
+	read := func(e *elements, keyword string, i int, s *parser.Schema) *parser.Schema {
+		if e.holder != "" {
+			base, at, dialect := r.base, r.at, r.dialect
+			defer func() { r.base, r.at, r.dialect = base, at, dialect }()
+			r.base, r.at, r.dialect = e.holder, docpath.Path{}, e.dialect
 		}
-		return &parser.Schema{}
+		r.at.At(keyword, i)
+		defer r.at.Pop()
+		declared, behind := r.read(s)
+		e.from = append(e.from, behind)
+		if declared == nil && s != nil {
+			return &parser.Schema{}
+		}
+		return declared
 	}
 	out := array
 	set := func() *parser.Schema {
@@ -271,28 +495,32 @@ func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
 		}
 		return out
 	}
-	switch items := array.Items.(type) {
-	case *parser.Schema:
-		if read := element(items); read != items {
-			set().Items = read
+	if !from.items.read {
+		switch items := array.Items.(type) {
+		case *parser.Schema:
+			if declared := read(&from.items, fieldItems, schemautil.SingleForm, items); declared != items {
+				set().Items = declared
+			}
+		case []*parser.Schema:
+			declared := slices.Clone(items)
+			for i, s := range items {
+				declared[i] = read(&from.items, fieldItems, i, s)
+			}
+			if !slices.Equal(declared, items) {
+				set().Items = declared
+			}
 		}
-	case []*parser.Schema:
-		read := slices.Clone(items)
-		for i, s := range items {
-			read[i] = element(s)
-		}
-		if !slices.Equal(read, items) {
-			set().Items = read
-		}
+		from.items.read = true
 	}
-	if len(array.PrefixItems) > 0 {
-		read := slices.Clone(array.PrefixItems)
+	if !from.prefixItems.read && len(array.PrefixItems) > 0 {
+		declared := slices.Clone(array.PrefixItems)
 		for i, s := range array.PrefixItems {
-			read[i] = element(s)
+			declared[i] = read(&from.prefixItems, fieldPrefixItems, i, s)
 		}
-		if !slices.Equal(read, array.PrefixItems) {
-			set().PrefixItems = read
+		if !slices.Equal(declared, array.PrefixItems) {
+			set().PrefixItems = declared
 		}
+		from.prefixItems.read = true
 	}
 	return out
 }
@@ -302,18 +530,25 @@ func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
 // alternative admits nothing and so is none. A lone alternative beside "null" is
 // read in full. Of several, only the types of the first OAS 2.0 can name are
 // taken, since one alternative's constraints would narrow what the value may be.
-func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches []*parser.Schema) {
+// from gains where the alternative read came from.
+func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword string, branches []*parser.Schema) {
 	if len(branches) == 0 {
 		return
 	}
 	live := 0
-	var candidates []*parser.Schema
-	for _, branch := range branches {
+	type candidate struct {
+		*parser.Schema
+		from origin
+	}
+	var candidates []candidate
+	for i, branch := range branches {
 		if branch == nil {
 			continue
 		}
 		reported := r.unsaid[unsaidFalse]
-		read := r.read(branch)
+		r.at.At(keyword, i)
+		read, behind := r.read(branch)
+		r.at.Pop()
 		if admitsNothing(read) {
 			if !reported {
 				delete(r.unsaid, unsaidFalse)
@@ -322,7 +557,7 @@ func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches 
 		}
 		live++
 		if schemautil.GetPrimaryType(read) != "null" {
-			candidates = append(candidates, read)
+			candidates = append(candidates, candidate{read, behind})
 		}
 	}
 	if live == 0 {
@@ -333,27 +568,29 @@ func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches 
 		r.alternatives = keyword
 	}
 	if len(candidates) == 1 {
-		r.merge(declared, candidates[0])
+		r.merge(declared, candidates[0].Schema, from, candidates[0].from)
 		return
 	}
-	var chosen *parser.Schema
+	var chosen candidate
 	for _, read := range candidates {
-		types := r.typesOnly(read)
+		types := r.typesOnly(read.Schema)
 		t := schemautil.GetPrimaryType(types)
 		if t == "" {
 			continue
 		}
-		if chosen == nil {
-			chosen = types
+		if chosen.Schema == nil {
+			chosen = candidate{types, read.from}
 		}
 		if oas2PrimitiveTypes[t] {
-			chosen = types
+			chosen = candidate{types, read.from}
 			break
 		}
 	}
-	if chosen != nil && schemautil.GetPrimaryType(declared) == "" {
+	if chosen.Schema != nil && schemautil.GetPrimaryType(declared) == "" {
 		declared.Type = chosen.Type
 		declared.Items, declared.PrefixItems = chosen.Items, chosen.PrefixItems
+		from.flags = append(from.flags, chosen.from.flags...)
+		from.items, from.prefixItems = chosen.from.items, chosen.from.prefixItems
 	}
 }
 
@@ -366,7 +603,7 @@ func (r *inlineReader) typesOnly(schema *parser.Schema) *parser.Schema {
 	out := &parser.Schema{Type: schema.Type}
 	if schemautil.GetPrimaryType(schema) == "" {
 		values := schema.Enum
-		if r.siblings && schema.Const != nil {
+		if r.consts && schema.Const != nil {
 			values = []any{schema.Const}
 		}
 		if t := typeOfValues(values); t != "" {
@@ -397,10 +634,19 @@ func (r *inlineReader) typesOnly(schema *parser.Schema) *parser.Schema {
 
 // merge fills the keywords of an inline declaration that dst leaves unset from
 // src, and records a keyword the two set differently. A default is an
-// annotation, so the one already held stands without remark.
-func (r *inlineReader) merge(dst, src *parser.Schema) {
+// annotation, so the one already held stands without remark. from, where dst came
+// from, gains behind, where src did, with the elements only where dst takes
+// them.
+func (r *inlineReader) merge(dst, src *parser.Schema, from *origin, behind origin) {
 	if src == nil {
 		return
+	}
+	from.flags = append(from.flags, behind.flags...)
+	if dst.Items == nil {
+		from.items = behind.items
+	}
+	if len(dst.PrefixItems) == 0 {
+		from.prefixItems = behind.prefixItems
 	}
 	// A conjunct that admits nothing leaves the whole admitting nothing.
 	if admitsNothing(src) {

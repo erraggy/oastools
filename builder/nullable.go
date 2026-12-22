@@ -11,46 +11,15 @@ const xNullable = schemautil.ExtensionNullable
 
 // The extensions that stand in at OAS 2.0 for keywords it lacks.
 const (
-	xWriteOnly  = "x-write-only"
-	xDeprecated = "x-deprecated"
-	xExample    = "x-example"
+	xWriteOnly  = schemautil.ExtensionWriteOnly
+	xDeprecated = schemautil.ExtensionDeprecated
+	xExample    = schemautil.ExtensionExample
 )
 
-// admitNull makes s also admit null, in the spelling of b's version (#730):
-//
-//   - OAS 3.1 and later: "null" in `type`.
-//   - OAS 3.0: `nullable: true`.
-//   - OAS 2.0: `x-nullable: true`.
-//
-// A $ref has no type to widen. From OAS 3.0 it becomes an anyOf of the $ref and
-// a schema admitting only null; at OAS 2.0, which has no anyOf, it gets the
-// extension. A schema with neither a type nor a $ref is left as it is: no
-// type means every type, null included. enum is left as written.
+// admitNull makes s also admit null, in the spelling of b's version (#730). The
+// rule is [schemautil.AdmitNull], which the converter shares.
 func (b *Builder) admitNull(s *parser.Schema) {
-	switch {
-	case s.Ref != "" && b.version >= parser.OASVersion300:
-		null := &parser.Schema{Type: "null"}
-		if b.version < parser.OASVersion310 {
-			// OAS 3.0 has no null type, and nullable needs a type beside it.
-			null = &parser.Schema{Enum: []any{nil}}
-		}
-		s.AnyOf = []*parser.Schema{{Ref: s.Ref}, null}
-		s.Ref = ""
-		return
-	case s.Ref == "" && !hasType(s.Type):
-		return
-	}
-	switch {
-	case b.version >= parser.OASVersion310:
-		s.Type, _ = schemautil.WithNullType(s.Type)
-	case b.version >= parser.OASVersion300:
-		s.Nullable = true
-	default:
-		if s.Extra == nil {
-			s.Extra = make(map[string]any, 1)
-		}
-		s.Extra[xNullable] = true
-	}
+	schemautil.AdmitNull(s, b.version)
 }
 
 // excludeNull removes the null admitNull adds to a schema with a type. The type
@@ -75,19 +44,6 @@ func excludeNull(s *parser.Schema) {
 	default:
 		s.Type = kept
 	}
-}
-
-// hasType reports whether typ, a schema's `type`, names at least one type.
-func hasType(typ any) bool {
-	switch t := typ.(type) {
-	case string:
-		return t != ""
-	case []any:
-		return len(t) > 0
-	case []string:
-		return len(t) > 0
-	}
-	return false
 }
 
 // wrapRef returns s with its $ref moved into an allOf when s has a keyword

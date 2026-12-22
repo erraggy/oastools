@@ -33,49 +33,57 @@ output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 313  warning 197  info 1
-  messages 511  kinds 7
+issues: critical 313  warning 11  info 691
+  messages 1015  kinds 12
+  434 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
   311 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: personalAccessToken; the requirement is kept as written
-  185 x warning components: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
-  10 x warning paths: Schema uses '_' which is OAS 3.0+ (context: Consider using '_' extension for OAS 2.0 compatibility)
-  2 x warning paths: Parameter uses '_', which OAS 2.0 does not define; dropped (context: OAS 2.0 has no way to mark a parameter deprecated)
+  155 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  70 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
+  15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
+  14 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
+  10 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
+  2 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: personalAccessToken; the requirement is kept as written
   1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
-  sha256 of all 511 lines b13d1c83b1013fb010161b73e93cd3071450e740ccbb743f4096d51deb1d28e7
-output sha256 b2ac983c3eab388eb64f487d76bf6aff60e031c7f7e3da5b3366b87adc33be36
+  1 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
+  sha256 of all 1015 lines 387fa4323704a5cca7f58296840b182ce0392eec6fed7e018da62d642bb31bb5
+output sha256 95c7207a3c79c2c58b3e5fc005eb83eff9d7f857f2f1280875640f50468aadaa
 output parse: version 2.0  errors 0  warnings 0
-output validate (not strict): errors 312  warnings 5
-  messages 317  kinds 3
+output validate (not strict): errors 312  warnings 0
+  messages 312  kinds 2
   311 x error paths: Security requirement references undefined security scheme: personalAccessToken
-  5 x warning definitions: Enum value must be a string (found <nil>)
   1 x error security[]: Security requirement references undefined security scheme: personalAccessToken
-  sha256 of all 317 lines 95d10a47014caa47ffb66d3f33ecad362fe564a0f1744caf7e651b7744b63d06
-order sha256 95d10a47014caa47ffb66d3f33ecad362fe564a0f1744caf7e651b7744b63d06
+  sha256 of all 312 lines 95b1a52aeca870985166223f48979fb5638658973db745643cad3de2bea6d8be
+order sha256 95b1a52aeca870985166223f48979fb5638658973db745643cad3de2bea6d8be
 
 == convert 3.1.0
-issues: critical 0  warning 0  info 191
-  messages 191  kinds 5
+issues: critical 0  warning 28  info 191
+  messages 219  kinds 7
   156 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
+  26 x warning components: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
   9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  2 x warning paths: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  sha256 of all 191 lines 4bd90e2d93cb3d85fe801f094906a859ed59767a3d6b7459c9f8169c93cf921f
-output sha256 5097640ebe916f0e15f48fa5f32bbdd48f721d8da183b5763375a2cc7f6f490c
+  sha256 of all 219 lines 195fc73fc27ebb34c408d93e75d6603c1652fb8f8da61ae277e2a72ec3368cdb
+output sha256 93056c51e8fd3e30abe7f9e26229892e78446aa1d0b63557134acea69dc84037
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.2.0
-issues: critical 0  warning 0  info 191
-  messages 191  kinds 5
+issues: critical 0  warning 28  info 191
+  messages 219  kinds 7
   156 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
+  26 x warning components: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   15 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   10 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
   9 x info components: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
+  2 x warning paths: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  sha256 of all 191 lines 53f02c901b330c2bd9d743241031718f3b6201d69ceaa81499f89c30718f9931
-output sha256 8f8590872f1eb469b24d99d0c202bb9e2a5e9619c0b8cbb57af814f8a1026209
+  sha256 of all 219 lines a37ccf59afbdb26078569ba4ea56446d0a99f9f1bd41cbb0b64814ae989b9428
+output sha256 fe922736838bc5643e17888c923f513cd2c160868cfae1bafdf0c535289ac225
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

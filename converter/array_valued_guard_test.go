@@ -225,7 +225,7 @@ func TestConvertedOutputHoldsNoIllegalArrays(t *testing.T) {
 				clearedField{"components.schemas.TupleWithTrailing", "additionalItems", arrayKind},
 				// the two inline schemas, which reach the conversion by their own
 				// call sites and report under paths of their own
-				clearedField{"requestBody", "additionalProperties", arrayKind},
+				clearedField{"paths./things.post.requestBody", "additionalProperties", arrayKind},
 				clearedField{"paths./things.post.responses.200.schema", "unevaluatedProperties", arrayKind})
 
 			// The counterpart: the guard must not pass by dropping everything.

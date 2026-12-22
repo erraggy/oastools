@@ -33,35 +33,49 @@ output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
-issues: critical 0  warning 1  info 4
-  info paths./containers/{id}/resize.post.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info paths./images/{name}/push.post.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info paths./swarm/unlockkey.get.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info servers: No host specified in OAS 2.0 document, using default server
-  warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
-output sha256 12130a0b6ede20f8e8b7b4de49b8c6d1ef7e73c330a1d76950d65712ec0bd987
+issues: critical 0  warning 12  info 114
+  messages 126  kinds 7
+  107 x info components: '_' replaced by '_' (context: OAS 3.0.3 has no '_')
+  11 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
+  3 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
+  2 x info paths: '_' replaced by '_' (context: OAS 3.0.3 has no '_')
+  1 x info components: '_' dropped: the schema has no type, $ref or composition, so it already admits null (context: OAS 3.0.3 has no '_')
+  1 x info servers: No host specified in OAS 2.0 document, using default server
+  1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
+  sha256 of all 126 lines 82bb18c99989aa34543ba49758049eb2d9acc9a017c2dfc4a45f1fc880e34787
+output sha256 24a80da45eebb7b4f0381f9f478864783e8a4d35fe5beb0db7dbaeb827528156
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.1.0
-issues: critical 0  warning 1  info 4
-  info paths./containers/{id}/resize.post.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info paths./images/{name}/push.post.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info paths./swarm/unlockkey.get.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info servers: No host specified in OAS 2.0 document, using default server
-  warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
-output sha256 f3da38fd6e410c319f12618855d5f1bc8fcddde88f9c848169285a6c90d71e90
+issues: critical 0  warning 14  info 114
+  messages 128  kinds 8
+  107 x info components: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_')
+  11 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
+  3 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
+  2 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_')
+  2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
+  1 x info components: '_' dropped: the schema has no type, $ref or composition, so it already admits null (context: OAS 3.1.0 has no '_')
+  1 x info servers: No host specified in OAS 2.0 document, using default server
+  1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
+  sha256 of all 128 lines eea186015c7acbd1a76f9716201920e9087d1ee2e07d0b637132ae87bf08bb7f
+output sha256 9e56f150c416041b9c138180e07ce6542f93e730ea83136d542691d9d8b42767
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.2.0
-issues: critical 0  warning 1  info 4
-  info paths./containers/{id}/resize.post.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info paths./images/{name}/push.post.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info paths./swarm/unlockkey.get.consumes: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
-  info servers: No host specified in OAS 2.0 document, using default server
-  warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
-output sha256 c1ed41ec23a5265afc48c9c6f69f84c242554899f6abdce1a6e0659bd2e64f95
+issues: critical 0  warning 14  info 114
+  messages 128  kinds 8
+  107 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_')
+  11 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
+  3 x info paths: Operation consumes is dropped: it has no body or formData parameter to give a request body (context: An OAS 3.x request body is written only for a body or formData parameter; a schemaless one would declare a body the operation does not take)
+  2 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_')
+  2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
+  1 x info components: '_' dropped: the schema has no type, $ref or composition, so it already admits null (context: OAS 3.2.0 has no '_')
+  1 x info servers: No host specified in OAS 2.0 document, using default server
+  1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
+  sha256 of all 128 lines 7e98f98a2c6afe00128181a6af4a188e66fcfc15ebc7e2d6854f737488412ac3
+output sha256 0e3b4bfe2eebb054815796435e344da23f80a18d1a6396d8fbfdfa4ce5e486f4
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

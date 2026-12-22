@@ -34,9 +34,10 @@
 // (lossy conversions), and Critical (features that cannot be converted). Some
 // OAS 3.x features (webhooks, callbacks, links, TRACE method) cannot convert to
 // OAS 2.0. Additionally, OAS 3.x schema keywords that lack OAS 2.0 equivalents
-// (writeOnly, deprecated, if/then/else, prefixItems, contains, propertyNames)
-// are detected and emit warnings during downgrade. See the examples in
-// example_test.go for handling issues.
+// (if/then/else, prefixItems, contains, propertyNames) are detected and emit
+// warnings during downgrade. See the examples in example_test.go for handling
+// issues. A document gives the same issues in the same order on every run,
+// though it holds its components, paths and properties in maps.
 //
 // # Security Schemes OAS 2.0 Cannot Define
 //
@@ -78,6 +79,99 @@
 // a type with "null" in that type, and drops it where there is no type, since it
 // had no effect there. An enum is left as written. Each rewrite is reported as
 // info.
+//
+// # Keywords OAS 2.0 Lacks
+//
+// OAS 2.0 documents say nullable, writeOnly, deprecated and a parameter's
+// example with extensions, which the converter turns into the target's keywords
+// and back (#806), under the names the builder writes at OAS 2.0:
+//
+//	x-nullable: true     nullable: true (3.0), "null" in type (3.1 and later)
+//	x-write-only: true   writeOnly: true
+//	x-deprecated: true   deprecated: true (schema, parameter, header)
+//	x-example: v         example: v (parameter, header)
+//
+// The extensions of a formData parameter become keywords of the property it
+// turns into. An Items Object keeps its own as written, under any parameter or
+// header.
+//
+// x-nullable beside an allOf, which has no type to widen, becomes an anyOf of
+// the schema and null, as the builder writes it:
+//
+//	# OAS 2.0
+//	owner: {allOf: [{$ref: '#/definitions/Owner'}], x-nullable: true}
+//	# OAS 3.1
+//	owner: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+//
+// OAS 2.0 ignores every keyword beside a $ref, so by default the three
+// extensions written beside a bare $ref are left as written, with a warning.
+// go-swagger writes them there meaning that they apply, and
+// [Converter.ApplyExtensionsBesideRef] ([WithApplyExtensionsBesideRef], CLI
+// --apply-extensions-beside-ref) converts them as it does anywhere else where
+// one of them is true:
+//
+//	# OAS 2.0
+//	owner: {$ref: '#/definitions/Owner', x-nullable: true}
+//	# OAS 3.1, by default, with a warning
+//	owner: {$ref: '#/components/schemas/Owner', x-nullable: true}
+//	# OAS 3.1, with ApplyExtensionsBesideRef
+//	owner: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+//
+// A value that is not a boolean, and an extension contradicting the keyword
+// beside it, are left as written and reported. So is an x-write-only beside
+// "readOnly: true" going to OAS 3.0, which forbids both being true, and a schema
+// that holds both keywords is reported going there from any version. false says what no keyword says,
+// so it is removed, except beside a $ref left as written. Each change is
+// reported as info. Converting to OAS 2.0, a schema declared inline (a
+// parameter outside the body, a header, an Items Object) has no keywords for
+// these, so they are dropped and reported, as are those of a component its $ref
+// names, while the extensions it writes itself are carried to the object
+// declaring it. A parameter's or header's examples map has no OAS 2.0 field:
+// one named example is written as x-example, and any other map is reported as
+// dropped. One of the four extensions in an OAS 3.x source, where it means
+// nothing, is left as written and reported where OAS 2.0 would read it as a
+// keyword the source does not say.
+//
+// OAS 2.0 and 3.0 ignore every keyword beside a $ref, and OAS 3.1 applies
+// them, so one that can refuse a value, or a readOnly, writeOnly or
+// deprecated, is dropped with a warning wherever the output would apply it;
+// annotations such as description are kept:
+//
+//	# OAS 2.0
+//	code: {$ref: '#/definitions/Str', minLength: 3}
+//	# OAS 3.1, with a warning at code.minLength
+//	code: {$ref: '#/components/schemas/Str'}
+//
+// From OAS 3.1 or later to 3.0 or 2.0 the $ref moves into an allOf instead,
+// so such a keyword keeps applying, as do readOnly, writeOnly and deprecated:
+//
+//	# OAS 3.1
+//	code: {$ref: '#/components/schemas/Str', minLength: 3}
+//	# OAS 3.0
+//	code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
+//
+// JSON Schema ignored such a keyword until 2019-09, so in an OAS 3.1 or later
+// document the schema's dialect, its nearest $schema or else the document's
+// jsonSchemaDialect, says whether it applies. The dialect decides that, and
+// whether a const, if or $dynamicRef can refuse null going to OAS 2.0, and
+// nothing else. Under draft-07, draft-06 or draft-04, as in an OAS 3.0 source,
+// the keywords stay beside the $ref and are not moved into an allOf, but for a
+// writeOnly or deprecated, dropped and reported going to OAS 2.0. Under a dialect
+// the converter does not know they stay there too, with a warning, and any
+// keyword for null is left as written going to OAS 2.0, with another. A schema
+// inside a keyword that stays is still spelled for the target version, which
+// changes nothing the source applied where the dialect ignores the keyword: a
+// "null" in its type becomes x-nullable at OAS 2.0, with Info. A feature OAS 2.0
+// lacks is reported for such a schema only where another $ref names it, or a
+// schema applying it. One with its own $id, $anchor or $dynamicAnchor counts as
+// named, and every one does where the document holds a reference whose target the
+// converter does not know, such as a $dynamicRef or a $ref to another file. An
+// OAS 2.0 parameter or header declared inline has no $ref to leave a keyword
+// beside, so in both cases it is left out, with a warning where the dialect is
+// not known:
+//
+//	jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+//	code: {$ref: '#/components/schemas/Str', minLength: 3}   # no allOf in OAS 3.0
 //
 // # Array Serialization
 //

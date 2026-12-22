@@ -22,6 +22,9 @@ type ConvertFlags struct {
 	NoWarnings bool
 	Quiet      bool
 	SourceMap  bool
+	// ApplyExtensionsBesideRef reads x-nullable, x-write-only and x-deprecated
+	// beside a $ref in an OAS 2.0 document as applying, as go-swagger does.
+	ApplyExtensionsBesideRef bool
 }
 
 // SetupConvertFlags creates and configures a FlagSet for the convert command.
@@ -40,6 +43,7 @@ func SetupConvertFlags() (*flag.FlagSet, *ConvertFlags) {
 	fs.BoolVar(&flags.Quiet, "quiet", false, "quiet mode: only output the document, no diagnostic messages")
 	fs.BoolVar(&flags.SourceMap, "source-map", false, "include line numbers in conversion issues (IDE-friendly format)")
 	fs.BoolVar(&flags.SourceMap, "s", false, "include line numbers in conversion issues (IDE-friendly format)")
+	fs.BoolVar(&flags.ApplyExtensionsBesideRef, "apply-extensions-beside-ref", false, "read x-nullable, x-write-only and x-deprecated beside a $ref in an OAS 2.0 document as applying, as go-swagger does (OAS 2.0 ignores them there)")
 
 	fs.Usage = func() {
 		Writef(fs.Output(), "Usage: oastools convert [flags] <file|url|->\n\n")
@@ -111,6 +115,7 @@ func HandleConvert(args []string) error {
 		c := converter.New()
 		c.StrictMode = flags.Strict
 		c.IncludeInfo = !flags.NoWarnings
+		c.ApplyExtensionsBesideRef = flags.ApplyExtensionsBesideRef
 		result, err = c.ConvertParsed(*parseResult, flags.Target)
 		if err != nil {
 			return fmt.Errorf("converting from stdin: %w", err)
@@ -122,6 +127,7 @@ func HandleConvert(args []string) error {
 			converter.WithTargetVersion(flags.Target),
 			converter.WithStrictMode(flags.Strict),
 			converter.WithIncludeInfo(!flags.NoWarnings),
+			converter.WithApplyExtensionsBesideRef(flags.ApplyExtensionsBesideRef),
 		}
 
 		// If source map requested, parse with source map first
@@ -138,6 +144,7 @@ func HandleConvert(args []string) error {
 				converter.WithTargetVersion(flags.Target),
 				converter.WithStrictMode(flags.Strict),
 				converter.WithIncludeInfo(!flags.NoWarnings),
+				converter.WithApplyExtensionsBesideRef(flags.ApplyExtensionsBesideRef),
 			}
 			if parseResult.SourceMap != nil {
 				convertOpts = append(convertOpts, converter.WithSourceMap(parseResult.SourceMap))
