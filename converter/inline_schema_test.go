@@ -689,3 +689,170 @@ func TestSameMembersIsLinear(t *testing.T) {
 	assert.False(t, sameMembers(enum[1:], reversed))
 	assert.True(t, sameMembers([]any{1, 1.0, "a"}, []any{"a", 1}), "a repeated member adds nothing")
 }
+
+// TestInlineDeclarationReportsFlagsReadThroughARef checks that a nullable,
+// writeOnly or deprecated of a component a parameter's or header's schema
+// refers to, which the OAS 2.0 declaration read from it cannot hold, is
+// reported once, at the place in the declaration the component stands for.
+func TestInlineDeclarationReportsFlagsReadThroughARef(t *testing.T) {
+	const (
+		q = "paths./a.get.parameters[0].schema"
+		h = "paths./a.get.responses.200.headers.X-A.schema"
+	)
+	tests := []struct {
+		name string
+		spec string
+		want []string
+	}{
+		{
+			name: "a parameter and a header, from OAS 3.0",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/Id'}}]
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {schema: {$ref: '#/components/schemas/Id'}}}
+components:
+  schemas:
+    Id: {type: string, nullable: true, writeOnly: true, deprecated: true}
+`,
+			want: []string{
+				q + " deprecated", q + " nullable", q + " writeOnly",
+				h + " deprecated", h + " nullable", h + " writeOnly",
+			},
+		},
+		{
+			name: "a chain of two $refs, from OAS 3.0, which ignores what stands beside one",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/Alias'}}]
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Alias: {$ref: '#/components/schemas/Id', deprecated: true}
+    Id: {type: string, nullable: true, writeOnly: true}
+`,
+			want: []string{q + " nullable", q + " writeOnly"},
+		},
+		{
+			name: "a chain of two $refs saying the same thing twice, from OAS 3.1",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/Alias', deprecated: true}}]
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {schema: {$ref: '#/components/schemas/Alias'}}}
+components:
+  schemas:
+    Alias: {$ref: '#/components/schemas/Id', deprecated: true, writeOnly: true}
+    Id: {type: string, nullable: true, writeOnly: true, deprecated: true}
+`,
+			want: []string{
+				q + " deprecated", q + " nullable", q + " writeOnly",
+				h + " deprecated", h + " nullable", h + " writeOnly",
+			},
+		},
+		{
+			name: "the items of an array component",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/Ids'}}]
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {schema: {$ref: '#/components/schemas/Refs'}}}
+components:
+  schemas:
+    Ids: {type: array, items: {type: string, nullable: true}}
+    Refs: {type: array, items: {$ref: '#/components/schemas/Id'}}
+    Id: {type: string, writeOnly: true}
+`,
+			want: []string{q + ".items nullable", h + ".items writeOnly"},
+		},
+		{
+			name: "elements that are references",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {type: array, items: {$ref: '#/components/schemas/Id'}}}]
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {schema: {type: array, prefixItems: [{type: string}, {$ref: '#/components/schemas/Id'}]}}}
+components:
+  schemas:
+    Id: {type: string, writeOnly: true}
+`,
+			want: []string{q + ".items writeOnly", h + ".prefixItems[1] writeOnly"},
+		},
+		{
+			name: "members of a composition, whose elements are merged into the declaration",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {allOf: [{$ref: '#/components/schemas/Ids'}]}}]
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {schema: {$ref: '#/components/schemas/Wrapped'}}}
+components:
+  schemas:
+    Ids: {type: array, deprecated: true, items: {type: string, nullable: true}}
+    Wrapped: {allOf: [{$ref: '#/components/schemas/Ids'}]}
+`,
+			want: []string{
+				q + ".allOf[0] deprecated", q + ".allOf[0].items nullable",
+				h + ".allOf[0] deprecated", h + ".allOf[0].items nullable",
+			},
+		},
+		{
+			name: "alternatives",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: string, deprecated: true}]}}]
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Id: {type: string, writeOnly: true}
+`,
+			want: []string{q + ".anyOf[0] writeOnly", q + ".anyOf[1] deprecated"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var want []string
+			for _, lost := range tt.want {
+				path, keyword, _ := strings.Cut(lost, " ")
+				want = append(want, path+"|warning|Schema uses '"+keyword+"' which is OAS 3.0+; dropped|OAS 2.0 declares this value with a type, which carries no extension to say it with")
+			}
+			var got []string
+			for _, issue := range convertSpec(t, tt.spec, "2.0").Issues {
+				if strings.HasPrefix(issue.Path, "paths.") && strings.HasPrefix(issue.Message, "Schema uses") {
+					got = append(got, fmt.Sprintf("%s|%s|%s|%s", issue.Path, strings.ToLower(fmt.Sprint(issue.Severity)), issue.Message, issue.Context))
+				}
+			}
+			assert.Equal(t, want, got)
+		})
+	}
+}

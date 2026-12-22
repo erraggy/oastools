@@ -116,8 +116,9 @@
 // beside it, are left as written and reported. false says what no keyword says,
 // so it is removed. Each change is reported as info. Converting to OAS 2.0, a
 // schema declared inline (a parameter outside the body, a header, an Items
-// Object) has no keywords for these, so they are dropped and reported, while its
-// extensions are carried to the object declaring it. A parameter's or header's
+// Object) has no keywords for these, so they are dropped and reported, as are
+// those of a component its $ref names, while its extensions are carried to the
+// object declaring it. A parameter's or header's
 // examples map has no OAS 2.0 field: one named example is written as
 // x-example, and any other map is reported as dropped. One of the four
 // extensions in an OAS 3.x source, where it means nothing, is left as written

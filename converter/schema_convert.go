@@ -461,11 +461,9 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 }
 
 // convertOAS3InlineSchemaToOAS2 converts the schema of a value OAS 2.0 declares
-// inline. The features reported are the source's own, since reading it into a
-// declaration leaves behind the members that use them.
+// inline.
 func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
 	declared := c.inlineSchema(source, subject, result, path)
-	walkSchemaFeatures(c, source, result, path+".schema", true)
 	if declared == nil {
 		return nil
 	}
@@ -617,15 +615,8 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 	}
 
 	if inline {
-		const context = "OAS 2.0 declares this value with a type, which carries no extension to say it with"
-		if schema.Nullable {
-			c.addIssueWithContext(result, where(), "Schema uses 'nullable' which is OAS 3.0+; dropped", context)
-		}
-		if schema.WriteOnly {
-			c.addIssueWithContext(result, where(), "Schema uses 'writeOnly' which is OAS 3.0+; dropped", context)
-		}
-		if schema.Deprecated {
-			c.addIssueWithContext(result, where(), "Schema uses 'deprecated' which is OAS 3.0+; dropped", context)
+		for _, keyword := range inlineFlags(schema) {
+			c.addIssueWithContext(result, where(), inlineFlagMessage(keyword), inlineFlagContext)
 		}
 	}
 

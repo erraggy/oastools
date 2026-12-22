@@ -537,6 +537,7 @@ OAS 2.0 declares a parameter outside the body, and a response header, with `type
 | `enum` or `const` with no `type` | The type its values share |
 | An inclusive and an exclusive bound together (OAS 3.1+) | The one that admits less |
 | `false`, `not`, several types, closed tuple tails, `$dynamicRef` | Reported: a declaration cannot say them |
+| `nullable`, `writeOnly`, `deprecated`, on the schema or on a component a `$ref` leads to | Dropped, with a warning at the place in the declaration that lost it |
 | Any other `$ref`, or a schema that refers to itself | Reported; the declaration falls back to `string` |
 
 ### Keywords OAS 2.0 Lacks

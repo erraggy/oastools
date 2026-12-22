@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -41,18 +42,43 @@ type inlineReader struct {
 	incomplete   bool
 	// unsaid names the constraints met that have no inline spelling.
 	unsaid map[string]bool
+
+	// at is where read stands under the schema being declared, with what a $ref
+	// names standing in the $ref's place, and refs counts the $refs followed to
+	// get there.
+	at   docpath.Path
+	refs int
+	// merged is set while reading elements that merge took from another schema,
+	// which were read where that schema holds them.
+	merged bool
+	// flags holds the flags no declaration carries that were met past a $ref.
+	flags []flagAt
+}
+
+// flagAt is a nullable, writeOnly or deprecated and where it was met.
+type flagAt struct {
+	keyword string
+	path    string
 }
 
 // inlineSchema returns schema with its references and compositions read into the
 // keywords an inline declaration has, and reports what that loses. A schema
 // holding neither is returned as it is, and one that only refers back to itself
 // reads as nil. The source is not written to.
+//
+// The OAS 3.x features reported are those the schema itself uses, and the
+// nullable, writeOnly and deprecated of the components it was read from. Both
+// can name one place, and one flag there is reported once.
 func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
 	if schema == nil {
 		return nil
 	}
+	before := len(result.Issues)
+	walkSchemaFeatures(c, schema, result, path+".schema", true)
+
 	r := inlineReader{schemas: c.sourceSchemas, siblings: c.isOAS31OrLater(result.SourceOASVersion)}
 	declared := r.read(schema)
+	c.reportFlagsPastRefs(r.flags, before, result, path+".schema")
 
 	if r.unfollowed != "" {
 		c.addIssueWithContext(result, path,
@@ -81,6 +107,50 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 			"An OAS 2.0 inline declaration cannot be recursive; the unread part is left out")
 	}
 	return declared
+}
+
+// reportFlagsPastRefs reports each of flags, met reading the schema at path,
+// that no issue from the one numbered before on already reports.
+func (c *Converter) reportFlagsPastRefs(flags []flagAt, before int, result *ConversionResult, path string) {
+	if len(flags) == 0 {
+		return
+	}
+	type report struct{ path, message string }
+	reported := make(map[report]bool)
+	for _, issue := range result.Issues[before:] {
+		reported[report{issue.Path, issue.Message}] = true
+	}
+	for _, flag := range flags {
+		r := report{path + flag.path, inlineFlagMessage(flag.keyword)}
+		if !reported[r] {
+			reported[r] = true
+			c.addIssueWithContext(result, r.path, r.message, inlineFlagContext)
+		}
+	}
+}
+
+// inlineFlagContext is the context of an issue with an inlineFlagMessage.
+const inlineFlagContext = "OAS 2.0 declares this value with a type, which carries no extension to say it with"
+
+// inlineFlagMessage reports a flag a declaration does not carry.
+func inlineFlagMessage(keyword string) string {
+	return fmt.Sprintf("Schema uses '%s' which is OAS 3.0+; dropped", keyword)
+}
+
+// inlineFlags returns the keywords of schema that OAS 2.0 spells as an
+// extension on a schema and cannot say in a declaration.
+func inlineFlags(schema *parser.Schema) []string {
+	var keywords []string
+	if schema.Nullable {
+		keywords = append(keywords, "nullable")
+	}
+	if schema.WriteOnly {
+		keywords = append(keywords, "writeOnly")
+	}
+	if schema.Deprecated {
+		keywords = append(keywords, "deprecated")
+	}
+	return keywords
 }
 
 // inlineEnum returns the enum of an inline declaration. OAS 2.0 declares no
@@ -154,6 +224,14 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	composed := isComposed(schema)
 	// The common declarations need no reading, and cost nothing.
 	if !composed && (schemautil.GetPrimaryType(schema) != schemaTypeArray || hasPlainElements(schema)) {
+		r.noteFlags(schema)
+		if r.refs > 0 && schemautil.GetPrimaryType(schema) == schemaTypeArray {
+			for i, items := range schemautil.SchemaOrBoolSchemas(schema.Items) {
+				r.at.At(fieldItems, i)
+				r.noteFlags(items)
+				r.at.Pop()
+			}
+		}
 		return schema
 	}
 	if r.open[schema] || r.steps >= maxInlineSchemaSteps {
@@ -166,6 +244,7 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 	}
 	r.open[schema] = true
 	defer delete(r.open, schema)
+	r.noteFlags(schema)
 
 	declared := schema
 	if composed {
@@ -175,7 +254,9 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 			if !found || target == nil {
 				r.unfollowed = schema.Ref
 			}
+			r.refs++
 			referenced = r.read(target)
+			r.refs--
 			// OAS 3.0 ignores whatever stands beside a $ref.
 			if !r.siblings {
 				return referenced
@@ -185,16 +266,31 @@ func (r *inlineReader) read(schema *parser.Schema) *parser.Schema {
 		own.Ref, own.AllOf, own.AnyOf, own.OneOf = "", nil, nil, nil
 		declared = &own
 		r.merge(declared, referenced)
-		for _, member := range schema.AllOf {
+		for i, member := range schema.AllOf {
+			r.at.At("allOf", i)
 			r.merge(declared, r.read(member))
+			r.at.Pop()
 		}
 		r.choose(declared, "anyOf", schema.AnyOf)
 		r.choose(declared, "oneOf", schema.OneOf)
 	}
 	if schemautil.GetPrimaryType(declared) == schemaTypeArray {
-		declared = r.readElements(declared)
+		declared = r.readElements(declared, schema)
 	}
 	return declared
+}
+
+// noteFlags records the flags of schema that a declaration does not carry, where
+// a $ref led to it. Those of a schema no $ref led to are reported by
+// walkSchemaFeatures.
+func (r *inlineReader) noteFlags(schema *parser.Schema) {
+	// OAS 3.0 ignores whatever stands beside a $ref.
+	if r.refs == 0 || r.merged || schema.Ref != "" && !r.siblings {
+		return
+	}
+	for _, keyword := range inlineFlags(schema) {
+		r.flags = append(r.flags, flagAt{keyword, r.at.Under("")})
+	}
 }
 
 // unsaidFalse names the boolean schema false among the unsayable constraints.
@@ -255,9 +351,14 @@ func hasPlainElements(array *parser.Schema) bool {
 }
 
 // readElements reads the element schemas of an array declaration, copying it
-// only when one of them changes.
-func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
-	element := func(s *parser.Schema) *parser.Schema {
+// only when one of them changes. written is the schema the declaration was read
+// from, whose own elements are the ones not read before.
+func (r *inlineReader) readElements(array, written *parser.Schema) *parser.Schema {
+	outer := r.merged
+	defer func() { r.merged = outer }()
+	element := func(s *parser.Schema, keyword string, i int) *parser.Schema {
+		r.at.At(keyword, i)
+		defer r.at.Pop()
 		if read := r.read(s); read != nil || s == nil {
 			return read
 		}
@@ -271,24 +372,26 @@ func (r *inlineReader) readElements(array *parser.Schema) *parser.Schema {
 		}
 		return out
 	}
+	r.merged = outer || written.Items == nil
 	switch items := array.Items.(type) {
 	case *parser.Schema:
-		if read := element(items); read != items {
+		if read := element(items, fieldItems, schemautil.SingleForm); read != items {
 			set().Items = read
 		}
 	case []*parser.Schema:
 		read := slices.Clone(items)
 		for i, s := range items {
-			read[i] = element(s)
+			read[i] = element(s, fieldItems, i)
 		}
 		if !slices.Equal(read, items) {
 			set().Items = read
 		}
 	}
+	r.merged = outer || len(written.PrefixItems) == 0
 	if len(array.PrefixItems) > 0 {
 		read := slices.Clone(array.PrefixItems)
 		for i, s := range array.PrefixItems {
-			read[i] = element(s)
+			read[i] = element(s, fieldPrefixItems, i)
 		}
 		if !slices.Equal(read, array.PrefixItems) {
 			set().PrefixItems = read
@@ -308,12 +411,14 @@ func (r *inlineReader) choose(declared *parser.Schema, keyword string, branches 
 	}
 	live := 0
 	var candidates []*parser.Schema
-	for _, branch := range branches {
+	for i, branch := range branches {
 		if branch == nil {
 			continue
 		}
 		reported := r.unsaid[unsaidFalse]
+		r.at.At(keyword, i)
 		read := r.read(branch)
+		r.at.Pop()
 		if admitsNothing(read) {
 			if !reported {
 				delete(r.unsaid, unsaidFalse)
