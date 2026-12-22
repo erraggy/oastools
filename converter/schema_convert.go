@@ -664,18 +664,20 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 // the inside set holds the schemas being walked, by pointer, so a cycle ends. A
 // referenced definition is checked separately at the top level, so a $ref is
 // not followed. What stands beside one is checked where it applies, which the
-// schema's dialect says from OAS 3.1, and where another $ref points into it.
+// schema's dialect says from OAS 3.1, and otherwise from each schema in it that
+// another $ref names, or may name.
 func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string, inline bool) {
 	if schema == nil {
 		return
 	}
-	walkSchemaFeaturesAt(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool), c.documentDialect, inline)
+	walkSchemaFeaturesAt(c, schema, result, path, &docpath.Path{}, make(map[*parser.Schema]bool), c.documentDialect, false, inline)
 }
 
 // walkSchemaFeaturesAt is walkSchemaFeatures for the schema at locates under
 // base, written out only for an issue. dialect is the one the schema holding it
-// is read by, or the document's.
-func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool, dialect string, inline bool) {
+// is read by, or the document's. searching is set in a keyword the source ignores
+// beside a $ref: nothing is reported until a schema a $ref can name.
+func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool, dialect string, searching, inline bool) {
 	if schema == nil || inside[schema] {
 		return
 	}
@@ -687,20 +689,20 @@ func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *Conversio
 	}
 	// The keywords beside a $ref say nothing where they are ignored, and
 	// wrapRefsBesideKeywords or inlineSchema reports them where that is not known.
-	// A schema in one of them that another $ref points to, or into, is read
-	// through that $ref, and an inline declaration holds none of them.
-	unread := schema.Ref != "" && c.refSiblingsUnder(result.SourceOASVersion, dialect) != refSiblingsApply
-	if unread && (inline || c.moved == nil) {
+	// A schema in one of them that another $ref names is read through that $ref,
+	// with everything it applies, and an inline declaration holds none of them.
+	ignoring := schema.Ref != "" && c.refSiblingsUnder(result.SourceOASVersion, dialect) != refSiblingsApply
+	if ignoring && inline {
 		return
 	}
-	if !unread {
+	searching = searching && !canBeNamed(schema)
+	if !searching && !ignoring {
 		detectOAS3SchemaFeatures(c, schema, result, base, at, inline)
 	}
 
 	below := func(s *parser.Schema) {
-		if !unread || holdsRefMarkWithin(s) {
-			walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, inline)
-		}
+		searching = searching || ignoring && c.everyRefKnown()
+		walkSchemaFeaturesAt(c, s, result, base, at, inside, dialect, searching, inline)
 	}
 	named := func(keyword string, schemas map[string]*parser.Schema) {
 		for name, s := range schemas {

@@ -172,6 +172,11 @@ type Converter struct {
 	// documentDialect is the jsonSchemaDialect of the document in conversion, ""
 	// where it names none.
 	documentDialect string
+	// source is the document in conversion, with its deep $refs marked.
+	source any
+	// refNaming is whether every $ref of source is one whose target the
+	// converter knows, once everyRefKnown has been asked.
+	refNaming refNaming
 	// renames holds the component renames of the OAS 2.0 to 3.x conversion in
 	// progress, nil outside one.
 	renames *componentRenames
@@ -534,7 +539,8 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		return nil, fmt.Errorf("converter: source document holds a cycle, or shares path items without bound, cannot convert")
 	}
 	c.moved = moved
-	defer func() { c.moved, c.documentDialect = nil, "" }()
+	c.source, c.refNaming = parseResult.Document, refNamingUnread
+	defer func() { c.moved, c.documentDialect, c.source = nil, "", nil }()
 	if doc, ok := parseResult.OAS3Document(); ok {
 		c.documentDialect = doc.JSONSchemaDialect
 	}

@@ -161,9 +161,14 @@
 // keyword for null is left as written going to OAS 2.0, with another. A schema
 // inside a keyword that stays is still spelled for the target version, which
 // changes nothing the source applied where the dialect ignores the keyword: a
-// "null" in its type becomes x-nullable at OAS 2.0, with Info. An OAS 2.0
-// parameter or header declared inline has no $ref to leave a keyword beside, so
-// in both cases it is left out, with a warning where the dialect is not known:
+// "null" in its type becomes x-nullable at OAS 2.0, with Info. A feature OAS 2.0
+// lacks is reported for such a schema only where another $ref names it, or a
+// schema applying it. One with its own $id, $anchor or $dynamicAnchor counts as
+// named, and every one does where the document holds a reference whose target the
+// converter does not know, such as a $dynamicRef or a $ref to another file. An
+// OAS 2.0 parameter or header declared inline has no $ref to leave a keyword
+// beside, so in both cases it is left out, with a warning where the dialect is
+// not known:
 //
 //	jsonSchemaDialect: http://json-schema.org/draft-07/schema#
 //	code: {$ref: '#/components/schemas/Str', minLength: 3}   # no allOf in OAS 3.0

@@ -36,6 +36,8 @@ type refNode struct {
 	kind  refKind
 	ref   *string
 	extra *map[string]any
+	// schema is set where the node is a Schema Object.
+	schema *parser.Schema
 }
 
 const (
@@ -466,7 +468,7 @@ func (v *refVisitor) schema(s *parser.Schema) {
 		return
 	}
 	defer v.leave(s)
-	v.node(refKindSchema, &s.Ref, &s.Extra)
+	v.visit(v.path, refNode{kind: refKindSchema, ref: &s.Ref, extra: &s.Extra, schema: s})
 	if d := s.Discriminator; d != nil {
 		v.discriminator(d)
 	}

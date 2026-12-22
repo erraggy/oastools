@@ -969,8 +969,8 @@ components:
 
 // TestFeaturesARefPointsToBesideARefAreReported checks that a schema in a
 // keyword an ignoring dialect or version leaves beside a $ref is checked for what
-// OAS 2.0 lacks where another $ref points to it or into it, and not otherwise,
-// on every run.
+// OAS 2.0 lacks where another $ref names it or a schema applying it, or may, and
+// not otherwise, on every run.
 func TestFeaturesARefPointsToBesideARefAreReported(t *testing.T) {
 	const feature = "Schema uses 'contains' which is OAS 3.1+ (JSON Schema 2020-12)"
 	tests := []struct {
@@ -1091,6 +1091,306 @@ components:
 				"components.schemas.A.properties.q.properties.r",
 			},
 		},
+		{
+			name: "draft-07, the parent of a named schema",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q:
+          type: object
+          properties:
+            r: {type: string}
+            s: {type: array, contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/q/properties/r'}
+`,
+		},
+		{
+			name: "draft-07, the parent named",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q:
+          type: object
+          properties:
+            r: {type: string}
+            s: {type: array, contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/q'}
+`,
+			want: []string{"components.schemas.A.properties.q.properties.s"},
+		},
+		{
+			name: "draft-07, a named schema with a $ref and a named schema beside it",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q:
+          type: object
+          contains: {type: string}
+          properties:
+            r:
+              $ref: '#/components/schemas/Str'
+              contains: {type: string}
+              properties:
+                u: {type: array, contains: {type: string}}
+                v: {type: array, contains: {type: string}}
+            s: {type: array, contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/q/properties/r'}
+    C: {$ref: '#/components/schemas/A/properties/q/properties/r/properties/u'}
+`,
+			want: []string{"components.schemas.A.properties.q.properties.r.properties.u"},
+		},
+		{
+			name: "OAS 3.0, the parent of a named schema",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q:
+          type: object
+          properties:
+            r: {type: string}
+            s: {type: array, contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/q/properties/r'}
+`,
+		},
+		{
+			name: "OAS 3.0, the parent named",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q:
+          type: object
+          properties:
+            r: {type: string}
+            s: {type: array, contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/q'}
+`,
+			want: []string{"components.schemas.A.properties.q.properties.s"},
+		},
+		{
+			name: "OAS 3.0, a named schema with a $ref and a named schema beside it",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q:
+          type: object
+          contains: {type: string}
+          properties:
+            r:
+              $ref: '#/components/schemas/Str'
+              contains: {type: string}
+              properties:
+                u: {type: array, contains: {type: string}}
+                v: {type: array, contains: {type: string}}
+            s: {type: array, contains: {type: string}}
+    B: {$ref: '#/components/schemas/A/properties/q/properties/r'}
+    C: {$ref: '#/components/schemas/A/properties/q/properties/r/properties/u'}
+`,
+			want: []string{"components.schemas.A.properties.q.properties.r.properties.u"},
+		},
+		{
+			name: "a schema named by $anchor",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      $defs:
+        q: {$anchor: foo, type: array, contains: {type: string}}
+    B: {$ref: '#foo'}
+`,
+			want: []string{"components.schemas.A.$defs.q"},
+		},
+		{
+			name: "a schema named by a draft-07 $id",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {$id: '#foo', type: array, contains: {type: string}}
+    B: {$ref: '#foo'}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a schema with an $id and no other reference",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {$id: 'https://example.com/q', type: array, contains: {type: string}}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a schema with a $dynamicAnchor and no other reference",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {$dynamicAnchor: q, type: array, contains: {type: string}}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a $ref in a keyword that is not decoded",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {type: array, contains: {type: string}}
+    B: {type: object, definitions: {x: {$ref: '#/components/schemas/A/properties/q'}}}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a $ref in an extension of the document",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+x-webhooks: {hook: {schema: {$ref: '#/components/schemas/A/properties/q'}}}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {type: array, contains: {type: string}}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a $dynamicRef",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: https://example.com/d
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {type: array, contains: {type: string}}
+    B: {$dynamicRef: '#foo'}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a $ref to the document by its own name",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {type: array, contains: {type: string}}
+    B: {$ref: 'openapi.yaml#/components/schemas/A/properties/q'}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a $ref by a pointer that names nothing here",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {type: array, contains: {type: string}}
+    B: {$id: 'https://example.com/b', $ref: '#/properties/q'}
+`,
+			want: []string{"components.schemas.A.properties.q"},
+		},
+		{
+			name: "a discriminator naming components",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A:
+      $ref: '#/components/schemas/Str'
+      properties:
+        q: {type: array, contains: {type: string}}
+    B: {type: object, discriminator: {propertyName: p, mapping: {a: Str, b: '#/components/schemas/Str'}}}
+`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1132,4 +1432,72 @@ components:
 	}, schemas["A"])
 	assert.Equal(t, &parser.Schema{Ref: "#/definitions/A/properties/p"}, schemas["B"])
 	assert.Zero(t, result.WarningCount)
+}
+
+// TestRefsAreReadOnlyForASchemaBesideAnIgnoringRef checks that a conversion reads
+// what the $refs of a document name only where a schema stands in a keyword the
+// source ignores, and that a Converter used again reads each document anew.
+func TestRefsAreReadOnlyForASchemaBesideAnIgnoringRef(t *testing.T) {
+	c := New()
+	for _, tt := range []struct {
+		name, spec string
+		want       refNaming
+	}{
+		{
+			name: "no schema in one",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {$ref: '#/components/schemas/Str', minLength: 1}
+`,
+			want: refNamingUnread,
+		},
+		{
+			name: "a schema in one",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {$ref: '#/components/schemas/Str', minLength: 1, contains: {type: string}}
+`,
+			want: refNamingKnown,
+		},
+		{
+			name: "a $dynamicRef too",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+jsonSchemaDialect: http://json-schema.org/draft-07/schema#
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {$ref: '#/components/schemas/Str', minLength: 1, contains: {type: string}}
+    B: {$dynamicRef: '#foo'}
+`,
+			want: refNamingUnknown,
+		},
+		{
+			name: "no schema in one again",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {$ref: '#/components/schemas/Str', minLength: 1}
+`,
+			want: refNamingUnread,
+		},
+	} {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+		require.NoError(t, err)
+		_, err = c.ConvertParsed(*parsed, "2.0")
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, c.refNaming, tt.name)
+	}
 }

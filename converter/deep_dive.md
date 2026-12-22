@@ -662,6 +662,16 @@ A: {$ref: '#/components/schemas/Str', properties: {p: {type: [string, "null"]}}}
 A: {$ref: '#/definitions/Str', properties: {p: {type: string, x-nullable: true}}}
 ```
 
+Going to 2.0, a feature OAS 2.0 lacks is reported for a schema inside an ignored keyword only where another `$ref` names that schema, or one applying it:
+
+```yaml
+# OAS 3.1, draft-07
+A: {$ref: '#/components/schemas/Str', properties: {p: {type: array, contains: {type: string}}}}
+B: {$ref: '#/components/schemas/A/properties/p'}  # without B, no warning for the contains
+```
+
+A schema with its own `$id`, `$anchor` or `$dynamicAnchor` counts as named. Every schema there does where the document holds a reference whose target the converter does not know: a `$dynamicRef`, a `$ref` to another file or URI, or one inside an extension or a keyword the parser does not decode, such as `definitions`.
+
 A parameter or header that OAS 2.0 declares inline has no `$ref` to leave a keyword beside, so an ignored one is left out, and so is one whose dialect is not known, with a warning. The same reading decides what a `jsonSchemaDialect` or `$schema` carried into a 3.1 output does with a keyword the source ignored.
 
 ```yaml
