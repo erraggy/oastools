@@ -265,7 +265,7 @@ components:
 					return
 				}
 				assert.Equal(t, SeverityWarning, issues[0].Severity)
-				assert.Equal(t, []string{"Keywords beside a $ref left as written: the converter does not know the dialect '" + tt.dialect +
+				assert.Equal(t, []string{"Keywords kept beside a $ref, not moved with it into an 'allOf': the converter does not know the dialect '" + tt.dialect +
 					"', so it cannot tell whether they apply | OAS " + target + " ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not"},
 					reportsAt(result, path))
 			})
@@ -352,7 +352,7 @@ components:
 `,
 			want: &parser.Schema{Ref: "#/definitions/Str", WriteOnly: true, Nullable: true},
 			reports: []string{
-				"Keywords beside a $ref left as written: the converter does not know the dialect 'https://example.com/dialect', so it cannot tell whether they apply | OAS 2.0 ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not",
+				"Keywords kept beside a $ref, not moved with it into an 'allOf': the converter does not know the dialect 'https://example.com/dialect', so it cannot tell whether they apply | OAS 2.0 ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not",
 			},
 		},
 	}
@@ -794,7 +794,7 @@ components:
 func TestNullUnderAnUnknownDialect(t *testing.T) {
 	const (
 		null      = "Keywords for null left as written: the converter does not know the dialect 'https://example.com/d', so it cannot tell whether null is admitted | OAS 2.0 documents admit null with 'x-nullable: true'. Write it in the output if null is meant to be accepted, or name a dialect the converter knows"
-		siblings  = "Keywords beside a $ref left as written: the converter does not know the dialect 'https://example.com/d', so it cannot tell whether they apply | OAS 2.0 ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not"
+		siblings  = "Keywords kept beside a $ref, not moved with it into an 'allOf': the converter does not know the dialect 'https://example.com/d', so it cannot tell whether they apply | OAS 2.0 ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not"
 		extension = "'x-nullable: true' left as written, which OAS 2.0 reads as admitting null whatever the schema's other keywords refuse | OAS 3.x gives the extension no meaning. Remove it if that is not meant"
 	)
 	tests := []struct {

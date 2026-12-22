@@ -641,17 +641,26 @@ code: {$ref: '#/components/schemas/Str', minLength: 3}
 code: {allOf: [{$ref: '#/components/schemas/Str'}], minLength: 3}
 ```
 
-JSON Schema ignored a keyword beside a `$ref` until 2019-09, so in an OAS 3.1 or later document the schema's dialect says whether it applies: the nearest `$schema`, or else the document's `jsonSchemaDialect`. The dialect decides that, and whether a `const`, `if` or `$dynamicRef` can refuse null going to OAS 2.0 (`const` came with draft-06, `if` with draft-07, `$dynamicRef` with 2020-12), and nothing else. Under a dialect the converter does not know, a schema with a keyword for null (`"null"` in `type`, an `anyOf` of a schema and null, a `nullable`) is left as written going to 2.0, with one warning, since what else stands there may or may not refuse null:
+JSON Schema ignored a keyword beside a `$ref` until 2019-09, so in an OAS 3.1 or later document the schema's dialect says whether it applies: the nearest `$schema`, or else the document's `jsonSchemaDialect`. The dialect decides that, and whether a `const`, `if` or `$dynamicRef` can refuse null going to OAS 2.0 (`const` came with draft-06, `if` with draft-07, `$dynamicRef` with 2020-12), and nothing else. Under a dialect the converter does not know, a schema with a keyword for null (`"null"` in `type`, an `anyOf` of a schema and null, a `nullable`) keeps those keywords as written going to 2.0, with one warning, since what else stands there may or may not refuse null:
 
 ```yaml
-S: {$schema: 'https://example.com/my-dialect', type: [string, "null"], const: a}  # warning: left as written
+S: {$schema: 'https://example.com/my-dialect', type: [string, "null"], const: a}  # warning: null left as written
 ```
 
 | Dialect | A keyword beside a `$ref` | Going to 3.0 or 2.0 |
 |---------|---------------------------|---------------------|
 | None named, an OAS dialect, 2020-12, 2019-09 | Applies | The `$ref` moves into an `allOf` |
-| draft-07, draft-06, draft-04 | Ignored | Left as written, as from a 3.0 source; going to 2.0, `writeOnly` and `deprecated` are still dropped, with Info |
-| Any other | Not known | Left as written, with one warning |
+| draft-07, draft-06, draft-04 | Ignored | The keywords stay beside the `$ref`, as from a 3.0 source, with no `allOf`; going to 2.0, `writeOnly` and `deprecated` are still dropped, with Info |
+| Any other | Not known | The keywords stay beside the `$ref`, with no `allOf` and one warning |
+
+A schema inside a keyword that stays is still spelled for the target version, which changes nothing the source applied where the dialect or the version ignores the keyword:
+
+```yaml
+# OAS 3.1, draft-07
+A: {$ref: '#/components/schemas/Str', properties: {p: {type: [string, "null"]}}}
+# OAS 2.0, with Info at A.properties.p
+A: {$ref: '#/definitions/Str', properties: {p: {type: string, x-nullable: true}}}
+```
 
 A parameter or header that OAS 2.0 declares inline has no `$ref` to leave a keyword beside, so an ignored one is left out, and so is one whose dialect is not known, with a warning. The same reading decides what a `jsonSchemaDialect` or `$schema` carried into a 3.1 output does with a keyword the source ignored.
 
@@ -660,7 +669,7 @@ A parameter or header that OAS 2.0 declares inline has no `$ref` to leave a keyw
 jsonSchemaDialect: http://json-schema.org/draft-07/schema#
 components:
   schemas:
-    code: {$ref: '#/components/schemas/Str', minLength: 3}  # unchanged in OAS 3.0 and 2.0 (as #/definitions/Str)
+    code: {$ref: '#/components/schemas/Str', minLength: 3}  # no allOf in OAS 3.0 or 2.0
 ```
 
 ```yaml

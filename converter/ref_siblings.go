@@ -188,7 +188,7 @@ func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, held schemaSur
 	walkSchemasHolding(schema, path, read, func(s *parser.Schema, at string) {
 		if c.refSiblingsIn(result.SourceOASVersion, s, held) == refSiblingsUnknown {
 			c.addIssueWithContext(result, at,
-				fmt.Sprintf("Keywords beside a $ref left as written: the converter does not know the dialect '%s', so it cannot tell whether they apply", c.dialectOf(s, held)),
+				fmt.Sprintf("Keywords kept beside a $ref, not moved with it into an 'allOf': the converter does not know the dialect '%s', so it cannot tell whether they apply", c.dialectOf(s, held)),
 				fmt.Sprintf("OAS %s ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not", result.TargetVersion))
 			return
 		}
