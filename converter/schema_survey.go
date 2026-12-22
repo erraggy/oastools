@@ -19,6 +19,9 @@ type schemaSurvey struct {
 	// beside it is one, since wrapRefsBesideKeywords moves the $ref away from
 	// keywords that say nothing here until then.
 	oas3Keyword bool
+	// readAndWriteOnly is set, in a conversion from OAS 3.1 or later to 3.0, for
+	// a schema holding both readOnly and writeOnly as true.
+	readAndWriteOnly bool
 }
 
 // surveySchemas calls first, if there is one, for schema and everything nested
@@ -34,6 +37,7 @@ type schemaSurvey struct {
 func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*parser.Schema)) schemaSurvey {
 	fromOAS2 := result.SourceOASVersion < parser.OASVersion300
 	toOAS2 := result.TargetOASVersion < parser.OASVersion300
+	forbidsPair := result.SourceOASVersion >= parser.OASVersion310 && !toOAS2 && result.TargetOASVersion < parser.OASVersion310
 	var held schemaSurvey
 	walkSchemas(schema, func(s *parser.Schema) {
 		if first != nil {
@@ -41,6 +45,9 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 		}
 		sibling := holdsRefWithSibling(s)
 		held.refSibling = held.refSibling || sibling
+		if forbidsPair {
+			held.readAndWriteOnly = held.readAndWriteOnly || s.ReadOnly && s.WriteOnly
+		}
 		if fromOAS2 {
 			held.oas2Extension = held.oas2Extension || holdsOAS2KeywordExtension(s)
 		}

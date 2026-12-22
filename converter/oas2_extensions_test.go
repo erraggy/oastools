@@ -390,6 +390,120 @@ paths:
 	}
 }
 
+// TestReadOnlyBesideExtensionWriteOnly checks that readOnly and x-write-only,
+// both true, do not become the pair of keywords OAS 3.0 forbids, and do become
+// it from OAS 3.1, which allows it.
+func TestReadOnlyBesideExtensionWriteOnly(t *testing.T) {
+	const spec = `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Str: {type: string}
+  P:
+    type: object
+    properties:
+      a: {type: string, readOnly: true, x-write-only: true}
+      b: {allOf: [{$ref: '#/definitions/Str'}], readOnly: true, x-write-only: true, x-nullable: true}
+      c: {$ref: '#/definitions/Str', readOnly: true, x-write-only: true}
+`
+	const (
+		ref      = "#/components/schemas/Str"
+		conflict = "'readOnly: true' and 'x-write-only: true' contradict each other in OAS 3.0.3; both left as written | The output says what 'readOnly' says: OAS 3.0 forbids both 'readOnly' and 'writeOnly' being true. Remove the one that is wrong"
+	)
+	extension := map[string]any{"x-write-only": true}
+	tests := []struct {
+		target    string
+		want      map[string]*parser.Schema
+		conflicts []string
+	}{
+		{
+			target: "3.0.3",
+			want: map[string]*parser.Schema{
+				"a": {Type: "string", ReadOnly: true, Extra: extension},
+				"b": {AnyOf: []*parser.Schema{{Ref: ref}, {Enum: []any{nil}}}, ReadOnly: true, Extra: extension},
+				// Only the extension applies beside a $ref, and only with the option.
+				"c": {AllOf: []*parser.Schema{{Ref: ref}}, WriteOnly: true},
+			},
+			conflicts: []string{"components.schemas.P.properties.a", "components.schemas.P.properties.b"},
+		},
+		{
+			target: "3.1.0",
+			want: map[string]*parser.Schema{
+				"a": {Type: "string", ReadOnly: true, WriteOnly: true},
+				"b": {AnyOf: []*parser.Schema{{Ref: ref}, {Type: "null"}}, ReadOnly: true, WriteOnly: true},
+				"c": {Ref: ref, WriteOnly: true},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			require.NoError(t, err)
+			result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithApplyExtensionsBesideRef(true))
+			require.NoError(t, err)
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, doc.Components.Schemas["P"].Properties)
+			var conflicts []string
+			for _, issue := range result.Issues {
+				if strings.Contains(issue.Message, "contradict") {
+					assert.Equal(t, SeverityWarning, issue.Severity)
+					assert.Equal(t, conflict, issue.Message+" | "+issue.Context)
+					conflicts = append(conflicts, issue.Path)
+				}
+			}
+			assert.Equal(t, tt.conflicts, conflicts)
+		})
+	}
+}
+
+// TestReadOnlyAndWriteOnlyGoingDown checks that a schema holding both keywords
+// as true, which OAS 3.1 and 3.2 allow, is reported where OAS 3.0 forbids the
+// pair, and says the same at OAS 2.0 with nothing reported against it.
+func TestReadOnlyAndWriteOnlyGoingDown(t *testing.T) {
+	const (
+		spec31 = `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {type: string, readOnly: true, writeOnly: true}
+    B: {$ref: '#/components/schemas/Str', readOnly: true, writeOnly: true}
+`
+		spec32 = `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Str: {type: string}
+    A: {type: string, readOnly: true, writeOnly: true}
+    B: {$ref: '#/components/schemas/Str', readOnly: true, writeOnly: true}
+`
+	)
+	for source, spec := range map[string]string{"3.1.0": spec31, "3.2.0": spec32} {
+		t.Run(source, func(t *testing.T) {
+			report := "'readOnly: true' and 'writeOnly: true' both left as written, which OAS 3.0.3 forbids together | OAS " + source + " allows the pair, so neither is dropped. Remove one of them for a valid OAS 3.0.3 document"
+			down30 := convertSpec(t, spec, "3.0.3")
+			doc30, ok := down30.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			assert.Equal(t, &parser.Schema{Type: "string", ReadOnly: true, WriteOnly: true}, doc30.Components.Schemas["A"])
+			assert.Equal(t, &parser.Schema{AllOf: []*parser.Schema{{Ref: "#/components/schemas/Str"}}, ReadOnly: true, WriteOnly: true}, doc30.Components.Schemas["B"])
+			assert.Equal(t, []string{report}, reportsAt(down30, "components.schemas.A"))
+			assert.Contains(t, reportsAt(down30, "components.schemas.B"), report)
+			assert.Equal(t, 2, down30.WarningCount)
+
+			down20 := convertSpec(t, spec, "2.0")
+			doc20, ok := down20.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			extension := map[string]any{"x-write-only": true}
+			assert.Equal(t, &parser.Schema{Type: "string", ReadOnly: true, Extra: extension}, doc20.Definitions["A"])
+			assert.Equal(t, &parser.Schema{AllOf: []*parser.Schema{{Ref: "#/definitions/Str"}}, ReadOnly: true, Extra: extension}, doc20.Definitions["B"])
+			assert.Zero(t, down20.WarningCount)
+		})
+	}
+}
+
 // TestOAS2ExtensionsWhereOAS3HasNoKeyword checks that an extension on an
 // object whose OAS 3.x counterpart has no keyword for it stays an extension,
 // with nothing reported: null and write-only on a value sent as text, and a

@@ -59,7 +59,7 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schem
 			c.reportExtensionsBesideRef(p.schema, result, p.at)
 			continue
 		}
-		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
+		c.writeOnlyFromExtension(p.schema, result, p.at)
 		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
 		c.nullFromExtension(p.schema, result, p.at)
 		c.wrapRefBesideFlags(p.schema, result, p.at)
@@ -187,6 +187,36 @@ func (c *Converter) flagFromExtension(extra *map[string]any, key, keyword string
 			fmt.Sprintf("'%s: true' replaced by '%s: true'", key, keyword),
 			fmt.Sprintf("OAS %s has the keyword", result.TargetVersion))
 	}
+}
+
+// writeOnlyFromExtension replaces x-write-only on s with writeOnly. OAS 3.0
+// forbids both readOnly and writeOnly being true, so beside a readOnly of true
+// an x-write-only of true is left as written there. OAS 3.1 and later take both
+// keywords from JSON Schema, which allows the pair.
+func (c *Converter) writeOnlyFromExtension(s *parser.Schema, result *ConversionResult, at string) {
+	if s.ReadOnly && !s.WriteOnly && s.Extra[schemautil.ExtensionWriteOnly] == true && c.isOAS30(result.TargetOASVersion) {
+		c.addIssueWithContext(result, at,
+			"'readOnly: true' and 'x-write-only: true' contradict each other in OAS "+result.TargetVersion+"; both left as written",
+			"The output says what 'readOnly' says: OAS 3.0 forbids both 'readOnly' and 'writeOnly' being true. Remove the one that is wrong")
+		return
+	}
+	c.flagFromExtension(&s.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &s.WriteOnly, result, at)
+}
+
+// reportReadOnlyAndWriteOnly reports each schema in schema and everything
+// nested in it that holds both readOnly and writeOnly as true, which OAS 3.1
+// and later allow and OAS 3.0 forbids. Both are left as written, since neither
+// says which is meant. A pair beside a $ref is not reported: OAS 3.0 ignores it.
+func (c *Converter) reportReadOnlyAndWriteOnly(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+	if !held.readAndWriteOnly {
+		return
+	}
+	pair := func(s *parser.Schema) bool { return s.Ref == "" && s.ReadOnly && s.WriteOnly }
+	walkSchemasHolding(schema, path, pair, func(_ *parser.Schema, at string) {
+		c.addIssueWithContext(result, at,
+			"'readOnly: true' and 'writeOnly: true' both left as written, which OAS "+result.TargetVersion+" forbids together",
+			fmt.Sprintf("OAS %s allows the pair, so neither is dropped. Remove one of them for a valid OAS %s document", result.SourceVersion, result.TargetVersion))
+	})
 }
 
 // nullFromExtension replaces x-nullable on s with what admits null at the

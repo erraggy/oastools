@@ -31,6 +31,8 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 	} else {
 		// Before the tuple rewrite, so paths name what was written.
 		c.wrapRefsBesideKeywords(schema, held, result, path)
+		// After the wrap, since OAS 3.0 ignores the pair beside a $ref left there.
+		c.reportReadOnlyAndWriteOnly(schema, held, result, path)
 		c.fixSchemaExclusiveMinMaxForOAS30(schema, result, path)
 		prefixItemsForOAS30(c, schema, result, path)
 	}

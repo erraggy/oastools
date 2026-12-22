@@ -589,6 +589,7 @@ b: {type: string, writeOnly: true, x-write-only: false} # they disagree: warning
 c: {type: string, x-nullable: false}                  # false is what no keyword says: removed, no report (kept beside a $ref left as written)
 d: {description: d, x-nullable: true}                 # no type: null is already admitted, removed with Info
 g: {enum: [a, s], x-nullable: true}                   # no type, and the enum refuses null in both versions: removed with Info
+h: {type: string, readOnly: true, x-write-only: true} # OAS 3.0 forbids both keywords being true: warning, left as written; writeOnly from 3.1
 ```
 
 `x-nullable` and `x-write-only` on a parameter that stays a parameter, on a header and on an Items Object stay extensions with nothing reported, since such a value is sent as text, which has no null, and so do `x-deprecated` and `x-example` on an Items Object. Every extension of an Items Object is carried back to OAS 2.0 (below a `formData` parameter, inside the schema of the body parameter its form comes back as, where OAS 2.0 reads `x-nullable`, `x-write-only` and `x-deprecated` as keywords, so one that is `true` and says what the schema does not is reported as a warning), as are those a schema declared inline on a parameter or header writes itself (or, from OAS 3.0, the component its `$ref` names), which are added to the parameter or header (one it already holds with another value is kept, with a warning). Its `nullable`, `writeOnly` and `deprecated` are not written as extensions there, since `x-nullable` and `x-write-only` are not read there and `x-deprecated` says the parameter itself is deprecated. `x-deprecated` and `x-example` on a body parameter stay extensions too, since it becomes a request body, a Request Body Object having neither keyword. An `enum` is left as written, so one without a null member still refuses null, as it did in OAS 2.0; that is reported as Info.
@@ -885,6 +886,7 @@ table).
 | `$comment`, `unevaluatedProperties` | Kept, with no issue | JSON Schema keywords OAS 3.0 does not define |
 | `prefixItems` | `items` tuple form | Positions are preserved: draft 4 spells a tuple as an array in `items` |
 | A keyword beside `$ref` that can refuse a value, or `readOnly`, `writeOnly` or `deprecated` | The `$ref` moved into `allOf` | Info issued; OAS 3.0 ignores a keyword beside a `$ref`. See [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
+| `readOnly: true` with `writeOnly: true` | Kept | Warning issued; OAS 3.0 forbids both being true, and neither says which is meant |
 | `info.summary`, `info.license.identifier` | Dropped | Warning issued; introduced in 3.1 |
 | No `paths` | `paths: {}` | Info issue issued; OAS 3.0 requires the field, which 3.1 made optional. Also applies to a 3.2 source |
 

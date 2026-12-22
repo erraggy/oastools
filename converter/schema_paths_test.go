@@ -217,6 +217,8 @@ var siblingAndExtensionPasses = []struct {
 	changes        func() *parser.Schema
 	// below is where the change is reported, under the schema's path.
 	below string
+	// reportsOnly is set for a pass that leaves the schema as written.
+	reportsOnly bool
 }{
 	{
 		name:   "extensions from OAS 2.0",
@@ -254,9 +256,16 @@ var siblingAndExtensionPasses = []struct {
 		pass:    (*Converter).wrapRefsBesideKeywords,
 		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
 	},
+	{
+		name:   "readOnly with writeOnly from OAS 3.1 to 3.0",
+		source: parser.OASVersion310, target: parser.OASVersion303,
+		pass:        (*Converter).reportReadOnlyAndWriteOnly,
+		changes:     func() *parser.Schema { return &parser.Schema{ReadOnly: true, WriteOnly: true} },
+		reportsOnly: true,
+	},
 }
 
-// Each pass changes a schema under every field of parser.Schema that can hold
+// Each pass reaches a schema under every field of parser.Schema that can hold
 // one, and reports it at its path.
 func TestSiblingAndExtensionPassesReachEverySchemaKeyword(t *testing.T) {
 	for _, tt := range siblingAndExtensionPasses {
@@ -269,7 +278,7 @@ func TestSiblingAndExtensionPassesReachEverySchemaKeyword(t *testing.T) {
 				tt.pass(New(), kc.root, surveySchemas(kc.root, result, nil), result, "root")
 				require.Len(t, result.Issues, 1)
 				assert.Equal(t, kc.want+tt.below, result.Issues[0].Path)
-				assert.NotEqual(t, tt.changes(), kc.child)
+				assert.Equal(t, tt.reportsOnly, assert.ObjectsAreEqual(tt.changes(), kc.child))
 			})
 		}
 	}
