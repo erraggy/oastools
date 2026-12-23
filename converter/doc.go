@@ -249,29 +249,32 @@
 // # Downgrading Between 3.x Versions Is Also Lossy
 //
 // A conversion within OAS 3.x can lose information too, which is easy to miss
-// because both ends are "OAS 3". When the target is below 3.2, a value in a field
-// only OAS 3.2 defines moves to a specification extension on the same object, and
-// is reported:
+// because both ends are "OAS 3". From a 3.2 source to a target below 3.2, a value
+// in a field only OAS 3.2 defines moves to a specification extension on the same
+// object, and is reported:
 //
 //	'<field>' is OAS 3.2+ only; carried as '<extension>'
 //
-// So the output is valid for the version it declares, and nothing the author
-// wrote is gone, but a reader of that version ignores the extension. The issue's
-// context says what that costs. It is a Warning, with two exceptions: an XML
+// An extension is valid in every version, but a reader of the output ignores it.
+// The issue's context says what that costs. It is a Warning, with two exceptions: an XML
 // nodeType the older fields say in full is Info, and a deviceAuthorization flow
 // that is the only one of its scheme is Critical.
 //
-// A conversion of a 3.0 or 3.1 source to another OAS 3.x version reads the extensions
-// back first, each with an Info issue, so a document converted down and up again
-// has its 3.2 fields as they were. It reads such an extension whoever wrote it,
-// when its value is one the field takes. An extension of the same name that is
-// already in a 3.2 source beside the field is replaced, with a Warning quoting it.
+// A conversion of a 3.0 or 3.1 source to 3.2 reads each such extension back into
+// its field, with an Info issue, whoever wrote it. One whose value the field does
+// not take is left, with a Warning. Between two versions below 3.2 the extensions
+// are left exactly as they are written, and nothing is reported.
+//
+// An extension of the same name that a 3.2 source already has beside the field is
+// replaced, with a Warning quoting it. One with no field beside it stays, with a
+// Warning that a later conversion to 3.2 will read it as the field.
 //
 // Four things stay where they are, reported as having no equivalent, and leave
 // the output invalid for its version: query and additionalOperations on a path
-// item, components.mediaTypes, and a parameter with in: querystring. Validate
-// the result against the target version before using it, as the section below
-// shows.
+// item, components.mediaTypes, and a parameter with in: querystring. A source that
+// relies on a rule OAS 3.2 relaxed, such as a response with no description, is
+// converted without an issue and is not valid either. Validate the result against
+// the target version before using it, as the section below shows.
 //
 // Info fields are not carried: when the conversion changes the version, an
 // Info field the target version does not define is removed from the converted

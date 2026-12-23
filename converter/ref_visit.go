@@ -6,8 +6,8 @@ package converter
 import (
 	"slices"
 	"strconv"
+	"strings"
 
-	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -67,7 +67,9 @@ type refVisitor struct {
 	path  []string
 	// index says, for each token of path, whether it is a position in a list.
 	index []bool
-	depth int
+	// depth is how many tokens deep the visit is, and lowest the least that has
+	// been since lowest was last set.
+	depth, lowest int
 	// visits counts the nodes that count against the budget, and seen holds
 	// those visited past it, by pointer.
 	visits int
@@ -175,26 +177,35 @@ func (v *refVisitor) pushIndex(i int) {
 
 func (v *refVisitor) pop() {
 	v.depth--
+	v.lowest = min(v.lowest, v.depth)
 	if v.track {
 		v.path = v.path[:len(v.path)-1]
 		v.index = v.index[:len(v.index)-1]
 	}
 }
 
-// issuePath returns where the visit stands, as issues spell a path.
+// issuePath returns where the visit stands, as issues spell a path: the tokens
+// joined by dots, and a position in brackets.
 func (v *refVisitor) issuePath() string {
-	at := &docpath.Path{}
-	at.Grow(len(v.path))
-	for i := 0; i < len(v.path); i++ {
-		if i+1 < len(v.path) && v.index[i+1] {
-			position, _ := strconv.Atoi(v.path[i+1])
-			at.At(v.path[i], position)
-			i++
-			continue
-		}
-		at.Key(v.path[i])
+	size := 0
+	for _, token := range v.path {
+		size += len(token) + len("[]")
 	}
-	return at.String()
+	var b strings.Builder
+	b.Grow(size)
+	for i, token := range v.path {
+		switch {
+		case v.index[i]:
+			b.WriteByte('[')
+			b.WriteString(token)
+			b.WriteByte(']')
+			continue
+		case i > 0:
+			b.WriteByte('.')
+		}
+		b.WriteString(token)
+	}
+	return b.String()
 }
 
 func (v *refVisitor) node(kind refKind, ref *string, extra *map[string]any, object any) {

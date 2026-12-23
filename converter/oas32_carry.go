@@ -2,12 +2,14 @@
 // conversion to an OAS 3.x version that lacks them, and reads them back.
 // https://spec.openapis.org/oas/v3.2.0.html
 //
-// Below 3.2 each field moves to the extension internal/carrier lists for it, on
-// the object that held it, last thing in the conversion. A source below 3.2
-// has its extensions moved back into their fields before anything else runs. So
-// every step in between finds a value in its own field, and what an extension
-// holds is spelled for the version the output declares, with the 3.2 fields
-// inside it carried in the same way.
+// From a 3.2 source each field moves to the extension internal/carrier lists for
+// it, on the object that held it, last thing in the conversion. For a 3.2 target
+// the extensions move back into their fields before anything else runs. So every
+// step in between finds a value in its own field, and what an extension holds is
+// spelled for the version the output declares, with the 3.2 fields inside it
+// carried in the same way.
+//
+// Between two versions below 3.2 the extensions are left as they are written.
 
 package converter
 
@@ -20,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/carrier"
-	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -28,16 +29,14 @@ import (
 // carrying is one object a field can be carried on.
 type carrying struct {
 	object any
-	// schema is the schema an XML Object is written on, and scheme the security
-	// scheme an OAuth Flows Object is.
+	// schema is the schema an XML Object is written on.
 	schema *parser.Schema
-	scheme *parser.SecurityScheme
 }
 
 // eachCarrying calls visit for every object of doc a 3.2 field can be carried
-// on, each before those inside it, with v standing at the object. track says
-// whether v keeps the path. It reports whether doc holds a cycle, or shares path
-// items without bound.
+// on, and for every one [leftInPlace] reads, each before those inside it, with v
+// standing at the object. track says whether v keeps the path. It reports whether
+// doc holds a cycle, or shares path items without bound.
 //
 // An object written as a $ref is left out: beside a $ref, a summary is the
 // Reference Object's own, and nothing else is read. A Schema Object is not,
@@ -71,6 +70,7 @@ func eachCarrying(doc *parser.OAS3Document, track bool, visit func(v *refVisitor
 		}
 		switch x := n.object.(type) {
 		case *parser.PathItem:
+			visit(v, carrying{object: x})
 			servers(x.Servers)
 		case *parser.Operation:
 			servers(x.Servers)
@@ -78,14 +78,14 @@ func eachCarrying(doc *parser.OAS3Document, track bool, visit func(v *refVisitor
 			if x.Server != nil {
 				in("server", carrying{object: x.Server})
 			}
-		case *parser.Response, *parser.MediaType, *parser.Encoding, *parser.Example:
+		case *parser.Response, *parser.MediaType, *parser.Encoding, *parser.Example, *parser.Parameter:
 			visit(v, carrying{object: x})
 		case *parser.SecurityScheme:
 			visit(v, carrying{object: x})
 			if x.Flows == nil {
 				return
 			}
-			in("flows", carrying{object: x.Flows, scheme: x})
+			in("flows", carrying{object: x.Flows})
 			v.push("flows")
 			flow(oauthFlowImplicit, x.Flows.Implicit)
 			flow(oauthFlowPassword, x.Flows.Password)
@@ -109,66 +109,121 @@ func eachCarrying(doc *parser.OAS3Document, track bool, visit func(v *refVisitor
 			visit(v, carrying{object: tag})
 		}
 	})
+	if doc.Components != nil {
+		in("components", carrying{object: doc.Components})
+	}
 	v.root(doc)
 	return v.endless
 }
 
-// holdsAny reports whether is holds for a carried field of any object of doc.
-// The document is walked without its paths, so one holding none costs no
-// allocation for each object.
-func holdsAny(doc *parser.OAS3Document, is func(f carrier.Field, object any) bool) (found, endless bool) {
-	endless = eachCarrying(doc, false, func(_ *refVisitor, at carrying) {
-		if found {
-			return
-		}
-		for _, f := range carrier.FieldsOf(at.object) {
-			if is(f, at.object) {
-				found = true
-				return
-			}
-		}
-	})
+// holdsAny reports whether is holds for any object of doc. The document is walked
+// without its paths, so one holding none costs no allocation for each object.
+func holdsAny(doc *parser.OAS3Document, is func(at carrying) bool) (found, endless bool) {
+	endless = eachCarrying(doc, false, func(_ *refVisitor, at carrying) { found = found || is(at) })
 	return found, endless
 }
 
-// carriedValue reports whether object holds f's extension and not f itself.
+// carriesValue reports whether at.object holds the extension of a field and not
+// the field itself.
+func carriesValue(at carrying) bool {
+	for _, f := range carrier.FieldsOf(at.object) {
+		if carriedValue(f, at.object) {
+			return true
+		}
+	}
+	return false
+}
+
 func carriedValue(f carrier.Field, object any) bool {
-	value, held := f.Carried(object)
-	return held && value != nil && !f.IsSet(object)
+	_, held := f.Carried(object)
+	return held && !f.IsSet(object)
+}
+
+// holdsOAS32 reports whether at.object holds a field to carry or a feature that
+// stays in place.
+func holdsOAS32(at carrying) bool {
+	for _, f := range carrier.FieldsOf(at.object) {
+		if f.IsSet(at.object) {
+			return true
+		}
+	}
+	return len(leftInPlace(at.object)) > 0
+}
+
+// leftInPlace names the OAS 3.2 features of object that no extension carries. A
+// conversion to an earlier OAS 3.x version leaves each where it is, which makes
+// the output invalid.
+func leftInPlace(object any) []string {
+	var left []string
+	switch x := object.(type) {
+	case *parser.PathItem:
+		if x.Query != nil {
+			left = append(left, "query")
+		}
+		if len(x.AdditionalOperations) > 0 {
+			left = append(left, "additionalOperations")
+		}
+	case *parser.Parameter:
+		if x.In == parser.ParamInQueryString {
+			left = append(left, oas32QueryString)
+		}
+	case *parser.Components:
+		if len(x.MediaTypes) > 0 {
+			left = append(left, "mediaTypes")
+		}
+	}
+	return left
+}
+
+// holdsDeepRef reports whether doc has a local $ref to a place inside a
+// component or path, which is the only kind a move can leave behind.
+func holdsDeepRef(doc *parser.OAS3Document) bool {
+	found := false
+	v := &refVisitor{visit: func(_ []string, n refNode) {
+		found = found || n.ref != nil && deepLocalRef(*n.ref)
+	}}
+	v.root(doc)
+	return found
 }
 
 // liftOAS32Fields moves the 3.2 fields a source below 3.2 carries back into
 // their fields, in a copy of its document. A document carrying none is left
-// alone, and so is one that cannot be copied, which markDeepRefs refuses.
+// alone, and so is one that cannot be copied, which markDeepRefs refuses. An
+// extension that is no value of its field stays, and is reported.
 func (c *Converter) liftOAS32Fields(parsed *parser.ParseResult, result *ConversionResult) {
 	source, ok := parsed.OAS3Document()
 	if !ok || parsed.OASVersion >= parser.OASVersion320 {
 		return
 	}
-	if found, endless := holdsAny(source, carriedValue); !found || endless {
+	if found, endless := holdsAny(source, carriesValue); !found || endless {
 		return
 	}
 
 	doc := source.DeepCopy()
 	parsed.Document = doc
-	moves := &pointerMoves{byExtension: true}
+	moves := &pointerMoves{byExtension: true, idle: !holdsDeepRef(source)}
+	var nesting outerMoves
 	eachCarrying(doc, true, func(v *refVisitor, at carrying) {
-		for _, f := range carrier.FieldsOf(at.object) {
+		if !carriesValue(at) {
+			return
+		}
+		fields := carrier.FieldsOf(at.object)
+		nesting.enter(v, fields)
+		reported := nesting.reported()
+		for _, f := range fields {
 			if !carriedValue(f, at.object) {
 				continue
 			}
-			path := childPath(v.issuePath(), f.Extension)
 			value, _ := f.Carried(at.object)
 			err := liftableNodeType(at, value)
 			var lifted bool
 			if err == nil {
 				lifted, err = f.Lift(at.object)
 			}
-			if err != nil {
-				c.addIssueWithContext(result, path,
+			if err != nil && reported {
+				c.addIssueWithContext(result, childPath(v.issuePath(), f.Extension),
 					fmt.Sprintf("The %s extension cannot be read as %s; it is left as an extension", f.Extension, f.Name),
 					fmt.Sprintf("A conversion from OAS 3.2 keeps %s under this name, and this value is not one: %v", f.Name, err))
-				continue
 			}
 			if !lifted {
 				continue
@@ -176,7 +231,9 @@ func (c *Converter) liftOAS32Fields(parsed *parser.ParseResult, result *Conversi
 			if xml, isXML := at.object.(*parser.XML); isXML {
 				xml.Attribute, xml.Wrapped = false, false
 			}
-			c.addIssue(result, path, fmt.Sprintf("Read '%s' as %s", f.Extension, f.Name), SeverityInfo)
+			if reported {
+				c.addIssue(result, childPath(v.issuePath(), f.Extension), fmt.Sprintf("Read '%s' as %s", f.Extension, f.Name), SeverityInfo)
+			}
 			if f.Holds == carrier.Schema || f.Holds == carrier.Encodings {
 				moves.add(v.path, f.Extension, f.Name)
 			}
@@ -186,27 +243,51 @@ func (c *Converter) liftOAS32Fields(parsed *parser.ParseResult, result *Conversi
 }
 
 // carryOAS32Fields moves each 3.2 field of doc to the extension carrying it, and
-// reports it. It runs once every deep $ref is written out, since a mark or a
+// reports it, for a document converted from source to an OAS 3.x version below
+// 3.2. It runs once every deep $ref is written out, since a mark or a
 // placeholder inside an extension would not be found.
-func (c *Converter) carryOAS32Fields(doc *parser.OAS3Document, result *ConversionResult) error {
-	if found, _ := holdsAny(doc, carrier.Field.IsSet); !found {
+//
+// Of a 3.2 source it reports too what no extension carries, and an extension its
+// author wrote that a conversion to 3.2 would take for a carried field. A source
+// that declares 3.0 or 3.1 keeps a 3.2 field it holds, which detectOAS32Features
+// reports, and an OAS 2.0 source has it carried, since every other field of such
+// a source is converted.
+func (c *Converter) carryOAS32Fields(doc *parser.OAS3Document, source parser.OASVersion, result *ConversionResult) error {
+	from32 := source >= parser.OASVersion320
+	if !from32 && source != parser.OASVersion20 {
+		return nil
+	}
+	if found, _ := holdsAny(doc, func(at carrying) bool {
+		return holdsOAS32(at) || from32 && carriesValue(at)
+	}); !found {
 		return nil
 	}
 
 	type held struct {
 		carrying
+		// path is "" for an object too deep to be reported.
 		path   string
 		fields []carrier.Field
 		// inside says the object is part of another carried value.
-		inside bool
+		inside, reported bool
 	}
 	var found []held
 	var outer outerMoves
-	moves := &pointerMoves{}
+	moves := &pointerMoves{idle: !holdsDeepRef(doc)}
 	eachCarrying(doc, true, func(v *refVisitor, at carrying) {
+		for _, field := range leftInPlace(at.object) {
+			path := v.issuePath()
+			if field == "mediaTypes" {
+				path = childPath(path, field)
+			}
+			c.reportOAS32Kept(result, path, field)
+		}
 		var fields []carrier.Field
 		for _, f := range carrier.FieldsOf(at.object) {
 			if !f.IsSet(at.object) {
+				if from32 && readByLift(f, at) {
+					c.reportAuthorExtension(f, childPath(v.issuePath(), f.Extension), result)
+				}
 				continue
 			}
 			fields = append(fields, f)
@@ -215,7 +296,11 @@ func (c *Converter) carryOAS32Fields(doc *parser.OAS3Document, result *Conversio
 			}
 		}
 		if len(fields) > 0 {
-			found = append(found, held{at, v.issuePath(), fields, outer.enter(v.path, fields)})
+			at := held{carrying: at, fields: fields, inside: outer.enter(v, fields), reported: outer.reported()}
+			if at.reported {
+				at.path = v.issuePath()
+			}
+			found = append(found, at)
 		}
 	})
 	// Before anything moves, since a $ref inside an extension is out of reach.
@@ -223,23 +308,11 @@ func (c *Converter) carryOAS32Fields(doc *parser.OAS3Document, result *Conversio
 
 	for _, at := range found {
 		for _, f := range at.fields {
-			if old, written := f.Carried(at.object); written {
-				c.addIssueWithContext(result, childPath(at.path, f.Extension),
-					fmt.Sprintf("The %s extension (%s) is replaced by %s", f.Extension, quoteValue(old), f.Name),
-					fmt.Sprintf("An OAS %s document keeps the %s of its OAS 3.2 source under this name", result.TargetVersion, f.Name))
-			}
-			// The document has no path of its own.
-			path := cmp.Or(at.path, f.Name)
+			// The XML Object is written to here, so this runs for one not reported.
 			severity, effect := carriedLoss(f, at.carrying)
-			issue := ConversionIssue{
-				Path:     path,
-				Message:  fmt.Sprintf("'%s' is OAS 3.2+ only; carried as '%s'", f.Name, f.Extension),
-				Severity: severity,
-				Context: fmt.Sprintf("OAS %s has no %s on %s, so %s; a conversion to 3.2 reads it back",
-					result.TargetVersion, f.Name, withArticle(f.Object), effect),
+			if at.reported {
+				c.reportCarried(f, at.object, at.path, severity, effect, result)
 			}
-			c.populateIssueLocation(&issue, path)
-			result.Issues = append(result.Issues, issue)
 			f.Move(at.object)
 		}
 	}
@@ -255,6 +328,44 @@ func (c *Converter) carryOAS32Fields(doc *parser.OAS3Document, result *Conversio
 		}
 	}
 	return nil
+}
+
+// reportCarried reports that f of object, at path, is about to move to its
+// extension, and what that replaces.
+func (c *Converter) reportCarried(f carrier.Field, object any, path string, severity Severity, effect string, result *ConversionResult) {
+	if old, written := f.Carried(object); written {
+		c.addIssueWithContext(result, childPath(path, f.Extension),
+			fmt.Sprintf("The %s extension (%s) is replaced by %s", f.Extension, quoteValue(old), f.Name),
+			fmt.Sprintf("OAS %s has no %s on %s, and the output holds the one of the source under this name",
+				result.TargetVersion, f.Name, withArticle(f.Object)))
+	}
+	issue := ConversionIssue{
+		// The document has no path of its own.
+		Path:     cmp.Or(path, f.Name),
+		Message:  fmt.Sprintf("'%s' is OAS 3.2+ only; carried as '%s'", f.Name, f.Extension),
+		Severity: severity,
+		Context: fmt.Sprintf("OAS %s has no %s on %s, so %s; a conversion to 3.2 reads it back",
+			result.TargetVersion, f.Name, withArticle(f.Object), effect),
+	}
+	c.populateIssueLocation(&issue, issue.Path)
+	result.Issues = append(result.Issues, issue)
+}
+
+// readByLift reports whether a conversion to 3.2 would read the extension of f on
+// at.object as f.
+func readByLift(f carrier.Field, at carrying) bool {
+	value, held := f.Carried(at.object)
+	return held && liftableNodeType(at, value) == nil && f.Reads(at.object)
+}
+
+// reportAuthorExtension reports an extension of a 3.2 source that has the name
+// of a carrier and no field beside it, so it is its author's and is left as it
+// is.
+func (c *Converter) reportAuthorExtension(f carrier.Field, path string, result *ConversionResult) {
+	c.addIssueWithContext(result, path,
+		fmt.Sprintf("The %s extension is left as it is; a later conversion to 3.2 will read it as %s", f.Extension, f.Name),
+		fmt.Sprintf("OAS %s has no %s on %s, and this is the name a conversion from 3.2 carries it under; rename the extension to keep it one",
+			result.TargetVersion, f.Name, withArticle(f.Object)))
 }
 
 // carriedLosses says, for a field whose value a reader needs for more than
@@ -376,32 +487,36 @@ func childPath(path, key string) string {
 type outerMoves []outerMove
 
 type outerMove struct {
-	path   []string
+	depth  int
 	fields []carrier.Field
 	inside bool
 }
 
-// enter records the object at path, which the visit comes to after those it is
-// in, and reports whether it is part of the value of a field to move.
-func (o *outerMoves) enter(path []string, fields []carrier.Field) bool {
+// enter records the object the visit v is at, which it comes to after those the
+// object is in, and reports whether it is part of the value of a field to move.
+func (o *outerMoves) enter(v *refVisitor, fields []carrier.Field) bool {
 	held := *o
-	for len(held) > 0 {
-		last := held[len(held)-1].path
-		if len(last) < len(path) && slices.Equal(last, path[:len(last)]) {
-			break
-		}
+	// The visit has left an object once it has been higher than it.
+	for len(held) > 0 && v.lowest < held[len(held)-1].depth {
 		held = held[:len(held)-1]
 	}
+	v.lowest = v.depth
 	inside := false
 	if len(held) > 0 {
 		last := held[len(held)-1]
 		inside = last.inside || slices.ContainsFunc(last.fields, func(f carrier.Field) bool {
-			return f.Name == path[len(last.path)]
+			return f.Name == v.path[last.depth]
 		})
 	}
-	*o = append(held, outerMove{slices.Clone(path), fields, inside})
+	*o = append(held, outerMove{v.depth, fields, inside})
 	return inside
 }
+
+// reported reports whether the object entered last is reported on its own. One
+// inside more than maxEncodingNestingDepth others is covered by the issue on the
+// outermost, since the paths of a chain of them grow with the square of its
+// length.
+func (o outerMoves) reported() bool { return len(o) <= maxEncodingNestingDepth }
 
 // pointerMoves holds the objects a pass moves to another key of the object
 // holding them. to gives the new key of each by the pointer key it had, where the
@@ -410,12 +525,17 @@ func (o *outerMoves) enter(path []string, fields []carrier.Field) bool {
 type pointerMoves struct {
 	to          map[string]string
 	byExtension bool
+	// idle is set when no $ref could need respelling, and nothing is recorded.
+	idle bool
 	// depth is how many tokens the longest pointer in to has.
 	depth int
 }
 
 // add records that what the object at path holds under from goes under to.
 func (m *pointerMoves) add(path []string, from, to string) {
+	if m.idle {
+		return
+	}
 	if m.to == nil {
 		m.to = make(map[string]string)
 	}
@@ -466,72 +586,4 @@ func (m *pointerMoves) follow(tokens []string) ([]string, bool) {
 		}
 	}
 	return moved, moved != nil
-}
-
-// reportOAS32LeftInPlace reports each 3.2 feature a conversion to an earlier
-// OAS 3.x version leaves where it is, which makes the output invalid.
-func (c *Converter) reportOAS32LeftInPlace(doc *parser.OAS3Document, result *ConversionResult) {
-	at := &docpath.Path{}
-	at.Grow(oas32PathDepth)
-	report := func(field string) { c.reportOAS32Kept(result, at.String(), field) }
-
-	parameters := func(params []*parser.Parameter) {
-		for i, param := range params {
-			if isQueryStringParameter(param) {
-				at.At("parameters", i)
-				report(oas32QueryString)
-				at.Pop()
-			}
-		}
-	}
-	items := func(field string, items map[string]*parser.PathItem) {
-		for name, item := range items {
-			if item == nil {
-				continue
-			}
-			at.Child(field, name)
-			parameters(item.Parameters)
-			if item.Query != nil {
-				report("query")
-			}
-			if len(item.AdditionalOperations) > 0 {
-				report("additionalOperations")
-			}
-			for _, entry := range oas32PathItemOperations {
-				if op := entry.get(item); op != nil {
-					at.Field(entry.method)
-					parameters(op.Parameters)
-					at.Pop()
-				}
-			}
-			for method, op := range item.AdditionalOperations {
-				if op != nil {
-					at.Child("additionalOperations", method)
-					parameters(op.Parameters)
-					at.Pop()
-				}
-			}
-			at.Pop()
-		}
-	}
-
-	items("paths", doc.Paths)
-	items("webhooks", doc.Webhooks)
-	if doc.Components == nil {
-		return
-	}
-	at.Field("components")
-	items("pathItems", doc.Components.PathItems)
-	for name, param := range doc.Components.Parameters {
-		if isQueryStringParameter(param) {
-			at.Child("parameters", name)
-			report(oas32QueryString)
-			at.Pop()
-		}
-	}
-	if len(doc.Components.MediaTypes) > 0 {
-		at.Field("mediaTypes")
-		report("mediaTypes")
-		at.Pop()
-	}
 }

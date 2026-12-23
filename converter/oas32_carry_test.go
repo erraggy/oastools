@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"runtime/debug"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/erraggy/oastools/internal/carrier"
+	"github.com/erraggy/oastools/internal/stacktest"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/validator"
 )
@@ -604,7 +605,6 @@ paths:
 	}
 	source := parseText(t, spec)
 	doc, _ := source.OAS3Document()
-
 	to31, err := New().ConvertParsed(*source, "3.1.0")
 	require.NoError(t, err)
 	assert.JSONEq(t, at31, mediaType(to31))
@@ -612,15 +612,7 @@ paths:
 	require.NoError(t, err)
 	assert.JSONEq(t, at30, mediaType(to30))
 
-	// A document already carrying is converted as one holding the fields.
-	from31, err := New().ConvertParsed(*throughBytes(t, to31, "yaml"), "3.0.3")
-	require.NoError(t, err)
-	assert.JSONEq(t, at30, mediaType(from31))
-	from30, err := New().ConvertParsed(*throughBytes(t, to30, "yaml"), "3.1.0")
-	require.NoError(t, err)
-	assert.JSONEq(t, at31, mediaType(from30))
-
-	back, err := New().ConvertParsed(*throughBytes(t, from31, "yaml"), "3.2.0")
+	back, err := New().ConvertParsed(*throughBytes(t, to30, "yaml"), "3.2.0")
 	require.NoError(t, err)
 	assert.Equal(t, documentText(t, doc), documentText(t, back.Document))
 }
@@ -698,7 +690,7 @@ tags:
 `, "3.1.0")
 	assert.Equal(t, []string{
 		"warning tags[0]: 'kind' is OAS 3.2+ only; carried as 'x-kind' | OAS 3.1.0 has no kind on a Tag Object, so a reader of the output ignores it; a conversion to 3.2 reads it back",
-		`warning tags[0].x-kind: The x-kind extension ({"a":["x"],"b":1}) is replaced by kind | An OAS 3.1.0 document keeps the kind of its OAS 3.2 source under this name`,
+		`warning tags[0].x-kind: The x-kind extension ({"a":["x"],"b":1}) is replaced by kind | OAS 3.1.0 has no kind on a Tag Object, and the output holds the one of the source under this name`,
 	}, issueLines(result))
 	assert.Equal(t, map[string]any{"x-kind": "nav"}, result.Document.(*parser.OAS3Document).Tags[0].Extra)
 }
@@ -776,6 +768,30 @@ components:
 `,
 			want: []string{"info components.schemas.A.xml.x-node-type: Read 'x-node-type' as nodeType | "},
 			held: `{"type":"string","xml":{"nodeType":"attribute"}}`,
+		},
+		{
+			name: "an empty node type",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: string, xml: {x-node-type: ""}}
+`,
+			held: `{"type":"string","xml":{"x-node-type":""}}`,
+		},
+		{
+			name: "no node type beside the field",
+			spec: `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: string, xml: {nodeType: text, x-node-type: comment}}
+`,
+			held: `{"type":"string","xml":{"nodeType":"text","x-node-type":"comment"}}`,
 		},
 		{
 			name: "no node type",
@@ -918,38 +934,330 @@ paths:
 	assert.JSONEq(t, `{"url":"https://example.com","x-name":"a"}`, documentText(t, server))
 }
 
-// A 3.2 source has the fields themselves, so an extension there is its author's.
-func TestExtensionsOfA32SourceAreNotRead(t *testing.T) {
-	result := convertSpecText(t, `
+// An extension of a 3.2 source that has a carrier's name and no field beside it
+// is its author's. It stays, with a warning where a conversion to 3.2 would read
+// it as the field.
+func TestAuthorExtensionOfA32Source(t *testing.T) {
+	const context = "OAS 3.1.0 has no kind on a Tag Object, and this is the name a conversion from 3.2 carries it under; rename the extension to keep it one"
+	tests := []struct {
+		name, value string
+		want        []string
+	}{
+		{"a value of the field", "internal", []string{"warning tags[0].x-kind: The x-kind extension is left as it is; a later conversion to 3.2 will read it as kind | " + context}},
+		{"no value of the field", "5", nil},
+		{"a value that says nothing", `""`, nil},
+		{"null", "null", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := parseText(t, `
 openapi: 3.2.0
 info: {title: t, version: "1"}
 paths: {}
 tags:
-  - {name: a, x-kind: nav}
-`, "3.1.0")
-	assert.Empty(t, issueLines(result))
-	assert.Equal(t, map[string]any{"x-kind": "nav"}, result.Document.(*parser.OAS3Document).Tags[0].Extra)
+  - {name: a, x-kind: `+tt.value+`}
+`)
+			result, err := New().ConvertParsed(*source, "3.1.0")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, issueLines(result))
+			doc, _ := source.OAS3Document()
+			assert.Equal(t, doc.Tags[0].Extra, result.Document.(*parser.OAS3Document).Tags[0].Extra)
+
+			up, err := New().ConvertParsed(*result.ToParseResult(), "3.2.0")
+			require.NoError(t, err)
+			assert.Equal(t, len(tt.want) > 0, up.Document.(*parser.OAS3Document).Tags[0].Kind != "")
+		})
+	}
 }
 
-// A field the version of the source lacks too is carried all the same.
-func TestFieldOfAnOlderSourceIsCarried(t *testing.T) {
-	for _, tt := range []struct{ spec, target string }{
-		{`
-openapi: 3.1.0
+// A node type is read back only where nothing beside it says something else, so
+// only then does an author's extension bring the warning.
+func TestAuthorNodeTypeExtensionOfA32Source(t *testing.T) {
+	result := convertSpecText(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: string, xml: {x-node-type: text}}
+    B: {type: string, xml: {x-node-type: text, attribute: true}}
+    C: {type: string, xml: {x-node-type: comment}}
+`, "3.1.0")
+	assert.Equal(t, []string{
+		"warning components.schemas.A.xml.x-node-type: The x-node-type extension is left as it is; a later conversion to 3.2 will read it as nodeType | OAS 3.1.0 has no nodeType on an XML Object, and this is the name a conversion from 3.2 carries it under; rename the extension to keep it one",
+	}, issueLines(result))
+}
+
+// everyCarrierName holds an extension of nearly every carrier's name, with
+// values of the field, of another type, and that a decode would change.
+const everyCarrierName = `
+info: {title: t, version: "1"}
+x-self: https://example.com/a
+servers: [{url: https://example.com, x-name: n}]
+tags:
+  - {name: a, x-kind: nav, x-parent: b, x-summary: s}
+  - {name: b, x-kind: 5, x-summary: {a: 1}}
+paths:
+  /a:
+    post:
+      requestBody:
+        content:
+          multipart/mixed:
+            schema: {type: object}
+            encoding: {p: {contentType: a/b, x-encoding: {q: {contentType: a/b}}}}
+            x-item-schema: {type: string, nullable: true, default: null, example: null, enum: [a, null], x-n: null, minLength: 1.0, properties: {}, required: []}
+            x-item-encoding: {contentType: a/b, headers: {}, explode: false, allowReserved: false, style: ""}
+            x-prefix-encoding: [null, {}]
+      responses:
+        "200": {description: ok, x-summary: Success}
+components:
+  examples: {e: {x-data-value: null, x-serialized-value: a}}
+  schemas:
+    A: {type: string, xml: {x-node-type: attribute}}
+    B: {type: array, items: {type: string}, xml: {x-node-type: element}}
+    C: {type: object, discriminator: {propertyName: k, x-default-mapping: A}}
+  securitySchemes:
+    s: {type: http, scheme: basic, x-deprecated: since 2020}
+    o: {type: oauth2, flows: {x-device-authorization: x, implicit: {authorizationUrl: https://example.com, scopes: {}}}}
+`
+
+// eachVersionBelow32 calls visit for every version of OAS 3.x the parser knows below
+// 3.2.
+func eachVersionBelow32(visit func(version string)) {
+	for v := parser.OASVersion300; v.IsValid() && v < parser.OASVersion320; v++ {
+		visit(v.String())
+	}
+}
+
+// Between two versions below 3.2 an extension is its author's, whatever its name
+// and value: nothing is read, written or reported, and a 3.2 field the source
+// wrongly holds stays too.
+func TestExtensionsAreLeftBelow32(t *testing.T) {
+	texts := func(source, target string, spec string) (string, string, []string) {
+		parsed := parseText(t, "openapi: "+source+spec)
+		result, err := New().ConvertParsed(*parsed, target)
+		require.NoError(t, err)
+		doc := result.Document.(*parser.OAS3Document)
+		doc.OpenAPI = source
+		write := func(doc any) string {
+			data, err := yaml.Marshal(doc)
+			require.NoError(t, err)
+			return string(data)
+		}
+		return write(parsed.Document), write(doc), issueLines(result)
+	}
+	compared := 0
+	eachVersionBelow32(func(source string) {
+		eachVersionBelow32(func(target string) {
+			if source == target || source[:3] != target[:3] {
+				// Another minor version spells nullable and an exclusive bound
+				// otherwise, outside the extensions too.
+				return
+			}
+			compared++
+			before, after, issues := texts(source, target, everyCarrierName)
+			assert.Equal(t, before, after, "%s to %s", source, target)
+			assert.Empty(t, issues, "%s to %s", source, target)
+		})
+	})
+	assert.Greater(t, compared, 5)
+
+	before, after, issues := texts("3.0.3", "3.1.0", everyCarrierName)
+	assert.Equal(t, before, after)
+	assert.Empty(t, issues)
+
+	const real = `
+info: {title: t, version: "1"}
+tags: [{name: a, kind: nav}]
+paths: {/a: {query: {responses: {"200": {description: ok, summary: s}}}}}
+`
+	before, after, issues = texts("3.1.0", "3.0.3", real)
+	assert.Equal(t, before, after)
+	const context = " | The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2"
+	assert.Equal(t, []string{
+		"warning paths./a: 'query' is OAS 3.2+ only and has no equivalent in OAS 3.0.3" + context,
+		"warning paths./a.query.responses.200: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3" + context,
+		"warning tags[0]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3" + context,
+	}, issues)
+}
+
+// Every version below 3.2 has the fields carried, and every one from it on has
+// them read back.
+func TestEveryTargetVersionCarriesOrReads(t *testing.T) {
+	const spec = `
+openapi: 3.2.0
 info: {title: t, version: "1"}
 paths: {}
 tags: [{name: a, kind: nav}]
-`, "3.0.3"},
-		{`
+`
+	eachVersionBelow32(func(target string) {
+		down := convertSpecText(t, spec, target)
+		assert.JSONEq(t, `{"name":"a","x-kind":"nav"}`, documentText(t, down.Document.(*parser.OAS3Document).Tags[0]), target)
+		for v := parser.OASVersion320; v.IsValid(); v++ {
+			up, err := New().ConvertParsed(*down.ToParseResult(), v.String())
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"name":"a","kind":"nav"}`, documentText(t, up.Document.(*parser.OAS3Document).Tags[0]), "%s to %s", target, v)
+		}
+	})
+	// The later 3.2 versions carry as the first does.
+	for v := parser.OASVersion320; v.IsValid(); v++ {
+		down := convertSpecText(t, strings.Replace(spec, "3.2.0", v.String(), 1), "3.1.0")
+		assert.JSONEq(t, `{"name":"a","x-kind":"nav"}`, documentText(t, down.Document.(*parser.OAS3Document).Tags[0]), v)
+	}
+}
+
+// An OAS 2.0 document has no such field either, and one it holds is carried
+// like that of a 3.2 source.
+func TestFieldOfAnOAS2SourceIsCarried(t *testing.T) {
+	result := convertSpecText(t, `
 swagger: "2.0"
 info: {title: t, version: "1"}
 paths: {}
-tags: [{name: a, kind: nav}]
-`, "3.1.0"},
-	} {
-		result := convertSpecText(t, tt.spec, tt.target)
-		assert.JSONEq(t, `{"name":"a","x-kind":"nav"}`, documentText(t, result.Document.(*parser.OAS3Document).Tags[0]))
+tags: [{name: a, kind: nav, x-kind: 1}, {name: b, x-kind: nav}]
+`, "3.1.0")
+	assert.JSONEq(t, `[{"name":"a","x-kind":"nav"},{"name":"b","x-kind":"nav"}]`, documentText(t, result.Document.(*parser.OAS3Document).Tags))
+	assert.Contains(t, issueLines(result),
+		"warning tags[0].x-kind: The x-kind extension (1) is replaced by kind | OAS 3.1.0 has no kind on a Tag Object, and the output holds the one of the source under this name")
+	assert.NotContains(t, strings.Join(issueLines(result), "\n"), "tags[1]")
+}
+
+// Each OAS 3.2 feature no extension carries is reported wherever a 3.2 source
+// holds it, and stays there.
+func TestFeaturesLeftInPlaceAreReportedAtEveryPosition(t *testing.T) {
+	result := convertSpecText(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    parameters:
+      - {name: p, in: querystring, content: {a/b: {schema: {type: string}}}}
+    query:
+      parameters:
+        - {name: o, in: querystring, content: {a/b: {schema: {type: string}}}}
+      responses: {"200": {description: ok}}
+    additionalOperations:
+      PURGE:
+        parameters:
+          - {name: q, in: query, schema: {type: string}}
+          - {name: r, in: querystring, content: {a/b: {schema: {type: string}}}}
+        responses: {"200": {description: ok}}
+    post:
+      responses: {"200": {description: ok}}
+      callbacks:
+        c:
+          "{$request.body#/url}":
+            query: {responses: {"200": {description: ok}}}
+            additionalOperations: {LINK: {responses: {"200": {description: ok}}}}
+            post:
+              parameters:
+                - {name: s, in: querystring, content: {a/b: {schema: {type: string}}}}
+              responses: {"200": {description: ok}}
+webhooks:
+  w: {query: {responses: {"200": {description: ok}}}}
+components:
+  parameters:
+    P: {name: p, in: querystring, content: {a/b: {schema: {type: string}}}}
+    R: {$ref: '#/components/parameters/P'}
+  pathItems:
+    I: {query: {responses: {"200": {description: ok}}}}
+  callbacks:
+    C:
+      "{$request.body#/url}":
+        query: {responses: {"200": {description: ok}}}
+  mediaTypes:
+    M: {schema: {type: string}}
+`, "3.1.0")
+	const querystring = `'in: "querystring"'`
+	want := []string{
+		"components.callbacks.C.{$request.body#/url}: 'query'",
+		"components.mediaTypes: 'mediaTypes'",
+		"components.parameters.P: " + querystring,
+		"components.pathItems.I: 'query'",
+		"paths./a: 'additionalOperations'",
+		"paths./a: 'query'",
+		"paths./a.additionalOperations.PURGE.parameters[1]: " + querystring,
+		"paths./a.parameters[0]: " + querystring,
+		"paths./a.post.callbacks.c.{$request.body#/url}: 'additionalOperations'",
+		"paths./a.post.callbacks.c.{$request.body#/url}: 'query'",
+		"paths./a.post.callbacks.c.{$request.body#/url}.post.parameters[0]: " + querystring,
+		"paths./a.query.parameters[0]: " + querystring,
+		"webhooks.w: 'query'",
 	}
+	for i := range want {
+		want[i] = "warning " + want[i] + " is OAS 3.2+ only and has no equivalent in OAS 3.1.0" +
+			" | The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2"
+	}
+	assert.Equal(t, want, issueLines(result))
+	doc := result.Document.(*parser.OAS3Document)
+	assert.NotNil(t, doc.Paths["/a"].Query)
+	assert.Contains(t, doc.Components.MediaTypes, "M")
+}
+
+// OAS 3.1 reads the keywords beside a schema's $ref, so the fields on them are
+// carried too.
+func TestFieldsBesideASchemaRefAreCarried(t *testing.T) {
+	result := convertSpecText(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: string}
+    B:
+      $ref: '#/components/schemas/A'
+      xml: {nodeType: text}
+      discriminator: {propertyName: k, defaultMapping: A}
+`, "3.1.0")
+	assert.JSONEq(t, `{"$ref":"#/components/schemas/A","xml":{"x-node-type":"text"},"discriminator":{"propertyName":"k","x-default-mapping":"A"}}`,
+		documentText(t, result.Document.(*parser.OAS3Document).Components.Schemas["B"]))
+}
+
+// Going up, a $ref is read in the document it was written for.
+func TestRefIntoAnExtensionKeepsItsTargetGoingUp(t *testing.T) {
+	up := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  requestBodies:
+    b:
+      content:
+        text/plain:
+          x-item-schema:
+            type: object
+            properties:
+              é: {type: string}
+              "%C3%A9": {type: integer}
+  schemas:
+    Text: {$ref: '#/%63omponents/requestBodies/b/content/text~1plain/x-item-schema/properties/%C3%A9'}
+    Number: {$ref: '#/components/requestBodies/b/content/text~1plain/x-item-schema/properties/%C3%A9'}
+`, "3.2.0")
+	schemas := up.Document.(*parser.OAS3Document).Components.Schemas
+	const properties = "omponents/requestBodies/b/content/text~1plain/itemSchema/properties/"
+	assert.Equal(t, "#/%63"+properties+"%C3%A9", schemas["Text"].Ref)
+	assert.Equal(t, "#/c"+properties+"%25C3%25A9", schemas["Number"].Ref)
+	requireValid(t, throughBytes(t, up, "yaml"))
+}
+
+// An issue names the line of the object that held the field.
+func TestCarriedIssuesHaveALine(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithSourceMap(true), parser.WithBytes([]byte(`openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+tags:
+  - name: a
+    kind: nav
+`)))
+	require.NoError(t, err)
+	c := New()
+	c.SourceMap = parsed.SourceMap
+	result, err := c.ConvertParsed(*parsed, "3.1.0")
+	require.NoError(t, err)
+	lines := map[string]int{}
+	for _, issue := range result.Issues {
+		lines[issue.Path] = issue.Line
+	}
+	assert.Equal(t, 5, lines["tags[0]"])
 }
 
 // A percent-encoded pointer is written so that it is not read as the member
@@ -985,20 +1293,35 @@ components:
 func TestOuterMoves(t *testing.T) {
 	mediaType, encoding := carrier.FieldsOf(&parser.MediaType{}), carrier.FieldsOf(&parser.Encoding{})
 	var o outerMoves
+	v := &refVisitor{track: true}
 	for _, tt := range []struct {
 		path   []string
 		fields []carrier.Field
 		inside bool
+		depth  int
 	}{
-		{[]string{"a"}, mediaType[:1], false},
-		{[]string{"a", "encoding", "x"}, encoding, false},
-		{[]string{"a", "encoding", "x", "itemEncoding"}, encoding[:1], true},
-		{[]string{"a", "encoding", "x", "itemEncoding", "headers", "h"}, mediaType, true},
-		{[]string{"a", "encoding", "y"}, encoding, false},
-		{[]string{"a", "itemSchema", "xml"}, encoding, true},
-		{[]string{"ab"}, encoding, false},
+		{[]string{"a"}, mediaType[:1], false, 1},
+		{[]string{"a", "encoding", "x"}, encoding, false, 2},
+		{[]string{"a", "encoding", "x", "itemEncoding"}, encoding[:1], true, 3},
+		{[]string{"a", "encoding", "x", "itemEncoding", "headers", "h"}, mediaType, true, 4},
+		{[]string{"a", "encoding", "y"}, encoding, false, 2},
+		{[]string{"a", "itemSchema", "xml"}, encoding, true, 2},
+		{[]string{"b"}, mediaType[:1], false, 1},
+		{[]string{"b", "itemEncoding"}, encoding, false, 2},
+		{[]string{"ab"}, encoding, false, 1},
 	} {
-		assert.Equal(t, tt.inside, o.enter(tt.path, tt.fields), "%v", tt.path)
+		same := 0
+		for same < min(len(v.path), len(tt.path)) && v.path[same] == tt.path[same] {
+			same++
+		}
+		for len(v.path) > same {
+			v.pop()
+		}
+		for _, token := range tt.path[same:] {
+			v.push(token)
+		}
+		assert.Equal(t, tt.inside, o.enter(v, tt.fields), "%v", tt.path)
+		assert.Len(t, o, tt.depth, "%v", tt.path)
 	}
 }
 
@@ -1070,16 +1393,16 @@ func TestCarryRefusesAnExtraKeyThatNamesAField(t *testing.T) {
 
 // A document whose path item leads back to itself is refused, not copied.
 func TestLiftRefusesACycle(t *testing.T) {
-	// A copy would recurse until the stack is spent, which ends the process.
-	defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
-	item := &parser.PathItem{Get: &parser.Operation{}}
-	item.Get.Callbacks = map[string]*parser.Callback{"c": {"{$url}": item}}
-	doc := &parser.OAS3Document{
-		OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
-		Paths: parser.Paths{"/a": item}, Extra: map[string]any{"x-self": "https://example.com"},
-	}
-	_, err := New().ConvertParsed(parser.ParseResult{Document: doc, Version: "3.1.0", OASVersion: parser.OASVersion310}, "3.2.0")
-	require.Error(t, err)
+	stacktest.Run(t, stacktest.Small, func(t *testing.T) {
+		item := &parser.PathItem{Get: &parser.Operation{}}
+		item.Get.Callbacks = map[string]*parser.Callback{"c": {"{$url}": item}}
+		doc := &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+			Paths: parser.Paths{"/a": item}, Extra: map[string]any{"x-self": "https://example.com"},
+		}
+		_, err := New().ConvertParsed(parser.ParseResult{Document: doc, Version: "3.1.0", OASVersion: parser.OASVersion310}, "3.2.0")
+		require.Error(t, err)
+	})
 }
 
 func TestCarryingIsDeterministic(t *testing.T) {
@@ -1113,7 +1436,7 @@ func TestScanForCarriedFieldsAllocatesLittle(t *testing.T) {
 		return testing.AllocsPerRun(10, func() {
 			result := &ConversionResult{TargetVersion: "3.1.0"}
 			c.liftOAS32Fields(parsed, result)
-			if err := c.carryOAS32Fields(doc, result); err != nil || len(result.Issues) > 0 {
+			if err := c.carryOAS32Fields(doc, parser.OASVersion320, result); err != nil || len(result.Issues) > 0 {
 				panic("nothing is carried here")
 			}
 		})
@@ -1135,7 +1458,7 @@ func TestCarryingNestedValuesIsLinear(t *testing.T) {
 		}}}
 		return testing.AllocsPerRun(2, func() {
 			// The carry empties the fields of the document it is given.
-			if err := New().carryOAS32Fields(doc.DeepCopy(), &ConversionResult{TargetVersion: "3.1.0"}); err != nil {
+			if err := New().carryOAS32Fields(doc.DeepCopy(), parser.OASVersion320, &ConversionResult{TargetVersion: "3.1.0"}); err != nil {
 				panic(err)
 			}
 		})
@@ -1154,4 +1477,141 @@ func TestWithArticle(t *testing.T) {
 		"an Encoding Object", "an Example Object", "a Security Scheme Object", "an OAuth Flows Object",
 		"an OAuth Flow Object", "a Discriminator Object", "an XML Object",
 	}, slices.Compact(got))
+}
+
+// A chain of nested encodings is carried whole and reported to a set depth, so
+// the paths in its issues do not grow with the square of its length.
+func TestNestedCarriedValuesAreReportedToADepth(t *testing.T) {
+	const depth = 150
+	enc := &parser.Encoding{ContentType: "text/plain"}
+	for range depth {
+		enc = &parser.Encoding{ItemEncoding: enc}
+	}
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0", OASVersion: parser.OASVersion320, Info: &parser.Info{Title: "t", Version: "1"},
+		Components: &parser.Components{RequestBodies: map[string]*parser.RequestBody{
+			"b": {Content: map[string]*parser.MediaType{"multipart/mixed": {ItemEncoding: enc}}},
+		}},
+	}
+	down, err := New().ConvertParsed(parser.ParseResult{Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320}, "3.1.0")
+	require.NoError(t, err)
+	// The media type and each encoding that nests one are the holders.
+	assert.Len(t, issueLines(down), maxEncodingNestingDepth)
+	assert.NotContains(t, documentText(t, down.Document), `"itemEncoding"`)
+
+	up, err := New().ConvertParsed(*down.ToParseResult(), "3.2.0")
+	require.NoError(t, err)
+	assert.Len(t, issueLines(up), maxEncodingNestingDepth)
+	assert.Equal(t, documentText(t, doc), documentText(t, up.Document))
+}
+
+// What a conversion costs is in proportion to what it carries.
+func TestConversionOfCarriedFieldsIsLinear(t *testing.T) {
+	convert := func(doc *parser.OAS3Document, target string) *ConversionResult {
+		result, err := New().ConvertParsed(parser.ParseResult{Document: doc, Version: doc.OpenAPI, OASVersion: doc.OASVersion}, target)
+		require.NoError(t, err)
+		return result
+	}
+	document := func(content *parser.MediaType) *parser.OAS3Document {
+		return &parser.OAS3Document{
+			OpenAPI: "3.2.0", OASVersion: parser.OASVersion320, Info: &parser.Info{Title: "t", Version: "1"},
+			Components: &parser.Components{RequestBodies: map[string]*parser.RequestBody{
+				"b": {Content: map[string]*parser.MediaType{"multipart/mixed": content}},
+			}},
+		}
+	}
+	bytes := func(run func()) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		run()
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	for _, tt := range []struct {
+		name  string
+		build func(n int) *parser.MediaType
+	}{
+		{"nested encodings", func(n int) *parser.MediaType {
+			enc := &parser.Encoding{ContentType: "text/plain"}
+			for range n {
+				enc = &parser.Encoding{ItemEncoding: enc}
+			}
+			return &parser.MediaType{ItemEncoding: enc}
+		}},
+		{"item encodings in header content", func(n int) *parser.MediaType {
+			mt := &parser.MediaType{ItemSchema: &parser.Schema{Type: "string"}}
+			for range n {
+				mt = &parser.MediaType{ItemEncoding: &parser.Encoding{
+					Headers: map[string]*parser.Header{"X": {Content: map[string]*parser.MediaType{"a/b": mt}}},
+				}}
+			}
+			return mt
+		}},
+		{"many node types", func(n int) *parser.MediaType {
+			properties := make(map[string]*parser.Schema, n)
+			for i := range n {
+				properties[fmt.Sprint("p", i)] = &parser.Schema{Type: "string", XML: &parser.XML{NodeType: "cdata"}}
+			}
+			return &parser.MediaType{ItemSchema: &parser.Schema{Properties: properties}}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var down, up [2]uint64
+			for i, n := range []int{400, 1600} {
+				doc := document(tt.build(n))
+				var carried *ConversionResult
+				down[i] = bytes(func() { carried = convert(doc, "3.1.0") })
+				up[i] = bytes(func() { convert(carried.Document.(*parser.OAS3Document), "3.2.0") })
+			}
+			// Four times the size, with room for maps that grow in steps.
+			assert.Less(t, down[1], 6*down[0], "3.2 to 3.1")
+			assert.Less(t, up[1], 6*up[0], "3.1 to 3.2")
+		})
+	}
+}
+
+// Values a decode keeps come back from an extension as from a conversion between
+// two 3.2 versions: an empty map or list the author wrote, a null inside a value
+// and an integer no float64 holds.
+func TestEveryKindOfValueRoundTrips(t *testing.T) {
+	const spec = `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  requestBodies:
+    b:
+      content:
+        multipart/mixed:
+          itemSchema:
+            type: [string, "null"]
+            default: null
+            enum: [a, null, 1.0]
+            maximum: 9007199254740993
+            maxLength: 9007199254740993
+            required: []
+            properties: {}
+            patternProperties: {a: null}
+            x-n: null
+            unknown: {a: null}
+          itemEncoding: {contentType: a/b, headers: {}, encoding: {}, prefixEncoding: [null, {}]}
+  examples:
+    e: {dataValue: {a: null, b: 1.0, c: 9007199254740993, d: []}}
+    f: {dataValue: false}
+`
+	for _, format := range []string{"yaml", "json"} {
+		text := spec
+		if format == "json" {
+			// A parse of JSON text holds every number of an extension as a float64.
+			text = strings.ReplaceAll(spec, "9007199254740993", "9")
+		}
+		source := parseText(t, text)
+		between, err := New().ConvertParsed(*source, "3.2.1")
+		require.NoError(t, err)
+		down, err := New().ConvertParsed(*source, "3.1.0")
+		require.NoError(t, err)
+		up, err := New().ConvertParsed(*throughBytes(t, down, format), "3.2.1")
+		require.NoError(t, err)
+		assert.Equal(t, documentText(t, between.Document), documentText(t, up.Document), format)
+	}
 }

@@ -871,8 +871,8 @@ or later source is left alone, because those versions have no such keyword.
 
 ### OAS 3.2 -> OAS 3.0 / 3.1
 
-When the target is below 3.2, a value in a field only OAS 3.2 defines moves to a
-specification extension on the same object, and is reported:
+From a 3.2 source to a target below 3.2, a value in a field only OAS 3.2 defines
+moves to a specification extension on the same object, and is reported:
 
 ```text
 '<field>' is OAS 3.2+ only; carried as '<extension>'
@@ -901,28 +901,46 @@ tags:
     x-kind: nav
 ```
 
-- **The output is valid for the version it declares**, but a reader of that
-  version ignores the extension. The issue's context says what that costs.
+- **An extension is valid in every version**, but a reader of the output ignores
+  it. The issue's context says what that costs.
 - **Severity** is Warning. A `nodeType` that `attribute: true`, `wrapped: true` or
   no field at all says in full is Info, and the converter writes that flag beside
   `x-node-type`. A `deviceAuthorization` flow that is the only one of its scheme
   is Critical, since a client is left with no way to get a token.
-- **Coming back.** A 3.0 or 3.1 source has these extensions read back into their
-  fields before anything else is converted, each with an Info issue, so a document
-  converted down and up again has its fields as they were. A 3.1 to 3.0
-  conversion reads them and carries them again, so a schema in `x-item-schema` is
-  spelled for 3.0. A conversion to 2.0 does not read them.
-- **An extension of the same name you wrote yourself** is read like any other
-  going up, when its value is one the field takes, and is otherwise left with a
-  Warning. Going down, one beside the field it would carry is replaced, with a
-  Warning quoting its value.
+  Of encodings nested more than 100 deep, those below the first 100 are carried
+  with the outermost and not reported one by one.
+- **Coming back.** A conversion of a 3.0 or 3.1 source to 3.2 reads each of these
+  extensions back into its field, with an Info issue. It does so whoever wrote the
+  extension. One whose value the field does not take is left, with a Warning. So is
+  one from a JSON document that holds an integer of 2^53 or more in a schema, such
+  as `"x-item-schema": {"maxLength": 9007199254740993}`, whose digits a parse does
+  not keep there.
+- **Between two versions below 3.2** (and to 2.0) these extensions are left exactly
+  as they are written, and nothing is reported. So a schema in `x-item-schema` keeps
+  the spelling of the version it was converted to first.
+- **An extension of the same name you wrote yourself** in a 3.2 source is replaced
+  when the field is beside it, with a Warning quoting its value. With no field
+  beside it, it stays, with a Warning that a later conversion to 3.2 will read it as
+  the field:
+
+  ```yaml
+  tags:
+    - name: pets
+      x-kind: internal # converted to 3.1 and back to 3.2: kind: internal
+  ```
+
 - **A `$ref` through a carried object** follows it: `.../itemSchema/properties/id`
   becomes `.../x-item-schema/properties/id`, and the reverse going up.
-- **Other packages** read the extensions where they matter: `fixer` does not
-  prune a schema only a carried value names, `validator` counts it as used, and
-  `joiner` renames it there too.
+- **Other packages** read the references inside the extensions: `fixer` does not
+  prune a schema only a carried value names and renames it there, `validator` counts
+  it as used and warns about a `$ref` that names nothing, and `joiner` follows it in
+  a rename, a moved path and a deduplication. A rename changes that reference and
+  nothing else in the value. Other rules do not look inside: `fixer`'s CSV enum fix
+  leaves `x-item-schema: {type: integer, enum: ["1,2"]}` as it is, where it expands
+  the same enum in `itemSchema`.
 
-These stay where they are, and leave the output invalid for its version:
+These stay where they are, each with a Warning, and leave the output invalid for its
+version:
 
 | Object | OAS 3.2 field |
 |--------|---------------|
@@ -932,6 +950,25 @@ These stay where they are, and leave the output invalid for its version:
 
 ```text
 '<field>' is OAS 3.2+ only and has no equivalent in OAS <target>
+```
+
+A source that declares 3.0 or 3.1 and holds an OAS 3.2 field all the same has every
+such field left in place and reported this way.
+
+**OAS 3.2 also relaxed rules that earlier versions keep, and the converter does not
+report a source that relies on one.** Each of these is valid at 3.2 and not in the
+output:
+
+```yaml
+security:
+  - '#/components/securitySchemes/key': [] # a scheme named by URI
+paths:
+  /files/{path}:
+    get:
+      parameters:
+        - {name: path, in: path, required: true, allowReserved: true, schema: {type: string}}
+      responses:
+        "200": {summary: The file} # no description
 ```
 
 Validate the result against the target version before using it.

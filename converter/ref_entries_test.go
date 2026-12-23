@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/stacktest"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -492,9 +492,12 @@ type reachesItself struct {
 // A value that reaches itself where no encoding looks has no end to scan, so the
 // scan stops, and the prefixes are chosen from the document as it is written.
 func TestUnwrittenCycleIsReadAsWritten(t *testing.T) {
-	// A scan without its limit ends the process: at this size it does so at once.
-	defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
+	// The scan follows 10,000 values before it stops, which takes more than a
+	// small stack.
+	stacktest.Run(t, 32<<20, readUnwrittenCycle)
+}
 
+func readUnwrittenCycle(t *testing.T) {
 	value := &reachesItself{Unwritten: "x-oastools-ref-target-x-x-x-", Name: "x-oastools-ref-target-x-"}
 	value.Self = value
 	doc := &parser.OAS3Document{

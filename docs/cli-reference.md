@@ -531,7 +531,7 @@ oastools convert [flags] <file|url|->
 | OAS 2.0 | OAS 3.2.x | Full support. A `definitions`, `parameters`, `responses` or `securityDefinitions` key outside `^[a-zA-Z0-9._-]+$` is renamed and every reference to it rewritten; each rename is a warning, so `--strict` fails on it |
 | OAS 3.x | OAS 2.0 | Some features cannot be converted |
 | OAS 3.x | OAS 3.y (higher) | Version updates supported. From a 3.0 source to 3.1 or later, `nullable: true` beside a `type` adds `"null"` to that type and is otherwise dropped; each rewrite is reported as info. To 3.2.1 or later, a cookie parameter with `explode: false` is reported and preserved |
-| OAS 3.2.x | OAS 3.0.x / 3.1.x | Each 3.2 field in use is reported and moved to an extension (`kind` to `x-kind`), which a conversion back to 3.2 reads. `query`, `additionalOperations`, `components.mediaTypes` and `in: querystring` are reported and left in place, so a result with one is not valid for the target. A scheme whose only flow is `deviceAuthorization` is a critical issue, so the command exits 1 |
+| OAS 3.2.x | OAS 3.0.x / 3.1.x | Each 3.2 field in use is reported and moved to an extension (`kind` to `x-kind`), which a conversion to 3.2 reads back and one between lower versions leaves as written. `query`, `additionalOperations`, `components.mediaTypes` and `in: querystring` are reported and left in place, so a result with one is not valid for the target. A scheme whose only flow is `deviceAuthorization` is a critical issue, so the command exits 1 |
 
 ### Examples
 

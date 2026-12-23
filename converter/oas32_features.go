@@ -1,5 +1,7 @@
-// oas32_features.go reports the OAS 3.2.0 fixed fields a document uses when the
-// conversion target is OAS 2.0. oas32_carry.go has the other targets below 3.2.
+// oas32_features.go reports the OAS 3.2.0 fixed fields a conversion leaves where
+// they are in a document of an earlier version: to OAS 2.0, and from a source
+// that declares 3.0 or 3.1 and holds one all the same. oas32_carry.go has a 3.2
+// source and an OAS 3.x target below it.
 // https://spec.openapis.org/oas/v3.2.0.html
 
 package converter
@@ -14,8 +16,8 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// detectOAS32Features reports every OAS 3.2 fixed field a conversion to OAS 2.0
-// finds in its source.
+// detectOAS32Features reports every OAS 3.2 fixed field the document uses, for a
+// conversion that leaves each where it is.
 //
 // Severity is Warning because these are additive annotations, unlike `query` and
 // `additionalOperations`, which describe an operation the target cannot express and
@@ -36,8 +38,17 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		at.Pop()
 	}
 
-	// The servers are left out: an OAS 2.0 document holds them under x-servers
-	// alone, where a name is as valid as any other extension value.
+	// An OAS 2.0 document holds its source's servers under x-servers alone, where
+	// a name is as valid as any other extension value.
+	if result.TargetOASVersion != parser.OASVersion20 {
+		for i, server := range doc.Servers {
+			if server != nil && server.Name != "" {
+				at.At("servers", i)
+				report(at, "name")
+				at.Pop()
+			}
+		}
+	}
 
 	for i, tag := range doc.Tags {
 		if tag == nil {
@@ -61,12 +72,12 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 
 	for name, item := range doc.Paths {
 		at.Child("paths", name)
-		c.detectOAS32PathItemFeatures(item, at, report)
+		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
 	for name, item := range doc.Webhooks {
 		at.Child("webhooks", name)
-		c.detectOAS32PathItemFeatures(item, at, report)
+		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
 
@@ -90,7 +101,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 	}
 	for name, item := range comp.PathItems {
 		at.Child("pathItems", name)
-		c.detectOAS32PathItemFeatures(item, at, report)
+		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
 	for name, schema := range comp.Schemas {
@@ -101,12 +112,12 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 	detectOAS32ExamplesFeatures(comp.Examples, at, report)
 	for name, param := range comp.Parameters {
 		at.Child("parameters", name)
-		c.detectOAS32ParameterFeatures(param, at, report)
+		c.detectOAS32ParameterFeatures(param, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
 	for name, header := range comp.Headers {
 		at.Child("headers", name)
-		c.detectOAS32HeaderFeatures(header, at, report)
+		c.detectOAS32HeaderFeatures(header, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
 	for name, rb := range comp.RequestBodies {
@@ -118,7 +129,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 	}
 	for name, resp := range comp.Responses {
 		at.Child("responses", name)
-		c.detectOAS32ResponseFeatures(resp, at, report)
+		c.detectOAS32ResponseFeatures(resp, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
 	for name, scheme := range comp.SecuritySchemes {
@@ -154,6 +165,7 @@ type oas32Reporter func(at *docpath.Path, field string)
 func (c *Converter) detectOAS32PathItemFeatures(
 	item *parser.PathItem,
 	at *docpath.Path,
+	target parser.OASVersion,
 	report oas32Reporter,
 ) {
 	if item == nil {
@@ -162,7 +174,7 @@ func (c *Converter) detectOAS32PathItemFeatures(
 
 	for i, param := range item.Parameters {
 		at.At("parameters", i)
-		c.detectOAS32ParameterFeatures(param, at, report)
+		c.detectOAS32ParameterFeatures(param, at, target, report)
 		at.Pop()
 	}
 
@@ -178,18 +190,22 @@ func (c *Converter) detectOAS32PathItemFeatures(
 	}
 
 	// Listed rather than taken from [parser.GetOperations], which is version-aware
-	// and omits query and additionalOperations below 3.2: a source that declares
-	// 3.1 may still hold them. Mirrors validator/oas32_gate.go.
+	// and omits query and additionalOperations below 3.2. This pass runs only when
+	// the target is below 3.2, and on a 3.x to 3.x conversion the document already
+	// carries the target version — convertOAS3ToOAS3 sets it before this runs — so
+	// the accessor would drop exactly the two operations whose contents need
+	// walking, and a `summary` inside a `query` would be lost with no warning. So
+	// target does not choose the operations. Mirrors validator/oas32_gate.go.
 	for _, entry := range oas32PathItemOperations {
 		if op := entry.get(item); op != nil {
 			at.Field(entry.method)
-			c.detectOAS32OperationFeatures(op, at, report)
+			c.detectOAS32OperationFeatures(op, at, target, report)
 			at.Pop()
 		}
 	}
 	for method, op := range item.AdditionalOperations {
 		at.Child("additionalOperations", method)
-		c.detectOAS32OperationFeatures(op, at, report)
+		c.detectOAS32OperationFeatures(op, at, target, report)
 		at.Pop()
 	}
 }
@@ -213,13 +229,13 @@ var oas32PathItemOperations = []struct {
 
 // detectOAS32OperationFeatures walks one operation's parameters, request body and
 // responses.
-func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpath.Path, report oas32Reporter) {
+func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	if op == nil {
 		return
 	}
 	for i, param := range op.Parameters {
 		at.At("parameters", i)
-		c.detectOAS32ParameterFeatures(param, at, report)
+		c.detectOAS32ParameterFeatures(param, at, target, report)
 		at.Pop()
 	}
 	if op.RequestBody != nil {
@@ -232,39 +248,42 @@ func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpa
 	}
 	for code, resp := range op.Responses.Codes {
 		at.Child("responses", code)
-		c.detectOAS32ResponseFeatures(resp, at, report)
+		c.detectOAS32ResponseFeatures(resp, at, target, report)
 		at.Pop()
 	}
 }
+
+// oas32QueryString names the parameter location OAS 3.2 added.
+const oas32QueryString = `in: "querystring"`
 
 // detectOAS32ParameterFeatures reports `in: "querystring"`, new in 3.2.
 // https://spec.openapis.org/oas/v3.2.0.html#parameter-in
 //
 // An OAS 2.0 output holds no examples map of a parameter: examplesToExtension
 // writes one as x-example or reports it dropped, and a parameter it is not
-// called for is not in the output. So no field of an example is reported here.
-func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, at *docpath.Path, report oas32Reporter) {
+// called for is not in the output. So a field of an example is reported only
+// for a later target.
+func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	if param == nil || param.Ref != "" {
 		return
 	}
-	if isQueryStringParameter(param) {
+	if param.In == parser.ParamInQueryString {
 		report(at, oas32QueryString)
+	}
+	if target != parser.OASVersion20 {
+		detectOAS32ExamplesFeatures(param.Examples, at, report)
 	}
 	c.detectOAS32ContentFeatures(param.Content, at, report)
 }
 
-// oas32QueryString names the parameter location OAS 3.2 added.
-const oas32QueryString = `in: "querystring"`
-
-func isQueryStringParameter(param *parser.Parameter) bool {
-	return param != nil && param.Ref == "" && param.In == parser.ParamInQueryString
-}
-
-// detectOAS32HeaderFeatures reports the fields of a header's content. Its
-// examples are left out for the reason a parameter's are.
-func (c *Converter) detectOAS32HeaderFeatures(header *parser.Header, at *docpath.Path, report oas32Reporter) {
+// detectOAS32HeaderFeatures reports the fields of a header's examples, for the
+// targets detectOAS32ParameterFeatures does, and of its content.
+func (c *Converter) detectOAS32HeaderFeatures(header *parser.Header, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	if header == nil || header.Ref != "" {
 		return
+	}
+	if target != parser.OASVersion20 {
+		detectOAS32ExamplesFeatures(header.Examples, at, report)
 	}
 	c.detectOAS32ContentFeatures(header.Content, at, report)
 }
@@ -281,7 +300,7 @@ func detectOAS32ExamplesFeatures(examples map[string]*parser.Example, at *docpat
 
 // detectOAS32ResponseFeatures reports the Response Object's `summary`.
 // https://spec.openapis.org/oas/v3.2.0.html#response-object
-func (c *Converter) detectOAS32ResponseFeatures(resp *parser.Response, at *docpath.Path, report oas32Reporter) {
+func (c *Converter) detectOAS32ResponseFeatures(resp *parser.Response, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	if resp == nil || resp.Ref != "" {
 		return
 	}
@@ -291,7 +310,7 @@ func (c *Converter) detectOAS32ResponseFeatures(resp *parser.Response, at *docpa
 	c.detectOAS32ContentFeatures(resp.Content, at, report)
 	for name, header := range resp.Headers {
 		at.Child("headers", name)
-		c.detectOAS32HeaderFeatures(header, at, report)
+		c.detectOAS32HeaderFeatures(header, at, target, report)
 		at.Pop()
 	}
 	for name, link := range resp.Links {
