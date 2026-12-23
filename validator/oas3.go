@@ -295,6 +295,9 @@ func (v *Validator) validateOAS3RequestBody(requestBody *parser.RequestBody, pat
 
 	// RequestBody must have content
 	if len(requestBody.Content) == 0 {
+		if v.typeFaults.Has(path+".content") || v.contentEntries(requestBody.Content, path) > 0 {
+			return // what is there has the wrong type, which the parser reported
+		}
 		v.addError(result, path, "RequestBody must have a content object with at least one media type",
 			withSpecRef(fmt.Sprintf("%s#request-body-object", baseURL)),
 			withField("content"),

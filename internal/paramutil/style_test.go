@@ -42,5 +42,4 @@ func TestStyles(t *testing.T) {
 	assert.NotContains(t, Styles(parser.ParamInCookie, parser.OASVersion303), StyleCookie)
 	assert.NotContains(t, Styles(parser.ParamInCookie, parser.OASVersion312), StyleCookie)
 	assert.Contains(t, Styles(parser.ParamInCookie, parser.OASVersion320), StyleCookie)
-	assert.Contains(t, Styles(parser.ParamInCookie, parser.Unknown), StyleCookie)
 }

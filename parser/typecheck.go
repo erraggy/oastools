@@ -62,11 +62,11 @@ const (
 )
 
 // typeFault is the error for one value of the wrong type. path is where it is, as
-// the message writes it, kept so that nothing has to read it back out. shortened
-// is set when that spelling is not the whole path, and so may be another field's.
+// the message writes it, which for a long one is not the whole path. all holds the
+// position of every value the same check found.
 type typeFault struct {
 	path, want, got string
-	shortened       bool
+	all             *InvalidTypePositions
 }
 
 func (e *typeFault) Error() string {
@@ -75,27 +75,15 @@ func (e *typeFault) Error() string {
 
 func (e *typeFault) Unwrap() error { return ErrInvalidType }
 
-// InvalidTypePath returns the path of the value that err, an error matching
-// [ErrInvalidType], reports, spelled as the validator spells the path of an issue
-// ("paths./pets.get.parameters[0].name"). It reports false for any other error,
-// and for a path too long to be kept whole.
-//
-// The document a parse returns is missing that value, so a caller with a check of
-// its own for a missing field can tell one that was written with the wrong type.
-func InvalidTypePath(err error) (string, bool) {
-	fault, ok := errors.AsType[*typeFault](err)
-	if !ok || fault.shortened {
-		return "", false
-	}
-	return fault.path, true
-}
-
 // faults collects what the check finds and tracks where it is. The position is a
 // stack of segments reused for the whole walk, so a document with no fault
 // allocates nothing for it; a path becomes a string only for a fault.
 type faults struct {
 	errs []error
 	segs []faultSeg
+	// positions holds where each fault is, those dropped past maxTypeFaults
+	// included. Nil when there is none.
+	positions *InvalidTypePositions
 	// dates holds the positions of dates where a string is expected, or is nil
 	// when there are none. The YAML decoder reads an unquoted date as a
 	// time.Time, which cannot be handed back as the text the document wrote.
@@ -119,6 +107,10 @@ type faultSeg struct {
 	date *dateNode
 	// rounded is this position in faults.rounded, likewise.
 	rounded *dateNode
+	// hash is this position in faults.positions, once something under it is a
+	// fault, which hashed says.
+	hash   positionHash
+	hashed bool
 }
 
 // addRounded records the field named key at the current position in rounded,
@@ -208,8 +200,8 @@ func (f *faults) wrong(want string, got any) {
 		f.addDate()
 		return
 	}
-	path, shortened := f.shortPath()
-	f.errs = append(f.errs, &typeFault{path: path, shortened: shortened, want: want, got: describeValue(got)})
+	f.addPosition()
+	f.errs = append(f.errs, &typeFault{path: f.shortPath(), want: want, got: describeValue(got), all: f.positions})
 	// Trimmed in batches, keeping the first by message so that the same ones are
 	// listed on every run, whatever order the maps came out in.
 	if len(f.errs) >= 2*maxTypeFaults {
@@ -237,8 +229,8 @@ func (f *faults) listed() []error {
 }
 
 // shortPath is the current position, the middle of a very long path left out and
-// a very long segment cut, and reports whether either happened.
-func (f *faults) shortPath() (string, bool) {
+// a very long segment cut.
+func (f *faults) shortPath() string {
 	// The two halves are measured first, so only what is kept is built.
 	head, used := 0, 0
 	for ; head < len(f.segs) && used < maxPathBytes/2; head++ {
@@ -249,7 +241,6 @@ func (f *faults) shortPath() (string, bool) {
 		used += f.segs[tail-1].length()
 	}
 	var b strings.Builder
-	shortened := head < tail
 	for i := 0; i < len(f.segs); i++ {
 		if i == head && head < tail {
 			// Jump the omitted middle: stepping through it costs its length on
@@ -268,12 +259,11 @@ func (f *faults) shortPath() (string, bool) {
 		if len(s.key) > maxSegmentBytes {
 			b.WriteString(strings.ToValidUTF8(s.key[:maxSegmentBytes], ""))
 			b.WriteString("...")
-			shortened = true
 			continue
 		}
 		b.WriteString(s.key)
 	}
-	return b.String(), shortened
+	return b.String()
 }
 
 // length is about how much of a message the segment takes.
@@ -330,19 +320,12 @@ func withoutFaultedFields(errs, faulted []error) []error {
 	if len(faulted) == 0 || len(errs) == 0 {
 		return errs
 	}
-	paths := make(map[string]bool, len(faulted))
-	for _, err := range faulted {
-		var fault *typeFault
-		// A shortened path does not identify a field.
-		if errors.As(err, &fault) && !fault.shortened {
-			paths[fault.path] = true
-		}
-	}
+	positions := positionsOf(faulted)
 	kept := errs[:0:0]
 	for _, err := range errs {
 		var field *fieldError
 		var structure *StructureError
-		if (errors.As(err, &field) && paths[field.field]) || (errors.As(err, &structure) && paths[structure.Path]) {
+		if (errors.As(err, &field) && positions.Has(field.field)) || (errors.As(err, &structure) && positions.Has(structure.Path)) {
 			continue
 		}
 		kept = append(kept, err)

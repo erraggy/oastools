@@ -118,8 +118,8 @@ func typeListed[T any](list []T, name string) bool {
 	})
 }
 
-// validateOAS2ObjectType checks the `type` an OAS 2.0 object carries itself. An
-// object with no type is another rule's concern.
+// validateOAS2ObjectType checks the `type` an OAS 2.0 object carries itself. The
+// caller reports an object with no type as that.
 func (v *Validator) validateOAS2ObjectType(name string, names []string, path, anchor string, result *ValidationResult) {
 	if name == "" || slices.Contains(names, name) {
 		return

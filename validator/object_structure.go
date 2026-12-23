@@ -27,7 +27,7 @@ func parameterLocations(version parser.OASVersion) []string {
 	switch {
 	case version == parser.OASVersion20:
 		return oas2ParameterLocations
-	case version.IsValid() && version < parser.OASVersion320:
+	case version < parser.OASVersion320:
 		return oas30ParameterLocations
 	}
 	return oas32ParameterLocations
@@ -69,13 +69,16 @@ func (v *Validator) validateParameterStructure(param *parser.Parameter, path str
 		return
 	}
 
-	// What describes a querystring parameter is validateQueryStringParam's to say.
+	// What else describes a querystring parameter is validateQueryStringParam's to say.
 	if param.In == parser.ParamInQueryString && known {
+		if entries := v.contentEntries(param.Content, path); entries > 1 {
+			v.addContentCountError(result, "Parameter", entries, path, "#parameter-object")
+		}
 		return
 	}
 	v.validateSchemaOrContent("Parameter", param.Schema, param.Content, path, "#parameter-object", result)
 	if known && param.Schema != nil && param.Style != "" {
-		v.validateStyle("a parameter with in: "+param.In, param.Style, param.In, path, "#parameter-object", result)
+		v.validateParameterStyle(param, path, result)
 	}
 }
 
@@ -86,8 +89,12 @@ func (v *Validator) validateHeaderStructure(header *parser.Header, path string, 
 		return
 	}
 	v.validateSchemaOrContent("Header", header.Schema, header.Content, path, "#header-object", result)
+	// "`style`, if used, MUST be limited to `simple`": from 3.0.4 and 3.1.1 in these
+	// words, and before that as what is applicable to a location of header.
 	if header.Schema != nil && header.Style != "" {
-		v.validateStyle("a Header Object", header.Style, parser.ParamInHeader, path, "#header-object", result)
+		if styles := paramutil.Styles(parser.ParamInHeader, v.oasVersion); !slices.Contains(styles, header.Style) {
+			v.addStyleError(result, "a Header Object", header.Style, styles, path, "#header-object")
+		}
 	}
 }
 
@@ -98,35 +105,67 @@ func (v *Validator) validateSchemaOrContent(object string, schema *parser.Schema
 	switch {
 	case schema == nil && content == nil:
 		// The wrong type for content is reported as that, and leaves it empty.
-		if v.typeFaults == nil || !v.typeFaults[path+".content"] {
+		if !v.typeFaults.Has(path + ".content") {
 			v.addStructureError(result, path, object+" must have either a schema or content", anchor, "schema", nil)
 		}
 	case schema != nil && content != nil:
 		v.addStructureError(result, path, object+" must not have both schema and content", anchor, "", nil)
 	}
-	if content != nil && len(content) != 1 {
-		v.addStructureError(result, path,
-			fmt.Sprintf("%s content must have exactly one entry, not %d", object, len(content)), anchor, "content", nil)
+	if content == nil {
+		return
+	}
+	if entries := v.contentEntries(content, path); entries != 1 {
+		v.addContentCountError(result, object, entries, path, anchor)
 	}
 }
 
-// validateStyle checks that style, as written, is one the location in takes. Whether the
-// schema's type suits the style is not looked into.
-func (v *Validator) validateStyle(object, style, in, path, anchor string, result *ValidationResult) {
-	styles := paramutil.Styles(in, v.oasVersion)
-	if slices.Contains(styles, style) {
+// contentEntries returns how many entries the document wrote in the content map
+// of the object at path. An entry of the wrong type is one, though the parser
+// leaves it out of the map.
+func (v *Validator) contentEntries(content map[string]*parser.MediaType, path string) int {
+	if v.typeFaults == nil {
+		return len(content)
+	}
+	return len(content) + v.typeFaults.Entries(path+".content")
+}
+
+func (v *Validator) addContentCountError(result *ValidationResult, object string, entries int, path, anchor string) {
+	v.addStructureError(result, path,
+		fmt.Sprintf("%s content must have exactly one entry, not %d", object, entries), anchor, "content", nil)
+}
+
+// validateParameterStyle checks that the style of a parameter is one the Style
+// Values table gives its location. Whether the schema's type suits the style is not
+// looked into.
+//
+// "Combinations not represented in this table are not permitted" came with OAS
+// 3.2. Before that no sentence forbids a style, even one the version does not
+// define, so it is a warning.
+func (v *Validator) validateParameterStyle(param *parser.Parameter, path string, result *ValidationResult) {
+	styles := paramutil.Styles(param.In, v.oasVersion)
+	if slices.Contains(styles, param.Style) {
 		return
 	}
+	object := "a parameter with in: " + param.In
+	if v.oasVersion >= parser.OASVersion320 {
+		v.addStyleError(result, object, param.Style, styles, path, "#parameter-object")
+		return
+	}
+	v.addWarning(result, path,
+		fmt.Sprintf("style %s is not defined for %s, so how its value is sent is unknown; the styles defined for it are: %s", describeValue(param.Style), object, strings.Join(styles, ", ")),
+		withSpecRef(v.specRef("#style-values")), withField("style"), withValue(cutText(param.Style)))
+}
+
+func (v *Validator) addStyleError(result *ValidationResult, object, style string, styles []string, path, anchor string) {
 	v.addStructureError(result, path,
 		fmt.Sprintf("style %s is not permitted on %s; it must be one of: %s", describeValue(style), object, strings.Join(styles, ", ")),
 		anchor, "style", cutText(style))
 }
 
 // responseDescriptionRequired reports whether a Response Object must have a
-// description. OAS 3.2 made it optional, and a version this build does not
-// recognize is taken for a later one.
+// description. OAS 3.2 made it optional.
 func responseDescriptionRequired(version parser.OASVersion) bool {
-	return version.IsValid() && version < parser.OASVersion320
+	return version < parser.OASVersion320
 }
 
 // validateResponseStructure checks the fields of a Response Object. An empty
@@ -140,9 +179,10 @@ func (v *Validator) validateResponseStructure(response *parser.Response, path st
 
 // addStructureError reports a fault in an object's own fields. A field the parser
 // left empty because its value has the wrong type has been reported as that, so
-// it is not also called missing.
+// it is not also called missing. In a document parsed with $ref resolution the
+// value was reported where it was written, and a copy of the object says missing.
 func (v *Validator) addStructureError(result *ValidationResult, path, message, anchor, field string, value any) {
-	if v.typeFaults != nil && v.typeFaults[path+"."+field] {
+	if v.typeFaults.Has(path + "." + field) {
 		return
 	}
 	// The copy keeps path from escaping, so a caller whose object has no fault can

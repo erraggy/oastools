@@ -97,23 +97,3 @@ func TestParameterStructureErrorKinds(t *testing.T) {
 		assert.Equal(t, want, got)
 	}
 }
-
-func TestInvalidTypePath(t *testing.T) {
-	result, err := New().ParseBytes([]byte(`
-openapi: 3.0.3
-info: {title: t, version: "1"}
-paths:
-  /a:
-    get:
-      responses: {"200": {description: 5}}
-`))
-	require.NoError(t, err)
-	path, ok := InvalidTypePath(result.InvalidTypeError())
-	assert.True(t, ok)
-	assert.Equal(t, "paths./a.get.responses.200.description", path)
-
-	_, ok = InvalidTypePath(ErrInvalidType)
-	assert.False(t, ok)
-	_, ok = InvalidTypePath(&typeFault{path: "a...b", shortened: true})
-	assert.False(t, ok)
-}

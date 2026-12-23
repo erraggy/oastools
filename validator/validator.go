@@ -159,9 +159,9 @@ type Validator struct {
 	// components holds the reusable objects a `$ref` can lead to whose runtime
 	// expressions read the request of the operation using them. Nil for OAS 2.0.
 	components *parser.Components
-	// typeFaults holds the path of each value the parser reported as the wrong
-	// type and left out of the document. Nil when there is none.
-	typeFaults map[string]bool
+	// typeFaults holds the position of each value the parser found to have the
+	// wrong type and left out of the document. Nil when there is none.
+	typeFaults *parser.InvalidTypePositions
 	// ignored is set while the walk is inside what the specification says SHALL be
 	// ignored, or in a keyword the version does not have. See ignored.go.
 	ignored bool
@@ -306,16 +306,10 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		SourceFormat: parseResult.SourceFormat,
 		SourcePath:   parseResult.SourcePath,
 	}
-	v.typeFaults, v.ignored = nil, false
+	v.typeFaults, v.ignored = parseResult.InvalidTypePositions(), false
 	for _, parseErr := range parseResult.Errors {
 		if errors.Is(parseErr, parser.ErrInvalidType) {
 			result.typeErrors = append(result.typeErrors, parseErr)
-			if path, ok := parser.InvalidTypePath(parseErr); ok {
-				if v.typeFaults == nil {
-					v.typeFaults = make(map[string]bool)
-				}
-				v.typeFaults[path] = true
-			}
 		}
 	}
 

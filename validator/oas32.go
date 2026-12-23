@@ -147,7 +147,7 @@ func (v *Validator) validateQueryStringParam(param *parser.Parameter, path strin
 		return
 	}
 
-	if len(param.Content) == 0 {
+	if v.contentEntries(param.Content, path) == 0 && !v.typeFaults.Has(path+".content") {
 		v.addError(result, path,
 			"A querystring parameter must be specified using the content field",
 			withSpecRef(v.oas32Ref("#fixed-fields-for-use-with-schema")),

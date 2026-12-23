@@ -280,10 +280,8 @@ func TestParameterStructureAtOAS3(t *testing.T) {
 	)
 	for _, version := range oas3Versions {
 		locations := "query, header, path, cookie"
-		cookieStyle := `style "cookie" is not permitted on a parameter with in: cookie; it must be one of: form`
 		if version == "3.2.0" {
 			locations = "query, querystring, header, path, cookie"
-			cookieStyle = ""
 		}
 		assertStructure(t, version, oas3ParameterPositions, []structureCase{
 			{"schema", `{name: q, in: query, schema: {type: string}}`, ""},
@@ -300,16 +298,75 @@ func TestParameterStructureAtOAS3(t *testing.T) {
 				"Parameter content must have exactly one entry, not 0"},
 			{"path parameter not required", `{name: q, in: path, schema: {type: string}}`,
 				"Path parameters must have required: true"},
-			{"style of another location", `{name: q, in: query, style: simple, schema: {type: string}}`,
-				`style "simple" is not permitted on a parameter with in: query; it must be one of: form, spaceDelimited, pipeDelimited, deepObject`},
-			{"style of a header", `{name: X, in: header, style: form, schema: {type: string}}`,
-				`style "form" is not permitted on a parameter with in: header; it must be one of: simple`},
-			{"cookie style", `{name: c, in: cookie, style: cookie, schema: {type: string}}`, cookieStyle},
 			{"style beside content", `{name: q, in: query, style: simple, content: {text/plain: {}}}`, ""},
 			{"unknown location and style", `{name: q, in: body, style: simple, schema: {type: string}}`,
 				`"body" is not a location of a parameter in this version; 'in' must be one of: ` + locations},
 		})
 	}
+}
+
+// TestParameterStyle checks each style of the Style Values table at its location,
+// and others there. A combination outside the table is an error from OAS 3.2, the
+// first version to forbid it.
+func TestParameterStyle(t *testing.T) {
+	const query = "form, spaceDelimited, pipeDelimited, deepObject"
+	tests := []struct {
+		in, style, defined string
+	}{
+		{"path", "matrix", ""},
+		{"path", "label", ""},
+		{"path", "simple", ""},
+		{"path", "form", "matrix, label, simple"},
+		{"query", "form", ""},
+		{"query", "spaceDelimited", ""},
+		{"query", "pipeDelimited", ""},
+		{"query", "deepObject", ""},
+		{"query", "simple", query},
+		{"query", "comma", query},
+		{"header", "simple", ""},
+		{"header", "form", "simple"},
+		{"cookie", "form", ""},
+		{"cookie", "simple", "form"},
+		{"cookie", "cookie", "form"},
+	}
+	for _, version := range oas3Versions {
+		for _, p := range oas3ParameterPositions {
+			if !p.in(version) {
+				continue
+			}
+			for _, tt := range tests {
+				t.Run(version+"/"+p.name+"/"+tt.style+" in "+tt.in, func(t *testing.T) {
+					defined, wantErrors, wantWarnings := tt.defined, []string{}, []string{}
+					if tt.in == "cookie" && version == "3.2.0" {
+						defined = map[string]string{"simple": "form, cookie"}[tt.style]
+					}
+					switch {
+					case defined == "":
+					case version == "3.2.0":
+						wantErrors = []string{fmt.Sprintf("style %q is not permitted on a parameter with in: %s; it must be one of: %s", tt.style, tt.in, defined)}
+					default:
+						wantWarnings = []string{fmt.Sprintf("style %q is not defined for a parameter with in: %s, so how its value is sent is unknown; the styles defined for it are: %s", tt.style, tt.in, defined)}
+					}
+					// The other rules have more to say about a path parameter that its
+					// template does not name.
+					result := validateSpec(t, p.at(version, fmt.Sprintf(`{name: p, in: %s, style: %s, required: true, schema: {type: string}}`, tt.in, tt.style)))
+					assert.Equal(t, wantErrors, styleMessages(p.path, result.Errors))
+					assert.Equal(t, wantWarnings, styleMessages(p.path, result.Warnings))
+				})
+			}
+		}
+	}
+}
+
+// styleMessages returns the messages about the style of the object at path.
+func styleMessages(path string, issues []ValidationError) []string {
+	messages := []string{}
+	for _, issue := range issues {
+		if issue.Path == path && issue.Field == "style" {
+			messages = append(messages, issue.Message)
+		}
+	}
+	return messages
 }
 
 // TestQueryStringParameterHasOneOwner checks that the rule for a querystring
@@ -325,6 +382,12 @@ components:
 `)
 	require.Len(t, result.Errors, 1)
 	assert.Equal(t, "A querystring parameter must be specified using the content field", result.Errors[0].Message)
+
+	assertStructure(t, "3.2.0", oas3ParameterPositions[2:3], []structureCase{
+		{"one content entry", `{name: q, in: querystring, content: {text/plain: {}}}`, ""},
+		{"two content entries", `{name: q, in: querystring, content: {text/plain: {}, text/csv: {}}}`,
+			"Parameter content must have exactly one entry, not 2"},
+	})
 }
 
 func TestHeaderStructureAtOAS2(t *testing.T) {
@@ -332,6 +395,33 @@ func TestHeaderStructureAtOAS2(t *testing.T) {
 		{"complete", `{type: string}`, ""},
 		{"no type", `{description: d}`, "Header must have a type"},
 	})
+}
+
+// TestItemsStructureAtOAS2 writes an Items Object in a parameter and in a header,
+// and inside another.
+func TestItemsStructureAtOAS2(t *testing.T) {
+	const noType = "Items must have a type"
+	nest := func(positions []structurePosition, object string) []structurePosition {
+		var nested []structurePosition
+		for _, p := range positions {
+			items := p
+			items.path += ".items"
+			items.spec = strings.Replace(p.spec, "%s", object+"%s}", 1)
+			deeper := p
+			deeper.name += ", nested"
+			deeper.path += ".items.items"
+			deeper.spec = strings.Replace(p.spec, "%s", object+"{type: array, items: %s}}", 1)
+			nested = append(nested, items, deeper)
+		}
+		return nested
+	}
+	cases := []structureCase{
+		{"type", `{type: string}`, ""},
+		{"no type", `{}`, noType},
+		{"other fields and no type", `{format: int32}`, noType},
+	}
+	assertStructure(t, "2.0", nest(oas2ParameterPositions, "{name: q, in: query, type: array, items: "), cases)
+	assertStructure(t, "2.0", nest(headerPositions(oas2ResponsePositions), "{type: array, items: "), cases)
 }
 
 func TestHeaderStructureAtOAS3(t *testing.T) {
@@ -433,6 +523,13 @@ func TestWrongTypeIsNotAlsoMissing(t *testing.T) {
 		{"response description", oas3ResponsePositions[0].at("3.0.3", `{description: 5}`), "description"},
 		{"response", oas3ResponsePositions[1].at("3.0.3", `5`), "default"},
 		{"component response", oas3ResponsePositions[2].at("3.0.3", `5`), "R"},
+		{"parameter content entry", oas3ParameterPositions[0].at("3.0.3", `{name: q, in: query, content: {a/b: 5}}`), "a/b"},
+		{"component parameter content entry", oas3ParameterPositions[2].at("3.0.3", `{name: q, in: query, content: {a/b.c: 5}}`), "a/b.c"},
+		{"querystring content", oas3ParameterPositions[0].at("3.2.0", `{name: q, in: querystring, content: 5}`), "content"},
+		{"querystring content entry", oas3ParameterPositions[0].at("3.2.0", `{name: q, in: querystring, content: {a/b: 5}}`), "a/b"},
+		{"header content entry", oas3HeaderPositions[0].at("3.0.3", `{content: {a/b: 5}}`), "a/b"},
+		{"component header content entry", oas3HeaderPositions[len(oas3HeaderPositions)-3].at("3.1.0", `{content: {a/b: 5}}`), "a/b"},
+		{"OAS 2.0 items type", oas2ParameterPositions[0].at("2.0", `{name: q, in: query, type: array, items: {type: 5}}`), "items.type"},
 		{"component parameter", oas3ParameterPositions[2].at("3.0.3", `5`), "P"},
 	}
 	for _, tt := range tests {
@@ -448,6 +545,75 @@ func TestWrongTypeIsNotAlsoMissing(t *testing.T) {
 	}
 }
 
+// TestWrongContentEntryCounts checks that an entry with the wrong type is counted
+// beside a good one.
+func TestWrongContentEntryCounts(t *testing.T) {
+	for _, tt := range []struct {
+		position     structurePosition
+		object, want string
+	}{
+		{oas3ParameterPositions[2], `{name: q, in: query, content: {a/b: 5, c/d: {}}}`, "Parameter content must have exactly one entry, not 2"},
+		{oas3HeaderPositions[len(oas3HeaderPositions)-3], `{content: {a/b: 5, c/d: 6}}`, "Header content must have exactly one entry, not 2"},
+	} {
+		found := map[string]bool{}
+		for _, e := range validateSpec(t, tt.position.at("3.0.3", tt.object)).Errors {
+			if e.Path == tt.position.path {
+				found[e.Message] = true
+			}
+		}
+		assert.Equal(t, map[string]bool{tt.want: true}, found)
+	}
+}
+
+// TestWrongRequestBodyContentIsNotAlsoMissing is the same for a Request Body
+// Object, which may have more than one entry.
+func TestWrongRequestBodyContentIsNotAlsoMissing(t *testing.T) {
+	for _, content := range []string{`5`, `{a/b: 5}`} {
+		result := validateSpec(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  requestBodies:
+    B: {content: `+content+`}
+`)
+		require.Len(t, result.Errors, 1)
+		assert.Contains(t, result.Errors[0].Message, "expected object, got number")
+	}
+}
+
+// TestWrongTypeIsNotAlsoMissingPastTheLimits validates more wrong values than the
+// parser lists, and one at a path too long for a message.
+func TestWrongTypeIsNotAlsoMissingPastTheLimits(t *testing.T) {
+	var spec strings.Builder
+	spec.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths:\n")
+	for i := range 1200 {
+		fmt.Fprintf(&spec, "  /p%d: {parameters: [{name: 5, in: query, content: {a/b: 5}}]}\n", i)
+	}
+	fmt.Fprintf(&spec, "  /%s: {parameters: [{name: 5, in: query, content: {a/b: 5}}]}\n", strings.Repeat("a", 2000))
+	for _, e := range validateSpec(t, spec.String()).Errors {
+		require.Equal(t, "document", e.Path, e.Message)
+	}
+}
+
+// TestValidatorForgetsTheLastDocument validates a document with one Validator
+// after another that has a wrong type, a missing field and an ignored part at the
+// same places.
+func TestValidatorForgetsTheLastDocument(t *testing.T) {
+	v := New()
+	for _, tt := range []struct{ object, want string }{
+		{`{name: 5, in: query, schema: {type: string}}`, "invalid type"},
+		{`{in: query, schema: {type: string}}`, "Parameter must have a name"},
+	} {
+		parsed, err := parser.New().ParseBytes([]byte(oas3ParameterPositions[0].at("3.0.3", tt.object)))
+		require.NoError(t, err)
+		result, err := v.ValidateParsed(*parsed)
+		require.NoError(t, err)
+		require.Len(t, result.Errors, 1)
+		assert.Contains(t, result.Errors[0].Message, tt.want)
+	}
+}
+
 // TestStructureErrorsStaySmall checks that a value from the document is cut in
 // the message and in Value.
 func TestStructureErrorsStaySmall(t *testing.T) {
@@ -456,7 +622,7 @@ func TestStructureErrorsStaySmall(t *testing.T) {
 		`{name: q, in: ` + long + `, schema: {type: string}}`,
 		`{name: q, in: query, style: ` + long + `, schema: {type: string}}`,
 	} {
-		result := validateSpec(t, oas3ParameterPositions[2].at("3.1.0", object))
+		result := validateSpec(t, oas3ParameterPositions[2].at("3.2.0", object))
 		require.Len(t, result.Errors, 1)
 		assert.Less(t, len(result.Errors[0].Message), 400)
 		assert.Less(t, len(fmt.Sprint(result.Errors[0].Value)), 200)

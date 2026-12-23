@@ -322,6 +322,9 @@ func (v *Validator) validateOAS2Items(items *parser.Items, path string, result *
 				withField("items"),
 			)
 		}
+		if items.Type == "" {
+			v.addStructureError(result, path, "Items must have a type", "#items-object", "type", nil)
+		}
 		v.validateOAS2ObjectType(items.Type, oas2ItemTypeNames, path, "#items-object", result)
 		items = items.Items
 		path += ".items"
