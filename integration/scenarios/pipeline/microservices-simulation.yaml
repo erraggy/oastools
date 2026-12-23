@@ -2,9 +2,11 @@ name: "Microservices simulation"
 description: "Joins multiple service specs and generates a unified client"
 
 inputs:
-  - base: petstore-oas30
-    as: "pets-service"
+  # The first document's version is the joined one's, and the join carries a
+  # schema as written, so the later version comes first.
   - base: petstore-oas31
+    as: "pets-service"
+  - base: petstore-oas30
     as: "orders-service"
     problems:
       # Add a schema that collides to test rename strategy
