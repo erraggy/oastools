@@ -41,7 +41,11 @@
 // encoding headers, a media type's itemSchema, and anything inside a callback.
 // That list is illustrative rather than exhaustive, and deliberately so, since
 // the rule is positional independence: a Schema Object is validated wherever it
-// appears.
+// appears, under every keyword that holds one in the document's version.
+//
+// A type must name a type the version has. It may be a list of names without
+// repeats. The type an OAS 2.0 Parameter, Header or Items Object carries
+// itself is checked against the names that object allows.
 //
 // # Version-Specific Fields
 //

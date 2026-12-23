@@ -705,11 +705,37 @@ appears, so the same checks apply in each place.
 - Valid `type` values when present
 - Correct `format` for the specified `type`
 - `$ref` targets must resolve to existing schemas
-- Nested schema structures (allOf, oneOf, anyOf, properties, items, additionalProperties)
+- Nested schema structures (`allOf`, `oneOf`, `anyOf`, `not`, `properties`, `items`, `additionalProperties`), and from OAS 3.1 those under `prefixItems`, `contains`, `patternProperties`, `propertyNames`, `dependentSchemas`, `if`, `then`, `else`, `contentSchema`, `$defs`, `unevaluatedItems` and `unevaluatedProperties`
 - `enum` members must match `type`; a mismatch is a warning. `null` is accepted with `nullable: true` at 3.0 and `x-nullable: true` at 2.0, integers beyond int64 are accepted, and NaN and infinity are not
 - `minimum` above `maximum`, or `minLength` above `maxLength`, is a warning
+- `type` names a type: see [Type Names](#type-names)
 - `required` names need not appear in `properties`, since composition and `additionalProperties` can supply them
 - `discriminator` uses the form its version requires: a bare string in OAS 2.0, an object with `propertyName` in OAS 3.0+. Skipped when `ParseResult.OASVersion` is unset or invalid, since an unrecognized version says nothing about which form is correct
+
+#### Type Names
+
+A `type` that names no type is an error at the `type` itself (`components.schemas.Pet.type`), or at the entry of a list (`components.schemas.Pet.type[1]`):
+
+```yaml
+openapi: 3.1.0
+components:
+  schemas:
+    A: {type: String}           # "String" is not a type here; it must be one of: array, boolean, ...
+    B: {type: [string, null]}   # "type" lists null; ... To admit null, write it in quotes: "null"
+    C: {type: [string, string]} # "type" lists "string" more than once; remove the repeat
+    D: {type: 5}                # "type" is 5; it must be the name of a type
+```
+
+| Object | Names | List |
+|--------|-------|------|
+| Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | Each name at most once |
+| Schema Object, OAS 3.0 | The same without `null` | Not covered by this rule |
+| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema` | Each name at most once |
+| OAS 2.0 Parameter (not `in: body`), Header and Items Object | `array`, `boolean`, `integer`, `number`, `string`, and `file` for a parameter with `in: formData` | Error |
+
+- Before OAS 3.1 a `type` beside a `$ref` is ignored, as everything beside one is
+- A long list has its first eight entries checked. A valid one has no more than seven, so a longer one always gets an error
+- A response reaches a definition through a `$ref`, so `file` is accepted at the root of any OAS 2.0 definition, one that only a body parameter uses included
 
 **Reference Validation:**
 

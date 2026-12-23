@@ -75,6 +75,9 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 	// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
 	v.validateOAS32SchemaFields(schema, path, result)
 
+	// Validate that type names types this version has
+	v.validateSchemaType(schema, path, depth, result)
+
 	// `required` is deliberately not checked against `properties`: it constrains
 	// the instance, and allOf siblings, additionalProperties, patternProperties
 	// and composition into another schema can each supply the name (#605).
@@ -325,7 +328,7 @@ func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string
 	}
 }
 
-// validateNestedSchemas validates all nested schemas (properties, items, allOf, oneOf, anyOf, not)
+// validateNestedSchemas validates every schema that schema holds directly
 func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	nextDepth := depth + 1
 
@@ -375,4 +378,7 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 	if schema.Not != nil {
 		v.validateSchemaWithVisited(schema.Not, path+".not", result, visited, nextDepth)
 	}
+
+	// Validate the keywords only some versions have
+	v.validateDialectSchemas(schema, path, result, visited, nextDepth)
 }

@@ -125,11 +125,23 @@ func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, 
 	v.validateParameterListSchemas(item.Parameters, path, result)
 
 	for _, entry := range pathItemOperations {
-		v.validateOperationSchemasAtDepth(entry.get(item), item, path+"."+entry.method, result, visited, depth+1)
+		v.validateCallbackOperationSchemas(entry.get(item), item, path+"."+entry.method, result, visited, depth+1)
 	}
 	for method, op := range item.AdditionalOperations {
-		v.validateOperationSchemasAtDepth(op, item, path+".additionalOperations."+method, result, visited, depth+1)
+		v.validateCallbackOperationSchemas(op, item, path+".additionalOperations."+method, result, visited, depth+1)
 	}
+}
+
+// validateCallbackOperationSchemas validates every schema an operation inside a
+// callback carries, the request body's included.
+func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+	if op == nil {
+		return
+	}
+	if op.RequestBody != nil {
+		v.validateContentSchemas(op.RequestBody.Content, path+".requestBody", result)
+	}
+	v.validateOperationSchemasAtDepth(op, item, path, result, visited, depth)
 }
 
 // validateResponseSchemas validates a Response Object's content and header

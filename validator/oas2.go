@@ -162,13 +162,13 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	v.validateSecurityRequirements(op.Security, path, result)
 	if op.Responses != nil {
 		if op.Responses.Default != nil {
-			v.validateOAS2ResponseHeaders(op.Responses.Default, path+".responses.default", result, baseURL)
+			v.validateOAS2Response(op.Responses.Default, path+".responses.default", result, baseURL)
 		}
 		for code, resp := range op.Responses.Codes {
 			if resp == nil {
 				continue
 			}
-			v.validateOAS2ResponseHeaders(resp, path+".responses."+code, result, baseURL)
+			v.validateOAS2Response(resp, path+".responses."+code, result, baseURL)
 		}
 	}
 
@@ -271,8 +271,20 @@ func (v *Validator) validateOAS2Responses(doc *parser.OAS2Document, result *Vali
 			)
 		}
 
-		v.validateOAS2ResponseHeaders(response, "responses."+name, result, baseURL)
+		v.validateOAS2Response(response, "responses."+name, result, baseURL)
 	}
+}
+
+// validateOAS2Response validates the schema and the headers of an OAS 2.0
+// Response Object.
+func (v *Validator) validateOAS2Response(response *parser.Response, path string, result *ValidationResult, baseURL string) {
+	if response.Ref != "" {
+		return // whatever stands beside a $ref is ignored
+	}
+	if response.Schema != nil && response.Schema.Ref == "" {
+		v.validateSchema(response.Schema, path+".schema", result)
+	}
+	v.validateOAS2ResponseHeaders(response, path, result, baseURL)
 }
 
 // validateOAS2ResponseHeaders checks the primitives constraints on every header
@@ -291,6 +303,7 @@ func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path 
 				withField("items"),
 			)
 		}
+		v.validateOAS2ObjectType(header.Type, oas2ItemTypeNames, headerPath, "#header-object", result)
 		v.validateOAS2Items(header.Items, headerPath+".items", result, baseURL)
 	}
 }
@@ -307,16 +320,18 @@ func (v *Validator) validateOAS2PrimitiveParameters(params []*parser.Parameter, 
 }
 
 // validateOAS2PrimitiveParameter checks the constraints Swagger 2.0 places on a
-// non-body parameter — the "primitives" form, which is an Items Object rather
-// than a Schema Object.
+// non-body parameter (the "primitives" form, which is an Items Object rather
+// than a Schema Object), and validates the schema of a body parameter.
 //
-// This is deliberately *not* a Schema Object rule. Swagger 2.0 requires `items`
-// when `type` is "array" on the Parameter, Header and Items Objects only; no OAS
+// Requiring `items` is deliberately *not* a Schema Object rule. Swagger 2.0
+// requires it when `type` is "array" on the Parameter, Header and Items Objects only; no OAS
 // version requires it on a Schema Object. See validateSchemaTypeConstraints.
 func (v *Validator) validateOAS2PrimitiveParameter(param *parser.Parameter, path string, result *ValidationResult, baseURL string) {
-	if param.In == "body" {
+	if param.In == parser.ParamInBody {
+		v.validateOAS2BodySchema(param.Schema, path+".schema", result)
 		return
 	}
+	v.validateOAS2ParameterType(param, path, result)
 	if param.Type == "array" && param.Items == nil {
 		v.addError(result, path,
 			`Non-body parameter with type "array" must have 'items' defined`,
@@ -348,6 +363,7 @@ func (v *Validator) validateOAS2Items(items *parser.Items, path string, result *
 				withField("items"),
 			)
 		}
+		v.validateOAS2ObjectType(items.Type, oas2ItemTypeNames, path, "#items-object", result)
 		items = items.Items
 		path += ".items"
 	}
