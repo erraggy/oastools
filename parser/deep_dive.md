@@ -854,7 +854,7 @@ info:
 
 The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools states the width in what it writes.
 
-`yaml.Marshal` on a document, or on any object of one, returns no error for this string and writes it without the width, so that the text is refused or read back without its indentation:
+`yaml.Marshal` writes a string of one line, such as `"\ttext"`, in quotes, which is read back. On a document, or on any object of one, it can write a string of several lines without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
 
 ```go
 op := &parser.Operation{
@@ -864,7 +864,7 @@ op := &parser.Operation{
 data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
 ```
 
-This includes a description in `Responses`, for which `yaml.Marshal` returned an error in earlier versions.
+In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil, and for a `Responses` holding such a description. It returns none for either now.
 
 Which call to use instead depends on what is to be written:
 
@@ -873,6 +873,16 @@ Which call to use instead depends on what is to be written:
 | The source as it was parsed, in its key order | `result.MarshalOrderedYAML()` with `PreserveOrder`, which writes `result.Data`: a change made to `result.Document` is **not** in the output |
 | A document that was changed, parsed without `PreserveOrder` | `result.MarshalOrderedYAML()`, which writes `result.Document` |
 | A document that was changed, parsed with `PreserveOrder`, or one held on its own | `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` |
+
+One string is not kept by these calls either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
+
+```yaml
+x-note: >-
+    	text
+    more
+```
+
+A document that was parsed holds no such node, whatever style its source was written in.
 
 ### Memory Overhead
 

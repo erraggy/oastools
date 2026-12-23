@@ -18,7 +18,12 @@ const writtenIndent = 4
 // or for the literal one, is then read back as it was, unless a node has a
 // comment: the library can write one so that it joins or splits the text beside
 // it. A node that asks for the folded style is written as the library writes it,
-// which does not keep every string.
+// which does not keep every string. This one, whose text begins with a tab, is
+// refused by a reader:
+//
+//	description: >-
+//	    	text
+//	    more
 func Marshal(in any) ([]byte, error) {
 	out, err := yaml.Marshal(in)
 	if err != nil {
