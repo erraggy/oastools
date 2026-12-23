@@ -117,18 +117,12 @@ func TestEncodeNodeKeepsEveryString(t *testing.T) {
 				var got any
 				require.NoError(t, node.Decode(&got))
 				require.Equal(t, value, got)
-				// The caller of a MarshalYAML method may write with the library.
-				written, err := yaml.Marshal(node)
-				require.NoError(t, err)
-				got, err = read(t, written)
-				require.NoError(t, err, "%s", written)
-				require.Equal(t, value, got)
 
-				library, err := yaml.Marshal(value)
+				want, err := Marshal(value)
 				require.NoError(t, err)
-				if got, err := read(t, library); err == nil && assert.ObjectsAreEqual(value, got) {
-					require.Equal(t, string(library), string(written))
-				}
+				written, err := Marshal(node)
+				require.NoError(t, err)
+				require.Equal(t, string(want), string(written))
 			})
 		})
 	}
@@ -406,37 +400,6 @@ func TestMarshalFindsTheEndOfAFlowCollection(t *testing.T) {
 	}
 }
 
-func TestEncodeNodeQuotesOnlyWhatABlockCannotHold(t *testing.T) {
-	tests := []struct {
-		name  string
-		value map[string]any
-		want  string
-	}{
-		{"none", map[string]any{"a": " b\nc", "d": "e\nf"}, `a: |4-
-     b
-    c
-d: |-
-    e
-    f
-`},
-		{"one", map[string]any{"a": "\n b\nc", "d": "e\nf", "g": " h"}, `a: "\n b\nc"
-d: |-
-    e
-    f
-g: ' h'
-`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			node, err := EncodeNode(tt.value)
-			require.NoError(t, err)
-			written, err := yaml.Marshal(node)
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, string(written))
-		})
-	}
-}
-
 // randomTree builds node trees and the values they stand for.
 type randomTree struct {
 	*rand.Rand
@@ -680,8 +643,7 @@ func TestTheLibraryWritesOnlyHere(t *testing.T) {
 		}
 	}
 	slices.Sort(found)
-	const here = "github.com/erraggy/oastools/internal/yamlutil/write.go Marshal"
-	assert.Equal(t, []string{here, here}, found,
+	assert.Equal(t, []string{"github.com/erraggy/oastools/internal/yamlutil/write.go Marshal"}, found,
 		"write YAML text with yamlutil.Marshal, and make a node of a value with yamlutil.EncodeNode")
 }
 

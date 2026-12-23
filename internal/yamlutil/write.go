@@ -23,29 +23,21 @@ func Marshal(in any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, _ = stateIndents(out)
-	return out, nil
+	return stateIndents(out), nil
 }
 
 // EncodeNode returns the node that in is written as. The Encode and Dump methods
 // of yaml.Node write the value as text and read that text back, so they refuse
-// or change the strings Marshal corrects.
-//
-// A node goes to whichever writer the caller of a MarshalYAML method uses, so in
-// a value holding a string the library cannot write as a block, the strings
-// whose text begins with a tab or a space are double quoted.
+// or change the strings Marshal corrects. The node says nothing of a block's
+// indentation, so it has to be written with Marshal too.
 func EncodeNode(in any) (*yaml.Node, error) {
-	out, err := yaml.Marshal(in)
+	out, err := Marshal(in)
 	if err != nil {
 		return nil, err
 	}
-	out, corrected := stateIndents(out)
 	var document parsedNode
 	if err := yaml.Unmarshal(out, &document); err != nil {
 		return nil, err
-	}
-	if corrected {
-		quoteIndented(document.Node)
 	}
 	return document.Content[0], nil
 }
@@ -59,29 +51,15 @@ func (p *parsedNode) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// quoteIndented double quotes each literal scalar below n whose text begins with
-// a tab or a space.
-func quoteIndented(n *yaml.Node) {
-	if n.Style&yaml.LiteralStyle != 0 {
-		if text := []byte(n.Value); isBlank(byteAt(text, skipBreaks(text, 0))) {
-			n.Style = n.Style&^yaml.LiteralStyle | yaml.DoubleQuotedStyle
-		}
-	}
-	for _, child := range n.Content {
-		quoteIndented(child)
-	}
-}
-
 // stateIndents returns out, the text yaml.Marshal wrote, with the width of its
 // indentation in the header of each literal block whose text begins with a space
-// or a tab, and reports whether a header changed. It allocates only for a
-// change.
+// or a tab. It allocates only when a header changes.
 //
 // It reads the text once, from front to back: every function below returns a
 // position no earlier than the one it was given, and looks ahead of that
 // position by no more than one line's indentation. They read it a byte at a time
 // and search it with nothing else, which is what lets a test count the work.
-func stateIndents(out []byte) ([]byte, bool) {
+func stateIndents(out []byte) []byte {
 	var fixed []byte
 	copied := 0 // how much of out has been copied to fixed
 	for at := 0; at < len(out); {
@@ -133,9 +111,9 @@ func stateIndents(out []byte) ([]byte, bool) {
 		}
 	}
 	if fixed == nil {
-		return out, false
+		return out
 	}
-	return append(fixed, out[copied:]...), true
+	return append(fixed, out[copied:]...)
 }
 
 // skipNode returns the end of the node at at, which is not a block scalar: past

@@ -32,6 +32,8 @@ tags:
 paths:
   /a:
     get:
+      description: "\n    code\ntext"
+      security: []
       responses:
         "200":
           description: "\n  indented\nback"
@@ -80,7 +82,9 @@ actions:
 			assert.Equal(t, "\t\nDate and time.", document.Info.Description)
 			require.Len(t, document.Tags, 1)
 			assert.Equal(t, "  first\nsecond", document.Tags[0].Description)
-			assert.Equal(t, "\n  indented\nback", document.Paths["/a"].Get.Responses.Codes["200"].Description)
+			operation := document.Paths["/a"].Get
+			assert.Equal(t, "\n    code\ntext", operation.Description)
+			assert.Equal(t, "\n  indented\nback", operation.Responses.Codes["200"].Description)
 			if tt.name == "overlay" {
 				assert.Equal(t, "\t\nnote", document.Info.Extra["x-note"])
 			}

@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,29 +96,60 @@ func TestResponsesKeysAreWrittenAsMapKeysAre(t *testing.T) {
 	}
 }
 
-// TestAResponseIsReadBackFromTheLibrarysOwnWriter writes what a type's
-// MarshalYAML method encodes on its own with yaml.Marshal, as a caller of this
-// module may.
-func TestAResponseIsReadBackFromTheLibrarysOwnWriter(t *testing.T) {
-	operation := &Operation{Security: []SecurityRequirement{}, Description: "\n  a\nb", Responses: &Responses{
-		Default: &Response{Description: "\t\na"},
-		Codes:   map[string]*Response{"200": {Description: "\n a\n"}},
-		Extra:   map[string]any{"x-list": []any{" a\nb"}, "\tx\n": "\ty\n"},
-	}}
-	written, err := yaml.Marshal(operation)
+// TestIndentedTextIsWrittenOneWay holds such a string where the library writes
+// it and where Operation and Responses encode it on their own.
+func TestIndentedTextIsWrittenOneWay(t *testing.T) {
+	const source = `
+openapi: 3.1.0
+info:
+  title: t
+  version: "1"
+  description: "\n  a\nb"
+paths:
+  /a:
+    get:
+      description: "\n  a\nb"
+      security: []
+      responses:
+        "200":
+          description: "\n  a\nb"
+`
+	const want = `openapi: 3.1.0
+info:
+    title: t
+    version: "1"
+    description: |4-
+
+          a
+        b
+paths:
+    /a:
+        get:
+            description: |4-
+
+                  a
+                b
+            security: []
+            responses:
+                "200":
+                    description: |4-
+
+                          a
+                        b
+`
+	result, err := ParseWithOptions(WithBytes([]byte(source)), WithPreserveOrder(true))
 	require.NoError(t, err)
-	var got map[string]any
-	require.NoError(t, yaml.Unmarshal(written, &got), "%s", written)
-	assert.Equal(t, map[string]any{
-		"description": "\n  a\nb",
-		"security":    []any{},
-		"responses": map[string]any{
-			"default": map[string]any{"description": "\t\na"},
-			"200":     map[string]any{"description": "\n a\n"},
-			"x-list":  []any{" a\nb"},
-			"\tx\n":   "\ty\n",
-		},
-	}, got)
+	written, err := result.MarshalOrderedYAML()
+	require.NoError(t, err)
+	assert.Equal(t, want, string(written))
+
+	// Written from Document, the fields are in the order of their types.
+	written, err = (&ParseResult{Document: result.Document}).MarshalOrderedYAML()
+	require.NoError(t, err)
+	assert.Equal(t, 3, strings.Count(string(written), "description: |4-\n\n"), "%s", written)
+	again, err := ParseWithOptions(WithBytes(written))
+	require.NoError(t, err)
+	assert.Equal(t, result.Document, again.Document)
 }
 
 func TestAChangedDocumentIsWrittenFromTheDocument(t *testing.T) {

@@ -832,7 +832,7 @@ This ensures deterministic output in all cases, just without preserving the orig
 
 ### Text With an Indented First Line
 
-`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. A string of several lines whose text begins with a space or a tab needs its indentation width in the header of the block, or quotes:
+`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. A string of several lines whose text begins with a space or a tab needs its indentation width in the header of the block:
 
 ```yaml
 description: |4-
