@@ -1788,6 +1788,14 @@ default: 9007199254740993   # from YAML: kept, and not equal to the same number 
 default: 9007199254740992   # from YAML: equal to 9007199254740993 from JSON, which is read as this
 ```
 
+An unquoted YAML date is not equal to the same date as a string
+([#613](https://github.com/erraggy/oastools/issues/613)):
+
+```yaml
+example: 2020-01-01     # read as a date, and not equal to "2020-01-01" from JSON
+example: "2020-01-01"   # equal to "2020-01-01" from JSON
+```
+
 ### Preserving Documentation During Deduplication
 
 Since v1.53.2, semantic equivalence is **strict by default**: two schemas that

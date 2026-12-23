@@ -239,6 +239,12 @@
 //	default: 9007199254740993      # YAML, kept as written
 //	"default": 9007199254740993    // JSON, read as 9007199254740992: not equal
 //
+// An unquoted YAML date is not equal to the same date as a string
+// (https://github.com/erraggy/oastools/issues/613):
+//
+//	example: 2020-01-01            # YAML, read as a date
+//	"example": "2020-01-01"        // JSON, a string: not equal
+//
 // Deep comparison reads every field of parser.Schema. It once read 38 of 65,
 // which made schemas differing only in an unread field look equivalent, so
 // StrategyDeduplicateEquivalent merged them and SemanticDeduplication collapsed
