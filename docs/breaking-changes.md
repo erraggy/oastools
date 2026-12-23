@@ -32,16 +32,13 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Removed a required request body
 - Added required parameters or request bodies
 - Made an existing optional parameter or request body required
-- Added a field to a schema's `required` list
-- Changed parameter or property types (`string` → `integer`, single value → array), except as listed under Warning
-- Removed a required property
-- Removed enum values (`["A", "B", "C"]` → `["A", "B"]`)
+- Changed types to unrelated ones (`string` → `integer`, single value → array)
+- A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
+- Removed a required property from a response, or a required response header
+- Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
-- Added or changed `const`
-- Replaced a property or other named schema with `false`, which accepts nothing
-- Tightened constraints (a `minimum`, `maximum`, length or count bound or a `pattern` added, a maximum lowered, a minimum raised)
-- Set `additionalProperties` to `false` where it was `true` or omitted
-- Removed `nullable`
+- Changed `const`
+- Removed a response schema
 - Removed a request body content type
 - Removed schemas or security schemes, or changed a security scheme's type
 
@@ -60,15 +57,14 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Deprecated operations
 - Removed optional parameters or optional properties
 - Removed an optional request body
-- Removed error response codes, response content types, response schemas, response headers or links
+- Removed error response codes, response content types, optional response headers or links
 - Removed a reusable parameter, request body, response, header, link, path item or media type definition
 - Added error response codes
-- Changed an OAS 2.0 parameter from `integer` to `number`, or a response header's `type`
-- Relaxed constraints (a maximum raised, a minimum lowered)
-- Changed `multipleOf`
-- Replaced an `additionalProperties` schema with `false`
+- Changed an OAS 2.0 parameter from `integer` to `number`
+- Relaxed constraints or added `nullable` in a request (a maximum raised, a minimum lowered)
+- Tightened constraints or removed `nullable` in a response
+- Removed a required property from a request
 - Changed formats or an existing pattern
-- Added `nullable`
 - Added a `patternProperties` entry, or removed one or a `$defs` entry
 - Changed `$id`, `$anchor`, `$dynamicAnchor` or `$dynamicRef`
 - Changed a `$ref` that cannot be followed, such as one into another document
@@ -90,19 +86,45 @@ Changes classified as **Info** are backward compatible and generally improve the
 
 - Added new optional parameters, request bodies or properties
 - Made a required parameter or request body optional
-- Removed a field from a schema's `required` list
+- Removed a field from a schema's `required` list in a request, or added one in a response
 - Added new endpoints
 - Added new operations to existing paths
 - Added new success response codes (e.g., adding `201` when `200` already exists)
 - Added new content types, response schemas or response headers
 - Added a reusable parameter, request body, response, header, link, path item or media type definition
-- Added enum values
-- Removed `const`, or added a `$defs` entry
+- Added enum values or removed `const` in a request, or the reverse in a response
+- Made a response header required
+- Added a `$defs` entry
 - Changed info, schema, response or response header descriptions, titles or the API version
 
 **Impact:** No negative impact on consumers; may enable new use cases.
 
 **Action Required:** Minor version bump for new functionality, patch for documentation-only changes
+
+---
+
+### Requests and Responses
+
+Whether a schema change breaks a client depends on which way the values travel. A client that **sends** a value breaks when the schema accepts less than before. A client that **receives** it breaks when the schema accepts more, since it can get a value it was never told about.
+
+| Change | In a request | In a response |
+|---|---|---|
+| Enum value added | Info | Error |
+| Enum value removed | Error | Info |
+| Field added to `required` | Error | Info |
+| Field removed from `required` | Info | Error |
+| Maximum raised, minimum lowered | Warning | Error |
+| Maximum lowered, minimum raised, bound added | Error | Warning |
+| `nullable` added, `integer` → `number` | Warning | Error |
+| `nullable` removed, `number` → `integer` | Error | Warning |
+| `oneOf` alternative added | Warning | Error |
+| `oneOf` alternative removed | Error | Warning |
+
+Parameters and request bodies are requests, and response bodies and headers are responses. In a webhook or a callback the API makes the request, so there the two are swapped, for required parameters and bodies as well.
+
+A shared component is graded by every place that uses it, through any number of `$ref`s. One used both ways, or by no operation, gets the stricter grade. A `readOnly` property counts as part of responses only, and a `writeOnly` one as part of requests only.
+
+The differ's deep dive lists [every rule](packages/differ.md#how-a-schema-change-is-graded).
 
 ---
 
@@ -319,6 +341,26 @@ responses:
 **Severity:** Error (breaking)
 **Version Change:** Major (`1.0.0 → 2.0.0`)
 **Impact:** Clients expecting a string will fail to parse the response
+
+---
+
+### Adding an Enum Value
+
+```yaml
+# v1.yaml
+status:
+  type: string
+  enum: [open, closed]
+
+# v2.yaml
+status:
+  type: string
+  enum: [open, closed, archived]
+```
+
+**Severity:** Error in a response, Info in a request
+**Version Change:** Major (`1.0.0 → 2.0.0`) if clients receive `status`, otherwise minor
+**Impact:** A client that handles `open` and `closed` can receive a value it does not know
 
 ---
 

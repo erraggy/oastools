@@ -46,10 +46,10 @@ Changes are organized by the specification element that was modified:
 |----------|-------------|
 | `CategoryEndpoint` | Path and webhook additions and removals, and reusable path item definitions |
 | `CategoryOperation` | Operation additions, removals, `operationId` and deprecation |
-| `CategoryParameter` | Parameter changes, reusable definitions included, and enum value changes in any schema |
+| `CategoryParameter` | Parameter changes, reusable definitions included |
 | `CategoryRequestBody` | Request body additions, removals, `required` and media types, reusable definitions included |
 | `CategoryResponse` | Status codes, response headers, links, media types and OAS 2.0 response schemas, reusable definitions included |
-| `CategorySchema` | Schema changes, wherever the schema is used |
+| `CategorySchema` | Schema changes, enum values included, wherever the schema is used |
 | `CategorySecurity` | Security scheme additions, removals and type changes |
 | `CategoryServer` | Server (and OAS 2.0 host and base path) changes |
 | `CategoryInfo` | Metadata changes (title, version, description, tags) |
@@ -62,9 +62,11 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | `SeverityCritical` | Breaking - immediate client failure | Removed endpoint |
-| `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, schema type changes |
-| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, removed reusable definition other than a schema or security scheme, raised maximum |
-| `SeverityInfo` | Non-breaking | Optional additions, entries removed from a schema's `required` list |
+| `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, `string` to `integer`, a schema that accepts less in a request or more in a response |
+| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, removed reusable definition other than a schema or security scheme, maximum raised in a request |
+| `SeverityInfo` | Non-breaking | Optional additions, a new enum value in a request, a new `required` entry in a response |
+
+Whether a schema change is breaking depends on whether a client sends or receives the value: see [How a Schema Change Is Graded](#how-a-schema-change-is-graded).
 
 [↑ Back to top](#top)
 
@@ -490,7 +492,7 @@ Schema comparison covers:
 
 **OAS-specific Fields:** nullable, readOnly, writeOnly, deprecated
 
-**Boolean schemas:** rewriting `true` as the empty schema `{}` or back reports nothing. A property or other named schema becoming `false`, which accepts nothing, is an ERROR. In `additionalProperties`, `additionalItems`, `unevaluatedProperties` and `unevaluatedItems`, replacing a schema with `false` is still a WARNING ([#682](https://github.com/erraggy/oastools/issues/682)).
+**Boolean schemas:** rewriting `true` as the empty schema `{}` or back reports nothing. `false` accepts nothing, so a schema that becomes `false` accepts less.
 
 **Fixed values:** `const` is an `enum` of one value, so rewriting one as the other reports nothing. A `const` of `null` is not read. Values are compared as JSON values: `1` equals `1.0`, and `1` to `"1"` is a value removed and another added. A message writes a number in full (`0.0000001`, not `1e-7`). Where both sides are an `enum`, a number or a bool is put in quotes when no string of that `enum` reads the same: `enum value "1" removed` for `[1, 2]` to `[2]`, and `enum value 1 removed`, `enum value "1" added` for `[1]` to `["1"]`.
 
@@ -507,7 +509,7 @@ A `$ref` is a way of writing, so it is not reported for its own sake. Moving a d
 | Edit | Reported |
 |---|---|
 | A component changes | once, where it is declared |
-| A `$ref` is pointed at a different component, or swapped with a definition written in place, and the two differ | the differences once, at one of those places, and a `<place>.$ref` change at every place with the gravest severity found |
+| A `$ref` is pointed at a different component, or swapped with a definition written in place, and the two differ | the differences once for each [direction](#which-way-a-schema-is-used), at one of those places, and a `<place>.$ref` change at every place with the gravest severity found |
 | The same, and the two are alike | nothing at the place |
 | A `$ref` that cannot be followed changes (another document, a pointer into a component, an anchor, an undefined name) | a WARNING at `<place>.$ref` |
 
@@ -543,29 +545,138 @@ WARNING, and elements present in both are compared recursively.
 When a field changes shape (tuple to single schema, tuple to boolean, and so on) the change is
 reported once at the field path, naming both shapes rather than element by element.
 
-`additionalItems` is compared with the same severity policy as `additionalProperties`.
+`additionalItems` is graded as `additionalProperties` is.
 
-### Smart Severity Assignment for Schema Changes
+### How a Schema Change Is Graded
 
-The differ uses intelligent severity assignment for constraint changes:
+A schema change breaks a client in one of two ways, depending on which way the values travel:
 
+- **Request:** the client sends them. A change that accepts less breaks it, because a value it was free to send is refused.
+- **Response:** the client receives them. A change that accepts more breaks it, because it can get a value it was told would never come.
+
+A schema used both ways, or by no operation, gets the stricter of the two grades.
+
+| Change | Request | Response | Both or neither |
+|---|---|---|---|
+| `type` narrowed (`number` to `integer`, `[string, "null"]` to `string`, one added) | ERROR | WARNING | ERROR |
+| `type` widened, the reverse | WARNING | ERROR | ERROR |
+| `type` changed otherwise (`string` to `integer`) | ERROR | ERROR | ERROR |
+| `nullable` removed | ERROR | WARNING | ERROR |
+| `nullable` added | WARNING | ERROR | ERROR |
+| `required` entry added | ERROR | INFO | ERROR |
+| `required` entry removed | INFO | ERROR | ERROR |
+| Optional property added | INFO | INFO | INFO |
+| Property added with its new `required` entry (the entry is a change of its own) | WARNING | INFO | WARNING |
+| Property defined that `required` already named | ERROR | INFO | ERROR |
+| Property added where `additionalProperties` was `false` | as above | ERROR | ERROR |
+| Optional property removed | WARNING | WARNING | WARNING |
+| Required property removed | WARNING | ERROR | ERROR |
+| Property removed where `additionalProperties` is `false` | ERROR | as above | ERROR |
+| `enum` value removed, or a whole `enum` or a `const` added | ERROR | INFO | ERROR |
+| `enum` value added, or a whole `enum` or a `const` removed | INFO | ERROR | ERROR |
+| `const` changed | ERROR | ERROR | ERROR |
+| A `minimum`, `maximum`, length or count bound added or tightened, `uniqueItems` set | ERROR | WARNING | ERROR |
+| Such a bound relaxed, `uniqueItems` unset | WARNING | ERROR | ERROR |
+| `multipleOf` changed to a multiple of itself (2 to 4) | ERROR | WARNING | ERROR |
+| `multipleOf` changed to a divisor of itself (4 to 2) | WARNING | ERROR | ERROR |
+| `multipleOf` changed otherwise (2 to 3) | ERROR | ERROR | ERROR |
+| `pattern` added | ERROR | WARNING | ERROR |
+| `pattern` removed | WARNING | ERROR | ERROR |
+| `pattern` or `format` changed | WARNING | WARNING | WARNING |
+| `additionalProperties`, `additionalItems`, `unevaluatedProperties` or `unevaluatedItems` accepts less | ERROR | INFO, or WARNING for a schema replaced by `false` | ERROR |
+| The same keywords accept more | INFO or WARNING | ERROR | ERROR |
+| `items` accepts less, or was added | ERROR | WARNING | ERROR |
+| `items` accepts more, or was removed | WARNING | ERROR | ERROR |
+| `allOf` entry added | ERROR | INFO | ERROR |
+| `allOf` entry removed | INFO | ERROR | ERROR |
+| `anyOf` entry removed, or the first ones added | ERROR | INFO | ERROR |
+| `anyOf` entry added, or the last ones removed | INFO | ERROR | ERROR |
+| `oneOf` entry removed, or the first ones added | ERROR | WARNING | ERROR |
+| `oneOf` entry added, or the last ones removed | WARNING | ERROR | ERROR |
+| `not`, `propertyNames` or a `dependentSchemas` entry added | ERROR | WARNING | ERROR |
+| `not`, `propertyNames` or a `dependentSchemas` entry removed | WARNING | ERROR | ERROR |
+| `contains` added | ERROR | INFO | ERROR |
+| `contains` removed | WARNING | ERROR | ERROR |
+| A schema replaced by `false`, which accepts nothing | ERROR | INFO | ERROR |
+| `false` replaced by another schema | INFO | ERROR | ERROR |
+| The schema of a request or response body added | ERROR | INFO | by its place |
+| The schema of a request or response body removed | WARNING | ERROR | by its place |
+| `readOnly` or `writeOnly` changed, `deprecated` set | WARNING | WARNING | WARNING |
+| `if`, `then` or `else` added or removed | WARNING | WARNING | WARNING |
+| `patternProperties` entry added or removed | WARNING | WARNING | WARNING |
+| `prefixItems` entry, OAS 2.0 tuple element or `$defs` entry added | INFO | INFO | INFO |
+| `prefixItems` entry, OAS 2.0 tuple element or `$defs` entry removed | WARNING | WARNING | WARNING |
+| Component schema removed | ERROR | ERROR | ERROR |
+| Component schema added, `title` or `description` changed, `deprecated` unset | INFO | INFO | INFO |
+
+A rule with one grade in every column is one where the differ does not work out whether the schema accepts more or less.
+
+#### Which way a schema is used
+
+| Place | In `paths` | In a webhook or a callback |
+|---|---|---|
+| Parameter, request body | request | response |
+| Response body, response header | response | request |
+
+In a webhook or a callback the API makes the request and the client answers it, so the two are the other way round. A callback of a webhook is turned round twice.
+
+The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is a WARNING, and an ERROR where the client sends the response.
+
+A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
+
+Three keywords change the direction of what is under them:
+
+- Under `not`, a schema that accepts more makes the whole accept less, so the grades are swapped.
+- Under `if`, either can happen, so both count.
+- A `readOnly` property is only received and a `writeOnly` one only sent. A change that could break only the other direction gets the milder grade.
+
+For example, `status` is only ever received here, so the added value is an ERROR even though requests use `Order` as well, and a removed value would be INFO:
+
+```yaml
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        status:
+          readOnly: true
+          type: string
+          enum: [open, closed, archived]   # archived is new
 ```
-ERROR severity (stricter = breaking):
-  - Schema type changes
-  - Adding entries to a schema's required list
-  - Adding a minimum, maximum, length or count bound, or a pattern
-  - Lowering maximum values, including maxLength/maxItems/maxProperties
-  - Raising minimum values, including minLength/minItems/minProperties
 
-WARNING severity (potentially problematic):
-  - Format and multipleOf changes
-  - Changing an existing pattern
-  - Raising maximum values, including maxLength/maxItems/maxProperties
-  - Lowering minimum values, including minLength/minItems/minProperties
+#### What the grade does not see
 
-INFO severity (non-breaking):
-  - Removing entries from a schema's required list
+Each change is graded by itself, with the rest of the schema taken as given.
+
+The entries of `oneOf` are taken to exclude each other. Here the added entry overlaps the first, so `3` is refused where it was accepted, which a request sees as a WARNING:
+
+```yaml
+oneOf:
+  - type: integer
+  - type: number   # added
 ```
+
+A schema reached by a pointer to somewhere other than `components.schemas` is not counted as used that way. `Pet` is graded as used in responses only:
+
+```yaml
+paths:
+  /pets:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Pet"}
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/paths/~1pets/get/responses/200/content/application~1json/schema"
+```
+
+A document parsed with `ResolveRefs` has no `$ref` left to follow, so its components count as used by nothing. The places that used them are graded by their own direction.
 
 [↑ Back to top](#top)
 
