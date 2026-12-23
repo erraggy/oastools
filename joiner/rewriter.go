@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -14,6 +15,7 @@ type SchemaRewriter struct {
 	refMap      map[string]string // Full ref path: "#/components/schemas/Old" → "#/components/schemas/New"
 	bareNameMap map[string]string // Bare name: "Old" → "New" (for discriminator shorthand)
 	visited     map[uintptr]bool  // Tracks visited nodes to prevent infinite loops
+	parts       []carrier.Part    // Holds what was read out of extensions while visited does
 	owns        func(entry any) bool
 
 	// copying makes a top-level entry be replaced by a deep copy before anything
@@ -143,7 +145,7 @@ func cloneCallback(callback *parser.Callback) *parser.Callback {
 // RewriteDocument traverses and rewrites all references in the document
 func (r *SchemaRewriter) RewriteDocument(doc any) error {
 	// Reset visited tracking for new traversal
-	r.visited = make(map[uintptr]bool)
+	r.visited, r.parts = make(map[uintptr]bool), nil
 
 	switch d := doc.(type) {
 	case *parser.OAS3Document:
@@ -319,6 +321,18 @@ func (r *SchemaRewriter) rewriteSchema(schema *parser.Schema) {
 				}
 			}
 		}
+		// A version below 3.2 carries it in an extension.
+		if value := carrier.DefaultMapping(schema.Discriminator); value != "" {
+			if newRef, exists := r.mapped(r.refMap, value); exists {
+				if !r.probing {
+					carrier.SetDefaultMapping(schema.Discriminator, newRef)
+				}
+			} else if newName, exists := r.mapped(r.bareNameMap, value); exists {
+				if !r.probing {
+					carrier.SetDefaultMapping(schema.Discriminator, newName)
+				}
+			}
+		}
 	}
 }
 
@@ -411,7 +425,28 @@ func (r *SchemaRewriter) rewriteMediaType(mediaType *parser.MediaType) {
 		r.rewriteEncoding(encoding)
 	}
 
+	r.rewriteCarried(mediaType)
+
 	// Examples intentionally not rewritten (don't contain schema references)
+}
+
+// rewriteCarried rewrites references in the OAS 3.2 fields a document below 3.2
+// carries in extensions of a media type.
+func (r *SchemaRewriter) rewriteCarried(mediaType *parser.MediaType) {
+	carrier.Walk(mediaType, "", func(_ string, part carrier.Part) bool {
+		// visited is keyed by address, which one that is freed would give up to
+		// an object still to be visited.
+		r.parts = append(r.parts, part)
+		before := r.changed
+		r.changed = false
+		r.rewriteSchema(part.Schema)
+		for _, header := range part.Headers {
+			r.rewriteHeader(header)
+		}
+		changed := r.changed
+		r.changed = before || changed
+		return changed && !r.probing
+	})
 }
 
 // rewriteEncoding rewrites references in an encoding: the headers it describes,

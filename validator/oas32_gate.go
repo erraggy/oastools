@@ -73,9 +73,7 @@ type oas32Gate struct {
 }
 
 // validateOAS32FieldsNotYetIntroduced reports every 3.2 fixed field found in a
-// pre-3.2 document. Conversion already reports these when downgrading a target
-// (`detectOAS32Features`), so validation staying silent on the result was the
-// inconsistency #411 set out to close.
+// pre-3.2 document (#411).
 func (v *Validator) validateOAS32FieldsNotYetIntroduced(doc *parser.OAS3Document, result *ValidationResult) {
 	if doc == nil || !oas32FieldGateApplies(doc.OASVersion) {
 		return

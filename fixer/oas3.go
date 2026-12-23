@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -253,6 +254,15 @@ func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames map[string
 			f.rewriteHeaderRefs(header, refRenames)
 		}
 	}
+	carrier.Walk(mt, "", func(_ string, part carrier.Part) bool {
+		if part.Schema != nil {
+			rewriteSchemaRefs(part.Schema, refRenames)
+		}
+		for _, header := range part.Headers {
+			f.rewriteHeaderRefs(header, refRenames)
+		}
+		return true
+	})
 }
 
 // pruneUnusedSchemasOAS3 removes schemas that are not referenced anywhere in the document.

@@ -4,10 +4,10 @@
 // A conversion below 3.2 moves each such field to an extension on the same
 // object, and a conversion from below 3.2 moves it back. [Fields] lists them,
 // each with its extension's name and what a $ref can be in it. The converter
-// moves values with [Field.Carry] and [Field.Lift]. A package that has to know
-// which components a document uses reads the extensions with [Walk] and
-// [DefaultMapping], since a tool that reads fields alone would take a component
-// only a carried value names for an unused one.
+// moves values with [Field.Move], [Field.Flatten] and [Field.Lift]. A package
+// that has to know which components a document uses reads the extensions with
+// [Walk] and [DefaultMapping], since a tool that reads fields alone would take a
+// component only a carried value names for an unused one.
 package carrier
 
 import (
@@ -46,7 +46,7 @@ type Field struct {
 	Holds     Holds
 
 	isSet func(object any) bool
-	take  func(object any) (any, error)
+	take  func(object any) any
 	give  func(object, value any) error
 }
 
@@ -176,17 +176,27 @@ func (f Field) Carried(object any) (value any, ok bool) {
 	return value, ok
 }
 
-// Carry moves the field of object to its extension, replacing one already
-// there. The extension holds the plain maps and slices a parsed one does, with
-// a whole number an int, as a YAML document's is.
-func (f Field) Carry(object any) error {
-	value, err := f.take(object)
-	if err != nil {
-		return fmt.Errorf("carrier: cannot write %s as %s: %w", f.Name, f.Extension, err)
-	}
+// Move moves the field of object to its extension, replacing one already there.
+// The extension holds the parser's own type until [Field.Flatten] is called on
+// object or on one that holds it.
+func (f Field) Move(object any) {
 	_, extra := of(object)
 	if *extra == nil {
 		*extra = make(map[string]any, 1)
+	}
+	(*extra)[f.Extension] = f.take(object)
+}
+
+// Flatten writes what [Field.Move] left in the extension of object as the plain
+// maps and slices a parsed extension holds, with every carried value inside it,
+// and with a whole number an int, as a YAML document's is. One call covers the
+// whole value, so a caller makes none for the objects inside it: writing each
+// again inside the next would cost the square of how deep they are.
+func (f Field) Flatten(object any) error {
+	_, extra := of(object)
+	value, err := plain((*extra)[f.Extension])
+	if err != nil {
+		return fmt.Errorf("carrier: cannot write %s as %s: %w", f.Name, f.Extension, err)
 	}
 	(*extra)[f.Extension] = value
 	return nil
@@ -224,15 +234,12 @@ func field[T parser.OAS3Document | parser.Server | parser.Tag | parser.Response 
 	return Field{
 		Object: object, Name: name, Extension: extension, Holds: holds,
 		isSet: func(object any) bool { return !reflect.ValueOf(at(object.(*T))).Elem().IsZero() },
-		take: func(object any) (any, error) {
+		take: func(object any) any {
 			held := at(object.(*T))
-			value, err := plain(*held)
-			if err != nil {
-				return nil, err
-			}
+			value := *held
 			var none V
 			*held = none
-			return value, nil
+			return value
 		},
 		give: func(object, value any) error {
 			read, err := parser.DecodeObject[T](map[string]any{name: value})
@@ -295,7 +302,7 @@ func Walk(mt *parser.MediaType, base string, visit func(path string, part Part) 
 		return
 	}
 	w := &walk{visit: visit}
-	w.carried(mt, base)
+	w.carried(mt, base, false)
 	w.nested(mt.Encoding, mt.ItemEncoding, mt.PrefixEncoding, base, false)
 }
 
@@ -307,8 +314,9 @@ type walk struct {
 }
 
 // carried visits what the extensions of object, a media type or an encoding,
-// hold.
-func (w *walk) carried(object any, base string) bool {
+// hold. inside says object is part of a carried value, which is written again
+// with everything in it.
+func (w *walk) carried(object any, base string, inside bool) bool {
 	fields, extra := of(object)
 	if len(*extra) == 0 {
 		return false
@@ -346,10 +354,15 @@ func (w *walk) carried(object any, base string) bool {
 		if !changed {
 			continue
 		}
-		if value, err := f.take(held); err == nil {
-			(*extra)[f.Extension] = value
-			wrote = true
+		written := f.take(held)
+		if !inside {
+			var err error
+			if written, err = plain(written); err != nil {
+				continue
+			}
 		}
+		(*extra)[f.Extension] = written
+		wrote = true
 	}
 	return wrote
 }
@@ -409,7 +422,7 @@ func (w *walk) encoding(enc *parser.Encoding, path string, inside bool) bool {
 	if inside && len(enc.Headers) > 0 {
 		changed = w.visit(path+".headers", Part{Headers: enc.Headers})
 	}
-	changed = w.carried(enc, path) || changed
+	changed = w.carried(enc, path, inside) || changed
 	if !nests(enc) {
 		return changed
 	}

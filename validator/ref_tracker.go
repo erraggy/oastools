@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -404,6 +405,14 @@ func (rt *refTracker) trackContentRefs(content map[string]*parser.MediaType, id 
 				rt.trackHeaderRefs(header, id)
 			}
 		}
+		// The same fields where a version below 3.2 carries them.
+		carrier.Walk(mt, "", func(_ string, part carrier.Part) bool {
+			rt.trackSchemaRefs(part.Schema, operationReferrer(id))
+			for _, header := range part.Headers {
+				rt.trackHeaderRefs(header, id)
+			}
+			return false
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -239,6 +240,7 @@ func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, prefix st
 		// defaultMapping (OAS 3.2+) keeps its target alive exactly as a mapping
 		// value does; omitting it would let pruning delete the fallback schema.
 		*refs = appendDiscriminatorTargetNames(*refs, schema.Discriminator.DefaultMapping, prefix)
+		*refs = appendDiscriminatorTargetNames(*refs, carrier.DefaultMapping(schema.Discriminator), prefix)
 	}
 }
 

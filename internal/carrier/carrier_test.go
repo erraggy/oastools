@@ -110,6 +110,11 @@ var encodingWithRef = map[string]any{
 
 func key(f Field) string { return f.Object + " " + f.Name }
 
+func carry(f Field, object any) error {
+	f.Move(object)
+	return f.Flatten(object)
+}
+
 func TestLiftAndCarryAreInverse(t *testing.T) {
 	for _, object := range objects() {
 		for _, f := range FieldsOf(object) {
@@ -126,7 +131,7 @@ func TestLiftAndCarryAreInverse(t *testing.T) {
 				assert.True(t, f.IsSet(object))
 				assert.Nil(t, *extra)
 
-				require.NoError(t, f.Carry(object))
+				require.NoError(t, carry(f, object))
 				assert.False(t, f.IsSet(object))
 				assert.Equal(t, map[string]any{f.Extension: value}, *extra)
 			})
@@ -294,14 +299,14 @@ func TestLiftLeavesWhatItCannotRead(t *testing.T) {
 // A schema is written with the kinds of value a parse of it would hold.
 func TestCarryKeepsTheKindOfEachValue(t *testing.T) {
 	mt := &oas.MediaType{ItemSchema: &oas.Schema{Enum: []any{1, "1", 1.5, true, nil, uint64(math.MaxUint64), "2020-01-01", math.Inf(1)}}}
-	require.NoError(t, mediaTypeFields[0].Carry(mt))
+	require.NoError(t, carry(mediaTypeFields[0], mt))
 	assert.Equal(t, map[string]any{"enum": []any{1, "1", 1.5, true, nil, uint64(math.MaxUint64), "2020-01-01", math.Inf(1)}},
 		mt.Extra["x-item-schema"])
 
 	empty := &oas.Encoding{Encoding: map[string]*oas.Encoding{}, PrefixEncoding: []*oas.Encoding{}}
 	for _, f := range encodingFields {
 		if f.IsSet(empty) {
-			require.NoError(t, f.Carry(empty))
+			require.NoError(t, carry(f, empty))
 		}
 	}
 	assert.Equal(t, map[string]any{"x-encoding": map[string]any{}, "x-prefix-encoding": []any{}}, empty.Extra)
@@ -310,9 +315,8 @@ func TestCarryKeepsTheKindOfEachValue(t *testing.T) {
 // The YAML writer panics on such a schema, and a conversion reports it.
 func TestCarryRefusesASchemaThatCannotBeWritten(t *testing.T) {
 	mt := &oas.MediaType{ItemSchema: &oas.Schema{Extra: map[string]any{"type": "object"}}}
-	err := mediaTypeFields[0].Carry(mt)
+	err := carry(mediaTypeFields[0], mt)
 	assert.EqualError(t, err, `carrier: cannot write itemSchema as x-item-schema: cannot have key "type" in inlined map: conflicts with struct field`)
-	assert.True(t, mediaTypeFields[0].IsSet(mt))
 }
 
 func TestWalkOfAPlainMediaTypeAllocatesNothing(t *testing.T) {

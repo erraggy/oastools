@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -478,6 +479,15 @@ func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path string) {
 			c.collectHeaderRefs(header, headersPath+"."+name, parser.OASVersion300)
 		}
 	}
+
+	// The same fields where a version below 3.2 carries them
+	carrier.Walk(mt, path, func(at string, part carrier.Part) bool {
+		c.collectSchemaRefs(part.Schema, at)
+		for name, header := range part.Headers {
+			c.collectHeaderRefs(header, at+"."+name, parser.OASVersion300)
+		}
+		return false
+	})
 }
 
 // collectLinkRefs collects references from a link.
@@ -614,6 +624,10 @@ func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path string) {
 		if schema.Discriminator.DefaultMapping != "" {
 			c.addRef(schema.Discriminator.DefaultMapping,
 				path+".discriminator.defaultMapping", RefTypeSchema)
+		}
+		// And where a version below 3.2 carries it.
+		if name := carrier.DefaultMapping(schema.Discriminator); name != "" {
+			c.addRef(name, path+".discriminator.x-default-mapping", RefTypeSchema)
 		}
 	}
 }

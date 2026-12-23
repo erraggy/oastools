@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -692,6 +693,9 @@ func rewriteSchemaRefsRecursive(schema *parser.Schema, renames map[string]string
 		// mapping without it leaves the fallback target dangling after a rename.
 		if newValue, ok := lookupRenamedMappingValue(schema.Discriminator.DefaultMapping, renames); ok {
 			schema.Discriminator.DefaultMapping = newValue
+		}
+		if newValue, ok := lookupRenamedMappingValue(carrier.DefaultMapping(schema.Discriminator), renames); ok {
+			carrier.SetDefaultMapping(schema.Discriminator, newValue)
 		}
 	}
 }
