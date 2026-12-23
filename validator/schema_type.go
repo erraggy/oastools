@@ -38,8 +38,8 @@ const typeNameFile = "file"
 const maxTypeEntriesChecked = 8
 
 // validateSchemaType reports a Schema Object's `type` that is not the name of a
-// type or, from OAS 3.1, a list of names without repeats. depth is 0 for a schema
-// that no other schema holds.
+// type or, at OAS 2.0 and from OAS 3.1, a list of names without repeats. depth is 0
+// for a schema that no other schema holds.
 //
 // OAS 3.0 gives two of these rules a wording of its own: "null" is reported by
 // validateSchemaTypeConstraints, and a list is not looked into here (#792).
@@ -82,12 +82,7 @@ func (v *Validator) validateSchemaType(schema *parser.Schema, path string, depth
 // validateTypeList checks a `type` written as a list, which a document built in
 // Go may hold as a []string.
 func validateTypeList[T any](v *Validator, list []T, path string, result *ValidationResult) {
-	switch {
-	case isOAS30x(v.oasVersion):
-		return
-	case v.oasVersion == parser.OASVersion20:
-		v.addTypeError(result, path+".type",
-			`"type" is a list, which OpenAPI 2.0 does not support; it must be the name of one type`, nil, "#schema-object")
+	if isOAS30x(v.oasVersion) {
 		return
 	}
 

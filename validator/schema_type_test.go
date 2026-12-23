@@ -112,16 +112,13 @@ components:
 }
 
 func TestTypeAtEveryOAS2Position(t *testing.T) {
-	const list = `"type" is a list, which OpenAPI 2.0 does not support; it must be the name of one type`
 	assert.Equal(t, map[string]string{
 		"definitions.Unknown.type":                      notJSONType,
 		"definitions.Number.type":                       `"type" is 5; it must be the name of a type`,
-		"definitions.List.type":                         list,
 		"definitions.Tuple.items[1].type":               notJSONType,
 		"definitions.Tuple.additionalItems.type":        notJSONType,
 		"definitions.Nested.properties.p.type":          notJSONType,
 		"definitions.Nested.properties.file.type":       `"file" is not a type here; it must be one of: array, boolean, integer, null, number, object, string`,
-		"definitions.Nested.additionalProperties.type":  list,
 		"definitions.Nested.allOf[0].items.type":        notJSONType,
 		"parameters.Body.schema.type":                   notJSONType,
 		"parameters.Query.type":                         notOAS2Item,
@@ -130,7 +127,6 @@ func TestTypeAtEveryOAS2Position(t *testing.T) {
 		"responses.R.headers.X-Object.type":             `"object" is not a type here; it must be one of: array, boolean, integer, number, string`,
 		"responses.R.headers.X-List.items.type":         notOAS2Item,
 		"paths./p.parameters[0].type":                   notOAS2Item,
-		"paths./p.post.parameters[0].schema.type":       list,
 		"paths./p.put.parameters[0].schema.type":        `"type" is "file", which a body parameter may not have; send a file with a parameter that has in: formData`,
 		"paths./f.post.parameters[1].type":              `"type" is "file", which only a parameter with in: formData may have`,
 		"paths./f.post.parameters[2].type":              `"object" is not a type here; it must be one of: array, boolean, file, integer, number, string`,
@@ -145,7 +141,6 @@ definitions:
   Download: {type: file}
   Unknown: {type: strang}
   Number: {type: 5}
-  List: {type: [string, "null"]}
   BesideRef: {$ref: '#/definitions/Known', type: strang}
   Tuple:
     type: array
@@ -154,7 +149,7 @@ definitions:
   Nested:
     type: object
     properties: {p: {type: strang}, file: {type: file}}
-    additionalProperties: {type: [strang]}
+    additionalProperties: {type: string}
     allOf: [{type: array, items: {type: strang}}]
 parameters:
   Body: {name: b, in: body, schema: {type: strang}}
@@ -173,7 +168,7 @@ paths:
       - {name: q, in: query, type: strang}
     post:
       parameters:
-        - {name: b, in: body, schema: {type: [string]}}
+        - {name: b, in: body, schema: {type: string}}
       responses: {"200": {description: ok, schema: {$ref: '#/definitions/Download'}}}
     put:
       parameters:
@@ -345,6 +340,40 @@ paths: {}
 components:
   schemas:
     S: {type: object, patternProperties: {a: {type: strang}}}
+`))
+}
+
+// OAS 2.0 takes `type` from JSON Schema draft 4, which allows a list, and holds
+// each entry to the rules a single name has.
+func TestTypeListAtOAS2(t *testing.T) {
+	const notHere = ` is not a type here; it must be one of: array, boolean, integer, null, number, object, string`
+	assert.Equal(t, map[string]string{
+		"definitions.Unknown.type[1]":                notJSONType,
+		"definitions.Number.type[0]":                 `"type" lists 5; each entry must be the name of a type`,
+		"definitions.ListsNull.type[1]":              `"type" lists null; each entry must be the name of a type. To admit null, write it in quotes: "null"`,
+		"definitions.Twice.type[1]":                  `"type" lists "string" more than once; remove the repeat`,
+		"definitions.File.type[0]":                   `"file"` + notHere,
+		"definitions.Nested.properties.p.type[0]":    notJSONType,
+		"paths./p.post.parameters[0].schema.type[0]": notJSONType,
+		"paths./p.post.responses.200.schema.type[1]": notJSONType,
+	}, errorsAt(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+definitions:
+  Nullable: {type: [string, "null"]}
+  OnlyNull: {type: "null"}
+  One: {type: [string]}
+  Unknown: {type: [string, strang]}
+  Number: {type: [5]}
+  ListsNull: {type: [string, null]}
+  Twice: {type: [string, string]}
+  File: {type: [file]}
+  Nested: {properties: {p: {type: [strang]}, q: {type: [integer, "null"]}}}
+paths:
+  /p:
+    post:
+      parameters:
+        - {name: b, in: body, schema: {type: [strang]}}
+      responses: {"200": {description: ok, schema: {type: [string, strang]}}}
 `))
 }
 

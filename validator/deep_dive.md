@@ -754,7 +754,7 @@ components:
 |--------|-------|------|
 | Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | Each name at most once |
 | Schema Object, OAS 3.0 | The same without `null` | Not covered by this rule |
-| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema` | Error |
+| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema` | Each name at most once |
 | OAS 2.0 Parameter (not `in: body`), Header and Items Object | `array`, `boolean`, `integer`, `number`, `string`, and `file` for a parameter with `in: formData` | Error |
 
 - Before OAS 3.1 a `type` beside a `$ref` is ignored, as everything beside one is

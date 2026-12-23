@@ -43,9 +43,9 @@
 // the rule is positional independence: a Schema Object is validated wherever it
 // appears, under every keyword that holds one in the document's version.
 //
-// A type must name a type the version has. From OAS 3.1 it may be a list of names
-// without repeats. The type an OAS 2.0 Parameter, Header or Items Object carries
-// itself is checked against the names that object allows.
+// A type must name a type the version has. At OAS 2.0 and from OAS 3.1 it
+// may be a list of names without repeats. The type an OAS 2.0 Parameter, Header or
+// Items Object carries itself is one name, and is checked against the names that object allows.
 //
 // The rules a Parameter, Header or Response Object satisfies on its own (its
 // required fields, schema or content and not both, one content entry, a style its
