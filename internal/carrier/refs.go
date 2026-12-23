@@ -2,6 +2,7 @@ package carrier
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/erraggy/oastools/internal/docpath"
@@ -42,6 +43,9 @@ type Ref struct {
 	// MediaType is the key of the media type inside the carried value that holds
 	// the reference, and "" when only the one carrying the value does.
 	MediaType string
+	// Carried is the field whose extension holds the reference: the outermost,
+	// where one carried value is inside another.
+	Carried *Field
 
 	base string
 	at   *docpath.Path
@@ -59,7 +63,9 @@ func (r Ref) Path() string { return r.at.Under(r.base) }
 // every other key as it was. The maps and lists on the way to it are copied and
 // not written to, since another document may hold them too. What is reached
 // through one carried value, at any depth and through other carried values, is
-// read once. Keys are visited in sorted order.
+// read once. Keys are visited in sorted order. A value built in Go that holds
+// itself or shares its maps is read in bounded time, and then some of the
+// references in it are visited at one of the places they are reached from.
 //
 // A reference in the fields themselves is not visited.
 //
@@ -103,9 +109,80 @@ type refWalk struct {
 	whole       bool
 	beside      string
 	mediaType   string
+	carried     *Field
 	// seen holds the encodings that nest others, which one built in Go may do
 	// in a loop.
 	seen map[*parser.Encoding]bool
+	bound
+}
+
+// walkCycleDepth is how many schemas and encodings deep a walk goes before it
+// records what it is inside, to end a cycle. Depth alone ends nothing.
+const walkCycleDepth = 1000
+
+// walkBudget is how many schemas and encodings a walk reads before it remembers
+// them. A parsed value is a tree, where remembering is pure cost, so only one
+// built in Go that shares its maps is read this far twice over. It is a variable
+// so a test can lower it.
+var walkBudget = 1 << 16
+
+// bound ends a walk over a value that holds itself, and keeps one over a value
+// that shares its maps from reading each once for every way to it. Every way round
+// a cycle, and every branching that repeats, goes through a schema or an encoding,
+// so those are what it counts.
+type bound struct {
+	reads, depth int
+	// inside holds the maps being read past walkCycleDepth or walkBudget, and
+	// read what each one came to that was read past walkBudget.
+	inside map[mapAs]bool
+	read   map[mapAs]outcome
+}
+
+// mapAs is one map, by address, read as a schema or as an encoding.
+type mapAs struct {
+	at       uintptr
+	encoding bool
+}
+
+// outcome is what a reader returned.
+type outcome struct {
+	value   any
+	changed bool
+}
+
+// bounded reads held. Past the budget a map read before is not read again: it is
+// replaced as it was the first time, and visit is not called for it. A map met
+// inside itself is left as it is.
+func (w *refWalk) bounded(held map[string]any, encoding bool, read func(w *refWalk, held map[string]any) (any, bool)) (any, bool) {
+	w.reads++
+	w.depth++
+	defer func() { w.depth-- }()
+	if w.depth <= walkCycleDepth && w.reads <= walkBudget {
+		return read(w, held)
+	}
+	key := mapAs{reflect.ValueOf(held).Pointer(), encoding}
+	if w.inside[key] {
+		// Going round again at each branch would double the reads at every
+		// level, so what is read from here on is remembered.
+		w.reads = max(w.reads, walkBudget)
+		return held, false
+	}
+	if before, ok := w.read[key]; ok {
+		return before.value, before.changed
+	}
+	if w.inside == nil {
+		w.inside = make(map[mapAs]bool)
+	}
+	w.inside[key] = true
+	value, changed := read(w, held)
+	delete(w.inside, key)
+	if w.reads >= walkBudget {
+		if w.read == nil {
+			w.read = make(map[mapAs]outcome)
+		}
+		w.read[key] = outcome{value, changed}
+	}
+	return value, changed
 }
 
 // own visits the values in the extensions of object.
@@ -120,6 +197,7 @@ func (w *refWalk) own(object any) {
 		if mt, ok := object.(*parser.MediaType); ok && f.Holds == Schema && mt.Schema != nil {
 			w.beside = mt.Schema.Ref
 		}
+		w.carried = f
 		w.member(&held, f.Extension, f.read())
 		w.beside = ""
 	}
@@ -285,7 +363,7 @@ func (w *refWalk) ref(v any, kind RefKind) (any, bool) {
 	if !ok || value == "" {
 		return v, false
 	}
-	r := Ref{Kind: kind, Value: value, Schema: w.in, MediaType: w.mediaType, base: w.base, at: &w.at}
+	r := Ref{Kind: kind, Value: value, Schema: w.in, MediaType: w.mediaType, Carried: w.carried, base: w.base, at: &w.at}
 	if kind == SchemaRef && w.whole {
 		r.Whole, r.Beside = true, w.beside
 	}
@@ -328,6 +406,10 @@ func (w *refWalk) schema(v any) (any, bool) {
 	if !ok {
 		return v, false
 	}
+	return w.bounded(held, false, (*refWalk).schemaObject)
+}
+
+func (w *refWalk) schemaObject(held map[string]any) (any, bool) {
 	e := entries{m: held}
 	w.refOf(&e, SchemaRef)
 	w.whole = false
@@ -363,6 +445,10 @@ func (w *refWalk) encoding(v any) (any, bool) {
 	if !ok {
 		return v, false
 	}
+	return w.bounded(held, true, (*refWalk).encodingObject)
+}
+
+func (w *refWalk) encodingObject(held map[string]any) (any, bool) {
 	e := entries{m: held}
 	w.member(&e, "headers", named((*refWalk).header))
 	w.fields(&e, encodingFields)

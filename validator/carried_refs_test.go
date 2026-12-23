@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/stacktest"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -93,10 +94,58 @@ components:
 	}
 	const (
 		content = "paths./a.get.responses.200.content.multipart/mixed."
-		where   = " does not resolve to a location in the document; the extension holding it carries an OAS 3.2 field, where that is an error"
+		where   = " does not resolve to a location in the document; "
+		schema  = "x-item-schema is the name a conversion from OAS 3.2 carries itemSchema under, and in itemSchema the reference would be an error"
+		enc     = "x-item-encoding is the name a conversion from OAS 3.2 carries itemEncoding under, and in itemEncoding the reference would be an error"
 	)
 	assert.Equal(t, map[string]string{
-		content + "x-item-schema.properties.p":  "$ref '#/components/schemas/Gone'" + where,
-		content + "x-item-encoding.headers.X-H": "$ref '#/components/headers/Gone'" + where,
+		content + "x-item-schema.properties.p":  "$ref '#/components/schemas/Gone'" + where + schema,
+		content + "x-item-encoding.headers.X-H": "$ref '#/components/headers/Gone'" + where + enc,
 	}, got)
+}
+
+// From 3.2 on nothing is carried, so an extension with such a name is its
+// author's, whatever it holds.
+func TestRefsInAnAuthorsExtensionAreNotCheckedAt32(t *testing.T) {
+	const spec = `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      description: d
+      responses:
+        "200":
+          description: ok
+          content:
+            multipart/mixed:
+              schema: {type: string}
+              x-item-schema: {$ref: '#/components/schemas/Gone'}
+              x-item-encoding: {headers: {X-H: {$ref: '#/components/headers/Gone'}}}
+`
+	for version, warnings := range map[string]int{"3.0.3": 2, "3.1.2": 2, "3.2.0": 0, "3.2.1": 0} {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(strings.Replace(spec, "3.2.0", version, 1))))
+		require.NoError(t, err)
+		result, err := ValidateWithOptions(WithParsed(*parsed), WithIncludeWarnings(true))
+		require.NoError(t, err)
+		assert.Empty(t, result.Errors, version)
+		assert.Len(t, result.Warnings, warnings, version)
+	}
+}
+
+// An extension of a document built in Go may hold itself.
+func TestValidateEndsOnACarriedValueInsideItself(t *testing.T) {
+	stacktest.Run(t, 16*stacktest.Small, func(t *testing.T) {
+		loop := map[string]any{"type": "object"}
+		loop["properties"] = map[string]any{"a": loop, "b": loop, "gone": map[string]any{"$ref": "#/components/schemas/Gone"}}
+		doc := &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+			Components: &parser.Components{RequestBodies: map[string]*parser.RequestBody{
+				"b": {Content: map[string]*parser.MediaType{"a/b": {Extra: map[string]any{"x-item-schema": loop}}}},
+			}},
+		}
+		result, err := New().ValidateParsed(parser.ParseResult{Document: doc, Version: "3.1.0", OASVersion: parser.OASVersion310})
+		require.NoError(t, err)
+		assert.True(t, result.Valid)
+	})
 }

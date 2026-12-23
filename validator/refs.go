@@ -348,8 +348,9 @@ func (v *Validator) validateContentRefs(content map[string]*parser.MediaType, pa
 }
 
 // validateMediaTypeRefs validates the refs in a media type, its encoding
-// headers included. A reference inside an extension that carries an OAS 3.2 field
-// is a warning, since the value of an extension is its author's.
+// headers included. Below 3.2 a reference inside an extension with the name a
+// conversion from 3.2 gives a field is a warning, since the extension may be its
+// author's own. At 3.2 it always is, and is not looked into.
 func (v *Validator) validateMediaTypeRefs(mt *parser.MediaType, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if mt == nil {
 		return
@@ -366,11 +367,12 @@ func (v *Validator) validateMediaTypeRefs(mt *parser.MediaType, path string, val
 		}
 	}
 	v.validateExampleRefs(mt.Examples, path, validRefs, result, baseURL)
-	if carrier.Carries(mt) {
+	if oas32FieldGateApplies(v.oasVersion) && carrier.Carries(mt) {
 		carrier.Refs(mt, path, func(r carrier.Ref) string {
 			if r.Kind != carrier.MappingRef && pathutil.IsLocalPointerRef(r.Value) && !validRefs.resolves(r.Value) {
 				v.addWarning(result, r.Path(),
-					fmt.Sprintf("$ref '%s' does not resolve to a location in the document; the extension holding it carries an OAS 3.2 field, where that is an error", r.Value),
+					fmt.Sprintf("$ref '%s' does not resolve to a location in the document; %s is the name a conversion from OAS 3.2 carries %s under, and in %s the reference would be an error",
+						r.Value, r.Carried.Extension, r.Carried.Name, r.Carried.Name),
 					withSpecRef(baseURL),
 					withField("$ref"),
 					withValue(r.Value),

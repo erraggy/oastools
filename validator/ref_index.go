@@ -2,7 +2,9 @@ package validator
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 
 	"go.yaml.in/yaml/v4"
 
@@ -105,11 +107,17 @@ func writtenTree(doc any) (tree any, err error) {
 			tree, err = nil, fmt.Errorf("cannot encode document: %v", r)
 		}
 	}()
-	if data, jsonErr := json.Marshal(doc); jsonErr == nil {
+	data, err := json.Marshal(doc)
+	if err == nil {
 		err = json.Unmarshal(data, &tree)
 		return tree, err
 	}
-	data, err := yaml.Marshal(doc)
+	// A value that holds itself, as only one built in Go can. JSON ends on it with
+	// an error, where the YAML encoder overflows its stack.
+	if value, ok := errors.AsType[*json.UnsupportedValueError](err); ok && value.Value.Kind() != reflect.Float32 && value.Value.Kind() != reflect.Float64 {
+		return nil, err
+	}
+	data, err = yaml.Marshal(doc)
 	if err != nil {
 		return nil, err
 	}
