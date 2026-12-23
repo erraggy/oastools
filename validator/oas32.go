@@ -15,7 +15,9 @@ package validator
 import (
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/erraggy/oastools/internal/fieldrules"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -37,13 +39,6 @@ func (v *Validator) oas32Ref(anchor string) string {
 	}
 	return oas32SpecRef + anchor
 }
-
-// xmlNodeTypes is the closed set `nodeType` accepts.
-// https://spec.openapis.org/oas/v3.2.0.html#xml-node-type
-//
-// Its default is not modeled: the default depends on the enclosing Schema Object,
-// which an XML Object cannot see.
-var xmlNodeTypes = []string{"element", "attribute", "text", "cdata", "none"}
 
 // =============================================================================
 // Parameter Object: in: "querystring"
@@ -215,9 +210,9 @@ func (v *Validator) validateXMLNodeType(schema *parser.Schema, path string, resu
 		return
 	}
 
-	if !slices.Contains(xmlNodeTypes, schema.XML.NodeType) {
+	if !slices.Contains(fieldrules.XMLNodeTypes, schema.XML.NodeType) {
 		v.addError(result, xmlPath,
-			fmt.Sprintf("Invalid XML nodeType %q; must be one of element, attribute, text, cdata, none", schema.XML.NodeType),
+			fmt.Sprintf("Invalid XML nodeType %q; must be one of %s", schema.XML.NodeType, strings.Join(fieldrules.XMLNodeTypes, ", ")),
 			withSpecRef(v.oas32Ref("#xml-node-type")),
 			withField("nodeType"),
 			withValue(schema.XML.NodeType),

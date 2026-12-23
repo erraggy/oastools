@@ -2,8 +2,8 @@ package validator
 
 import (
 	"fmt"
-	"strings"
 
+	"github.com/erraggy/oastools/internal/fieldrules"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -15,8 +15,7 @@ import (
 //     reference, so a value is refused only when no URI reference could spell it.
 //     That is [stringutil.IsValidURIReference], not [stringutil.IsValidURL], whose
 //     host rule for http and https would refuse "http:relative".
-//   - $self, from 3.2. It is the document's base URI, so it also may not carry a
-//     fragment (RFC 3986 section 5.1.1; the schema asserts `^[^#]*$`).
+//   - $self, from 3.2, whose rule is [fieldrules.SelfFault]'s.
 //
 // Below the version that introduced a field, whether it may appear at all is the
 // version gate's question ([Validator.validateOAS32FieldsNotYetIntroduced]), so its
@@ -38,20 +37,7 @@ func (v *Validator) validateOAS3RootURIs(doc *parser.OAS3Document, result *Valid
 	if doc.Self == "" || (v.oasVersion.IsValid() && v.oasVersion < parser.OASVersion320) {
 		return
 	}
-	switch {
-	case !stringutil.IsValidURIReference(doc.Self):
-		v.addError(result, "$self",
-			fmt.Sprintf("$self must be a URI reference (RFC 3986), but %q is not one", doc.Self),
-			withSpecRef(ref),
-			withField("$self"),
-			withValue(doc.Self),
-		)
-	case strings.Contains(doc.Self, "#"):
-		v.addError(result, "$self",
-			fmt.Sprintf("$self must not contain a fragment, but %q does: it is the document's base URI", doc.Self),
-			withSpecRef(ref),
-			withField("$self"),
-			withValue(doc.Self),
-		)
+	if fault := fieldrules.SelfFault(doc.Self); fault != "" {
+		v.addError(result, "$self", fault, withSpecRef(ref), withField("$self"), withValue(doc.Self))
 	}
 }

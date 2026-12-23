@@ -4,7 +4,7 @@
 // carries because it already holds the parameter lists it needs.
 //
 // Every rule here is stated from 3.0. What 3.2 alone states is in oas32.go, and
-// the exclusions themselves are tabulated in mutual_exclusions.go, each citing
+// the exclusions themselves are tabulated in internal/fieldrules, each citing
 // the object that states it.
 //
 // Citations resolve against the document's own version through
@@ -13,18 +13,19 @@
 package validator
 
 import (
+	"fmt"
 	"strconv"
 
+	"github.com/erraggy/oastools/internal/fieldrules"
 	"github.com/erraggy/oastools/parser"
 )
 
 // oas3TraversalApplies reports whether the traversal-driven OAS 3.x rules apply.
 //
 // 3.0 is the floor because rules the walk carries are stated from there, among
-// them example/examples and value/externalValue (see [mediaTypeExclusions] and
-// [exampleExclusions]). A narrower walk would leave those unreachable at the
-// versions stating them. Each rule carries its own version, so the walk's reach
-// is not any rule's reach.
+// them example/examples and value/externalValue (see [fieldrules.Exclusion]). A
+// narrower walk would leave those unreachable at the versions stating them. Each
+// rule carries its own version, so the walk's reach is not any rule's reach.
 //
 // The walk is not free: it builds a JSON path per operation, response and media
 // type it passes. An unrecognized version counts as in scope, so a document the
@@ -224,12 +225,25 @@ func paramNeedsPath(param *parser.Parameter) bool {
 		(param != nil && param.In == parser.ParamInQueryString)
 }
 
+// reportExclusions reports each pair of fields that object holds and that exclude
+// each other. object points to one of the parser's types.
+func (v *Validator) reportExclusions(object any, path string, result *ValidationResult) {
+	for _, rule := range fieldrules.Broken(object, v.oasVersion) {
+		v.addError(result, path,
+			fmt.Sprintf("%s must not have both %s and %s; %s requires %s to be absent",
+				rule.Object, rule.First, rule.Second, rule.First, rule.Second),
+			withSpecRef(v.specRef(rule.Anchor)),
+			withField(rule.First),
+		)
+	}
+}
+
 // =============================================================================
 // Example Object: value exclusivity
 // =============================================================================
 
 // validateExampleValueExclusivity enforces the Example Object's mutual
-// exclusions. The rules and their version scoping live in [exampleExclusions].
+// exclusions. The rules and their version scoping are [fieldrules.Broken]'s.
 func (v *Validator) validateExampleValueExclusivity(ex *parser.Example, path string, result *ValidationResult) {
 	if ex == nil {
 		return
@@ -240,15 +254,7 @@ func (v *Validator) validateExampleValueExclusivity(ex *parser.Example, path str
 		return
 	}
 
-	// Value is `any`, so an explicit `value: null` is indistinguishable from an
-	// absent key and goes unreported. Correcting that needs a presence flag on
-	// the field, which is the same model limit recorded for #452.
-	v.reportExclusions(exampleExclusions, []fieldPresence{
-		{name: fieldValue, present: ex.Value != nil},
-		{name: fieldExternalValue, present: ex.ExternalValue != ""},
-		{name: fieldDataValue, present: ex.DataValue != nil},
-		{name: fieldSerializedValue, present: ex.SerializedValue != ""},
-	}, path, result)
+	v.reportExclusions(ex, path, result)
 }
 
 func (v *Validator) visitParameterExamples(param *parser.Parameter, prefix string, result *ValidationResult) {
@@ -256,10 +262,7 @@ func (v *Validator) visitParameterExamples(param *parser.Parameter, prefix strin
 		return
 	}
 	if param.Ref == "" {
-		v.reportExclusions(parameterExclusions, []fieldPresence{
-			{name: fieldExample, present: param.Example != nil},
-			{name: fieldExamples, present: param.Examples != nil},
-		}, prefix, result)
+		v.reportExclusions(param, prefix, result)
 	}
 	for name, ex := range param.Examples {
 		v.validateExampleValueExclusivity(ex, prefix+".examples."+name, result)
@@ -272,10 +275,7 @@ func (v *Validator) visitHeaderExamples(header *parser.Header, prefix string, re
 		return
 	}
 	if header.Ref == "" {
-		v.reportExclusions(headerExclusions, []fieldPresence{
-			{name: fieldExample, present: header.Example != nil},
-			{name: fieldExamples, present: header.Examples != nil},
-		}, prefix, result)
+		v.reportExclusions(header, prefix, result)
 	}
 	for name, ex := range header.Examples {
 		v.validateExampleValueExclusivity(ex, prefix+".examples."+name, result)
@@ -360,16 +360,7 @@ func (v *Validator) visitMediaTypeExamples(mt *parser.MediaType, prefix string, 
 	if !mediaTypeNeedsVisit(mt) {
 		return
 	}
-	// An empty `encoding: {}` or `prefixEncoding: []` still writes the key, and
-	// every decode path keeps that distinct from an absent one, so presence is
-	// the nil check rather than the length.
-	v.reportExclusions(mediaTypeExclusions, []fieldPresence{
-		{name: fieldExample, present: mt.Example != nil},
-		{name: fieldExamples, present: mt.Examples != nil},
-		{name: fieldEncoding, present: mt.Encoding != nil},
-		{name: fieldPrefixEncoding, present: mt.PrefixEncoding != nil},
-		{name: fieldItemEncoding, present: mt.ItemEncoding != nil},
-	}, prefix, result)
+	v.reportExclusions(mt, prefix, result)
 
 	for name, ex := range mt.Examples {
 		v.validateExampleValueExclusivity(ex, prefix+".examples."+name, result)
@@ -408,11 +399,7 @@ func (v *Validator) visitEncodingExamples(
 	if !encodingNeedsVisit(enc) || depth > maxEncodingNestingDepth || visited[enc] {
 		return
 	}
-	v.reportExclusions(encodingExclusions, []fieldPresence{
-		{name: fieldEncoding, present: enc.Encoding != nil},
-		{name: fieldPrefixEncoding, present: enc.PrefixEncoding != nil},
-		{name: fieldItemEncoding, present: enc.ItemEncoding != nil},
-	}, prefix, result)
+	v.reportExclusions(enc, prefix, result)
 
 	for name, header := range enc.Headers {
 		v.visitHeaderExamples(header, prefix+".headers."+name, result)
