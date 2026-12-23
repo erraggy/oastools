@@ -358,6 +358,34 @@ definitions:
 `), "a schema after an ignored one")
 }
 
+// A list without a name is valid JSON Schema that nothing matches.
+func TestEmptyTypeList(t *testing.T) {
+	for _, tt := range []struct{ name, spec, path string }{
+		{"3.1", `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {type: []}
+`, "components.schemas.S.type"},
+		{"2.0", `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  S: {type: []}
+`, "definitions.S.type"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateSpec(t, tt.spec)
+			assert.Empty(t, result.Errors)
+			require.Len(t, result.Warnings, 1)
+			assert.Equal(t, tt.path, result.Warnings[0].Path)
+			assert.Equal(t, `"type" is an empty list, so no instance can match this schema`, result.Warnings[0].Message)
+			assert.Equal(t, "type", result.Warnings[0].Field)
+		})
+	}
+}
+
 // OAS 2.0 takes `type` from JSON Schema draft 4, which allows a list, and holds
 // each entry to the rules a single name has.
 func TestTypeListAtOAS2(t *testing.T) {

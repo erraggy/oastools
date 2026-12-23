@@ -84,6 +84,11 @@ func validateTypeList[T any](v *Validator, list []T, path string, result *Valida
 	if isOAS30x(v.oasVersion) {
 		return
 	}
+	if len(list) == 0 {
+		v.addSchemaWarning(result, path+".type",
+			`"type" is an empty list, so no instance can match this schema`, withField("type"))
+		return
+	}
 
 	list = list[:min(len(list), maxTypeEntriesChecked)]
 	for i, entry := range list {
