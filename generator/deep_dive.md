@@ -428,10 +428,49 @@ Tags are numbered the same way: `Pets` and `pets` give `client_pets.go` and `cli
 
 | Group | Files | Why |
 |-------|-------|-----|
-| `router`, with `WithServerRouter` | `server_router_2.go` | `server_router.go` is the router. The same holds for `middleware`, `binder`, `responses` and `stubs` |
-| `test`, `windows`, `arm64` | `client_test_2.go`, `client_windows_2.go`, `client_arm64_2.go` | `go build` leaves out a file ending in `_test.go`, and one ending in the name of another operating system or architecture |
+| `router`, with `WithServerRouter` | `server_router_2.go`, `client_router_2.go`, `types_router_2.go`, `security_enforce_router_2.go` | `server_router.go` is the router, and a group has one name for all its files. The same holds for `middleware`, `binder`, `responses` and `stubs` with their options |
+| `test`, `windows`, `arm64` | `client_test_2.go`, `client_windows_2.go`, `client_arm64_2.go`, and the same for the other kinds of file | `go build` leaves out a file ending in `_test.go`, and one ending in the name of another operating system or architecture |
 
-Every operation is generated however the output is split. One that gets no code is reported as a warning: an OAS 3.2 custom method (under `additionalOperations`), or, in a split client and in a server, an operation whose Go method name another one already has (`get_pet` and `getPet`). Generation fails if the client or the split server files hold fewer operations than the document for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
+The `oauth2_{scheme}.go` files are named the same way, from the names of the security schemes: `my-auth`, `my_auth` and `windows` give `oauth2_my_auth.go`, `oauth2_my_auth_2.go` and `oauth2_windows_2.go`. The Go names of the second scheme get a number too: its client is `MyAuth2OAuth2Client`.
+
+The generator writes its files and deletes none. A file that has another name than it had in an earlier run leaves the earlier one behind, and the package may stop building because both declare the same methods. Before regenerating into a directory after an upgrade, or after changing tags, paths, operationIds, security schemes or split settings, delete the old files:
+
+```bash
+# client_linux.go of an earlier version declares what client_linux_2.go does now
+rm -f ./client/client_*.go ./client/server_*.go ./client/types_*.go ./client/oauth2_*.go ./client/security_enforce_*.go
+oastools generate --client --max-ops-per-file 2 -o ./client -p api openapi.yaml
+```
+
+### Which Operations Get Code
+
+A client and a server have a method for every operation under `paths` whose method the document's OAS version defines, however the output is split. The ones that get none are reported as warnings, so `WithStrictMode(true)` and `--strict` fail on them:
+
+| Left out | Reported at |
+|----------|-------------|
+| An entry of `additionalOperations` (OAS 3.2) | `paths./a.additionalOperations.PURGE` |
+| In a split client and in a server, an operation whose Go method name another one already has (`get_pet` and `getPet`) | `paths./b.get` |
+| What is behind a path item `$ref` that names another document, no path item under `paths` or `components.pathItems`, or a path item that leads back to it | `paths./c` |
+| In a path item a `$ref` names, an operation for a method that is also written beside the `$ref` | `paths./d` |
+
+Generation fails if the client or the split server files hold fewer operations for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
+
+A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of them too, and the operations beside it are kept. An operation reached from two paths has its `operationId` at the first, by path, and is named after its path at the others, which an info message says:
+
+```yaml
+paths:
+  /a: {$ref: '#/components/pathItems/Item'}    # client.GetItem
+  /b: {$ref: '#/components/pathItems/Item'}    # client.GetB
+components:
+  pathItems:
+    Item:
+      get: {operationId: getItem}
+```
+
+The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`.
+
+Nothing is generated from the operations under `webhooks`, and no warning says so: they are requests the API sends, not ones it receives.
+
+A document built in Go may leave its `OASVersion` empty. It is then read as the version of the `ParseResult` that holds it, and as 3.0 when that has none either, which decides whether its `QUERY` operations get code.
 
 ### Advanced Security Features
 
@@ -443,9 +482,9 @@ Beyond basic authentication helpers, the generator supports advanced security sc
 
 **Credential Management** generates a `CredentialProvider` interface with built-in implementations for memory storage, environment variables, and credential chains.
 
-**Security Enforcement** generates server-side middleware for validating security requirements on incoming requests.
+**Security Enforcement** generates a `SecurityValidator` that checks that a scheme an operation lists is among those a server configures. `OperationSecurity` holds each operation that has a generated method and a security requirement, `QUERY` operations (OAS 3.2) included.
 
-**OpenID Connect Discovery** generates clients for OIDC `.well-known` endpoint discovery and auto-configuration.
+**OpenID Connect Discovery** generates clients for OIDC `.well-known` endpoint discovery and auto-configuration. `DefaultOIDCDiscoveryURL` is the URL of the first `openIdConnect` scheme by name. A warning names each other scheme with another URL, which is passed to `NewOIDCDiscoveryClient` instead.
 
 [↑ Back to top](#top)
 
@@ -1257,7 +1296,7 @@ func main() {
         generator.WithFilePath("api.yaml"),
         generator.WithPackageName("api"),
         generator.WithServer(true),
-        generator.WithSecurityEnforce(true),  // Generate enforcement middleware
+        generator.WithSecurityEnforce(true),  // Generate SecurityValidator
     )
     if err != nil {
         log.Fatal(err)
@@ -1278,25 +1317,27 @@ type SecurityRequirement struct {
     Scopes []string
 }
 
-// OperationSecurityRequirements maps operation IDs to their security requirements.
-var OperationSecurityRequirements = map[string][]SecurityRequirement{
-    "listUsers":   {{Scheme: "bearerAuth", Scopes: []string{"read"}}},
-    "createUser":  {{Scheme: "bearerAuth", Scopes: []string{"write"}}},
-    "adminAction": {{Scheme: "bearerAuth", Scopes: []string{"admin"}}},
+// OperationSecurity maps the name of each operation's Go method to its security requirements.
+var OperationSecurity = map[string][]SecurityRequirement{
+    "AdminAction": {{Scheme: "bearerAuth", Scopes: []string{"admin"}}},
+    "CreateUser":  {{Scheme: "bearerAuth", Scopes: []string{"write"}}},
+    "ListUsers":   {{Scheme: "bearerAuth", Scopes: []string{"read"}}},
 }
 
-// SecurityValidator validates security requirements for requests.
-type SecurityValidator struct {
-    // TokenValidator validates bearer tokens.
-    TokenValidator func(token string, scopes []string) error
-    // APIKeyValidator validates API keys.
-    APIKeyValidator func(key string) error
-}
+// ConfigureScheme says that a scheme is available, with these scopes.
+func (v *SecurityValidator) ConfigureScheme(scheme string, scopes ...string)
 
-// RequireSecurityMiddleware returns HTTP middleware that enforces security.
-func RequireSecurityMiddleware(validator *SecurityValidator) func(http.Handler) http.Handler {
-    // Implementation validates security per-operation
-}
+// ValidateOperation returns an error when none of the schemes listed for an
+// operation is configured with the scopes it needs.
+func (v *SecurityValidator) ValidateOperation(operationID string) error
+```
+
+One configured scheme is enough for `ValidateOperation`, also where the document requires two together:
+
+```yaml
+security:
+  - apiKey: []      # both are required, and ValidateOperation accepts either
+    clientId: []
 ```
 
 ### High-Performance Generation with Pre-Parsed Documents

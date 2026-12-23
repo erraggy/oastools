@@ -111,9 +111,9 @@
 //
 // Generated enforcement code includes:
 //   - SecurityRequirement struct
-//   - OperationSecurityRequirements map
-//   - SecurityValidator for request validation
-//   - RequireSecurityMiddleware for enforcement
+//   - OperationSecurity map, keyed by the name of the operation's Go method
+//   - SecurityValidator, whose ValidateOperation says whether a scheme the
+//     operation lists is configured
 //
 // # OpenID Connect Discovery
 //
@@ -129,7 +129,7 @@
 // Generated OIDC code includes:
 //   - OIDCConfiguration struct
 //   - OIDCDiscoveryClient for .well-known discovery
-//   - NewOAuth2ClientFromOIDC() helper
+//   - GetOAuth2ConfigFromOIDC() helper
 //
 // # File Splitting for Large APIs
 //
@@ -155,6 +155,16 @@
 // are split into chunks ordered by operationId, each named after the first
 // letters of its first and last operationId. A group whose file name is taken
 // gets a number: two chunks from g to g are client_g.go and client_g_2.go.
+//
+// Files of an earlier run are not deleted. Delete them before regenerating
+// when their names may have changed, since both would declare the same methods.
+//
+// # Operations
+//
+// A client and a server have a method for each operation under paths, including
+// those behind a local path item $ref. An operation that gets none is reported
+// as a warning, which strict mode fails on. Nothing is generated from the
+// operations under webhooks.
 //
 // # README Generation
 //
@@ -232,7 +242,7 @@
 //   - client.go: HTTP client (when GenerateClient is true)
 //   - server.go: Server interface (when GenerateServer is true)
 //   - security_helpers.go: Security ClientOption functions (when GenerateSecurity is true)
-//   - {name}_oauth2.go: OAuth2 client for each OAuth2 scheme (when GenerateOAuth2Flows is true)
+//   - oauth2_{name}.go: OAuth2 client for each OAuth2 scheme (when GenerateOAuth2Flows is true)
 //   - credentials.go: Credential provider interfaces (when GenerateCredentialMgmt is true)
 //   - security_enforce.go: Security validation (when GenerateSecurityEnforce is true)
 //   - oidc_discovery.go: OIDC discovery client (when GenerateOIDCDiscovery is true)

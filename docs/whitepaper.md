@@ -908,7 +908,7 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
 | `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
-`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or by line, type and operation counts (`WithSplitByTag`, `WithMaxLinesPerFile` and related options); every operation is generated whichever way they are split. The CLI requires `-o` for the output directory.
+`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or by line, type and operation counts (`WithSplitByTag`, `WithMaxLinesPerFile` and related options); whichever way they are split, every operation under `paths` is generated or named in a warning. The CLI requires `-o` for the output directory.
 
 ### 11.2 Type Mapping
 
@@ -938,7 +938,7 @@ Optional fields are pointers unless `-no-pointers` is given; slices and maps are
 
 ### 11.4 Limits
 
-An OAS 3.2 custom method is not generated:
+Nothing is generated from the operations under `webhooks`, with no warning. An OAS 3.2 custom method is not generated either:
 
 ```yaml
 paths:

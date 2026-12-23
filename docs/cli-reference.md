@@ -1134,7 +1134,7 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 | `--no-security` | Don't generate security helper functions (default: false, security is generated) |
 | `--oauth2-flows` | Generate full OAuth2 token flow helpers |
 | `--credential-mgmt` | Generate credential management interfaces |
-| `--security-enforce` | Generate security enforcement middleware |
+| `--security-enforce` | Generate the operations' security requirements and a `SecurityValidator` |
 | `--oidc-discovery` | Generate OpenID Connect discovery client |
 | `--no-readme` | Don't generate README.md documentation (default: false, README is generated with `--client`) |
 
@@ -1168,7 +1168,9 @@ client_g_2.go        getCherries, getDates
 client_getfigs.go    getFigs
 ```
 
-Every operation is generated however the files are split, and `Operations:` in the output counts them. See [File Splitting for Large APIs](packages/generator.md#file-splitting-for-large-apis) for the other names that get a number.
+Every operation under `paths` is generated however the files are split, or named in a warning, which `--strict` fails on. `Operations:` in the output counts the generated ones. See [File Splitting for Large APIs](packages/generator.md#file-splitting-for-large-apis) for the other names that get a number, and [Which Operations Get Code](packages/generator.md#which-operations-get-code) for the operations that get none.
+
+The command deletes no files. When the output directory holds files of an earlier run, delete its `client_*.go`, `server_*.go`, `types_*.go`, `oauth2_*.go` and `security_enforce_*.go` first: a file whose name has changed since, such as `client_linux.go`, which is now `client_linux_2.go`, would declare the same methods twice.
 
 ### Examples
 
@@ -1302,7 +1304,7 @@ The command generates the following files in the output directory:
   - HTTP basic/bearer authentication helpers
   - OAuth2 token helpers
 
-- **`{scheme}_oauth2.go`** (when `--oauth2-flows` is used)
+- **`oauth2_{scheme}.go`** (when `--oauth2-flows` is used)
   - OAuth2Config and OAuth2Token types
   - OAuth2Client with flow-specific methods
   - Authorization code, client credentials, password flows
@@ -1317,14 +1319,13 @@ The command generates the following files in the output directory:
 
 - **`security_enforce.go`** (when `--security-enforce` is used)
   - SecurityRequirement struct
-  - OperationSecurityRequirements map
-  - SecurityValidator for request validation
-  - RequireSecurityMiddleware
+  - OperationSecurity map, keyed by the name of the operation's Go method
+  - SecurityValidator, whose `ValidateOperation` says whether a scheme the operation lists is configured
 
 - **`oidc_discovery.go`** (when `--oidc-discovery` is used)
   - OIDCConfiguration struct
   - OIDCDiscoveryClient for .well-known discovery
-  - NewOAuth2ClientFromOIDC helper
+  - GetOAuth2ConfigFromOIDC helper
 
 - **`README.md`** (generated with `--client`, disable with `--no-readme`)
   - API overview and version info
