@@ -254,15 +254,18 @@ func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames map[string
 			f.rewriteHeaderRefs(header, refRenames)
 		}
 	}
-	carrier.Walk(mt, "", func(_ string, part carrier.Part) bool {
-		if part.Schema != nil {
-			rewriteSchemaRefs(part.Schema, refRenames)
-		}
-		for _, header := range part.Headers {
-			f.rewriteHeaderRefs(header, refRenames)
-		}
-		return true
-	})
+	if carrier.Carries(mt) {
+		carrier.Refs(mt, "", func(r carrier.Ref) string {
+			lookup := lookupRenamedRef
+			if r.Kind == carrier.MappingRef {
+				lookup = lookupRenamedMappingValue
+			}
+			if renamed, ok := lookup(r.Value, refRenames); ok {
+				return renamed
+			}
+			return r.Value
+		})
+	}
 }
 
 // pruneUnusedSchemasOAS3 removes schemas that are not referenced anywhere in the document.

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -336,7 +337,7 @@ func (v *Validator) validateContentRefs(content map[string]*parser.MediaType, pa
 		}
 		// Most media types hold a schema and nothing else, whose path is then
 		// built in one step.
-		if mt.ItemSchema == nil && len(mt.Examples) == 0 && len(mt.Encoding) == 0 && mt.ItemEncoding == nil && len(mt.PrefixEncoding) == 0 {
+		if mt.ItemSchema == nil && len(mt.Examples) == 0 && len(mt.Encoding) == 0 && mt.ItemEncoding == nil && len(mt.PrefixEncoding) == 0 && len(mt.Extra) == 0 {
 			if mt.Schema != nil {
 				v.validateSchemaRefs(mt.Schema, path+".content."+mediaType+".schema", validRefs, result, baseURL)
 			}
@@ -347,7 +348,8 @@ func (v *Validator) validateContentRefs(content map[string]*parser.MediaType, pa
 }
 
 // validateMediaTypeRefs validates the refs in a media type, its encoding
-// headers included.
+// headers included. A reference inside an extension that carries an OAS 3.2 field
+// is a warning, since the value of an extension is its author's.
 func (v *Validator) validateMediaTypeRefs(mt *parser.MediaType, path string, validRefs *refIndex, result *ValidationResult, baseURL string) {
 	if mt == nil {
 		return
@@ -364,6 +366,19 @@ func (v *Validator) validateMediaTypeRefs(mt *parser.MediaType, path string, val
 		}
 	}
 	v.validateExampleRefs(mt.Examples, path, validRefs, result, baseURL)
+	if carrier.Carries(mt) {
+		carrier.Refs(mt, path, func(r carrier.Ref) string {
+			if r.Kind != carrier.MappingRef && pathutil.IsLocalPointerRef(r.Value) && !validRefs.resolves(r.Value) {
+				v.addWarning(result, r.Path(),
+					fmt.Sprintf("$ref '%s' does not resolve to a location in the document; the extension holding it carries an OAS 3.2 field, where that is an error", r.Value),
+					withSpecRef(baseURL),
+					withField("$ref"),
+					withValue(r.Value),
+				)
+			}
+			return r.Value
+		})
+	}
 }
 
 // validateOperationResponses validates all responses for an operation.

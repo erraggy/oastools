@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -369,25 +370,43 @@ func CollectAliased(doc any, aliases map[string]string) (*Distinct, error) {
 
 	d := &Distinct{trees: make(map[string]map[string]struct{})}
 	trees := 0
+	record := func(token, tree string) {
+		name := ResolveName(token, keys)
+		if target, ok := follow[name]; ok {
+			name = target
+		}
+		holders := d.trees[name]
+		if holders == nil {
+			holders = make(map[string]struct{}, 1)
+			d.trees[name] = holders
+		}
+		holders[tree] = struct{}{}
+	}
 	err := walker.Walk(&parser.ParseResult{Document: doc},
 		walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
 			// Every schema reaching this handler is a tree root, because
 			// SkipChildren stops the walk from descending into subschemas.
 			tree := strconv.Itoa(trees)
-			EachRef(schema, "", func(token, _ string) {
-				name := ResolveName(token, keys)
-				if target, ok := follow[name]; ok {
-					name = target
-				}
-				holders := d.trees[name]
-				if holders == nil {
-					holders = make(map[string]struct{}, 1)
-					d.trees[name] = holders
-				}
-				holders[tree] = struct{}{}
-			})
+			EachRef(schema, "", func(token, _ string) { record(token, tree) })
 			trees++
 			return walker.SkipChildren
+		}),
+		// A schema an extension carries for OAS 3.2 is a tree like the itemSchema
+		// or the header schema it is at 3.2.
+		walker.WithMediaTypeHandler(func(_ *walker.WalkContext, mt *parser.MediaType) walker.Action {
+			if !carrier.Carries(mt) {
+				return walker.Continue
+			}
+			held := 0
+			carrier.Refs(mt, "", func(r carrier.Ref) string {
+				if name := SchemaName(r.Value); r.Kind == carrier.SchemaRef && name != "" {
+					record(name, strconv.Itoa(trees+r.Schema-1))
+				}
+				held = max(held, r.Schema)
+				return r.Value
+			})
+			trees += held
+			return walker.Continue
 		}))
 	if err != nil {
 		return nil, err

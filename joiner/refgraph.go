@@ -1,8 +1,10 @@
 package joiner
 
 import (
+	"cmp"
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemarefs"
@@ -244,6 +246,15 @@ func (g *RefGraph) recordMediaTypeSchemaRefs(mt *parser.MediaType, baseRef Opera
 		for _, name := range maputil.SortedKeys(headers) {
 			g.recordHeaderSchemaRefs(headers[name], baseRef, usage, statusCode, paramName, mediaType)
 		}
+	}
+	// The same fields where a version below 3.2 carries them.
+	if carrier.Carries(mt) {
+		carrier.Refs(mt, "", func(r carrier.Ref) string {
+			if r.Whole && r.Value != r.Beside {
+				g.recordOperationSchemaRef(&parser.Schema{Ref: r.Value}, baseRef, usage, statusCode, paramName, cmp.Or(r.MediaType, mediaType))
+			}
+			return r.Value
+		})
 	}
 }
 

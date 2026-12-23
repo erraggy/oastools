@@ -481,13 +481,20 @@ func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path string) {
 	}
 
 	// The same fields where a version below 3.2 carries them
-	carrier.Walk(mt, path, func(at string, part carrier.Part) bool {
-		c.collectSchemaRefs(part.Schema, at)
-		for name, header := range part.Headers {
-			c.collectHeaderRefs(header, at+"."+name, parser.OASVersion300)
-		}
-		return false
-	})
+	if carrier.Carries(mt) {
+		carrier.Refs(mt, path, func(r carrier.Ref) string {
+			c.addRef(r.Value, r.Path(), carriedRefTypes[r.Kind])
+			return r.Value
+		})
+	}
+}
+
+// carriedRefTypes says what a reference inside a carried value names.
+var carriedRefTypes = map[carrier.RefKind]RefType{
+	carrier.SchemaRef:  RefTypeSchema,
+	carrier.MappingRef: RefTypeSchema,
+	carrier.HeaderRef:  RefTypeHeader,
+	carrier.ExampleRef: RefTypeExample,
 }
 
 // collectLinkRefs collects references from a link.

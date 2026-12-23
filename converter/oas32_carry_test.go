@@ -29,6 +29,18 @@ func readCarried(t *testing.T, object any) {
 	}
 }
 
+// carriedFields returns every field an extension carries.
+func carriedFields() []carrier.Field {
+	fields := make([]carrier.Field, 0, 32)
+	for _, object := range []any{
+		&parser.OAS3Document{}, &parser.Server{}, &parser.Tag{}, &parser.Response{}, &parser.MediaType{}, &parser.Encoding{},
+		&parser.Example{}, &parser.SecurityScheme{}, &parser.OAuthFlows{}, &parser.OAuthFlow{}, &parser.Discriminator{}, &parser.XML{},
+	} {
+		fields = append(fields, carrier.FieldsOf(object)...)
+	}
+	return fields
+}
+
 // issueLines returns every issue but the one saying the version changed, as
 // "severity path: message | context".
 func issueLines(result *ConversionResult) []string {
@@ -382,7 +394,7 @@ func TestEveryCarriedFieldHasACase(t *testing.T) {
 			covered[field] = true
 		}
 	}
-	for _, f := range carrier.Fields() {
+	for _, f := range carriedFields() {
 		assert.True(t, covered[f.Object+"."+f.Name], "%s of the %s has no case in carryCases", f.Name, f.Object)
 	}
 }
@@ -513,7 +525,7 @@ func TestFieldsAreCarriedAtEveryPosition(t *testing.T) {
 // the packages reading the extensions go by.
 func TestOnlyListedExtensionsAreWritten(t *testing.T) {
 	listed := map[string]bool{}
-	for _, f := range carrier.Fields() {
+	for _, f := range carriedFields() {
 		listed[f.Extension] = true
 	}
 	for _, tt := range carryCases {
@@ -1132,7 +1144,7 @@ func TestCarryingNestedValuesIsLinear(t *testing.T) {
 }
 
 func TestWithArticle(t *testing.T) {
-	fields := carrier.Fields()
+	fields := carriedFields()
 	got := make([]string, 0, len(fields))
 	for _, f := range fields {
 		got = append(got, withArticle(f.Object))

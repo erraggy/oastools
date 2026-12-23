@@ -7,6 +7,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -102,7 +103,8 @@ var schemaOrBoolFields = map[string]bool{
 
 // refFieldsOf lists the fields of a struct type worth looking at. Extensions are
 // data, like any other map of values, and are left out with them: nothing says
-// which of their values names a path.
+// which of their values names a path. The ones carrying a field of OAS 3.2 are
+// read apart, by [refWalk.carried].
 func refFieldsOf(t reflect.Type) []refField {
 	if cached, ok := refFields.Load(t); ok {
 		return cached.([]refField)
@@ -131,6 +133,12 @@ func refFieldsOf(t reflect.Type) []refField {
 	refFields.Store(t, fields)
 	return fields
 }
+
+// The types an extension carrying references is on.
+var (
+	mediaTypeType = reflect.TypeFor[*parser.MediaType]()
+	encodingType  = reflect.TypeFor[*parser.Encoding]()
+)
 
 // holdsObjects reports whether a value of the type can hold a document object:
 // a struct, a pointer, a list or a map of either, or a field that takes a
@@ -280,6 +288,11 @@ func (w *refWalk) value(v reflect.Value) {
 		w.depth++
 		if elem := v.Elem(); elem.Kind() == reflect.Struct {
 			w.structAt(elem, p)
+			if t := v.Type(); !w.stopped && (t == mediaTypeType || t == encodingType) {
+				if object := v.Interface(); carrier.CarriesOn(object) {
+					w.carried(object)
+				}
+			}
 		} else {
 			w.value(elem)
 		}
@@ -315,6 +328,19 @@ func (w *refWalk) value(v reflect.Value) {
 			w.held(iter.Value())
 		}
 	}
+}
+
+// carried visits the references in the values that object, which is a Media Type
+// or an Encoding Object, carries in extensions.
+func (w *refWalk) carried(object any) {
+	carrier.RefsOn(object, func(r carrier.Ref) string {
+		// A discriminator's value is no $ref, here as in a field.
+		ref := r.Value
+		if !w.stopped && r.Kind != carrier.MappingRef && !w.visit(&ref) {
+			w.stopped = true
+		}
+		return ref
+	})
 }
 
 // structAt walks the fields of the struct v. base is v's address, or nil when v

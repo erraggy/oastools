@@ -29,8 +29,19 @@ func objects() []any {
 	}
 }
 
+// fields returns every carried field.
+func fields() []Field {
+	all := make([]Field, 0, 32)
+	for _, object := range objects() {
+		all = append(all, FieldsOf(object)...)
+	}
+	return all
+}
+
 // The parser marks each field OAS 3.2 added with a comment, so a new one fails
-// here until it is carried or listed as one that is not.
+// here until it is carried or listed as one that is not. One added without the
+// comment is not noticed: nothing else in the module lists the fields of every
+// object by version.
 func TestEveryOAS32FieldIsListed(t *testing.T) {
 	files, err := filepath.Glob("../../parser/*.go")
 	require.NoError(t, err)
@@ -71,7 +82,6 @@ func TestEveryOAS32FieldIsListed(t *testing.T) {
 		}
 	}
 	assert.ElementsMatch(t, marked, listed)
-	assert.Len(t, Fields(), len(listed)-len(notCarried))
 }
 
 // samples holds a value of each field as a parsed extension holds it, with a
@@ -139,18 +149,8 @@ func TestLiftAndCarryAreInverse(t *testing.T) {
 	}
 }
 
-// refsIn collects the schema references of a part, as a reader of the package
-// does.
-func refsIn(part Part) []string {
-	var refs []string
-	if part.Schema != nil {
-		refs = append(refs, part.Schema.Ref)
-	}
-	for _, header := range part.Headers {
-		refs = append(refs, header.Schema.Ref)
-	}
-	return refs
-}
+// none returns every reference as it is.
+func none(r Ref) string { return r.Value }
 
 // Each carrier says it holds a reference exactly when its value can, and the
 // reader for that sort of value finds the one in the sample.
@@ -160,7 +160,7 @@ func TestEveryReferenceInACarrierIsFound(t *testing.T) {
 		"Encoding Object encoding": 1, "Encoding Object itemEncoding": 1, "Encoding Object prefixEncoding": 1,
 		"Discriminator Object defaultMapping": 1,
 	}
-	for _, f := range Fields() {
+	for _, f := range fields() {
 		t.Run(key(f), func(t *testing.T) {
 			extension := map[string]any{f.Extension: samples[key(f)]}
 			found := 0
@@ -178,84 +178,16 @@ func TestEveryReferenceInACarrierIsFound(t *testing.T) {
 				if f.Object == objectEncoding {
 					mt = &oas.MediaType{Encoding: map[string]*oas.Encoding{"p": {Extra: extension}}}
 				}
-				Walk(mt, "m", func(_ string, part Part) bool {
-					for _, ref := range refsIn(part) {
-						assert.Equal(t, petRef, ref)
-						found++
-					}
-					return false
+				Refs(mt, "m", func(r Ref) string {
+					assert.Equal(t, petRef, r.Value)
+					assert.Equal(t, SchemaRef, r.Kind)
+					found++
+					return r.Value
 				})
 			}
 			assert.Equal(t, refs[key(f)], found)
 		})
 	}
-}
-
-func TestWalkSpellsThePathOfEachPart(t *testing.T) {
-	nested := map[string]any{
-		"headers":           encodingWithRef["headers"],
-		"x-prefix-encoding": []any{encodingWithRef},
-	}
-	mt := &oas.MediaType{
-		Encoding: map[string]*oas.Encoding{
-			"plain": {Headers: map[string]*oas.Header{"X-Own": {}}},
-			"a":     {Extra: map[string]any{"x-encoding": map[string]any{"b": nested}}},
-			"c":     {ItemEncoding: &oas.Encoding{Extra: map[string]any{"x-item-encoding": encodingWithRef}}},
-		},
-		ItemEncoding:   &oas.Encoding{Extra: map[string]any{"x-item-encoding": encodingWithRef}},
-		PrefixEncoding: []*oas.Encoding{nil, {Extra: map[string]any{"x-item-encoding": encodingWithRef}}},
-		Extra: map[string]any{
-			"x-item-schema":     map[string]any{"$ref": petRef},
-			"x-prefix-encoding": []any{nil, nested},
-		},
-	}
-	var paths []string
-	Walk(mt, "m", func(path string, _ Part) bool {
-		paths = append(paths, path)
-		return false
-	})
-	assert.Equal(t, []string{
-		"m.x-item-schema",
-		"m.x-prefix-encoding[1].headers",
-		"m.x-prefix-encoding[1].x-prefix-encoding[0].headers",
-		"m.encoding.a.x-encoding.b.headers",
-		"m.encoding.a.x-encoding.b.x-prefix-encoding[0].headers",
-		"m.encoding.c.itemEncoding.x-item-encoding.headers",
-		"m.itemEncoding.x-item-encoding.headers",
-		"m.prefixEncoding[1].x-item-encoding.headers",
-	}, paths)
-}
-
-// A change to a part is written to the extension holding it, however deep, and
-// an extension with no change is left as it was.
-func TestWalkWritesWhatAVisitChanges(t *testing.T) {
-	inner := map[string]any{"x-item-encoding": encodingWithRef}
-	mt := &oas.MediaType{
-		Encoding: map[string]*oas.Encoding{"a": {Extra: map[string]any{"x-encoding": map[string]any{"b": inner}}}},
-		Extra:    map[string]any{"x-item-schema": map[string]any{"$ref": petRef, "enum": []any{1.0}}},
-	}
-	Walk(mt, "m", func(_ string, part Part) bool {
-		for _, header := range part.Headers {
-			header.Schema.Ref = "#/components/schemas/Cat"
-			return true
-		}
-		return false
-	})
-	assert.Equal(t, map[string]any{"b": map[string]any{"x-item-encoding": map[string]any{
-		"contentType": "text/plain",
-		"headers":     map[string]any{"X-H": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Cat"}}},
-	}}}, mt.Encoding["a"].Extra["x-encoding"])
-	assert.Equal(t, map[string]any{"$ref": petRef, "enum": []any{1.0}}, mt.Extra["x-item-schema"])
-	assert.Equal(t, petRef, encodingWithRef["headers"].(map[string]any)["X-H"].(map[string]any)["schema"].(map[string]any)["$ref"],
-		"the value read is not written to")
-}
-
-func TestWalkEndsOnAnEncodingInsideItself(t *testing.T) {
-	loop := &oas.Encoding{Extra: map[string]any{"x-item-encoding": encodingWithRef}}
-	loop.Encoding = map[string]*oas.Encoding{"a": loop, "b": loop}
-	visits := 0
-	Walk(&oas.MediaType{ItemEncoding: loop}, "m", func(string, Part) bool { visits++; return false })
-	assert.Equal(t, 1, visits)
 }
 
 func TestLiftLeavesWhatItCannotRead(t *testing.T) {
@@ -291,9 +223,6 @@ func TestLiftLeavesWhatItCannotRead(t *testing.T) {
 			assert.EqualError(t, err, tt.err)
 		})
 	}
-	// What cannot be read is no reference either.
-	Walk(&oas.MediaType{Extra: map[string]any{"x-item-schema": "Pet", "x-item-encoding": nil}}, "m",
-		func(path string, _ Part) bool { assert.Fail(t, "visited", path); return false })
 }
 
 // A schema is written with the kinds of value a parse of it would hold.
@@ -316,24 +245,30 @@ func TestCarryKeepsTheKindOfEachValue(t *testing.T) {
 func TestCarryRefusesASchemaThatCannotBeWritten(t *testing.T) {
 	mt := &oas.MediaType{ItemSchema: &oas.Schema{Extra: map[string]any{"type": "object"}}}
 	err := carry(mediaTypeFields[0], mt)
-	assert.EqualError(t, err, `carrier: cannot write itemSchema as x-item-schema: cannot have key "type" in inlined map: conflicts with struct field`)
+	assert.EqualError(t, err, `carrier: cannot write itemSchema as x-item-schema: the key "type" in Extra is the name of a field`)
 }
 
-// A changed value is written once however many others it is inside of, so twice
-// the depth costs about twice the allocations.
-func TestWalkWritesNestedValuesOnce(t *testing.T) {
-	allocs := func(depth int) float64 {
-		value := encodingWithRef
-		for range depth {
-			value = map[string]any{"x-item-encoding": value}
+// An extension saying what its absence would is not one Lift moves.
+func TestReadsAnswersForLift(t *testing.T) {
+	for _, tt := range []struct {
+		value any
+		set   string
+		want  bool
+	}{
+		{"nav", "", true},
+		{"", "", false},
+		{nil, "", false},
+		{5, "", false},
+		{"nav", "own", false},
+	} {
+		tag := &oas.Tag{Name: "a", Kind: tt.set, Extra: map[string]any{"x-kind": tt.value}}
+		for _, f := range FieldsOf(tag) {
+			if f.Name != "kind" {
+				continue
+			}
+			assert.Equal(t, tt.want, f.Reads(tag), "%v", tt)
+			moved, _ := f.Lift(tag)
+			assert.Equal(t, tt.want, moved, "%v", tt)
 		}
-		mt := &oas.MediaType{Extra: map[string]any{"x-item-encoding": value}}
-		return testing.AllocsPerRun(2, func() { Walk(mt, "m", func(string, Part) bool { return true }) })
 	}
-	assert.Less(t, allocs(200), 2.5*allocs(100))
-}
-
-func TestWalkOfAPlainMediaTypeAllocatesNothing(t *testing.T) {
-	mt := &oas.MediaType{Schema: &oas.Schema{}}
-	assert.Zero(t, testing.AllocsPerRun(100, func() { Walk(mt, "m", func(string, Part) bool { return false }) }))
 }

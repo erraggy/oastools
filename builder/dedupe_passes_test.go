@@ -314,3 +314,36 @@ func TestDeduplicateSchemasLaterPassesKeepNamesAParentTellsApart(t *testing.T) {
 		assert.ElementsMatch(t, []string{"A", "Z"}, slices.Collect(maps.Keys(built.Components.Schemas)))
 	})
 }
+
+// Two schemas of one shape that a schema in an extension carrying an OAS 3.2 field
+// names apart stay two.
+func TestDeduplicationReadsCarriedSchemas(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/jsonl:
+              x-item-schema:
+                properties:
+                  from: {$ref: '#/components/schemas/Origin'}
+                  to: {$ref: '#/components/schemas/Destination'}
+components:
+  schemas:
+    Origin: {type: object, properties: {street: {type: string}}}
+    Destination: {type: object, properties: {street: {type: string}}}
+    Unnamed: {type: object, properties: {street: {type: string}}}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	built, err := FromDocument(parsed.Document.(*parser.OAS3Document), WithSemanticDeduplication(true)).BuildOAS3()
+	require.NoError(t, err)
+	assert.Len(t, built.Components.Schemas, 2)
+	assert.Contains(t, built.Components.Schemas, "Origin")
+	assert.Contains(t, built.Components.Schemas, "Destination")
+}

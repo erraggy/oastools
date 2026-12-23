@@ -406,13 +406,17 @@ func (rt *refTracker) trackContentRefs(content map[string]*parser.MediaType, id 
 			}
 		}
 		// The same fields where a version below 3.2 carries them.
-		carrier.Walk(mt, "", func(_ string, part carrier.Part) bool {
-			rt.trackSchemaRefs(part.Schema, operationReferrer(id))
-			for _, header := range part.Headers {
-				rt.trackHeaderRefs(header, id)
-			}
-			return false
-		})
+		if carrier.Carries(mt) {
+			carrier.Refs(mt, "", func(r carrier.Ref) string {
+				switch r.Kind {
+				case carrier.SchemaRef:
+					rt.referSchema(r.Value, operationReferrer(id))
+				case carrier.HeaderRef:
+					rt.recordRef(r.Value, operationReferrer(id))
+				}
+				return r.Value
+			})
+		}
 	}
 }
 

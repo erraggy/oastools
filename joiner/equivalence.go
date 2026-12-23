@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/carrier"
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -751,12 +752,41 @@ func equalDiscriminators(left, right *parser.Discriminator, st *compareState) bo
 	if st.left.name(left.DefaultMapping) != st.right.name(right.DefaultMapping) {
 		return false
 	}
+	if !equalDiscriminatorExtensions(left, right, st) {
+		return false
+	}
 	if len(left.Mapping) != len(right.Mapping) {
 		return false
 	}
 	for key, leftTarget := range left.Mapping {
 		rightTarget, ok := right.Mapping[key]
 		if !ok || st.left.name(leftTarget) != st.right.name(rightTarget) {
+			return false
+		}
+	}
+	return true
+}
+
+// equalDiscriminatorExtensions compares the extensions of two Discriminator
+// Objects. The one that carries defaultMapping below OAS 3.2 names a schema as
+// the field does, so it goes through each side's view too.
+func equalDiscriminatorExtensions(left, right *parser.Discriminator, st *compareState) bool {
+	if len(left.Extra) != len(right.Extra) {
+		return false
+	}
+	leftName, rightName := carrier.DefaultMapping(left), carrier.DefaultMapping(right)
+	for key, value := range left.Extra {
+		other, ok := right.Extra[key]
+		if !ok {
+			return false
+		}
+		if key == carrier.DefaultMappingExtension && leftName != "" && rightName != "" {
+			if st.left.name(leftName) != st.right.name(rightName) {
+				return false
+			}
+			continue
+		}
+		if !equalutil.JSONEqual(value, other) {
 			return false
 		}
 	}
@@ -1318,7 +1348,9 @@ func equalTypes(left, right any) bool {
 //
 // Absent XML is not equal to present XML: inferring everything is a different
 // payload from naming an element. Attribute, Wrapped, and NodeType are compared
-// independently, matching how [parser.XML] models them.
+// independently, matching how [parser.XML] models them. An extension can hold
+// what a field does in another version, as x-node-type holds nodeType below OAS
+// 3.2, so two objects that differ in one are not equal.
 func equalXMLObjects(left, right *parser.XML) bool {
 	if left == nil || right == nil {
 		return left == right
@@ -1328,7 +1360,8 @@ func equalXMLObjects(left, right *parser.XML) bool {
 		left.Prefix == right.Prefix &&
 		left.Attribute == right.Attribute &&
 		left.Wrapped == right.Wrapped &&
-		left.NodeType == right.NodeType
+		left.NodeType == right.NodeType &&
+		maps.EqualFunc(left.Extra, right.Extra, equalutil.JSONEqual)
 }
 
 func equalStringSlices(left, right []string) bool {
