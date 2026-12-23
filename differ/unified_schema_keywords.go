@@ -112,22 +112,47 @@ func containsValue(values []any, value any) bool {
 
 // distinctValues returns values without those equal as JSON to an earlier one.
 func distinctValues(values []any) []any {
-	distinct := make([]any, 0, len(values))
-	seen := make(map[string]bool, len(values))
-	var key []byte
+	return missingValues(values, &valueSet{})
+}
+
+// missingValues returns the values set lacks, each once and in their order.
+func missingValues(values []any, set *valueSet) []any {
+	var missing []any
+	var met valueSet
 	for _, value := range values {
-		var ok bool
-		if key, ok = equalutil.AppendJSONKey(key[:0], value); ok {
-			if seen[string(key)] {
-				continue
-			}
-			seen[string(key)] = true
-		} else if containsValue(distinct, value) {
-			continue
+		if !set.has(value) && !met.has(value) {
+			met.add(value)
+			missing = append(missing, value)
 		}
-		distinct = append(distinct, value)
 	}
-	return distinct
+	return missing
+}
+
+// valueSet is a set of values told apart as JSON values. The zero value is empty.
+type valueSet struct {
+	keyed   map[string]bool
+	unkeyed []any // values equalutil.AppendJSONKey has no key for
+	key     []byte
+}
+
+func (s *valueSet) has(value any) bool {
+	var ok bool
+	if s.key, ok = equalutil.AppendJSONKey(s.key[:0], value); ok {
+		return s.keyed[string(s.key)]
+	}
+	return containsValue(s.unkeyed, value)
+}
+
+func (s *valueSet) add(value any) {
+	var ok bool
+	if s.key, ok = equalutil.AppendJSONKey(s.key[:0], value); !ok {
+		s.unkeyed = append(s.unkeyed, value)
+		return
+	}
+	if s.keyed == nil {
+		s.keyed = make(map[string]bool)
+	}
+	s.keyed[string(s.key)] = true
 }
 
 // valueText writes a value for a message, quoting a string.
