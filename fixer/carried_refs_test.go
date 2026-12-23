@@ -203,3 +203,32 @@ paths:
 		assert.Equal(t, paths, carried.Refs[ref])
 	}
 }
+
+// An extension is its author's, so a reference in one that names nothing brings no
+// stub, and one in a field does, whatever an extension names too.
+func TestStubLeavesWhatOnlyACarriedValueNames(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            multipart/mixed:
+              schema:
+                type: object
+                properties: {p: {$ref: '#/components/schemas/Both'}}
+                discriminator: {propertyName: kind, x-default-mapping: '#/components/schemas/GoneDefault'}
+              x-item-schema: {type: object, properties: {p: {$ref: '#/components/schemas/Gone'}, q: {$ref: '#/components/schemas/Both'}}}
+              encoding: {e: {x-encoding: {n: {headers: {X-H: {schema: {$ref: '#/components/schemas/GoneDeep'}}}}}}}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := FixWithOptions(WithParsed(*parsed), WithEnabledFixes(FixTypeStubMissingRef))
+	require.NoError(t, err)
+	doc := result.Document.(*parser.OAS3Document)
+	assert.Equal(t, []string{"Both"}, slices.Collect(maps.Keys(doc.Components.Schemas)))
+}

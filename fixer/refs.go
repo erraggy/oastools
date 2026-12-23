@@ -141,6 +141,10 @@ type RefCollector struct {
 	// visited tracks processed schemas for circular reference handling.
 	visited map[*parser.Schema]bool
 
+	// skipCarried leaves out the references inside the extensions that carry OAS
+	// 3.2 fields.
+	skipCarried bool
+
 	// Warnings contains non-fatal issues encountered during collection,
 	// such as depth limit truncation.
 	Warnings []string
@@ -481,7 +485,7 @@ func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path string) {
 	}
 
 	// The same fields where a version below 3.2 carries them
-	if carrier.Carries(mt) {
+	if !c.skipCarried && carrier.Carries(mt) {
 		carrier.Refs(mt, path, func(r carrier.Ref) string {
 			c.addRef(r.Value, r.Path(), carriedRefTypes[r.Kind])
 			return r.Value
@@ -633,7 +637,7 @@ func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path string) {
 				path+".discriminator.defaultMapping", RefTypeSchema)
 		}
 		// And where a version below 3.2 carries it.
-		if name := carrier.DefaultMapping(schema.Discriminator); name != "" {
+		if name := carrier.DefaultMapping(schema.Discriminator); name != "" && !c.skipCarried {
 			c.addRef(name, path+".discriminator.x-default-mapping", RefTypeSchema)
 		}
 	}

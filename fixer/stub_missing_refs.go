@@ -168,6 +168,9 @@ func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult)
 
 	// Collect all refs in the document
 	collector := NewRefCollector()
+	// An extension is its author's, and a reference in one that names nothing
+	// leaves the document valid.
+	collector.skipCarried = true
 	collector.CollectOAS3(doc)
 	for _, w := range collector.Warnings {
 		slog.Warn("ref collection warning", "detail", w)
