@@ -30,3 +30,34 @@ func DefaultStyle(in string) string {
 func DefaultExplode(style string) bool {
 	return style == StyleForm || style == StyleCookie
 }
+
+// The styles each location takes, in the order the Style Values table lists them.
+var (
+	pathStyles     = []string{"matrix", "label", StyleSimple}
+	headerStyles   = []string{StyleSimple}
+	queryStyles    = []string{StyleForm, StyleSpaceDelimited, StylePipeDelimited, "deepObject"}
+	cookieStyles   = []string{StyleForm}
+	cookieStyles32 = []string{StyleForm, StyleCookie}
+)
+
+// Styles returns the style values the Style Values table of an OAS 3.x version
+// gives a parameter in the location in, or nil for a location that takes no
+// style. A Header Object takes those of the "header" location. A version this
+// build does not recognize is read as the latest. The caller must not change the
+// slice.
+func Styles(in string, version parser.OASVersion) []string {
+	switch in {
+	case parser.ParamInPath:
+		return pathStyles
+	case parser.ParamInHeader:
+		return headerStyles
+	case parser.ParamInQuery:
+		return queryStyles
+	case parser.ParamInCookie:
+		if version.IsValid() && version < parser.OASVersion320 {
+			return cookieStyles
+		}
+		return cookieStyles32
+	}
+	return nil
+}

@@ -47,6 +47,11 @@
 // without repeats. The type an OAS 2.0 Parameter, Header or Items Object carries
 // itself is checked against the names that object allows.
 //
+// The rules a Parameter, Header or Response Object satisfies on its own (its
+// required fields, schema or content and not both, one content entry, a style its
+// location takes) also hold wherever the object appears. A $ref is not held to
+// them where it is written; the component it names is checked where it is declared.
+//
 // # Version-Specific Fields
 //
 // A field is reported when the document's declared version does not define it.

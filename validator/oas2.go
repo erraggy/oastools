@@ -208,51 +208,12 @@ func (v *Validator) validateOAS2Definitions(doc *parser.OAS2Document, result *Va
 // validateOAS2Parameters validates parameters definitions in OAS 2.0
 func (v *Validator) validateOAS2Parameters(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	for name, param := range doc.Parameters {
-		if param == nil {
+		// A pure $ref alias to another parameter definition is valid OAS. The
+		// referenced definition is validated in its own right.
+		if param == nil || param.Ref != "" {
 			continue
 		}
-		// A pure $ref alias to another parameter definition is valid OAS, and
-		// arrives from the parser with every sibling field empty because
-		// references are preserved verbatim for lossless round-trips. Checking
-		// the fields below would read those empties as missing content. The
-		// referenced definition is validated in its own right, so nothing is
-		// lost. Mirrors validateOAS3RequestBody, which returns early for the
-		// same reason.
-		if param.Ref != "" {
-			continue
-		}
-
-		path := "parameters." + name
-
-		// Path parameters must have required: true. Swagger 2.0 states the
-		// property is required and its value MUST be true for in: path.
-		if paramutil.NeedsRequiredTrue(param) {
-			v.addError(result, path,
-				"Path parameters must have required: true",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("required"),
-			)
-		}
-
-		// Body parameters must have a schema
-		if param.In == "body" && param.Schema == nil {
-			v.addError(result, path,
-				"Body parameter must have a schema",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("schema"),
-			)
-		}
-
-		// Non-body parameters must have a type
-		if param.In != "body" && param.Type == "" {
-			v.addError(result, path,
-				"Non-body parameter must have a type",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("type"),
-			)
-		}
-
-		v.validateOAS2PrimitiveParameter(param, path, result, baseURL)
+		v.validateOAS2PrimitiveParameter(param, "parameters."+name, result, baseURL)
 	}
 }
 
@@ -261,14 +222,6 @@ func (v *Validator) validateOAS2Responses(doc *parser.OAS2Document, result *Vali
 	for name, response := range doc.Responses {
 		if response == nil {
 			continue
-		}
-
-		if response.Description == "" {
-			v.addError(result, "responses."+name,
-				"Response must have a description",
-				withSpecRef(fmt.Sprintf("%s#response-object", baseURL)),
-				withField("description"),
-			)
 		}
 
 		v.validateOAS2Response(response, "responses."+name, result, baseURL)
@@ -281,6 +234,7 @@ func (v *Validator) validateOAS2Response(response *parser.Response, path string,
 	if response.Ref != "" {
 		return // whatever stands beside a $ref is ignored
 	}
+	v.validateResponseStructure(response, path, result)
 	if response.Schema != nil && response.Schema.Ref == "" {
 		v.validateSchema(response.Schema, path+".schema", result)
 	}
@@ -295,6 +249,9 @@ func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path 
 			continue
 		}
 		headerPath := path + ".headers." + name
+		if header.Type == "" {
+			v.addStructureError(result, headerPath, "Header must have a type", "#header-object", "type", nil)
+		}
 		// Swagger 2.0 Header Object: `items` is "Required if type is 'array'".
 		if header.Type == "array" && header.Items == nil {
 			v.addError(result, headerPath,
@@ -319,14 +276,16 @@ func (v *Validator) validateOAS2PrimitiveParameters(params []*parser.Parameter, 
 	}
 }
 
-// validateOAS2PrimitiveParameter checks the constraints Swagger 2.0 places on a
-// non-body parameter (the "primitives" form, which is an Items Object rather
-// than a Schema Object), and validates the schema of a body parameter.
+// validateOAS2PrimitiveParameter checks the fields a Swagger 2.0 parameter must
+// have, the constraints on a non-body parameter (the "primitives" form, which is
+// an Items Object rather than a Schema Object), and the schema of a body
+// parameter.
 //
 // Requiring `items` is deliberately *not* a Schema Object rule. Swagger 2.0
 // requires it when `type` is "array" on the Parameter, Header and Items Objects only; no OAS
 // version requires it on a Schema Object. See validateSchemaTypeConstraints.
 func (v *Validator) validateOAS2PrimitiveParameter(param *parser.Parameter, path string, result *ValidationResult, baseURL string) {
+	v.validateParameterStructure(param, path, result)
 	if param.In == parser.ParamInBody {
 		v.validateOAS2BodySchema(param.Schema, path+".schema", result)
 		return
@@ -484,7 +443,6 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 
 		// Path-level parameters apply to every operation in the item, so they
 		// are checked once here rather than once per operation.
-		v.validatePathParamsRequired(pathItem.Parameters, pathPrefix, result, baseURL)
 		resolver = validRefs.withInlineParameters(resolver, pathItem.Parameters)
 		v.validateParameterRefs(pathItem.Parameters, pathPrefix, resolver, validRefs, result, baseURL)
 
@@ -501,7 +459,6 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 			}
 
 			opPath := pathPrefix + "." + method
-			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			resolver = validRefs.withInlineParameters(resolver, op.Parameters)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 

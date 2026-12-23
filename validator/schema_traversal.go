@@ -145,11 +145,12 @@ func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item 
 }
 
 // validateResponseSchemas validates a Response Object's content and header
-// schemas.
+// schemas, and the rules about the response itself.
 func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, scope exprScope, result *ValidationResult) {
 	if resp == nil {
 		return
 	}
+	v.validateResponseStructure(resp, path, result)
 	if resp.Ref == "" {
 		v.validateLinkExpressions(resp.Links, path, scope, result)
 	} else {
@@ -229,8 +230,7 @@ func (v *Validator) validateParameterListSchemas(params []*parser.Parameter, pat
 }
 
 // validateParameterSchemas validates a Parameter Object's schema and content
-// schemas. A parameter carries one or the other, never both, but which one is a
-// separate rule's business.
+// schemas, and the rules about the parameter itself.
 func (v *Validator) validateParameterSchemas(param *parser.Parameter, path string, result *ValidationResult) {
 	if param == nil {
 		return
@@ -238,6 +238,7 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 	// Hooked here rather than at each call site so these rules inherit the
 	// structural reachability this traversal exists to provide: a parameter is
 	// a parameter wherever it occurs.
+	v.validateParameterStructure(param, path, result)
 	v.validateParameterAllowReserved(param, path, result)
 	v.validateCookieExplode(param, path, result)
 	if param.In == parser.ParamInHeader {
@@ -267,11 +268,13 @@ func (v *Validator) validateHeaderMapSchemas(headers map[string]*parser.Header, 
 	}
 }
 
-// validateHeaderSchemas validates a Header Object's schema and content schemas.
+// validateHeaderSchemas validates a Header Object's schema and content schemas,
+// and the rules about the header itself.
 func (v *Validator) validateHeaderSchemas(header *parser.Header, path string, result *ValidationResult) {
 	if header == nil {
 		return
 	}
+	v.validateHeaderStructure(header, path, result)
 	v.validateHeaderAllowReserved(header, path, result)
 	if header.Schema != nil {
 		v.validateSchema(header.Schema, path+".schema", result)

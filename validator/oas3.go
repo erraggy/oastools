@@ -344,76 +344,12 @@ func (v *Validator) validateOAS3Components(doc *parser.OAS3Document, result *Val
 		v.validateSchema(schema, "components.schemas."+name, result)
 	}
 
-	// Validate responses
-	for name, response := range doc.Components.Responses {
-		if response == nil {
-			continue
-		}
-		// A pure $ref alias to another response is valid OAS, and arrives from the
-		// parser with every sibling field empty. The target carries the
-		// description, and is validated in its own right. Mirrors the parameter and
-		// request body loops.
-		if response.Ref != "" {
-			continue
-		}
-
-		if response.Description == "" {
-			v.addError(result, "components.responses."+name, "Response must have a description",
-				withSpecRef(fmt.Sprintf("%s#response-object", baseURL)),
-				withField("description"),
-			)
-		}
-	}
-
 	// Validate request bodies
 	for name, requestBody := range doc.Components.RequestBodies {
 		if requestBody == nil {
 			continue
 		}
 		v.validateOAS3RequestBody(requestBody, "components.requestBodies."+name, result, baseURL)
-	}
-
-	// Validate parameters
-	for name, param := range doc.Components.Parameters {
-		if param == nil {
-			continue
-		}
-		// A pure $ref alias to another parameter definition is valid OAS, and
-		// arrives from the parser with every sibling field empty because
-		// references are preserved verbatim for lossless round-trips. Checking
-		// the fields below would read those empties as missing content. The
-		// referenced definition is validated in its own right, so nothing is
-		// lost. Mirrors validateOAS3RequestBody, which returns early for the
-		// same reason.
-		if param.Ref != "" {
-			continue
-		}
-
-		path := "components.parameters." + name
-
-		// Parameters must have either schema or content (but not both)
-		hasSchema := param.Schema != nil
-		hasContent := len(param.Content) > 0
-
-		if !hasSchema && !hasContent {
-			v.addError(result, path, "Parameter must have either a schema or content",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-			)
-		}
-
-		if hasSchema && hasContent {
-			v.addError(result, path, "Parameter must not have both schema and content",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-			)
-		}
-
-		// Path parameters must have required: true
-		if paramutil.NeedsRequiredTrue(param) {
-			v.addError(result, path, "Path parameters must have required: true",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("required"),
-			)
-		}
 	}
 
 	// Validate security schemes
@@ -636,11 +572,6 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 
 		prefix := "components.pathItems." + name
 
-		// Path-item parameters apply to every operation in the item, so they are
-		// checked once here rather than once per operation — the same requirement
-		// validatePathParamsRequired documents for its callers.
-		v.validatePathParamsRequired(pathItem.Parameters, prefix, result, baseURL)
-
 		operations := parser.GetOperations(pathItem, doc.OASVersion)
 
 		v.validateOAS3TraversalPathItem(pathItem, prefix, doc.OASVersion, operations, result)
@@ -694,7 +625,6 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 
 		// Path-level parameters apply to every operation in the item, so they
 		// are checked once here rather than once per operation.
-		v.validatePathParamsRequired(pathItem.Parameters, pathPrefix, result, baseURL)
 		resolver = validRefs.withInlineParameters(resolver, pathItem.Parameters)
 		v.validateParameterRefs(pathItem.Parameters, pathPrefix, resolver, validRefs, result, baseURL)
 
@@ -711,7 +641,6 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			resolver = validRefs.withInlineParameters(resolver, op.Parameters)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 

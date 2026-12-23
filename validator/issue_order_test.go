@@ -54,8 +54,8 @@ paths:
       parameters:
 `)
 	for i := range 12 {
-		// An unknown location is an error the parser's structure check reports.
-		fmt.Fprintf(&spec, "        - {name: p%d, in: bogus}\n", i)
+		// An unknown location is an error at parameters[i].
+		fmt.Fprintf(&spec, "        - {name: p%d, in: bogus, schema: {type: string}}\n", i)
 	}
 	spec.WriteString(`
       responses:

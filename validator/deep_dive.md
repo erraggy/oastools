@@ -521,7 +521,7 @@ earlier document using it is rejected by the parameter-location check rather
 than by this gate:
 
 ```text
-"querystring" is not a valid parameter location (must be query, header, path, or cookie)
+"querystring" is not a location of a parameter in this version; 'in' must be one of: query, header, path, cookie
 ```
 
 An error rather than a warning is deliberate. The document declares a version
@@ -658,7 +658,7 @@ Each operation (GET, POST, PUT, etc.) is validated for completeness and correctn
   and is not reported. See [Version-Specific Field Gating](#version-specific-field-gating)
 - A `responses` object that is present must hold at least one response: a status code, a range such as `2XX`, or `default`. Specification extensions (`x-`) do not count. This holds in every version and for every operation wherever it appears (paths, webhooks, callbacks, `components.pathItems`, `additionalOperations`), and is reported at the Responses Object, for example `paths./a.get.responses`. The parser's structure check reports the same fault for the operations under `paths` and `webhooks`, so `fix` lists it as a problem no fix covers and `convert` refuses the document. `validate` reports it once, at the Responses Object: the parser's copy is a `*parser.StructureError` of kind `StructureEmptyResponses`, which the validator recognizes and leaves out
 - A runtime expression that a value claims to be must follow the specification's grammar: a Link Object's `parameters` values and `requestBody`, and the keys of a Callback Object, in every position they appear (operations, callbacks, webhooks, `components.links`, `components.callbacks`, `components.pathItems`). A string is held to the grammar only when it begins with `$request.` or `$response.` or embeds `{$...}`; anything else is a constant and passes. An embedded expression must close its brace, a `header.` source needs a token, and a `body#` pointer must be a JSON Pointer. A `$request.header.`, `$request.query.` or `$request.path.` expression must also name a parameter that the enclosing operation or its path item declares (the specification says request parameters MUST be declared in the parameters of the parent operation); a header token is compared case-insensitively, a query or path name exactly, `Accept`, `Content-Type` and `Authorization` are never reported because a parameter of those names is ignored, an OAS 3.2 `in: querystring` parameter supplies any query name, and a parameter whose `$ref` cannot be followed leaves the answer unknown so nothing is reported. A Link, Callback or Response under `components` has no parent operation where it is declared, so there it is checked for grammar only; each operation that reaches it by `$ref` checks the names against its own parameters, and the error is reported at that `$ref` (for example `paths./a.get.responses.200.links.L.$ref`). A Link holding `$ref` is read no further, since its siblings are ignored
-- Each response under `components.responses` (or root `responses` at OAS 2.0) must have a `description`; a `$ref` alias is accepted
+- Every Response Object must have a `description` at OAS 2.0, 3.0 and 3.1, wherever it appears: under an operation, in a callback or webhook, and under `components.responses` (root `responses` at OAS 2.0). `description: ""` is one. OAS 3.2 made the field optional
 - An operation under `additionalOperations` (OAS 3.2) is reported at `paths./p.additionalOperations.PURGE`, where the document spells it. A key that names a method the Path Item defines with a fixed field (`get`, `GET`, `Query`), compared ignoring case, is an error at that key, on paths, webhooks, `components.pathItems` and callbacks
 
 **Errors:**
@@ -675,10 +675,34 @@ Parameters are checked for correct structure and usage.
 
 **Structural Checks:**
 
+These rules hold for a Parameter Object wherever it appears: on an operation or a
+path item, under `paths`, `webhooks`, a callback or `components.pathItems`, and
+under `components.parameters` (root `parameters` at OAS 2.0). A `$ref` is not held
+to them where it is written, since the parameter it names is checked once, where
+it is declared.
+
 - `name` is required
-- `in` is required and must be one of: path, query, header, cookie
+- `in` is required, and must be one of the locations the version has:
+
+| Version | Values of `in` |
+|---------|----------------|
+| 2.0 | `query`, `header`, `path`, `formData`, `body` |
+| 3.0, 3.1 | `query`, `header`, `path`, `cookie` |
+| 3.2 | `query`, `querystring`, `header`, `path`, `cookie` |
+
 - Path parameters must have `required: true`
-- Schema or content must be defined (OAS 3.x)
+- OAS 2.0: an `in: body` parameter must have a `schema`, and any other a `type`
+- OAS 3.x: a parameter must have a `schema` or `content`, and not both. A `content` map must have exactly one entry
+- OAS 3.x: the `style` of a parameter with a `schema` must be one its location takes. Whether it suits the schema's type is not checked:
+
+| Location | Values of `style` |
+|----------|-------------------|
+| `path` | `matrix`, `label`, `simple` |
+| `query` | `form`, `spaceDelimited`, `pipeDelimited`, `deepObject` |
+| `header`, and a Header Object | `simple` |
+| `cookie` | `form`, and from 3.2 `cookie` |
+
+- A Header Object, in a response, an encoding or `components.headers`, is held to the same rules for `schema`, `content` and `style`. An OAS 2.0 response header must have a `type`
 - A cookie parameter with `explode: false` (style `form` or `cookie`, or unset) is an error in a document declaring 3.2.1 or later; 3.2.0 and earlier allow it
 - No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone. A header parameter's name is compared ignoring case, in every version, so `X-Id` and `x-id` are duplicates
 - Templated paths that differ only in the names of their variables (`/pets/{id}` and `/pets/{name}`) are an error, reported against each later path in sorted order

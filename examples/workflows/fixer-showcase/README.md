@@ -52,11 +52,11 @@ This spec intentionally contains common issues:
 
 [0/9] Initial Validation
 ------------------------
-  [X] Found 8 validation errors:
-    - oas 3.0.3: duplicate operationId 'getPets' at 'paths./pet...
-    - oas 3.0.3: invalid parameter 'paths./orders/{orderId}.get...
+  [X] Found 7 validation errors:
     - Component name "Response[Pet]" must match ^[a-zA-Z0-9._-]+$
-    ... and 5 more
+    - oas 3.0.3: duplicate operationId 'getPets' at 'paths./pet...
+    - Path parameters must have required: true
+    ... and 4 more
 
 [1/9] Fix: CSV Enums
 ------------------------

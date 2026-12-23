@@ -159,6 +159,9 @@ type Validator struct {
 	// components holds the reusable objects a `$ref` can lead to whose runtime
 	// expressions read the request of the operation using them. Nil for OAS 2.0.
 	components *parser.Components
+	// typeFaults holds the path of each value the parser reported as the wrong
+	// type and left out of the document. Nil when there is none.
+	typeFaults map[string]bool
 }
 
 // New creates a new Validator instance with default settings
@@ -225,6 +228,17 @@ func (v *Validator) populateOperationContext(issue *ValidationError, doc any) {
 	issue.OperationContext = v.refTracker.getOperationContext(issue.Path, doc)
 }
 
+// reportedByValidator reports whether the validator has a rule of its own for a
+// kind of structure error, one that reaches every position the parser checks.
+func reportedByValidator(kind parser.StructureErrorKind) bool {
+	switch kind {
+	case parser.StructureEmptyResponses, parser.StructureParameterName,
+		parser.StructureParameterIn, parser.StructureParameterRequired:
+		return true
+	}
+	return false
+}
+
 // addError appends a validation error and populates its source location.
 func (v *Validator) addError(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
 	err := ValidationError{
@@ -289,9 +303,16 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		SourceFormat: parseResult.SourceFormat,
 		SourcePath:   parseResult.SourcePath,
 	}
+	v.typeFaults = nil
 	for _, parseErr := range parseResult.Errors {
 		if errors.Is(parseErr, parser.ErrInvalidType) {
 			result.typeErrors = append(result.typeErrors, parseErr)
+			if path, ok := parser.InvalidTypePath(parseErr); ok {
+				if v.typeFaults == nil {
+					v.typeFaults = make(map[string]bool)
+				}
+				v.typeFaults[path] = true
+			}
 		}
 	}
 
@@ -323,9 +344,9 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 
 	// Add parser errors to validation result
 	for _, parseErr := range parseResult.Errors {
-		// An empty Responses Object is reported by the validator's own rule, at the
-		// object and with its specification link, so the parser's copy is left out.
-		if se, ok := errors.AsType[*parser.StructureError](parseErr); ok && se.Kind == parser.StructureEmptyResponses {
+		// A fault the validator's own rules report, at the object and with its
+		// specification link, leaves the parser's copy out.
+		if se, ok := errors.AsType[*parser.StructureError](parseErr); ok && reportedByValidator(se.Kind) {
 			continue
 		}
 		result.Errors = append(result.Errors, ValidationError{
