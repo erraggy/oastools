@@ -366,6 +366,8 @@ func valueToNode(v any) (*yaml.Node, error) {
 		return scalarNode("!!int", strconv.Itoa(val)), nil
 	case int64:
 		return scalarNode("!!int", strconv.FormatInt(val, 10)), nil
+	case uint64:
+		return scalarNode("!!int", strconv.FormatUint(val, 10)), nil
 	case float64:
 		return scalarNode("!!float", strconv.FormatFloat(val, 'f', -1, 64)), nil
 	case string:

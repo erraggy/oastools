@@ -994,6 +994,13 @@ func TestValueToNode(t *testing.T) {
 			wantValue: "9223372036854775807",
 		},
 		{
+			name:      "uint64",
+			value:     uint64(18446744073709551615),
+			wantKind:  yaml.ScalarNode,
+			wantTag:   "!!int",
+			wantValue: "18446744073709551615",
+		},
+		{
 			name:      "float64",
 			value:     3.14159,
 			wantKind:  yaml.ScalarNode,
