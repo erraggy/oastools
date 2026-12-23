@@ -2622,6 +2622,7 @@ func (x *Response) decodeFromMap(m map[string]any) {
 	if sub, ok := m["examples"].(map[string]any); ok {
 		x.Examples = sub
 	}
+	x.EmptyDescription = m["description"] == ""
 	x.Extra = nil
 	for k, v := range m {
 		if !declaresResponse(k) {

@@ -94,3 +94,47 @@ func (sv ServerVariable) MarshalYAML() (any, error) {
 	}
 	return out, nil
 }
+
+// UnmarshalYAML implements custom YAML unmarshaling for Response. A response left
+// with no description is read a second time, into an any, to tell one written as
+// "" from a missing one or a null.
+func (r *Response) UnmarshalYAML(node *yaml.Node) error {
+	type Alias Response
+	var alias Alias
+	if err := node.Decode(&alias); err != nil {
+		return err
+	}
+	*r = Response(alias)
+	if r.Description != "" {
+		return nil
+	}
+	var written struct {
+		Description any `yaml:"description"`
+	}
+	if err := node.Decode(&written); err != nil {
+		return err
+	}
+	_, r.EmptyDescription = written.Description.(string)
+	return nil
+}
+
+// MarshalYAML writes the response as its fields say, with `description: ""` where
+// the document wrote it.
+func (r *Response) MarshalYAML() (any, error) {
+	if r == nil {
+		return nil, nil
+	}
+	type Alias Response
+	if !r.writesEmptyDescription() {
+		return (*Alias)(r), nil
+	}
+	node, err := yamlEncodedMapping((*Alias)(r))
+	if err != nil {
+		return nil, err
+	}
+	insertYAMLKey(node, responseYAMLOrder(), jsonKeyDescription,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: yamlTagStr, Style: yaml.DoubleQuotedStyle})
+	return node, nil
+}
+
+var responseYAMLOrder = yamlFieldOrder[Response]()

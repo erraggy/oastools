@@ -272,6 +272,25 @@ type Response struct {
 	// extensions (keys starting with "x-") and any key the specification does not
 	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
+
+	// EmptyDescription records that the document wrote the description as "". The
+	// field is required before OAS 3.2 and "" is a valid value for it, which
+	// Description alone cannot tell from a missing one. Every decoder sets it, and
+	// it is written back as `description: ""`. It says nothing where Description
+	// holds text. Use [Response.HasDescription] rather than reading this directly.
+	EmptyDescription bool `yaml:"-" json:"-"`
+}
+
+// HasDescription reports whether the response has a description, "" included. A
+// response built in Go with neither field set has none.
+func (r *Response) HasDescription() bool {
+	return r.Description != "" || r.EmptyDescription
+}
+
+// writesEmptyDescription reports whether r is written with `description: ""`,
+// which omitempty would drop.
+func (r *Response) writesEmptyDescription() bool {
+	return r.Description == "" && r.EmptyDescription
 }
 
 // Link represents a possible design-time link for a response (OAS 3.0+)

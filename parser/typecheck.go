@@ -75,6 +75,21 @@ func (e *typeFault) Error() string {
 
 func (e *typeFault) Unwrap() error { return ErrInvalidType }
 
+// InvalidTypePath returns the path of the value that err, an error matching
+// [ErrInvalidType], reports, spelled as the validator spells the path of an issue
+// ("paths./pets.get.parameters[0].name"). It reports false for any other error,
+// and for a path too long to be kept whole.
+//
+// The document a parse returns is missing that value, so a caller with a check of
+// its own for a missing field can tell one that was written with the wrong type.
+func InvalidTypePath(err error) (string, bool) {
+	fault, ok := errors.AsType[*typeFault](err)
+	if !ok || fault.shortened {
+		return "", false
+	}
+	return fault.path, true
+}
+
 // faults collects what the check finds and tracks where it is. The position is a
 // stack of segments reused for the whole walk, so a document with no fault
 // allocates nothing for it; a path becomes a string only for a fault.

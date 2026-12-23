@@ -233,7 +233,7 @@ func equalResponse(a, b *Response) bool {
 	if a.Ref != b.Ref {
 		return false
 	}
-	if a.Description != b.Description {
+	if a.Description != b.Description || a.HasDescription() != b.HasDescription() {
 		return false
 	}
 

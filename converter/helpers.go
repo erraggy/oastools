@@ -174,10 +174,11 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 	}
 
 	converted := &parser.Response{
-		Ref:         response.Ref,
-		Description: response.Description,
-		Headers:     c.convertHeadersToOAS3(response.Headers, result, path),
-		Extra:       parser.DeepCopyExtensions(response.Extra),
+		Ref:              response.Ref,
+		Description:      response.Description,
+		EmptyDescription: response.EmptyDescription,
+		Headers:          c.convertHeadersToOAS3(response.Headers, result, path),
+		Extra:            parser.DeepCopyExtensions(response.Extra),
 	}
 
 	// Convert schema to content
@@ -220,9 +221,10 @@ func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result 
 	}
 
 	converted := &parser.Response{
-		Ref:         response.Ref,
-		Description: response.Description,
-		Extra:       parser.DeepCopyExtensions(response.Extra),
+		Ref:              response.Ref,
+		Description:      response.Description,
+		EmptyDescription: response.EmptyDescription,
+		Extra:            parser.DeepCopyExtensions(response.Extra),
 	}
 
 	if len(response.Headers) > 0 {

@@ -128,6 +128,14 @@ func (r *Response) MarshalJSON() ([]byte, error) {
 	// Fast path: no Extra fields, use standard marshaling
 	if len(r.Extra) == 0 {
 		type Alias Response
+		if r.writesEmptyDescription() {
+			// The outer fields replace the alias's, in the same order.
+			return marshalToJSON(struct {
+				Ref         string `json:"$ref,omitempty"`
+				Description string `json:"description"`
+				*Alias
+			}{Ref: r.Ref, Alias: (*Alias)(r)})
+		}
 		return marshalToJSON((*Alias)(r))
 	}
 
@@ -135,7 +143,9 @@ func (r *Response) MarshalJSON() ([]byte, error) {
 	// struct tags used by the fast path above. See [Response] for why
 	// description is omitempty.
 	m := make(map[string]any, 7+len(r.Extra))
-	jsonhelpers.SetIfNotEmpty(m, jsonKeyDescription, r.Description)
+	if r.HasDescription() {
+		m[jsonKeyDescription] = r.Description
+	}
 	jsonhelpers.SetIfNotEmpty(m, jsonKeyRef, r.Ref)
 	jsonhelpers.SetIfMapNotEmpty(m, "headers", r.Headers)
 	jsonhelpers.SetIfMapNotEmpty(m, "content", r.Content)
@@ -155,6 +165,16 @@ func (r *Response) UnmarshalJSON(data []byte) error {
 	type Alias Response
 	if err := json.Unmarshal(data, (*Alias)(r)); err != nil {
 		return err
+	}
+	r.EmptyDescription = false
+	if r.Description == "" {
+		var written struct {
+			Description *string `json:"description"`
+		}
+		if err := json.Unmarshal(data, &written); err != nil {
+			return err
+		}
+		r.EmptyDescription = written.Description != nil
 	}
 	r.Extra = jsonhelpers.ExtractUndeclared(data, declaresResponseJSON)
 	return nil

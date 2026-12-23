@@ -10,6 +10,14 @@ const (
 	// StructureEmptyResponses is a Responses Object that is present and holds no
 	// response.
 	StructureEmptyResponses StructureErrorKind = "empty-responses"
+	// StructureParameterName is a Parameter Object without a name.
+	StructureParameterName StructureErrorKind = "parameter-name"
+	// StructureParameterIn is a Parameter Object without an `in`, or with one its
+	// version does not define.
+	StructureParameterIn StructureErrorKind = "parameter-in"
+	// StructureParameterRequired is an `in: path` parameter without
+	// `required: true`.
+	StructureParameterRequired StructureErrorKind = "parameter-required"
 )
 
 // StructureError is a structure error that names the object it concerns. It
