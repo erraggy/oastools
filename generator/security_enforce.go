@@ -307,89 +307,29 @@ func quotedStrings(strs []string) string {
 
 // ExtractOperationSecurityOAS3 extracts security requirements from an OAS 3.x document.
 func ExtractOperationSecurityOAS3(doc *parser.OAS3Document) OperationSecurityRequirements {
-	result := make(OperationSecurityRequirements)
-
-	if doc.Paths == nil {
-		return result
-	}
-
-	for path, pathItem := range doc.Paths {
-		if pathItem == nil {
-			continue
-		}
-
-		methodOps := map[string]*parser.Operation{
-			"get":          pathItem.Get,
-			"put":          pathItem.Put,
-			httpMethodPost: pathItem.Post,
-			"delete":       pathItem.Delete,
-			"options":      pathItem.Options,
-			"head":         pathItem.Head,
-			"patch":        pathItem.Patch,
-			"trace":        pathItem.Trace,
-		}
-
-		for method, op := range methodOps {
-			if op == nil {
-				continue
-			}
-
-			// Always use operationToMethodName for consistency with code generator.
-			// This ensures the key matches what's stored in group.Operations.
-			opID := operationToMethodName(op, path, method)
-
-			// Use operation-level security if defined, otherwise fall back to global
-			if op.Security != nil {
-				result[opID] = op.Security
-			} else if doc.Security != nil {
-				result[opID] = doc.Security
-			}
-		}
-	}
-
-	return result
+	// A document built in Go may carry no version. Every OAS 3 version has at
+	// least the methods of 3.0.
+	return operationSecurity(doc.Paths, max(doc.OASVersion, parser.OASVersion300), doc.Security)
 }
 
 // ExtractOperationSecurityOAS2 extracts security requirements from an OAS 2.0 document.
 func ExtractOperationSecurityOAS2(doc *parser.OAS2Document) OperationSecurityRequirements {
+	return operationSecurity(doc.Paths, parser.OASVersion20, doc.Security)
+}
+
+// operationSecurity returns the requirements of each operation code is
+// generated for, by its method name: its own, or else the document's.
+func operationSecurity(paths parser.Paths, version parser.OASVersion, global []parser.SecurityRequirement) OperationSecurityRequirements {
 	result := make(OperationSecurityRequirements)
-
-	if doc.Paths == nil {
-		return result
-	}
-
-	for path, pathItem := range doc.Paths {
-		if pathItem == nil {
+	for _, o := range documentOperations(paths, version) {
+		if o.custom || o.duplicate {
 			continue
 		}
-
-		methodOps := map[string]*parser.Operation{
-			"get":          pathItem.Get,
-			"put":          pathItem.Put,
-			httpMethodPost: pathItem.Post,
-			"delete":       pathItem.Delete,
-			"options":      pathItem.Options,
-			"head":         pathItem.Head,
-			"patch":        pathItem.Patch,
-		}
-
-		for method, op := range methodOps {
-			if op == nil {
-				continue
-			}
-
-			// Always use operationToMethodName for consistency with code generator.
-			// This ensures the key matches what's stored in group.Operations.
-			opID := operationToMethodName(op, path, method)
-
-			// Use operation-level security if defined, otherwise fall back to global
-			if op.Security != nil {
-				result[opID] = op.Security
-			} else if doc.Security != nil {
-				result[opID] = doc.Security
-			}
+		if o.op.Security != nil {
+			result[o.methodName] = o.op.Security
+		} else if global != nil {
+			result[o.methodName] = global
 		}
 	}
-
 	return result
 }

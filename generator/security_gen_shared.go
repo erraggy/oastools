@@ -32,30 +32,19 @@ type OperationMapping struct {
 // for the given OAS version (e.g., TRACE for OAS 3.0+, QUERY for OAS 3.2+).
 func buildOperationMap(paths parser.Paths, version parser.OASVersion) map[string]OperationMapping {
 	result := make(map[string]OperationMapping)
-
-	if paths == nil {
-		return result
-	}
-
-	for path, pathItem := range paths {
-		if pathItem == nil {
+	for _, o := range documentOperations(paths, version) {
+		// A name two operations share stands for the first one, and a custom
+		// method, which no code is generated for, never takes another's name.
+		if _, taken := result[o.methodName]; taken && (o.duplicate || o.custom) {
 			continue
 		}
-		operations := parser.GetOperations(pathItem, version)
-		for method, op := range operations {
-			if op == nil {
-				continue
-			}
-			opID := operationToMethodName(op, path, method)
-			result[opID] = OperationMapping{
-				Path:    path,
-				Method:  method,
-				Op:      op,
-				segment: parser.OperationPathSegment(pathItem, method, op),
-			}
+		result[o.methodName] = OperationMapping{
+			Path:    o.path,
+			Method:  o.method,
+			Op:      o.op,
+			segment: o.segment,
 		}
 	}
-
 	return result
 }
 

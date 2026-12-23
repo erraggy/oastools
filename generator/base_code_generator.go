@@ -23,6 +23,12 @@ type baseCodeGenerator struct {
 	oasVersion  parser.OASVersion
 	httpMethods []string
 
+	// operations lists the document's operations.
+	operations []documentOperation
+	// reportedOperations counts the operations left out of the client, each
+	// reported in an issue.
+	reportedOperations int
+
 	// Version-specific callbacks (set in constructor)
 	statusCodeDataBuilder      func(string, *parser.Response) StatusCodeData
 	binderOperationDataBuilder func(string, *parser.Operation) BinderOperationData

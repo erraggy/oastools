@@ -21,7 +21,12 @@ import (
 func withEffectiveParameters(pr parser.ParseResult, addIssue issueAdder) parser.ParseResult {
 	if doc, ok := pr.OAS3Document(); ok {
 		view := *doc
-		view.Paths = effectivePaths(doc.Paths, doc.OASVersion, paramutil.NewOAS3Resolver(doc), addIssue)
+		// A document built in Go may carry no version of its own, and the version
+		// says which methods a path item has.
+		if view.OASVersion == parser.Unknown {
+			view.OASVersion = pr.OASVersion
+		}
+		view.Paths = effectivePaths(doc.Paths, view.OASVersion, paramutil.NewOAS3Resolver(doc), addIssue)
 		pr.Document = &view
 	} else if doc, ok := pr.OAS2Document(); ok {
 		view := *doc

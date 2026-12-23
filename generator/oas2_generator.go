@@ -32,6 +32,7 @@ func newOAS2CodeGenerator(g *Generator, doc *parser.OAS2Document, result *Genera
 		MaxOperationsPerFile: g.MaxOperationsPerFile,
 		SplitByTag:           g.SplitByTag,
 		SplitByPathPrefix:    g.SplitByPathPrefix,
+		reserved:             g.serverGroupFileNames(),
 	}
 	cg.splitPlan = splitter.AnalyzeOAS2(doc)
 
@@ -39,6 +40,7 @@ func newOAS2CodeGenerator(g *Generator, doc *parser.OAS2Document, result *Genera
 	cg.paths = doc.Paths
 	cg.oasVersion = parser.OASVersion20
 	cg.httpMethods = oas2HttpMethods
+	cg.operations = documentOperations(doc.Paths, parser.OASVersion20)
 	cg.statusCodeDataBuilder = cg.buildStatusCodeData
 	cg.binderOperationDataBuilder = cg.buildBinderOperationData
 
@@ -402,10 +404,14 @@ func (cg *oas2CodeGenerator) getArrayItemType(schema *parser.Schema) string {
 func (cg *oas2CodeGenerator) generateClient() error {
 	// Check if we should split into multiple files
 	if cg.splitPlan != nil && cg.splitPlan.NeedsSplit {
-		return cg.generateSplitClient()
+		if err := cg.generateSplitClient(); err != nil {
+			return err
+		}
+	} else if err := cg.generateSingleClient(); err != nil {
+		return err
 	}
 
-	return cg.generateSingleClient()
+	return cg.checkClientOperations()
 }
 
 // generateSingleClient generates all client code in a single file (original behavior)
@@ -452,6 +458,7 @@ func (cg *oas2CodeGenerator) generateSingleClient() error {
 				code, err := cg.generateClientMethod(path, method, op)
 				if err != nil {
 					cg.addIssue(fmt.Sprintf("paths.%s.%s", path, method), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
+					cg.reportedOperations++
 					continue
 				}
 				buf.WriteString(code)
@@ -475,6 +482,8 @@ func (cg *oas2CodeGenerator) generateSplitClient() error {
 	if err := cg.generateOAS2BaseClient(); err != nil {
 		return err
 	}
+
+	cg.reportSplitClientDuplicates()
 
 	// Build a map of operation ID to path/method for quick lookup
 	opToPathMethod := buildOperationMap(cg.doc.Paths, parser.OASVersion20)
@@ -522,7 +531,7 @@ func (cg *oas2CodeGenerator) generateOAS2ClientGroupFile(group FileGroup, opToPa
 	buf.WriteString(")\n\n")
 
 	// Generate each operation in this group using shared helper
-	generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
+	cg.reportedOperations += generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
 
 	// Format and append the file
 	fileName := fmt.Sprintf("client_%s.go", group.Name)

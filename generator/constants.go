@@ -19,8 +19,6 @@ const (
 	formatDateTime = "date-time"
 	formatBinary   = "binary"
 
-	httpMethodPost = "post"
-
 	defaultName = "default"
 
 	typeName = "type"

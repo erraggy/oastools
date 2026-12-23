@@ -292,8 +292,8 @@ func TestFileSplitter_GroupAlphabetically(t *testing.T) {
 
 	// Verify all operations are in a group
 	totalOps := 0
-	for _, ops := range groups {
-		totalOps += len(ops)
+	for _, group := range groups {
+		totalOps += len(group.ops)
 	}
 	assert.Equal(t, 5, totalOps)
 }

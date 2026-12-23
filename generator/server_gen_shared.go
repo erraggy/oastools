@@ -65,6 +65,7 @@ func buildServerMethodSignature(path, method string, op *parser.Operation, respo
 type clientMethodGenerator func(path, method string, op *parser.Operation) (string, error)
 
 // generateGroupClientMethods generates client methods for all operations in a group.
+// It returns the number of operations it reported as failed.
 // This is 100% identical between OAS 2.0 and OAS 3.x.
 func generateGroupClientMethods(
 	buf *bytes.Buffer,
@@ -73,7 +74,7 @@ func generateGroupClientMethods(
 	result *GenerateResult,
 	addIssue issueAdder,
 	generateMethod clientMethodGenerator,
-) {
+) (failed int) {
 	for _, opID := range group.Operations {
 		info, ok := opToPathMethod[opID]
 		if !ok {
@@ -84,11 +85,13 @@ func generateGroupClientMethods(
 		if err != nil {
 			addIssue(fmt.Sprintf("paths.%s.%s", info.Path, info.segment),
 				fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
+			failed++
 			continue
 		}
 		buf.WriteString(code)
 		result.GeneratedOperations++
 	}
+	return failed
 }
 
 // writeNotImplementedError writes the ErrNotImplemented variable and NotImplementedError type.
@@ -372,6 +375,9 @@ func generateBaseServerShared(ctx *baseServerContext) (map[string]bool, error) {
 
 	buf.WriteString("}\n\n")
 
+	// The client, when there is one, counted the same operations.
+	ctx.result.GeneratedOperations = max(ctx.result.GeneratedOperations, len(generatedMethods))
+
 	// Generate request types if callback is provided (single-file mode)
 	if ctx.generateRequestTypes != nil {
 		ctx.generateRequestTypes(&buf, generatedMethods)
@@ -460,12 +466,13 @@ func generateSplitServerShared(ctx *splitServerContext) error {
 	opToPathMethod := buildOperationMap(ctx.paths, ctx.oasVersion)
 
 	// Generate a server file for each group (request types only)
+	requestTypes := 0
 	for _, group := range ctx.splitPlan.Groups {
 		if group.IsShared {
 			continue // Skip shared types group
 		}
 
-		if err := generateServerGroupFileShared(&serverGroupContext{
+		requestTypes += generateServerGroupFileShared(&serverGroupContext{
 			group:               group,
 			opToPathMethod:      opToPathMethod,
 			generatedMethods:    generatedMethods,
@@ -473,12 +480,10 @@ func generateSplitServerShared(ctx *splitServerContext) error {
 			result:              ctx.result,
 			addIssue:            ctx.addIssue,
 			generateRequestType: ctx.generateRequestType,
-		}); err != nil {
-			ctx.addIssue(fmt.Sprintf("server_%s.go", group.Name), fmt.Sprintf("failed to generate: %v", err), SeverityWarning)
-		}
+		})
 	}
 
-	return nil
+	return checkOperationCount("server request type", requestTypes, len(generatedMethods))
 }
 
 // serverGroupContext holds context for generating a single server group file.
@@ -494,10 +499,9 @@ type serverGroupContext struct {
 
 // generateServerGroupFileShared generates a server_{group}.go file with request types.
 // The generatedMethods map indicates which methods were added to the interface.
+// It returns the number of request types written.
 // This is shared between OAS 2.0 and OAS 3.x generators.
-//
-//nolint:unparam // error return kept for API consistency and future extensibility
-func generateServerGroupFileShared(ctx *serverGroupContext) error {
+func generateServerGroupFileShared(ctx *serverGroupContext) (requestTypes int) {
 	var buf bytes.Buffer
 
 	// Write header with comment about the group
@@ -525,6 +529,7 @@ func generateServerGroupFileShared(ctx *serverGroupContext) error {
 		reqType := ctx.generateRequestType(info.Path, info.Method, info.Op)
 		if reqType != "" {
 			buf.WriteString(reqType)
+			requestTypes++
 		}
 	}
 
@@ -532,7 +537,7 @@ func generateServerGroupFileShared(ctx *serverGroupContext) error {
 	fileName := fmt.Sprintf("server_%s.go", ctx.group.Name)
 	appendFormattedFile(ctx.result, fileName, &buf, ctx.addIssue)
 
-	return nil
+	return requestTypes
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

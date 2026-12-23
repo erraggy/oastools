@@ -67,7 +67,8 @@ type GenerateResult struct {
 	Stats parser.DocumentStats
 	// GeneratedTypes is the count of types generated
 	GeneratedTypes int
-	// GeneratedOperations is the count of operations generated
+	// GeneratedOperations is the count of operations generated. An operation
+	// generated for both the client and the server counts once.
 	GeneratedOperations int
 }
 
@@ -830,6 +831,10 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		return nil, fmt.Errorf("generator: unsupported OAS version: %s", parseResult.Version)
 	}
 
+	if g.GenerateClient || g.GenerateServer {
+		cg.reportCustomMethods()
+	}
+
 	// Generate types if enabled
 	if g.GenerateTypes || g.GenerateClient || g.GenerateServer {
 		if err := cg.generateTypes(); err != nil {
@@ -883,6 +888,12 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		}
 	}
 
+	// Every file an operation group is split into has been added by now, except
+	// the security ones, which use the same group names.
+	if err := checkFileNames(result.Files); err != nil {
+		return nil, fmt.Errorf("generator: %w", err)
+	}
+
 	// Generate security helpers and related files
 	cg.generateSecurityHelpers()
 
@@ -933,6 +944,7 @@ func (g *Generator) updateCounts(result *GenerateResult) {
 // codeGenerator is the internal interface for version-specific code generation
 type codeGenerator interface {
 	generateTypes() error
+	reportCustomMethods()
 	generateClient() error
 	generateServer() error
 	generateSecurityHelpers()
