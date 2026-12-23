@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools/parser"
-	"go.yaml.in/yaml/v4"
 )
 
 // Example demonstrates basic usage of the parser to parse an OpenAPI specification file.
@@ -607,7 +606,7 @@ func ExampleOperation_security() {
 	inherited := &parser.Operation{Summary: "List pets"}
 
 	for _, op := range []*parser.Operation{public, inherited} {
-		out, err := yaml.Marshal(op)
+		out, err := (&parser.ParseResult{Document: op}).MarshalOrderedYAML()
 		if err != nil {
 			log.Fatal(err)
 		}

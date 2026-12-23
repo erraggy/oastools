@@ -6,7 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.yaml.in/yaml/v4"
+
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // indentedTextDocument holds a string whose first line of text begins with a tab
@@ -57,40 +58,42 @@ components:
             "200": {description: "\n a"}
     b:
       $ref: '#/components/callbacks/a'
-      description: "  a\nb"
+      description: "\n  a\nb"
   schemas:
     A:
       description: "\n    code\n"
       enum: ["\ta\nb", " a\nb"]
   securitySchemes:
     a: {type: apiKey, in: header, name: k, description: "\t\na"}
-webhooks: {}
 `
 
 func TestWrittenYAMLKeepsTextWithAnIndentedFirstLine(t *testing.T) {
-	for _, preserveOrder := range []bool{false, true} {
-		parse := func(data []byte) *ParseResult {
-			result, err := ParseWithOptions(WithBytes(data), WithPreserveOrder(preserveOrder))
-			require.NoError(t, err, "%s", data)
-			require.Empty(t, result.Errors)
-			return result
+	// OAS3Document encodes itself on its own only where webhooks is empty.
+	for _, text := range []string{indentedTextDocument, indentedTextDocument + "webhooks: {}\n"} {
+		for _, preserveOrder := range []bool{false, true} {
+			parse := func(data []byte) *ParseResult {
+				result, err := ParseWithOptions(WithBytes(data), WithPreserveOrder(preserveOrder))
+				require.NoError(t, err, "%s", data)
+				require.Empty(t, result.Errors)
+				return result
+			}
+			source := parse([]byte(text))
+			written, err := source.MarshalOrderedYAML()
+			require.NoError(t, err)
+			again := parse(written)
+			assert.Equal(t, source.Data, again.Data, "%s", written)
+			assert.Equal(t, source.Document, again.Document)
 		}
-		source := parse([]byte(indentedTextDocument))
-		written, err := source.MarshalOrderedYAML()
-		require.NoError(t, err)
-		again := parse(written)
-		assert.Equal(t, source.Data, again.Data, "%s", written)
-		assert.Equal(t, source.Document, again.Document)
 	}
 }
 
 // TestResponsesKeysAreWrittenAsMapKeysAre compares the keys Responses writes on
-// its own with the ones the YAML encoder writes for a map.
+// its own with the ones yamlutil.Marshal writes for a map.
 func TestResponsesKeysAreWrittenAsMapKeysAre(t *testing.T) {
-	for _, key := range []string{"default", "200", "2XX", "x-a", "x-a: b", "yes", "007", "1:20", "\xff", ""} {
-		want, err := yaml.Marshal(map[string]*Response{key: {Description: "ok"}})
+	for _, key := range []string{"default", "200", "2XX", "x-a", "x-a: b", "yes", "007", "1:20", "\xff", "", "\n  a\nb"} {
+		want, err := yamlutil.Marshal(map[string]*Response{key: {Description: "ok"}})
 		require.NoError(t, err)
-		written, err := yaml.Marshal(&Responses{Codes: map[string]*Response{key: {Description: "ok"}}})
+		written, err := yamlutil.Marshal(&Responses{Codes: map[string]*Response{key: {Description: "ok"}}})
 		require.NoError(t, err)
 		assert.Equal(t, string(want), string(written))
 	}

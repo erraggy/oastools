@@ -3,10 +3,12 @@ package commands
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -90,4 +92,57 @@ actions:
 			}
 		})
 	}
+}
+
+// TestStructuredOutputCanBeReadBack covers the commands that write a part of a
+// document or a report on it.
+func TestStructuredOutputCanBeReadBack(t *testing.T) {
+	spec := func(description string) string {
+		path := filepath.Join(t.TempDir(), "api.yaml")
+		require.NoError(t, os.WriteFile(path, []byte(`
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      description: `+description+`
+      responses:
+        "200": {description: ok}
+x-note: `+description+`
+`), 0o600))
+		return path
+	}
+	tests := []struct {
+		name string
+		run  func(args []string) error
+		args []string
+	}{
+		{"walk", HandleWalk, []string{"operations", "-q", "--detail", "--format", "yaml", spec(`"\t\nb"`)}},
+		{"diff", HandleDiff, []string{"--format", "yaml", spec("a"), spec(`"\t\nb"`)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var err error
+			output := captureStdout(t, func() { err = tt.run(tt.args) })
+			require.NoError(t, err)
+			var got any
+			require.NoError(t, yaml.Unmarshal([]byte(output), &got), "%s", output)
+			assert.True(t, holds(got, "\t\nb"), "%s", output)
+		})
+	}
+}
+
+// holds reports whether want is a value anywhere in tree.
+func holds(tree any, want string) bool {
+	switch tree := tree.(type) {
+	case map[string]any:
+		for _, value := range tree {
+			if holds(value, want) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(tree, func(item any) bool { return holds(item, want) })
+	}
+	return tree == want
 }

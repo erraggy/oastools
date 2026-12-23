@@ -713,6 +713,31 @@ func TestMarshalOverlay(t *testing.T) {
 	assert.Equal(t, o.Info.Title, o2.Info.Title)
 }
 
+func TestWrittenYAMLKeepsAnIndentedFirstLine(t *testing.T) {
+	data, err := MarshalOverlay(&Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "t", Version: "1"},
+		Actions: []Action{{Target: "$.info", Update: map[string]any{"description": "\t\nb"}}},
+	})
+	require.NoError(t, err)
+	written, err := ParseOverlay(data)
+	require.NoError(t, err, "%s", data)
+
+	source, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+`)))
+	require.NoError(t, err)
+	applied, err := NewApplier().ApplyParsed(source, written)
+	require.NoError(t, err)
+	result, err := ReparseDocument(source, applied.Document)
+	require.NoError(t, err)
+	document, ok := result.OAS3Document()
+	require.True(t, ok)
+	assert.Equal(t, "\t\nb", document.Info.Description)
+}
+
 // TestParseOverlayFile tests file-based overlay parsing.
 func TestParseOverlayFile(t *testing.T) {
 	t.Run("valid file", func(t *testing.T) {
