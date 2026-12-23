@@ -1160,6 +1160,16 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 | `--no-split-by-tag` | Disable splitting files by operation tag (splitting is enabled by default) |
 | `--no-split-by-path` | Disable splitting files by path prefix (splitting is enabled by default) |
 
+A document over a limit is split by tag, then by first path segment, and when that gives only one group, into chunks of operations ordered by operationId. A chunk is named after the first letters of its first and last operationId, and a name already taken gets a number. Five operations `getApples` to `getFigs` under `/v1` with `--max-ops-per-file 2` give:
+
+```text
+client_g.go          getApples, getBananas
+client_g_2.go        getCherries, getDates
+client_getfigs.go    getFigs
+```
+
+Every operation is generated however the files are split, and `Operations:` in the output counts them. See [File Splitting for Large APIs](packages/generator.md#file-splitting-for-large-apis) for the other names that get a number.
+
 ### Examples
 
 **Generate HTTP client:**

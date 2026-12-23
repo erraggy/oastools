@@ -407,6 +407,32 @@ See also: [File splitting example](https://pkg.go.dev/github.com/erraggy/oastool
 
 Large API specifications like Microsoft Graph or Stripe can produce thousands of lines of generated code. The generator automatically splits output across multiple files based on configurable thresholds and grouping strategies.
 
+A document over one of the limits is split by the first of these that gives more than one group:
+
+1. The first tag of each operation. An operation with no tag is in the group `default`.
+2. The first path segment. A path that starts with a parameter is in the group `default`.
+3. Chunks of at most `MaxOperationsPerFile` operations (100 when it is 0), in the order of their operationIds. A chunk is named after the first letters of its first and last operationId, or after the operationId when it holds one operation.
+
+A group of the first two kinds is one file, even over the limits. The group's name, in lowercase with only letters, digits and underscores, ends the names of its files: `client_{group}.go`, `server_{group}.go`, `types_{group}.go` and `security_enforce_{group}.go`. A name that is already taken gets the first free number from 2. With `WithMaxOperationsPerFile(2)`:
+
+```yaml
+paths:
+  /v1/apples:   {get: {operationId: getApples}}    # client_g.go
+  /v1/bananas:  {get: {operationId: getBananas}}   # client_g.go
+  /v1/cherries: {get: {operationId: getCherries}}  # client_g_2.go
+  /v1/dates:    {get: {operationId: getDates}}     # client_g_2.go
+  /v1/figs:     {get: {operationId: getFigs}}      # client_getfigs.go
+```
+
+Tags are numbered the same way: `Pets` and `pets` give `client_pets.go` and `client_pets_2.go`. So are two kinds of group whose own name would not work:
+
+| Group | Files | Why |
+|-------|-------|-----|
+| `router`, with `WithServerRouter` | `server_router_2.go` | `server_router.go` is the router. The same holds for `middleware`, `binder`, `responses` and `stubs` |
+| `test`, `windows`, `arm64` | `client_test_2.go`, `client_windows_2.go`, `client_arm64_2.go` | `go build` leaves out a file ending in `_test.go`, and one ending in the name of another operating system or architecture |
+
+Every operation is generated however the output is split. One that gets no code is reported as a warning: an OAS 3.2 custom method (under `additionalOperations`), or, in a split client and in a server, an operation whose Go method name another one already has (`get_pet` and `getPet`). Generation fails if the client or the split server files hold fewer operations than the document for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
+
 ### Advanced Security Features
 
 See also: [OAuth2 flows example](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithOAuth2Flows) on pkg.go.dev

@@ -1333,9 +1333,10 @@ result, err := generator.GenerateWithOptions(
 )
 
 // Files will be split based on:
-// 1. Operation tags (e.g., users_client.go, orders_client.go)
-// 2. Path prefixes (e.g., api_v1_client.go, api_v2_client.go)
-// 3. Shared types in types.go
+// 1. Operation tags (e.g., client_users.go, client_orders.go)
+// 2. Path prefixes, when the tags give one group (e.g., client_v1.go, client_v2.go)
+// 3. Letter ranges of operationIds, when the path prefixes do too (e.g., client_a_f.go)
+// Types used by several groups are in types.go
 ```
 
 **README Generation:**

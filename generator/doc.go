@@ -151,6 +151,11 @@
 //   - WithSplitByTag(bool): Split by operation tags (default: true)
 //   - WithSplitByPathPrefix(bool): Split by path prefix (default: true)
 //
+// When neither tags nor path prefixes give more than one group, the operations
+// are split into chunks ordered by operationId, each named after the first
+// letters of its first and last operationId. A group whose file name is taken
+// gets a number: two chunks from g to g are client_g.go and client_g_2.go.
+//
 // # README Generation
 //
 // Generate a README.md file documenting the generated code:
