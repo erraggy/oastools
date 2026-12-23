@@ -81,7 +81,7 @@ components:
     Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
 ```
 
-In `ApplyResult.Document` a number of the document has one of these types:
+Given a typed parser document, each number of it has one of these types in `ApplyResult.Document` (a `map[string]any` document keeps the types it holds):
 
 | Number | Go type |
 |--------|---------|

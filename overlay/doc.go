@@ -154,20 +154,26 @@
 //	  schemas:
 //	    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
 //
-// In [ApplyResult].Document an integer of the document is an int (an int64 where
-// int is too short for it), or a uint64 when it is above the int64 range. Any
-// other number of the document is a float64, and so is an integer outside the
-// range of those types. A whole number the parser holds as a float64, such as
-// `maximum: 1000000` or `example: 1000000.0`, is an integer there too when it is
-// above -2^63 and below 2^64 and is not negative zero, so YAML output spells it
-// 1000000 and not 1e+06.
+// Given a typed parser document, an integer of it is an int in
+// [ApplyResult].Document (an int64 where int is too short for it), or a uint64
+// when it is above the int64 range. Any other number of the document is a
+// float64, and so is an integer outside the range of those types. A whole number
+// the parser holds as a float64, such as `maximum: 1000000` or `example:
+// 1000000.0`, is an integer there too when it is above -2^63 and below 2^64 and
+// is not negative zero, so YAML output spells it 1000000 and not 1e+06. A
+// map[string]any document keeps the types it holds.
 //
-// For a float64 of 2^53 or more those digits are the ones JSON output writes for
-// it, which can differ from its exact value. In an exclusiveMaximum read from
-// JSON, a conversion of the reparsed document to OAS 3.0 can report the
-// difference as a bound it cannot hold exactly:
+// The parser holds an exclusiveMaximum or exclusiveMinimum as a float64 when the
+// document is JSON, or is YAML and writes it with a fraction or an exponent:
 //
-//	exclusiveMaximum: 1234567890123456789 # 1234567890123456800; the float64 is 1234567890123456768
+//	exclusiveMaximum: 1234567890123456789.0
+//	# the float64 the parser holds: 1234567890123456768
+//	# the integer in ApplyResult.Document: 1234567890123456800
+//
+// The integer has the digits JSON output writes for the float64, so where the
+// two differ, as here, a conversion to OAS 3.0 that applies an overlay first
+// (converter.WithPreConversionOverlay) warns that it cannot hold the bound
+// exactly, which the same conversion without the overlay does not.
 //
 // A number in an update is read as the parser reads a YAML one: an integer from
 // -2^63 to below 2^64, written with no fraction and no exponent, keeps every

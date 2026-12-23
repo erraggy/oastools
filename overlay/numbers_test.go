@@ -71,8 +71,9 @@ func TestOverlayWritesAnUntouchedNumberAsTheDocumentDoes(t *testing.T) {
 		name     string
 		document string
 		key      string
-		// want is the text the overlay output holds. It is empty for an integer
-		// the parse itself rounds, which is compared with the document alone.
+		// want is the text the overlay output holds. It is empty where the output
+		// does not have the digits of the source with or without an overlay, and
+		// the two outputs are compared with each other alone.
 		want string
 		// inFull is set where the document's own YAML has an exponent and the
 		// overlay's has none.
@@ -284,8 +285,9 @@ components:
 	}
 }
 
-// Each number has the Go type the parse gave it, which for an integer depends on
-// the size of an int.
+// An integer the parser holds as an integer keeps its Go type, which depends on
+// the size of an int, and a number with a fraction or above 2^64 is a float64, as
+// the parser holds it.
 func TestOverlayDocumentHoldsParserNumberTypes(t *testing.T) {
 	parsed := parseText(t, `
 openapi: 3.0.3

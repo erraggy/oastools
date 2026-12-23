@@ -1480,10 +1480,11 @@ components:
 ```
 
 The YAML spelling differs for some numbers already in the specification. `fix`
-writes a whole number of a million or more with an exponent (`1e+06`) when it is
-a `maximum`, `minimum` or `multipleOf`, or when the specification writes it with
-a fraction or an exponent (`1000000.0`). `overlay apply` writes `1000000` for the
-same number when it is above -2^63 and below 2^64.
+writes a whole number of a million or more, or of minus a million or less, with
+an exponent (`1e+06`, `-1e+06`) when it is a `maximum`, `minimum` or
+`multipleOf`, or when the specification writes it with a fraction or an exponent
+(`1000000.0`). `overlay apply` writes `1000000` or `-1000000` for the same number
+when it is above -2^63 and below 2^64.
 
 An integer in an update from -2^63 to below 2^64, written with no fraction and no
 exponent, keeps every digit. Any other number in an update is written as `fix`
