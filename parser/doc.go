@@ -302,6 +302,12 @@
 //   - Maintaining human-friendly key ordering
 //   - CI pipelines that compare serialized output
 //
+// With PreserveOrder these methods write the document as it was parsed, from
+// ParseResult.Data, so a change made to ParseResult.Document is not in the
+// output. To write a changed document, or one held on its own, as YAML:
+//
+//	yamlBytes, _ := (&parser.ParseResult{Document: doc}).MarshalOrderedYAML()
+//
 // When PreserveOrder is not enabled, the ordered marshal methods fall back
 // to standard marshaling, which sorts map keys alphabetically for determinism.
 //

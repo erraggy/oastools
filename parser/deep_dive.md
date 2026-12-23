@@ -841,7 +841,32 @@ description: |4-
     and a second one
 ```
 
-`yaml.Marshal(result.Document)` returns no error for this string and writes it without the width, so that the text is refused or read back without its indentation. Which call to use instead depends on what is to be written:
+A block written by hand needs the width too when its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
+
+```yaml
+info:
+  x-refused: |-
+    	text
+  x-stated: |2-
+    	text
+  x-quoted: "\ttext"
+```
+
+The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools states the width in what it writes.
+
+`yaml.Marshal` on a document, or on any object of one, returns no error for this string and writes it without the width, so that the text is refused or read back without its indentation:
+
+```go
+op := &parser.Operation{
+    Description: "\t\nb",
+    Security:    []parser.SecurityRequirement{},
+}
+data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
+```
+
+This includes a description in `Responses`, for which `yaml.Marshal` returned an error in earlier versions.
+
+Which call to use instead depends on what is to be written:
 
 | To write | Call |
 |---|---|
