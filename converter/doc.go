@@ -102,8 +102,12 @@
 // OAS 3.0 applies nullable only beside a type in the same Schema Object, so it
 // goes on a member that has one, and the null member stays, as in d, where none
 // can take it. A nullable in an OAS 3.1 or later source, where it says nothing,
-// is dropped first, with a warning. A type list and a type of null in an OAS 2.0
-// source, which takes both from JSON Schema draft 4, are written the same way.
+// is dropped first, with a warning, since OAS 3.0 has the keyword and whoever
+// wrote it may expect null to be accepted; going to OAS 2.0, which has no such
+// keyword, it is dropped with info. A type list and a type of null in an OAS 2.0
+// source, which takes both from JSON Schema draft 4, are written the same way. A
+// list that is empty or holds anything but strings is left as written, with a
+// warning.
 //
 // # Keywords OAS 2.0 Lacks
 //

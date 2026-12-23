@@ -4,9 +4,10 @@ package validator
 
 import (
 	"fmt"
-	"strings"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -31,12 +32,29 @@ func (v *Validator) validateOAS30Type(schema *parser.Schema, path string, result
 			)
 		}
 	case []any, []string:
-		v.addError(result, path+".type",
-			fmt.Sprintf(`"type" is a list (%s), which OpenAPI 3.0 does not support; it takes the name of one type. Use "nullable: true" to admit null, and "anyOf" for several types.`,
-				strings.Join(schemautil.GetSchemaTypes(schema), ", ")),
+		v.addError(result, path+".type", typeListMessage(t),
 			withSpecRef(v.specRef("#schema-object")),
 			withField("type"),
 			withValue(t),
 		)
 	}
+}
+
+// typeListMessage says what is wrong with typ, a list in `type`, and what OAS 3.0
+// has for what it may be meant to say.
+func typeListMessage(typ any) string {
+	message := fmt.Sprintf(`"type" is the list %s, which OpenAPI 3.0 does not support; it takes the name of one type`, stringutil.RenderValue(typ))
+	others := schemautil.NotTypeNames(typ)
+	if len(others) > 0 {
+		message += fmt.Sprintf(", and %s is not one", stringutil.RenderValue(others[0]))
+	}
+	message += "."
+	names := schemautil.GetSchemaTypes(&parser.Schema{Type: typ})
+	if slices.Contains(names, "null") || slices.Contains(others, nil) {
+		message += ` Use "nullable: true" to admit null.`
+	}
+	if len(slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == "null" })) > 1 {
+		message += ` Use "anyOf" for several types.`
+	}
+	return message
 }

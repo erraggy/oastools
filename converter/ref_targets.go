@@ -67,16 +67,42 @@ func (m *movedRefs) namesBoolean(s *parser.Schema, keyword string) bool {
 		return false
 	}
 	for number, slot := range m.booleans {
-		if slot.written != keyword {
-			continue
-		}
-		for key := range s.Extra {
-			if id, mark := m.marks[key]; mark && id == m.targets[number] {
-				return true
-			}
+		if slot.written == keyword && m.marked(s, m.targets[number]) {
+			return true
 		}
 	}
 	return false
+}
+
+// marked reports whether s holds the mark numbered id.
+func (m *movedRefs) marked(s *parser.Schema, id int) bool {
+	for key := range s.Extra {
+		if held, mark := m.marks[key]; mark && held == id {
+			return true
+		}
+	}
+	return false
+}
+
+// followBooleans has each deep $ref to a boolean schema under one of keywords in
+// from, which are being moved to to, name the one there. A boolean holds no mark
+// of its own, so to is given one.
+func (m *movedRefs) followBooleans(from, to *parser.Schema, keywords ...string) {
+	if m == nil {
+		return
+	}
+	id := len(m.marks)
+	mark := m.markPrefix + strconv.Itoa(id)
+	for number, slot := range m.booleans {
+		if !slices.Contains(keywords, slot.written) || !m.marked(from, m.targets[number]) {
+			continue
+		}
+		m.marks[mark], m.targets[number] = id, id
+		if to.Extra == nil {
+			to.Extra = make(map[string]any, 1)
+		}
+		to.Extra[mark] = true
+	}
 }
 
 // standsIn reports whether ref is a placeholder for a deep $ref, which

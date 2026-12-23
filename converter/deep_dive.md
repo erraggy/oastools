@@ -355,12 +355,21 @@ g: {type: string}                                                        # warni
 ```
 
 - **Where `nullable` goes.** In the words of OAS 3.0.4, `nullable` "only takes effect if `type` is explicitly defined within the same Schema Object", so beside an `anyOf` it would say nothing and null would be refused. It goes on the first member with a `type` and nothing else that can refuse null, whose `enum`, if it has one, gains null.
-- **One member left.** The schema becomes that member, as in `b`, unless both write one keyword or the schema has another keyword that constrains a value; then the `anyOf` or `oneOf` stays with its one member.
-- **No member that can take it.** A `$ref`, or a member with a composition or a `const`, cannot be given `nullable`, so the null member stays as `enum: [null]`, as the builder writes it. So does one a `$ref` points to or that has a keyword of its own (a `description`), and the null member of a `oneOf` in which another member admits null, since the two refuse it together.
-- **Several types.** Every other keyword stays on the schema, where it constrains the values it is defined for and no others. `items`, `prefixItems`, `additionalItems`, `minItems`, `maxItems` and `uniqueItems` go with `type: array`, since OAS 3.0 requires `items` beside it. Where the schema has an `anyOf` already, the types go into an `allOf` beside it.
-- **`nullable` in the source.** OAS 3.1 and later have no such keyword, so it is dropped before anything else, with a warning: OAS 3.0 would read it as admitting null.
+- **One member left.** The schema becomes that member, as in `b`, unless both write one keyword, the schema has another keyword that constrains a value, one of the two is `readOnly` and the other `writeOnly` (OAS 3.0 forbids both on one schema), or the member has an `xml`, a `discriminator` or an identifier such as `$id`, which are read by where they stand; then the `anyOf` or `oneOf` stays with its one member.
+- **No member that can take it.** A `$ref`, or a member with a composition or a `const`, cannot be given `nullable`, so the null member stays as `enum: [null]`, as the builder writes it. So does one a `$ref` points to or that has a keyword of its own (a `description`). A `oneOf` refuses null where two members admit it, so its null member is replaced only by a member that refuses null, and stays where each member with a `type` admits null already, or where two members are null alone:
 
-An OAS 2.0 source takes `type` from JSON Schema draft 4, which has lists and `"null"`, and going to 3.0 its types are written the same way.
+  ```yaml
+  {oneOf: [{type: string}, {type: [integer, "null"]}, {type: "null"}]}                   # refuses null
+  {oneOf: [{type: string, nullable: true}, {type: integer, nullable: true}]}             # and still does
+  {oneOf: [{type: [string, "null"]}, {type: "null"}]}                                     # refuses null
+  {oneOf: [{type: string, nullable: true}, {enum: [null]}]}                              # and still does
+  ```
+
+- **Several types.** Every other keyword stays on the schema, where it constrains the values it is defined for and no others. `items`, `prefixItems`, `additionalItems`, `minItems`, `maxItems` and `uniqueItems` go with `type: array`, since OAS 3.0 requires `items` beside it, and `items: {}`, which accepts everything, is written there if the schema had none. Where the schema has an `anyOf` already, the types go into an `allOf` beside it.
+- **`nullable` in the source.** OAS 3.1 and later have no such keyword, so it is dropped before anything else: OAS 3.0 would read it as admitting null. Going to 3.0 that is a Warning, since OAS 3.0 has the keyword and whoever wrote it may expect null to be accepted; going to 2.0 it is Info, since the output has no such keyword to expect anything of.
+- **A list that names no type.** `type: []` and a list holding anything but strings, such as `[string, null]` with the null unquoted, is left as written, with a warning.
+
+An OAS 2.0 source takes `type` from JSON Schema draft 4, which has lists and `"null"`, and going to 3.0 its types are written the same way. A `nullable` beside such a list, which says nothing in 2.0, is dropped with a warning.
 
 ### OAS 3.x to OAS 2.0 Downgrade
 
@@ -605,7 +614,7 @@ owner:
   description: who
 ```
 
-Converting back writes the `allOf` form with `x-nullable: true`. A `oneOf` of a schema and null is written the same way where that schema is known to refuse null, by its `type` or `enum` or by those of the component its `$ref` leads to; one that admits null makes the `oneOf` refuse it, so any other is left as written, with a warning. `x-nullable` is written only where null is admitted whatever the schema's other keywords say, as `x-nullable` admits it: a type that admits null, or an `anyOf` of a schema and null, with no `$ref`, `allOf`, `oneOf`, `not` or other `anyOf` beside it (an `anyOf` with a member that is null alone admits null too), and from OAS 3.1 no `$dynamicRef` or `if`. Elsewhere `nullable` is left as written and reported as a warning, since the output keeps a keyword OAS 2.0 does not define. An `anyOf` of a schema and null left as written there is reported as a warning too, unless a `type`, `enum` or `const` beside it refuses null, since its null member then admits nothing. An OAS 3.0 `nullable` with no `type` beside it, and any `nullable` in an OAS 3.1 or later source, which has no such keyword, had no effect, so it is dropped with Info, as in the 3.0 to 3.1 conversion: the two refuse null alike, and the warning is for the keyword that stays in the output. Beside a `const` that is not null, which refuses null in an OAS 3.1 or later source whatever else stands beside it, a null in `type`, or an `anyOf` of a schema and null with no other composition beside it, is removed and no `x-nullable` is written, with Info, since OAS 2.0 has no `const` to refuse it with. An `anyOf` whose null member a `$ref` points to is left as written, with a warning at its path, so the `$ref` keeps its target.
+Converting back writes the `allOf` form with `x-nullable: true`. A `oneOf` of a schema and null is written the same way where that schema is known to refuse null, by its `type` or `enum` or by those of the component its `$ref` leads to; one that admits null makes the `oneOf` refuse it, so any other is left as written, with a warning. `x-nullable` is written only where null is admitted whatever the schema's other keywords say, as `x-nullable` admits it: a type that admits null, or an `anyOf` of a schema and null, with no `$ref`, `allOf`, `oneOf`, `not` or other `anyOf` beside it (an `anyOf` with a member that is null alone admits null too), and from OAS 3.1 no `$dynamicRef` or `if`. Elsewhere `nullable` is left as written and reported as a warning, since the output keeps a keyword OAS 2.0 does not define. An `anyOf` of a schema and null left as written there is reported as a warning too, unless a `type`, `enum` or `const` beside it refuses null, since its null member then admits nothing. An OAS 3.0 `nullable` with no `type` beside it, and any `nullable` in an OAS 3.1 or later source, which has no such keyword, had no effect, so it is dropped with Info, as in the 3.0 to 3.1 conversion: the two refuse null alike, and the warning is for the keyword that stays in the output (going to OAS 3.0 a 3.1 `nullable` is dropped with a warning, since 3.0 has the keyword and whoever wrote it may expect null to be accepted). Beside a `const` that is not null, which refuses null in an OAS 3.1 or later source whatever else stands beside it, a null in `type`, or an `anyOf` of a schema and null with no other composition beside it, is removed and no `x-nullable` is written, with Info, since OAS 2.0 has no `const` to refuse it with. An `anyOf` or `oneOf` whose null member a `$ref` points to is left as written, with a warning at its path, so the `$ref` keeps its target.
 
 ```yaml
 # OAS 3.0
@@ -900,7 +909,8 @@ Each `nullable` rewrite is reported at Info severity. `enum` and the other
 constraints are left as written, so a schema whose `enum` has no `null` member
 still rejects `null`, as it did in 3.0; that is noted too. A `nullable` in a 3.1
 or later source is left alone between those versions, which have no such keyword,
-and dropped going to 3.0 or 2.0.
+and dropped going to 3.0, with a warning, or to 2.0, with Info: 3.0 has the
+keyword, so whoever wrote it may expect null to be accepted, and 2.0 does not.
 
 ### OAS 3.2 -> OAS 3.0 / 3.1
 
@@ -956,9 +966,9 @@ table).
 |---------|---------|-------|
 | `type: [T, "null"]` | `type: T` + `nullable: true` | Info issued. See [OAS 3.1 or 3.2 to OAS 3.0 Conversion](#oas-31-or-32-to-oas-30-conversion) for this row and the next four |
 | `anyOf` or `oneOf` with a `type: "null"` member | `nullable: true` on a member with a `type`, else a member of `enum: [null]` | Info issued |
-| `type` naming several types | `anyOf` of one schema for each | Info issued |
+| `type` naming several types | `anyOf` of one schema for each | Info issued. A list that is empty or holds anything but strings is left as written, with a warning |
 | `type: "null"` | `enum: [null]` | Info issued |
-| `nullable: true` | Dropped | Warning issued; the keyword says nothing in 3.1 |
+| `nullable: true` | Dropped | Warning issued; the keyword says nothing in 3.1, and whoever wrote it may expect null to be accepted at 3.0. Going to 2.0, which has no such keyword, it is dropped with Info |
 | `webhooks` | Kept, with no issue | The output is not valid OAS 3.0; remove it ([#565](https://github.com/erraggy/oastools/issues/565)) |
 | `exclusiveMinimum: <value>` | `exclusiveMinimum: true` + `minimum` | Numeric to boolean + value pair |
 | `exclusiveMaximum: <value>` | `exclusiveMaximum: true` + `maximum` | Numeric to boolean + value pair |

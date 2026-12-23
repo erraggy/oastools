@@ -105,16 +105,16 @@ order sha256 be91eecd367083833fa313d84e7534c4855a58de08a01451ee7009d6b6f8ccab
 == convert 3.0.3
 issues: critical 0  warning 8  info 1750
   messages 1758  kinds 26
-  841 x info components: '_' of a schema and null replaced by that schema with '_' (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
-  473 x info components: '_' of null replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  365 x info components: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  19 x info paths: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  13 x info components: Null member of '_' replaced by '_' on anyOf[0] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  839 x info components: '_' of a schema and null replaced by that schema with '_' (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  473 x info components: '_' of null replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  365 x info components: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  19 x info paths: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  15 x info components: Null member of '_' replaced by '_' on anyOf[0] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   8 x info paths: '_' of a schema and null replaced by that schema with '_' (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   7 x warning components: '_' dropped, where it had no effect (context: OAS 3.1.0 has no '_' keyword, and admits null with '_' in '_')
   6 x info components: $ref #/components/schemas/Prompt moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
-  6 x info paths: '_' of null replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  2 x info components: '_' list of array, string, number, boolean replaced by an '_' of one schema for each (context: OAS 3.0.3 takes one type, and has none of null)
+  6 x info paths: '_' of null replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  2 x info components: '_' list of array, string, number, boolean replaced by an '_' of one schema for each (context: OAS 3.0.3 takes the name of one type in '_')
   2 x info components: Null member of '_' replaced by '_' on anyOf[1] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   2 x info components: Null member of '_' replaced by '_' on oneOf[0] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   1 x info components: $ref #/components/schemas/BetaItem moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
@@ -131,8 +131,8 @@ issues: critical 0  warning 8  info 1750
   1 x info components: Null member of '_' replaced by '_' on oneOf[1] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   1 x info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
-  sha256 of all 1758 lines e9b99e8293e8bb966ef3577b2f644e8ec783e9b23f5d95426efca8546c0e0a96
-output sha256 b0bd4564d6bf5812a97ff66ff7229bbd5432fdf09b764cab3114562dc163d7d1
+  sha256 of all 1758 lines 350c92277ee9335ee2d2b6d785394264f25732b52ddde9cfd3afdab2f8464254
+output sha256 ec2f4c9353f74888c6d704ad83b4e80a66e7744000509ca554268d20d0c5f49b
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
 output validate (not strict): errors 7  warnings 1

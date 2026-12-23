@@ -72,10 +72,10 @@ order sha256 1219570856ca9322da62c1d3d6c262a0b49d5fc7443e90391a074f50b3ee2dca
 
 == convert 3.0.3
 issues: critical 0  warning 0  info 5
-  info components.schemas.PaginatedResource.properties.meta.properties.next: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes one type, and has none of null)
-  info components.schemas.Planet.properties.description: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes one type, and has none of null)
-  info components.schemas.Planet.properties.image: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes one type, and has none of null)
-  info components.schemas.Satellite.properties.description: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes one type, and has none of null)
+  info components.schemas.PaginatedResource.properties.meta.properties.next: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes the name of one type in 'type', and has no type of null)
+  info components.schemas.Planet.properties.description: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes the name of one type in 'type', and has no type of null)
+  info components.schemas.Planet.properties.image: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes the name of one type in 'type', and has no type of null)
+  info components.schemas.Satellite.properties.description: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes the name of one type in 'type', and has no type of null)
   info openapi: Updated version from 3.1.1 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
 output sha256 ff1452c94b5698c9862dabc58bbfcc73289ccb0a5723376b99d77f805dc45710
 output parse: version 3.0.3  errors 1  warnings 0

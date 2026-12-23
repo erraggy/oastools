@@ -45,16 +45,25 @@ components:
   schemas:
     A: {type: [string, "null"]}
     B: {type: array, items: {type: []}}
+    Unquoted: {type: [string, null]}
+    Number: {type: [string, 5]}
+    List: {type: [[string]]}
+    Three: {type: [string, "null", integer]}
     C: {type: string, nullable: true}
 `
-	message := func(types string) string {
-		return `"type" is a list (` + types + `), which OpenAPI 3.0 does not support; it takes the name of one type. Use "nullable: true" to admit null, and "anyOf" for several types.`
+	message := func(list, rest string) string {
+		return `"type" is the list ` + list + `, which OpenAPI 3.0 does not support; it takes the name of one type` + rest
 	}
+	const useNullable, useAnyOf = ` Use "nullable: true" to admit null.`, ` Use "anyOf" for several types.`
 	want := map[string]string{
-		"components.schemas.A.type":                                                    message("string, null"),
-		"components.schemas.B.items.type":                                              message(""),
-		"paths./p.get.parameters[0].schema.type":                                       message("string"),
-		"paths./p.get.responses.200.content.application/json.schema.properties.p.type": message("string, integer"),
+		"components.schemas.A.type":                                                    message(`["string","null"]`, "."+useNullable),
+		"components.schemas.B.items.type":                                              message("[]", "."),
+		"components.schemas.Unquoted.type":                                             message(`["string",null]`, ", and null is not one."+useNullable),
+		"components.schemas.Number.type":                                               message(`["string",5]`, ", and 5 is not one."),
+		"components.schemas.List.type":                                                 message(`[["string"]]`, `, and ["string"] is not one.`),
+		"components.schemas.Three.type":                                                message(`["string","null","integer"]`, "."+useNullable+useAnyOf),
+		"paths./p.get.parameters[0].schema.type":                                       message(`["string"]`, "."),
+		"paths./p.get.responses.200.content.application/json.schema.properties.p.type": message(`["string","integer"]`, "."+useAnyOf),
 	}
 	for _, version := range []string{"3.0.0", "3.0.1", "3.0.2", "3.0.3", "3.0.4"} {
 		t.Run(version, func(t *testing.T) {

@@ -96,24 +96,24 @@ order sha256 3ebe5f33f0e5cc1d6d0e203dafaf3516e328f3ec50e234b0b57062cff4638046
 == convert 3.0.3
 issues: critical 0  warning 0  info 4204
   messages 4204  kinds 16
-  3751 x info components: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  276 x info components: '_' of null replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  91 x info paths: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  59 x info components: '_' list of integer, string replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  6 x info components: '_' list of string, object replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  4 x info components: '_' list of string, array replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  4 x info components: '_' list of string, number, integer replaced by an '_' of one schema for each, with '_' on the first, in an '_' beside the '_' already there (context: OAS 3.0.3 takes one type, and has none of null)
-  3 x info paths: '_' list of string, integer replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  2 x info components: '_' list of string, integer, object replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  2 x info paths: '_' list of string, number replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  1 x info components: '_' list of string, number, boolean replaced by an '_' of one schema for each, with '_' on the first, in an '_' beside the '_' already there (context: OAS 3.0.3 takes one type, and has none of null)
-  1 x info components: '_' list of string, number, boolean, array replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  1 x info components: '_' list of string, object, integer replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
+  3751 x info components: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  276 x info components: '_' of null replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  91 x info paths: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  59 x info components: '_' list of integer, string replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  6 x info components: '_' list of string, object replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  4 x info components: '_' list of string, array replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  4 x info components: '_' list of string, number, integer replaced by an '_' of one schema for each, with '_' on the first, in an '_' beside the '_' already there (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  3 x info paths: '_' list of string, integer replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  2 x info components: '_' list of string, integer, object replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  2 x info paths: '_' list of string, number replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  1 x info components: '_' list of string, number, boolean replaced by an '_' of one schema for each, with '_' on the first, in an '_' beside the '_' already there (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  1 x info components: '_' list of string, number, boolean, array replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  1 x info components: '_' list of string, object, integer replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
   1 x info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  1 x info paths: '_' list of string, array replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  1 x info paths: '_' list of string, object replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes one type, and has none of null)
-  sha256 of all 4204 lines 7dffbb01f29027004a47a97b00eb90ca27497d2daa2cc556a205370e575e71a4
-output sha256 a3d935cf467a84423d8e5f1177f5cec18c70a2f8e426372a932c0b5fd9ec7f8f
+  1 x info paths: '_' list of string, array replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  1 x info paths: '_' list of string, object replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  sha256 of all 4204 lines 3763e6e68187c6e076a2443a4c9693e5f3a9e130afae4c78c524bb93fc2ba3c9
+output sha256 293e40ca387025705bb82725580f15785b35b4bfaee4e550aef053556edf054c
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
 output validate (not strict): errors 3  warnings 1

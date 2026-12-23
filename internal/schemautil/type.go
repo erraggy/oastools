@@ -65,6 +65,19 @@ func TypeNames(typ any) ([]string, bool) {
 	return nil, false
 }
 
+// NotTypeNames returns the entries of a list in `type` that are not strings, and
+// so name no type. A null written without quotes is one.
+func NotTypeNames(typ any) []any {
+	list, _ := typ.([]any)
+	var found []any
+	for _, item := range list {
+		if _, ok := item.(string); !ok {
+			found = append(found, item)
+		}
+	}
+	return found
+}
+
 // GetPrimaryType returns the first non-null type from a schema.
 // This is useful for OAS 3.1+ where type arrays may include "null".
 //

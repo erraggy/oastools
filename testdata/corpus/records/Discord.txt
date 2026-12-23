@@ -67,16 +67,16 @@ order sha256 efde538c7997e7caf958e99c452a8b3aea77a3095578a0a624a64d88292610da
 == convert 3.0.3
 issues: critical 0  warning 1  info 1235
   messages 1236  kinds 9
-  835 x info components: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  288 x info components: '_' of null replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  81 x info paths: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
-  19 x info paths: '_' of null replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
+  835 x info components: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  288 x info components: '_' of null replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  81 x info paths: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
+  19 x info paths: '_' of null replaced by '_' (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
   5 x info components: Null member of '_' replaced by '_' on oneOf[0] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   4 x info paths: '_' of a schema and null replaced by that schema with '_' (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   2 x info components: '_' of a schema and null replaced by that schema with '_' (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
   1 x info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
-  sha256 of all 1236 lines d3ae7af1ca8c2edf6bb736c5ee5dbbca7c395bbbdbf36b99a20a1a5970b79c8c
+  sha256 of all 1236 lines b548fc4e054402659ad7cceb4eecc4c25040f5903e1c403dc6861ff2f69f115b
 output sha256 5ce7c7a28bb9079c6c2dded5d4106c965ea2465b867370a442a4b77ecd831656
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225

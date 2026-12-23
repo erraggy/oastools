@@ -59,7 +59,7 @@ OAS Version Features:
   Source uses JSON Schema dialect: https://json-schema.org/draft/2020-12...
 
   [ok] Converted to OAS 3.0.3
-  Conversion issues: 0 critical, 2 warnings, 1 info
+  Conversion issues: 0 critical, 2 warnings, 4 info
   [ok] Preserved: 1 webhook(s)
   ...
 
@@ -126,7 +126,7 @@ Downgrades may lose features that don't exist in older versions:
 
 | Conversion | Features Lost |
 |------------|---------------|
-| 3.1 -> 3.0 | Nothing is removed: type arrays, webhooks and 3.1 keywords stay, so the output needs editing to be valid 3.0 ([#565](https://github.com/erraggy/oastools/issues/565)) |
+| 3.1 -> 3.0 | Type arrays and null are rewritten to accept the same values (`nullable: true`, `anyOf`, `enum: [null]`). `info.summary`, a license's `identifier` and the positions of a tuple (`prefixItems`) are dropped with a warning. Webhooks and other 3.1 keywords stay, so the output may need editing to be valid 3.0 ([#565](https://github.com/erraggy/oastools/issues/565)) |
 | 3.1 -> 2.0 | Webhooks, components structure, links, callbacks |
 | 3.0 -> 2.0 | Links, callbacks, components structure, servers array |
 
