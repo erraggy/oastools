@@ -321,8 +321,9 @@ func (g *ReadmeGenerator) generateUsageSection(ctx *ReadmeContext) string {
 	if len(ctx.SecuritySchemes) > 0 {
 		buf.WriteString("### Authentication\n\n")
 
-		for _, sec := range ctx.SecuritySchemes {
-			funcName := sanitizeSecurityFunctionName(sec.Name)
+		goNames := summaryGoNames(ctx.SecuritySchemes)
+		for i, sec := range ctx.SecuritySchemes {
+			funcName := goNames[i]
 
 			switch sec.Type {
 			case schemeTypeAPIKey:

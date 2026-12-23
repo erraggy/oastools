@@ -34,7 +34,7 @@ paths:
 	doc, ok := parsed.Document.(*parser.OAS3Document)
 	require.True(t, ok)
 
-	mapping := buildOperationMap(doc.Paths, doc.OASVersion)
+	mapping := buildOperationMap(documentOperations(doc.Paths, doc.OASVersion))
 	require.Len(t, mapping, 2)
 
 	group := FileGroup{}

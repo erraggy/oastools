@@ -21,11 +21,6 @@ import (
 func withEffectiveParameters(pr parser.ParseResult, addIssue issueAdder) parser.ParseResult {
 	if doc, ok := pr.OAS3Document(); ok {
 		view := *doc
-		// A document built in Go may carry no version of its own, and the version
-		// says which methods a path item has.
-		if view.OASVersion == parser.Unknown {
-			view.OASVersion = pr.OASVersion
-		}
 		view.Paths = effectivePaths(doc.Paths, view.OASVersion, paramutil.NewOAS3Resolver(doc), addIssue)
 		pr.Document = &view
 	} else if doc, ok := pr.OAS2Document(); ok {
@@ -85,16 +80,22 @@ func isParameterRef(p *parser.Parameter) bool {
 }
 
 // withOperations returns a copy of item holding the replacement of each of its
-// operations that has one. These are the fields of the methods in httpMethods.
+// operations that has one.
 func withOperations(item *parser.PathItem, replaced map[*parser.Operation]*parser.Operation) *parser.PathItem {
 	view := *item
-	for _, slot := range [...]**parser.Operation{
-		&view.Get, &view.Put, &view.Post, &view.Delete, &view.Options,
-		&view.Head, &view.Patch, &view.Trace, &view.Query,
-	} {
+	for _, slot := range operationSlots(&view) {
 		if r, ok := replaced[*slot]; ok {
 			*slot = r
 		}
 	}
 	return &view
+}
+
+// operationSlots returns the field of item that holds the operation of each
+// method in httpMethods, in the same order.
+func operationSlots(item *parser.PathItem) [9]**parser.Operation {
+	return [...]**parser.Operation{
+		&item.Get, &item.Put, &item.Post, &item.Delete, &item.Options,
+		&item.Head, &item.Patch, &item.Trace, &item.Query,
+	}
 }

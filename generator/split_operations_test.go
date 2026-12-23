@@ -277,6 +277,8 @@ paths:
 			[]string{"client_pets.go", "client_pets_2.go", "client_pets_3.go"}},
 		{"names go build leaves out", fmt.Sprintf(twoTags, "load test", "windows"),
 			[]string{"client_load_test_2.go", "client_plain.go", "client_windows_2.go"}},
+		{"architecture names go build leaves out", fmt.Sprintf(twoTags, "arm64", "AMD64"),
+			[]string{"client_amd64_2.go", "client_arm64_2.go", "client_plain.go"}},
 		{"a server file that is not generated", fmt.Sprintf(twoTags, "router", "stubs"),
 			[]string{"client_plain.go", "client_router.go", "client_stubs.go"}},
 	}
@@ -319,6 +321,10 @@ paths:
 
 			result = generateFromSpec(t, spec, WithServer(true), WithMaxOperationsPerFile(2))
 			assert.Equal(t, []string{"server_" + tag + ".go"}, goFileNames(result, "server_"+tag))
+
+			spec = strings.Replace(spec, "openapi: 3.0.3", `swagger: "2.0"`, 1)
+			result = generateFromSpec(t, spec, WithServer(true), WithMaxOperationsPerFile(2), opt)
+			assert.Equal(t, []string{"server_" + tag + ".go", "server_" + tag + "_2.go"}, goFileNames(result, "server_"+tag))
 		})
 	}
 }
@@ -336,6 +342,9 @@ paths:
     get: {operationId: opC, tags: [z], responses: {"204": {description: ok}}}
     additionalOperations:
       PURGE: {operationId: GetPet, responses: {"204": {description: ok}}}
+      COPY: {responses: {"204": {description: ok}}}
+      LOCK: {responses: {"204": {description: ok}}}
+      MOVE: {responses: {"204": {description: ok}}}
   /d:
     query: {operationId: opD, tags: [z], responses: {"204": {description: ok}}}
 components:
@@ -347,6 +356,9 @@ components:
 func TestOperationsLeftOutAreReported(t *testing.T) {
 	want := []string{
 		"paths./b.get: duplicate method name GetPet - skipping",
+		"paths./c.additionalOperations.COPY: custom method COPY is not supported: no code is generated for the operation",
+		"paths./c.additionalOperations.LOCK: custom method LOCK is not supported: no code is generated for the operation",
+		"paths./c.additionalOperations.MOVE: custom method MOVE is not supported: no code is generated for the operation",
 		"paths./c.additionalOperations.PURGE: custom method PURGE is not supported: no code is generated for the operation",
 	}
 	for name, opts := range map[string][]Option{
@@ -365,6 +377,30 @@ func TestOperationsLeftOutAreReported(t *testing.T) {
 			assert.Equal(t, 3, result.GeneratedOperations)
 		})
 	}
+
+	t.Run("an entry named after a field of the path item", func(t *testing.T) {
+		// The parser reports the key only when it checks the structure.
+		doc := &parser.OAS3Document{OpenAPI: "3.2.0", OASVersion: parser.OASVersion320, Paths: parser.Paths{"/a": &parser.PathItem{
+			Get: &parser.Operation{OperationID: "getA"},
+			AdditionalOperations: map[string]*parser.Operation{
+				"get": {OperationID: "other"}, "post": {OperationID: "postA"}, "blank": nil,
+			},
+		}}}
+		for _, version := range []parser.OASVersion{parser.OASVersion320, parser.OASVersion310} {
+			doc.OASVersion = version
+			result, err := GenerateWithOptions(WithClient(true), WithParsed(parser.ParseResult{OASVersion: version, Document: doc}))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"GetA"}, readGenerated(t, result).clientMethods)
+			var want []string
+			if version == parser.OASVersion320 {
+				want = []string{
+					"warning paths./a.additionalOperations.get: additionalOperations cannot hold get, which is a field of the path item: no code is generated for the operation",
+					"warning paths./a.additionalOperations.post: additionalOperations cannot hold post, which is a field of the path item: no code is generated for the operation",
+				}
+			}
+			assert.Equal(t, want, issueLines(result))
+		}
+	})
 
 	t.Run("types alone generate no operation", func(t *testing.T) {
 		result := generateFromSpec(t, sameMethodNameSpec, WithTypes(true))
@@ -451,6 +487,39 @@ func TestDocumentWithoutItsOwnVersion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"QueryA", "TraceA"}, readGenerated(t, result).clientMethods)
 	assert.Equal(t, parser.Unknown, doc.OASVersion, "the caller's document is changed")
+}
+
+// With no version anywhere, an OAS 3 document has the methods of 3.0, in a plan
+// and in the output, whether it is split or not.
+func TestDocumentWithoutAnyVersion(t *testing.T) {
+	security := []parser.SecurityRequirement{{"key": {}}}
+	doc := &parser.OAS3Document{
+		OpenAPI:  "3.0.3",
+		Security: security,
+		Paths: parser.Paths{
+			"/a": &parser.PathItem{Get: &parser.Operation{OperationID: "getA"}, Trace: &parser.Operation{OperationID: "traceA"}},
+			"/b": &parser.PathItem{Get: &parser.Operation{OperationID: "getB"}},
+		},
+	}
+	assert.Equal(t, 3, NewFileSplitter().AnalyzeOAS3(doc).TotalOperations)
+	assert.Len(t, ExtractOperationSecurityOAS3(doc), 3)
+
+	for _, limit := range []int{0, 1} {
+		result, err := GenerateWithOptions(WithClient(true), WithServer(true), WithMaxOperationsPerFile(limit),
+			WithParsed(parser.ParseResult{Version: "3.0.3", Document: doc}))
+		require.NoError(t, err)
+		got := readGenerated(t, result)
+		assert.Equal(t, []string{"GetA", "GetB", "TraceA"}, got.clientMethods)
+		assert.Equal(t, []string{"GetA", "GetB", "TraceA"}, got.serverMethods)
+	}
+}
+
+// The numbers that are themselves the name of an architecture are not used.
+func TestAssignFileNamesSkipsNumbersGoReads(t *testing.T) {
+	names := assignFileNames(slices.Repeat([]string{"g"}, 387), nil)
+	assert.Equal(t, "g_385", names[384])
+	assert.Equal(t, "g_387", names[385])
+	assert.Equal(t, "g_388", names[386])
 }
 
 func TestExtractOperationSecurityFollowsTheGeneratedOperations(t *testing.T) {

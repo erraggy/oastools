@@ -1,9 +1,9 @@
 package generator
 
 import (
-	"fmt"
 	"go/build"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -17,35 +17,58 @@ type operationGroup struct {
 	// client_{fileName}.go. No two groups have the same one.
 	fileName string
 
-	ops []*OperationInfo
+	ops []*splitOperation
 }
 
-// assignFileNames gives each group a file name of its own. A group takes its
-// sanitized name when no group before it has taken it and a file can use it.
-// The others add the first number from 2 that makes a name no group has or
-// would take: pets, pets_2, pets_3.
-func (fs *FileSplitter) assignFileNames(groups []operationGroup) {
-	names := make([]string, len(groups))
-	taken := make(map[string]bool, len(groups))
-	for i := range groups {
-		names[i] = fs.sanitizeGroupName(groups[i].name)
-		if !taken[names[i]] && !fs.reserved[names[i]] && buildsEverywhere(names[i]) {
-			groups[i].fileName = names[i]
+// distinctNumbers makes the names of n items differ. name(i, 0) is the name item
+// i asks for, which it takes when usable allows it and no item before it asked
+// for the same one. The others get the first number from 2 for which
+// name(i, number) is usable and no item has it or asks for it. The result holds
+// the number of each item, 0 where it has the name it asks for.
+func distinctNumbers(n int, name func(i, number int) string, usable func(string) bool) []int {
+	numbers := make([]int, n)
+	taken := make(map[string]bool, n)
+	for i := range numbers {
+		asked := name(i, 0)
+		if taken[asked] || !usable(asked) {
+			numbers[i] = 2
 		}
-		taken[names[i]] = true
+		taken[asked] = true
 	}
 
 	next := make(map[string]int)
-	for i := range groups {
-		for n := max(next[names[i]], 2); groups[i].fileName == ""; n++ {
-			next[names[i]] = n + 1
-			// Only groups of one sanitized name can add a number and meet, and
-			// next gives each of them another number.
-			if name := fmt.Sprintf("%s_%d", names[i], n); !taken[name] {
-				groups[i].fileName = name
-			}
+	for i := range numbers {
+		if numbers[i] == 0 {
+			continue
 		}
+		asked := name(i, 0)
+		number := max(next[asked], 2)
+		for ; taken[name(i, number)] || !usable(name(i, number)); number++ {
+		}
+		numbers[i], next[asked] = number, number+1
+		taken[name(i, number)] = true
 	}
+	return numbers
+}
+
+// assignFileNames returns the part of a file name that stands for each of names,
+// which are what the document's names come to once a file name can hold them. The
+// first to ask for a name keeps it. The others, a name in reserved, and one that
+// Go would leave out of a build get a number: pets, pets_2, pets_3.
+func assignFileNames(names []string, reserved map[string]bool) []string {
+	numbered := func(i, number int) string {
+		if number == 0 {
+			return names[i]
+		}
+		return names[i] + "_" + strconv.Itoa(number)
+	}
+	assigned := make([]string, len(names))
+	for i, number := range distinctNumbers(len(names), numbered, func(name string) bool {
+		return !reserved[name] && buildsEverywhere(name)
+	}) {
+		assigned[i] = numbered(i, number)
+	}
+	return assigned
 }
 
 // buildsEverywhere reports whether Go builds a file whose name ends in

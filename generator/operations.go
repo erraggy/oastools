@@ -2,6 +2,7 @@ package generator
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -26,6 +27,10 @@ type documentOperation struct {
 	// generated for.
 	custom bool
 
+	// misplaced is true for a custom entry named after a method that has a field
+	// of its own on the path item, which the specification does not allow.
+	misplaced bool
+
 	// duplicate is true when an operation before this one has the same
 	// methodName. One Go method cannot stand for both, so the first keeps it.
 	duplicate bool
@@ -36,11 +41,52 @@ func (o *documentOperation) location() string {
 	return "paths." + o.path + "." + o.segment
 }
 
+// operationList is what documentOperations returns.
+type operationList []documentOperation
+
+// supported yields the operations that have a method code can be generated for.
+func (l operationList) supported() iter.Seq[*documentOperation] {
+	return func(yield func(*documentOperation) bool) {
+		for i := range l {
+			if !l[i].custom && !yield(&l[i]) {
+				return
+			}
+		}
+	}
+}
+
+// named yields the supported operations without the duplicates: one for each
+// method name.
+func (l operationList) named() iter.Seq[*documentOperation] {
+	return func(yield func(*documentOperation) bool) {
+		for o := range l.supported() {
+			if !o.duplicate && !yield(o) {
+				return
+			}
+		}
+	}
+}
+
+// count returns the number of operations seq yields.
+func count(seq iter.Seq[*documentOperation]) int {
+	n := 0
+	for range seq {
+		n++
+	}
+	return n
+}
+
+// oas3Version returns the version whose methods an OAS 3 document has. One built
+// in Go may carry no version, and every OAS 3 version has the methods of 3.0.
+func oas3Version(version parser.OASVersion) parser.OASVersion {
+	return max(version, parser.OASVersion300)
+}
+
 // documentOperations lists the operations of paths that the version defines,
-// ordered by path and then by method in the order of httpMethods. The custom
-// methods of a path item come after its other operations.
-func documentOperations(paths parser.Paths, version parser.OASVersion) []documentOperation {
-	var list []documentOperation
+// ordered by path and then by method in the order of httpMethods. The entries of
+// a path item's additionalOperations come after its other operations.
+func documentOperations(paths parser.Paths, version parser.OASVersion) operationList {
+	var list operationList
 	seen := make(map[string]bool)
 	for _, path := range maputil.SortedKeys(paths) {
 		item := paths[path]
@@ -48,8 +94,7 @@ func documentOperations(paths parser.Paths, version parser.OASVersion) []documen
 			continue
 		}
 		operations := parser.GetOperations(item, version)
-		add := func(method string, custom bool) {
-			op := operations[method]
+		add := func(method string, op *parser.Operation, custom, misplaced bool) {
 			if op == nil {
 				return
 			}
@@ -60,6 +105,7 @@ func documentOperations(paths parser.Paths, version parser.OASVersion) []documen
 				methodName: operationToMethodName(op, path, method),
 				segment:    parser.OperationPathSegment(item, method, op),
 				custom:     custom,
+				misplaced:  misplaced,
 			}
 			if !custom {
 				o.duplicate = seen[o.methodName]
@@ -68,25 +114,26 @@ func documentOperations(paths parser.Paths, version parser.OASVersion) []documen
 			list = append(list, o)
 		}
 		for _, method := range httpMethods {
-			add(method, false)
+			add(method, operations[method], false, false)
 		}
-		if len(item.AdditionalOperations) == 0 {
+		if version < parser.OASVersion320 || len(item.AdditionalOperations) == 0 {
 			continue
 		}
-		for _, method := range maputil.SortedKeys(operations) {
-			if !slices.Contains(httpMethods, method) {
-				add(method, true)
-			}
+		for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
+			add(method, item.AdditionalOperations[method], true, slices.Contains(httpMethods, method))
 		}
 	}
 	return list
 }
 
 // reportCustomMethods adds a warning for each operation no code is generated
-// for because its method is a custom one.
+// for because it is an entry of additionalOperations.
 func (b *baseCodeGenerator) reportCustomMethods() {
 	for i := range b.operations {
-		if o := &b.operations[i]; o.custom {
+		switch o := &b.operations[i]; {
+		case o.misplaced:
+			b.addIssue(o.location(), fmt.Sprintf("additionalOperations cannot hold %s, which is a field of the path item: no code is generated for the operation", o.method), SeverityWarning)
+		case o.custom:
 			b.addIssue(o.location(), fmt.Sprintf("custom method %s is not supported: no code is generated for the operation", o.method), SeverityWarning)
 		}
 	}
@@ -96,8 +143,7 @@ func (b *baseCodeGenerator) reportCustomMethods() {
 // split client because another one has its method name. The server generator
 // reports the same operations, so nothing is added when it runs too.
 func (b *baseCodeGenerator) reportSplitClientDuplicates() {
-	for i := range b.operations {
-		o := &b.operations[i]
+	for o := range b.operations.supported() {
 		if !o.duplicate {
 			continue
 		}
@@ -111,13 +157,7 @@ func (b *baseCodeGenerator) reportSplitClientDuplicates() {
 // checkClientOperations returns an error when the client holds fewer operations
 // than the document and the difference was not reported.
 func (b *baseCodeGenerator) checkClientOperations() error {
-	total := 0
-	for i := range b.operations {
-		if !b.operations[i].custom {
-			total++
-		}
-	}
-	return checkOperationCount("client method", b.result.GeneratedOperations, total-b.reportedOperations)
+	return checkOperationCount("client method", b.result.GeneratedOperations, count(b.operations.supported())-b.reportedOperations)
 }
 
 // checkOperationCount returns an error when the number of generated items of a

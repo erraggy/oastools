@@ -811,13 +811,18 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	if err := rejectUnrepresentableNames(&parseResult, g.GenerateClient); err != nil {
 		return nil, err
 	}
+	// Types alone use no operation.
+	methods := g.GenerateClient || g.GenerateServer
+	reporter := baseCodeGenerator{g: g, result: result}
+	if methods {
+		parseResult = withPathItemRefs(parseResult, reporter.addIssue)
+	}
 	if err := rejectDuplicateParameters(&parseResult); err != nil {
 		return nil, err
 	}
-	// The checks above read each list as written; the generators read what each
-	// operation takes. Types alone use no parameters.
-	if g.GenerateClient || g.GenerateServer {
-		reporter := baseCodeGenerator{g: g, result: result}
+	// The check above reads each list as written; the generators read what each
+	// operation takes.
+	if methods {
 		parseResult = withEffectiveParameters(parseResult, reporter.addIssue)
 	}
 
@@ -831,71 +836,9 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		return nil, fmt.Errorf("generator: unsupported OAS version: %s", parseResult.Version)
 	}
 
-	if g.GenerateClient || g.GenerateServer {
-		cg.reportCustomMethods()
+	if err := g.generateFiles(cg, result); err != nil {
+		return nil, err
 	}
-
-	// Generate types if enabled
-	if g.GenerateTypes || g.GenerateClient || g.GenerateServer {
-		if err := cg.generateTypes(); err != nil {
-			return nil, fmt.Errorf("generator: failed to generate types: %w", err)
-		}
-	}
-
-	// Generate client if enabled
-	if g.GenerateClient {
-		if err := cg.generateClient(); err != nil {
-			return nil, fmt.Errorf("generator: failed to generate client: %w", err)
-		}
-	}
-
-	// Generate server if enabled
-	if g.GenerateServer {
-		if err := cg.generateServer(); err != nil {
-			return nil, fmt.Errorf("generator: failed to generate server: %w", err)
-		}
-
-		// Generate additional server files based on options
-		if g.ServerResponses {
-			if err := cg.generateServerResponses(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server responses: %w", err)
-			}
-		}
-		if g.ServerBinder || g.ServerRouter != "" {
-			if err := cg.generateServerParamValues(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server parameter values: %w", err)
-			}
-		}
-		if g.ServerBinder {
-			if err := cg.generateServerBinder(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server binder: %w", err)
-			}
-		}
-		if g.ServerMiddleware {
-			if err := cg.generateServerMiddleware(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server middleware: %w", err)
-			}
-		}
-		if g.ServerRouter != "" {
-			if err := cg.generateServerRouter(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server router: %w", err)
-			}
-		}
-		if g.ServerStubs {
-			if err := cg.generateServerStubs(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server stubs: %w", err)
-			}
-		}
-	}
-
-	// Every file an operation group is split into has been added by now, except
-	// the security ones, which use the same group names.
-	if err := checkFileNames(result.Files); err != nil {
-		return nil, fmt.Errorf("generator: %w", err)
-	}
-
-	// Generate security helpers and related files
-	cg.generateSecurityHelpers()
 
 	// Update counts and timing
 	result.GenerateTime = time.Since(startTime)
@@ -921,6 +864,76 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	}
 
 	return result, nil
+}
+
+// generateFiles runs cg for each kind of file that is enabled, and adds the files
+// to result.
+func (g *Generator) generateFiles(cg codeGenerator, result *GenerateResult) error {
+	if g.GenerateClient || g.GenerateServer {
+		cg.reportCustomMethods()
+	}
+
+	// Generate types if enabled
+	if g.GenerateTypes || g.GenerateClient || g.GenerateServer {
+		if err := cg.generateTypes(); err != nil {
+			return fmt.Errorf("generator: failed to generate types: %w", err)
+		}
+	}
+
+	// Generate client if enabled
+	if g.GenerateClient {
+		if err := cg.generateClient(); err != nil {
+			return fmt.Errorf("generator: failed to generate client: %w", err)
+		}
+	}
+
+	// Generate server if enabled
+	if g.GenerateServer {
+		if err := cg.generateServer(); err != nil {
+			return fmt.Errorf("generator: failed to generate server: %w", err)
+		}
+
+		// Generate additional server files based on options
+		if g.ServerResponses {
+			if err := cg.generateServerResponses(); err != nil {
+				return fmt.Errorf("generator: failed to generate server responses: %w", err)
+			}
+		}
+		if g.ServerBinder || g.ServerRouter != "" {
+			if err := cg.generateServerParamValues(); err != nil {
+				return fmt.Errorf("generator: failed to generate server parameter values: %w", err)
+			}
+		}
+		if g.ServerBinder {
+			if err := cg.generateServerBinder(); err != nil {
+				return fmt.Errorf("generator: failed to generate server binder: %w", err)
+			}
+		}
+		if g.ServerMiddleware {
+			if err := cg.generateServerMiddleware(); err != nil {
+				return fmt.Errorf("generator: failed to generate server middleware: %w", err)
+			}
+		}
+		if g.ServerRouter != "" {
+			if err := cg.generateServerRouter(); err != nil {
+				return fmt.Errorf("generator: failed to generate server router: %w", err)
+			}
+		}
+		if g.ServerStubs {
+			if err := cg.generateServerStubs(); err != nil {
+				return fmt.Errorf("generator: failed to generate server stubs: %w", err)
+			}
+		}
+	}
+
+	// Generate security helpers and related files
+	cg.generateSecurityHelpers()
+
+	// Every file has been added by now.
+	if err := checkFileNames(result.Files); err != nil {
+		return fmt.Errorf("generator: %w", err)
+	}
+	return nil
 }
 
 // updateCounts updates the issue counts in the result

@@ -307,24 +307,19 @@ func quotedStrings(strs []string) string {
 
 // ExtractOperationSecurityOAS3 extracts security requirements from an OAS 3.x document.
 func ExtractOperationSecurityOAS3(doc *parser.OAS3Document) OperationSecurityRequirements {
-	// A document built in Go may carry no version. Every OAS 3 version has at
-	// least the methods of 3.0.
-	return operationSecurity(doc.Paths, max(doc.OASVersion, parser.OASVersion300), doc.Security)
+	return operationSecurity(documentOperations(doc.Paths, oas3Version(doc.OASVersion)), doc.Security)
 }
 
 // ExtractOperationSecurityOAS2 extracts security requirements from an OAS 2.0 document.
 func ExtractOperationSecurityOAS2(doc *parser.OAS2Document) OperationSecurityRequirements {
-	return operationSecurity(doc.Paths, parser.OASVersion20, doc.Security)
+	return operationSecurity(documentOperations(doc.Paths, parser.OASVersion20), doc.Security)
 }
 
 // operationSecurity returns the requirements of each operation code is
 // generated for, by its method name: its own, or else the document's.
-func operationSecurity(paths parser.Paths, version parser.OASVersion, global []parser.SecurityRequirement) OperationSecurityRequirements {
+func operationSecurity(operations operationList, global []parser.SecurityRequirement) OperationSecurityRequirements {
 	result := make(OperationSecurityRequirements)
-	for _, o := range documentOperations(paths, version) {
-		if o.custom || o.duplicate {
-			continue
-		}
+	for o := range operations.named() {
 		if o.op.Security != nil {
 			result[o.methodName] = o.op.Security
 		} else if global != nil {
