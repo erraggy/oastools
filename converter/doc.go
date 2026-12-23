@@ -294,7 +294,7 @@
 // The added response says more than the source did: default covers every status
 // code, and in OAS 2.0 a response with no schema says that no content is
 // returned. An operation under an x- key of a Callback Object is part of an
-// extension, and is left as written.
+// extension, and gains no response.
 //
 // A Responses Object with no response in it is invalid in every version. Under
 // paths and webhooks it is a parse error, which stops the conversion. Under

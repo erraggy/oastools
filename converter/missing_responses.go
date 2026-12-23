@@ -19,16 +19,16 @@ const undocumentedResponse = "No response is documented"
 // an operation need not document a response to one where it must: `responses` is
 // required in OAS 2.0 and 3.0 and optional from 3.1. Between two versions that
 // both require it, an operation without a response breaks the same rule in the
-// output as in the source, so it is carried as written.
+// output as in the source, so it gains none.
 // https://spec.openapis.org/oas/v3.0.4.html#operation-responses
 func lacksRequiredResponses(source, target parser.OASVersion) bool {
 	return source >= parser.OASVersion310 && target < parser.OASVersion310
 }
 
-// missingResponse says how op, an operation of the output, documents no
-// response, and is empty for one that documents a response. No version allows a
-// Responses Object with no response in it, but a source of OAS 3.1 or later that
-// holds one says what leaving the object out says, so both are given a response.
+// missingResponse returns the start of the warning for op, an operation of the
+// output with no response, or "" if op has one. A Responses Object with no
+// response in it is invalid in every version, but like a missing one it
+// documents nothing, so both count.
 func missingResponse(op *parser.Operation) string {
 	switch {
 	case op.Responses == nil:
@@ -41,7 +41,7 @@ func missingResponse(op *parser.Operation) string {
 
 // addMissingResponse writes a default response into op, an operation of the
 // output that documents none, and reports it at path. problem is what
-// missingResponse says of op.
+// missingResponse returned for op.
 func (c *Converter) addMissingResponse(op *parser.Operation, problem string, result *ConversionResult, path string) {
 	if op.Responses == nil {
 		op.Responses = &parser.Responses{}

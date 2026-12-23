@@ -308,8 +308,8 @@ components:
 	assertValueAt(t, convertSpecText(t, spec, "2.0").Document, want, "paths", "/a", "get", "responses")
 }
 
-// A key of a Callback Object that begins with x- holds an extension, whose
-// content is carried as written.
+// A key of a Callback Object that begins with x- holds an extension, so an
+// operation there gains no response.
 func TestNoResponseIsAddedInsideACallbackExtension(t *testing.T) {
 	res := convertSpecText(t, `openapi: 3.1.0
 info: {title: t, version: "1"}
@@ -406,7 +406,7 @@ paths:
 }
 
 // Where the source version requires responses too, leaving them out is a fault of
-// the source, which the conversion carries as written.
+// the source, and the conversion adds none.
 func TestNoResponseIsAddedWhereTheSourceRequiresOne(t *testing.T) {
 	for _, target := range []string{"2.0", "3.0.4"} {
 		t.Run(target, func(t *testing.T) {
@@ -444,6 +444,54 @@ components:
       https://h/d:
 `, "3.0.3")
 	assert.Empty(t, addedResponseIssues(res))
+}
+
+// Each added response is an object of its own, so a write to one reaches no other
+// operation, in the same output or in that of another conversion.
+func TestAddedResponsesAreNotShared(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get: {summary: a}
+  /b:
+    get: {summary: b}
+`
+	responses := func(t *testing.T, res *ConversionResult, path string) *parser.Responses {
+		t.Helper()
+		var item *parser.PathItem
+		switch doc := res.Document.(type) {
+		case *parser.OAS2Document:
+			item = doc.Paths[path]
+		case *parser.OAS3Document:
+			item = doc.Paths[path]
+		}
+		require.NotNil(t, item)
+		require.NotNil(t, item.Get.Responses)
+		require.NotNil(t, item.Get.Responses.Default)
+		return item.Get.Responses
+	}
+
+	for _, target := range []string{"2.0", "3.0.3"} {
+		t.Run(target, func(t *testing.T) {
+			first := convertSpecText(t, spec, target)
+			second := convertSpecText(t, spec, target)
+
+			written := responses(t, first, "/a")
+			written.Default.Description = "changed"
+			written.Codes = map[string]*parser.Response{"200": {Description: "new"}}
+
+			third := convertSpecText(t, spec, target)
+			for name, other := range map[string]*parser.Responses{
+				"another operation of the output": responses(t, first, "/b"),
+				"an earlier conversion":           responses(t, second, "/a"),
+				"a later conversion":              responses(t, third, "/a"),
+			} {
+				assert.Equal(t, "No response is documented", other.Default.Description, name)
+				assert.Empty(t, other.Codes, name)
+			}
+		})
+	}
 }
 
 // The pass visits every operation of a document, so one that documents a

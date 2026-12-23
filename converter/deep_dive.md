@@ -951,7 +951,7 @@ paths:
 
 The added response says more than the source did. `default` covers every status code, where the source documents none, so `httpvalidator` no longer reports a status code of that operation as undocumented. In OAS 2.0 a response with no `schema` also says that no content is returned.
 
-This covers the operations the output holds: under `paths`, `webhooks` and `components.pathItems`, in callbacks at any depth, and the 3.2 `query` and `additionalOperations`. An operation under an `x-` key of a Callback Object is part of an extension, and is left as written.
+This covers the operations the output holds: under `paths`, `webhooks` and `components.pathItems`, in callbacks at any depth, and the 3.2 `query` and `additionalOperations`. An operation under an `x-` key of a Callback Object is part of an extension, and gains no response.
 
 A Responses Object with no response in it (`responses: {}`, or one holding only `x-` keys) is invalid in every version. Under `paths` and `webhooks` it is a parse error, which stops the conversion. Where the parser does not look for it (`components.pathItems`, callbacks, a document built in Go or parsed with structure validation off), it is given the `default` response too.
 
