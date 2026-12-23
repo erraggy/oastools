@@ -15,37 +15,52 @@ import (
 // operation that documents none.
 const undocumentedResponse = "No response is documented"
 
-// lacksRequiredResponses reports whether a conversion can turn a valid
-// operation into one the target refuses: `responses` is required in OAS 2.0 and
-// 3.0 and optional from 3.1. A source of a version that requires it is invalid
-// as written, so its operations are left as they are.
+// lacksRequiredResponses reports whether a conversion goes from a version where
+// an operation need not document a response to one where it must: `responses` is
+// required in OAS 2.0 and 3.0 and optional from 3.1. Between two versions that
+// both require it, an operation without a response breaks the same rule in the
+// output as in the source, so it is carried as written.
 // https://spec.openapis.org/oas/v3.0.4.html#operation-responses
 func lacksRequiredResponses(source, target parser.OASVersion) bool {
 	return source >= parser.OASVersion310 && target < parser.OASVersion310
 }
 
-// addMissingResponse writes a default response into op, an operation of the
-// output, when it documents no response, and reports it at path. An operation
-// with no Responses Object and one whose object holds no response are both
-// refused by the target.
-func (c *Converter) addMissingResponse(op *parser.Operation, result *ConversionResult, path string) {
-	problem := "Operation has no responses object"
+// missingResponse says how op, an operation of the output, documents no
+// response, and is empty for one that documents a response. No version allows a
+// Responses Object with no response in it, but a source of OAS 3.1 or later that
+// holds one says what leaving the object out says, so both are given a response.
+func missingResponse(op *parser.Operation) string {
 	switch {
 	case op.Responses == nil:
-		op.Responses = &parser.Responses{}
+		return "Operation has no responses object"
 	case op.Responses.IsEmpty():
-		problem = "Operation has a responses object with no response in it"
-	default:
-		return
+		return "Operation has a responses object with no response in it"
 	}
-	op.Responses.Default = &parser.Response{Description: undocumentedResponse}
-	c.addIssueWithContext(result, path,
-		fmt.Sprintf("%s, and OAS %s requires at least one response; a default response is added", problem, result.TargetVersion),
-		fmt.Sprintf("The added response is described as %q. Document the operation's responses in the source to replace it", undocumentedResponse))
+	return ""
 }
 
-// addMissingResponses calls addMissingResponse for every operation of doc, the
-// output of a conversion between OAS 3.x versions, wherever it is written.
+// addMissingResponse writes a default response into op, an operation of the
+// output that documents none, and reports it at path. problem is what
+// missingResponse says of op.
+func (c *Converter) addMissingResponse(op *parser.Operation, problem string, result *ConversionResult, path string) {
+	if op.Responses == nil {
+		op.Responses = &parser.Responses{}
+	}
+	op.Responses.Default = &parser.Response{Description: undocumentedResponse}
+
+	context := fmt.Sprintf("The added response is described as %q. A default response covers every status code, where the source documents none.", undocumentedResponse)
+	if result.TargetOASVersion == parser.OASVersion20 {
+		context += " It has no schema, which in OAS 2.0 says that no content is returned, where the source does not say."
+	}
+	c.addIssueWithContext(result, path,
+		fmt.Sprintf("%s, and OAS %s requires at least one response; a default response is added", problem, result.TargetVersion),
+		context+" Document the operation's responses in the source to replace it")
+}
+
+// addMissingResponses gives a response to every operation of doc that documents
+// none, wherever it is written. doc is the output of a conversion between OAS
+// 3.x versions. A path is written out only for an issue, since most operations
+// document a response.
 func (c *Converter) addMissingResponses(doc *parser.OAS3Document, result *ConversionResult) {
 	at := &docpath.Path{}
 	at.Grow(schemaPositionDepth)
@@ -98,7 +113,9 @@ func (c *Converter) addMissingResponsesIn(item *parser.PathItem, at *docpath.Pat
 		return
 	}
 	visit := func(op *parser.Operation) {
-		c.addMissingResponse(op, result, at.String())
+		if problem := missingResponse(op); problem != "" {
+			c.addMissingResponse(op, problem, result, at.String())
+		}
 		c.addMissingCallbackResponses(op.Callbacks, at, result)
 	}
 	for _, entry := range oas32PathItemOperations {

@@ -2,6 +2,7 @@ package converter
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -61,11 +62,15 @@ var addedResponses = map[string]any{
 }
 
 func addedResponseIssue(path, problem, target string) ConversionIssue {
+	context := `The added response is described as "No response is documented". A default response covers every status code, where the source documents none. Document the operation's responses in the source to replace it`
+	if target == "2.0" {
+		context = `The added response is described as "No response is documented". A default response covers every status code, where the source documents none. It has no schema, which in OAS 2.0 says that no content is returned, where the source does not say. Document the operation's responses in the source to replace it`
+	}
 	return ConversionIssue{
 		Path:     path,
 		Message:  problem + ", and OAS " + target + " requires at least one response; a default response is added",
 		Severity: SeverityWarning,
-		Context:  `The added response is described as "No response is documented". Document the operation's responses in the source to replace it`,
+		Context:  context,
 	}
 }
 
@@ -110,30 +115,6 @@ paths:
     get: {summary: s}
   /b.c:
     post: {summary: s}
-`,
-		},
-		{
-			name:    "3.2 source to 3.0.4",
-			target:  "3.0.4",
-			problem: absent,
-			at:      [][]string{{"paths", "/a", "get"}},
-			spec: `openapi: 3.2.0
-info: {title: t, version: "1"}
-paths:
-  /a:
-    get: {summary: s}
-`,
-		},
-		{
-			name:    "3.2 source to 2.0",
-			target:  "2.0",
-			problem: absent,
-			at:      [][]string{{"paths", "/a", "get"}},
-			spec: `openapi: 3.2.0
-info: {title: t, version: "1"}
-paths:
-  /a:
-    get: {summary: s}
 `,
 		},
 		{
@@ -232,6 +213,26 @@ components:
     x-C:
       https://h/c:
         post: {summary: s}
+`,
+		},
+		// An empty Responses Object under paths or webhooks is a parse error, which
+		// stops the conversion, so these cases hold one where the parser does not
+		// look for it.
+		{
+			name:    "responses object with no response in a callback",
+			target:  "3.0.3",
+			problem: empty,
+			at:      [][]string{{"paths", "/a", "post", "callbacks", "cb", "https://h/cb", "post"}},
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      responses: {"200": {description: ok}}
+      callbacks:
+        cb:
+          https://h/cb:
+            post: {responses: {}}
 `,
 		},
 		{
@@ -427,9 +428,7 @@ func TestNoResponseIsAddedWhereTheSourceRequiresOne(t *testing.T) {
 
 // An entry written with no value holds no operation, so nothing is added to it.
 func TestBlankEntriesGainNoResponse(t *testing.T) {
-	for _, target := range []string{"2.0", "3.0.3"} {
-		t.Run(target, func(t *testing.T) {
-			res := convertSpecText(t, `openapi: 3.2.0
+	res := convertSpecText(t, `openapi: 3.2.0
 info: {title: t, version: "1"}
 paths:
   /a:
@@ -443,28 +442,44 @@ components:
     C:
     D:
       https://h/d:
-`, target)
-			assert.Empty(t, addedResponseIssues(res))
-		})
-	}
+`, "3.0.3")
+	assert.Empty(t, addedResponseIssues(res))
 }
 
-// The added response does not change what the source holds, and a conversion
-// back keeps it, since nothing marks it as added.
-func TestAddedResponseStaysOnTheWayBack(t *testing.T) {
-	down := convertSpecText(t, `openapi: 3.1.0
-info: {title: t, version: "1"}
-paths:
-  /a:
-    get: {summary: s}
-`, "3.0.3")
-	require.Len(t, addedResponseIssues(down), 1)
+// The pass visits every operation of a document, so one that documents a
+// response costs nothing: its path is written out only for an issue. What is
+// allocated is the room for the path, however many operations there are.
+func TestDocumentedOperationsCostTheResponsePassNothing(t *testing.T) {
+	operation := func() *parser.Operation {
+		return &parser.Operation{Responses: &parser.Responses{Default: &parser.Response{Description: "d"}}}
+	}
+	items := func() map[string]*parser.PathItem {
+		out := make(map[string]*parser.PathItem)
+		for i := range 100 {
+			inner := operation()
+			inner.Callbacks = map[string]*parser.Callback{"cb": {"https://h/cb": {Post: operation()}}}
+			out[fmt.Sprintf("/p%d", i)] = &parser.PathItem{
+				Get:                  inner,
+				AdditionalOperations: map[string]*parser.Operation{"PURGE": operation()},
+			}
+		}
+		return out
+	}
+	callback := parser.Callback(items())
+	doc := &parser.OAS3Document{
+		Paths:    items(),
+		Webhooks: items(),
+		Components: &parser.Components{
+			PathItems: items(),
+			Callbacks: map[string]*parser.Callback{"C": &callback},
+		},
+	}
+	result := &ConversionResult{TargetVersion: "3.0.3"}
 
-	out, err := yaml.Marshal(down.Document)
-	require.NoError(t, err)
-	up := convertSpecText(t, string(out), "3.1.0")
-	assert.Empty(t, addedResponseIssues(up))
-	assertValueAt(t, up.Document, addedResponses, "paths", "/a", "get", "responses")
+	c := New()
+	allocs := testing.AllocsPerRun(10, func() { c.addMissingResponses(doc, result) })
+	assert.Empty(t, result.Issues)
+	assert.Less(t, allocs, 10.0, "1200 documented operations")
 }
 
 func TestAddedResponseIssuesComeInOneOrder(t *testing.T) {

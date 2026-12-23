@@ -267,7 +267,9 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 	}
 
 	if lacksRequiredResponses(result.SourceOASVersion, result.TargetOASVersion) {
-		c.addMissingResponse(dst, result, opPath)
+		if problem := missingResponse(dst); problem != "" {
+			c.addMissingResponse(dst, problem, result, opPath)
+		}
 	}
 
 	// Check for callbacks (OAS 3.x only), in both the forms an entry may take

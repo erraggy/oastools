@@ -282,8 +282,8 @@
 //
 // OAS 2.0 and 3.0 require an operation to have responses, and OAS 3.1 made them
 // optional. Converting an OAS 3.1 or later source to 3.0 or 2.0 gives each
-// operation that has no response, wherever the output holds one, a default
-// response, and reports a Warning at the operation's path:
+// operation of the output that has none a default response, and reports a
+// Warning at the operation's path:
 //
 //	get:
 //	  summary: List pets
@@ -291,8 +291,19 @@
 //	    default:
 //	      description: No response is documented
 //
-// Converting the output back to 3.1 keeps the added response: nothing marks it
-// as one the source did not write.
+// The added response says more than the source did: default covers every status
+// code, and in OAS 2.0 a response with no schema says that no content is
+// returned. An operation under an x- key of a Callback Object is part of an
+// extension, and is left as written.
+//
+// A Responses Object with no response in it is invalid in every version. Under
+// paths and webhooks it is a parse error, which stops the conversion. Under
+// components.pathItems, in a callback, and in a document built in Go or parsed
+// with structure validation off, it is given the default response too.
+//
+// Nothing marks the response as added, so a conversion back to 3.1 does not
+// remove it. By way of 2.0 it can also gain the media types of other operations,
+// which the 2.0 document lists in its root produces.
 //
 // # Converting with the Validator Package
 //

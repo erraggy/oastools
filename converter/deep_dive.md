@@ -937,7 +937,7 @@ table).
 
 #### Operations with no responses
 
-OAS 2.0 and 3.0 require `responses` on an operation, and OAS 3.1 made it optional. Going from 3.1 or 3.2 to 3.0 or 2.0, an operation that has none, or whose Responses Object holds no response, gains one, with a warning at the operation's path:
+OAS 2.0 and 3.0 require `responses` on an operation, and OAS 3.1 made it optional. Going from 3.1 or 3.2 to 3.0 or 2.0, an operation without it gains one, with a warning at the operation's path:
 
 ```yaml
 paths:
@@ -949,7 +949,35 @@ paths:
           description: No response is documented
 ```
 
-This covers every operation the output holds: under `paths`, `webhooks` and `components.pathItems`, in callbacks at any depth, and the 3.2 `query` and `additionalOperations`. Converting the output back to 3.1 keeps the added response, since nothing marks it as one the source did not write. Going to 3.1 or later adds nothing.
+The added response says more than the source did. `default` covers every status code, where the source documents none, so `httpvalidator` no longer reports a status code of that operation as undocumented. In OAS 2.0 a response with no `schema` also says that no content is returned.
+
+This covers the operations the output holds: under `paths`, `webhooks` and `components.pathItems`, in callbacks at any depth, and the 3.2 `query` and `additionalOperations`. An operation under an `x-` key of a Callback Object is part of an extension, and is left as written.
+
+A Responses Object with no response in it (`responses: {}`, or one holding only `x-` keys) is invalid in every version. Under `paths` and `webhooks` it is a parse error, which stops the conversion. Where the parser does not look for it (`components.pathItems`, callbacks, a document built in Go or parsed with structure validation off), it is given the `default` response too.
+
+Nothing marks the response as added, so a conversion back to 3.1 does not remove it. By way of 2.0 it can also gain the media types of other operations, which the 2.0 document lists in its root `produces`:
+
+```yaml
+# OAS 3.1 source, converted to 2.0 and back
+paths:
+  /a:
+    get:
+      summary: List pets                    # no responses
+  /b:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: {}
+
+# /a get, on the way back
+responses:
+  default:
+    description: No response is documented
+    content:
+      application/json: {}                  # from the root produces of the 2.0 document
+```
 
 [Back to top](#top)
 
@@ -1197,7 +1225,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Multiple servers, server variables | First server at its defaults | The list is kept under `x-servers`, which a conversion back to 3.x restores |
 | Multiple content types | Deterministic selection | `application/json` wins, then any `+json` suffix type, then the alphabetically first of the rest |
 | TRACE method | Dropped | Use custom extension if needed |
-| Operation with no `responses` (3.1+) | Gains a `default` response, which a conversion back keeps | Warning issued; document the operation's responses |
+| Operation with no `responses` (3.1+) | Gains a `default` response, which says that no content is returned and which a conversion back does not remove | Warning issued; document the operation's responses |
 | Schema keywords (`if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
 | `nullable`, `writeOnly`, `deprecated` in a schema OAS 2.0 declares inline (a parameter outside the body, a header) | Dropped | Warning issued; the extensions that say them do not describe the value there, so say it in the description if clients need it |
 | `discriminator.mapping` and its extensions | Complete loss | Warning issued; rename target definitions to match discriminator values |
@@ -1222,7 +1250,7 @@ Understanding what information is lost during conversion is crucial for making i
 |---------|--------|------------|
 | `nullable` vs type array | Rewritten from 3.0 to 3.1 only | Edit type arrays by hand when converting 3.1 to 3.0 |
 | JSON Schema keywords | Available in 3.1 only | Document requirements |
-| Operation with no `responses` | Gains a `default` response going to 3.0, which a conversion back keeps | Warning issued; document the operation's responses |
+| Operation with no `responses` | Gains a `default` response going to 3.0, which a conversion back does not remove | Warning issued; document the operation's responses |
 
 ### Measuring Fidelity Loss
 
