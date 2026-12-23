@@ -146,6 +146,21 @@
 // the resulting ParseResult will be empty. For full version tracking, ensure the input
 // document is a typed document obtained from parsing.
 //
+// # Numbers
+//
+// A number the overlay does not change keeps every digit the parsed document
+// holds, and so does a number an update writes:
+//
+//	components:
+//	  schemas:
+//	    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
+//
+// In [ApplyResult].Document an integer is an int (an int64 where int is too
+// short for it), one above the int64 range is a uint64, and any other number is a
+// float64. A whole number below 2^64 that the parser holds as a float64, such as
+// `maximum: 1000000` or `example: 1000000.0`, is an integer there too, so YAML
+// output spells it 1000000 and not 1e+06.
+//
 // # Values JSON Cannot Hold
 //
 // The actions are applied to the JSON form of a typed document, so one holding

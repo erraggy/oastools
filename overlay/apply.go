@@ -1,8 +1,10 @@
 package overlay
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
 	"github.com/erraggy/oastools/parser"
@@ -411,18 +413,81 @@ func deepCopyValue(v any) any {
 }
 
 // typedDocToMap converts a typed parser document to the map[string]any its
-// JSON form decodes to. A document JSON cannot hold is an error: YAML can write
-// `.nan` and `.inf`, and a document built in Go can hold any type.
+// JSON form decodes to, with each number of the Go type a parse of the digits
+// gives it. A document JSON cannot hold is an error: YAML can write `.nan` and
+// `.inf`, and a document built in Go can hold any type.
 func typedDocToMap(doc any) (map[string]any, error) {
 	data, err := json.Marshal(doc)
 	if err != nil {
 		return nil, err
 	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
 	var result map[string]any
-	if err := json.Unmarshal(data, &result); err != nil {
+	if err := dec.Decode(&result); err != nil {
 		return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
 	}
+	if !readNumbers(result) {
+		// The plain decoder refuses the same numbers, and names the first one in
+		// the order they are written, where ranging the maps would name any.
+		if err := json.Unmarshal(data, &result); err != nil {
+			return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
+		}
+	}
 	return result, nil
+}
+
+// readNumbers replaces each json.Number held in v, at any depth, by the value
+// numberValue reads it as. It reports false when one is too large for a float64.
+func readNumbers(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for key, member := range v {
+			if number, ok := member.(json.Number); ok {
+				value, ok := numberValue(number.String())
+				if !ok {
+					return false
+				}
+				v[key] = value
+			} else if !readNumbers(member) {
+				return false
+			}
+		}
+	case []any:
+		for i, element := range v {
+			if number, ok := element.(json.Number); ok {
+				value, ok := numberValue(number.String())
+				if !ok {
+					return false
+				}
+				v[i] = value
+			} else if !readNumbers(element) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// numberValue reads a JSON number as the parser reads a YAML one: an integer is
+// an int (an int64 where int is too short for it) or a uint64, and any other
+// number, or an integer neither type holds, is a float64. "-0" is a float64 too,
+// since no integer keeps its sign. It reports false for a number too large for a
+// float64.
+func numberValue(digits string) (any, bool) {
+	if digits != "-0" {
+		if n, err := strconv.ParseInt(digits, 10, 64); err == nil {
+			if n == int64(int(n)) {
+				return int(n), true
+			}
+			return n, true
+		}
+		if n, err := strconv.ParseUint(digits, 10, 64); err == nil {
+			return n, true
+		}
+	}
+	f, err := strconv.ParseFloat(digits, 64)
+	return f, err == nil
 }
 
 // ParseOverlaySingle is a helper that returns an overlay from either an instance or a file path.

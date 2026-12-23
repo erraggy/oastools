@@ -73,6 +73,16 @@ actions:
 
 An update holding a null key (`~: value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 
+A number the overlay does not change keeps every digit the parsed document holds, and so does a number an update writes:
+
+```yaml
+components:
+  schemas:
+    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
+```
+
+In `ApplyResult.Document` an integer is an `int` (an `int64` where `int` is too short for it), one above the `int64` range is a `uint64`, and any other number is a `float64`. A whole number below 2^64 that the parser holds as a `float64`, such as `maximum: 1000000`, is an integer there too, so YAML output spells it `1000000` and not `1e+06`.
+
 The actions are applied to the document's JSON form, so `ApplyParsed` and `DryRun` refuse a document holding a number JSON cannot write:
 
 ```yaml

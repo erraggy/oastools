@@ -1468,6 +1468,21 @@ Proposed Changes:
 ℹ️  No changes were made (dry-run mode)
 ```
 
+#### Numbers
+
+A number the overlay does not change keeps the digits `fix` and `convert` write
+for it, and so does a number an update writes:
+
+```yaml
+components:
+  schemas:
+    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
+```
+
+In YAML output `fix` spells a whole `maximum`, `minimum` or `multipleOf` of a
+million or more with an exponent (`1e+06`), and `overlay apply` spells the same
+number `1000000`.
+
 #### Numbers JSON Cannot Write
 
 The actions are applied to the specification's JSON form. A YAML specification
