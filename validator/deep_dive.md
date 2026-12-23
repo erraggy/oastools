@@ -677,9 +677,30 @@ Parameters are checked for correct structure and usage.
 
 These rules hold for a Parameter Object wherever it appears: on an operation or a
 path item, under `paths`, `webhooks`, a callback or `components.pathItems`, and
-under `components.parameters` (root `parameters` at OAS 2.0). A `$ref` is not held
-to them where it is written, since the parameter it names is checked once, where
-it is declared.
+under `components.parameters` (root `parameters` at OAS 2.0). A component is
+checked once, where it is declared, and not at each `$ref` to it. In a document
+parsed with `parser.WithResolveRefs(true)` each `$ref` is a copy of what it names,
+so a fault in a component is also reported at each copy, and a value of the wrong
+type, reported where it was written, can be called missing at a copy.
+
+What the specification says SHALL be ignored is not held to them:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+          content: {}                          # beside a $ref
+        - {name: Accept, in: header}           # also Content-Type and Authorization, in any case
+      responses:
+        "200":
+          description: ok
+          headers: {Content-Type: {description: d}}   # here and in an encoding
+```
+
+OAS 2.0 does not say so of the headers, so there they are held to the rules.
 
 - `name` is required
 - `in` is required, and must be one of the locations the version has:
@@ -692,8 +713,8 @@ it is declared.
 
 - Path parameters must have `required: true`
 - OAS 2.0: an `in: body` parameter must have a `schema`, and any other a `type`
-- OAS 3.x: a parameter must have a `schema` or `content`, and not both. A `content` map must have exactly one entry
-- OAS 3.x: the `style` of a parameter with a `schema` must be one its location takes. Whether it suits the schema's type is not checked:
+- OAS 3.x: a parameter must have a `schema` or `content`, and not both. A `content` map must have exactly one entry, and one of the wrong type counts
+- The `style` of a parameter with a `schema` is one its location takes. Any other is an error from OAS 3.2, the first version to say that such a combination is "not permitted", and a warning at 3.0 and 3.1, also when the version does not define the style at all (`cookie`, `comma`). Whether it suits the schema's type is not checked:
 
 | Location | Values of `style` |
 |----------|-------------------|
@@ -702,7 +723,8 @@ it is declared.
 | `header`, and a Header Object | `simple` |
 | `cookie` | `form`, and from 3.2 `cookie` |
 
-- A Header Object, in a response, an encoding or `components.headers`, is held to the same rules for `schema`, `content` and `style`. An OAS 2.0 response header must have a `type`
+- A Header Object, in a response, an encoding or `components.headers`, is held to the same rules for `schema` and `content`, and a `style` other than `simple` is an error at every 3.x version. An OAS 2.0 response header must have a `type`
+- OAS 2.0: an Items Object, in a parameter, a header or another `items`, must have a `type`
 - A cookie parameter with `explode: false` (style `form` or `cookie`, or unset) is an error in a document declaring 3.2.1 or later; 3.2.0 and earlier allow it
 - No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone. A header parameter's name is compared ignoring case, in every version, so `X-Id` and `x-id` are duplicates
 - Templated paths that differ only in the names of their variables (`/pets/{id}` and `/pets/{name}`) are an error, reported against each later path in sorted order
@@ -754,10 +776,22 @@ components:
 |--------|-------|------|
 | Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | Each name at most once |
 | Schema Object, OAS 3.0 | The same without `null` | Not covered by this rule |
-| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema` | Each name at most once |
+| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema`, outside a list | Each name at most once |
 | OAS 2.0 Parameter (not `in: body`), Header and Items Object | `array`, `boolean`, `integer`, `number`, `string`, and `file` for a parameter with `in: formData` | Error |
 
-- Before OAS 3.1 a `type` beside a `$ref` is ignored, as everything beside one is
+- OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
+- An empty list (`type: []`) is a warning, since no instance can match it
+- Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
+- At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords
+- The names are the same whatever dialect a schema declares, as the other schema rules read no `$schema` either. A dialect with type names of its own gets an error:
+
+```yaml
+openapi: 3.1.0
+components:
+  schemas:
+    Price: {$schema: 'https://example.com/dialect', type: money}   # "money" is not a type here
+```
+
 - A long list has its first eight entries checked. A valid one has no more than seven, so a longer one always gets an error
 - A response reaches a definition through a `$ref`, so `file` is accepted at the root of any OAS 2.0 definition, one that only a body parameter uses included
 

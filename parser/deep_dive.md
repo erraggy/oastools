@@ -540,9 +540,10 @@ without `required: true`. The rest are plain errors.
 A value of the wrong type for its field is also reported in `result.Errors`, and
 the document is returned **without** the value. Check
 `result.InvalidTypeError()` before writing the document out or enforcing what it
-says; these errors match `parser.ErrInvalidType`, and `parser.InvalidTypePath(err)`
-gives the path of the value. At most 1000 are listed, and a
-last entry counts the rest.
+says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
+last entry counts the rest. To tell a field that was written with the wrong type
+from a missing one, ask `result.InvalidTypePositions().Has(path)`, which knows of
+every such value, listed or not.
 
 `info.version` is the exception. `version: 1.10` without quotes is read as the
 string `"1.10"`, with a warning in `result.Warnings`, because nothing in a

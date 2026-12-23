@@ -49,8 +49,13 @@
 //
 // The rules a Parameter, Header or Response Object satisfies on its own (its
 // required fields, schema or content and not both, one content entry, a style its
-// location takes) also hold wherever the object appears. A $ref is not held to
-// them where it is written; the component it names is checked where it is declared.
+// location takes) also hold wherever the object appears. A component is checked
+// where it is declared and not at each $ref to it, except in a document parsed
+// with parser.WithResolveRefs, which holds a copy at each. Neither these rules nor
+// the one for type apply to what the specification says SHALL be ignored: what
+// stands beside a $ref (a schema's before OAS 3.1), and from OAS 3.0 a header
+// parameter named Accept, Content-Type or Authorization and a Content-Type header
+// of a response or an encoding.
 //
 // # Version-Specific Fields
 //
