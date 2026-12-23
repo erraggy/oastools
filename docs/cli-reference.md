@@ -1470,8 +1470,8 @@ Proposed Changes:
 
 #### Numbers
 
-A number the overlay does not change keeps the digits `fix` and `convert` write
-for it, and so does a number an update writes:
+An integer the overlay does not change is written with the digits `fix` and
+`convert` write for it:
 
 ```yaml
 components:
@@ -1479,9 +1479,15 @@ components:
     Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
 ```
 
-In YAML output `fix` spells a whole `maximum`, `minimum` or `multipleOf` of a
-million or more with an exponent (`1e+06`), and `overlay apply` spells the same
-number `1000000`.
+The YAML spelling differs for some numbers already in the specification. `fix`
+writes a whole number of a million or more with an exponent (`1e+06`) when it is
+a `maximum`, `minimum` or `multipleOf`, or when the specification writes it with
+a fraction or an exponent (`1000000.0`). `overlay apply` writes `1000000` for the
+same number when it is above -2^63 and below 2^64.
+
+An integer in an update from -2^63 to below 2^64, written with no fraction and no
+exponent, keeps every digit. Any other number in an update is written as `fix`
+writes one: `maximum: 1000000.0` is `1e+06` in YAML output.
 
 #### Numbers JSON Cannot Write
 

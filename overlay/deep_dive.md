@@ -73,7 +73,7 @@ actions:
 
 An update holding a null key (`~: value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 
-A number the overlay does not change keeps every digit the parsed document holds, and so does a number an update writes:
+An integer the overlay does not change keeps every digit the parser read:
 
 ```yaml
 components:
@@ -81,7 +81,25 @@ components:
     Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
 ```
 
-In `ApplyResult.Document` an integer is an `int` (an `int64` where `int` is too short for it), one above the `int64` range is a `uint64`, and any other number is a `float64`. A whole number below 2^64 that the parser holds as a `float64`, such as `maximum: 1000000`, is an integer there too, so YAML output spells it `1000000` and not `1e+06`.
+In `ApplyResult.Document` a number of the document has one of these types:
+
+| Number | Go type |
+|--------|---------|
+| Integer in the `int64` range | `int`, or `int64` where `int` is too short for it |
+| Integer above that and below 2^64 | `uint64` |
+| Any other number | `float64` |
+
+A whole number the parser holds as a `float64`, such as `maximum: 1000000` or `example: 1000000.0`, is an integer there too when it is above -2^63 and below 2^64 and is not negative zero, so YAML output spells it `1000000` and not `1e+06`.
+
+A number in an update is read as the parser reads a YAML one: an integer from -2^63 to below 2^64, written with no fraction and no exponent, keeps every digit, and any other number is a `float64`:
+
+```yaml
+actions:
+  - target: $.components.schemas.Reading
+    update:
+      example: 9007199254740993   # written as it is here
+      maximum: 1000000.0          # written 1e+06 in YAML output
+```
 
 The actions are applied to the document's JSON form, so `ApplyParsed` and `DryRun` refuse a document holding a number JSON cannot write:
 

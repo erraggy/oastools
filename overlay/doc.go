@@ -148,18 +148,31 @@
 //
 // # Numbers
 //
-// A number the overlay does not change keeps every digit the parsed document
-// holds, and so does a number an update writes:
+// An integer the overlay does not change keeps every digit the parser read:
 //
 //	components:
 //	  schemas:
 //	    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
 //
-// In [ApplyResult].Document an integer is an int (an int64 where int is too
-// short for it), one above the int64 range is a uint64, and any other number is a
-// float64. A whole number below 2^64 that the parser holds as a float64, such as
-// `maximum: 1000000` or `example: 1000000.0`, is an integer there too, so YAML
-// output spells it 1000000 and not 1e+06.
+// In [ApplyResult].Document an integer of the document is an int (an int64 where
+// int is too short for it), or a uint64 when it is above the int64 range. Any
+// other number of the document is a float64, and so is an integer outside the
+// range of those types. A whole number the parser holds as a float64, such as
+// `maximum: 1000000` or `example: 1000000.0`, is an integer there too when it is
+// above -2^63 and below 2^64 and is not negative zero, so YAML output spells it
+// 1000000 and not 1e+06.
+//
+// For a float64 of 2^53 or more those digits are the ones JSON output writes for
+// it, which can differ from its exact value. In an exclusiveMaximum read from
+// JSON, a conversion of the reparsed document to OAS 3.0 can report the
+// difference as a bound it cannot hold exactly:
+//
+//	exclusiveMaximum: 1234567890123456789 # 1234567890123456800; the float64 is 1234567890123456768
+//
+// A number in an update is read as the parser reads a YAML one: an integer from
+// -2^63 to below 2^64, written with no fraction and no exponent, keeps every
+// digit, and any other number is a float64, so `maximum: 1000000.0` in an update
+// is spelled 1e+06 in YAML output.
 //
 // # Values JSON Cannot Hold
 //
