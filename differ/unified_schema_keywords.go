@@ -157,8 +157,9 @@ func (s *valueSet) add(value any) {
 	s.keyed[string(s.key)] = true
 }
 
-// valueText writes a value for a message as JSON does, so that no two values the
-// differ tells apart read the same: a string is quoted and a number is not.
+// valueText writes a value for a message as JSON, so that no two values the differ
+// tells apart read the same: a string is quoted, and a number is written in full,
+// a float32 as the float64 of the same value.
 func valueText(value any) string {
 	return string(appendValueText(nil, value))
 }

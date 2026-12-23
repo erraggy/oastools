@@ -368,6 +368,11 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 // diffEnumUnified compares enum values as JSON values, which tells "1" from 1
 // and reads a number alike whatever its Go type.
 func (d *Differ) diffEnumUnified(source, target []any, path string, result *DiffResult) {
+	// Equal enums, which most are, need no set of keys.
+	if equalutil.JSONEqualSlices(source, target) {
+		return
+	}
+
 	var before, after valueSet
 	texts := make(map[string]bool)
 	note := func(value any, set *valueSet) {

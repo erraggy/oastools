@@ -67,6 +67,38 @@ components:
 	}, diffTexts(t, fromYAML, changed))
 }
 
+// An extension that turns from a string into the number it spells has changed.
+func TestDiffExtensionTellsAStringFromANumber(t *testing.T) {
+	const text = `
+openapi: 3.0.3
+info: {title: t, version: "1", x-n: "1"}
+paths: {}
+`
+	const number = `
+openapi: 3.0.3
+info: {title: t, version: "1", x-n: 1}
+paths: {}
+`
+	want := []string{`modified document.info.x-n: extension "x-n" modified`}
+	assert.Equal(t, want, diffTexts(t, text, number))
+	assert.Equal(t, want, diffTexts(t, number, text))
+}
+
+// Most enums are the same on both sides, and comparing those costs nothing.
+func TestDiffEqualEnumsDoesNotAllocate(t *testing.T) {
+	fromYAML, fromJSON := []any{"a", "b", 1, 1000000}, []any{"a", "b", 1.0, 1000000.0}
+	d, result := New(), &DiffResult{}
+	assert.Zero(t, testing.AllocsPerRun(100, func() { d.diffEnumUnified(fromYAML, fromJSON, "e", result) }))
+	assert.Empty(t, result.Changes)
+}
+
+// Neither the order of an enum nor a repeated member is a change.
+func TestDiffEnumIgnoresOrderAndRepeats(t *testing.T) {
+	result := &DiffResult{}
+	New().diffEnumUnified([]any{"a", 1, "b"}, []any{"b", "a", 1.0, "a"}, "e", result)
+	assert.Empty(t, result.Changes)
+}
+
 // The enum members "1" and 1 allow different values, and are written differently.
 func TestDiffEnumTellsAStringFromANumber(t *testing.T) {
 	const strings = `
@@ -151,6 +183,12 @@ func TestDiffConstText(t *testing.T) {
 	New().diffSchemaValuesUnified(&parser.Schema{Const: []any{1000000.0}}, &parser.Schema{Const: []any{"1000000"}}, "s", result)
 	require.Len(t, result.Changes, 1)
 	assert.Equal(t, `const changed from [1000000] to ["1000000"]`, result.Changes[0].Message)
+
+	// These are two values, so they are written as two.
+	result = &DiffResult{}
+	New().diffSchemaValuesUnified(&parser.Schema{Const: float32(0.1)}, &parser.Schema{Const: 0.1}, "s", result)
+	require.Len(t, result.Changes, 1)
+	assert.Equal(t, `const changed from 0.10000000149011612 to 0.1`, result.Changes[0].Message)
 }
 
 // Whatever two members an enum holds, one text never stands for both.
