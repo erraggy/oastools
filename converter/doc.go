@@ -278,6 +278,22 @@
 // Paths Object when the target is below 3.1, reported as an Info issue, since
 // OAS 3.0 requires the field.
 //
+// # Operations With No Responses
+//
+// OAS 2.0 and 3.0 require an operation to have responses, and OAS 3.1 made them
+// optional. Converting an OAS 3.1 or later source to 3.0 or 2.0 gives each
+// operation that has no response, wherever the output holds one, a default
+// response, and reports a Warning at the operation's path:
+//
+//	get:
+//	  summary: List pets
+//	  responses:                                  # added
+//	    default:
+//	      description: No response is documented
+//
+// Converting the output back to 3.1 keeps the added response: nothing marks it
+// as one the source did not write.
+//
 // # Converting with the Validator Package
 //
 // Always validate converted documents for the target version:

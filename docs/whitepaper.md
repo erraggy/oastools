@@ -590,6 +590,8 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 
 Info fields the target lacks (`info.summary`, `license.identifier` below 3.1) are removed from the output with a Warning. A source without `paths` gains an empty one when the target is 3.0. Validate the result against the target version before using it.
 
+**Operations with no responses.** OAS 2.0 and 3.0 require `responses` on an operation, and OAS 3.1 made it optional. Converting from 3.1 or later to 3.0 or 2.0 gives each operation that has no response a `default` one described as `No response is documented`, with a Warning at the operation's path. A conversion back to 3.1 keeps it.
+
 **Keys the source version does not define.** A key the parser has no field for is carried, unless the object it becomes has a field of that name (a root `securityDefinitions` in a 3.x source going to 2.0). Then it is left out with a Warning.
 
 **Copies, not shared objects.** What the converter builds is a copy: Info, tags, external docs, security requirements, response headers, OAuth scope maps, extensions and schema values such as `default` and `enum`, so a write to the converted document does not reach the source. Between OAS 3.x versions the whole document is deep-copied. The one exception is a conversion to the source's own version, which returns the source document itself, with an Info issue.

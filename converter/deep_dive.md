@@ -73,6 +73,7 @@ The converter follows these principles:
 - Security schemes OAS 2.0 cannot define (`http` other than `basic`, `openIdConnect`, `mutualTLS`, an `apiKey` in a cookie): the scheme is dropped, and each requirement naming it is kept and reported as critical
 - Servers at more than one host or basePath, and server variables (written at their defaults; the list is kept under `x-servers`)
 - Content negotiation complexity
+- An operation with no `responses` (legal from 3.1): a `default` response is added, with a warning
 - Schema keywords: `if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames` (warnings emitted). `nullable`, `writeOnly` and `deprecated` are written as extensions; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks)
 
 **OAS 2.0 -> OAS 3.x:**
@@ -761,6 +762,7 @@ Rename such a key to an `x-` extension to have it carried.
 | `requestBody` | `consumes` + body parameter | One schema kept, chosen by rank rather than by map order; every media type is listed in `consumes`, with a warning |
 | `webhooks` | Dropped | Critical issue logged |
 | `callbacks` | Dropped | Critical issue logged |
+| Operation with no `responses` (3.1+) | A `default` response | Warning issued; see [Operations with no responses](#operations-with-no-responses) |
 | `links` | Dropped | Critical issue logged |
 | `cookie` parameters | Dropped | Critical issue logged |
 | TRACE method | Dropped | Critical issue logged |
@@ -931,6 +933,23 @@ table).
 | `readOnly: true` with `writeOnly: true` | Kept | Warning issued; OAS 3.0 forbids both being true, and neither says which is meant |
 | `info.summary`, `info.license.identifier` | Dropped | Warning issued; introduced in 3.1 |
 | No `paths` | `paths: {}` | Info issue issued; OAS 3.0 requires the field, which 3.1 made optional. Also applies to a 3.2 source |
+| Operation with no `responses` | A `default` response | Warning issued; see below. Also applies to a 3.2 source |
+
+#### Operations with no responses
+
+OAS 2.0 and 3.0 require `responses` on an operation, and OAS 3.1 made it optional. Going from 3.1 or 3.2 to 3.0 or 2.0, an operation that has none, or whose Responses Object holds no response, gains one, with a warning at the operation's path:
+
+```yaml
+paths:
+  /pets:
+    get:
+      summary: List pets
+      responses:                                  # added
+        default:
+          description: No response is documented
+```
+
+This covers every operation the output holds: under `paths`, `webhooks` and `components.pathItems`, in callbacks at any depth, and the 3.2 `query` and `additionalOperations`. Converting the output back to 3.1 keeps the added response, since nothing marks it as one the source did not write. Going to 3.1 or later adds nothing.
 
 [Back to top](#top)
 
@@ -1178,6 +1197,7 @@ Understanding what information is lost during conversion is crucial for making i
 | Multiple servers, server variables | First server at its defaults | The list is kept under `x-servers`, which a conversion back to 3.x restores |
 | Multiple content types | Deterministic selection | `application/json` wins, then any `+json` suffix type, then the alphabetically first of the rest |
 | TRACE method | Dropped | Use custom extension if needed |
+| Operation with no `responses` (3.1+) | Gains a `default` response, which a conversion back keeps | Warning issued; document the operation's responses |
 | Schema keywords (`if`/`then`/`else`, `prefixItems`, `contains`, `propertyNames`) | No equivalent | Warning issued; document constraints externally |
 | `nullable`, `writeOnly`, `deprecated` in a schema OAS 2.0 declares inline (a parameter outside the body, a header) | Dropped | Warning issued; the extensions that say them do not describe the value there, so say it in the description if clients need it |
 | `discriminator.mapping` and its extensions | Complete loss | Warning issued; rename target definitions to match discriminator values |
@@ -1202,6 +1222,7 @@ Understanding what information is lost during conversion is crucial for making i
 |---------|--------|------------|
 | `nullable` vs type array | Rewritten from 3.0 to 3.1 only | Edit type arrays by hand when converting 3.1 to 3.0 |
 | JSON Schema keywords | Available in 3.1 only | Document requirements |
+| Operation with no `responses` | Gains a `default` response going to 3.0, which a conversion back keeps | Warning issued; document the operation's responses |
 
 ### Measuring Fidelity Loss
 
