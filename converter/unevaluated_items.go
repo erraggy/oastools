@@ -1,0 +1,112 @@
+// unevaluated_items.go reports an unevaluatedItems that the items a conversion
+// to OAS 3.0 writes leaves with nothing to refuse.
+
+package converter
+
+import (
+	"reflect"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+// unevaluatedHolder is a schema whose unevaluatedItems refuses some array in the
+// source, and where it is.
+type unevaluatedHolder struct {
+	at       string
+	reported bool
+}
+
+// unevaluatedHolders holds, for each schema that applies to the same array as an
+// unevaluatedItems and that it takes account of, the schema holding it: that
+// schema itself, and those in its allOf, anyOf, oneOf, if, then, else and
+// dependentSchemas. A nil one holds none.
+type unevaluatedHolders map[*parser.Schema]*unevaluatedHolder
+
+// unevaluatedItemsApply reports whether s has an unevaluatedItems with elements
+// to constrain as far as the other keywords of s alone say: items covers every
+// element, and prefixItems the first ones.
+func unevaluatedItemsApply(s *parser.Schema) bool {
+	switch u := s.UnevaluatedItems.(type) {
+	case nil:
+		return false
+	case bool:
+		if u {
+			return false
+		}
+	case *parser.Schema:
+		if u == nil || reflect.ValueOf(*u).IsZero() {
+			return false
+		}
+	}
+	return s.Items == nil && holdsMoreThan(s, len(s.PrefixItems))
+}
+
+// holdsMoreThan reports whether the maxItems of s lets an array have more than n
+// elements.
+func holdsMoreThan(s *parser.Schema, n int) bool { return s.MaxItems == nil || *s.MaxItems > n }
+
+// findUnevaluatedItems returns the holders of schema and everything nested in it.
+// It is called before the passes that move a schema.
+func findUnevaluatedItems(schema *parser.Schema, held schemaSurvey, path string) unevaluatedHolders {
+	if !held.unevaluatedItems {
+		return nil
+	}
+	holders := make(unevaluatedHolders)
+	for _, p := range schemasHolding(schema, path, unevaluatedItemsApply) {
+		holders.add(p.schema, &unevaluatedHolder{at: p.at})
+	}
+	return holders
+}
+
+// add records holder for s and the schemas in it that apply to the same array.
+// One with an unevaluatedItems of its own is left out, since that is the one the
+// schemas below it answer to, and so none is visited for two holders.
+func (u unevaluatedHolders) add(s *parser.Schema, holder *unevaluatedHolder) {
+	u[s] = holder
+	visit := func(sub *parser.Schema) {
+		if sub != nil && !unevaluatedItemsApply(sub) {
+			u.add(sub, holder)
+		}
+	}
+	for _, list := range [][]*parser.Schema{s.AllOf, s.AnyOf, s.OneOf, {s.If, s.Then, s.Else}} {
+		for _, sub := range list {
+			visit(sub)
+		}
+	}
+	for _, sub := range s.DependentSchemas {
+		visit(sub)
+	}
+}
+
+// follow has to, which takes the array keywords of from, answer to the
+// unevaluatedItems that from does.
+func (u unevaluatedHolders) follow(from, to *parser.Schema) {
+	if holder := u[from]; holder != nil {
+		u[to] = holder
+	}
+}
+
+// reportEveryItem reports, once for each, the unevaluatedItems that s answers to,
+// where `items: {}` is written on s, whose array had only its first n elements
+// described: every element is then one that unevaluatedItems passes over.
+func (c *Converter) reportEveryItem(s *parser.Schema, n int, holders unevaluatedHolders, result *ConversionResult) {
+	holder := holders[s]
+	if holder == nil || holder.reported || !holdsMoreThan(s, n) {
+		return
+	}
+	holder.reported = true
+	c.addIssueWithContext(result, holder.at,
+		"'unevaluatedItems' refuses no element of an array beside the 'items: {}' written for OAS 3.0, so an array it refused may be accepted",
+		"OAS 3.0 requires 'items' for an array and has no 'unevaluatedItems', which constrains only the elements no 'items' describes. Write the constraint as 'items', or keep the document at OAS 3.1 or later")
+}
+
+// giveItems writes on s, an array this conversion spells the type of, the items
+// that OAS 3.0 requires, where s has none. What a prefixItems becomes is up to
+// tupleForOAS30.
+func (c *Converter) giveItems(s *parser.Schema, holders unevaluatedHolders, result *ConversionResult) {
+	if s.Items != nil || len(s.PrefixItems) > 0 {
+		return
+	}
+	s.Items = anyItems()
+	c.reportEveryItem(s, 0, holders, result)
+}

@@ -526,12 +526,12 @@ oastools convert [flags] <file|url|->
 
 | Source | Target | Notes |
 |--------|--------|-------|
-| OAS 2.0 | OAS 3.0.x | Full support |
+| OAS 2.0 | OAS 3.0.x | Full support. A `nullable` in the source, which OAS 2.0 does not have, is dropped with a warning unless the schema admits null without it, so `--strict` fails on it; one beside a boolean `x-nullable` is read with it |
 | OAS 2.0 | OAS 3.1.x | Full support |
 | OAS 2.0 | OAS 3.2.x | Full support. A `definitions`, `parameters`, `responses` or `securityDefinitions` key outside `^[a-zA-Z0-9._-]+$` is renamed and every reference to it rewritten; each rename is a warning, so `--strict` fails on it |
 | OAS 3.x | OAS 2.0 | Some features cannot be converted |
 | OAS 3.x | OAS 3.y (higher) | Version updates supported. From a 3.0 source to 3.1 or later, `nullable: true` beside a `type` adds `"null"` to that type and is otherwise dropped; each rewrite is reported as info. To 3.2.1 or later, a cookie parameter with `explode: false` is reported and preserved |
-| OAS 3.1.x or 3.2.x | OAS 3.0.x | `type: [T, "null"]` becomes `type: T` with `nullable: true`, an `anyOf` or `oneOf` with a null member and a list of several types are rewritten to accept the same values, and `type: "null"` becomes `enum: [null]`; each is reported as info. A `nullable` in the source, where it says nothing, is dropped with a warning, so `--strict` fails on it: OAS 3.0 has the keyword, and whoever wrote it may expect null to be accepted (going to 2.0, which has no such keyword, it is dropped with info). A list that is empty or holds anything but strings is left as written with a warning |
+| OAS 3.1.x or 3.2.x | OAS 3.0.x | `type: [T, "null"]` becomes `type: T` with `nullable: true`, an `anyOf` or `oneOf` with a null member and a list of several types are rewritten to accept the same values, an array written this way with no `items` gets `items: {}`, and `type: "null"` becomes `enum: [null]`; each is reported as info. An `unevaluatedItems` beside a written `items: {}` refuses nothing more, which is a warning. A `nullable` in the source, where it says nothing, is dropped with a warning unless the schema admits null without it, so `--strict` fails on it: OAS 3.0 has the keyword, and whoever wrote it may expect null to be accepted (going to 2.0, which has no such keyword, it is dropped with info). A list that is empty or holds anything but strings is left as written with a warning |
 | OAS 3.2.x | OAS 3.0.x / 3.1.x | Lossy: each 3.2 field in use is reported and preserved, so the result is not valid for the target until you act on it |
 
 ### Examples

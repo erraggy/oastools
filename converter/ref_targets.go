@@ -84,17 +84,17 @@ func (m *movedRefs) marked(s *parser.Schema, id int) bool {
 	return false
 }
 
-// followBooleans has each deep $ref to a boolean schema under one of keywords in
-// from, which are being moved to to, name the one there. A boolean holds no mark
-// of its own, so to is given one.
-func (m *movedRefs) followBooleans(from, to *parser.Schema, keywords ...string) {
+// followBoolean has each deep $ref to a boolean schema under keyword in from,
+// which is being moved to to, name the one there. A boolean holds no mark of its
+// own, so to is given one.
+func (m *movedRefs) followBoolean(from, to *parser.Schema, keyword string) {
 	if m == nil {
 		return
 	}
 	id := len(m.marks)
 	mark := m.markPrefix + strconv.Itoa(id)
 	for number, slot := range m.booleans {
-		if !slices.Contains(keywords, slot.written) || !m.marked(from, m.targets[number]) {
+		if slot.written != keyword || !m.marked(from, m.targets[number]) {
 			continue
 		}
 		m.marks[mark], m.targets[number] = id, id

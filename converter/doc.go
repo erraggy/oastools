@@ -81,8 +81,8 @@
 // info.
 //
 // Converting to OAS 3.0, whose type is one name and never "null", writes what
-// admits null, and a list of types, so that the schema accepts the same values
-// (#793), each reported as info:
+// admits null, and a list of types, so that the schema accepts the same values,
+// but for arrays an unevaluatedItems refused (#793), each reported as info:
 //
 //	# OAS 3.1
 //	a: {type: [string, "null"]}
@@ -91,6 +91,7 @@
 //	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
 //	e: {type: [string, integer, "null"], minLength: 2}
 //	f: {type: "null"}
+//	g: {type: [array, "null"]}
 //	# OAS 3.0
 //	a: {type: string, nullable: true}
 //	b: {type: string, nullable: true}
@@ -98,16 +99,21 @@
 //	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {enum: [null]}]}
 //	e: {anyOf: [{type: string, nullable: true}, {type: integer}], minLength: 2}
 //	f: {enum: [null]}
+//	g: {type: array, items: {}, nullable: true}
 //
 // OAS 3.0 applies nullable only beside a type in the same Schema Object, so it
 // goes on a member that has one, and the null member stays, as in d, where none
-// can take it. A nullable in an OAS 3.1 or later source, where it says nothing,
-// is dropped first, with a warning, since OAS 3.0 has the keyword and whoever
-// wrote it may expect null to be accepted; going to OAS 2.0, which has no such
-// keyword, it is dropped with info. A type list and a type of null in an OAS 2.0
-// source, which takes both from JSON Schema draft 4, are written the same way. A
-// list that is empty or holds anything but strings is left as written, with a
-// warning.
+// can take it. OAS 3.0 requires items beside a type of array, so an array written
+// this way gets an empty one where it had none, as in g. An unevaluatedItems then
+// has no element left to refuse, which is reported as a warning.
+//
+// A nullable in an OAS 3.1 or later source, where it says nothing, is dropped
+// first, with a warning, since OAS 3.0 has the keyword and whoever wrote it may
+// expect null to be accepted, or with info where the schema admits null without
+// it; going to OAS 2.0, which has no such keyword, it is dropped with info. A type
+// list, a type of null and a nullable in an OAS 2.0 source, which takes type from
+// JSON Schema draft 4 and has no nullable, are treated the same way. A list that
+// is empty or holds anything but strings is left as written, with a warning.
 //
 // # Keywords OAS 2.0 Lacks
 //

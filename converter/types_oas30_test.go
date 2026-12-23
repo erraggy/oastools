@@ -413,8 +413,74 @@ func TestTypesWrittenForOAS30(t *testing.T) {
 			issues: []string{
 				"info||'oneOf' of a schema and null replaced by that schema with 'nullable: true'",
 				"warning|.oneOf[0]|'nullable: true' dropped, where it had no effect",
-				"warning|.oneOf[1]|'nullable: true' dropped, where it had no effect",
+				"info|.oneOf[1]|'nullable: true' dropped, since the schema admits null without it",
 			},
+		},
+		{
+			name:   "nullable beside a type that admits null",
+			source: `{type: [string, "null"], nullable: true}`,
+			want:   `{type: string, nullable: true}`,
+			issues: []string{
+				"info||'null' in 'type' replaced by 'nullable: true'",
+				"info||'nullable: true' dropped, since the schema admits null without it",
+			},
+		},
+		{
+			name:   "nullable beside a type that admits null and an enum that does not",
+			source: `{type: [string, "null"], enum: [a], nullable: true}`,
+			want:   `{type: string, nullable: true, enum: [a]}`,
+			issues: []string{
+				"info||'null' in 'type' replaced by 'nullable: true'",
+				"warning||'nullable: true' dropped, where it had no effect",
+			},
+		},
+		{
+			name:   "an x-nullable says nothing of null here",
+			source: `{type: string, nullable: true, x-nullable: true}`,
+			want:   `{type: string, x-nullable: true}`,
+			issues: []string{"warning||'nullable: true' dropped, where it had no effect"},
+		},
+		{
+			name:   "nullable beside no type",
+			source: `{description: d, nullable: true}`,
+			want:   `{description: d}`,
+			issues: []string{"info||'nullable: true' dropped, since the schema admits null without it"},
+		},
+		{
+			name:   "an array with no items or null",
+			source: `{type: [array, "null"]}`,
+			want:   `{type: array, items: {}, nullable: true}`,
+			issues: []string{"info||'null' in 'type' replaced by 'nullable: true'"},
+		},
+		{
+			name:   "an array with no items alone in a list",
+			source: `{type: [array]}`,
+			want:   `{type: array, items: {}}`,
+			issues: []string{"info||'type' list naming array alone replaced by that name"},
+		},
+		{
+			name:   "anyOf of an array with no items and null",
+			source: `{anyOf: [{type: array, maxItems: 2}, {type: "null"}]}`,
+			want:   `{type: array, items: {}, maxItems: 2, nullable: true}`,
+			issues: []string{"info||'anyOf' of a schema and null replaced by that schema with 'nullable: true'"},
+		},
+		{
+			name:   "oneOf of an array with no items, another schema and null",
+			source: `{oneOf: [{type: array}, {type: string}, {type: "null"}]}`,
+			want:   `{oneOf: [{type: array, items: {}, nullable: true}, {type: string}]}`,
+			issues: []string{"info||Null member of 'oneOf' replaced by 'nullable: true' on oneOf[0]"},
+		},
+		{
+			name:   "an array written as one name keeps its spelling",
+			source: `{anyOf: [{type: string}, {type: array}, {type: "null"}]}`,
+			want:   `{anyOf: [{type: string, nullable: true}, {type: array}]}`,
+			issues: []string{"info||Null member of 'anyOf' replaced by 'nullable: true' on anyOf[0]"},
+		},
+		{
+			name:   "a member whose type is the empty name",
+			source: `{anyOf: [{type: ""}, {type: "null"}]}`,
+			want:   `{anyOf: [{type: ""}, {enum: [null]}]}`,
+			issues: []string{"info|.anyOf[1]|'type' of null replaced by 'enum: [null]'"},
 		},
 		{
 			name:   "nullable beside several types",
@@ -720,6 +786,7 @@ definitions:
   Nested: {allOf: [{type: [string, "null"]}, {minLength: 1}], x-nullable: true}
   Meaningless: {type: [number, string], nullable: true}
   MeaningfulToo: {type: [number, string], nullable: true, x-nullable: true}
+  Array: {type: [array]}
 `
 	result := convertSpecText(t, source, "3.0.3")
 	requireValidOutput(t, result)
@@ -745,9 +812,185 @@ definitions:
 		"info||'type' list of number, string replaced by an 'anyOf' of one schema for each",
 	}, issuesBelow(result, "components.schemas.Meaningless"))
 	assert.Equal(t, &parser.Schema{AnyOf: []*parser.Schema{{Type: "number", Nullable: true}, {Type: "string"}}}, schemas["MeaningfulToo"])
+	assert.Equal(t, []string{
+		"info||'type' list of number, string replaced by an 'anyOf' of one schema for each, with 'nullable: true' on the first",
+		"info||'x-nullable: true' replaced by 'nullable: true'",
+	}, issuesBelow(result, "components.schemas.MeaningfulToo"))
+	assert.Equal(t, &parser.Schema{Type: "array", Items: &parser.Schema{}}, schemas["Array"])
 	// The path is where the source wrote it, though x-nullable moves it.
 	assert.Equal(t, []string{"info||'null' in 'type' replaced by 'nullable: true'"},
 		issuesBelow(result, "components.schemas.Nested.allOf[0]"))
+}
+
+// An OAS 2.0 nullable says nothing, whether beside one name or a list, so the
+// output does not gain a meaning from it.
+func TestOAS2NullableDroppedForOAS30(t *testing.T) {
+	const dropped = "warning||'nullable: true' dropped, where it had no effect"
+	const admits = "info||'nullable: true' dropped, since the schema admits null without it"
+	const disagree = "warning||'nullable: true' and 'x-nullable: false' disagree; both left as written"
+	const replaced = "info||'x-nullable: true' replaced by 'nullable: true'"
+	const listed = "info||'type' list naming string alone replaced by that name"
+	tests := []struct {
+		name, body, want string
+		issues           []string
+	}{
+		{"one name", `{type: string, nullable: true}`, `{"type":"string"}`, []string{dropped}},
+		{"a list", `{type: [string], nullable: true}`, `{"type":"string"}`, []string{dropped, listed}},
+		{"no type", `{description: d, nullable: true}`, `{"description":"d"}`, []string{admits}},
+		{"an x-nullable that is not a boolean", `{type: string, nullable: true, x-nullable: "yes"}`, `{"type":"string","x-nullable":"yes"}`,
+			[]string{dropped, `warning||'x-nullable' is "yes", not true or false; left as an extension`}},
+		{"an x-nullable saying the same, beside one name", `{type: string, nullable: true, x-nullable: true}`, `{"type":"string","nullable":true}`, []string{replaced}},
+		{"an x-nullable saying the same, beside a list", `{type: [string], nullable: true, x-nullable: true}`, `{"type":"string","nullable":true}`, []string{replaced, listed}},
+		{"an x-nullable saying the opposite, beside one name", `{type: string, nullable: true, x-nullable: false}`,
+			`{"type":"string","nullable":true,"x-nullable":false}`, []string{disagree}},
+		{"an x-nullable saying the opposite, beside a list", `{type: [string], nullable: true, x-nullable: false}`,
+			`{"type":"string","nullable":true,"x-nullable":false}`, []string{disagree, listed}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpecText(t, "swagger: \"2.0\"\ninfo: {title: t, version: \"1\"}\npaths: {}\ndefinitions:\n  S: "+tt.body+"\n", "3.0.3")
+			doc, _ := result.Document.(*parser.OAS3Document)
+			assert.JSONEq(t, tt.want, documentText(t, doc.Components.Schemas["S"]))
+			assert.ElementsMatch(t, tt.issues, issuesBelow(result, "components.schemas.S"))
+		})
+	}
+
+	const positions = `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /p:
+    post:
+      parameters:
+        - {name: b, in: body, schema: {type: string, nullable: true}}
+      responses:
+        "200": {description: ok, schema: {type: array, items: {type: string, nullable: true}}}
+parameters:
+  B: {name: b, in: body, schema: {type: string, nullable: true}}
+responses:
+  R: {description: d, schema: {type: string, nullable: true}}
+definitions:
+  S:
+    type: object
+    nullable: true
+    properties: {p: {type: string, nullable: true}}
+    additionalProperties: {type: string, nullable: true}
+    allOf: [{type: object, nullable: true}]
+  L: {type: array, items: {type: string, nullable: true}}
+`
+	result := convertSpecText(t, positions, "3.0.3")
+	assert.NotContains(t, documentText(t, result.Document), "nullable")
+	count := 0
+	for _, issue := range result.Issues {
+		if issue.Message == "'nullable: true' dropped, where it had no effect" {
+			count++
+		}
+	}
+	assert.Equal(t, strings.Count(positions, "nullable: true"), count)
+}
+
+// An unevaluatedItems refuses nothing beside the items that OAS 3.0 requires of
+// an array, which is reported at the schema that holds it.
+func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
+	const widened = "'unevaluatedItems' refuses no element of an array beside the 'items: {}' written for OAS 3.0, so an array it refused may be accepted"
+	tests := []struct {
+		name, body string
+		at         []string
+	}{
+		{"a list of types", `{type: [string, array], unevaluatedItems: false}`, []string{""}},
+		{"a schema of elements", `{type: [string, array], unevaluatedItems: {type: string}}`, []string{""}},
+		{"a list of one", `{type: [array], unevaluatedItems: false}`, []string{""}},
+		{"a list of one and null", `{type: [array, "null"], unevaluatedItems: false}`, []string{""}},
+		{"a tuple in a list of types", `{type: [string, array], prefixItems: [{type: string}], unevaluatedItems: false}`, []string{""}},
+		{"a tuple", `{type: array, prefixItems: [{type: string}], unevaluatedItems: false}`, []string{""}},
+		{"a tuple with a longer maxItems", `{type: array, prefixItems: [{type: string}], maxItems: 2, unevaluatedItems: false}`, []string{""}},
+		{"nested", `{properties: {p: {type: [string, array], unevaluatedItems: false}}}`, []string{".properties.p"}},
+		{"the array in an allOf", `{unevaluatedItems: false, allOf: [{type: [string, array]}]}`, []string{""}},
+		{"the array in a oneOf", `{unevaluatedItems: false, oneOf: [{type: [string, array]}]}`, []string{""}},
+		{"the array in a then", `{unevaluatedItems: false, if: {minItems: 1}, then: {type: [string, array]}}`, []string{""}},
+		{"the array in a dependentSchemas", `{unevaluatedItems: false, dependentSchemas: {a: {type: [string, array]}}}`, []string{""}},
+		{"a tuple in an allOf", `{type: array, unevaluatedItems: false, items: null, allOf: [{prefixItems: [{type: string}]}]}`, []string{""}},
+		{"two arrays, one report", `{unevaluatedItems: false, anyOf: [{type: [array, string]}, {type: [array, integer]}]}`, []string{""}},
+		{"an anyOf of an array and null", `{unevaluatedItems: false, anyOf: [{type: array}, {type: "null"}]}`, []string{""}},
+		{"on a member its schema becomes", `{anyOf: [{type: "null"}, {type: array, prefixItems: [{type: string}], unevaluatedItems: false}]}`, []string{".anyOf[1]"}},
+		{"the nearest one", `{unevaluatedItems: false, allOf: [{type: [string, array], unevaluatedItems: {type: string}}]}`, []string{".allOf[0]"}},
+
+		{"true refuses nothing", `{type: [string, array], unevaluatedItems: true}`, nil},
+		{"nor does an empty schema", `{type: [string, array], unevaluatedItems: {}}`, nil},
+		{"items in the source", `{type: [string, array], items: {type: string}, unevaluatedItems: false}`, nil},
+		{"items after a tuple", `{type: array, prefixItems: [{type: string}], items: {type: integer}, unevaluatedItems: false}`, nil},
+		{"no element past the tuple", `{type: [string, array], prefixItems: [{type: string}, {type: integer}], maxItems: 2, unevaluatedItems: false}`, nil},
+		{"no element past the tuple of a member", `{unevaluatedItems: false, allOf: [{prefixItems: [{type: string}, {type: integer}], maxItems: 2}]}`, nil},
+		{"items after the tuple of a member", `{unevaluatedItems: false, allOf: [{prefixItems: [{type: string}], items: {type: integer}}]}`, nil},
+		{"items beside it, and an array in an allOf", `{unevaluatedItems: false, items: {type: string}, allOf: [{type: [string, array]}]}`, nil},
+		{"no element past its own tuple, and an array in an allOf", `{unevaluatedItems: false, prefixItems: [{type: string}, {type: integer}], maxItems: 2, allOf: [{type: [string, array]}]}`, nil},
+		{"an array elsewhere", `{unevaluatedItems: false, properties: {p: {type: [string, array]}}, not: {type: [string, array]}}`, nil},
+		{"an array that keeps its spelling", `{type: array, unevaluatedItems: false}`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			outcomes := make(map[string]bool)
+			for range 50 {
+				result := convertSpecText(t, typesSpec("3.1.0", tt.body), "3.0.3")
+				var at []string
+				for _, issue := range result.Issues {
+					if issue.Message == widened {
+						assert.Equal(t, SeverityWarning, issue.Severity)
+						assert.Equal(t, "OAS 3.0 requires 'items' for an array and has no 'unevaluatedItems', which constrains only the elements no 'items' describes. Write the constraint as 'items', or keep the document at OAS 3.1 or later", issue.Context)
+						at = append(at, strings.TrimPrefix(issue.Path, "components.schemas.S"))
+					}
+				}
+				require.Equal(t, tt.at, at)
+				outcomes[issueText(result)] = true
+			}
+			assert.Len(t, outcomes, 1)
+		})
+	}
+
+	// OAS 3.0 has no unevaluatedItems, so in a 3.0 source it refused nothing.
+	result := convertSpecText(t, typesSpec("3.0.0", `{type: [string, array], unevaluatedItems: false}`), "3.0.3")
+	assert.NotContains(t, issueText(result), "unevaluatedItems")
+}
+
+// Each name of a list is looked up, not searched for, and the first of each kept
+// in the order written.
+func TestLongTypeListForOAS30(t *testing.T) {
+	const distinct = 60_000
+	names := make([]any, 0, 2*distinct)
+	for i := range 2 * distinct {
+		names = append(names, fmt.Sprintf("t%d", i%distinct))
+	}
+	c, result := New(), &ConversionResult{TargetVersion: "3.0.3", TargetOASVersion: parser.OASVersion303}
+	s := &parser.Schema{Type: names}
+	c.typeForOAS30(s, nil, result, "S")
+	require.Len(t, s.AnyOf, distinct)
+	for i, branch := range s.AnyOf {
+		require.Equal(t, names[i], branch.Type)
+	}
+	require.Len(t, result.Issues, 1)
+	assert.Contains(t, result.Issues[0].Message, "'type' list of t0, t1, t2, ")
+	assert.Contains(t, result.Issues[0].Message, "... (cut from a list of 60000) replaced by an 'anyOf' of one schema for each")
+}
+
+// A value a document repeats by alias is cut in the message about each use.
+func TestLongValuesCutInMessages(t *testing.T) {
+	long := strings.Repeat("a", 50_000)
+	tests := []struct{ name, spec, target, want string }{
+		{"a type list of one", typesSpec("3.1.0", `{type: [`+long+`]}`), "3.0.3",
+			"'type' list naming " + long[:200] + "... (cut from 50000 bytes) alone replaced by that name"},
+		{"a type list holding a number", typesSpec("3.1.0", `{type: [`+long+`, 5]}`), "3.0.3",
+			`'type' is ["` + long[:198] + "... (cut from a list of 2), a list in which 5 is not the name of a type; left as written"},
+		{"an x-nullable", "swagger: \"2.0\"\ninfo: {title: t, version: \"1\"}\npaths: {}\ndefinitions:\n  S: {type: string, x-nullable: " + long + "}\n", "3.0.3",
+			`'x-nullable' is "` + long[:199] + "... (cut from a string of 50000 bytes), not true or false; left as an extension"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
+			require.NoError(t, err)
+			result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target))
+			require.NoError(t, err)
+			assert.Equal(t, []string{tt.want}, messagesAt(result, "components.schemas.S"))
+		})
+	}
 }
 
 // A nullable means something in an OAS 3.0 source, and a member of null alone
@@ -775,8 +1018,9 @@ func TestOAS30SourceKeepsItsNullableForOAS30(t *testing.T) {
 	assert.Equal(t, &parser.Schema{Enum: []any{nil}}, doc.Components.Schemas["S"], "no nullable with no type to apply it")
 }
 
-// Every issue names the place its schema has in the source, whatever moves the
-// schema on the way to the output.
+// An issue about null, a type, or a readOnly beside a writeOnly names the place
+// its schema has in the source, whatever moves the schema on the way to the
+// output. The bound and tuple passes report under the component's own path.
 func TestIssuesNameTheSourcePathForOAS30(t *testing.T) {
 	const (
 		pair   = `{type: object, properties: {p: {type: string, readOnly: true, writeOnly: true}}}`
@@ -948,6 +1192,8 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 			`{"oneOf":[{"const":"a"},{"type":"null"}]}`, []string{unsure}},
 		{"an allOf whose component admits null", "3.1.0", `{oneOf: [{allOf: [{$ref: '#/components/schemas/Maybe'}]}, {type: "null"}]}`,
 			`{"oneOf":[{"allOf":[{"$ref":"#/definitions/Maybe"}]},{"type":"null"}]}`, []string{unsure}},
+		{"beside a longer anyOf that admits null", "3.1.0", `{oneOf: [{type: string}, {type: "null"}], anyOf: [{minLength: 2}, {type: integer}, {type: "null"}]}`,
+			`{"allOf":[{"type":"string"}],"anyOf":[{"minLength":2},{"type":"integer"},{"type":"null"}],"x-nullable":true}`, []string{written}},
 		{"beside an allOf", "3.1.0", `{allOf: [{minLength: 1}], oneOf: [{type: string}, {type: "null"}]}`,
 			`{"allOf":[{"minLength":1}],"oneOf":[{"type":"string"},{"type":"null"}]}`, []string{kept}},
 	}

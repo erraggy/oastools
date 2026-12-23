@@ -27,6 +27,9 @@ type schemaSurvey struct {
 	// typeForOAS30 is set, in a conversion to OAS 3.0, for a schema that
 	// spellTypesForOAS30 has to change or report.
 	typeForOAS30 bool
+	// unevaluatedItems is set, in a conversion from OAS 3.1 or later to OAS 3.0,
+	// for a schema that unevaluatedItemsApply names.
+	unevaluatedItems bool
 	// dialects holds the dialect of each schema that a `$schema` names, its own
 	// or the nearest above it, and is nil where none is written.
 	dialects map[*parser.Schema]string
@@ -46,6 +49,7 @@ type schemaSurvey struct {
 // that neither held.
 func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*parser.Schema)) schemaSurvey {
 	fromOAS2 := result.SourceOASVersion < parser.OASVersion300
+	fromOAS31 := result.SourceOASVersion >= parser.OASVersion310
 	toOAS2 := result.TargetOASVersion < parser.OASVersion300
 	toOAS30 := !toOAS2 && result.TargetOASVersion < parser.OASVersion310
 	var held schemaSurvey
@@ -60,6 +64,7 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 		if toOAS30 {
 			held.readAndWriteOnly = held.readAndWriteOnly || holdsReadAndWriteOnly(s)
 			held.typeForOAS30 = held.typeForOAS30 || holdsTypeForOAS30(s, result.SourceOASVersion)
+			held.unevaluatedItems = held.unevaluatedItems || fromOAS31 && unevaluatedItemsApply(s)
 		}
 		if fromOAS2 {
 			held.oas2Extension = held.oas2Extension || holdsOAS2KeywordExtension(s)

@@ -53,7 +53,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	pairs := readAndWriteOnlySchemas(converted, held, path)
 	c.keywordsFromOAS2Extensions(converted, held, result, path)
 	c.reportReadOnlyAndWriteOnly(pairs, result)
-	c.spellTypesForOAS30(types, result)
+	c.spellTypesForOAS30(types, nil, result)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
 
@@ -62,7 +62,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 		fixSchemaExclusiveMinMaxForOAS31(c, converted, result, path)
 		tupleToPrefixItems(c, converted, result, path)
 	} else {
-		tupleForOAS30(c, converted, result, path, draft4Tuple)
+		tupleForOAS30(c, converted, nil, result, path, draft4Tuple)
 	}
 
 	return converted
@@ -188,7 +188,7 @@ var (
 	}
 )
 
-func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult, path string, src tupleSource) {
+func tupleForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path string, src tupleSource) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		tuple, ok := s.Items.([]*parser.Schema)
 		if !ok {
@@ -244,6 +244,8 @@ func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Schema uses '%s' to constrain the elements past a tuple, which OAS 3.0 cannot express; dropped along with the tuple it qualified", src.trailing),
 				src.trailingAdvice)
+		} else {
+			c.reportEveryItem(s, len(tuple), holders, result)
 		}
 
 		// Not a missing one, which would trade a forbidden tuple for a missing

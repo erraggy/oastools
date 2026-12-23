@@ -31,23 +31,24 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 	} else {
 		// Before the tuple rewrite, so paths name what was written.
 		types := c.typesForOAS30(schema, held, result, path)
+		holders := findUnevaluatedItems(schema, held, path)
 		c.wrapRefsBesideKeywords(schema, held, result, path)
 		// After the wrap, since OAS 3.0 ignores the pair beside a $ref left there,
 		// and before the types, which move a schema.
 		c.reportReadOnlyAndWriteOnly(readAndWriteOnlySchemas(schema, held, path), result)
-		c.spellTypesForOAS30(types, result)
+		c.spellTypesForOAS30(types, holders, result)
 		c.fixSchemaExclusiveMinMaxForOAS30(schema, result, path)
-		prefixItemsForOAS30(c, schema, result, path)
+		prefixItemsForOAS30(c, schema, holders, result, path)
 	}
 }
 
 // prefixItemsForOAS30 rewrites a 2020-12 tuple into what OAS 3.0 can spell.
 // prefixItemsToTuple produces the draft 4 array form, which is not legal OAS 3.0
 // either, and tupleForOAS30 then collapses or drops it.
-func prefixItemsForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+func prefixItemsForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path string) {
 	prefixItemsToTuple(c, schema, result, path, oas30Spelling)
 	// Diagnostics name prefixItems, not the draft 4 form produced above.
-	tupleForOAS30(c, schema, result, path, prefixItemsTuple)
+	tupleForOAS30(c, schema, holders, result, path, prefixItemsTuple)
 }
 
 // fixSchemaExclusiveMinMaxForOAS30 rewrites 2020-12's numeric exclusive bounds
