@@ -110,6 +110,7 @@ func (v *Validator) validateSchemaOrContent(object string, schema *parser.Schema
 		}
 	case schema != nil && content != nil:
 		v.addStructureError(result, path, object+" must not have both schema and content", anchor, "", nil)
+		return
 	}
 	if content == nil {
 		return

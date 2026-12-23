@@ -292,6 +292,7 @@ func TestParameterStructureAtOAS3(t *testing.T) {
 				`"body" is not a location of a parameter in this version; 'in' must be one of: ` + locations},
 			{"neither", `{name: q, in: query}`, neither},
 			{"both", `{name: q, in: query, schema: {type: string}, content: {text/plain: {}}}`, both},
+			{"schema and an empty content", `{name: q, in: query, schema: {type: string}, content: {}}`, both},
 			{"two content entries", `{name: q, in: query, content: {text/plain: {}, text/csv: {}}}`,
 				"Parameter content must have exactly one entry, not 2"},
 			{"no content entry", `{name: q, in: query, content: {}}`,
@@ -433,6 +434,7 @@ func TestHeaderStructureAtOAS3(t *testing.T) {
 			{"neither", `{description: d}`, "Header must have either a schema or content"},
 			{"both", `{schema: {type: string}, content: {text/plain: {}}}`, "Header must not have both schema and content"},
 			{"two content entries", `{content: {text/plain: {}, text/csv: {}}}`, "Header content must have exactly one entry, not 2"},
+			{"style beside content", `{style: form, content: {text/plain: {}}}`, ""},
 			{"style of a query parameter", `{style: form, schema: {type: string}}`,
 				`style "form" is not permitted on a Header Object; it must be one of: simple`},
 		})

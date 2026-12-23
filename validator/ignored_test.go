@@ -209,3 +209,38 @@ paths:
 `))
 	})
 }
+
+// Where only the walk for the new rules goes, it does not go into what is
+// ignored, so no other rule speaks there either.
+func TestNewlyWalkedPlacesLeaveIgnoredSiblingsAlone(t *testing.T) {
+	const enum = `{type: integer, enum: [a]}`
+	for name, spec := range map[string]string{
+		"keywords of OAS 3.1": `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  headers:
+    H: {schema: {type: string}}
+    Alias: {$ref: '#/components/headers/H', schema: {contains: ` + enum + `}}
+`,
+		"OAS 2.0 response and body": `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      summary: s
+      parameters: [{name: b, in: body, schema: {$ref: '#/definitions/A', properties: {p: ` + enum + `}}}]
+      responses:
+        "200": {description: ok, schema: {$ref: '#/definitions/A', properties: {p: ` + enum + `}}}
+        "400": {$ref: '#/responses/R', schema: ` + enum + `}
+responses: {R: {description: ok}}
+definitions: {A: {type: object}}
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := validateSpec(t, spec)
+			assert.Empty(t, result.Errors)
+			assert.Empty(t, result.Warnings)
+		})
+	}
+}
