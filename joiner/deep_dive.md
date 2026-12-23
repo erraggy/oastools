@@ -1764,6 +1764,22 @@ The result is larger, and the schemas it keeps apart were never interchangeable:
 merging them changed what the document said about nullability, union
 discrimination, or array encoding.
 
+Values (`enum`, `default`, `const`, `example`, `examples`, the numeric
+`exclusiveMinimum` and `exclusiveMaximum`, and extensions) are compared as JSON
+values, in shallow mode too for those it reads. A number equals the same number
+whichever format it was read from, without rounding, so these two schemas are one:
+
+```yaml
+# levels.yaml
+Level: {type: integer, enum: [1, 2, 3], default: 1}
+```
+
+```json
+{"Level": {"type": "integer", "enum": [1.0, 2, 3], "default": 1}}
+```
+
+A number equals no string: `enum: [1]` and `enum: ["1"]` stay apart.
+
 ### Preserving Documentation During Deduplication
 
 Since v1.53.2, semantic equivalence is **strict by default**: two schemas that

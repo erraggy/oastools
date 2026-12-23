@@ -543,7 +543,7 @@ func TestUniqueItemsOnNumbersAllocatesLittle(t *testing.T) {
 
 // An integer no float64 holds is keyed once, by its exact spelling: checking
 // such values for a duplicate costs each one its key and the map's copy of it,
-// the first key the buffer the others reuse, and the map its growth. The
+// the first key of each half the buffer the others reuse, and the map its growth. The
 // values are int64 past 2^53 and uint64 past the largest int64, as a query
 // integer may decode to either.
 func TestUniqueItemsPastTwo53KeysEachValueOnce(t *testing.T) {
@@ -562,7 +562,8 @@ func TestUniqueItemsPastTwo53KeysEachValueOnce(t *testing.T) {
 	require.False(t, hasDuplicates(arr))
 
 	first := testing.AllocsPerRun(20, func() {
-		_, _ = equalutil.AppendJSONKey(nil, arr[0])
+		buffer, _ := equalutil.AppendJSONKey(nil, arr[0])
+		_, _ = equalutil.AppendJSONKey(buffer[:0], arr[len(arr)-1])
 	})
 	var key []byte
 	keying := 0.0
@@ -643,4 +644,15 @@ func TestNotAMultipleIsDecidedWithoutAllocating(t *testing.T) {
 		})
 		assert.Zero(t, allocs, "%v multipleOf %v", tc.value, tc.divisor)
 	}
+}
+
+// A json.Number, which a decoder told to use it gives, is validated as the
+// number it spells.
+func TestValidateReadsJSONNumber(t *testing.T) {
+	v := NewSchemaValidator()
+	schema := &parser.Schema{Type: "integer", Maximum: floatPtr(10), Enum: []any{7, 11}}
+	assert.Empty(t, v.Validate(json.Number("7"), schema, "v"))
+	assert.Len(t, v.Validate(json.Number("8"), schema, "v"), 1, "not in the enum")
+	assert.Len(t, v.Validate(json.Number("11"), schema, "v"), 1, "above the maximum")
+	assert.Len(t, v.Validate(json.Number("7"), &parser.Schema{Type: "string"}, "v"), 1, "not a string")
 }

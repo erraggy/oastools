@@ -230,6 +230,10 @@
 // A schema's type is compared as the names it holds, in any order, so
 // `type: string` equals `type: [string]`.
 //
+// Values (enum, default, const, example, extensions and the like) are compared as
+// JSON values, so a number equals the same number whether it was read from YAML or
+// from JSON, and `1` equals `1.0`. No number equals a string: `1` is not `"1"`.
+//
 // Deep comparison reads every field of parser.Schema. It once read 38 of 65,
 // which made schemas differing only in an unread field look equivalent, so
 // StrategyDeduplicateEquivalent merged them and SemanticDeduplication collapsed
