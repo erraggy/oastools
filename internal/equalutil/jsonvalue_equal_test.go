@@ -140,6 +140,26 @@ func TestDeepValuesHaveKeys(t *testing.T) {
 	}
 }
 
+// An array is held by value, so one far down is not a value that reaches itself.
+func TestDeepArraysHaveKeys(t *testing.T) {
+	arrays := func(leaf any) any {
+		v := leaf
+		for range 2*maxPlainDepth + 1 {
+			v = [1]any{v}
+		}
+		return v
+	}
+	key := func(leaf any) string {
+		out, ok := AppendJSONKey(nil, arrays(leaf))
+		require.True(t, ok)
+		return string(out)
+	}
+	assert.Equal(t, key(1), key(1.0))
+	assert.NotEqual(t, key(1), key(2))
+	assert.True(t, JSONEqual(arrays(1), arrays(1.0)))
+	assert.False(t, JSONEqual(arrays(1), arrays(2)))
+}
+
 // One container met twice side by side, or an equal one further down, is not a
 // value that reaches itself.
 func TestSharedContainerHasAKey(t *testing.T) {
@@ -259,6 +279,8 @@ func TestAppendJSONKeyKeepsPartsApart(t *testing.T) {
 		{math.NaN(), "NaN"},
 		{true, "true"},
 		{[]byte{}, []any{}},
+		{json.Number("x"), "x"},
+		{json.Number("1e400"), "1e400"},
 		{map[string]any{"a": json.Number(`x,"b":1`)}, map[string]any{"a": json.Number("x"), "b": 1}},
 	} {
 		a, ok := AppendJSONKey(nil, pair[0])
