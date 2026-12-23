@@ -17,7 +17,8 @@ import (
 // tests that writes YAML text with the library itself, in any version of it and
 // under any import name: a use of a function in textWriters, or of a method of a
 // yaml.Node that writes its value and reads the text back. The examples that are
-// modules of their own are not looked at.
+// modules of their own are not looked at, and nor is a file the build for the
+// system running the test leaves out, such as one with "//go:build windows".
 //
 // A child process lists the packages, and the test cache does not know what it
 // read. The test therefore opens every directory of the module itself, so that a
