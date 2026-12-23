@@ -14,6 +14,11 @@
 // reflection helper they share is not a maintained API for anyone else, and the
 // list of deliberate exclusions sits next to the checks that honor it.
 //
+// One guard is about code rather than fields: YAML text is written by
+// internal/yamlutil alone. It is here because it loads the module's packages with
+// golang.org/x/tools, which go mod tidy asks of every module that imports a
+// package whose tests use it, and no other package imports this one.
+//
 // Everything is in _test.go files; this file exists only to give the package a
 // clause and a home for this explanation.
 package driftguard

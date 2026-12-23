@@ -1,9 +1,10 @@
 package yamlutil
 
 import (
+	"encoding/json"
+	"go/ast"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -18,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
-	"golang.org/x/tools/go/packages"
 )
 
 // longKey is a key too long for the library to write on the line of its value.
@@ -400,6 +400,66 @@ func TestMarshalFindsTheEndOfAFlowCollection(t *testing.T) {
 	}
 }
 
+// TestMarshalFindsTheNodeAfterABreak writes comments that leave a line break
+// other than a newline before the node that follows them, on its line.
+func TestMarshalFindsTheNodeAfterABreak(t *testing.T) {
+	const text = "]\n- |\n\n            \ta"
+	comments := []string{
+		"\r", "\u0085", "\u2028", "\u2029", "\r\r", "# a\r\r", "# a\u0085\u0085", "# a\u2028\u2028", "# a\u2029\u2029",
+		"# a\n\r", "# a\n\u2028", "# a\r\n", "# a\n\u2029\n",
+	}
+	places := []struct {
+		name  string
+		place func(node *yaml.Node, comment string)
+	}{
+		{"head", func(node *yaml.Node, comment string) { node.HeadComment = comment }},
+		{"foot", func(node *yaml.Node, comment string) { node.FootComment = comment }},
+	}
+	for _, place := range places {
+		for _, comment := range comments {
+			for _, style := range []yaml.Style{0, yaml.FlowStyle} {
+				list := plainNode([]any{text, "b", text})
+				list.Style = style
+				list.Content[2].Style = yaml.SingleQuotedStyle
+				place.place(list.Content[0], comment)
+				place.place(list.Content[2], comment)
+				value := map[string]any{"a": list, "b": text, "c": "d"}
+				want, err := yaml.Marshal(value)
+				require.NoError(t, err)
+				written, err := Marshal(value)
+				require.NoError(t, err)
+				assert.Equal(t, string(want), string(written), "%s comment %q", place.name, comment)
+			}
+		}
+	}
+}
+
+func TestSkipFlowReadsANodeAfterEachBreak(t *testing.T) {
+	for _, lineBreak := range []string{"\n", "\r", "\u0085", "\u2028", "\u2029"} {
+		text := []byte("[ # a" + lineBreak + lineBreak + `"]"]`)
+		assert.Equal(t, len(text), skipFlow(text, 0), "%q", lineBreak)
+	}
+}
+
+func TestIsIndented(t *testing.T) {
+	tests := []struct {
+		text   string
+		column int
+		want   bool
+	}{
+		{"", 0, true},
+		{"", 2, false},
+		{"  ", 2, true},
+		{"  ", 3, false},
+		{"  a", 2, true},
+		{" a", 2, false},
+		{" \ta", 2, false},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, isIndented([]byte(tt.text), 0, tt.column), "%q %d", tt.text, tt.column)
+	}
+}
+
 // randomTree builds node trees and the values they stand for.
 type randomTree struct {
 	*rand.Rand
@@ -409,10 +469,18 @@ type randomTree struct {
 }
 
 func (r *randomTree) text() string {
-	pieces := []string{
+	return r.join(
 		"\t", " ", "\n", "a", "'", `"`, `\`, "#", ": ", "|", ">", "- ", "? ", "k: |\n", "\n\n  b",
-		"\u2028", "\u2029", "\u0085", "\r", ",", "]", "}", "[", "{", "&", "!", "*",
-	}
+		"\u2028", "\u2029", "\u0085", "\r", ",", "]", "}", "[", "{", "&", "!", "*", "- |\n\n   \ta",
+	)
+}
+
+// comment returns lines that end in any break, some of them empty.
+func (r *randomTree) comment() string {
+	return r.join("\n", "\r", "\u0085", "\u2028", "\u2029", "# a", "# b: |", "# '", "# [")
+}
+
+func (r *randomTree) join(pieces ...string) string {
 	var text strings.Builder
 	for range r.IntN(6) {
 		text.WriteString(pieces[r.IntN(len(pieces))])
@@ -428,7 +496,7 @@ func (r *randomTree) dressed(node *yaml.Node) *yaml.Node {
 	if r.comments {
 		for _, comment := range []*string{&node.HeadComment, &node.LineComment, &node.FootComment} {
 			if r.IntN(5) == 0 {
-				*comment = "# " + r.text()
+				*comment = r.comment()
 			}
 		}
 	}
@@ -534,6 +602,18 @@ func longTexts(pieces int) map[string]any {
 			}}
 		}
 	}
+	long := strings.Repeat("a", pieces)
+	texts["tag"] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!" + long, Style: yaml.TaggedStyle, Value: "a"}
+	texts["anchor"] = &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Tag: "!!str", Anchor: long, Value: "a"},
+	}}
+	nested := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
+	row := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
+	for range pieces {
+		row.Content = append(row.Content, &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle})
+		nested = &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{nested}}
+	}
+	texts["brackets"] = []any{nested, row}
 	deep := any("\n a\n\n b")
 	for range pieces / 100 {
 		deep = map[string]any{"k": []any{deep}}
@@ -544,107 +624,94 @@ func longTexts(pieces int) map[string]any {
 
 const workVariable = "OASTOOLS_YAMLUTIL_WORK"
 
-// TestWriteWork does the work TestThePassReadsTheTextOnce counts. It runs in a
+// steps counts the blocks of write.go entered since it was last set, in the copy
+// of the file TestThePassReadsTheTextOnce makes. The copy panics past stepLimit.
+var steps, stepLimit int
+
+// TestWriteWork does the work TestThePassReadsTheTextOnce limits. It runs in a
 // process of its own, with a stack that a call for each piece of a text
 // overflows.
 func TestWriteWork(t *testing.T) {
-	pieces, err := strconv.Atoi(os.Getenv(workVariable))
-	if err != nil {
+	if os.Getenv(workVariable) == "" {
 		t.Skip("run by TestThePassReadsTheTextOnce")
 	}
-	texts := longTexts(pieces)
-	written := 0
-	for _, name := range slices.Sorted(maps.Keys(texts)) {
-		out, err := yaml.Marshal(texts[name])
-		require.NoError(t, err)
-		written += len(out)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			debug.SetMaxStack(1 << 16)
-			stateIndents(out)
-			debug.SetMaxStack(1 << 30)
-		}()
-		<-done
+	for _, pieces := range []int{1000, 8000} {
+		texts := longTexts(pieces)
+		for _, name := range slices.Sorted(maps.Keys(texts)) {
+			out, err := yaml.Marshal(texts[name])
+			require.NoError(t, err)
+			t.Logf("%d of %q", pieces, name)
+			steps, stepLimit = 0, 8*len(out)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				debug.SetMaxStack(1 << 16)
+				stateIndents(out)
+				debug.SetMaxStack(1 << 30)
+			}()
+			<-done
+			require.Positive(t, steps)
+			t.Logf("%.2f steps for each byte", float64(steps)/float64(len(out)))
+		}
 	}
-	t.Logf("written=%d", written)
 }
 
-// TestThePassReadsTheTextOnce counts, with the coverage counters, how often the
-// statements of write.go run for texts of two lengths. The file imports nothing
-// but the YAML library, so no search of the text is hidden in one statement.
+// TestThePassReadsTheTextOnce runs the pass over long texts in a copy of
+// write.go that counts each block it enters, an empty loop body too, and stops
+// at a number of steps for each byte of the text. The file imports nothing but
+// the YAML library, so no search of the text is hidden in one statement.
 func TestThePassReadsTheTextOnce(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "write.go", nil, parser.ImportsOnly)
+	const count = `
+if steps++; steps > stepLimit {
+	panic("the pass goes over the text again")
+}
+`
+	path, err := filepath.Abs("write.go")
+	require.NoError(t, err)
+	source, err := os.ReadFile(path)
+	require.NoError(t, err)
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, path, source, parser.SkipObjectResolution)
 	require.NoError(t, err)
 	require.Len(t, file.Imports, 1)
 	require.Equal(t, `"go.yaml.in/yaml/v4"`, file.Imports[0].Path.Value)
 
-	perByte := func(pieces int) float64 {
-		profile := filepath.Join(t.TempDir(), "work.out")
-		cmd := exec.Command("go", "test", "-count=1", "-v", "-run=^TestWriteWork$", "-covermode=count", "-coverprofile="+profile, ".")
-		cmd.Env = append(os.Environ(), workVariable+"="+strconv.Itoa(pieces))
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "%.2000s", out)
-		_, size, found := strings.Cut(string(out), "written=")
-		require.True(t, found, "%s", out)
-		size, _, _ = strings.Cut(size, "\n")
-		written, err := strconv.Atoi(size)
-		require.NoError(t, err)
-
-		data, err := os.ReadFile(profile)
-		require.NoError(t, err)
-		work := 0
-		for line := range strings.Lines(string(data)) {
-			if !strings.Contains(line, "/write.go:") {
-				continue
+	var blocks []int // where the text of each begins
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CaseClause:
+			blocks = append(blocks, files.Position(n.Colon).Offset+1)
+		case *ast.BlockStmt:
+			if len(n.List) > 0 {
+				if _, ok := n.List[0].(*ast.CaseClause); ok {
+					break // the body of a switch
+				}
 			}
-			fields := strings.Fields(line) // position, statements, count
-			require.Len(t, fields, 3)
-			statements, err := strconv.Atoi(fields[1])
-			require.NoError(t, err)
-			count, err := strconv.Atoi(fields[2])
-			require.NoError(t, err)
-			work += statements * count
+			blocks = append(blocks, files.Position(n.Lbrace).Offset+1)
 		}
-		require.Positive(t, work)
-		return float64(work) / float64(written)
+		return true
+	})
+	slices.Sort(blocks)
+	for _, at := range slices.Backward(blocks) {
+		source = slices.Insert(source, at, []byte(count)...)
 	}
-	short, long := perByte(1000), perByte(8000)
-	assert.Less(t, long, short*1.2, "statements run for each byte written")
-}
 
-// TestTheLibraryWritesOnlyHere fails for code of the main module outside its
-// tests that writes YAML text with the library itself, in any version of it and
-// under any import name: a use of a function in textWriters, or of a method of a
-// yaml.Node that writes its value and reads the text back. The examples that are
-// modules of their own are not looked at.
-func TestTheLibraryWritesOnlyHere(t *testing.T) {
-	textWriters := map[string]bool{
-		"Marshal": true, "Dump": true, "NewEncoder": true, "NewDumper": true, "Encode": true,
-	}
-	loaded, err := packages.Load(&packages.Config{
-		Mode:       packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
-		Dir:        filepath.Join("..", ".."),
-		BuildFlags: []string{"-tags=integration,corpus"},
-	}, "./...")
+	counted := filepath.Join(t.TempDir(), "write.go")
+	require.NoError(t, os.WriteFile(counted, source, 0o600))
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{path: counted}})
 	require.NoError(t, err)
-	require.Greater(t, len(loaded), 20)
-	var found []string
-	for _, pkg := range loaded {
-		require.Empty(t, pkg.Errors)
-		for identifier, object := range pkg.TypesInfo.Uses {
-			function, ok := object.(*types.Func)
-			if !ok || function.Pkg() == nil || !textWriters[function.Name()] ||
-				!strings.HasPrefix(function.Pkg().Path(), "go.yaml.in/yaml/") {
-				continue
-			}
-			file := filepath.Base(pkg.Fset.Position(identifier.Pos()).Filename)
-			found = append(found, pkg.PkgPath+"/"+file+" "+function.Name())
-		}
+	overlayFile := filepath.Join(t.TempDir(), "overlay.json")
+	require.NoError(t, os.WriteFile(overlayFile, overlay, 0o600))
+
+	cmd := exec.Command("go", "test", "-count=1", "-v", "-vet=off", "-run=^TestWriteWork$", "-overlay="+overlayFile, ".")
+	cmd.Env = append(os.Environ(), workVariable+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		// The text being read is named just before the failure.
+		failure := max(strings.Index(string(out), "panic: "), strings.Index(string(out), "stack overflow"), 0)
+		t.Fatalf("%v\n%.3000s", err, out[max(failure-300, 0):])
 	}
-	slices.Sort(found)
-	assert.Equal(t, []string{"github.com/erraggy/oastools/internal/yamlutil/write.go Marshal"}, found,
-		"write YAML text with yamlutil.Marshal, and make a node of a value with yamlutil.EncodeNode")
+	require.Contains(t, string(out), "steps for each byte")
 }
 
 func BenchmarkMarshal(b *testing.B) {

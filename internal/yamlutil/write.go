@@ -15,9 +15,10 @@ const writtenIndent = 4
 //	description: |4-
 //
 // Every string held in a Go value, and every scalar node that asks for no style
-// or for the literal one, is then read back as it was. A node that asks for the
-// folded style is written as the library writes it, which does not keep every
-// string.
+// or for the literal one, is then read back as it was, unless a node has a
+// comment: the library can write one so that it joins or splits the text beside
+// it. A node that asks for the folded style is written as the library writes it,
+// which does not keep every string.
 func Marshal(in any) ([]byte, error) {
 	out, err := yaml.Marshal(in)
 	if err != nil {
@@ -106,7 +107,7 @@ func stateIndents(out []byte) []byte {
 		}
 		// The text of a block can end in a break other than a newline, and the
 		// next key or item then follows on the same line.
-		for isIndented(out, at, content) {
+		for at < len(out) && isIndented(out, at, content) {
 			at = skipBreaks(out, nextLine(out, at))
 		}
 	}
@@ -118,8 +119,9 @@ func stateIndents(out []byte) []byte {
 
 // skipNode returns the end of the node at at, which is not a block scalar: past
 // its closing quote or bracket, or where a plain scalar gives way to ": ", to a
-// comment or to the end of the line, which is the only break after one. A
-// comment has no length: it may hold a quote or a bracket.
+// comment or to the end of the line. A comment has no length, since it may hold
+// a quote or a bracket, and nor has a line with nothing on it: a comment can
+// leave any break in front of the next node.
 func skipNode(b []byte, at int) int {
 	switch byteAt(b, at) {
 	case '"', '\'':
@@ -127,7 +129,7 @@ func skipNode(b []byte, at int) int {
 	case '[', '{':
 		return skipFlow(b, at)
 	}
-	for start := at; at < len(b) && b[at] != '\n'; at++ {
+	for start := at; at < len(b) && breakWidth(b, at) == 0; at++ {
 		if b[at] == ':' && byteAt(b, at+1) == ' ' || b[at] == '#' && (at == start || b[at-1] == ' ') {
 			break
 		}
@@ -175,7 +177,10 @@ func skipFlow(b []byte, at int) int {
 			}
 		case c == ',' || c == ':' || c == '?':
 			begins = true
-		case c != ' ' && breakWidth(b, at) == 0:
+		case breakWidth(b, at) > 0:
+			at += breakWidth(b, at)
+			continue
+		case c != ' ':
 			begins = false
 		}
 		at++
