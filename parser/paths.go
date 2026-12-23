@@ -198,9 +198,14 @@ func (r *Responses) MarshalYAML() (any, error) {
 	out := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 
 	appendPair := func(key string, value any) error {
-		keyNode, err := yamlutil.EncodeNode(key)
-		if err != nil {
-			return fmt.Errorf("failed to encode responses key %s: %w", key, err)
+		keyNode := scalarNode(yamlTagStr, key)
+		// A plain node says less than the encoder writes for some other keys: it
+		// is refused for a key that is not UTF-8, and leaves "yes" unquoted.
+		if key != jsonKeyDefault && !httputil.IsStatusCode(key) {
+			var err error
+			if keyNode, err = yamlutil.EncodeNode(key); err != nil {
+				return fmt.Errorf("failed to encode responses key %s: %w", key, err)
+			}
 		}
 		valueNode, err := yamlutil.EncodeNode(value)
 		if err != nil {
