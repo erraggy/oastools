@@ -145,5 +145,7 @@ func (v *Validator) addStructureError(result *ValidationResult, path, message, a
 	if v.typeFaults != nil && v.typeFaults[path+"."+field] {
 		return
 	}
-	v.addError(result, path, message, withSpecRef(v.specRef(anchor)), withField(field), withValue(value))
+	// The copy keeps path from escaping, so a caller whose object has no fault can
+	// build it without allocating.
+	v.addError(result, strings.Clone(path), message, withSpecRef(v.specRef(anchor)), withField(field), withValue(value))
 }
