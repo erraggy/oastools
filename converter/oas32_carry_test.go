@@ -1157,8 +1157,9 @@ tags:
   - {name: d, x-parent: b}
   - {name: d, x-parent: a}
 `, "3.2.0")
-	var parents []string
-	for _, tag := range up.Document.(*parser.OAS3Document).Tags {
+	tags := up.Document.(*parser.OAS3Document).Tags
+	parents := make([]string, 0, len(tags))
+	for _, tag := range tags {
 		parents = append(parents, tag.Parent)
 	}
 	assert.Equal(t, []string{"b", "c", "", "a", "", "a"}, parents)

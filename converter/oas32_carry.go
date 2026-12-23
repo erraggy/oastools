@@ -300,7 +300,7 @@ func (c *Converter) carryOAS32Fields(doc *parser.OAS3Document, source parser.OAS
 			}
 			c.reportOAS32Kept(result, path, field)
 		}
-		if !holdsCarried(at) && !(from32 && carriesValue(at)) {
+		if !holdsCarried(at) && (!from32 || !carriesValue(at)) {
 			return
 		}
 		var fields []carrier.Field
