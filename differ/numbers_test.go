@@ -1,11 +1,13 @@
 package differ
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -65,7 +67,7 @@ components:
 	}, diffTexts(t, fromYAML, changed))
 }
 
-// The enum members "1" and 1 allow different values.
+// The enum members "1" and 1 allow different values, and are written differently.
 func TestDiffEnumTellsAStringFromANumber(t *testing.T) {
 	const strings = `
 openapi: 3.0.3
@@ -84,16 +86,94 @@ components:
     S: {enum: [1, "true"]}
 `
 	assert.Equal(t, []string{
-		`added document.components.schemas.S.enum: enum value "1" added`,
+		`added document.components.schemas.S.enum: enum value 1 added`,
 		`removed document.components.schemas.S.enum: enum value "1" removed`,
 	}, diffTexts(t, strings, others))
+	assert.Equal(t, []string{
+		`added document.components.schemas.S.enum: enum value "1" added`,
+		`removed document.components.schemas.S.enum: enum value 1 removed`,
+	}, diffTexts(t, others, strings))
 }
 
-// An enum member no parsed document holds has no key, and is compared by itself.
+// An enum member with no key, as a date in YAML is, is compared with each other
+// such member.
 func TestDiffEnumOfUnkeyedValues(t *testing.T) {
 	type pair struct{ a, b int }
 	result := &DiffResult{}
 	New().diffEnumUnified([]any{pair{1, 2}, pair{1, 2}, pair{3, 4}}, []any{pair{3, 4}}, "e", result)
 	require.Len(t, result.Changes, 1)
 	assert.Equal(t, pair{1, 2}, result.Changes[0].OldValue)
+}
+
+// Two values the differ tells apart are never written the same, and a number or
+// a bool keeps its quotes where no string reads like it.
+func TestDiffEnumTextTellsValuesApart(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		source, target []any
+		want           []string
+	}{
+		{"numbers alone", []any{1, 2.5, 1e-7}, []any{1000000.0}, []string{
+			`enum value "1" removed`, `enum value "2.5" removed`, `enum value "0.0000001" removed`, `enum value "1000000" added`}},
+		{"a string unlike the numbers", []any{"a"}, []any{1, true}, []string{
+			`enum value "a" removed`, `enum value "1" added`, `enum value "true" added`}},
+		{"a number and its text", []any{1000000.0, 2}, []any{"1000000", 2}, []string{
+			`enum value 1000000 removed`, `enum value "1000000" added`}},
+		{"a string on the side that keeps it", []any{"1"}, []any{"1", 1}, []string{`enum value 1 added`}},
+		{"a bool and its text", []any{true}, []any{"true"}, []string{
+			`enum value true removed`, `enum value "true" added`}},
+		{"null and its text", []any{nil}, []any{"null"}, []string{
+			`enum value null removed`, `enum value "null" added`}},
+		{"lists", []any{[]any{1, true}}, []any{[]any{"1", "true"}, []any{"1, true"}}, []string{
+			`enum value [1, true] removed`, `enum value ["1", "true"] added`, `enum value ["1, true"] added`}},
+		{"objects", []any{map[string]any{"b": 1000000.0, "a": nil}}, []any{map[string]any{"b": "1000000", "a": "null"}}, []string{
+			`enum value {"a": null, "b": 1000000} removed`, `enum value {"a": "null", "b": "1000000"} added`}},
+		{"large numbers", []any{float64(1 << 63)}, []any{uint64(9223372036854776000)}, []string{
+			`enum value "9223372036854775808" removed`, `enum value "9223372036854776000" added`}},
+		{"past every integer", []any{1e20}, []any{1e21}, []string{
+			`enum value "100000000000000000000" removed`, `enum value "1000000000000000000000" added`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := &DiffResult{}
+			New().diffEnumUnified(tc.source, tc.target, "e", result)
+			messages := make([]string, len(result.Changes))
+			for i, change := range result.Changes {
+				messages[i] = change.Message
+			}
+			assert.Equal(t, tc.want, messages)
+		})
+	}
+}
+
+// A const is written by the same function as an enum member.
+func TestDiffConstText(t *testing.T) {
+	result := &DiffResult{}
+	New().diffSchemaValuesUnified(&parser.Schema{Const: []any{1000000.0}}, &parser.Schema{Const: []any{"1000000"}}, "s", result)
+	require.Len(t, result.Changes, 1)
+	assert.Equal(t, `const changed from [1000000] to ["1000000"]`, result.Changes[0].Message)
+}
+
+// Whatever two members an enum holds, one text never stands for both.
+func TestDiffEnumTextOfEveryPair(t *testing.T) {
+	type named string
+	values := []any{
+		nil, true, false, 0, 1, 1.5, 1000000.0, int64(1<<53 + 1), float64(1 << 53), 1e21, 1e-7,
+		"", "null", "true", "0", "1", "1.5", "1000000", `"1"`, "[1]", `{"a": 1}`, named("0"),
+		[]any{}, []any{1}, []any{"1"}, []any{1, 1}, []any{"1, 1"}, []any{[]any{1}}, []any{nil},
+		map[string]any{}, map[string]any{"a": 1}, map[string]any{"a": "1"}, map[string]any{"a": []any{1}},
+	}
+	for _, a := range values {
+		for _, b := range values {
+			result := &DiffResult{}
+			New().diffEnumUnified([]any{a}, []any{b}, "e", result)
+			if len(result.Changes) == 0 {
+				assert.True(t, equalutil.JSONEqual(a, b), "%#v and %#v", a, b)
+				continue
+			}
+			require.Len(t, result.Changes, 2)
+			removed := strings.TrimSuffix(result.Changes[0].Message, " removed")
+			added := strings.TrimSuffix(result.Changes[1].Message, " added")
+			assert.NotEqual(t, removed, added, "%#v and %#v", a, b)
+		}
+	}
 }

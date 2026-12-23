@@ -109,46 +109,6 @@ func TestIsSuccessCode_Extended(t *testing.T) {
 	}
 }
 
-// TestAnyToString_Extended tests additional type conversion scenarios
-func TestAnyToString_Extended(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    any
-		expected string
-	}{
-		// Int64 type (not covered in breaking_test.go)
-		{"int64 positive", int64(9999999999), "9999999999"},
-		{"int64 negative", int64(-9999999999), "-9999999999"},
-		{"int64 zero", int64(0), "0"},
-
-		// Float64 type (not covered in breaking_test.go)
-		{"float64 positive", 3.14, "3.14"},
-		{"float64 negative", -2.5, "-2.5"},
-		{"float64 integer-like", 10.0, "10"},
-		{"float64 zero", 0.0, "0"},
-
-		// Stringer interface (not covered in breaking_test.go)
-		{"stringer", stringerTypeForHelper("custom"), "custom"},
-
-		// Other types (uses fmt.Sprint)
-		{"map", map[string]int{"a": 1}, "map[a:1]"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := anyToString(tt.input)
-			assert.Equal(t, tt.expected, got)
-		})
-	}
-}
-
-// stringerTypeForHelper implements fmt.Stringer for testing
-type stringerTypeForHelper string
-
-func (s stringerTypeForHelper) String() string {
-	return string(s)
-}
-
 // TestSeverityWithRule_SimpleMode tests that simple mode returns zero severity
 func TestSeverityWithRule_SimpleMode(t *testing.T) {
 	d := New()

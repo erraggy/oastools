@@ -3,6 +3,7 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -368,23 +369,30 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 // and reads a number alike whatever its Go type.
 func (d *Differ) diffEnumUnified(source, target []any, path string, result *DiffResult) {
 	var before, after valueSet
+	texts := make(map[string]bool)
+	note := func(value any, set *valueSet) {
+		set.add(value)
+		if text, ok := equalutil.JSONShape(value).(string); ok {
+			texts[text] = true
+		}
+	}
 	for _, value := range source {
-		before.add(value)
+		note(value, &before)
 	}
 	for _, value := range target {
-		after.add(value)
+		note(value, &after)
 	}
 
 	// Removed enum values - restricts valid values
 	for _, value := range missingValues(source, &after) {
 		d.addChange(result, path, ChangeTypeRemoved, CategoryParameter,
-			SeverityError, value, nil, fmt.Sprintf("enum value %q removed", anyToString(value)))
+			SeverityError, value, nil, fmt.Sprintf("enum value %s removed", enumText(value, texts)))
 	}
 
 	// Added enum values - expands valid values
 	for _, value := range missingValues(target, &before) {
 		d.addChange(result, path, ChangeTypeAdded, CategoryParameter,
-			SeverityInfo, nil, value, fmt.Sprintf("enum value %q added", anyToString(value)))
+			SeverityInfo, nil, value, fmt.Sprintf("enum value %s added", enumText(value, texts)))
 	}
 }
 

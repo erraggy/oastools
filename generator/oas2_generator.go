@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -296,7 +297,7 @@ func (cg *oas2CodeGenerator) generateSchemaType(name string, schema *parser.Sche
 			fmt.Fprintf(&buf, "type %s string\n\n", typeName)
 			buf.WriteString("const (\n")
 			for _, e := range schema.Enum {
-				enumVal := fmt.Sprintf("%v", e)
+				enumVal := equalutil.Text(e)
 				enumName := typeName + toFieldName(enumVal)
 				fmt.Fprintf(&buf, "\t%s %s = %q\n", enumName, typeName, enumVal)
 			}

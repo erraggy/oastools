@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -241,7 +242,7 @@ func (cg *oas3CodeGenerator) buildEnumTypeDefinition(typeName string, schema *pa
 
 	// Build enum values
 	for _, e := range schema.Enum {
-		enumVal := fmt.Sprintf("%v", e)
+		enumVal := equalutil.Text(e)
 		enumName := typeName + toFieldName(enumVal)
 		enumData.Values = append(enumData.Values, EnumValueData{
 			ConstName: enumName,

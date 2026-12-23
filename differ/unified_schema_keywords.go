@@ -2,10 +2,12 @@ package differ
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 
 	"github.com/erraggy/oastools/internal/equalutil"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -155,12 +157,64 @@ func (s *valueSet) add(value any) {
 	s.keyed[string(s.key)] = true
 }
 
-// valueText writes a value for a message, quoting a string.
+// valueText writes a value for a message as JSON does, so that no two values the
+// differ tells apart read the same: a string is quoted and a number is not.
 func valueText(value any) string {
-	if text, ok := value.(string); ok {
-		return strconv.Quote(text)
+	return string(appendValueText(nil, value))
+}
+
+func appendValueText(text []byte, value any) []byte {
+	switch v := equalutil.JSONShape(value).(type) {
+	case nil:
+		return append(text, "null"...)
+	case string:
+		return strconv.AppendQuote(text, v)
+	case []any:
+		text = append(text, '[')
+		for i, item := range v {
+			if i > 0 {
+				text = append(text, ", "...)
+			}
+			text = appendValueText(text, item)
+		}
+		return append(text, ']')
+	case map[string]any:
+		text = append(text, '{')
+		for i, name := range maputil.SortedKeys(v) {
+			if i > 0 {
+				text = append(text, ", "...)
+			}
+			text = append(strconv.AppendQuote(text, name), ": "...)
+			text = appendValueText(text, v[name])
+		}
+		return append(text, '}')
+	case float32:
+		return appendValueText(text, float64(v))
+	case float64:
+		// An integer in full, since a shorter spelling may be that of another one.
+		// Past the largest uint64 only another float64 could be meant.
+		if v == math.Trunc(v) && v >= math.MinInt64 && v < 1<<64 {
+			return append(text, equalutil.Text(v)...)
+		}
+		return strconv.AppendFloat(text, v, 'f', -1, 64)
+	default:
+		return append(text, equalutil.Text(v)...)
 	}
-	return fmt.Sprint(value)
+}
+
+// enumText writes a member of an enum for a message, given the strings the enum
+// holds before and after. A number or a bool is put in quotes unless one of the
+// strings reads the same.
+func enumText(value any, texts map[string]bool) string {
+	text := valueText(value)
+	switch equalutil.JSONShape(value).(type) {
+	case nil, string, []any, map[string]any:
+		return text
+	}
+	if texts[text] {
+		return text
+	}
+	return strconv.Quote(text)
 }
 
 // diffSchemaMapUnified compares a keyword that maps names to schemas. label names
