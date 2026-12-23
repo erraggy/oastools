@@ -281,6 +281,7 @@ components:
 		{"one default", "discriminator: {propertyName: k, x-default-mapping: Cat}", "discriminator: {propertyName: k, x-default-mapping: Cat}", false},
 		{"no default", "discriminator: {propertyName: k, x-default-mapping: Cat}", "discriminator: {propertyName: k}", true},
 		{"a default that is none", "discriminator: {propertyName: k, x-default-mapping: Cat}", "discriminator: {propertyName: k, x-default-mapping: 5}", true},
+		{"two defaults that are none", "discriminator: {propertyName: k, x-default-mapping: 4}", "discriminator: {propertyName: k, x-default-mapping: 5}", true},
 		{"no default, then one", "discriminator: {propertyName: k}", "discriminator: {propertyName: k, x-default-mapping: Cat}", true},
 		{"another extension that is null", "discriminator: {propertyName: k, x-own: null}", "discriminator: {propertyName: k, x-other: null}", true},
 		{"another extension", "discriminator: {propertyName: k, x-own: 1}", "discriminator: {propertyName: k, x-own: 2}", true},
