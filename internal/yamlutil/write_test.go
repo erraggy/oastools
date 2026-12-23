@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -20,6 +21,140 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
 )
+
+const workVariable = "OASTOOLS_YAMLUTIL_WORK"
+
+// steps counts the blocks of write.go entered since limitSteps was last called,
+// in the copy of the file TestThePassReadsTheTextOnce makes. The copy panics
+// past stepLimit.
+var steps, stepLimit int
+
+// limitSteps allows the steps one reading of text takes, which are the
+// most for each byte where every line is empty: 35. The copy calls it as
+// stateIndents begins, and a test that calls another function of the pass calls
+// it first.
+func limitSteps(text []byte) { steps, stepLimit = 0, 64*len(text)+64 }
+
+// TestThePassReadsTheTextOnce runs every test of the package on a copy of
+// write.go that counts each block it enters, an empty loop body too, and stops
+// at a number of steps for each byte of the text. The file imports nothing but
+// the YAML library, so no search of the text is hidden in one statement.
+//
+// It is the first test of the package, and ends the run when the copy was
+// stopped: the tests after it would run the same endless loop with no limit.
+func TestThePassReadsTheTextOnce(t *testing.T) {
+	if os.Getenv(workVariable) != "" {
+		t.Skip("this is the run on the copy")
+	}
+	const count = `
+if steps++; steps > stepLimit {
+	panic("the pass goes over the text again")
+}
+`
+	path, err := filepath.Abs("write.go")
+	require.NoError(t, err)
+	source, err := os.ReadFile(path)
+	require.NoError(t, err)
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, path, source, parser.SkipObjectResolution)
+	require.NoError(t, err)
+	require.Len(t, file.Imports, 1)
+	require.Equal(t, `"go.yaml.in/yaml/v4"`, file.Imports[0].Path.Value)
+
+	inserted := map[int]string{} // by where the text of a block begins
+	entry := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			if n.Name.Name == "stateIndents" {
+				entry = files.Position(n.Body.Lbrace).Offset + 1
+			}
+		case *ast.CaseClause:
+			inserted[files.Position(n.Colon).Offset+1] = count
+		case *ast.BlockStmt:
+			if len(n.List) > 0 {
+				if _, ok := n.List[0].(*ast.CaseClause); ok {
+					break // the body of a switch
+				}
+			}
+			inserted[files.Position(n.Lbrace).Offset+1] = count
+		}
+		return true
+	})
+	require.Contains(t, inserted, entry)
+	inserted[entry] = "\nlimitSteps(out)" + count
+	for _, at := range slices.Backward(slices.Sorted(maps.Keys(inserted))) {
+		source = slices.Insert(source, at, []byte(inserted[at])...)
+	}
+
+	counted := filepath.Join(t.TempDir(), "write.go")
+	require.NoError(t, os.WriteFile(counted, source, 0o600))
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{path: counted}})
+	require.NoError(t, err)
+	overlayFile := filepath.Join(t.TempDir(), "overlay.json")
+	require.NoError(t, os.WriteFile(overlayFile, overlay, 0o600))
+
+	cmd := exec.Command("go", "test", "-count=1", "-v", "-vet=off", "-run=^Test", "-overlay="+overlayFile, ".")
+	cmd.Env = append(os.Environ(), workVariable+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		// The test, and the text being read, are named just before the failure.
+		stopped := max(strings.Index(string(out), "panic: "), strings.Index(string(out), "stack overflow"))
+		failure := stopped
+		if stopped < 0 {
+			failure = strings.Index(string(out), "--- FAIL: ")
+		}
+		t.Errorf("%v\n%.3000s", err, out[max(failure-300, 0):])
+		if stopped >= 0 {
+			panic("the copy of write.go was stopped, so the other tests are not run")
+		}
+		return
+	}
+	require.Contains(t, string(out), "steps for each byte")
+}
+
+// TestWriteWork reads the long texts. It needs a process of its own, with a
+// stack that a call for each piece of a text overflows.
+func TestWriteWork(t *testing.T) {
+	if os.Getenv(workVariable) == "" {
+		t.Skip("run by TestThePassReadsTheTextOnce")
+	}
+	for _, pieces := range []int{1000, 8000} {
+		texts := longTexts(pieces)
+		for _, name := range slices.Sorted(maps.Keys(texts)) {
+			out, err := yaml.Marshal(texts[name])
+			require.NoError(t, err)
+			t.Logf("%d of %q", pieces, name)
+			done := make(chan struct{})
+			go func() {
+				debug.SetMaxStack(1 << 16)
+				stateIndents(out)
+				debug.SetMaxStack(1 << 30)
+				close(done) // not deferred: a panic has to be the last thing written
+			}()
+			<-done
+			require.Positive(t, steps)
+			t.Logf("%.2f steps for each byte", float64(steps)/float64(len(out)))
+		}
+	}
+}
+
+// TestStatingIndentsAllocatesByTheLengthOfTheText corrects many headers. The
+// count of steps does not see a statement that copies the whole output again
+// for each of them.
+func TestStatingIndentsAllocatesByTheLengthOfTheText(t *testing.T) {
+	for _, blocks := range []int{1000, 8000} {
+		out, err := yaml.Marshal(slices.Repeat([]string{"\t\nb"}, blocks))
+		require.NoError(t, err)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		fixed := stateIndents(out)
+		runtime.ReadMemStats(&after)
+		require.Len(t, fixed, len(out)+blocks, "a width in each header")
+		// A slice that grows by a quarter is copied about five times over.
+		assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(10*len(out)), "%d blocks, %d bytes", blocks, len(out))
+	}
+}
 
 // longKey is a key too long for the library to write on the line of its value.
 var longKey = strings.Repeat("k", 200)
@@ -310,15 +445,21 @@ func TestMarshalReadsKeysWithProperties(t *testing.T) {
 	}
 }
 
-func TestMarshalLeavesAFoldedBlockAsTheLibraryWritesIt(t *testing.T) {
-	for _, text := range []string{"\t\n? |\n#", "\n\n", " a\nb", "\n  a: |\n\n   b"} {
+// TestMarshalLeavesAReadableFoldedBlockAlone holds folded texts, some of which
+// look like the header of a block.
+func TestMarshalLeavesAReadableFoldedBlockAlone(t *testing.T) {
+	for _, text := range []string{"a\nb\n", "a: |\nb", "- |\n- >\n\nc\n", "|\n|2-\na: |", "\n\n"} {
 		node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.FoldedStyle, Value: text}
 		value := []any{node, map[string]any{"a": node, "b": "\nc"}}
 		want, err := yaml.Marshal(value)
 		require.NoError(t, err)
+		require.Contains(t, string(want), "a: >")
 		written, err := Marshal(value)
 		require.NoError(t, err)
 		assert.Equal(t, string(want), string(written))
+		got, err := read(t, written)
+		require.NoError(t, err, "%s", written)
+		assert.Equal(t, []any{text, map[string]any{"a": text, "b": "\nc"}}, got, "%s", written)
 	}
 }
 
@@ -434,9 +575,26 @@ func TestMarshalFindsTheNodeAfterABreak(t *testing.T) {
 	}
 }
 
+// TestMarshalReadsAQuoteInAPlainScalar follows a flow collection whose one quote
+// opens nothing by a block that needs a correction.
+func TestMarshalReadsAQuoteInAPlainScalar(t *testing.T) {
+	list := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{plainNode("it's")}}
+	written, err := Marshal(map[string]any{"a": list, "b": "\t\nc"})
+	require.NoError(t, err)
+	assert.Equal(t, `a: [it's]
+b: |4-
+    `+"\t"+`
+    c
+`, string(written))
+	got, err := read(t, written)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"a": []any{"it's"}, "b": "\t\nc"}, got)
+}
+
 func TestSkipFlowReadsANodeAfterEachBreak(t *testing.T) {
 	for _, lineBreak := range []string{"\n", "\r", "\u0085", "\u2028", "\u2029"} {
 		text := []byte("[ # a" + lineBreak + lineBreak + `"]"]`)
+		limitSteps(text)
 		assert.Equal(t, len(text), skipFlow(text, 0), "%q", lineBreak)
 	}
 }
@@ -456,6 +614,7 @@ func TestIsIndented(t *testing.T) {
 		{" \ta", 2, false},
 	}
 	for _, tt := range tests {
+		limitSteps([]byte(tt.text))
 		assert.Equal(t, tt.want, isIndented([]byte(tt.text), 0, tt.column), "%q %d", tt.text, tt.column)
 	}
 }
@@ -619,99 +778,17 @@ func longTexts(pieces int) map[string]any {
 		deep = map[string]any{"k": []any{deep}}
 	}
 	texts["deep"] = deep
+	nodes := &yaml.Node{Kind: yaml.SequenceNode}
+	for range pieces {
+		nodes.Content = append(nodes.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: "some words"},
+			plainNode("\tsome words\nand more"),
+			&yaml.Node{Kind: yaml.SequenceNode},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!t", Style: yaml.TaggedStyle, Value: "some words"},
+		)
+	}
+	texts["nodes"] = nodes
 	return texts
-}
-
-const workVariable = "OASTOOLS_YAMLUTIL_WORK"
-
-// steps counts the blocks of write.go entered since it was last set, in the copy
-// of the file TestThePassReadsTheTextOnce makes. The copy panics past stepLimit.
-var steps, stepLimit int
-
-// TestWriteWork does the work TestThePassReadsTheTextOnce limits. It runs in a
-// process of its own, with a stack that a call for each piece of a text
-// overflows.
-func TestWriteWork(t *testing.T) {
-	if os.Getenv(workVariable) == "" {
-		t.Skip("run by TestThePassReadsTheTextOnce")
-	}
-	for _, pieces := range []int{1000, 8000} {
-		texts := longTexts(pieces)
-		for _, name := range slices.Sorted(maps.Keys(texts)) {
-			out, err := yaml.Marshal(texts[name])
-			require.NoError(t, err)
-			t.Logf("%d of %q", pieces, name)
-			steps, stepLimit = 0, 8*len(out)
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				debug.SetMaxStack(1 << 16)
-				stateIndents(out)
-				debug.SetMaxStack(1 << 30)
-			}()
-			<-done
-			require.Positive(t, steps)
-			t.Logf("%.2f steps for each byte", float64(steps)/float64(len(out)))
-		}
-	}
-}
-
-// TestThePassReadsTheTextOnce runs the pass over long texts in a copy of
-// write.go that counts each block it enters, an empty loop body too, and stops
-// at a number of steps for each byte of the text. The file imports nothing but
-// the YAML library, so no search of the text is hidden in one statement.
-func TestThePassReadsTheTextOnce(t *testing.T) {
-	const count = `
-if steps++; steps > stepLimit {
-	panic("the pass goes over the text again")
-}
-`
-	path, err := filepath.Abs("write.go")
-	require.NoError(t, err)
-	source, err := os.ReadFile(path)
-	require.NoError(t, err)
-	files := token.NewFileSet()
-	file, err := parser.ParseFile(files, path, source, parser.SkipObjectResolution)
-	require.NoError(t, err)
-	require.Len(t, file.Imports, 1)
-	require.Equal(t, `"go.yaml.in/yaml/v4"`, file.Imports[0].Path.Value)
-
-	var blocks []int // where the text of each begins
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.CaseClause:
-			blocks = append(blocks, files.Position(n.Colon).Offset+1)
-		case *ast.BlockStmt:
-			if len(n.List) > 0 {
-				if _, ok := n.List[0].(*ast.CaseClause); ok {
-					break // the body of a switch
-				}
-			}
-			blocks = append(blocks, files.Position(n.Lbrace).Offset+1)
-		}
-		return true
-	})
-	slices.Sort(blocks)
-	for _, at := range slices.Backward(blocks) {
-		source = slices.Insert(source, at, []byte(count)...)
-	}
-
-	counted := filepath.Join(t.TempDir(), "write.go")
-	require.NoError(t, os.WriteFile(counted, source, 0o600))
-	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{path: counted}})
-	require.NoError(t, err)
-	overlayFile := filepath.Join(t.TempDir(), "overlay.json")
-	require.NoError(t, os.WriteFile(overlayFile, overlay, 0o600))
-
-	cmd := exec.Command("go", "test", "-count=1", "-v", "-vet=off", "-run=^TestWriteWork$", "-overlay="+overlayFile, ".")
-	cmd.Env = append(os.Environ(), workVariable+"=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		// The text being read is named just before the failure.
-		failure := max(strings.Index(string(out), "panic: "), strings.Index(string(out), "stack overflow"), 0)
-		t.Fatalf("%v\n%.3000s", err, out[max(failure-300, 0):])
-	}
-	require.Contains(t, string(out), "steps for each byte")
 }
 
 func BenchmarkMarshal(b *testing.B) {
