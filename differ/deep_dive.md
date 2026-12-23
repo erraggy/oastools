@@ -539,8 +539,8 @@ document.definitions.A.items[1]        items tuple element removed
 ```
 
 Element severities match `prefixItems`, so the same edit reports the same way under either
-spelling: an element present only in the target is INFO, an element present only in the source is
-WARNING, and elements present in both are compared recursively.
+spelling. Elements present in both are compared recursively, and one present on one side only is
+graded by [what the other side asks there](#properties-and-elements-defined-on-one-side-only).
 
 When a field changes shape (tuple to single schema, tuple to boolean, and so on) the change is
 reported once at the field path, naming both shapes rather than element by element.
@@ -568,10 +568,10 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | Optional property added | INFO | INFO | INFO |
 | Property added with its new `required` entry (the entry is a change of its own) | WARNING | INFO | WARNING |
 | Property defined that `required` already named | ERROR | INFO | ERROR |
-| Property added where `additionalProperties` was `false` | as above | ERROR | ERROR |
+| Property added where the source refused it, or may have | as above | ERROR | ERROR |
 | Optional property removed | WARNING | WARNING | WARNING |
 | Required property removed | WARNING | ERROR | ERROR |
-| Property removed where `additionalProperties` is `false` | ERROR | as above | ERROR |
+| Property removed where the target refuses it, or may | ERROR | as above | ERROR |
 | `enum` value removed, or a whole `enum` or a `const` added | ERROR | INFO | ERROR |
 | `enum` value added, or a whole `enum` or a `const` removed | INFO | ERROR | ERROR |
 | `const` changed | ERROR | ERROR | ERROR |
@@ -583,8 +583,8 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `pattern` added | ERROR | WARNING | ERROR |
 | `pattern` removed | WARNING | ERROR | ERROR |
 | `pattern` or `format` changed | WARNING | WARNING | WARNING |
-| `additionalProperties`, `additionalItems`, `unevaluatedProperties` or `unevaluatedItems` accepts less | ERROR | INFO, or WARNING for a schema replaced by `false` | ERROR |
-| The same keywords accept more | INFO or WARNING | ERROR | ERROR |
+| `additionalProperties`, `additionalItems`, `unevaluatedProperties` or `unevaluatedItems` accepts less | ERROR | INFO | ERROR |
+| The same keywords accept more | WARNING, or INFO for `false` that becomes `true` and for a removed `false` of the two `additional` ones | ERROR | ERROR |
 | `items` accepts less, or was added | ERROR | WARNING | ERROR |
 | `items` accepts more, or was removed | WARNING | ERROR | ERROR |
 | `allOf` entry added | ERROR | INFO | ERROR |
@@ -604,12 +604,40 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `readOnly` or `writeOnly` changed, `deprecated` set | WARNING | WARNING | WARNING |
 | `if`, `then` or `else` added or removed | WARNING | WARNING | WARNING |
 | `patternProperties` entry added or removed | WARNING | WARNING | WARNING |
-| `prefixItems` entry, OAS 2.0 tuple element or `$defs` entry added | INFO | INFO | INFO |
-| `prefixItems` entry, OAS 2.0 tuple element or `$defs` entry removed | WARNING | WARNING | WARNING |
+| `prefixItems` entry or OAS 2.0 tuple element added | INFO | INFO | INFO |
+| The same where the source refused it, or may have | INFO | ERROR | ERROR |
+| `prefixItems` entry or OAS 2.0 tuple element removed | WARNING | WARNING | WARNING |
+| The same where the target refuses it, or may | ERROR | WARNING | ERROR |
+| `$defs` entry added | INFO | INFO | INFO |
+| `$defs` entry removed | WARNING | WARNING | WARNING |
 | Component schema removed | ERROR | ERROR | ERROR |
 | Component schema added, `title` or `description` changed, `deprecated` unset | INFO | INFO | INFO |
 
 A rule with one grade in every column is one where the differ does not work out whether the schema accepts more or less.
+
+#### Properties and elements defined on one side only
+
+A property removed from `properties` can still be sent, and one added could have been received before, as far as the rest of the schema lets it through. For a removal that rest is read from the target, and for an addition from the source:
+
+- an object with no `additionalProperties`, `unevaluatedProperties` or `patternProperties`, or with `true` or `{}` there, lets anything through
+- `additionalProperties: false` refuses it, and so does `unevaluatedProperties: false` where there is no `additionalProperties`
+- a schema there lets it through when it is written like the property's own, annotations such as `description` aside
+- a `patternProperties` entry counts unless its pattern does not match the name. A match is worked out for a pattern of letters, digits, `_` and `-` with or without `^` and `$`. An entry both documents have with one schema was asked of the value already
+
+Whatever this does not settle is graded as refused. Here removing `size` from a request is an ERROR, though every `size` is still accepted:
+
+```yaml
+type: object
+properties:
+  size: {type: string, maxLength: 5}   # removed
+additionalProperties: {type: string}
+```
+
+The other two cases follow the grade of an open object, whatever the rest says. A property added to a request is INFO, though a client may have sent something else under that name, and one removed from a response is a WARNING unless it was required, though anything can now arrive under it.
+
+A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`.
+
+Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` or `unevaluatedItems` beside it governs the same values. Adding `additionalProperties: {type: string}` beside `unevaluatedProperties: false` therefore lets strings in, and is an ERROR in a response.
 
 #### Which way a schema is used
 
@@ -654,6 +682,40 @@ The entries of `oneOf` are taken to exclude each other. Here the added entry ove
 oneOf:
   - type: integer
   - type: number   # added
+```
+
+A change inside an entry is graded on the same assumption. `1.5` matched only the second entry here and now matches both, so it is refused, which a request sees as a WARNING:
+
+```yaml
+oneOf:
+  - type: number   # was integer
+  - {}
+```
+
+The other schemas that apply to the same value are not read for whether an object or an array is closed. Removing `size` here is a WARNING in a request, though `unevaluatedProperties` now refuses it:
+
+```yaml
+allOf:
+  - properties:
+      name: {type: string}
+      size: {type: string}   # removed
+unevaluatedProperties: false
+```
+
+The reverse holds too: were `size` also defined beside the `allOf`, removing only that definition would be an ERROR, though the `allOf` still lets it through. An `allOf`, `anyOf` or `oneOf` entry added or removed is graded without regard to an `unevaluatedProperties` or `unevaluatedItems` beside it.
+
+Under `contains`, a schema that accepts more can make the array refuse more, because `maxContains` counts the matches. `[a, b]` is refused here once `b` is added, which a request sees as INFO:
+
+```yaml
+contains: {enum: [a, b]}   # b is new
+maxContains: 1
+```
+
+A bound that is removed is not reported at all, in a response either, where a client can now receive a longer value:
+
+```yaml
+type: string
+maxLength: 5   # removed
 ```
 
 A schema reached by a pointer to somewhere other than `components.schemas` is not counted as used that way. `Pet` is graded as used in responses only:
@@ -795,7 +857,7 @@ Organizations often have custom policies for what constitutes a breaking change.
 
 Use `BreakingRulesConfig` to customize breaking change detection.
 
-> **Not every rule is applied yet.** The rules that take effect are each group's `Added` and `Removed`, `Operation.OperationIDModified` and `Extension.Modified`. The others match no change, so `StrictRules()` and `LenientRules()` apply only part of what they set. An `Added` or `Removed` rule covers every change of that type in its group: `Schema.Removed` also covers removed properties and `required` list entries.
+> **Not every rule is applied yet.** The rules that take effect are each group's `Added` and `Removed`, `Operation.OperationIDModified` and `Extension.Modified`. The others match no change, so `StrictRules()` and `LenientRules()` apply only part of what they set. An `Added` or `Removed` rule covers every change of that type in its group: `Schema.Removed` also covers removed properties, enum values and `required` list entries. Enum changes are in the schema group wherever they stand, so `Schema.Added` applies to a value added to a parameter's enum and `Parameter.Added` does not.
 
 ```go
 rules := &differ.BreakingRulesConfig{

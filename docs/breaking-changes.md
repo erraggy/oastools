@@ -35,6 +35,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Changed types to unrelated ones (`string` → `integer`, single value → array)
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
 - Removed a required property from a response, or a required response header
+- Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
 - Changed `const`
@@ -63,7 +64,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Changed an OAS 2.0 parameter from `integer` to `number`
 - Relaxed constraints or added `nullable` in a request (a maximum raised, a minimum lowered)
 - Tightened constraints or removed `nullable` in a response
-- Removed a required property from a request
+- Removed a property from a request whose schema still accepts it
 - Changed formats or an existing pattern
 - Added a `patternProperties` entry, or removed one or a `$defs` entry
 - Changed `$id`, `$anchor`, `$dynamicAnchor` or `$dynamicRef`
@@ -149,7 +150,7 @@ These changes produce no output today:
 - A media type's `encoding` and `itemSchema` ([#581](https://github.com/erraggy/oastools/issues/581))
 - OAS 2.0 parameter constraints, and `style`, `explode` or `content` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
-- Removing a `minimum`, `maximum`, length or count bound
+- Removing a `minimum`, `maximum`, length or count bound, in a response too, where it lets more values through
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`
 - Adding or removing `multipleOf`
 
@@ -359,6 +360,7 @@ status:
 ```
 
 **Severity:** Error in a response, Info in a request
+**Configured by:** the `Schema` rules (`Schema.Added`, `Schema.Removed`), for the enum of a parameter as well
 **Version Change:** Major (`1.0.0 → 2.0.0`) if clients receive `status`, otherwise minor
 **Impact:** A client that handles `open` and `closed` can receive a value it does not know
 
