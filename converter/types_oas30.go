@@ -1,0 +1,288 @@
+// types_oas30.go spells `type`, and what admits null, for OAS 3.0, whose `type`
+// is one name and never "null" (#793).
+
+package converter
+
+import (
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/parser"
+)
+
+// holdsTypeForOAS30 reports whether s, as the source wrote it, is a schema that
+// spellTypesForOAS30 changes or reports: one whose type is not a single name
+// other than "null", or in an OAS 3.1 or later source one with a nullable, which
+// says nothing there, or with an anyOf or oneOf member that admits only null.
+func holdsTypeForOAS30(s *parser.Schema, source parser.OASVersion) bool {
+	if name, single := s.Type.(string); single && name == "null" || !single && s.Type != nil {
+		return true
+	}
+	if source < parser.OASVersion310 {
+		return false
+	}
+	onlyNull := func(m *parser.Schema) bool { return m != nil && isNullOnlyAt(m, source) }
+	return s.Nullable || slices.ContainsFunc(s.AnyOf, onlyNull) || slices.ContainsFunc(s.OneOf, onlyNull)
+}
+
+// typesForOAS30 returns the schemas in schema, and everything nested in it, that
+// spellTypesForOAS30 is to change, each with the path the source wrote it at. It
+// is called before the passes that move a schema.
+func typesForOAS30(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) []placedSchema {
+	if !held.typeForOAS30 {
+		return nil
+	}
+	return schemasHolding(schema, path, func(s *parser.Schema) bool {
+		return holdsTypeForOAS30(s, result.SourceOASVersion)
+	})
+}
+
+// spellTypesForOAS30 writes the type of each schema of found, deepest last, as
+// OAS 3.0 can, so that it accepts what it accepted in the source.
+//
+// A nullable of an OAS 3.1 or later source, where the keyword says nothing, is
+// dropped before anything else, since OAS 3.0 would give it a meaning.
+func (c *Converter) spellTypesForOAS30(found []placedSchema, result *ConversionResult) {
+	fromOAS31 := c.isOAS31OrLater(result.SourceOASVersion)
+	// The members admitting only null, which the schema holding them spells.
+	nullMembers := make(map[*parser.Schema]bool)
+	if fromOAS31 {
+		for _, p := range found {
+			if p.schema.Nullable {
+				p.schema.Nullable = false
+				message, context := nullableWithoutEffect(result)
+				c.addIssueWithContext(result, p.at, message, context)
+			}
+		}
+		for _, p := range found {
+			for _, members := range [][]*parser.Schema{p.schema.AnyOf, p.schema.OneOf} {
+				for _, m := range members {
+					if schemautil.IsNullOnly(m) {
+						nullMembers[m] = true
+					}
+				}
+			}
+		}
+	}
+	for _, p := range slices.Backward(found) {
+		if nullMembers[p.schema] {
+			continue
+		}
+		if fromOAS31 {
+			c.nullMemberForOAS30(p.schema, "anyOf", result, p.at)
+			c.nullMemberForOAS30(p.schema, "oneOf", result, p.at)
+		}
+		c.typeForOAS30(p.schema, result, p.at)
+	}
+}
+
+// nullMemberForOAS30 removes from the anyOf or oneOf of s, whichever keyword
+// names, a member that admits only null, and has another member admit null in its
+// place. The schemas below s are already spelled for OAS 3.0.
+//
+// OAS 3.0 applies nullable only beside a type in the same Schema Object, so on s
+// itself, which may have none, it would say nothing. It goes on the first member
+// that has a type and nothing else to refuse null, and where that is the only
+// member left s becomes that member, unless their keywords would then mean
+// something else. Where no member can take it, as beside a $ref, the null member
+// stays, spelled by [schemautil.NullOnly] as the builder spells it.
+func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, result *ConversionResult, at string) {
+	list := &s.AnyOf
+	if keyword == "oneOf" {
+		list = &s.OneOf
+	}
+	members := *list
+	kept := slices.DeleteFunc(slices.Clone(members), schemautil.IsNullOnly)
+	nulls := len(members) - len(kept)
+	if nulls == 0 {
+		return
+	}
+
+	source := result.SourceOASVersion
+	// An anyOf of which a member already admits null needs nothing more. Under a
+	// oneOf two members that admit null refuse it together, so there the null
+	// member is replaced only by one that refuses null, and only if it is alone.
+	carrier := -1
+	if keyword == "anyOf" {
+		carrier = slices.IndexFunc(members, func(m *parser.Schema) bool {
+			return typeSettlesNull(m, source) && m.Nullable && !schemautil.EnumRefusesNull(m)
+		})
+	}
+	admits := carrier >= 0
+	if !admits && (keyword == "anyOf" || nulls == 1) {
+		carrier = slices.IndexFunc(members, func(m *parser.Schema) bool {
+			return typeSettlesNull(m, source) && (!m.Nullable || schemautil.EnumRefusesNull(m))
+		})
+	}
+	if carrier < 0 {
+		for i, m := range members {
+			if schemautil.IsNullOnly(m) {
+				c.typeForOAS30(m, result, fmt.Sprintf("%s.%s[%d]", at, keyword, i))
+			}
+		}
+		return
+	}
+
+	member := members[carrier]
+	if !admits {
+		member.Nullable = true
+		if schemautil.EnumRefusesNull(member) {
+			member.Enum = append(member.Enum, nil)
+		}
+	}
+	*list = kept
+	context := fmt.Sprintf("OAS %s has no type of null, and applies 'nullable' only beside a 'type' in the same Schema Object", result.TargetVersion)
+	switch {
+	case len(kept) == 1 && becomeMember(s, list, member):
+		c.addInfoWithContext(result, at,
+			fmt.Sprintf("'%s' of a schema and null replaced by that schema with 'nullable: true'", keyword), context)
+	case admits:
+		c.addInfoWithContext(result, at,
+			fmt.Sprintf("Null member of '%s' removed, since %s[%d] admits null", keyword, keyword, carrier), context)
+	default:
+		c.addInfoWithContext(result, at,
+			fmt.Sprintf("Null member of '%s' replaced by 'nullable: true' on %s[%d]", keyword, keyword, carrier), context)
+	}
+}
+
+// typeSettlesNull reports whether the type, nullable and enum of m, already
+// spelled for OAS 3.0, are all that says whether it admits null, so that they can
+// be changed to admit it. A member that a $ref points to is not changed, since
+// what the $ref names would then admit null too.
+func typeSettlesNull(m *parser.Schema, source parser.OASVersion) bool {
+	if m == nil {
+		return false
+	}
+	name, single := m.Type.(string)
+	return single && name != "" && name != "null" && !schemautil.LeavesNullUnsettled(m, source) &&
+		!schemautil.ConstRefusesNull(m, source) && !hasRefMark(m.Extra)
+}
+
+// becomeMember moves the keywords of member, the one schema in list, which is the
+// anyOf or oneOf of s, onto s in place of list. It reports false, changing
+// nothing, where that could change what either says: s has another keyword that
+// refuses a value, which may read those beside it as additionalProperties does,
+// both write one keyword, or something elsewhere may name member.
+func becomeMember(s *parser.Schema, list *[]*parser.Schema, member *parser.Schema) bool {
+	if member.Schema != "" || member.ID != "" || member.Anchor != "" || member.DynamicAnchor != "" || s.Discriminator != nil {
+		return false
+	}
+	held := *list
+	*list = nil
+	merged := *s
+	*list = held
+
+	refusing := merged
+	refusing.ReadOnly, refusing.WriteOnly, refusing.Deprecated = false, false, false
+	if hasAppliedRefSibling(&refusing) {
+		return false
+	}
+	for key := range member.Extra {
+		if _, both := merged.Extra[key]; both {
+			return false
+		}
+	}
+	to, from := reflect.ValueOf(&merged).Elem(), reflect.ValueOf(member).Elem()
+	for i := range from.NumField() {
+		switch {
+		case from.Field(i).IsZero() || from.Type().Field(i).Name == "Extra":
+		case !to.Field(i).IsZero():
+			return false
+		default:
+			to.Field(i).Set(from.Field(i))
+		}
+	}
+	if len(member.Extra) > 0 {
+		extra := maps.Clone(member.Extra)
+		maps.Copy(extra, merged.Extra)
+		merged.Extra = extra
+	}
+	*s = merged
+	return true
+}
+
+// typeForOAS30 writes the type of s alone as OAS 3.0 can. A nullable already on s
+// is one that applies.
+//
+// A list of several types becomes an anyOf of one schema for each. The other
+// keywords stay on s, where each still constrains the values it is defined for
+// and no others, but for those that describe an array: OAS 3.0 wants items beside
+// `type: array`, so they go with it.
+func (c *Converter) typeForOAS30(s *parser.Schema, result *ConversionResult, at string) {
+	if name, single := s.Type.(string); s.Type == nil || single && name != "null" {
+		return
+	}
+	names, ok := schemautil.TypeNames(s.Type)
+	if !ok || len(names) == 0 {
+		c.addIssueWithContext(result, at,
+			fmt.Sprintf("'type' is %s, which names no type; left as written", renderValue(s.Type)),
+			fmt.Sprintf("OAS %s takes the name of one type there", result.TargetVersion))
+		return
+	}
+	var types []string
+	for _, name := range names {
+		if name != "null" && !slices.Contains(types, name) {
+			types = append(types, name)
+		}
+	}
+	listsNull := slices.Contains(names, "null")
+	nullable := s.Nullable || listsNull
+	context := fmt.Sprintf("OAS %s takes one type, and has none of null", result.TargetVersion)
+
+	switch len(types) {
+	case 0:
+		s.Type, s.Nullable = nil, false
+		null := schemautil.NullOnly(result.TargetOASVersion)
+		if schemautil.EnumRefusesNull(s) {
+			s.AllOf = append(s.AllOf, null)
+			c.addInfoWithContext(result, at,
+				"'type' of null replaced by an 'allOf' member of 'enum: [null]', beside an 'enum' that refuses null", context)
+			return
+		}
+		s.Enum = null.Enum
+		c.addInfoWithContext(result, at, "'type' of null replaced by 'enum: [null]'", context)
+	case 1:
+		s.Type, s.Nullable = types[0], nullable
+		message := fmt.Sprintf("'type' list naming %s alone replaced by that name", types[0])
+		if listsNull {
+			message = "'null' in 'type' replaced by 'nullable: true'"
+		}
+		c.addInfoWithContext(result, at, message, context)
+	default:
+		branches := make([]*parser.Schema, len(types))
+		for i, name := range types {
+			branches[i] = &parser.Schema{Type: name}
+			if name == schemaTypeArray {
+				moveArrayKeywords(s, branches[i])
+			}
+		}
+		message := fmt.Sprintf("'type' list of %s replaced by an 'anyOf' of one schema for each", strings.Join(types, ", "))
+		if nullable {
+			branches[0].Nullable = true
+			message += ", with 'nullable: true' on the first"
+		}
+		s.Type, s.Nullable = nil, false
+		if len(s.AnyOf) == 0 {
+			s.AnyOf = branches
+		} else {
+			s.AllOf = append(s.AllOf, &parser.Schema{AnyOf: branches})
+			message += ", in an 'allOf' beside the 'anyOf' already there"
+		}
+		c.addInfoWithContext(result, at, message, context)
+	}
+}
+
+// moveArrayKeywords moves the keywords that describe an array's elements and
+// length from one schema to another.
+func moveArrayKeywords(from, to *parser.Schema) {
+	to.Items, from.Items = from.Items, nil
+	to.PrefixItems, from.PrefixItems = from.PrefixItems, nil
+	to.AdditionalItems, from.AdditionalItems = from.AdditionalItems, nil
+	to.MaxItems, from.MaxItems = from.MaxItems, nil
+	to.MinItems, from.MinItems = from.MinItems, nil
+	to.UniqueItems, from.UniqueItems = from.UniqueItems, false
+}

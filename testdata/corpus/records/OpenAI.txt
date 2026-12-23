@@ -103,38 +103,48 @@ output validate (not strict): errors 172  warnings 1
 order sha256 be91eecd367083833fa313d84e7534c4855a58de08a01451ee7009d6b6f8ccab
 
 == convert 3.0.3
-issues: critical 0  warning 1  info 18
-  info components.schemas.BetaCompactResponseMethodPublicBody.properties.prompt_cache_retention.anyOf[0]: $ref #/components/schemas/BetaPromptCacheRetentionEnum moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.BetaInputItem.oneOf[1]: $ref #/components/schemas/BetaItem moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.BetaResolvedReasoning.properties.generate_summary: $ref #/components/schemas/Betagenerate_summary moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.BetaResponseProperties.properties.prompt: $ref #/components/schemas/BetaPrompt moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.BetaTokenCountsBody.properties.truncation: $ref #/components/schemas/BetaTruncationEnum moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.CompactResponseMethodPublicBody.properties.prompt_cache_retention.anyOf[0]: $ref #/components/schemas/PromptCacheRetentionEnum moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.InputItem.oneOf[1]: $ref #/components/schemas/Item moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.LiveCallAcceptSession.properties.model: $ref #/components/schemas/ModelIdsLive moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.LiveCallReferRequest.properties.target_uri: $ref #/components/schemas/target_uri moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.RealtimeBetaResponseCreateParams.properties.prompt: $ref #/components/schemas/Prompt moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.RealtimeResponseCreateParams.properties.prompt: $ref #/components/schemas/Prompt moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.RealtimeSessionCreateRequest.properties.prompt: $ref #/components/schemas/Prompt moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.RealtimeSessionCreateRequestGA.properties.prompt: $ref #/components/schemas/Prompt moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.RealtimeSessionCreateResponseGA.properties.prompt: $ref #/components/schemas/Prompt moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.ResolvedReasoning.properties.generate_summary: $ref #/components/schemas/generate_summary moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.ResponseProperties.properties.prompt: $ref #/components/schemas/Prompt moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info components.schemas.TokenCountsBody.properties.truncation: $ref #/components/schemas/TruncationEnum moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
-  info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  warning info.license.identifier: 'identifier' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was "MIT". Set info.license.url to the license's URL, or keep the target at 3.1 or later)
-output sha256 54c8a6341c6e7260a8d93ed11beaf3f5c7b4ec1e57084435f070f629fc887ef6
+issues: critical 0  warning 8  info 1750
+  messages 1758  kinds 26
+  841 x info components: '_' of a schema and null replaced by that schema with '_' (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  473 x info components: '_' of null replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
+  365 x info components: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
+  19 x info paths: '_' in '_' replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
+  13 x info components: Null member of '_' replaced by '_' on anyOf[0] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  8 x info paths: '_' of a schema and null replaced by that schema with '_' (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  7 x warning components: '_' dropped, where it had no effect (context: OAS 3.1.0 has no '_' keyword, and admits null with '_' in '_')
+  6 x info components: $ref #/components/schemas/Prompt moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  6 x info paths: '_' of null replaced by '_' (context: OAS 3.0.3 takes one type, and has none of null)
+  2 x info components: '_' list of array, string, number, boolean replaced by an '_' of one schema for each (context: OAS 3.0.3 takes one type, and has none of null)
+  2 x info components: Null member of '_' replaced by '_' on anyOf[1] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  2 x info components: Null member of '_' replaced by '_' on oneOf[0] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  1 x info components: $ref #/components/schemas/BetaItem moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/BetaPrompt moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/BetaPromptCacheRetentionEnum moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/BetaTruncationEnum moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/Betagenerate_summary moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/Item moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/ModelIdsLive moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/PromptCacheRetentionEnum moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/TruncationEnum moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/generate_summary moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: $ref #/components/schemas/target_uri moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
+  1 x info components: Null member of '_' replaced by '_' on oneOf[1] (context: OAS 3.0.3 has no type of null, and applies '_' only beside a '_' in the same Schema Object)
+  1 x info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
+  sha256 of all 1758 lines e9b99e8293e8bb966ef3577b2f644e8ec783e9b23f5d95426efca8546c0e0a96
+output sha256 b0bd4564d6bf5812a97ff66ff7229bbd5432fdf09b764cab3114562dc163d7d1
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
-output validate (not strict): errors 1345  warnings 1
-  messages 1346  kinds 5
-  1324 x error components: '_' is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use '_' instead.
-  14 x error paths: '_' is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use '_' instead.
-  6 x error paths: Invalid path template: path contains reserved character '_'
-  1 x error document: oas 3.0.3: '_' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
-  1 x warning components: Enum value must be a string (found time.Time)
-  sha256 of all 1346 lines 69ab43693193f68dbf248f544cac56b6820dc27bbfc1d5b16011b8cbcd1216f5
-order sha256 6e4e997241de5f0d04906fe092d0865b379e4fb6e5c802c1333b12099f7b1d8b
+output validate (not strict): errors 7  warnings 1
+  error document: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+  error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
+  error paths./responses/input_tokens?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/input_tokens?beta=true"] [op path: /responses/input_tokens?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
+  error paths./responses/{response_id}/cancel?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/cancel?beta=true"] [op path: /responses/{response_id}/cancel?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
+  error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
+  error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
+  error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 82e20946deb127c27408e22eadd80faa2d1a62956bec57a933c452692793a25c
 
 == convert 3.2.0
 issues: critical 0  warning 0  info 1

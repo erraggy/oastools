@@ -46,8 +46,11 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 
 	// Before the tuple rewrite, so paths name what was written, and the keywords
 	// beside a $ref first, since an x-nullable rewrite can move the $ref.
+	types := typesForOAS30(converted, held, result, path)
 	c.dropIgnoredRefSiblings(converted, held, result, path, c.whyOAS2RefSiblingsApply(held, result))
 	c.keywordsFromOAS2Extensions(converted, held, result, path)
+	// After the extensions, since an x-nullable becomes part of the type.
+	c.spellTypesForOAS30(types, result)
 	// After both, which can drop a readOnly or write a writeOnly.
 	c.reportReadOnlyAndWriteOnly(converted, held, result, path)
 

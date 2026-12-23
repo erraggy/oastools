@@ -60,10 +60,12 @@ output sha256 bf7a507ba42d86e5454d6a0eb9a24ddedca2d0e7b2ffd9ea1812cae8d1da4647
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 1911, column 30: line 1912, column 21: found a tab character where an indentation space is expected
 
 == convert 3.0.3
-issues: critical 0  warning 0  info 2
+issues: critical 0  warning 2  info 2
   info components.schemas.PaymentRequest.properties.shopperTaxInfo: $ref #/components/schemas/ShopperTaxInfo moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
   info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 7e7a824ae8cfdaa7bca906acaefd8c4d27647df4112acbf0419cb19de8a88c25
+  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: 'nullable: true' dropped, where it had no effect (context: OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type')
+  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: 'nullable: true' dropped, where it had no effect (context: OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type')
+output sha256 d929c60c81dba9264393352b962c788fd8fb9d5105c4be3c9b0b1ac7c6b4b2d7
 output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
 
 == convert 3.2.0

@@ -25,6 +25,9 @@ type schemaSurvey struct {
 	// readAndWriteOnly is set, in a conversion to OAS 3.0, for a schema holding
 	// readOnly as true with writeOnly, or the x-write-only that can become it.
 	readAndWriteOnly bool
+	// typeForOAS30 is set, in a conversion to OAS 3.0, for a schema that
+	// spellTypesForOAS30 has to change or report.
+	typeForOAS30 bool
 	// dialects holds the dialect of each schema that a `$schema` names, its own
 	// or the nearest above it, and is nil where none is written.
 	dialects map[*parser.Schema]string
@@ -55,6 +58,7 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 		held.refSibling = held.refSibling || sibling
 		if toOAS30 {
 			held.readAndWriteOnly = held.readAndWriteOnly || s.ReadOnly && (s.WriteOnly || s.Extra[schemautil.ExtensionWriteOnly] == true)
+			held.typeForOAS30 = held.typeForOAS30 || holdsTypeForOAS30(s, result.SourceOASVersion)
 		}
 		if fromOAS2 {
 			held.oas2Extension = held.oas2Extension || holdsOAS2KeywordExtension(s)

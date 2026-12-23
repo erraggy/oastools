@@ -80,6 +80,31 @@
 // had no effect there. An enum is left as written. Each rewrite is reported as
 // info.
 //
+// Converting to OAS 3.0, whose type is one name and never "null", writes what
+// admits null, and a list of types, so that the schema accepts the same values
+// (#793), each reported as info:
+//
+//	# OAS 3.1
+//	a: {type: [string, "null"]}
+//	b: {anyOf: [{type: string}, {type: "null"}]}
+//	c: {anyOf: [{type: string}, {type: integer}, {type: "null"}]}
+//	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+//	e: {type: [string, integer, "null"], minLength: 2}
+//	f: {type: "null"}
+//	# OAS 3.0
+//	a: {type: string, nullable: true}
+//	b: {type: string, nullable: true}
+//	c: {anyOf: [{type: string, nullable: true}, {type: integer}]}
+//	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {enum: [null]}]}
+//	e: {anyOf: [{type: string, nullable: true}, {type: integer}], minLength: 2}
+//	f: {enum: [null]}
+//
+// OAS 3.0 applies nullable only beside a type in the same Schema Object, so it
+// goes on a member that has one, and the null member stays, as in d, where none
+// can take it. A nullable in an OAS 3.1 or later source, where it says nothing,
+// is dropped first, with a warning. A type list and a type of null in an OAS 2.0
+// source, which takes both from JSON Schema draft 4, are written the same way.
+//
 // # Keywords OAS 2.0 Lacks
 //
 // OAS 2.0 documents say nullable, writeOnly, deprecated and a parameter's

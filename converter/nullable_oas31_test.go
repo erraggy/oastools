@@ -131,7 +131,6 @@ func TestNullableKeptOutsideA30To31Conversion(t *testing.T) {
 		{source: "3.0.0", target: "3.0.3"},
 		{source: "3.1.0", target: "3.2.0"},
 		{source: "3.2.0", target: "3.1.0"},
-		{source: "3.1.0", target: "3.0.3"},
 	}
 
 	for _, tt := range tests {
