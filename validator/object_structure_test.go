@@ -403,7 +403,7 @@ func TestHeaderStructureAtOAS2(t *testing.T) {
 func TestItemsStructureAtOAS2(t *testing.T) {
 	const noType = "Items must have a type"
 	nest := func(positions []structurePosition, object string) []structurePosition {
-		var nested []structurePosition
+		nested := make([]structurePosition, 0, 2*len(positions))
 		for _, p := range positions {
 			items := p
 			items.path += ".items"

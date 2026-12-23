@@ -55,7 +55,7 @@ func TestInvalidTypePositionsPastTheLimits(t *testing.T) {
 	long := "/" + strings.Repeat("a", 5*maxSegmentBytes)
 	var spec strings.Builder
 	spec.WriteString("openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths:\n")
-	paths := []string{long}
+	paths := append(make([]string, 0, maxTypeFaults+201), long)
 	for i := range maxTypeFaults + 200 {
 		paths = append(paths, fmt.Sprintf("/p%d", i))
 	}
