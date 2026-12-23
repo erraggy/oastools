@@ -871,41 +871,72 @@ or later source is left alone, because those versions have no such keyword.
 
 ### OAS 3.2 -> OAS 3.0 / 3.1
 
-Whenever the target is below 3.2, every OAS 3.2 fixed field the source uses is
-reported:
+When the target is below 3.2, a value in a field only OAS 3.2 defines moves to a
+specification extension on the same object, and is reported:
+
+```text
+'<field>' is OAS 3.2+ only; carried as '<extension>'
+```
+
+| Object | OAS 3.2 field | Extension |
+|--------|---------------|-----------|
+| OpenAPI (root) | `$self` | `x-self` |
+| Server (a Link's too) | `name` | `x-name` |
+| Tag | `summary`, `parent`, `kind` | `x-summary`, `x-parent`, `x-kind` |
+| Response | `summary` | `x-summary` |
+| Media Type | `itemSchema`, `itemEncoding`, `prefixEncoding` | `x-item-schema`, `x-item-encoding`, `x-prefix-encoding` |
+| Encoding | `encoding`, `itemEncoding`, `prefixEncoding` | `x-encoding`, `x-item-encoding`, `x-prefix-encoding` |
+| Example | `dataValue`, `serializedValue` | `x-data-value`, `x-serialized-value` |
+| Security Scheme | `deprecated`, `oauth2MetadataUrl` | `x-deprecated`, `x-oauth2-metadata-url` |
+| OAuth Flows | `deviceAuthorization` | `x-device-authorization` |
+| OAuth Flow | `deviceAuthorizationUrl`, outside a device flow | `x-device-authorization-url` |
+| Discriminator | `defaultMapping` | `x-default-mapping` |
+| XML | `nodeType` | `x-node-type` |
+
+For example, a tag with a `kind` converted to 3.1.0:
+
+```yaml
+tags:
+  - name: pets
+    x-kind: nav
+```
+
+- **The output is valid for the version it declares**, but a reader of that
+  version ignores the extension. The issue's context says what that costs.
+- **Severity** is Warning. A `nodeType` that `attribute: true`, `wrapped: true` or
+  no field at all says in full is Info, and the converter writes that flag beside
+  `x-node-type`. A `deviceAuthorization` flow that is the only one of its scheme
+  is Critical, since a client is left with no way to get a token.
+- **Coming back.** A 3.0 or 3.1 source has these extensions read back into their
+  fields before anything else is converted, each with an Info issue, so a document
+  converted down and up again has its fields as they were. A 3.1 to 3.0
+  conversion reads them and carries them again, so a schema in `x-item-schema` is
+  spelled for 3.0. A conversion to 2.0 does not read them.
+- **An extension of the same name you wrote yourself** is read like any other
+  going up, when its value is one the field takes, and is otherwise left with a
+  Warning. Going down, one beside the field it would carry is replaced, with a
+  Warning quoting its value.
+- **A `$ref` through a carried object** follows it: `.../itemSchema/properties/id`
+  becomes `.../x-item-schema/properties/id`, and the reverse going up.
+- **Other packages** read the extensions where they matter: `fixer` does not
+  prune a schema only a carried value names, `validator` counts it as used, and
+  `joiner` renames it there too.
+
+These stay where they are, and leave the output invalid for its version:
+
+| Object | OAS 3.2 field |
+|--------|---------------|
+| Path Item | `query`, `additionalOperations` |
+| Components | `mediaTypes` |
+| Parameter | `in: "querystring"` |
 
 ```text
 '<field>' is OAS 3.2+ only and has no equivalent in OAS <target>
 ```
 
-| Object | OAS 3.2 field |
-|--------|---------------|
-| Document (root) | `$self` |
-| Components | `mediaTypes` |
-| Path Item | `query`, `additionalOperations` |
-| Parameter | `in: "querystring"` |
-| Response | `summary` |
-| Media Type | `itemSchema`, `itemEncoding`, `prefixEncoding` |
-| Encoding | `encoding`, `itemEncoding`, `prefixEncoding` |
-| Example | `dataValue`, `serializedValue` |
-| Tag | `summary`, `parent`, `kind` |
-| Server | `name` |
-| Link | `server.name` |
-| Security Scheme | `deprecated`, `oauth2MetadataUrl` |
-| OAuth Flows | `deviceAuthorization`, and `deviceAuthorizationUrl` within a flow |
-| XML Object (under a Schema) | `nodeType` |
-| Discriminator Object (under a Schema) | `defaultMapping` |
+Validate the result against the target version before using it.
 
-Every one is preserved in the output and reported. `converter/oas32_features.go`
-is what defines this set, so check there if this table and the tool disagree.
-
-**The field is preserved rather than dropped**, so the output is not a valid
-document for the version it now declares. That is deliberate: silently
-discarding a field the author wrote is worse than returning something that needs
-a decision, and the report names what to decide about. Validate the result
-against the target version before shipping it.
-
-Info fields are the exception: `info.summary` and `info.license.identifier` are
+Info fields are not carried: `info.summary` and `info.license.identifier` are
 dropped with a warning when the target is below 3.1 (see the OAS 3.1 to OAS 3.0
 table).
 

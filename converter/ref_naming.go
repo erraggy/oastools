@@ -55,7 +55,8 @@ func (c *Converter) readsOnlyKnownRefs() bool {
 		return false
 	}
 	v := &refVisitor{visit: func(_ []string, n refNode) {
-		if n.schema != nil && n.schema.DynamicRef != "" || n.ref != nil && *n.ref != "" && !c.knowsTarget(n) {
+		schema, _ := n.object.(*parser.Schema)
+		if schema != nil && schema.DynamicRef != "" || n.ref != nil && *n.ref != "" && !c.knowsTarget(n) {
 			known = false
 		}
 	}}

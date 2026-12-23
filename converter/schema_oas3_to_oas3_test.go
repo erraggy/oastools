@@ -319,8 +319,10 @@ components:
 	require.NotNil(t, op)
 	media := op.Responses.Codes["200"].Content["application/json"]
 	require.NotNil(t, media)
+	readCarried(t, media)
 	enc := media.Encoding["field"]
 	require.NotNil(t, enc)
+	readCarried(t, enc)
 	callback := op.Callbacks["onEvent"]
 	require.NotNil(t, callback)
 	cbItem := (*callback)["{$request.body#/u}"]

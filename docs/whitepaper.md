@@ -582,11 +582,13 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 
 **Keywords beside a `$ref`.** OAS 2.0 and 3.0 ignore every keyword beside a `$ref`, and OAS 3.1 applies them. A keyword that can refuse a value, and `readOnly`, `writeOnly` and `deprecated`, is dropped, with a Warning at its own path, wherever the output would apply it, so the converted document accepts what the source did; annotations such as `description` are kept. From OAS 3.1 or later to 3.0 or 2.0, the `$ref` moves into an `allOf` with Info, so such a keyword keeps applying, as do `readOnly`, `writeOnly` and `deprecated`.
 
-**Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, each OAS 3.2 field the source uses is reported as a Warning and left in the output, so a 3.2 to 3.0 conversion can return a document its declared version does not define:
+**Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, a value in a field only OAS 3.2 defines moves to a specification extension on the same object (`kind` on a tag to `x-kind`) and is reported, usually as a Warning, so the output is valid for its version and a conversion back to 3.2 restores the field:
 
 ```text
-'<field>' is OAS 3.2+ only and has no equivalent in OAS 3.0.3
+'<field>' is OAS 3.2+ only; carried as '<extension>'
 ```
+
+`query`, `additionalOperations`, `components.mediaTypes` and `in: querystring` are reported and left where they are, which leaves the output invalid for its version.
 
 Info fields the target lacks (`info.summary`, `license.identifier` below 3.1) are removed from the output with a Warning. A source without `paths` gains an empty one when the target is 3.0. Validate the result against the target version before using it.
 

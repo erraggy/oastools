@@ -50,67 +50,55 @@ output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
-issues: critical 0  warning 44  info 1
-  messages 45  kinds 6
-  17 x warning components: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
-  13 x warning tags[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
-  11 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
-  2 x warning servers[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+issues: critical 0  warning 43  info 1
+  messages 44  kinds 13
+  14 x warning components: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no dataValue on an Example Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  8 x warning tags[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no kind on a Tag Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  5 x warning paths: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no dataValue on an Example Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  4 x warning tags[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no parent on a Tag Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  2 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
+  2 x warning paths: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no itemSchema on a Media Type Object, so a reader of the output has no schema for the items of the body; a conversion to 3.2 reads it back)
+  2 x warning paths: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no serializedValue on an Example Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  2 x warning servers[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no name on a Server Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
   1 x info openapi: Updated version from 3.2.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  1 x warning components: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no deviceAuthorization on an OAuth Flows Object, so a client of the output cannot use the device flow; a conversion to 3.2 reads it back)
+  1 x warning components: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no oauth2MetadataUrl on a Security Scheme Object, so a client of the output cannot discover the authorization server's metadata; a conversion to 3.2 reads it back)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
-  sha256 of all 45 lines 45214ebb9bd727d5e392d9987a363bfcff7b6c8a7ceebdf7a89bebdd3aed2023
-output sha256 df47b3e9139341f197e01726e28d887b72e845b76f4f5c136534493a096618a6
+  1 x warning tags[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.0.3 has no summary on a Tag Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  sha256 of all 44 lines 54054acbb7f334215b6bb7d12d30910ea10d68006fdf2cddc93c8e9e41660d2c
+output sha256 daf46897e7d1aafa8c671fdd26eceb4614a9dc01b98a7e486f18d9b95754afbc
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
-output validate (not strict): errors 45  warnings 0
-  messages 45  kinds 15
-  14 x error components: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  8 x error tags[]: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  5 x error paths: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  4 x error tags[]: parent was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  2 x error paths: itemSchema was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  2 x error paths: serializedValue was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  2 x error servers[]: name was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  1 x error components: deviceAuthorization was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  1 x error components: deviceAuthorizationUrl was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  1 x error components: oauth2MetadataUrl was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  1 x error document: oas 3.0.3: '_' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
-  1 x error paths: QUERY method is only supported in OAS 3.2+, but document is version 3.0.3
-  1 x error paths: additionalOperations was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  1 x error paths: query was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  1 x error tags[]: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3
-  sha256 of all 45 lines 3e379ecdefd31cf474428363eb1bfcdb1a94a24ed0bc623999f092407ab74372
-order sha256 d2c46975928a4716384953536a3d4eaf97fe9b2f6435ff5bfca24497f98ee867
+output validate (not strict): errors 4  warnings 0
+  error document: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
+  error paths./stations.query: QUERY method is only supported in OAS 3.2+, but document is version 3.0.3 [field query] [op operationId: query-stations] [spec https://spec.openapis.org/oas/v3.0.3.html#path-item-object]
+  error paths./stations.query: query was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field query] [op operationId: query-stations] [spec https://spec.openapis.org/oas/v3.2.0.html#path-item-object]
+  error paths./trips/{id}.additionalOperations: additionalOperations was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field additionalOperations] [op path: /trips/{id}] [spec https://spec.openapis.org/oas/v3.2.0.html#path-item-object]
+order sha256 8d891e4cb417546fca9d4888330c2e64bf0275f885a731a405b4e38b2c51cd88
 
 == convert 3.1.0
-issues: critical 0  warning 43  info 1
-  messages 44  kinds 5
-  17 x warning components: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
-  13 x warning tags[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
-  11 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
-  2 x warning servers[]: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+issues: critical 0  warning 42  info 1
+  messages 43  kinds 12
+  14 x warning components: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no dataValue on an Example Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  8 x warning tags[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no kind on a Tag Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  5 x warning paths: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no dataValue on an Example Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  4 x warning tags[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no parent on a Tag Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  2 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 3.1.0 (context: The field is preserved in the output, which is no longer a valid OAS 3.1.0 document; remove it or keep the target at 3.2)
+  2 x warning paths: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no itemSchema on a Media Type Object, so a reader of the output has no schema for the items of the body; a conversion to 3.2 reads it back)
+  2 x warning paths: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no serializedValue on an Example Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  2 x warning servers[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no name on a Server Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
   1 x info openapi: Updated version from 3.2.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  sha256 of all 44 lines 5c1624a96f2818a6440a5b379a8fc00d36bb97fbc9a3a1733fd010f91f38b026
-output sha256 3155c549b0862bc34604e00c34c409466cd770f2a7255fce74d79b2ff590b153
+  1 x warning components: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no deviceAuthorization on an OAuth Flows Object, so a client of the output cannot use the device flow; a conversion to 3.2 reads it back)
+  1 x warning components: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no oauth2MetadataUrl on a Security Scheme Object, so a client of the output cannot discover the authorization server's metadata; a conversion to 3.2 reads it back)
+  1 x warning tags[]: '_' is OAS 3.2+ only; carried as '_' (context: OAS 3.1.0 has no summary on a Tag Object, so a reader of the output ignores it; a conversion to 3.2 reads it back)
+  sha256 of all 43 lines 019ccdc64a87626e13a5e09448686a04bf5b50b1c0f40d0c77cb1afefe327ae8
+output sha256 4953e7b1f1810ff2418abec5a75e412cf2079abe5a01c910b46efeaf93012c2a
 output parse: version 3.1.0  errors 0  warnings 0
-output validate (not strict): errors 44  warnings 0
-  messages 44  kinds 14
-  14 x error components: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  8 x error tags[]: kind was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  5 x error paths: dataValue was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  4 x error tags[]: parent was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  2 x error paths: itemSchema was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  2 x error paths: serializedValue was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  2 x error servers[]: name was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  1 x error components: deviceAuthorization was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  1 x error components: deviceAuthorizationUrl was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  1 x error components: oauth2MetadataUrl was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  1 x error paths: QUERY method is only supported in OAS 3.2+, but document is version 3.1.0
-  1 x error paths: additionalOperations was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  1 x error paths: query was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  1 x error tags[]: summary was introduced in OpenAPI 3.2.0, but this document declares 3.1.0
-  sha256 of all 44 lines 23a9d04acc8b1917053487f141ffe5207eb1ac240ed4df01d3ed188e8e4d0def
-order sha256 aa08ee91a99e3fcce71360e607a5dae06bb9df6feeab6319d220755a14f85674
+output validate (not strict): errors 3  warnings 0
+  error paths./stations.query: QUERY method is only supported in OAS 3.2+, but document is version 3.1.0 [field query] [op operationId: query-stations] [spec https://spec.openapis.org/oas/v3.1.0.html#path-item-object]
+  error paths./stations.query: query was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field query] [op operationId: query-stations] [spec https://spec.openapis.org/oas/v3.2.0.html#path-item-object]
+  error paths./trips/{id}.additionalOperations: additionalOperations was introduced in OpenAPI 3.2.0, but this document declares 3.1.0 [field additionalOperations] [op path: /trips/{id}] [spec https://spec.openapis.org/oas/v3.2.0.html#path-item-object]
+order sha256 740a57a761238d4f745eb1f563eedec34367cd6c0cf771dbc59354ca18bc276b
 
 == generate (client, server, types)
 files 5  types 13  operations 8

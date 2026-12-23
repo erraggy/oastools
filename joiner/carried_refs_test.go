@@ -1,7 +1,6 @@
 package joiner
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -39,6 +38,14 @@ paths:
                       X-H: {schema: {$ref: '#/components/schemas/Pet'}}
             text/plain:
               x-item-schema: {type: string}
+  /PATH/items:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/jsonl:
+              x-item-schema: {allOf: [{$ref: '#/components/schemas/Pet'}], default: 1.0}
 components:
   schemas:
     Pet: {type: object, required: [PATH], properties: {PATH: {type: string}}}
@@ -49,16 +56,11 @@ components:
 		require.NoError(t, err)
 		return *parsed
 	}
-	text := func(v any) string {
-		data, err := json.Marshal(v)
-		require.NoError(t, err)
-		return string(data)
-	}
 	left, right := parse("a"), parse("b")
-	before := []string{text(left.Document), text(right.Document)}
+	before := []*parser.OAS3Document{left.Document.(*parser.OAS3Document).DeepCopy(), right.Document.(*parser.OAS3Document).DeepCopy()}
 	joined, err := JoinWithOptions(WithParsed(left, right), WithSchemaStrategy(StrategyRenameRight))
 	require.NoError(t, err)
-	assert.Equal(t, before, []string{text(left.Document), text(right.Document)})
+	assert.Equal(t, before, []*parser.OAS3Document{left.Document.(*parser.OAS3Document), right.Document.(*parser.OAS3Document)})
 
 	doc := joined.Document.(*parser.OAS3Document)
 	renamed := ""
@@ -84,6 +86,11 @@ components:
 	}
 	assert.Equal(t, want("Pet"), named("/a"))
 	assert.Equal(t, want(renamed), named("/b"))
+
+	// Nothing but the extension names a schema here.
+	items := doc.Paths["/b/items"].Get.Responses.Codes["200"].Content["application/jsonl"]
+	assert.Equal(t, []any{map[string]any{"$ref": "#/components/schemas/" + renamed}},
+		items.Extra["x-item-schema"].(map[string]any)["allOf"])
 }
 
 // What is read out of extensions is kept while the addresses of visited objects

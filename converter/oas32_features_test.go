@@ -16,12 +16,6 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// The 3.2 fixed fields now round trip (issue #397), which means they now reach
-// conversion targets that have no meaning for them. This package's convention for
-// such a field is to report it and leave it in place — detectOAS3SchemaFeatures
-// does exactly that for nullable, if, and prefixItems — so these tests assert the
-// reporting, not removal.
-
 // oas32FeatureIssues converts the full-field 3.2 fixture to target and returns the
 // issue messages mentioning 3.2.
 func oas32FeatureIssues(t *testing.T, target string) []string {
@@ -39,9 +33,8 @@ func oas32FeatureIssues(t *testing.T, target string) []string {
 	return messages
 }
 
-// TestDownconvertReportsOAS32Fields covers every fixed field OAS 3.2 added. Before
-// this ran, a 3.2 to 3.0 conversion emitted all of them with no warning at all:
-// convertOAS3ToOAS3 only bumped the version string.
+// Every field OAS 3.2 added is reported by a conversion below it, whether it is
+// carried or left where it is.
 func TestDownconvertReportsOAS32Fields(t *testing.T) {
 	for _, target := range []string{"3.0.3", "3.1.0"} {
 		t.Run(target, func(t *testing.T) {
@@ -63,7 +56,6 @@ func TestDownconvertReportsOAS32Fields(t *testing.T) {
 				"'deprecated'",        // Security Scheme Object
 				"'oauth2MetadataUrl'", // Security Scheme Object
 				"'deviceAuthorization'",
-				"'deviceAuthorizationUrl'",
 				"'defaultMapping'", // Discriminator Object
 				"'nodeType'",       // XML Object
 				`'in: "querystring"'`,
@@ -74,26 +66,8 @@ func TestDownconvertReportsOAS32Fields(t *testing.T) {
 					"converting to %s should report the 3.2 field %s", target, field)
 			}
 
-			assert.Contains(t, joined, "has no equivalent in OAS "+target,
-				"the message should name the target version")
 		})
 	}
-}
-
-// TestDownconvertPreservesOAS32Fields pins that the fields are reported rather than
-// stripped, matching how detectOAS3SchemaFeatures treats nullable and prefixItems.
-// Removing them would make conversion lossy in a way no other field here is.
-func TestDownconvertPreservesOAS32Fields(t *testing.T) {
-	result, err := New().Convert("../testdata/oas32-all-fields.yaml", "3.1.0")
-	require.NoError(t, err)
-
-	doc, ok := result.Document.(*parser.OAS3Document)
-	require.True(t, ok)
-
-	assert.Equal(t, "OtherPet", doc.Components.Schemas["Pet"].Discriminator.DefaultMapping,
-		"defaultMapping must survive a 3.x to 3.y conversion, which strips nothing")
-	assert.Equal(t, "production", doc.Servers[0].Name,
-		"a server name must survive too")
 }
 
 // TestDownconvertReportsBare32Methods pins that the 3.2 HTTP methods are reported
@@ -465,7 +439,7 @@ func TestDetectOAS32FeaturesWritesNoPathForCleanPositions(t *testing.T) {
 		doc := cleanOAS32Document(counts)
 		var issues []ConversionIssue
 		n := testing.AllocsPerRun(10, func() {
-			result := &ConversionResult{TargetVersion: "3.1.0"}
+			result := &ConversionResult{TargetVersion: "2.0"}
 			c.detectOAS32Features(doc, result)
 			issues = result.Issues
 		})
@@ -487,9 +461,9 @@ func TestDetectOAS32FeaturesWritesNoPathForCleanPositions(t *testing.T) {
 
 // The path written for a nested schema spells each keyword the way the rest
 // of the converter does: a key after its keyword and a dot however it is
-// spelled, a single schema-or-bool schema as the keyword alone, and a tuple
-// element and a list element with their position.
-func TestDetectOAS32FeaturesSpellsNestedPaths(t *testing.T) {
+// spelled, a single schema-or-bool schema as the keyword alone, and a list
+// element with its position, in the output's spelling of a tuple.
+func TestCarriedFieldsAreReportedAtNestedPaths(t *testing.T) {
 	tests := []struct {
 		name string
 		spec string
@@ -545,15 +519,10 @@ paths:
                       - type: string
                       - xml:
                           nodeType: attribute
-                    prefixItems:
-                      - discriminator:
-                          propertyName: k
-                          defaultMapping: "#/components/schemas/X"
 `,
 			want: []string{
 				"paths./p.get.responses.200.content.application/json.schema.properties.one.items.xml",
-				"paths./p.get.responses.200.content.application/json.schema.properties.tuple.items[1].xml",
-				"paths./p.get.responses.200.content.application/json.schema.properties.tuple.prefixItems[0].discriminator",
+				"paths./p.get.responses.200.content.application/json.schema.properties.tuple.prefixItems[1].xml",
 			},
 		},
 		{

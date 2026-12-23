@@ -533,6 +533,11 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		return result, nil
 	}
 
+	// An OAS 2.0 target keeps the extensions as extensions.
+	if targetVersion != parser.OASVersion20 {
+		c.liftOAS32Fields(&parseResult, result)
+	}
+
 	moved, endless := markDeepRefs(&parseResult, targetVersion)
 	if endless {
 		// A conversion copies what it keeps, which would not end.
@@ -569,6 +574,11 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 
 	if c.moved != nil {
 		c.restoreDeepRefs(c.moved, result)
+	}
+	if doc, ok := result.Document.(*parser.OAS3Document); ok && targetVersion < parser.OASVersion320 {
+		if err := c.carryOAS32Fields(doc, result); err != nil {
+			return nil, err
+		}
 	}
 	if sourceIsOAS2 != targetIsOAS2 {
 		c.checkLocalPathItemRefs(result)
@@ -653,11 +663,11 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 		converted.Webhooks = nil
 	}
 
-	// Report the 3.2 fixed fields when the target predates them. Gated on the
-	// target rather than on the source being 3.2, because a document may carry a
-	// 3.2 field whatever version string it declares.
+	// Gated on the target rather than on the source being 3.2, because a
+	// document may hold a 3.2 field whatever version string it declares.
+	// carryOAS32Fields has the fields that move.
 	if targetVersion < parser.OASVersion320 {
-		c.detectOAS32Features(converted, result)
+		c.reportOAS32LeftInPlace(converted, result)
 	}
 
 	// 3.2.1 narrowed a rule that every earlier version accepts, so only a source

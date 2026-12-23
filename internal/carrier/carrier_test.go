@@ -319,6 +319,20 @@ func TestCarryRefusesASchemaThatCannotBeWritten(t *testing.T) {
 	assert.EqualError(t, err, `carrier: cannot write itemSchema as x-item-schema: cannot have key "type" in inlined map: conflicts with struct field`)
 }
 
+// A changed value is written once however many others it is inside of, so twice
+// the depth costs about twice the allocations.
+func TestWalkWritesNestedValuesOnce(t *testing.T) {
+	allocs := func(depth int) float64 {
+		value := encodingWithRef
+		for range depth {
+			value = map[string]any{"x-item-encoding": value}
+		}
+		mt := &oas.MediaType{Extra: map[string]any{"x-item-encoding": value}}
+		return testing.AllocsPerRun(2, func() { Walk(mt, "m", func(string, Part) bool { return true }) })
+	}
+	assert.Less(t, allocs(200), 2.5*allocs(100))
+}
+
 func TestWalkOfAPlainMediaTypeAllocatesNothing(t *testing.T) {
 	mt := &oas.MediaType{Schema: &oas.Schema{}}
 	assert.Zero(t, testing.AllocsPerRun(100, func() { Walk(mt, "m", func(string, Part) bool { return false }) }))

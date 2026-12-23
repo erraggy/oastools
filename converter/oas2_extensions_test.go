@@ -1426,7 +1426,7 @@ paths:
 		"paths./a.get.parameters[0].examples.only",
 		"paths./a.post.requestBody.content.application/json.examples.only",
 	} {
-		assert.Equal(t, []string{"'dataValue' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 | The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2"},
+		assert.Equal(t, []string{"'dataValue' is OAS 3.2+ only; carried as 'x-data-value' | OAS 3.0.3 has no dataValue on an Example Object, so a reader of the output ignores it; a conversion to 3.2 reads it back"},
 			reportsAt(result, path))
 	}
 }

@@ -340,7 +340,7 @@ components:
 	d := res.Document.(*parser.OAS3Document).Components.Schemas["Pet"].Discriminator
 	assert.Equal(t, "#/components/schemas/Pair/items", d.Mapping["a"])
 	assert.Equal(t, "Pair", d.Mapping["b"])
-	assert.Equal(t, "#/components/schemas/Pair/items", d.DefaultMapping)
+	assert.Equal(t, "#/components/schemas/Pair/items", d.Extra["x-default-mapping"])
 	assertNoMarks(t, res.Document)
 }
 

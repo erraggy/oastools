@@ -17,8 +17,8 @@ import (
 // shows up in the path reported next.
 
 // Every OAS 3.2 field the downconversion reports is reported at the path that
-// locates it, whatever the target.
-func TestDetectOAS32FeaturesReportsEveryPosition(t *testing.T) {
+// locates it in the output, whatever the target.
+func TestDownconvertReportsEveryPosition(t *testing.T) {
 	const source = `openapi: 3.2.0
 $self: https://example.com/root
 info:
@@ -259,11 +259,6 @@ components:
         xml:
           nodeType: element
       items:
-        - xml:
-            nodeType: element
-        - xml:
-            nodeType: element
-      additionalItems:
         xml:
           nodeType: element
       unevaluatedProperties:
@@ -417,7 +412,6 @@ components:
 		`components.responses.R2: summary`,
 		`components.schemas.S1.$defs.d1.xml: nodeType`,
 		`components.schemas.S1.$defs.d2.xml: nodeType`,
-		`components.schemas.S1.additionalItems.xml: nodeType`,
 		`components.schemas.S1.additionalProperties.xml: nodeType`,
 		`components.schemas.S1.allOf[0].xml: nodeType`,
 		`components.schemas.S1.allOf[1].xml: nodeType`,
@@ -430,8 +424,7 @@ components:
 		`components.schemas.S1.discriminator: defaultMapping`,
 		`components.schemas.S1.else.xml: nodeType`,
 		`components.schemas.S1.if.xml: nodeType`,
-		`components.schemas.S1.items[0].xml: nodeType`,
-		`components.schemas.S1.items[1].xml: nodeType`,
+		`components.schemas.S1.items.xml: nodeType`,
 		`components.schemas.S1.not.xml: nodeType`,
 		`components.schemas.S1.oneOf[0].xml: nodeType`,
 		`components.schemas.S1.oneOf[1].xml: nodeType`,
@@ -448,7 +441,6 @@ components:
 		`components.schemas.S1.xml: nodeType`,
 		`components.schemas.S2.xml: nodeType`,
 		`components.securitySchemes.O1.flows.authorizationCode: deviceAuthorizationUrl`,
-		`components.securitySchemes.O1.flows.deviceAuthorization: deviceAuthorizationUrl`,
 		`components.securitySchemes.O1.flows: deviceAuthorization`,
 		`components.securitySchemes.O1: deprecated`,
 		`components.securitySchemes.O1: oauth2MetadataUrl`,
@@ -493,6 +485,13 @@ components:
 
 	for _, target := range []string{"3.1.0", "3.0.3"} {
 		t.Run(target, func(t *testing.T) {
+			want := want
+			if target == "3.0.3" {
+				// OAS 3.0 has no tuple, so the positions of one are dropped.
+				want = slices.DeleteFunc(slices.Clone(want), func(issue string) bool {
+					return strings.Contains(issue, ".prefixItems[")
+				})
+			}
 			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(source)))
 			require.NoError(t, err)
 			result, err := New().ConvertParsed(*parsed, target)

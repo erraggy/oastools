@@ -486,8 +486,8 @@ func TestSharedMediaTypeIsReportedAtEverySite(t *testing.T) {
 		want   []string
 	}{
 		{target: "2.0", want: []string{request + ".itemSchema|RequestBody itemSchema is dropped", response + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 2.0"}},
-		{target: "3.1.0", want: []string{request + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.1.0", response + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.1.0"}},
-		{target: "3.0.3", want: []string{request + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.0.3", response + "|'itemSchema' is OAS 3.2+ only and has no equivalent in OAS 3.0.3"}},
+		{target: "3.1.0", want: []string{request + "|'itemSchema' is OAS 3.2+ only; carried as 'x-item-schema'", response + "|'itemSchema' is OAS 3.2+ only; carried as 'x-item-schema'"}},
+		{target: "3.0.3", want: []string{request + "|'itemSchema' is OAS 3.2+ only; carried as 'x-item-schema'", response + "|'itemSchema' is OAS 3.2+ only; carried as 'x-item-schema'"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {

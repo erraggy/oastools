@@ -531,23 +531,30 @@ type lostRef struct {
 
 // refSpeller writes a pointer key as a $ref into doc, percent-encoded where a
 // URI fragment requires it.
+func refSpeller(doc *docReader) func(key string) string {
+	return func(key string) string { return spellRef(key, key, doc) }
+}
+
+// spellRef writes a pointer key as a $ref, percent-encoded where a URI fragment
+// requires it. asRead is the pointer key of the same place in the document doc
+// reads, which may spell part of the way to it otherwise.
 //
 // A reader takes a fragment as written before it decodes it, so an encoded
 // spelling that also names something as written would be read as that. The first
 // letter of the root token is then encoded too, which leaves only the decoded
 // reading.
-func refSpeller(doc *docReader) func(key string) string {
-	return func(key string) string {
-		escaped := (&url.URL{Fragment: key}).EscapedFragment()
-		if escaped == key {
-			return "#" + key
-		}
-		if !doc.has(pointerTokens(escaped)) {
-			return "#" + escaped
-		}
-		return fmt.Sprintf("#/%%%02X%s", escaped[1], escaped[2:])
+func spellRef(key, asRead string, doc *docReader) string {
+	escaped := escapedFragment(key)
+	if escaped == key {
+		return "#" + key
 	}
+	if !doc.has(pointerTokens(escapedFragment(asRead))) {
+		return "#" + escaped
+	}
+	return fmt.Sprintf("#/%%%02X%s", escaped[1], escaped[2:])
 }
+
+func escapedFragment(key string) string { return (&url.URL{Fragment: key}).EscapedFragment() }
 
 // goneRefs returns the parameter and response references whose target the
 // converted document does not hold, reporting each. A parameter is removed, and

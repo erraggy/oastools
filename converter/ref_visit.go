@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -28,16 +29,19 @@ const (
 	refKindOperation
 	refKindSecurityScheme
 	refKindCallback
+	refKindEncoding
 )
 
 // refNode is one object the visitor reached. ref is nil for an object that takes
-// no $ref, and extra is nil for one that holds no extensions.
+// no $ref, and extra is nil for one that holds no extensions or that no $ref can
+// name, as an Encoding Object is.
 type refNode struct {
 	kind  refKind
 	ref   *string
 	extra *map[string]any
-	// schema is set where the node is a Schema Object.
-	schema *parser.Schema
+	// object is the object itself, a pointer to one of the parser's types, and
+	// nil for a value of a discriminator.
+	object any
 }
 
 const (
@@ -61,6 +65,8 @@ var refVisitBudget = 1 << 18
 type refVisitor struct {
 	track bool
 	path  []string
+	// index says, for each token of path, whether it is a position in a list.
+	index []bool
 	depth int
 	// visits counts the nodes that count against the budget, and seen holds
 	// those visited past it, by pointer.
@@ -152,18 +158,47 @@ func (v *refVisitor) push(token string) {
 	v.depth++
 	if v.track {
 		v.path = append(v.path, token)
+		v.index = append(v.index, false)
 	}
+}
+
+// pushIndex is push for a position in a list.
+func (v *refVisitor) pushIndex(i int) {
+	// An index is only formatted when paths are tracked.
+	if !v.track {
+		v.depth++
+		return
+	}
+	v.push(strconv.Itoa(i))
+	v.index[len(v.index)-1] = true
 }
 
 func (v *refVisitor) pop() {
 	v.depth--
 	if v.track {
 		v.path = v.path[:len(v.path)-1]
+		v.index = v.index[:len(v.index)-1]
 	}
 }
 
-func (v *refVisitor) node(kind refKind, ref *string, extra *map[string]any) {
-	v.visit(v.path, refNode{kind: kind, ref: ref, extra: extra})
+// issuePath returns where the visit stands, as issues spell a path.
+func (v *refVisitor) issuePath() string {
+	at := &docpath.Path{}
+	at.Grow(len(v.path))
+	for i := 0; i < len(v.path); i++ {
+		if i+1 < len(v.path) && v.index[i+1] {
+			position, _ := strconv.Atoi(v.path[i+1])
+			at.At(v.path[i], position)
+			i++
+			continue
+		}
+		at.Key(v.path[i])
+	}
+	return at.String()
+}
+
+func (v *refVisitor) node(kind refKind, ref *string, extra *map[string]any, object any) {
+	v.visit(v.path, refNode{kind: kind, ref: ref, extra: extra, object: object})
 }
 
 // visitMap visits each value of a map under field, the map's own key.
@@ -186,12 +221,7 @@ func visitList[T any](v *refVisitor, field string, list []T, each func(T)) {
 	}
 	v.push(field)
 	for i, value := range list {
-		// An index is only formatted when paths are tracked.
-		token := ""
-		if v.track {
-			token = strconv.Itoa(i)
-		}
-		v.push(token)
+		v.pushIndex(i)
 		each(value)
 		v.pop()
 	}
@@ -260,7 +290,7 @@ func (v *refVisitor) pathItem(item *parser.PathItem) {
 	}
 	v.active = append(v.active, item)
 	defer func() { v.active = v.active[:len(v.active)-1] }()
-	v.node(refKindPathItem, &item.Ref, &item.Extra)
+	v.node(refKindPathItem, &item.Ref, &item.Extra, item)
 	visitList(v, "parameters", item.Parameters, v.parameter)
 	for _, op := range oas32PathItemOperations {
 		if o := op.get(item); o != nil {
@@ -276,7 +306,7 @@ func (v *refVisitor) operation(op *parser.Operation) {
 	if op == nil {
 		return
 	}
-	v.node(refKindOperation, nil, &op.Extra)
+	v.node(refKindOperation, nil, &op.Extra, op)
 	visitList(v, "parameters", op.Parameters, v.parameter)
 	if op.RequestBody != nil {
 		v.push("requestBody")
@@ -314,7 +344,7 @@ func (v *refVisitor) callback(callback *parser.Callback) {
 
 func (v *refVisitor) callbackRef(ref *parser.Reference) {
 	if ref != nil {
-		v.node(refKindCallback, &ref.Ref, &ref.Extra)
+		v.node(refKindCallback, &ref.Ref, &ref.Extra, ref)
 	}
 }
 
@@ -322,7 +352,7 @@ func (v *refVisitor) parameter(param *parser.Parameter) {
 	if param == nil {
 		return
 	}
-	v.node(refKindParameter, &param.Ref, &param.Extra)
+	v.node(refKindParameter, &param.Ref, &param.Extra, param)
 	v.child("schema", param.Schema)
 	v.items(param.Items)
 	visitMap(v, "examples", param.Examples, v.example)
@@ -333,7 +363,7 @@ func (v *refVisitor) header(header *parser.Header) {
 	if header == nil {
 		return
 	}
-	v.node(refKindHeader, &header.Ref, &header.Extra)
+	v.node(refKindHeader, &header.Ref, &header.Extra, header)
 	v.child("schema", header.Schema)
 	v.items(header.Items)
 	visitMap(v, "examples", header.Examples, v.example)
@@ -346,7 +376,7 @@ func (v *refVisitor) items(items *parser.Items) {
 	}
 	defer v.leave(items)
 	v.push("items")
-	v.node(refKindItems, nil, &items.Extra)
+	v.node(refKindItems, nil, &items.Extra, items)
 	v.items(items.Items)
 	v.pop()
 }
@@ -355,7 +385,7 @@ func (v *refVisitor) requestBody(body *parser.RequestBody) {
 	if body == nil {
 		return
 	}
-	v.node(refKindRequestBody, &body.Ref, &body.Extra)
+	v.node(refKindRequestBody, &body.Ref, &body.Extra, body)
 	visitMap(v, "content", body.Content, v.mediaType)
 }
 
@@ -363,7 +393,7 @@ func (v *refVisitor) response(response *parser.Response) {
 	if response == nil {
 		return
 	}
-	v.node(refKindResponse, &response.Ref, &response.Extra)
+	v.node(refKindResponse, &response.Ref, &response.Extra, response)
 	v.child("schema", response.Schema)
 	visitMap(v, "headers", response.Headers, v.header)
 	visitMap(v, "content", response.Content, v.mediaType)
@@ -374,7 +404,7 @@ func (v *refVisitor) mediaType(media *parser.MediaType) {
 	if media == nil {
 		return
 	}
-	v.node(refKindMediaType, nil, &media.Extra)
+	v.node(refKindMediaType, nil, &media.Extra, media)
 	v.child("schema", media.Schema)
 	v.child("itemSchema", media.ItemSchema)
 	visitMap(v, "examples", media.Examples, v.example)
@@ -392,6 +422,7 @@ func (v *refVisitor) encoding(enc *parser.Encoding) {
 		return
 	}
 	defer v.leave(enc)
+	v.node(refKindEncoding, nil, nil, enc)
 	visitMap(v, "headers", enc.Headers, v.header)
 	visitMap(v, "encoding", enc.Encoding, v.encoding)
 	if enc.ItemEncoding != nil {
@@ -404,19 +435,19 @@ func (v *refVisitor) encoding(enc *parser.Encoding) {
 
 func (v *refVisitor) example(example *parser.Example) {
 	if example != nil {
-		v.node(refKindExample, &example.Ref, &example.Extra)
+		v.node(refKindExample, &example.Ref, &example.Extra, example)
 	}
 }
 
 func (v *refVisitor) link(link *parser.Link) {
 	if link != nil {
-		v.node(refKindLink, &link.Ref, &link.Extra)
+		v.node(refKindLink, &link.Ref, &link.Extra, link)
 	}
 }
 
 func (v *refVisitor) securityScheme(scheme *parser.SecurityScheme) {
 	if scheme != nil {
-		v.node(refKindSecurityScheme, &scheme.Ref, &scheme.Extra)
+		v.node(refKindSecurityScheme, &scheme.Ref, &scheme.Extra, scheme)
 	}
 }
 
@@ -448,7 +479,7 @@ func (v *refVisitor) discriminator(d *parser.Discriminator) {
 		for value, ref := range d.Mapping {
 			v.push(value)
 			v.scratch = ref
-			v.node(refKindSchema, &v.scratch, nil)
+			v.node(refKindSchema, &v.scratch, nil, nil)
 			if v.scratch != ref {
 				d.Mapping[value] = v.scratch
 			}
@@ -458,7 +489,7 @@ func (v *refVisitor) discriminator(d *parser.Discriminator) {
 	}
 	if d.DefaultMapping != "" {
 		v.push("defaultMapping")
-		v.node(refKindSchema, &d.DefaultMapping, nil)
+		v.node(refKindSchema, &d.DefaultMapping, nil, nil)
 		v.pop()
 	}
 }
@@ -468,7 +499,7 @@ func (v *refVisitor) schema(s *parser.Schema) {
 		return
 	}
 	defer v.leave(s)
-	v.visit(v.path, refNode{kind: refKindSchema, ref: &s.Ref, extra: &s.Extra, schema: s})
+	v.node(refKindSchema, &s.Ref, &s.Extra, s)
 	if d := s.Discriminator; d != nil {
 		v.discriminator(d)
 	}
