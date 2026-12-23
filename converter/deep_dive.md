@@ -910,18 +910,49 @@ tags:
   Of encodings nested more than 100 deep, those below the first 100 are carried
   with the outermost and not reported one by one.
 - **Coming back.** A conversion of a 3.0 or 3.1 source to 3.2 reads each of these
-  extensions back into its field, with an Info issue. It does so whoever wrote the
-  extension. One whose value the field does not take is left, with a Warning. So is
-  one from a JSON document that holds an integer of 2^53 or more in a schema, such
-  as `"x-item-schema": {"maxLength": 9007199254740993}`, whose digits a parse does
-  not keep there.
+  extensions back into its field, with an Info issue, whoever wrote it, where OAS
+  3.2 allows the field. Otherwise the extension is left as it is, with a Warning
+  saying why:
+
+  ```yaml
+  examples:
+    a:
+      value: {id: 1}
+      x-data-value: {id: 1} # left: OAS 3.2 refuses dataValue beside value
+  ```
+
+  | Extension | Read only when |
+  |-----------|----------------|
+  | any | its value is one the field takes |
+  | `x-self` | it is a URI reference with no fragment |
+  | `x-parent` | the document has a tag of that name, and no tag comes to be above itself |
+  | `x-item-encoding`, `x-prefix-encoding` | there is no `encoding`, and on a media type there is an `itemSchema`, an array `schema` or one that names no type |
+  | `x-encoding` on an encoding | there is no `itemEncoding` or `prefixEncoding` |
+  | `x-data-value` | there is no `value` |
+  | `x-serialized-value` | there is no `value` or `externalValue` |
+  | `x-oauth2-metadata-url` | the scheme is `oauth2` and it is a URL |
+  | `x-device-authorization` | the flow has `scopes` and URLs in `deviceAuthorizationUrl` and `tokenUrl` |
+  | `x-device-authorization-url` | never: OAS 3.2 has the field on a device flow alone, which is carried whole |
+  | `x-node-type` | it is a node type, and `attribute` or `wrapped` beside it says the same |
+
+  Of two that exclude each other, the one the table of extensions lists first is
+  read. What is inside a schema or an encoding is not looked into, so a fault there
+  comes along:
+
+  ```yaml
+  x-item-schema: {type: text} # itemSchema: {type: text}, which is no type
+  ```
+
+  An integer of 2^53 or more in a schema of a JSON document, such as
+  `"x-item-schema": {"maxLength": 9007199254740993}`, is no value the field takes,
+  since a parse does not keep its digits there.
 - **Between two versions below 3.2** (and to 2.0) these extensions are left exactly
   as they are written, and nothing is reported. So a schema in `x-item-schema` keeps
   the spelling of the version it was converted to first.
 - **An extension of the same name you wrote yourself** in a 3.2 source is replaced
   when the field is beside it, with a Warning quoting its value. With no field
-  beside it, it stays, with a Warning that a later conversion to 3.2 will read it as
-  the field:
+  beside it, it stays, with a Warning where a later conversion to 3.2 will read it
+  as the field:
 
   ```yaml
   tags:
@@ -930,12 +961,20 @@ tags:
   ```
 
 - **A `$ref` through a carried object** follows it: `.../itemSchema/properties/id`
-  becomes `.../x-item-schema/properties/id`, and the reverse going up.
-- **Other packages** read the references inside the extensions: `fixer` does not
-  prune a schema only a carried value names and renames it there, `validator` counts
-  it as used and warns about a `$ref` that names nothing, and `joiner` follows it in
-  a rename, a moved path and a deduplication. A rename changes that reference and
-  nothing else in the value. Other rules do not look inside: `fixer`'s CSV enum fix
+  becomes `.../x-item-schema/properties/id`, and the reverse going up. That holds
+  for a `$ref` inside a carried value too.
+- **Other packages** read the references inside the extensions:
+  - `fixer`, pruning: a schema that only a carried value names is kept.
+  - `fixer`, renaming: a reference to a renamed schema is rewritten in a carried
+    value, and nothing else in the value changes.
+  - `fixer`, stubbing missing references: a carried value is not read, so a
+    reference in one that names nothing gets no stub.
+  - `validator`: a schema only a carried value names counts as used. Below 3.2 a
+    `$ref` in a carried value that names nothing is a Warning.
+  - `joiner`: a reference in a carried value is followed in a rename, a moved path
+    and a deduplication.
+
+  Other rules do not look inside: `fixer`'s CSV enum fix
   leaves `x-item-schema: {type: integer, enum: ["1,2"]}` as it is, where it expands
   the same enum in `itemSchema`.
 

@@ -4,7 +4,8 @@
 // A conversion from 3.2 to a lower version moves each such field to an extension
 // on the same object, and a conversion to 3.2 moves it back. [FieldsOf] lists them,
 // each with its extension's name and what a $ref can be in it. The converter
-// moves values with [Field.Move], [Field.Flatten] and [Field.Lift]. Every other
+// moves values with [Field.Move] and [Field.Flatten], and back with [Field.Read]
+// and [Field.Drop]. Every other
 // package that follows or renames references reads those inside the extensions
 // with [Refs], and the one a discriminator holds with [DefaultMapping], since a
 // tool that reads fields alone would take a component only a carried value names
@@ -46,6 +47,7 @@ type Field struct {
 
 	isSet func(object any) bool
 	take  func(object any) any
+	put   func(object, value any)
 	give  func(object, value any) error
 }
 
@@ -154,6 +156,15 @@ func FieldsOf(object any) []Field {
 	return fields
 }
 
+// Shallow returns a copy of the object given, a pointer to one of the parser's
+// types, which shares what its fields hold.
+func Shallow(object any) any {
+	given := reflect.ValueOf(object).Elem()
+	copied := reflect.New(given.Type())
+	copied.Elem().Set(given)
+	return copied.Interface()
+}
+
 // IsSet reports whether object holds the field itself. An empty map or list the
 // document wrote is held, and an empty string or a false is not, since the
 // parser does not tell one from an absent field.
@@ -192,22 +203,13 @@ func (f Field) Flatten(object any) error {
 	return nil
 }
 
-// Reads reports whether [Field.Lift] would move the extension of object.
-func (f Field) Reads(object any) bool {
-	value, ok := f.Carried(object)
-	if !ok || value == nil || f.isSet(object) {
-		return false
-	}
-	read := reflect.New(reflect.TypeOf(object).Elem()).Interface()
-	return f.give(read, value) == nil && f.isSet(read)
-}
-
-// Lift moves the extension of object to its field and reports whether it did. A
-// field that is set is not written over. An extension that says what its
-// absence would (null, an empty string or false) is left where it is, and so is
-// one that is no value of the field, which is an error matching
-// [parser.ErrInvalidType].
-func (f Field) Lift(object any) (bool, error) {
+// Read reads the extension of object into its field, leaves the extension where
+// it is, and reports whether the field now holds it. A caller that keeps the field
+// calls [Field.Drop], and one that does not calls [Field.Take]. A field that is set
+// is not written over. An extension that says what its absence would (null, an
+// empty string or false) is not read, and neither is one that is no value of the
+// field, which is an error matching [parser.ErrInvalidType].
+func (f Field) Read(object any) (bool, error) {
 	value, ok := f.Carried(object)
 	if !ok || f.isSet(object) {
 		return false, nil
@@ -215,15 +217,22 @@ func (f Field) Lift(object any) (bool, error) {
 	if err := f.give(object, value); err != nil {
 		return false, err
 	}
-	if !f.isSet(object) {
-		return false, nil
-	}
+	return f.isSet(object), nil
+}
+
+// Drop removes the extension of object.
+func (f Field) Drop(object any) {
 	_, extra := of(object)
 	if delete(*extra, f.Extension); len(*extra) == 0 {
 		*extra = nil
 	}
-	return true, nil
 }
+
+// Take empties the field of object and returns what it held.
+func (f Field) Take(object any) any { return f.take(object) }
+
+// Put sets the field of object to a value [Field.Take] returned.
+func (f Field) Put(object, value any) { f.put(object, value) }
 
 // field builds a Field from where the parser's type holds it. The value is read
 // by decoding an object holding nothing else, so each field is read with its
@@ -241,6 +250,7 @@ func field[T parser.OAS3Document | parser.Server | parser.Tag | parser.Response 
 			*held = none
 			return value
 		},
+		put: func(object, value any) { *at(object.(*T)) = value.(V) },
 		give: func(object, value any) error {
 			read := new(T)
 			if err := decodehook.Object(read, map[string]any{name: value}); err != nil {

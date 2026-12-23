@@ -262,12 +262,13 @@
 //
 // A conversion of a 3.0 or 3.1 source to 3.2 reads each such extension back into
 // its field, with an Info issue, whoever wrote it. One whose value the field does
-// not take is left, with a Warning. Between two versions below 3.2 the extensions
+// not take, or that OAS 3.2 does not allow there (x-data-value beside value), is
+// left, with a Warning saying why. Between two versions below 3.2 the extensions
 // are left exactly as they are written, and nothing is reported.
 //
 // An extension of the same name that a 3.2 source already has beside the field is
 // replaced, with a Warning quoting it. One with no field beside it stays, with a
-// Warning that a later conversion to 3.2 will read it as the field.
+// Warning where a later conversion to 3.2 will read it as the field.
 //
 // Four things stay where they are, reported as having no equivalent, and leave
 // the output invalid for its version: query and additionalOperations on a path

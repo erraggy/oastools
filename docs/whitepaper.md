@@ -588,7 +588,7 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 '<field>' is OAS 3.2+ only; carried as '<extension>'
 ```
 
-A conversion to 3.2 reads the extension back into the field, whoever wrote it, and between two versions below 3.2 it is left exactly as written. `query`, `additionalOperations`, `components.mediaTypes` and `in: querystring` are reported and left where they are, which leaves the output invalid for its version. A source that relies on a rule OAS 3.2 relaxed, such as a response with no `description`, is converted without an issue and is not valid either.
+A conversion to 3.2 reads the extension back into the field, whoever wrote it, unless OAS 3.2 does not allow the field there (`x-data-value` beside `value`), where it is left with a Warning. Between two versions below 3.2 it is left exactly as written. `query`, `additionalOperations`, `components.mediaTypes` and `in: querystring` are reported and left where they are, which leaves the output invalid for its version. A source that relies on a rule OAS 3.2 relaxed, such as a response with no `description`, is converted without an issue and is not valid either.
 
 Info fields the target lacks (`info.summary`, `license.identifier` below 3.1) are removed from the output with a Warning. A source without `paths` gains an empty one when the target is 3.0. Validate the result against the target version before using it.
 

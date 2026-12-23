@@ -25,8 +25,11 @@ import (
 func readCarried(t *testing.T, object any) {
 	t.Helper()
 	for _, f := range carrier.FieldsOf(object) {
-		_, err := f.Lift(object)
+		read, err := f.Read(object)
 		require.NoError(t, err)
+		if read {
+			f.Drop(object)
+		}
 	}
 }
 
@@ -435,11 +438,18 @@ func eachPointer(v reflect.Value, visit func(any)) {
 // Every object of a document filled by reflection has its 3.2 fields carried, so
 // a position the walk misses is found without listing the positions here.
 func TestFieldsAreCarriedAtEveryPosition(t *testing.T) {
+	// OAS 3.2 refuses encodings by name beside encodings by position.
+	t.Run("encodings by name", func(t *testing.T) { testEveryPosition(t, true) })
+	t.Run("encodings by position", func(t *testing.T) { testEveryPosition(t, false) })
+}
+
+func testEveryPosition(t *testing.T, byName bool) {
 	doc := &parser.OAS3Document{}
 	count := 0
 	fill(reflect.ValueOf(doc).Elem(), map[reflect.Type]bool{}, "", map[string]string{}, &count)
 	doc.OpenAPI, doc.OASVersion = "3.2.0", parser.OASVersion320
 
+	otherFlows := map[*parser.OAuthFlow]bool{}
 	texts, positions := 0, 0
 	eachPointer(reflect.ValueOf(doc), func(object any) {
 		// Nothing is carried on an object that is a $ref.
@@ -460,18 +470,44 @@ func TestFieldsAreCarriedAtEveryPosition(t *testing.T) {
 			return
 		case *parser.OAS3Document:
 			x.Self = "https://example.com"
+			x.Tags = append(x.Tags, &parser.Tag{Name: "p"})
+		case *parser.MediaType:
+			if byName {
+				x.ItemEncoding, x.PrefixEncoding = nil, nil
+			} else {
+				x.Encoding = nil
+			}
+			return
+		case *parser.Encoding:
+			if byName {
+				x.ItemEncoding, x.PrefixEncoding = nil, nil
+			} else {
+				x.Encoding = nil
+			}
+			return
 		case *parser.Server:
 			x.Name = "n"
 		case *parser.Tag:
-			x.Summary, x.Parent, x.Kind = "s", "p", "k"
+			x.Summary, x.Kind = "s", "k"
+			if x.Name != "p" {
+				x.Parent = "p"
+			}
 		case *parser.Response:
 			x.Summary = "s"
 		case *parser.Example:
-			x.DataValue, x.SerializedValue = 1, "1"
+			x.DataValue, x.SerializedValue, x.ExternalValue = 1, "1", ""
 		case *parser.SecurityScheme:
-			x.Deprecated, x.OAuth2MetadataURL = true, "https://example.com"
+			x.Type, x.Deprecated, x.OAuth2MetadataURL = "oauth2", true, "https://example.com"
+		case *parser.OAuthFlows:
+			for _, flow := range []*parser.OAuthFlow{x.Implicit, x.Password, x.ClientCredentials, x.AuthorizationCode} {
+				otherFlows[flow] = true
+			}
+			return
 		case *parser.OAuthFlow:
-			x.DeviceAuthorizationURL, x.Scopes = "https://example.com", map[string]string{}
+			x.Scopes = map[string]string{}
+			if !otherFlows[x] {
+				x.DeviceAuthorizationURL, x.TokenURL = "https://example.com", "https://example.com"
+			}
 		case *parser.Discriminator:
 			x.DefaultMapping = "Pet"
 		case *parser.XML:
@@ -678,6 +714,80 @@ components:
 	}
 }
 
+// The one deep $ref of a document may be inside a carried value, where it is no
+// field of the document until the value is read.
+func TestTheOnlyDeepRefIsInsideACarriedValue(t *testing.T) {
+	const (
+		head = `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /p:
+    post:
+      responses:
+        "200": {description: d}
+      requestBody:
+        content:
+`
+		content = "#/paths/~1p/post/requestBody/content/"
+	)
+	tests := []struct {
+		name, content string
+		// carried is the $ref as it is between the two conversions.
+		carried string
+	}{
+		{"into the schema it is in", `
+          application/jsonl:
+            itemSchema: {type: object, properties: {id: {type: string}, parent: {$ref: '#/paths/~1p/post/requestBody/content/application~1jsonl/itemSchema/properties/id'}}}
+`, "application~1jsonl/x-item-schema/properties/id"},
+		{"into another carried schema", `
+          application/jsonl: {itemSchema: {type: array, items: {$ref: '#/paths/~1p/post/requestBody/content/text~1event-stream/itemSchema/properties/id'}}}
+          text/event-stream: {itemSchema: {type: object, properties: {id: {type: string}}}}
+`, "text~1event-stream/x-item-schema/properties/id"},
+		{"in an item encoding", `
+          multipart/mixed:
+            itemSchema: {type: object, properties: {id: {type: string}}}
+            itemEncoding: {headers: {X-H: {schema: {$ref: '#/paths/~1p/post/requestBody/content/multipart~1mixed/itemSchema/properties/id'}}}}
+`, "multipart~1mixed/x-item-schema/properties/id"},
+		{"below several carried values", `
+          multipart/form-data:
+            schema: {type: object, properties: {a: {type: array}}}
+            encoding:
+              a:
+                prefixEncoding:
+                  - encoding:
+                      n:
+                        headers:
+                          X-H: {content: {application/jsonl: {itemSchema: {type: object, properties: {id: {type: string}, same: {$ref: '#/paths/~1p/post/requestBody/content/multipart~1form-data/encoding/a/prefixEncoding/0/encoding/n/headers/X-H/content/application~1jsonl/itemSchema/properties/id'}}}}}}
+`, "multipart~1form-data/encoding/a/x-prefix-encoding/0/x-encoding/n/headers/X-H/content/application~1jsonl/x-item-schema/properties/id"},
+		{"a default mapping of a schema in a field", `
+          application/jsonl: {itemSchema: {type: object, properties: {cat: {type: object}}}}
+          application/json:
+            schema:
+              anyOf: [{type: object}]
+              discriminator: {propertyName: kind, defaultMapping: '#/paths/~1p/post/requestBody/content/application~1jsonl/itemSchema/properties/cat'}
+`, "application~1jsonl/x-item-schema/properties/cat"},
+	}
+	for _, tt := range tests {
+		for _, target := range []string{"3.1.0", "3.0.3"} {
+			t.Run(tt.name+"/"+target, func(t *testing.T) {
+				source := parseText(t, head+strings.TrimPrefix(tt.content, "\n"))
+				requireValid(t, source)
+				down, err := New().ConvertParsed(*source, target)
+				require.NoError(t, err)
+				between := throughBytes(t, down, "yaml")
+				requireValid(t, between)
+				assert.Contains(t, documentText(t, between.Document), `"`+content+tt.carried+`"`)
+
+				up, err := New().ConvertParsed(*between, "3.2.0")
+				require.NoError(t, err)
+				requireValid(t, throughBytes(t, up, "yaml"))
+				assert.Equal(t, documentText(t, source.Document), documentText(t, up.Document))
+			})
+		}
+	}
+}
+
 // An extension the author wrote under a carrier's name is replaced, and the
 // value it had is in the report.
 func TestAuthorExtensionIsReplaced(t *testing.T) {
@@ -803,7 +913,7 @@ components:
   schemas:
     A: {type: string, xml: {x-node-type: comment}}
 `,
-			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and this value is not one: it is none of element, attribute, text, cdata, none"},
+			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and OAS 3.2 does not allow it here: it is none of element, attribute, text, cdata, none"},
 			held: `{"type":"string","xml":{"x-node-type":"comment"}}`,
 		},
 		{
@@ -816,7 +926,7 @@ components:
   schemas:
     A: {type: string, xml: {x-node-type: text, attribute: true}}
 `,
-			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and this value is not one: 'attribute: true' beside it says something else"},
+			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and OAS 3.2 does not allow it here: 'attribute: true' beside it says something else"},
 			held: `{"type":"string","xml":{"attribute":true,"x-node-type":"text"}}`,
 		},
 		{
@@ -829,7 +939,7 @@ components:
   schemas:
     A: {type: array, xml: {x-node-type: none, wrapped: true}}
 `,
-			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and this value is not one: 'wrapped: true' beside it says something else"},
+			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and OAS 3.2 does not allow it here: 'wrapped: true' beside it says something else"},
 			held: `{"type":"array","xml":{"wrapped":true,"x-node-type":"none"}}`,
 		},
 		{
@@ -842,7 +952,7 @@ components:
   schemas:
     A: {type: string, xml: {x-node-type: element, wrapped: true}}
 `,
-			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and this value is not one: 'wrapped: true' beside it says something else"},
+			want: []string{"warning components.schemas.A.xml.x-node-type: The x-node-type extension cannot be read as nodeType; it is left as an extension | A conversion from OAS 3.2 keeps nodeType under this name, and OAS 3.2 does not allow it here: 'wrapped: true' beside it says something else"},
 			held: `{"type":"string","xml":{"wrapped":true,"x-node-type":"element"}}`,
 		},
 	}
@@ -866,6 +976,229 @@ components:
 			}
 		})
 	}
+}
+
+// An extension is not read where OAS 3.2 does not allow its field: beside another,
+// without one it needs, or with a value the field cannot have. The document is
+// valid at 3.2 all the same, and holds the extension as it was written.
+func TestExtensionsOAS32DoesNotAllowAreLeft(t *testing.T) {
+	const (
+		head    = "\nopenapi: 3.1.0\ninfo: {title: t, version: \"1\"}\npaths: {}\n"
+		content = "components: {requestBodies: {b: {content: {multipart/mixed: "
+		schemes = "components: {securitySchemes: {s: "
+		device  = "deviceAuthorizationUrl: https://example.com/d"
+		token   = "tokenUrl: https://example.com/t"
+	)
+	mediaType := func(value string) string { return content + value + "}}}}\n" }
+	example := func(value string) string { return "components: {examples: {e: " + value + "}}\n" }
+	scheme := func(value string) string { return schemes + value + "}}\n" }
+	flows := func(value string) string {
+		return scheme("{type: oauth2, flows: {x-device-authorization: {" + value + "}}}")
+	}
+	tests := []struct {
+		name, spec string
+		// refused holds the reason by the extension it is given for.
+		refused map[string]string
+		// read holds the extensions that are read.
+		read []string
+	}{
+		{"dataValue beside value", example("{value: {id: 1}, x-data-value: {id: 1}}"),
+			map[string]string{"x-data-value": "the object has value, and the two exclude each other"}, nil},
+		{"serializedValue beside value", example("{value: a, x-serialized-value: a}"),
+			map[string]string{"x-serialized-value": "the object has value, and the two exclude each other"}, nil},
+		{"serializedValue beside externalValue", example("{externalValue: https://example.com/a, x-serialized-value: a}"),
+			map[string]string{"x-serialized-value": "the object has externalValue, and the two exclude each other"}, nil},
+		{"dataValue beside externalValue", example("{externalValue: https://example.com/a, x-data-value: 1}"), nil, []string{"x-data-value"}},
+		{"dataValue beside serializedValue", example("{x-serialized-value: a, x-data-value: 1}"), nil, []string{"x-data-value", "x-serialized-value"}},
+		{"fields that exclude each other without it", mediaType("{example: 1, examples: {e: {value: 1}}, schema: {type: array}, x-item-encoding: {}}"), nil, []string{"x-item-encoding"}},
+		{"encodings beside encoding", mediaType("{schema: {type: array}, encoding: {}, x-item-encoding: {}, x-prefix-encoding: [{}]}"),
+			map[string]string{
+				"x-item-encoding":   "the object has encoding, and the two exclude each other",
+				"x-prefix-encoding": "the object has encoding, and the two exclude each other",
+			}, nil},
+		{"encodings beside no array", mediaType("{schema: {type: object}, x-item-encoding: {}, x-prefix-encoding: [{}]}"),
+			map[string]string{
+				"x-item-encoding":   "itemEncoding needs an itemSchema or an array schema beside it",
+				"x-prefix-encoding": "prefixEncoding needs an itemSchema or an array schema beside it",
+			}, nil},
+		{"encodings beside no schema", mediaType("{x-item-encoding: {}}"),
+			map[string]string{"x-item-encoding": "itemEncoding needs an itemSchema or an array schema beside it"}, nil},
+		{"encodings beside an array", mediaType("{schema: {type: [array, 'null']}, x-item-encoding: {}, x-prefix-encoding: [{}]}"), nil, []string{"x-item-encoding", "x-prefix-encoding"}},
+		{"encodings beside a schema of no type", mediaType("{schema: {title: a}, x-item-encoding: {}}"), nil, []string{"x-item-encoding"}},
+		{"encodings beside itemSchema", mediaType("{x-item-schema: {type: string}, x-item-encoding: {}}"), nil, []string{"x-item-encoding", "x-item-schema"}},
+		{"two that exclude each other", mediaType("{schema: {type: object}, encoding: {a: {x-encoding: {b: {}}, x-item-encoding: {}}}}"),
+			map[string]string{"x-item-encoding": "the object has encoding, and the two exclude each other"}, []string{"x-encoding"}},
+		{"$self is no URI reference", "x-self: 'not a uri'\n",
+			map[string]string{"x-self": `$self must be a URI reference (RFC 3986), but "not a uri" is not one`}, nil},
+		{"$self with a fragment", "x-self: /a#b\n",
+			map[string]string{"x-self": `$self must not contain a fragment, but "/a#b" does: it is the document's base URI`}, nil},
+		{"a parent that is no tag", "tags: [{name: a, x-parent: b, x-kind: nav}]\n",
+			map[string]string{"x-parent": `the document has no tag named "b"`}, []string{"x-kind"}},
+		{"a tag above itself", "tags: [{name: a, x-parent: a}]\n",
+			map[string]string{"x-parent": "the tag would be above itself"}, nil},
+		{"metadata of another scheme", scheme("{type: http, scheme: basic, x-deprecated: true, x-oauth2-metadata-url: https://example.com/m}"),
+			map[string]string{"x-oauth2-metadata-url": `only an oauth2 scheme has one, and this is of type "http"`}, []string{"x-deprecated"}},
+		{"metadata at no URL", scheme("{type: oauth2, flows: {}, x-oauth2-metadata-url: 'https://'}"),
+			map[string]string{"x-oauth2-metadata-url": `"https://" is not a URL`}, nil},
+		{"a device flow with no device URL", flows(token + ", scopes: {}"),
+			map[string]string{"x-device-authorization": "the flow has no deviceAuthorizationUrl, which it must have"}, nil},
+		{"a device flow with no token URL", flows(device + ", scopes: {}"),
+			map[string]string{"x-device-authorization": "the flow has no tokenUrl, which it must have"}, nil},
+		{"a device flow with no scopes", flows(device + ", " + token),
+			map[string]string{"x-device-authorization": "the flow has no scopes, which it must have"}, nil},
+		{"a device flow at no URL", flows("deviceAuthorizationUrl: a b, scopes: {}, " + token),
+			map[string]string{"x-device-authorization": `the deviceAuthorizationUrl of the flow, "a b", is not a URL`}, nil},
+		{"a device URL in another flow", scheme("{type: oauth2, flows: {password: {" + token + ", scopes: {}, x-device-authorization-url: https://example.com/d}}}"),
+			map[string]string{"x-device-authorization-url": "only a deviceAuthorization flow has a deviceAuthorizationUrl"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := parseText(t, head+tt.spec)
+			up, err := New().ConvertParsed(*source, "3.2.0")
+			require.NoError(t, err)
+			refused := map[string]string{}
+			var read []string
+			for _, issue := range up.Issues {
+				_, name, _ := cutLast(issue.Path)
+				switch issue.Severity {
+				case SeverityWarning:
+					_, why, _ := strings.Cut(issue.Context, " under this name, and OAS 3.2 does not allow it here: ")
+					refused[name] = why
+				case SeverityInfo:
+					if issue.Path != "openapi" {
+						read = append(read, name)
+					}
+				}
+			}
+			if tt.refused == nil {
+				tt.refused = map[string]string{}
+			}
+			assert.Equal(t, tt.refused, refused)
+			slices.Sort(read)
+			assert.Equal(t, tt.read, read)
+
+			text := documentText(t, up.Document)
+			for _, name := range tt.read {
+				assert.NotContains(t, text, `"`+name+`"`)
+			}
+			written := up.Document.(*parser.OAS3Document)
+			valid, err := validator.ValidateWithOptions(validator.WithParsed(*throughBytes(t, up, "yaml")))
+			require.NoError(t, err)
+			if tt.name != "metadata at no URL" {
+				before, err := validator.ValidateWithOptions(validator.WithParsed(*source))
+				require.NoError(t, err)
+				assert.Len(t, valid.Errors, len(before.Errors))
+			}
+			if len(tt.read) == 0 {
+				written.OpenAPI, written.OASVersion = "3.1.0", parser.OASVersion310
+				assert.Equal(t, documentText(t, source.Document), documentText(t, written), "what is left is as it was")
+			}
+		})
+	}
+}
+
+// A $ref into an extension that is left goes on naming it there, beside one that
+// follows a value which is read.
+func TestRefsIntoAnExtensionThatIsLeft(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  requestBodies:
+    b:
+      content:
+        multipart/mixed:
+          encoding: {a: {contentType: a/b}}
+          x-item-encoding: {headers: {H: {schema: {type: integer}}}}
+          x-item-schema: {type: object, properties: {id: {type: string}}}
+  schemas:
+    Left: {$ref: '#/components/requestBodies/b/content/multipart~1mixed/x-item-encoding/headers/H/schema'}
+    Read: {$ref: '#/components/requestBodies/b/content/multipart~1mixed/x-item-schema/properties/id'}
+`
+	up := convertSpecText(t, spec, "3.2.0")
+	schemas := up.Document.(*parser.OAS3Document).Components.Schemas
+	const at = "#/components/requestBodies/b/content/multipart~1mixed/"
+	assert.Equal(t, at+"x-item-encoding/headers/H/schema", schemas["Left"].Ref)
+	assert.Equal(t, at+"itemSchema/properties/id", schemas["Read"].Ref)
+	requireValid(t, throughBytes(t, up, "yaml"))
+}
+
+// Saying what comes of a field costs nothing for an object whose fields all come
+// back.
+func TestAfterwardsAllocatesNothingInTheUsualCase(t *testing.T) {
+	r := newCarriedReader(&parser.OAS3Document{})
+	for _, object := range []any{
+		&parser.MediaType{ItemSchema: &parser.Schema{}, ItemEncoding: &parser.Encoding{}},
+		&parser.Encoding{Encoding: map[string]*parser.Encoding{}}, &parser.Example{DataValue: 1}, &parser.Response{Summary: "s"},
+	} {
+		at := carrying{object: object}
+		assert.Zero(t, testing.AllocsPerRun(10, func() { r.afterwards(at) }), "%T", object)
+	}
+}
+
+func cutLast(path string) (before, last string, found bool) {
+	i := strings.LastIndexByte(path, '.')
+	return path[:max(i, 0)], path[i+1:], i >= 0
+}
+
+// Tags are read in the order of the list, so the one that closes a circle is the
+// one left, and what is climbed for each tag does not grow with the line above it.
+func TestParentsAreReadToATree(t *testing.T) {
+	up := convertSpecText(t, `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+tags:
+  - {name: a, x-parent: b}
+  - {name: b, x-parent: c}
+  - {name: c, x-parent: a}
+  - {name: d, x-parent: a}
+  - {name: d, x-parent: b}
+  - {name: d, x-parent: a}
+`, "3.2.0")
+	var parents []string
+	for _, tag := range up.Document.(*parser.OAS3Document).Tags {
+		parents = append(parents, tag.Parent)
+	}
+	assert.Equal(t, []string{"b", "c", "", "a", "", "a"}, parents)
+	assert.Contains(t, issueLines(up), `warning tags[4].x-parent: The x-parent extension cannot be read as parent; it is left as an extension | A conversion from OAS 3.2 keeps parent under this name, and OAS 3.2 does not allow it here: another tag named "d" has the parent "a"`)
+
+	const n = 1 << 10
+	r := &carriedReader{parents: map[string]string{}, above: map[string]string{}}
+	name := func(i int) string { return fmt.Sprint("t", i) }
+	for i := range n + 1 {
+		r.parents[name(i)] = ""
+	}
+	// Each tag goes below the last, so the line grows from its top down.
+	for i := range n {
+		require.NoError(t, r.nest(&parser.Tag{Name: name(i + 1), Parent: name(i)}))
+	}
+	assert.Equal(t, name(0), r.above[name(n)])
+	assert.EqualError(t, r.nest(&parser.Tag{Name: name(0), Parent: name(n)}), "the tag would be above itself")
+}
+
+// A field that a 3.2 source holds where OAS 3.2 does not allow it is carried, and
+// its issue does not promise that it comes back.
+func TestFieldsTheSourceMayNotHoldAreCarried(t *testing.T) {
+	down := convertSpecText(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  examples:
+    e: {value: 1, dataValue: 1}
+  securitySchemes:
+    s: {type: oauth2, flows: {password: {tokenUrl: https://example.com/t, scopes: {}, deviceAuthorizationUrl: https://example.com/d}}}
+`, "3.1.0")
+	assert.Equal(t, []string{
+		"warning components.examples.e: 'dataValue' is OAS 3.2+ only; carried as 'x-data-value' | OAS 3.1.0 has no dataValue on an Example Object, so a reader of the output ignores it; OAS 3.2 does not allow it here: the object has value, and the two exclude each other",
+		"warning components.securitySchemes.s.flows.password: 'deviceAuthorizationUrl' is OAS 3.2+ only; carried as 'x-device-authorization-url' | OAS 3.1.0 has no deviceAuthorizationUrl on an OAuth Flow Object, so a reader of the output ignores it; OAS 3.2 does not allow it here: only a deviceAuthorization flow has a deviceAuthorizationUrl",
+	}, issueLines(down))
+	up, err := New().ConvertParsed(*down.ToParseResult(), "3.2.0")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"value":1,"x-data-value":1}`, documentText(t, up.Document.(*parser.OAS3Document).Components.Examples["e"]))
+	assert.Equal(t, 2, up.WarningCount)
 }
 
 // nodeType says the same as an older field, or as nothing at all, only where the
@@ -986,6 +1319,63 @@ components:
 	assert.Equal(t, []string{
 		"warning components.schemas.A.xml.x-node-type: The x-node-type extension is left as it is; a later conversion to 3.2 will read it as nodeType | OAS 3.1.0 has no nodeType on an XML Object, and this is the name a conversion from 3.2 carries it under; rename the extension to keep it one",
 	}, issueLines(result))
+}
+
+// The warning about an author's extension says what the next conversion does with
+// it, which depends on the fields that are carried beside it.
+func TestAuthorExtensionBesideFieldsOfA32Source(t *testing.T) {
+	down := convertSpecText(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+tags:
+  - {name: a, parent: b}
+  - {name: b, x-parent: a}
+components:
+  examples:
+    beside: {value: 1, x-data-value: 1}
+    carried: {serializedValue: "1", x-data-value: 1}
+  requestBodies:
+    b:
+      content:
+        multipart/mixed:
+          schema: {type: object}
+          encoding:
+            first: {itemEncoding: {contentType: a/b}, x-encoding: {n: {contentType: a/b}}}
+`, "3.1.0")
+	var authors []string
+	for _, issue := range down.Issues {
+		if strings.Contains(issue.Message, "is left as it is") {
+			authors = append(authors, issue.Path)
+		}
+	}
+	assert.Equal(t, []string{
+		"components.examples.carried.x-data-value",
+		"components.requestBodies.b.content.multipart/mixed.encoding.first.x-encoding",
+	}, authors)
+	up, err := New().ConvertParsed(*down.ToParseResult(), "3.2.0")
+	require.NoError(t, err)
+	var read []string
+	for _, issue := range up.Issues {
+		if issue.Severity == SeverityInfo && slices.Contains(authors, issue.Path) {
+			read = append(read, issue.Path)
+		}
+	}
+	assert.Equal(t, authors, read)
+	assert.Equal(t, 3, up.WarningCount, "the two that are not read, and the one x-encoding keeps out")
+}
+
+// Between two versions that have the fields, an extension is left as well.
+func TestExtensionsAreLeftFrom32On(t *testing.T) {
+	result := convertSpecText(t, `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  examples: {e: {x-data-value: 1}}
+`, "3.2.1")
+	assert.Empty(t, issueLines(result))
+	assert.JSONEq(t, `{"x-data-value":1}`, documentText(t, result.Document.(*parser.OAS3Document).Components.Examples["e"]))
 }
 
 // everyCarrierName holds an extension of nearly every carrier's name, with
@@ -1490,7 +1880,7 @@ func TestNestedCarriedValuesAreReportedToADepth(t *testing.T) {
 	doc := &parser.OAS3Document{
 		OpenAPI: "3.2.0", OASVersion: parser.OASVersion320, Info: &parser.Info{Title: "t", Version: "1"},
 		Components: &parser.Components{RequestBodies: map[string]*parser.RequestBody{
-			"b": {Content: map[string]*parser.MediaType{"multipart/mixed": {ItemEncoding: enc}}},
+			"b": {Content: map[string]*parser.MediaType{"multipart/mixed": {Schema: &parser.Schema{Type: "array"}, ItemEncoding: enc}}},
 		}},
 	}
 	down, err := New().ConvertParsed(parser.ParseResult{Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320}, "3.1.0")
@@ -1530,24 +1920,33 @@ func TestConversionOfCarriedFieldsIsLinear(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		build func(n int) *parser.MediaType
+		// deepRef gives the document a $ref past a component, so the moves are kept.
+		deepRef bool
 	}{
-		{"nested encodings", func(n int) *parser.MediaType {
+		{name: "nested encodings", build: func(n int) *parser.MediaType {
 			enc := &parser.Encoding{ContentType: "text/plain"}
 			for range n {
 				enc = &parser.Encoding{ItemEncoding: enc}
 			}
-			return &parser.MediaType{ItemEncoding: enc}
+			return &parser.MediaType{ItemSchema: &parser.Schema{Type: "string"}, ItemEncoding: enc}
 		}},
-		{"item encodings in header content", func(n int) *parser.MediaType {
+		{name: "nested encodings beside a deep $ref", deepRef: true, build: func(n int) *parser.MediaType {
+			enc := &parser.Encoding{ContentType: "text/plain"}
+			for range n {
+				enc = &parser.Encoding{ItemEncoding: enc}
+			}
+			return &parser.MediaType{ItemSchema: &parser.Schema{Type: "string"}, ItemEncoding: enc}
+		}},
+		{name: "item encodings in header content", build: func(n int) *parser.MediaType {
 			mt := &parser.MediaType{ItemSchema: &parser.Schema{Type: "string"}}
 			for range n {
-				mt = &parser.MediaType{ItemEncoding: &parser.Encoding{
+				mt = &parser.MediaType{Encoding: map[string]*parser.Encoding{"p": {ItemEncoding: &parser.Encoding{
 					Headers: map[string]*parser.Header{"X": {Content: map[string]*parser.MediaType{"a/b": mt}}},
-				}}
+				}}}}
 			}
 			return mt
 		}},
-		{"many node types", func(n int) *parser.MediaType {
+		{name: "many node types", build: func(n int) *parser.MediaType {
 			properties := make(map[string]*parser.Schema, n)
 			for i := range n {
 				properties[fmt.Sprint("p", i)] = &parser.Schema{Type: "string", XML: &parser.XML{NodeType: "cdata"}}
@@ -1559,6 +1958,12 @@ func TestConversionOfCarriedFieldsIsLinear(t *testing.T) {
 			var down, up [2]uint64
 			for i, n := range []int{400, 1600} {
 				doc := document(tt.build(n))
+				if tt.deepRef {
+					doc.Components.Schemas = map[string]*parser.Schema{
+						"Deep":  {Ref: "#/components/schemas/Named/properties/a"},
+						"Named": {Properties: map[string]*parser.Schema{"a": {Type: "string"}}},
+					}
+				}
 				var carried *ConversionResult
 				down[i] = bytes(func() { carried = convert(doc, "3.1.0") })
 				up[i] = bytes(func() { convert(carried.Document.(*parser.OAS3Document), "3.2.0") })
@@ -1594,7 +1999,8 @@ components:
             patternProperties: {a: null}
             x-n: null
             unknown: {a: null}
-          itemEncoding: {contentType: a/b, headers: {}, encoding: {}, prefixEncoding: [null, {}]}
+          prefixEncoding: [null, {}, {encoding: {}}, {prefixEncoding: []}]
+          itemEncoding: {contentType: a/b, headers: {}}
   examples:
     e: {dataValue: {a: null, b: 1.0, c: 9007199254740993, d: []}}
     f: {dataValue: false}

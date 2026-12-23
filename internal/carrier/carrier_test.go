@@ -125,6 +125,15 @@ func carry(f Field, object any) error {
 	return f.Flatten(object)
 }
 
+// lift moves the extension of f on object into its field.
+func lift(f Field, object any) (bool, error) {
+	read, err := f.Read(object)
+	if read {
+		f.Drop(object)
+	}
+	return read, err
+}
+
 func TestLiftAndCarryAreInverse(t *testing.T) {
 	for _, object := range objects() {
 		for _, f := range FieldsOf(object) {
@@ -135,7 +144,7 @@ func TestLiftAndCarryAreInverse(t *testing.T) {
 				_, extra := of(object)
 				*extra = map[string]any{f.Extension: value}
 
-				lifted, err := f.Lift(object)
+				lifted, err := lift(f, object)
 				require.NoError(t, err)
 				require.True(t, lifted)
 				assert.True(t, f.IsSet(object))
@@ -212,7 +221,7 @@ func TestLiftLeavesWhatItCannotRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, extra := of(tt.object)
 			before := oas.DeepCopyExtensions(*extra)
-			lifted, err := tt.field.Lift(tt.object)
+			lifted, err := lift(tt.field, tt.object)
 			assert.False(t, lifted)
 			assert.Equal(t, before, *extra)
 			if tt.err == "" {
@@ -248,8 +257,9 @@ func TestCarryRefusesASchemaThatCannotBeWritten(t *testing.T) {
 	assert.EqualError(t, err, `carrier: cannot write itemSchema as x-item-schema: the key "type" in Extra is the name of a field`)
 }
 
-// An extension saying what its absence would is not one Lift moves.
-func TestReadsAnswersForLift(t *testing.T) {
+// An extension saying what its absence would is not read, and one that is read
+// stays until it is dropped.
+func TestReadLeavesTheExtension(t *testing.T) {
 	for _, tt := range []struct {
 		value any
 		set   string
@@ -262,13 +272,24 @@ func TestReadsAnswersForLift(t *testing.T) {
 		{"nav", "own", false},
 	} {
 		tag := &oas.Tag{Name: "a", Kind: tt.set, Extra: map[string]any{"x-kind": tt.value}}
-		for _, f := range FieldsOf(tag) {
-			if f.Name != "kind" {
-				continue
-			}
-			assert.Equal(t, tt.want, f.Reads(tag), "%v", tt)
-			moved, _ := f.Lift(tag)
-			assert.Equal(t, tt.want, moved, "%v", tt)
+		kind := tagFields[2]
+		read, _ := kind.Read(tag)
+		assert.Equal(t, tt.want, read, "%v", tt)
+		assert.Equal(t, map[string]any{"x-kind": tt.value}, tag.Extra)
+		if read {
+			assert.Equal(t, "nav", kind.Take(tag))
+			assert.Empty(t, tag.Kind)
+			kind.Put(tag, "badge")
+			assert.Equal(t, "badge", tag.Kind)
 		}
 	}
+}
+
+func TestShallowSharesWhatFieldsHold(t *testing.T) {
+	mt := &oas.MediaType{Schema: &oas.Schema{}, Extra: map[string]any{"x-a": 1}}
+	copied := Shallow(mt).(*oas.MediaType)
+	assert.Equal(t, mt, copied)
+	assert.Same(t, mt.Schema, copied.Schema)
+	copied.Schema = nil
+	assert.NotNil(t, mt.Schema)
 }
