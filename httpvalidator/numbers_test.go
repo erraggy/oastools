@@ -656,3 +656,39 @@ func TestValidateReadsJSONNumber(t *testing.T) {
 	assert.Len(t, v.Validate(json.Number("11"), schema, "v"), 1, "above the maximum")
 	assert.Len(t, v.Validate(json.Number("7"), &parser.Schema{Type: "string"}, "v"), 1, "not a string")
 }
+
+// The JSON number a decoder kept is one value with the same number held in
+// another Go type, and not one with the string that spells it.
+func TestJSONNumberAgainstEnumAndUniqueItems(t *testing.T) {
+	v := NewSchemaValidator()
+	unique := &parser.Schema{Type: "array", UniqueItems: true}
+	assert.Empty(t, v.Validate(json.Number("1"), &parser.Schema{Enum: []any{1}}, "x"))
+	assert.Len(t, v.Validate(json.Number("1"), &parser.Schema{Enum: []any{"1"}}, "x"), 1)
+	assert.Empty(t, v.Validate([]any{json.Number("1"), "1"}, unique, "x"))
+	assert.Len(t, v.Validate([]any{json.Number("1"), json.Number("1.0")}, unique, "x"), 1)
+	assert.Empty(t, v.Validate(1, &parser.Schema{Enum: []any{json.Number("1")}}, "x"))
+	assert.Empty(t, v.Validate(json.Number("1.5"), &parser.Schema{Type: "number"}, "x"))
+	assert.Len(t, v.Validate(json.Number("1.5"), &parser.Schema{Type: "integer"}, "x"), 1)
+}
+
+// Deeply nested items are told apart by a key each. An item with no key would be
+// compared with every other.
+func TestUniqueItemsOfDeepValues(t *testing.T) {
+	items := func(n int) []any {
+		out := make([]any, n)
+		for i := range out {
+			var item any
+			text := strings.Repeat("[", 1500) + strconv.Itoa(i) + strings.Repeat("]", 1500)
+			require.NoError(t, json.Unmarshal([]byte(text), &item))
+			out[i] = item
+		}
+		return out
+	}
+	arr := items(300)
+	for _, item := range arr {
+		_, ok := equalutil.AppendJSONKey(nil, item)
+		require.True(t, ok)
+	}
+	assert.False(t, hasDuplicates(arr))
+	assert.True(t, hasDuplicates(append(arr, items(1)...)))
+}

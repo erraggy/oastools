@@ -99,42 +99,173 @@ func TestJSONEqualNaNInOneContainer(t *testing.T) {
 	assert.False(t, JSONEqual(two, two[:1]), "a shorter slice of the same array")
 }
 
-// Past the budget a pair is known by its length too: here the first element of
-// each array is equal and the second is not.
+// nested returns leaf inside depth lists, objects and typed lists in turn.
+func nested(depth int, leaf any) any {
+	v := leaf
+	for i := range depth {
+		switch i % 3 {
+		case 0:
+			v = []any{v}
+		case 1:
+			v = map[string]any{"a": v}
+		default:
+			v = []map[string]any{{"b": v}}
+		}
+	}
+	return v
+}
+
+// Below maxPlainDepth a pair is known by its length too: here the first element
+// of each array is equal and the second is not.
 func TestJSONEqualTellsSlicesOfOneArrayApart(t *testing.T) {
 	left, right := []any{1, 2}, []any{1.0, 3.0}
-	a, b := []any{}, []any{}
-	for range visitBudget {
-		a, b = append(a, []any{0}), append(b, []any{0})
+	pair := func(a, b []any) any { return nested(maxPlainDepth+1, []any{a, b}) }
+	assert.True(t, JSONEqual(pair(left[:1], left[:1]), pair(right[:1], right[:1])))
+	assert.False(t, JSONEqual(pair(left[:1], left), pair(right[:1], right)))
+}
+
+// The JSON decoder reads a value up to 10,000 levels deep. Such a value has a
+// key, and one that differs only at the bottom has another.
+func TestDeepValuesHaveKeys(t *testing.T) {
+	for _, depth := range []int{6, maxPlainDepth - 1, maxPlainDepth, maxPlainDepth + 1, 2*maxPlainDepth + 1, 10_000} {
+		key := func(leaf any) string {
+			out, ok := AppendJSONKey(nil, nested(depth, leaf))
+			require.True(t, ok, "%d levels", depth)
+			return string(out)
+		}
+		assert.Equal(t, key(1), key(1.0))
+		assert.NotEqual(t, key(1), key(2))
+		assert.True(t, JSONEqual(nested(depth, 1), nested(depth, 1.0)))
+		assert.False(t, JSONEqual(nested(depth, 1), nested(depth, 2)))
 	}
-	assert.True(t, JSONEqual(append(a, left[:1], left[:1]), append(b, right[:1], right[:1])))
-	assert.False(t, JSONEqual(append(a, left[:1], left), append(b, right[:1], right)))
+}
+
+// One container met twice side by side, or an equal one further down, is not a
+// value that reaches itself.
+func TestSharedContainerHasAKey(t *testing.T) {
+	shared := map[string]any{"a": 1}
+	var v any = []any{shared, shared}
+	for range 3 * maxPlainDepth {
+		v = []any{shared, v}
+	}
+	_, ok := AppendJSONKey(nil, v)
+	assert.True(t, ok)
+
+	// Nor is a shorter slice of the array that holds it.
+	array := []any{1, nil}
+	array[1] = array[:1]
+	v = array
+	for depth := range maxPlainDepth + 3 {
+		_, ok := AppendJSONKey(nil, v)
+		assert.True(t, ok, "%d levels", depth)
+		v = []any{v}
+	}
+}
+
+// A wide value, however many containers it holds, costs no record of them.
+func TestJSONEqualOfAWideValueDoesNotAllocate(t *testing.T) {
+	build := func(n any) any {
+		list := make([]any, 5000)
+		for i := range list {
+			list[i] = map[string]any{"n": n}
+		}
+		return list
+	}
+	a, b := build(1), build(1.0)
+	require.True(t, JSONEqual(a, b))
+	assert.Zero(t, testing.AllocsPerRun(5, func() { JSONEqual(a, b) }))
 }
 
 func TestCompareNumbers(t *testing.T) {
-	ascending := []any{
-		math.Inf(-1), int64(math.MinInt64), -1.5, int8(-1), 0, float32(0.5), uint8(1), 1.5,
-		float64(two53), int64(two53 + 1), uint64(two53 + 2), int64(math.MaxInt64), float64(1 << 63),
-		uint64(math.MaxUint64), float64(1 << 64), math.Inf(1),
+	for _, tc := range []struct {
+		name string
+		a, b any
+		want int
+	}{
+		{"int64 values a float64 rounds together", int64(two53), int64(two53 + 1), -1},
+		{"int64 and uint64 past 2^53", int64(two53 + 1), uint64(two53 + 1), 0},
+		{"uint64 past the largest int64", uint64(1<<63 + 1), int64(math.MaxInt64), 1},
+		{"uint64 values a float64 rounds together", uint64(1 << 63), uint64(1<<63 + 1), -1},
+		{"negative and uint64", int64(-1), uint64(math.MaxUint64), -1},
+		{"json.Number and int", json.Number("9007199254740993"), two53, 1},
+		{"an integer and the float64 it rounds to", int64(two53 + 1), float64(two53), 0},
+		{"an unsigned integer and the float64 it rounds to", uint64(math.MaxUint64), float64(1 << 64), 0},
+		{"an integer and a fraction", 1, 1.5, -1},
+		{"two float64 values", 2.5, 1.5, 1},
+		{"zero and negative zero", 0, math.Copysign(0, -1), 0},
+		{"an integer and infinity", int64(math.MaxInt64), math.Inf(1), -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			order, ok := CompareNumbers(tc.a, tc.b)
+			assert.True(t, ok)
+			assert.Equal(t, tc.want, order)
+			order, ok = CompareNumbers(tc.b, tc.a)
+			assert.True(t, ok)
+			assert.Equal(t, -tc.want, order, "the other way round")
+		})
 	}
-	for i, a := range ascending {
-		for j, b := range ascending {
-			want := 0
-			if i < j {
-				want = -1
-			} else if i > j {
-				want = 1
-			}
-			order, ok := CompareNumbers(a, b)
-			require.True(t, ok)
-			assert.Equal(t, want, order, "%#v and %#v", a, b)
-		}
-	}
-	for _, v := range []any{nil, "1", math.NaN(), []any{1}} {
+	for _, v := range []any{nil, "1", true, math.NaN(), []any{1}} {
 		_, ok := CompareNumbers(v, 1)
 		assert.False(t, ok, "%#v", v)
 		_, ok = CompareNumbers(1, v)
 		assert.False(t, ok, "%#v", v)
+	}
+}
+
+func TestCompareNumbersDoesNotAllocate(t *testing.T) {
+	for _, pair := range [][2]any{
+		{int64(7), 7.0}, {int64(7), uint64(8)}, {1.5, 2}, {int64(two53 + 1), float64(two53)}, {uint64(math.MaxUint64), -1},
+	} {
+		a, b := pair[0], pair[1]
+		assert.Zero(t, testing.AllocsPerRun(100, func() { CompareNumbers(a, b) }), "%#v and %#v", a, b)
+	}
+}
+
+func TestText(t *testing.T) {
+	for _, tc := range []struct {
+		in   any
+		want string
+	}{
+		{1000000, "1000000"},
+		{1000000.0, "1000000"},
+		{float32(1000000), "1000000"},
+		{json.Number("1e6"), "1000000"},
+		{json.Number("12"), "12"},
+		{-1000000.0, "-1000000"},
+		{float64(1 << 63), "9223372036854775808"},
+		{1.5, "1.5"},
+		{1e300, "1e+300"},
+		{math.NaN(), "NaN"},
+		{json.Number("1e400"), "1e400"},
+		{"x y", "x y"},
+		{true, "true"},
+		{nil, "<nil>"},
+		{[]any{1000000.0, "a", []any{2000000.0}}, "[1000000 a [2000000]]"},
+		{map[string]any{"b": 1000000.0, "a": 1}, "map[a:1 b:1000000]"},
+	} {
+		assert.Equal(t, tc.want, Text(tc.in), "%#v", tc.in)
+	}
+	value := []any{1000000.0, map[string]any{"a": 1.0}}
+	Text(value)
+	assert.Equal(t, []any{1000000.0, map[string]any{"a": 1.0}}, value, "the value is left as it was")
+}
+
+// Values that would run together if a key left out what separates its parts.
+func TestAppendJSONKeyKeepsPartsApart(t *testing.T) {
+	for _, pair := range [][2]any{
+		{1.00000001, 1.00000002},
+		{[]any{1, 11}, []any{11, 1}},
+		{map[string]any{"a": []any{}, "b": 1}, map[string]any{"a": []any{}, "b": 11}},
+		{math.NaN(), "NaN"},
+		{true, "true"},
+		{[]byte{}, []any{}},
+		{map[string]any{"a": json.Number(`x,"b":1`)}, map[string]any{"a": json.Number("x"), "b": 1}},
+	} {
+		a, ok := AppendJSONKey(nil, pair[0])
+		require.True(t, ok)
+		b, ok := AppendJSONKey(nil, pair[1])
+		require.True(t, ok)
+		assert.NotEqual(t, string(a), string(b))
 	}
 }
 
@@ -145,7 +276,7 @@ var numberPool = []any{
 	uint32(1), uint64(1), float32(1), 1.5, float32(1.5), 1000000, 1000000.0, json.Number("1e6"), json.Number("1"),
 	int64(two53), float64(two53), int64(two53 + 1), uint64(two53 + 1), json.Number("9007199254740993"),
 	uint64(math.MaxUint64), float64(1 << 64), uint64(1 << 63), float64(1 << 63), int64(math.MinInt64),
-	-float64(1 << 63), 1e300, json.Number("1e300"), math.Inf(1), json.Number("1e400"),
+	-float64(1 << 63), 11, 1.00000001, 1.00000002, 1e300, json.Number("1e300"), math.Inf(1), json.Number("1e400"),
 }
 
 // randomValue nests numbers, and a few values that look like them, in the
@@ -215,7 +346,7 @@ func TestSelfReferenceEnds(t *testing.T) {
 		assert.Contains(t, string(out), "--- PASS: TestSelfReferenceEnds")
 		return
 	}
-	debug.SetMaxStack(1 << 20)
+	debug.SetMaxStack(4 << 20)
 
 	object := func(leaf any) map[string]any {
 		m := map[string]any{"leaf": leaf}
@@ -246,11 +377,52 @@ func TestSelfReferenceEnds(t *testing.T) {
 		assert.True(t, JSONEqual(build(1), build(1.0)), name)
 		assert.False(t, JSONEqual(build(1), build(2)), name)
 		assert.True(t, JSONEqualNilAsEmpty(build(1), build(1.0)), name)
-		key, ok := AppendJSONKey(nil, build(1))
+		_, ok := AppendJSONKey(nil, build(1))
 		assert.False(t, ok, "%s has no finite key", name)
-		other, _ := AppendJSONKey(nil, build(1.0))
-		assert.Equal(t, string(key), string(other), name)
 	}
+
+	// A cycle of many containers, entered from below.
+	ring := func(leaf any) any {
+		last := map[string]any{"leaf": leaf}
+		var v any = last
+		for range 3000 {
+			v = []any{v}
+		}
+		last["next"] = v
+		return []any{[]any{v}}
+	}
+	assert.True(t, JSONEqual(ring(1), ring(1.0)))
+	assert.False(t, JSONEqual(ring(1), ring(2)))
+	_, ok := AppendJSONKey(nil, ring(1))
+	assert.False(t, ok)
+
+	// A cycle through an array, which is held by value, at either parity.
+	throughArray := map[string]any{}
+	throughArray["a"] = [1]any{throughArray}
+	_, ok = AppendJSONKey(nil, throughArray)
+	assert.False(t, ok)
+	_, ok = AppendJSONKey(nil, []any{throughArray})
+	assert.False(t, ok)
+
+	// A cycle far down.
+	_, ok = AppendJSONKey(nil, nested(3*maxPlainDepth, throughArray))
+	assert.False(t, ok)
+
+	// Every container reaches every other, so the ways through grow without end.
+	mesh := func(leaf any) any {
+		nodes := make([]any, 40)
+		for i := range nodes {
+			nodes[i] = make([]any, len(nodes)+1)
+		}
+		for _, node := range nodes {
+			copy(node.([]any), nodes)
+			node.([]any)[len(nodes)] = leaf
+		}
+		return nodes[0]
+	}
+	assert.True(t, JSONEqual(mesh(1), mesh(1.0)))
+	_, ok = AppendJSONKey(nil, mesh(1))
+	assert.False(t, ok)
 
 	// Two of each level: 2^60 paths through 61 maps.
 	shared := func(leaf any) any {

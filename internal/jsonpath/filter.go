@@ -66,20 +66,29 @@ func compare(left any, op string, right any) bool {
 
 	switch op {
 	case "==":
-		return equalutil.JSONEqual(left, right)
+		return equalValues(left, right)
 	case "!=":
-		return !equalutil.JSONEqual(left, right)
+		return !equalValues(left, right)
 	case "<":
 		return compareLess(left, right)
 	case "<=":
-		return compareLess(left, right) || equalutil.JSONEqual(left, right)
+		return compareLess(left, right) || equalValues(left, right)
 	case ">":
 		return compareLess(right, left)
 	case ">=":
-		return compareLess(right, left) || equalutil.JSONEqual(left, right)
+		return compareLess(right, left) || equalValues(left, right)
 	default:
 		return false
 	}
+}
+
+// equalValues reports whether left and right are one value, reading two numbers
+// as equalutil.CompareNumbers does.
+func equalValues(left, right any) bool {
+	if order, ok := equalutil.CompareNumbers(left, right); ok {
+		return order == 0
+	}
+	return equalutil.JSONEqual(left, right)
 }
 
 // compareLess reports whether left < right, for two numbers of any Go types or

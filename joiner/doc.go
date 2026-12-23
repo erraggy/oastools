@@ -233,6 +233,11 @@
 // Values (enum, default, const, example, extensions and the like) are compared as
 // JSON values, so a number equals the same number whether it was read from YAML or
 // from JSON, and `1` equals `1.0`. No number equals a string: `1` is not `"1"`.
+// An integer above 2^53 compares as the parse holds it, which from JSON is
+// rounded (https://github.com/erraggy/oastools/issues/612):
+//
+//	default: 9007199254740993      # YAML, kept as written
+//	"default": 9007199254740993    // JSON, read as 9007199254740992: not equal
 //
 // Deep comparison reads every field of parser.Schema. It once read 38 of 65,
 // which made schemas differing only in an unread field look equivalent, so

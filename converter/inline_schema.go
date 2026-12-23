@@ -680,8 +680,12 @@ func (r *inlineReader) merge(dst, src *parser.Schema, from *origin, behind origi
 	mergeKeyword(r, &dst.MultipleOf, src.MultipleOf)
 	// Element and tuple schemas are compared whole: merging them would have to
 	// resolve references, bound cycles and apply each tuple's tail by position.
-	mergeKeyword(r, &dst.Items, src.Items)
-	mergeKeyword(r, &dst.PrefixItems, src.PrefixItems)
+	mergeKeywordFunc(r, &dst.Items, src.Items, func(a, b any) bool {
+		return (&parser.Schema{Items: a}).Equals(&parser.Schema{Items: b})
+	})
+	mergeKeywordFunc(r, &dst.PrefixItems, src.PrefixItems, func(a, b []*parser.Schema) bool {
+		return (&parser.Schema{PrefixItems: a}).Equals(&parser.Schema{PrefixItems: b})
+	})
 }
 
 // sameMembers reports whether two enums admit the same values.
@@ -707,7 +711,7 @@ func sameMembers(a, b []any) bool {
 			return maps.Equal(x, y)
 		}
 	}
-	// A value with no key, which no parsed document holds.
+	// A value with no key, such as a date in YAML, which decodes to a time.Time.
 	within := func(values, set []any) bool {
 		return !slices.ContainsFunc(values, func(v any) bool {
 			return !slices.ContainsFunc(set, func(member any) bool { return equalutil.JSONEqual(v, member) })
@@ -728,12 +732,19 @@ func (r *inlineReader) mergeBound(bound **float64, exclusive *any, srcBound *flo
 	mergeKeyword(r, exclusive, srcExclusive)
 }
 
+// mergeKeyword takes src where dst is unset, and records a conflict where the two
+// hold different JSON values. A keyword that holds schemas goes to
+// mergeKeywordFunc with their own comparison.
 func mergeKeyword[T any](r *inlineReader, dst *T, src T) {
+	mergeKeywordFunc(r, dst, src, func(a, b T) bool { return equalutil.JSONEqual(a, b) })
+}
+
+func mergeKeywordFunc[T any](r *inlineReader, dst *T, src T, equal func(a, b T) bool) {
 	switch {
 	case reflect.ValueOf(&src).Elem().IsZero():
 	case reflect.ValueOf(dst).Elem().IsZero():
 		*dst = src
-	case !equalutil.JSONEqual(*dst, src):
+	case !equal(*dst, src):
 		r.conflict = true
 	}
 }

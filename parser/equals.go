@@ -143,7 +143,9 @@ func equalJSONValue(a, b any) bool {
 // Equality is determined by:
 //   - Version and OASVersion match
 //   - Document contents are structurally equal, with a number equal to the same
-//     number whether it was read from YAML or from JSON
+//     number whether it was read from YAML or from JSON (an integer above 2^53 in
+//     a value such as default or an extension is rounded when read from JSON, and
+//     compares as rounded)
 //
 // Fields explicitly NOT compared (runtime metadata):
 //   - SourcePath, SourceFormat (how it was loaded)

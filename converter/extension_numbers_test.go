@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,4 +67,70 @@ paths:
 		r + "'x-example' left as written, which OAS 2.0 reads as the example though the source does not say so",
 		header + "Schema extension 'x-n' left out: the header holds another value for it",
 	}, issuesAt(different))
+}
+
+// The element and tuple schemas two allOf members declare agree when they hold
+// the same numbers.
+func TestAllOfElementNumbersCompareByValue(t *testing.T) {
+	const same = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: g
+      parameters:
+        - name: q
+          in: query
+          schema:
+            allOf:
+              - {type: array, items: {type: number, enum: [1, 2], default: 1}}
+              - {type: array, items: {type: number, enum: [1.0, 2.0], default: 1.0}}
+      responses: {"200": {description: ok}}
+`
+	const different = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: g
+      parameters:
+        - name: q
+          in: query
+          schema:
+            allOf:
+              - {type: array, items: {type: number, enum: [1, 2], default: 1}}
+              - {type: array, items: {type: number, enum: [1.0, 2.5], default: 1.0}}
+      responses: {"200": {description: ok}}
+`
+	const tuples = `
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: g
+      parameters:
+        - name: q
+          in: query
+          schema:
+            allOf:
+              - {type: array, prefixItems: [{type: number, enum: [1, 2]}]}
+              - {type: array, prefixItems: [{type: number, enum: [1.0, 2.0]}]}
+      responses: {"200": {description: ok}}
+`
+	conflicts := func(spec string) int {
+		count := 0
+		for _, issue := range convertSpecText(t, spec, "2.0").Issues {
+			if strings.Contains(issue.Message, "more than once with different values") {
+				count++
+			}
+		}
+		return count
+	}
+	assert.Zero(t, conflicts(same))
+	assert.Zero(t, conflicts(tuples))
+	assert.Equal(t, 1, conflicts(different))
+	assert.Equal(t, 1, conflicts(strings.Replace(tuples, "1.0, 2.0", "1.0, 2.5", 1)))
 }

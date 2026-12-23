@@ -134,14 +134,14 @@ func jsonName(key reflect.Value) (string, bool) {
 // pair of containers comes round again.
 func JSONEqual(a, b any) bool {
 	var c comparison
-	return c.equal(a, b)
+	return c.equal(a, b, 0)
 }
 
 // JSONEqualNilAsEmpty is JSONEqual, except that a nil []any or map[string]any
 // equals an empty one at any depth, and so is not null.
 func JSONEqualNilAsEmpty(a, b any) bool {
 	c := comparison{nilAsEmpty: true}
-	return c.equal(a, b)
+	return c.equal(a, b, 0)
 }
 
 // JSONEqualSlices is JSONEqual for two slices, which it does not allocate to
@@ -159,16 +159,21 @@ func JSONEqualSlices(a, b []any) bool {
 // comparison is the state of one JSONEqual call.
 type comparison struct {
 	nilAsEmpty bool
-	// visits counts the pairs of containers compared. Past visitBudget each pair
-	// is kept in seen, so that a value reaching itself ends. Decoded values are
-	// trees, which need no such record.
+	// visits counts the pairs of containers compared. Past visitBudget of them, or
+	// maxPlainDepth levels down, each pair is kept in seen from then on, so that a
+	// value reaching itself ends and one sharing containers is not compared over
+	// and over. A decoded value is a tree, which needs no such record.
 	visits int
-	seen   map[containerPair]struct{}
+	seen   map[containerPair]struct{} // nil until then
 }
 
 // visitBudget is how many pairs of containers a comparison visits before it
-// starts to remember them.
-const visitBudget = 1000
+// starts to remember them, and maxPlainDepth how many levels down a comparison
+// or a key goes before it looks for a value that reaches itself.
+const (
+	visitBudget   = 1 << 20
+	maxPlainDepth = 1000
+)
 
 // containerPair identifies two slices or maps of one length under comparison.
 // Slices of one array may start alike and differ in length.
@@ -177,7 +182,7 @@ type containerPair struct {
 	length int
 }
 
-func (c *comparison) equal(a, b any) bool {
+func (c *comparison) equal(a, b any, depth int) bool {
 	// Strings are most of what a document holds.
 	if x, ok := a.(string); ok {
 		if y, ok := b.(string); ok {
@@ -194,11 +199,11 @@ func (c *comparison) equal(a, b any) bool {
 		if !ok || len(x) != len(y) {
 			return false
 		}
-		if c.settled(a, b) {
+		if c.settled(a, b, depth) {
 			return true
 		}
 		for i := range x {
-			if !c.equal(x[i], y[i]) {
+			if !c.equal(x[i], y[i], depth+1) {
 				return false
 			}
 		}
@@ -208,12 +213,12 @@ func (c *comparison) equal(a, b any) bool {
 		if !ok || len(x) != len(y) {
 			return false
 		}
-		if c.settled(a, b) {
+		if c.settled(a, b, depth) {
 			return true
 		}
 		for name, value := range x {
 			other, ok := y[name]
-			if !ok || !c.equal(value, other) {
+			if !ok || !c.equal(value, other, depth+1) {
 				return false
 			}
 		}
@@ -223,17 +228,17 @@ func (c *comparison) equal(a, b any) bool {
 	}
 	x, y := reflect.ValueOf(left), reflect.ValueOf(right)
 	if x.Kind() == reflect.Map && y.Kind() == reflect.Map && x.Type() == y.Type() && x.Len() == y.Len() {
-		return c.settled(a, b) || c.equalMaps(x, y)
+		return c.settled(a, b, depth) || c.equalMaps(x, y, depth+1)
 	}
 	return reflect.DeepEqual(left, right)
 }
 
 // equalMaps compares two maps of one type and length that JSON has no object for,
 // such as a map[any]any. Their keys match as Go values.
-func (c *comparison) equalMaps(x, y reflect.Value) bool {
+func (c *comparison) equalMaps(x, y reflect.Value, depth int) bool {
 	for iter := x.MapRange(); iter.Next(); {
 		other := y.MapIndex(iter.Key())
-		if !other.IsValid() || !c.equal(iter.Value().Interface(), other.Interface()) {
+		if !other.IsValid() || !c.equal(iter.Value().Interface(), other.Interface(), depth) {
 			return false
 		}
 	}
@@ -255,7 +260,7 @@ func (c *comparison) shape(v any) any {
 // are one container, or this comparison has met the pair before. The pair it met
 // is equal or the comparison ends in false where the difference is found, so
 // taking it as equal changes no answer.
-func (c *comparison) settled(a, b any) bool {
+func (c *comparison) settled(a, b any, depth int) bool {
 	x, y := reflect.ValueOf(a), reflect.ValueOf(b)
 	if !hasIdentity(x) || !hasIdentity(y) {
 		return false
@@ -265,14 +270,14 @@ func (c *comparison) settled(a, b any) bool {
 		return true
 	}
 	c.visits++
-	if c.visits <= visitBudget {
-		return false
+	if c.seen == nil {
+		if c.visits <= visitBudget && depth <= maxPlainDepth {
+			return false
+		}
+		c.seen = make(map[containerPair]struct{})
 	}
 	if _, met := c.seen[pair]; met {
 		return true
-	}
-	if c.seen == nil {
-		c.seen = make(map[containerPair]struct{})
 	}
 	c.seen[pair] = struct{}{}
 	return false
@@ -390,8 +395,12 @@ func wholeUint64(f float64) (uint64, bool) {
 	return uint64(f), true
 }
 
-// CompareNumbers orders a against b without rounding. ok is false when either is
-// not a number, or is NaN.
+// CompareNumbers orders a against b, two numbers of which one is written outside
+// the document the other comes from. Two integers compare exactly. When either is
+// a float64 both compare as float64 values, since a document's integer may have
+// been rounded on its way into one: the integer the document writes then still
+// equals the same integer written elsewhere. ok is false when either is not a
+// number, or is NaN.
 func CompareNumbers(a, b any) (order int, ok bool) {
 	x, ok := numberOf(a)
 	if !ok {
@@ -401,10 +410,76 @@ func CompareNumbers(a, b any) (order int, ok bool) {
 	if !ok {
 		return 0, false
 	}
-	if x.kind == y.kind {
-		return cmp.Or(cmp.Compare(x.i, y.i), cmp.Compare(x.u, y.u), cmp.Compare(x.f, y.f)), true
+	switch {
+	case x.kind == reflect.Float64 || y.kind == reflect.Float64:
+		return cmp.Compare(x.float(), y.float()), true
+	case x.kind == reflect.Int64 && y.kind == reflect.Int64:
+		return cmp.Compare(x.i, y.i), true
+	case x.kind == reflect.Int64 && x.i < 0:
+		return -1, true
+	case y.kind == reflect.Int64 && y.i < 0:
+		return 1, true
+	default:
+		return cmp.Compare(x.unsigned(), y.unsigned()), true
 	}
-	return x.exact().Cmp(y.exact()), true
+}
+
+// float returns n rounded to the nearest float64.
+func (n number) float() float64 {
+	switch n.kind {
+	case reflect.Int64:
+		return float64(n.i)
+	case reflect.Uint64:
+		return float64(n.u)
+	default:
+		return n.f
+	}
+}
+
+// unsigned returns n, an integer that is not negative, as a uint64.
+func (n number) unsigned() uint64 {
+	if n.kind == reflect.Int64 {
+		return uint64(n.i) //nolint:gosec // G115: n is not negative
+	}
+	return n.u
+}
+
+// Text returns v as fmt prints it, except that a number of any type that is an
+// integer is printed in digits: 1000000 is 1000000 whether it was read from YAML
+// as an int or from JSON as a float64, which fmt prints as 1e+06.
+func Text(v any) string {
+	return fmt.Sprint(integersAsIntegers(v))
+}
+
+// integersAsIntegers returns v with each whole float64 or json.Number in it, in
+// lists and maps too, as an integer type where one holds it.
+func integersAsIntegers(v any) any {
+	switch x := v.(type) {
+	case float32, float64, json.Number:
+		n, ok := numberOf(x)
+		if !ok || n.kind != reflect.Float64 {
+			break
+		}
+		if i, whole := wholeInt64(n.f); whole {
+			return i
+		}
+		if u, whole := wholeUint64(n.f); whole {
+			return u
+		}
+	case []any:
+		out := make([]any, len(x))
+		for i := range x {
+			out[i] = integersAsIntegers(x[i])
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for name, value := range x {
+			out[name] = integersAsIntegers(value)
+		}
+		return out
+	}
+	return v
 }
 
 // ExactNumber returns v without rounding, or nil when v is not a number. A
@@ -446,50 +521,91 @@ func (n number) appendKey(key []byte) []byte {
 	return strconv.AppendFloat(key, n.f, 'x', -1, 64)
 }
 
-// maxKeyDepth is how deep a value AppendJSONKey spells may nest. It ends the
-// spelling of a value that reaches itself, and is the same for two equal values.
-const maxKeyDepth = 1000
-
 // AppendJSONKey appends a spelling of v that two values share exactly when
 // JSONEqual holds, NaN apart, so a set of values is searched without comparing
 // every pair. ok is false when v is or holds a value with no such spelling (a
-// struct or a pointer, say) or nests past maxKeyDepth, and v then has to be
-// compared with JSONEqual. Two equal values give the same out and ok even then.
+// struct or a pointer, say) or reaches itself, and v then has to be compared with
+// JSONEqual. Two equal values have the same ok. What was appended before ok turned
+// false says nothing.
 func AppendJSONKey(key []byte, v any) (out []byte, ok bool) {
-	return appendJSONKey(key, v, maxKeyDepth)
+	return appendJSONKey(key, v, trail{next: maxPlainDepth})
 }
 
-func appendJSONKey(key []byte, v any, depth int) (out []byte, ok bool) {
+// trail finds a value that reaches itself on the way down through it, holding
+// only one container met above. At depth next that container is replaced by the
+// one there and next is doubled, so once a cycle has been entered and its length
+// is within next, the container held comes round again.
+type trail struct {
+	depth, next int
+	above       containerID
+}
+
+// containerID identifies a slice or a map.
+type containerID struct {
+	pointer uintptr
+	length  int
+}
+
+// enter returns the trail one container further down, and whether v is the
+// container held.
+func (t trail) enter(v any) (down trail, cyclic bool) {
+	t.depth++
+	if t.depth < maxPlainDepth {
+		return t, false
+	}
+	rv := reflect.ValueOf(v)
+	if !hasIdentity(rv) {
+		return t, false
+	}
+	id := containerID{pointer: rv.Pointer(), length: rv.Len()}
+	if id == t.above {
+		return t, true
+	}
+	if t.depth >= t.next {
+		t.above, t.next = id, 2*t.depth
+	}
+	return t, false
+}
+
+func appendJSONKey(key []byte, v any, t trail) (out []byte, ok bool) {
 	if n, ok := numberOf(v); ok {
 		return n.appendKey(key), true
-	}
-	if depth == 0 {
-		return key, false
 	}
 	switch x := JSONShape(v).(type) {
 	case string:
 		return strconv.AppendQuote(key, x), true
 	case []any:
+		t, cyclic := t.enter(v)
+		if cyclic {
+			return key, false
+		}
 		key = append(key, '[')
 		for _, item := range x {
-			if key, ok = appendJSONKey(key, item, depth-1); !ok {
+			if key, ok = appendJSONKey(key, item, t); !ok {
 				return key, false
 			}
 			key = append(key, ',')
 		}
 		return append(key, ']'), true
 	case map[string]any:
+		t, cyclic := t.enter(v)
+		if cyclic {
+			return key, false
+		}
 		key = append(key, '{')
 		for _, name := range slices.Sorted(maps.Keys(x)) {
 			key = append(strconv.AppendQuote(key, name), ':')
-			if key, ok = appendJSONKey(key, x[name], depth-1); !ok {
+			if key, ok = appendJSONKey(key, x[name], t); !ok {
 				return key, false
 			}
 			key = append(key, ',')
 		}
 		return append(key, '}'), true
-	case nil, bool, float32, float64, []byte, json.Number:
-		// A float reaching here is NaN, and a json.Number spells no number.
+	case json.Number:
+		// It spells no number, and may hold any text.
+		return strconv.AppendQuote(append(key, "json.Number:"...), string(x)), true
+	case nil, bool, float32, float64, []byte:
+		// A float reaching here is NaN.
 		return fmt.Appendf(key, "%T:%v", x, x), true
 	default:
 		return key, false

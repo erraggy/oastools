@@ -1767,7 +1767,7 @@ discrimination, or array encoding.
 Values (`enum`, `default`, `const`, `example`, `examples`, the numeric
 `exclusiveMinimum` and `exclusiveMaximum`, and extensions) are compared as JSON
 values, in shallow mode too for those it reads. A number equals the same number
-whichever format it was read from, without rounding, so these two schemas are one:
+whichever format it was read from, so these two schemas are one:
 
 ```yaml
 # levels.yaml
@@ -1779,6 +1779,14 @@ Level: {type: integer, enum: [1, 2, 3], default: 1}
 ```
 
 A number equals no string: `enum: [1]` and `enum: ["1"]` stay apart.
+
+An integer above 2^53 compares as the parse holds it, and a JSON parse rounds it
+to the nearest `float64` ([#612](https://github.com/erraggy/oastools/issues/612)):
+
+```yaml
+default: 9007199254740993   # from YAML: kept, and not equal to the same number from JSON
+default: 9007199254740992   # from YAML: equal to 9007199254740993 from JSON, which is read as this
+```
 
 ### Preserving Documentation During Deduplication
 

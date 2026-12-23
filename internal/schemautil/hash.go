@@ -543,10 +543,13 @@ func (h *SchemaHasher) writeString(hasher hash.Hash64, s string) {
 // writeValue writes a labeled value of any type, framed as writeLabeled frames
 // text. Values that are equal under equalutil.JSONEqual, which the comparison
 // after the hash asks, are written alike whatever Go types hold them. A value
-// with no key is written as the part AppendJSONKey spells, which two equal values
-// share, and the comparison tells it from the others.
+// with no key is written as one mark for all such values, which the comparison
+// then tells apart.
 func (h *SchemaHasher) writeValue(hasher hash.Hash64, label string, value any) {
-	h.value, _ = equalutil.AppendJSONKey(h.value[:0], value)
+	var ok bool
+	if h.value, ok = equalutil.AppendJSONKey(h.value[:0], value); !ok {
+		h.value = append(h.value[:0], "unkeyed"...)
+	}
 	h.key = append(append(h.key[:0], label...), ':')
 	h.key = append(strconv.AppendInt(h.key, int64(len(h.value)), 10), ':')
 	h.key = append(h.key, h.value...)
