@@ -24,6 +24,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser/internal/jsonhelpers"
 )
 
@@ -239,29 +240,29 @@ func marshalYAMLWithCallbackRefs[T any](alias *T, callbacks map[string]*Callback
 		return nil, err
 	}
 
-	var node yaml.Node
-	if err := node.Encode(alias); err != nil {
+	node, err := yamlutil.EncodeNode(alias)
+	if err != nil {
 		return nil, err
 	}
 	// An alias with nothing else to write encodes as a flow mapping, `{}`. It
 	// gains a `callbacks` key below and is written in block style.
 	node.Style &^= yaml.FlowStyle
-	entries := childValueNode(&node, yamlKeyCallbacks)
+	entries := childValueNode(node, yamlKeyCallbacks)
 	if entries == nil {
 		// Every entry is a reference, so the alias emitted no `callbacks` key.
 		entries = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		insertYAMLKey(&node, order(), yamlKeyCallbacks, entries)
+		insertYAMLKey(node, order(), yamlKeyCallbacks, entries)
 	}
 	for _, name := range slices.Sorted(maps.Keys(refs)) {
-		var value yaml.Node
-		if err := value.Encode(refs[name]); err != nil {
+		value, err := yamlutil.EncodeNode(refs[name])
+		if err != nil {
 			return nil, err
 		}
 		entries.Content = append(entries.Content,
 			&yaml.Node{Kind: yaml.ScalarNode, Tag: yamlTagStr, Value: name},
-			&value)
+			value)
 	}
-	return &node, nil
+	return node, nil
 }
 
 // splitJSONCallbackRefs returns the given JSON object with the reference-form

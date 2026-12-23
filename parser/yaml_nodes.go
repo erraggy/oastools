@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -100,8 +101,8 @@ func yamlEncodedMapping(out any) (*yaml.Node, error) {
 	if node, ok := out.(*yaml.Node); ok {
 		return node, nil
 	}
-	node := new(yaml.Node)
-	if err := node.Encode(out); err != nil {
+	node, err := yamlutil.EncodeNode(out)
+	if err != nil {
 		return nil, err
 	}
 	// A value with nothing to write encodes as a flow mapping, `{}`. It is

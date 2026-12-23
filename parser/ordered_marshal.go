@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -77,6 +78,11 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 // If PreserveOrder was not enabled, it falls back to standard YAML marshaling
 // which sorts map keys alphabetically.
 //
+// A string of several lines whose text begins with a space or a tab is written
+// with its indentation stated (`|4-`), so that it is read back as it was.
+// yaml.Marshal does not do so in every place, so calling it on Document can
+// write YAML that is refused or that holds another string.
+//
 // Example:
 //
 //	p := parser.New()
@@ -86,7 +92,7 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 func (pr *ParseResult) MarshalOrderedYAML() ([]byte, error) {
 	if pr.sourceNode == nil {
 		// Fall back to standard marshaling if order not preserved
-		return yaml.Marshal(pr.Document)
+		return yamlutil.Marshal(pr.Document)
 	}
 
 	// Build an ordered node from typed data using source order
@@ -94,7 +100,7 @@ func (pr *ParseResult) MarshalOrderedYAML() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(orderedNode)
+	return yamlutil.Marshal(orderedNode)
 }
 
 // HasPreservedOrder returns true if this ParseResult has preserved

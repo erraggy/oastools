@@ -10,9 +10,9 @@ import (
 	"slices"
 
 	oastools "github.com/erraggy/oastools"
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/joiner"
 	"github.com/erraggy/oastools/parser"
-	"go.yaml.in/yaml/v4"
 )
 
 // Output format constants
@@ -68,7 +68,7 @@ func OutputStructured(data any, format string) error {
 	case FormatJSON:
 		bytes, err = json.MarshalIndent(data, "", "  ")
 	case FormatYAML:
-		bytes, err = yaml.Marshal(data)
+		bytes, err = yamlutil.Marshal(data)
 	default:
 		return fmt.Errorf("invalid format for structured output: %s", format)
 	}
@@ -208,7 +208,7 @@ func MarshalDocument(doc any, format parser.SourceFormat) ([]byte, error) {
 	if format == parser.SourceFormatJSON {
 		return json.MarshalIndent(doc, "", "  ")
 	}
-	return yaml.Marshal(doc)
+	return yamlutil.Marshal(doc)
 }
 
 // FormatSpecPath returns a display-friendly path for the specification.

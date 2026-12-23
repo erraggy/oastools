@@ -830,6 +830,19 @@ When `PreserveOrder` is not enabled (or for programmatically constructed documen
 
 This ensures deterministic output in all cases, just without preserving the original order.
 
+### Text With an Indented First Line
+
+`MarshalOrderedYAML` can write any string, with or without `PreserveOrder`. A string of several lines whose text begins with a space or a tab needs its indentation width in the header of the block:
+
+```yaml
+description: |4-
+
+      an indented first line
+    and a second one
+```
+
+`yaml.Marshal(result.Document)` leaves that width out here, and the string is then read back without its indentation or refused, so use `MarshalOrderedYAML` to write a document.
+
 ### Memory Overhead
 
 Enabling `PreserveOrder` stores an additional `*yaml.Node` tree in the `ParseResult`. For typical API specs:

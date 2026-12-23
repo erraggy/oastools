@@ -354,7 +354,7 @@ if result.HasCriticalIssues() {
     }
 }
 
-data, _ := yaml.Marshal(result.Document)
+data, _ := result.ToParseResult().MarshalOrderedYAML()
 os.WriteFile("swagger.yaml", data, 0644)
 ```
 
@@ -409,7 +409,7 @@ for _, file := range files {
 
     // Write output with matching extension
     outFile := strings.TrimSuffix(file, ".yaml") + "-v3.yaml"
-    data, _ := yaml.Marshal(result.Document)
+    data, _ := result.ToParseResult().MarshalOrderedYAML()
     os.WriteFile(outFile, data, 0644)
 
     fmt.Printf("Converted %s: %d warnings, %d critical\n",
@@ -1019,7 +1019,7 @@ result, _ := converter.ConvertWithOptions(
     converter.WithFilePath("api.yaml"),
     converter.WithTargetVersion("2.0"),
 )
-data, _ := yaml.Marshal(result.Document)
+data, _ := result.ToParseResult().MarshalOrderedYAML()
 os.WriteFile("swagger.yaml", data, 0644)
 // Webhooks, callbacks, links silently dropped!
 ```

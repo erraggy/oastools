@@ -735,7 +735,6 @@ for _, issue := range result.Issues {
 import (
     "os"
     "encoding/json"
-    "go.yaml.in/yaml/v4"
 )
 
 result, err := converter.ConvertWithOptions(
@@ -748,7 +747,7 @@ var output []byte
 if result.SourceFormat == parser.SourceFormatJSON {
     output, _ = json.MarshalIndent(result.Document, "", "  ")
 } else {
-    output, _ = yaml.Marshal(result.Document)
+    output, _ = result.ToParseResult().MarshalOrderedYAML()
 }
 
 os.WriteFile("openapi.yaml", output, 0600)
@@ -1460,14 +1459,11 @@ spec := builder.New(parser.OASVersion300).
         builder.WithResponse(http.StatusBadRequest, Error{}),
     )
 
-// Build the document
-doc, err := spec.BuildOAS3()
+// Build the document as YAML (or as JSON with MarshalJSON)
+data, err := spec.MarshalYAML()
 if err != nil {
     log.Fatal(err)
 }
-
-// Convert to YAML/JSON
-data, _ := yaml.Marshal(doc)
 fmt.Println(string(data))
 ```
 

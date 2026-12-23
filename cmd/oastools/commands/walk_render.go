@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"go.yaml.in/yaml/v4"
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // RenderSummaryTable renders a table of results.
@@ -87,7 +87,7 @@ func RenderDetail(w io.Writer, node any, format string) error {
 	case FormatJSON:
 		data, err = json.MarshalIndent(node, "", "  ")
 	case FormatYAML, FormatText:
-		data, err = yaml.Marshal(node)
+		data, err = yamlutil.Marshal(node)
 	default:
 		return fmt.Errorf("unsupported format: %s", format)
 	}

@@ -1,4 +1,8 @@
-// Package yamlutil reads YAML that comes from outside the process.
+// Package yamlutil reads YAML that comes from outside the process, and writes
+// YAML that is read back as it was.
+//
+// Marshal and EncodeNode correct the block scalars the YAML library writes with
+// an indentation that a reader mistakes.
 //
 // The YAML library compares every pair of keys in a mapping and builds an error
 // for each pair that matches, so the cost of a mapping grows with the square of
