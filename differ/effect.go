@@ -4,6 +4,7 @@ import (
 	"math/big"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -112,8 +113,124 @@ func accepted(value any) int {
 	return acceptedSome
 }
 
-// isClosed reports whether a schema refuses every property it does not define.
-func isClosed(schema *parser.Schema) bool {
-	return len(schema.PatternProperties) == 0 && schema.AdditionalProperties != nil &&
-		accepted(schema.AdditionalProperties) == acceptedNone
+// coversAll reports that a schema-or-bool value is known to accept every value
+// another one does: it accepts anything, the other nothing, or the two are written
+// alike but for annotations. False is also the answer where that is not worked out.
+func coversAll(general, other any) bool {
+	if accepted(general) == acceptedAll || accepted(other) == acceptedNone {
+		return true
+	}
+	a, isSchema := general.(*parser.Schema)
+	b, otherIsSchema := other.(*parser.Schema)
+	if !isSchema || !otherIsSchema || b == nil {
+		return false
+	}
+	// Equals reads an empty enum, which allows nothing, as none written. Only one
+	// written directly in either schema is told apart here.
+	rules, otherRules := withoutAnnotations(a), withoutAnnotations(b)
+	return (a.Enum == nil) == (b.Enum == nil) && rules.Equals(&otherRules)
+}
+
+// additionalEffect returns the effect of replacing one value of items,
+// additionalItems or additionalProperties by another. Where the keyword is absent
+// the unevaluated one beside it governs what it would have, so adding the keyword
+// can let through what that refused, and removing it the reverse.
+func additionalEffect(before, after, unevaluatedBefore, unevaluatedAfter any) effect {
+	change := acceptedEffect(before, after)
+	if before == nil && !coversAll(unevaluatedBefore, after) {
+		change |= widened
+	}
+	if after == nil && !coversAll(unevaluatedAfter, before) {
+		change |= narrowed
+	}
+	return change
+}
+
+// undefinedPropertyTakes reports that a schema whose properties leave out a name
+// is known to accept under it every value the given property schema accepts. What
+// it asks of such a value is in its patternProperties and then, unless one of them
+// matches, in additionalProperties or unevaluatedProperties. An entry of
+// patternProperties the defining schema holds too was asked of the value already.
+func undefinedPropertyTakes(schema *parser.Schema, name string, property *parser.Schema, defining *parser.Schema) bool {
+	matched := false
+	for pattern, rule := range schema.PatternProperties {
+		matches, known := plainPatternMatches(pattern, name)
+		if known && !matches {
+			continue
+		}
+		shared, isShared := defining.PatternProperties[pattern]
+		if !coversAll(rule, property) && (!isShared || !coversAll(rule, shared)) {
+			return false
+		}
+		matched = matched || matches
+	}
+	rest := schema.AdditionalProperties
+	if rest == nil {
+		rest = schema.UnevaluatedProperties
+	}
+	return matched || coversAll(rest, property)
+}
+
+// plainPatternMatches reports whether a pattern of letters, digits, "_" and "-",
+// anchored by "^" or "$" or not, matches a name. known is false for any other
+// pattern: it is an ECMA-262 one, which Go's regexp can read differently.
+func plainPatternMatches(pattern, name string) (matches, known bool) {
+	text, atStart := strings.CutPrefix(pattern, "^")
+	text, atEnd := strings.CutSuffix(text, "$")
+	for _, r := range text {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' {
+			return false, false
+		}
+	}
+	switch {
+	case atStart && atEnd:
+		return name == text, true
+	case atStart:
+		return strings.HasPrefix(name, text), true
+	case atEnd:
+		return strings.HasSuffix(name, text), true
+	}
+	return strings.Contains(name, text), true
+}
+
+// restOfItems returns what a schema asks of the elements after its prefixItems, or
+// after the last one of an OAS 2.0 tuple.
+func restOfItems(schema *parser.Schema) any {
+	_, isTuple := schema.Items.([]*parser.Schema)
+	switch {
+	case schema.Items != nil && !isTuple:
+		return schema.Items
+	case isTuple && schema.AdditionalItems != nil:
+		return schema.AdditionalItems
+	}
+	return schema.UnevaluatedItems
+}
+
+// elementRemoved grades the removal of tuple positions, given what the target asks
+// of the elements that stood there.
+func (d *Differ) elementRemoved(rest any, elements ...*parser.Schema) Severity {
+	return d.elementSeverity(narrowed, SeverityWarning, rest, elements)
+}
+
+// elementAdded grades the addition of tuple positions, given what the source asked
+// of the elements that stand there.
+func (d *Differ) elementAdded(rest any, elements ...*parser.Schema) Severity {
+	return d.elementSeverity(widened, SeverityInfo, rest, elements)
+}
+
+func (d *Differ) elementSeverity(change effect, harmless Severity, rest any, elements []*parser.Schema) Severity {
+	if slices.ContainsFunc(elements, func(element *parser.Schema) bool { return !coversAll(rest, element) }) {
+		return d.grade(change, SeverityError, harmless)
+	}
+	return harmless
+}
+
+// additionalSeverity grades a change to additionalProperties, additionalItems,
+// unevaluatedProperties or unevaluatedItems. One that only refuses more is
+// SeverityInfo where it is harmless.
+func (d *Differ) additionalSeverity(change effect, harmless Severity) Severity {
+	if change == narrowed {
+		harmless = SeverityInfo
+	}
+	return d.grade(change, SeverityError, harmless)
 }

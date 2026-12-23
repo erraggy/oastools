@@ -44,8 +44,9 @@ type BreakingChangeRule struct {
 // Not every rule is applied yet. The rules that take effect are each group's
 // Added and Removed, Operation.OperationIDModified and Extension.Modified; the
 // others match no change. An Added or Removed rule applies to every change of
-// that type in its group, so Schema.Removed also covers removed properties and
-// required list entries.
+// that type in its group, so Schema.Removed also covers removed properties, enum
+// values and required list entries. Enum changes are in the schema group wherever
+// they stand, a parameter's included.
 type BreakingRulesConfig struct {
 	// Operation configures rules for operation-level changes
 	Operation *OperationRules

@@ -105,12 +105,20 @@ func (d *Differ) schemaRefs() refKind[parser.Schema] {
 // constrainsBesideRef reports whether a schema writes beside its $ref anything
 // but annotations and extensions.
 func constrainsBesideRef(schema *parser.Schema) bool {
+	rest := withoutAnnotations(schema)
+	rest.Ref, rest.Extra = "", nil
+	return !reflect.ValueOf(rest).IsZero()
+}
+
+// withoutAnnotations returns a shallow copy of a schema without the keywords that
+// say nothing about which values it accepts. Extensions stay, since x-nullable does.
+func withoutAnnotations(schema *parser.Schema) parser.Schema {
 	rest := *schema
-	rest.Ref, rest.Title, rest.Description, rest.Comment = "", "", "", ""
+	rest.Title, rest.Description, rest.Comment = "", "", ""
 	rest.Default, rest.Example, rest.Examples = nil, nil, nil
 	rest.Deprecated, rest.ReadOnly, rest.WriteOnly = false, false, false
-	rest.ExternalDocs, rest.XML, rest.Extra = nil, nil, nil
-	return !reflect.ValueOf(rest).IsZero()
+	rest.ExternalDocs, rest.XML = nil, nil
+	return rest
 }
 
 // annotatedSchema returns target with the annotations and extensions of layers,

@@ -356,7 +356,7 @@ func TestDiffSchemaPrefixItems(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaPrefixItemsUnified(tt.source, tt.target, "schema", visited, result)
+			d.diffSchemaPrefixItemsUnified(&parser.Schema{PrefixItems: tt.source}, &parser.Schema{PrefixItems: tt.target}, "schema", visited, result)
 
 			assert.Len(t, result.Changes, tt.expectChanges)
 		})

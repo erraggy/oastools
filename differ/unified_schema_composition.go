@@ -251,6 +251,7 @@ func (d *Differ) diffSchemaUnevaluatedItemsUnified(source, target any, path stri
 // which differs from additionalProperties in the removed branch: that field
 // downgrades to SeverityInfo when the source is false, and these do not.
 func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, path, fieldName string, visited *schemaVisited, result *DiffResult) {
+	change := func() effect { return acceptedEffect(source, target) }
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
 	fieldPath := path + "." + fieldName
@@ -278,14 +279,14 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, path, fieldNam
 	// Added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, fieldPath, ChangeTypeAdded, CategorySchema,
-			d.grade(acceptedEffect(nil, target), SeverityError, SeverityInfo), nil, target, fmt.Sprintf("%s constraint added", fieldName))
+			d.additionalSeverity(change(), SeverityInfo), nil, target, fmt.Sprintf("%s constraint added", fieldName))
 		return
 	}
 
 	// Removed
 	if sourceType != schemaOrBoolNil && targetType == schemaOrBoolNil {
 		d.addChange(result, fieldPath, ChangeTypeRemoved, CategorySchema,
-			d.grade(acceptedEffect(source, nil), SeverityError, SeverityWarning), source, nil, fmt.Sprintf("%s constraint removed", fieldName))
+			d.additionalSeverity(change(), SeverityWarning), source, nil, fmt.Sprintf("%s constraint removed", fieldName))
 		return
 	}
 
@@ -295,7 +296,7 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, path, fieldNam
 			return
 		}
 		d.addChange(result, fieldPath, ChangeTypeModified, CategorySchema,
-			d.grade(acceptedEffect(source, target), SeverityError, SeverityWarning), source, target, shapeChangeMessage(fieldName, sourceType, targetType))
+			d.additionalSeverity(change(), SeverityWarning), source, target, shapeChangeMessage(fieldName, sourceType, targetType))
 		return
 	}
 
@@ -304,11 +305,11 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, path, fieldNam
 	case schemaOrBoolSchema:
 		d.diffSchemaRecursiveUnified(source.(*parser.Schema), target.(*parser.Schema), fieldPath, visited, result)
 	case schemaOrBoolTuple:
-		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), fieldPath, fieldName, visited, result)
+		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), nil, nil, fieldPath, fieldName, visited, result)
 	case schemaOrBoolBool:
 		if source.(bool) != target.(bool) {
 			d.addChange(result, fieldPath, ChangeTypeModified, CategorySchema,
-				d.grade(acceptedEffect(source, target), SeverityError, SeverityInfo), source, target, fmt.Sprintf("%s changed from %v to %v", fieldName, source, target))
+				d.additionalSeverity(change(), SeverityInfo), source, target, fmt.Sprintf("%s changed from %v to %v", fieldName, source, target))
 		}
 	case schemaOrBoolNil, schemaOrBoolUnknown:
 		// Already handled above
@@ -363,9 +364,11 @@ func (d *Differ) diffSchemaContentFieldsUnified(source, target *parser.Schema, p
 }
 
 // diffSchemaPrefixItemsUnified compares prefixItems arrays (JSON Schema 2020-12).
-// Whether an entry more or less accepts more depends on items, which is not read,
-// so neither depends on the direction.
-func (d *Differ) diffSchemaPrefixItemsUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+// What the elements after them have to satisfy says whether an entry more lets a
+// value through and an entry less refuses one.
+func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+	source, target := sourceSchema.PrefixItems, targetSchema.PrefixItems
+	sourceRest, targetRest := restOfItems(sourceSchema), restOfItems(targetSchema)
 	prefixPath := path + ".prefixItems"
 
 	// Both nil/empty
@@ -376,14 +379,14 @@ func (d *Differ) diffSchemaPrefixItemsUnified(source, target []*parser.Schema, p
 	// Added
 	if len(source) == 0 && len(target) > 0 {
 		d.addChange(result, prefixPath, ChangeTypeAdded, CategorySchema,
-			SeverityInfo, nil, target, "prefixItems added")
+			d.elementAdded(sourceRest, target...), nil, target, "prefixItems added")
 		return
 	}
 
 	// Removed
 	if len(source) > 0 && len(target) == 0 {
 		d.addChange(result, prefixPath, ChangeTypeRemoved, CategorySchema,
-			SeverityWarning, source, nil, "prefixItems removed")
+			d.elementRemoved(targetRest, source...), source, nil, "prefixItems removed")
 		return
 	}
 
@@ -394,10 +397,10 @@ func (d *Differ) diffSchemaPrefixItemsUnified(source, target []*parser.Schema, p
 		itemPath := fmt.Sprintf("%s[%d]", prefixPath, i)
 		if i >= len(source) {
 			d.addChange(result, itemPath, ChangeTypeAdded, CategorySchema,
-				SeverityInfo, nil, target[i], "prefixItem added")
+				d.elementAdded(sourceRest, target[i]), nil, target[i], "prefixItem added")
 		} else if i >= len(target) {
 			d.addChange(result, itemPath, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, source[i], nil, "prefixItem removed")
+				d.elementRemoved(targetRest, source[i]), source[i], nil, "prefixItem removed")
 		} else {
 			d.diffSchemaRecursiveUnified(source[i], target[i], itemPath, visited, result)
 		}
