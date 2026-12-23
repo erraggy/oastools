@@ -124,6 +124,15 @@ func (x *PathItem) decodeFromMap(m map[string]any)      {}
 func (x *Response) decodeFromMap(m map[string]any)      {}
 func (x *Discriminator) decodeFromMap(m map[string]any) {}
 func (x *Reference) decodeFromMap(m map[string]any)     {}
+func (x *Server) decodeFromMap(m map[string]any) {}
+func (x *Tag) decodeFromMap(m map[string]any) {}
+func (x *MediaType) decodeFromMap(m map[string]any) {}
+func (x *Encoding) decodeFromMap(m map[string]any) {}
+func (x *Example) decodeFromMap(m map[string]any) {}
+func (x *SecurityScheme) decodeFromMap(m map[string]any) {}
+func (x *OAuthFlows) decodeFromMap(m map[string]any) {}
+func (x *OAuthFlow) decodeFromMap(m map[string]any) {}
+func (x *XML) decodeFromMap(m map[string]any) {}
 
 func checkSchema(m map[string]any, f *faults) {}
 func checkPathItem(m map[string]any, f *faults) {}
@@ -133,6 +142,15 @@ func checkReference(m map[string]any, f *faults) {}
 func checkServerVariable(m map[string]any, f *faults) {}
 func checkOAS2Document(m map[string]any, f *faults) {}
 func checkOAS3Document(m map[string]any, f *faults) {}
+func checkServer(m map[string]any, f *faults) {}
+func checkTag(m map[string]any, f *faults) {}
+func checkMediaType(m map[string]any, f *faults) {}
+func checkEncoding(m map[string]any, f *faults) {}
+func checkExample(m map[string]any, f *faults) {}
+func checkSecurityScheme(m map[string]any, f *faults) {}
+func checkOAuthFlows(m map[string]any, f *faults) {}
+func checkOAuthFlow(m map[string]any, f *faults) {}
+func checkXML(m map[string]any, f *faults) {}
 `)
 
 	stub = append(stub, declaresStubs(parserDir, filepath.Base(outputPath))...)
