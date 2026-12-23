@@ -1,6 +1,7 @@
 package validator
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,19 +50,32 @@ components:
     Number: {type: [string, 5]}
     List: {type: [[string]]}
     Three: {type: [string, "null", integer]}
+    Twice: {type: [string, string]}
+    TwiceOrNull: {type: [string, "null", string, "null"]}
+    OnlyNull: {type: ["null"]}
+    OnlyUnquoted: {type: [null]}
     C: {type: string, nullable: true}
 `
 	message := func(list, rest string) string {
 		return `"type" is the list ` + list + `, which OpenAPI 3.0 does not support; it takes the name of one type` + rest
 	}
-	const useNullable, useAnyOf = ` Use "nullable: true" to admit null.`, ` Use "anyOf" for several types.`
+	const (
+		useNullable = ` Use "nullable: true" beside the type to admit null.`
+		useAnyOf    = ` Use "anyOf" for several types.`
+		useBoth     = ` Use "anyOf" for several types, with "nullable: true" beside one of them to admit null.`
+		useEnum     = ` Use "enum: [null]" to admit null alone.`
+	)
 	want := map[string]string{
 		"components.schemas.A.type":                                                    message(`["string","null"]`, "."+useNullable),
 		"components.schemas.B.items.type":                                              message("[]", "."),
 		"components.schemas.Unquoted.type":                                             message(`["string",null]`, ", and null is not one."+useNullable),
 		"components.schemas.Number.type":                                               message(`["string",5]`, ", and 5 is not one."),
 		"components.schemas.List.type":                                                 message(`[["string"]]`, `, and ["string"] is not one.`),
-		"components.schemas.Three.type":                                                message(`["string","null","integer"]`, "."+useNullable+useAnyOf),
+		"components.schemas.Three.type":                                                message(`["string","null","integer"]`, "."+useBoth),
+		"components.schemas.Twice.type":                                                message(`["string","string"]`, "."),
+		"components.schemas.TwiceOrNull.type":                                          message(`["string","null","string","null"]`, "."+useNullable),
+		"components.schemas.OnlyNull.type":                                             message(`["null"]`, "."+useEnum),
+		"components.schemas.OnlyUnquoted.type":                                         message(`[null]`, ", and null is not one."+useEnum),
 		"paths./p.get.parameters[0].schema.type":                                       message(`["string"]`, "."),
 		"paths./p.get.responses.200.content.application/json.schema.properties.p.type": message(`["string","integer"]`, "."+useAnyOf),
 	}
@@ -74,6 +88,41 @@ components:
 			}
 			assert.Equal(t, want, got)
 		})
+	}
+}
+
+// The nullable of OAS 3.0 says nothing without a type beside it, so it is not what
+// stands for null alone.
+func TestNullTypeAtOAS30SaysWhatAdmitsNull(t *testing.T) {
+	found := typeErrors(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: "null"}
+`)
+	require.Len(t, found, 1)
+	assert.Equal(t, "components.schemas.A", found[0].Path)
+	assert.Equal(t, `"null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "enum: [null]" to admit null alone, or "nullable: true" beside one of those types to admit null as well.`, found[0].Message)
+}
+
+// A list that a document repeats by alias is cut in the error at each use.
+func TestLongTypeListCutAtOAS30(t *testing.T) {
+	long := strings.Repeat("a", 50_000)
+	found := typeErrors(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+x-t: &t `+long+`
+components:
+  schemas:
+    A: {type: [*t]}
+    B: {type: [*t]}
+`)
+	require.Len(t, found, 2)
+	list := `["` + long[:198] + "... (cut from a list of 1)"
+	for _, e := range found {
+		assert.Equal(t, `"type" is the list `+list+`, which OpenAPI 3.0 does not support; it takes the name of one type.`, e.Message)
+		assert.Equal(t, list, e.Value)
 	}
 }
 
