@@ -65,7 +65,9 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 		if !refHasEntryPointOrigin(poolPrefix, collector.Refs, ref) {
 			continue
 		}
-		names = appendSchemaNames(names[:0], ref, prefix)
+		// The collector lists a discriminator's values beside the $refs, and one
+		// may be a bare schema name.
+		names = appendDiscriminatorTargetNames(names[:0], ref, prefix)
 		for _, name := range names {
 			if _, exists := schemas[name]; exists && !referenced[name] {
 				referenced[name] = true

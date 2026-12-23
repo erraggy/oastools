@@ -1227,3 +1227,35 @@ func TestRefCollector_CollectRefsFromMap_AllPaths(t *testing.T) {
 		})
 	}
 }
+
+// A discriminator outside every component may name its schema by the bare name,
+// in a mapping and in a defaultMapping.
+func TestPruneKeepsABareDiscriminatorTargetOfAnOperation(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                discriminator: {propertyName: kind, mapping: {c: Cat}, defaultMapping: Dog}
+components:
+  schemas:
+    Cat: {type: object}
+    Dog: {type: object}
+    Unused: {type: object}
+`)))
+	require.NoError(t, err)
+	result, err := FixWithOptions(WithParsed(*parsed), WithEnabledFixes(FixTypePrunedUnusedSchema))
+	require.NoError(t, err)
+	doc := result.Document.(*parser.OAS3Document)
+	assert.Len(t, doc.Components.Schemas, 2)
+	assert.Contains(t, doc.Components.Schemas, "Cat")
+	assert.Contains(t, doc.Components.Schemas, "Dog")
+}
