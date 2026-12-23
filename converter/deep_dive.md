@@ -1398,7 +1398,7 @@ Note: Conversion issues are converted to string warnings in the resulting ParseR
 
 4. **Use overlays for fixes** - Pre/post conversion overlays can address gaps that the converter cannot handle automatically.
 
-5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, or marshal `result.Document` directly to maintain output consistency.
+5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, and write YAML with `result.ToParseResult().MarshalOrderedYAML()`. `yaml.Marshal(result.Document)` can write a string whose text begins with a space or a tab so that it is refused or read back as another string, with no error.
 
 6. **Test round-trip conversions** - If you need bidirectional compatibility, test converting A->B->A and verify the result.
 

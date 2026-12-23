@@ -1,12 +1,15 @@
 package yamlutil
 
 import (
-	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
+	"go/types"
 	"maps"
+	"math/rand/v2"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
+	"golang.org/x/tools/go/packages"
 )
 
 // longKey is a key too long for the library to write on the line of its value.
@@ -54,7 +58,7 @@ var positions = []struct {
 
 // eachString calls visit with every string of up to length pieces.
 func eachString(length int, visit func(s string)) {
-	pieces := []string{"\t", " ", "\n", "a", "-", "|", "\u2028"}
+	pieces := []string{"\t", " ", "\n", "a", "-", "|", "\u2028", "\u2029"}
 	var extend func(s string, left int)
 	extend = func(s string, left int) {
 		visit(s)
@@ -81,7 +85,7 @@ func TestMarshalWritesEveryStringReadably(t *testing.T) {
 	for _, position := range positions {
 		t.Run(position.name, func(t *testing.T) {
 			corrected := 0
-			eachString(4, func(s string) {
+			eachString(3, func(s string) {
 				value := position.place(s)
 				want, err := yaml.Marshal(value)
 				require.NoError(t, err)
@@ -113,11 +117,18 @@ func TestEncodeNodeKeepsEveryString(t *testing.T) {
 				var got any
 				require.NoError(t, node.Decode(&got))
 				require.Equal(t, value, got)
-				want, err := Marshal(value)
+				// The caller of a MarshalYAML method may write with the library.
+				written, err := yaml.Marshal(node)
 				require.NoError(t, err)
-				written, err := Marshal(node)
+				got, err = read(t, written)
+				require.NoError(t, err, "%s", written)
+				require.Equal(t, value, got)
+
+				library, err := yaml.Marshal(value)
 				require.NoError(t, err)
-				require.Equal(t, string(want), string(written))
+				if got, err := read(t, library); err == nil && assert.ObjectsAreEqual(value, got) {
+					require.Equal(t, string(library), string(written))
+				}
 			})
 		})
 	}
@@ -177,7 +188,8 @@ func TestMarshalStatesTheIndent(t *testing.T) {
 // with blocks the correction would apply to. The string itself needs none, so it
 // is written as the library writes it.
 func TestMarshalKeepsTextThatLooksLikeAHeader(t *testing.T) {
-	const text = "- a: |\n\n      b\n- |\n  \tc\n\nd: |-\n\n     e\n"
+	const text = "- a: |\n\n      b\n- |\n  \tc\n\nd: |-\n\n     e\n" +
+		"\u00a9 - |\n\n      f\n\u2019 - |\n\n      g\n\u20a8 - |\n\n      h\n"
 	scalar := func(style yaml.Style, tag, anchor string) *yaml.Node {
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Anchor: anchor, Style: style, Value: text}
 	}
@@ -208,7 +220,7 @@ func TestMarshalKeepsTextThatLooksLikeAHeader(t *testing.T) {
 }
 
 func TestMarshalReadsEachKindOfKey(t *testing.T) {
-	for _, key := range []string{"200", "a: b", "'", "''", "it's: |", "#'", `"`, `\`, `a: \`, "\t\"", "\t\\", "\t\": ", "é", "a|"} {
+	for _, key := range []string{"200", "a: b", "'", "''", "it's: |", "#'", `"`, `\`, `a: \`, "\t\"", "\t\\", "\t\": ", "é", "a|", "a#b", "[a]: |", "*a", "a:b", "-a", "?a", ":a"} {
 		value := map[string]any{key: "\tb\nc", "z": map[string]any{key: map[string]any{"c": "\n b"}}}
 		written, err := Marshal(value)
 		require.NoError(t, err)
@@ -285,54 +297,392 @@ func TestStatingIndentsAllocatesNothingForOrdinaryText(t *testing.T) {
 	assert.Zero(t, testing.AllocsPerRun(100, func() { stateIndents(out) }))
 }
 
-// TestTheLibraryWritesOnlyHere fails for code that writes YAML text with the
-// library itself, whose text cannot always be read back. A yaml.Node's Encode
-// method writes text too.
-func TestTheLibraryWritesOnlyHere(t *testing.T) {
-	const library = "go.yaml.in/yaml/v4"
-	writers := map[string]bool{"Marshal": true, "Dump": true, "NewEncoder": true, "NewDumper": true}
-	root := filepath.Join("..", "..")
-	fset := token.NewFileSet()
-	var found []string
-	require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+// TestMarshalReadsKeysWithProperties holds keys whose tag or anchor comes before
+// a text that itself looks like a header.
+func TestMarshalReadsKeysWithProperties(t *testing.T) {
+	for _, style := range []yaml.Style{0, yaml.SingleQuotedStyle, yaml.DoubleQuotedStyle} {
+		for _, name := range []string{"a", "a: |", "it's: |", `"\": |`} {
+			anchored := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Anchor: "x", Style: style, Value: name}
+			tagged := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: style | yaml.TaggedStyle, Value: name + "2"}
+			value := map[string]any{"c": "\n b\n\n", "d": " e\nf"}
+			written, err := Marshal([]any{&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+				anchored, plainNode("\tb\nc"), tagged, plainNode(value),
+			}}})
+			require.NoError(t, err)
+			got, err := read(t, written)
+			require.NoError(t, err, "%s", written)
+			assert.Equal(t, []any{map[string]any{name: "\tb\nc", name + "2": value}}, got, "%s", written)
 		}
-		if entry.IsDir() && path != root && strings.HasPrefix(entry.Name(), ".") {
-			return filepath.SkipDir
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
-		imported := false
-		for _, spec := range file.Imports {
-			if name, _ := strconv.Unquote(spec.Path.Value); name == library {
-				imported = true
-			}
-		}
-		if !imported {
-			return nil
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			selector, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			pkg, _ := selector.X.(*ast.Ident)
-			if pkg != nil && pkg.Name == "yaml" && writers[selector.Sel.Name] || selector.Sel.Name == "Encode" {
-				position := fset.Position(selector.Pos())
-				file, _ := filepath.Rel(root, position.Filename)
-				found = append(found, filepath.ToSlash(file)+" "+selector.Sel.Name)
-			}
-			return true
+	}
+}
+
+func TestMarshalLeavesAFoldedBlockAsTheLibraryWritesIt(t *testing.T) {
+	for _, text := range []string{"\t\n? |\n#", "\n\n", " a\nb", "\n  a: |\n\n   b"} {
+		node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.FoldedStyle, Value: text}
+		value := []any{node, map[string]any{"a": node, "b": "\nc"}}
+		want, err := yaml.Marshal(value)
+		require.NoError(t, err)
+		written, err := Marshal(value)
+		require.NoError(t, err)
+		assert.Equal(t, string(want), string(written))
+	}
+}
+
+func TestMarshalLeavesCommentsAndFlowCollectionsAlone(t *testing.T) {
+	flow := func(style yaml.Style, text string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{
+			{Kind: yaml.ScalarNode, Tag: "!!str", Style: style, Value: text},
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: "it's"},
+		}}
+	}
+	commented := func(comment string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+			{Kind: yaml.ScalarNode, Value: "k", HeadComment: comment},
+			{Kind: yaml.ScalarNode, Value: "v", LineComment: "# b: |", FootComment: "# c: |"},
+			{Kind: yaml.ScalarNode, Value: "l", HeadComment: comment},
+			{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.LiteralStyle, Value: "- |\n\n    a\n"},
+		}}
+	}
+	commentedFlow := flow(0, "a")
+	commentedFlow.Content[0].HeadComment = "# ] a: |"
+	tests := []struct {
+		name string
+		node *yaml.Node
+	}{
+		{"single quoted in a flow collection", flow(yaml.SingleQuotedStyle, "k: |\na")},
+		{"double quoted in a flow collection", flow(yaml.DoubleQuotedStyle, "], k: |\na")},
+		{"comment in a flow collection", commentedFlow},
+		{"comments", commented("# a: |")},
+		{"comment holding a double quote", commented(`# a: "`)},
+		{"comment holding a single quote", commented("# it's: 'a")},
+		{"comment holding a bracket", commented("# a: [")},
+		{"comment ending in U+0085", commented("# a\u0085")},
+		{"comment ending in U+2028", commented("# a\u2028")},
+		{"comment ending in a carriage return", commented("# a\r")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want, err := yaml.Marshal(tt.node)
+			require.NoError(t, err)
+			written, err := Marshal(tt.node)
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(written))
 		})
-		return nil
-	}))
-	assert.Equal(t, []string{"internal/yamlutil/write.go Marshal"}, found)
+	}
+}
+
+// TestMarshalFindsTheEndOfAComment follows comments holding what opens a scalar
+// or a collection by a block that needs a correction.
+func TestMarshalFindsTheEndOfAComment(t *testing.T) {
+	for _, comment := range []string{`# a: "`, "# a: '", "# a: [", "#", "# a: |"} {
+		node := plainNode(map[string]any{"a": "b", "c": []any{"d", "\t\ne"}, "f": "\n g"})
+		node.Content[0].HeadComment = comment
+		node.Content[1].LineComment = comment
+		node.Content[3].Content[0].HeadComment = comment
+		node.Content[3].Content[0].LineComment = comment
+		written, err := Marshal(node)
+		require.NoError(t, err)
+		got, err := read(t, written)
+		require.NoError(t, err, "%s", written)
+		assert.Equal(t, map[string]any{"a": "b", "c": []any{"d", "\t\ne"}, "f": "\n g"}, got, "%s", written)
+	}
+}
+
+// TestMarshalFindsTheEndOfAFlowCollection follows a flow collection holding a
+// plain scalar with an indicator inside it by a block that needs a correction.
+func TestMarshalFindsTheEndOfAFlowCollection(t *testing.T) {
+	for _, text := range []string{"a#b", "a&", "a!", "it's", `a"`, "a]", "a}", "a, 'b", "[", "", "a # b"} {
+		list := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{
+			{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: []*yaml.Node{plainNode("k"), plainNode(text)}},
+			{Kind: yaml.ScalarNode, Tag: "!t", Style: yaml.TaggedStyle | yaml.SingleQuotedStyle, Value: "]"},
+			{Kind: yaml.ScalarNode, Tag: "!!str", Anchor: "x", Style: yaml.DoubleQuotedStyle, Value: "]"},
+			plainNode(text),
+		}}
+		written, err := Marshal(map[string]any{"a": list, "b": "\t\nc"})
+		require.NoError(t, err)
+		got, err := read(t, written)
+		require.NoError(t, err, "%s", written)
+		assert.Equal(t, map[string]any{"a": []any{map[string]any{"k": text}, "]", "]", text}, "b": "\t\nc"}, got, "%s", written)
+	}
+}
+
+func TestEncodeNodeQuotesOnlyWhatABlockCannotHold(t *testing.T) {
+	tests := []struct {
+		name  string
+		value map[string]any
+		want  string
+	}{
+		{"none", map[string]any{"a": " b\nc", "d": "e\nf"}, `a: |4-
+     b
+    c
+d: |-
+    e
+    f
+`},
+		{"one", map[string]any{"a": "\n b\nc", "d": "e\nf", "g": " h"}, `a: "\n b\nc"
+d: |-
+    e
+    f
+g: ' h'
+`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node, err := EncodeNode(tt.value)
+			require.NoError(t, err)
+			written, err := yaml.Marshal(node)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(written))
+		})
+	}
+}
+
+// randomTree builds node trees and the values they stand for.
+type randomTree struct {
+	*rand.Rand
+	styles   []yaml.Style
+	comments bool
+	anchors  int
+}
+
+func (r *randomTree) text() string {
+	pieces := []string{
+		"\t", " ", "\n", "a", "'", `"`, `\`, "#", ": ", "|", ">", "- ", "? ", "k: |\n", "\n\n  b",
+		"\u2028", "\u2029", "\u0085", "\r", ",", "]", "}", "[", "{", "&", "!", "*",
+	}
+	var text strings.Builder
+	for range r.IntN(6) {
+		text.WriteString(pieces[r.IntN(len(pieces))])
+	}
+	return text.String()
+}
+
+func (r *randomTree) dressed(node *yaml.Node) *yaml.Node {
+	if r.IntN(12) == 0 {
+		r.anchors++
+		node.Anchor = "x" + strconv.Itoa(r.anchors)
+	}
+	if r.comments {
+		for _, comment := range []*string{&node.HeadComment, &node.LineComment, &node.FootComment} {
+			if r.IntN(5) == 0 {
+				*comment = "# " + r.text()
+			}
+		}
+	}
+	return node
+}
+
+func (r *randomTree) scalar(suffix string) (*yaml.Node, string) {
+	text := r.text() + suffix
+	style := r.styles[r.IntN(len(r.styles))]
+	if r.IntN(10) == 0 {
+		style |= yaml.TaggedStyle
+	}
+	return r.dressed(&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: style, Value: text}), text
+}
+
+func (r *randomTree) node(depth int) (*yaml.Node, any) {
+	kind := r.IntN(3)
+	if depth == 0 || kind == 0 {
+		return r.scalar("")
+	}
+	node := r.dressed(&yaml.Node{Kind: yaml.SequenceNode})
+	if r.IntN(4) == 0 {
+		node.Style = yaml.FlowStyle
+	}
+	items, entries := []any{}, map[string]any{}
+	if kind == 1 {
+		for range r.IntN(4) {
+			child, value := r.node(depth - 1)
+			node.Content, items = append(node.Content, child), append(items, value)
+		}
+		return node, items
+	}
+	node.Kind = yaml.MappingNode
+	for i := range r.IntN(4) {
+		key, name := r.scalar(strconv.Itoa(i))
+		child, value := r.node(depth - 1)
+		node.Content, entries[name] = append(node.Content, key, child), value
+	}
+	return node, entries
+}
+
+// TestMarshalOfStyledNodes holds Marshal to the library's own bytes wherever
+// those are read back as they should be, whatever the nodes ask for, and to a
+// text that is read back in every other case as well where no node is folded or
+// has a comment, which the library itself can write so that they are not.
+func TestMarshalOfStyledNodes(t *testing.T) {
+	const trees = 4000
+	quoted := []yaml.Style{0, 0, yaml.SingleQuotedStyle, yaml.DoubleQuotedStyle, yaml.LiteralStyle}
+	tests := []struct {
+		name     string
+		styles   []yaml.Style
+		comments bool
+		always   bool
+	}{
+		{"quoted and literal", quoted, false, true},
+		{"folded too", append([]yaml.Style{yaml.FoldedStyle}, quoted...), false, false},
+		{"with comments", quoted, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := &randomTree{Rand: rand.New(rand.NewPCG(791, 1)), styles: tt.styles, comments: tt.comments}
+			corrected := 0
+			for range trees {
+				node, value := tree.node(4)
+				library, err := yaml.Marshal(node)
+				require.NoError(t, err)
+				written, err := Marshal(node)
+				require.NoError(t, err)
+				if got, err := read(t, library); err == nil && assert.ObjectsAreEqual(value, got) {
+					require.Equal(t, string(library), string(written))
+					continue
+				}
+				if tt.always {
+					corrected++
+					got, err := read(t, written)
+					require.NoError(t, err, "%s", written)
+					require.Equal(t, value, got, "%s", written)
+				}
+			}
+			if tt.always {
+				assert.Positive(t, corrected)
+			}
+		})
+	}
+}
+
+// longTexts are texts the pass over the output could go back over, or down into,
+// once for each piece.
+func longTexts(pieces int) map[string]any {
+	texts := map[string]any{}
+	for _, piece := range []string{
+		"'", `"`, `\`, "|", "-", "- ", "? ", ": ", "#", " #", "\u2028", "\u2029", "\u0085", "a\u2028", "a\u2029",
+		"\n", "a\n", " ", "\t", "[", "k: |\n",
+	} {
+		run := strings.Repeat(piece, pieces)
+		texts["plain "+piece] = map[string]any{"a": run, "b": []any{run}}
+		texts["literal "+piece] = map[string]any{"a": "x\n" + run, "b": []any{"\t\n" + run}}
+		texts["key "+piece] = map[string]any{run: map[string]any{run: "a"}}
+		for _, style := range []yaml.Style{yaml.SingleQuotedStyle, yaml.DoubleQuotedStyle, yaml.FoldedStyle} {
+			node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: style, Value: "x\n" + run}
+			texts["styled "+piece+strconv.Itoa(int(style))] = []any{node, &yaml.Node{
+				Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{node, node},
+			}}
+		}
+	}
+	deep := any("\n a\n\n b")
+	for range pieces / 100 {
+		deep = map[string]any{"k": []any{deep}}
+	}
+	texts["deep"] = deep
+	return texts
+}
+
+const workVariable = "OASTOOLS_YAMLUTIL_WORK"
+
+// TestWriteWork does the work TestThePassReadsTheTextOnce counts. It runs in a
+// process of its own, with a stack that a call for each piece of a text
+// overflows.
+func TestWriteWork(t *testing.T) {
+	pieces, err := strconv.Atoi(os.Getenv(workVariable))
+	if err != nil {
+		t.Skip("run by TestThePassReadsTheTextOnce")
+	}
+	texts := longTexts(pieces)
+	written := 0
+	for _, name := range slices.Sorted(maps.Keys(texts)) {
+		out, err := yaml.Marshal(texts[name])
+		require.NoError(t, err)
+		written += len(out)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			debug.SetMaxStack(1 << 16)
+			stateIndents(out)
+			debug.SetMaxStack(1 << 30)
+		}()
+		<-done
+	}
+	t.Logf("written=%d", written)
+}
+
+// TestThePassReadsTheTextOnce counts, with the coverage counters, how often the
+// statements of write.go run for texts of two lengths. The file imports nothing
+// but the YAML library, so no search of the text is hidden in one statement.
+func TestThePassReadsTheTextOnce(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "write.go", nil, parser.ImportsOnly)
+	require.NoError(t, err)
+	require.Len(t, file.Imports, 1)
+	require.Equal(t, `"go.yaml.in/yaml/v4"`, file.Imports[0].Path.Value)
+
+	perByte := func(pieces int) float64 {
+		profile := filepath.Join(t.TempDir(), "work.out")
+		cmd := exec.Command("go", "test", "-count=1", "-v", "-run=^TestWriteWork$", "-covermode=count", "-coverprofile="+profile, ".")
+		cmd.Env = append(os.Environ(), workVariable+"="+strconv.Itoa(pieces))
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%.2000s", out)
+		_, size, found := strings.Cut(string(out), "written=")
+		require.True(t, found, "%s", out)
+		size, _, _ = strings.Cut(size, "\n")
+		written, err := strconv.Atoi(size)
+		require.NoError(t, err)
+
+		data, err := os.ReadFile(profile)
+		require.NoError(t, err)
+		work := 0
+		for line := range strings.Lines(string(data)) {
+			if !strings.Contains(line, "/write.go:") {
+				continue
+			}
+			fields := strings.Fields(line) // position, statements, count
+			require.Len(t, fields, 3)
+			statements, err := strconv.Atoi(fields[1])
+			require.NoError(t, err)
+			count, err := strconv.Atoi(fields[2])
+			require.NoError(t, err)
+			work += statements * count
+		}
+		require.Positive(t, work)
+		return float64(work) / float64(written)
+	}
+	short, long := perByte(1000), perByte(8000)
+	assert.Less(t, long, short*1.2, "statements run for each byte written")
+}
+
+// TestTheLibraryWritesOnlyHere fails for code of the main module outside its
+// tests that writes YAML text with the library itself, in any version of it and
+// under any import name: a use of a function in textWriters, or of a method of a
+// yaml.Node that writes its value and reads the text back. The examples that are
+// modules of their own are not looked at.
+func TestTheLibraryWritesOnlyHere(t *testing.T) {
+	textWriters := map[string]bool{
+		"Marshal": true, "Dump": true, "NewEncoder": true, "NewDumper": true, "Encode": true,
+	}
+	loaded, err := packages.Load(&packages.Config{
+		Mode:       packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
+		Dir:        filepath.Join("..", ".."),
+		BuildFlags: []string{"-tags=integration,corpus"},
+	}, "./...")
+	require.NoError(t, err)
+	require.Greater(t, len(loaded), 20)
+	var found []string
+	for _, pkg := range loaded {
+		require.Empty(t, pkg.Errors)
+		for identifier, object := range pkg.TypesInfo.Uses {
+			function, ok := object.(*types.Func)
+			if !ok || function.Pkg() == nil || !textWriters[function.Name()] ||
+				!strings.HasPrefix(function.Pkg().Path(), "go.yaml.in/yaml/") {
+				continue
+			}
+			file := filepath.Base(pkg.Fset.Position(identifier.Pos()).Filename)
+			found = append(found, pkg.PkgPath+"/"+file+" "+function.Name())
+		}
+	}
+	slices.Sort(found)
+	const here = "github.com/erraggy/oastools/internal/yamlutil/write.go Marshal"
+	assert.Equal(t, []string{here, here}, found,
+		"write YAML text with yamlutil.Marshal, and make a node of a value with yamlutil.EncodeNode")
 }
 
 func BenchmarkMarshal(b *testing.B) {

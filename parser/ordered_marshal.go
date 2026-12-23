@@ -78,10 +78,15 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 // If PreserveOrder was not enabled, it falls back to standard YAML marshaling
 // which sorts map keys alphabetically.
 //
-// A string of several lines whose text begins with a space or a tab is written
-// with its indentation stated (`|4-`), so that it is read back as it was.
-// yaml.Marshal does not do so in every place, so calling it on Document can
-// write YAML that is refused or that holds another string.
+// With PreserveOrder it writes Data, the source as it was parsed, so a change
+// made to Document is not in the output. Without it, it writes Document. To
+// write a changed document in every case:
+//
+//	(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()
+//
+// Calling yaml.Marshal on a document instead can write a string of several
+// lines whose text begins with a space or a tab so that it is refused or read
+// back as another string, and returns no error when it does.
 //
 // Example:
 //

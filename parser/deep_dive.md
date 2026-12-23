@@ -832,7 +832,7 @@ This ensures deterministic output in all cases, just without preserving the orig
 
 ### Text With an Indented First Line
 
-`MarshalOrderedYAML` can write any string, with or without `PreserveOrder`. A string of several lines whose text begins with a space or a tab needs its indentation width in the header of the block:
+`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. A string of several lines whose text begins with a space or a tab needs its indentation width in the header of the block, or quotes:
 
 ```yaml
 description: |4-
@@ -841,7 +841,13 @@ description: |4-
     and a second one
 ```
 
-`yaml.Marshal(result.Document)` leaves that width out here, and the string is then read back without its indentation or refused, so use `MarshalOrderedYAML` to write a document.
+`yaml.Marshal(result.Document)` returns no error for this string and writes it without the width, so that the text is refused or read back without its indentation. Which call to use instead depends on what is to be written:
+
+| To write | Call |
+|---|---|
+| The source as it was parsed, in its key order | `result.MarshalOrderedYAML()` with `PreserveOrder`, which writes `result.Data`: a change made to `result.Document` is **not** in the output |
+| A document that was changed, parsed without `PreserveOrder` | `result.MarshalOrderedYAML()`, which writes `result.Document` |
+| A document that was changed, parsed with `PreserveOrder`, or one held on its own | `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` |
 
 ### Memory Overhead
 

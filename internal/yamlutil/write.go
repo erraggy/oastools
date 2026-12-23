@@ -1,43 +1,51 @@
 package yamlutil
 
-import (
-	"bytes"
-
-	"go.yaml.in/yaml/v4"
-)
+import "go.yaml.in/yaml/v4"
 
 // writtenIndent is the number of columns yaml.Marshal indents a level by.
 const writtenIndent = 4
 
-// Marshal writes in as yaml.Marshal does, except that every string can be read
-// back as it was. The library writes a string of several lines as a block
-// scalar. A reader takes the indentation of one from its first line of text, so
-// where that line begins with a tab or a space the header has to state it, and
-// the library states it only for a string whose very first character is a space,
-// with a width that is wrong for an item of a sequence and for a key of a
-// mapping that is such an item. Marshal states the right width in the header of
-// each such block:
+// Marshal writes in as yaml.Marshal does, except for the header of a literal
+// block whose text begins with a tab or a space. A reader takes the indentation
+// of a block from its first line of text, so the header of such a block has to
+// state it. The library states it only for a string whose very first character
+// is a space, with a width that is wrong for an item of a sequence and for a key
+// of a mapping that is such an item. Marshal states the right width:
 //
 //	description: |4-
+//
+// Every string held in a Go value, and every scalar node that asks for no style
+// or for the literal one, is then read back as it was. A node that asks for the
+// folded style is written as the library writes it, which does not keep every
+// string.
 func Marshal(in any) ([]byte, error) {
 	out, err := yaml.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
-	return stateIndents(out), nil
+	out, _ = stateIndents(out)
+	return out, nil
 }
 
-// EncodeNode returns the node that in is written as. The Encode method of
-// yaml.Node writes the value as text and reads that text back, so it refuses or
-// changes the strings Marshal is for.
+// EncodeNode returns the node that in is written as. The Encode and Dump methods
+// of yaml.Node write the value as text and read that text back, so they refuse
+// or change the strings Marshal corrects.
+//
+// A node goes to whichever writer the caller of a MarshalYAML method uses, so in
+// a value holding a string the library cannot write as a block, the strings
+// whose text begins with a tab or a space are double quoted.
 func EncodeNode(in any) (*yaml.Node, error) {
-	data, err := Marshal(in)
+	out, err := yaml.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
+	out, corrected := stateIndents(out)
 	var document parsedNode
-	if err := yaml.Unmarshal(data, &document); err != nil {
+	if err := yaml.Unmarshal(out, &document); err != nil {
 		return nil, err
+	}
+	if corrected {
+		quoteIndented(document.Node)
 	}
 	return document.Content[0], nil
 }
@@ -51,169 +59,232 @@ func (p *parsedNode) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// quoteIndented double quotes each literal scalar below n whose text begins with
+// a tab or a space.
+func quoteIndented(n *yaml.Node) {
+	if n.Style&yaml.LiteralStyle != 0 {
+		if text := []byte(n.Value); isBlank(byteAt(text, skipBreaks(text, 0))) {
+			n.Style = n.Style&^yaml.LiteralStyle | yaml.DoubleQuotedStyle
+		}
+	}
+	for _, child := range n.Content {
+		quoteIndented(child)
+	}
+}
+
 // stateIndents returns out, the text yaml.Marshal wrote, with the width of its
-// indentation in the header of each block scalar whose text begins with a space
-// or a tab. It allocates only when a header changes.
-func stateIndents(out []byte) []byte {
+// indentation in the header of each literal block whose text begins with a space
+// or a tab, and reports whether a header changed. It allocates only for a
+// change.
+//
+// It reads the text once, from front to back: every function below returns a
+// position no earlier than the one it was given, and looks ahead of that
+// position by no more than one line's indentation. They read it a byte at a time
+// and search it with nothing else, which is what lets a test count the work.
+func stateIndents(out []byte) ([]byte, bool) {
 	var fixed []byte
 	copied := 0 // how much of out has been copied to fixed
 	for at := 0; at < len(out); {
-		next := nextLine(out, at)
-		header, ok := findBlockHeader(out[at:next])
-		if !ok {
-			at = next
-			continue
+		line := at
+		at = skipSpaces(out, at)
+		parent, item := at-line, false
+		// Collections can open on the line of the one they are in: "- - key: |".
+		for opens := byteAt(out, at); (opens == '-' || opens == '?' || opens == ':') && byteAt(out, at+1) == ' '; opens = byteAt(out, at) {
+			parent, item = at-line, opens == '-'
+			at = skipSpaces(out, at+1)
 		}
-		digit := at + header.indicator + 1 // where the width is written
-		at = next
-		for at < len(out) && breakWidth(out[at:]) > 0 {
-			at += breakWidth(out[at:])
-		}
-		if text := at + header.content; isIndented(out[at:], header.content) && (out[text] == ' ' || out[text] == '\t') {
-			width := "01234"[header.content-header.parent] // writtenIndent at most
-			if out[digit] != width {
-				if fixed == nil {
-					fixed = make([]byte, 0, len(out)+16)
+		node := at - line
+		if at = skipProperties(out, at); !isBlockAt(out, at) {
+			at = skipNode(out, at)
+			if byteAt(out, at) == ':' && byteAt(out, at+1) == ' ' {
+				parent, item = node, false // the node was a key
+				if at = skipProperties(out, at+2); !isBlockAt(out, at) {
+					at = skipNode(out, at)
 				}
+			}
+			if !isBlockAt(out, at) {
+				at = nextLine(out, at)
+				continue
+			}
+		}
+
+		// An item is written past its dash and its space, and anything else at
+		// the next multiple of the indent.
+		content := parent + 2
+		if !item {
+			content = writtenIndent * (parent/writtenIndent + 1)
+		}
+		literal, digit := out[at] == '|', at+1
+		at = skipBreaks(out, nextLine(out, at))
+		if literal && isIndented(out, at, content) && isBlank(byteAt(out, at+content)) {
+			width := "01234"[content-parent] // writtenIndent at most
+			if out[digit] != width {
 				fixed = append(append(fixed, out[copied:digit]...), width)
 				copied = digit
-				if out[digit] >= '1' && out[digit] <= '9' {
+				if out[digit] == '0'+writtenIndent {
 					copied++
 				}
 			}
 		}
-		// The text of the block is not looked at for headers.
-		for at < len(out) && (breakWidth(out[at:]) > 0 || isIndented(out[at:], header.content)) {
-			at = nextTextLine(out, at)
+		// The text of a block can end in a break other than a newline, and the
+		// next key or item then follows on the same line.
+		for isIndented(out, at, content) {
+			at = skipBreaks(out, nextLine(out, at))
 		}
 	}
 	if fixed == nil {
-		return out
+		return out, false
 	}
-	return append(fixed, out[copied:]...)
+	return append(fixed, out[copied:]...), true
 }
 
-// blockHeader is the header of a block scalar found in a line.
-type blockHeader struct {
-	indicator int // where in the line the "|" or ">" is
-	parent    int // the column of the collection the scalar is in
-	content   int // the column its text is written at
-}
-
-// findBlockHeader returns the header of the block scalar that line, which is not
-// itself the text of one, opens.
-func findBlockHeader(line []byte) (blockHeader, bool) {
-	at := skipSpaces(line, 0)
-	parent, item := at, false
-	// Collections can open on the line of the one they are in: "- - key: |".
-	for at+1 < len(line) && line[at+1] == ' ' && (line[at] == '-' || line[at] == '?' || line[at] == ':') {
-		parent, item = at, line[at] == '-'
-		at = skipSpaces(line, at+2)
+// skipNode returns the end of the node at at, which is not a block scalar: past
+// its closing quote or bracket, or where a plain scalar gives way to ": ", to a
+// comment or to the end of the line, which is the only break after one. A
+// comment has no length: it may hold a quote or a bracket.
+func skipNode(b []byte, at int) int {
+	switch byteAt(b, at) {
+	case '"', '\'':
+		return skipQuoted(b, at)
+	case '[', '{':
+		return skipFlow(b, at)
 	}
-	value := skipProperties(line, at)
-	if !isBlockIndicator(line, value) {
-		value = skipProperties(line, skipKey(line, value))
-		if !isBlockIndicator(line, value) {
-			return blockHeader{}, false
+	for start := at; at < len(b) && b[at] != '\n'; at++ {
+		if b[at] == ':' && byteAt(b, at+1) == ' ' || b[at] == '#' && (at == start || b[at-1] == ' ') {
+			break
 		}
-		parent, item = at, false
-	}
-	// An item is written past its dash and its space, and anything else at the
-	// next multiple of the indent.
-	content := parent + 2
-	if !item {
-		content = writtenIndent * (parent/writtenIndent + 1)
-	}
-	return blockHeader{indicator: value, parent: parent, content: content}, true
-}
-
-// skipKey returns where the value after the mapping key at at begins, which is
-// past the end of the line when the line has no key there or no value after it.
-func skipKey(line []byte, at int) int {
-	if at == len(line) || line[at] != '"' && line[at] != '\'' {
-		if colon := bytes.Index(line[at:], []byte(": ")); colon >= 0 {
-			return at + colon + 2
-		}
-		return len(line)
-	}
-	quote := line[at]
-	for at++; at < len(line) && line[at] != quote; at++ {
-		if quote == '"' && line[at] == '\\' {
-			at++
-		}
-	}
-	// The two quotes that stand for one inside single quotes are read as the end
-	// of one text and the start of another.
-	if at+1 < len(line) && line[at+1] == '\'' {
-		return skipKey(line, at+1)
-	}
-	return at + len(`": `)
-}
-
-// skipProperties returns where the node at at begins, past its tag and anchor.
-func skipProperties(line []byte, at int) int {
-	for at < len(line) && (line[at] == '!' || line[at] == '&') {
-		space := bytes.IndexByte(line[at:], ' ')
-		if space < 0 {
-			return len(line)
-		}
-		at += space + 1
 	}
 	return at
 }
 
-func skipSpaces(line []byte, at int) int {
-	for at < len(line) && line[at] == ' ' {
+// skipQuoted returns the position past the quoted scalar at at.
+func skipQuoted(b []byte, at int) int {
+	quote := b[at]
+	for at++; at < len(b); at++ {
+		switch {
+		case b[at] == '\\' && quote == '"':
+			at++
+		case b[at] != quote:
+		case byteAt(b, at+1) == quote:
+			at++ // two single quotes stand for one
+		default:
+			return at + 1
+		}
+	}
+	return len(b)
+}
+
+// skipFlow returns the position past the flow collection at at. A quote opens a
+// scalar only where a node begins, since a plain one can hold it: "[it's]".
+func skipFlow(b []byte, at int) int {
+	begins := true
+	for depth := 0; at < len(b); {
+		switch c := b[at]; {
+		case c == '#' && b[at-1] == ' ': // a comment
+			at = nextLine(b, at)
+			continue
+		case begins && (c == '"' || c == '\''):
+			at = skipQuoted(b, at)
+			continue
+		case begins && (c == '!' || c == '&'):
+			at = skipProperties(b, at)
+			continue
+		case c == '[' || c == '{':
+			depth++
+		case c == ']' || c == '}':
+			if depth--; depth == 0 {
+				return at + 1
+			}
+		case c == ',' || c == ':' || c == '?':
+			begins = true
+		case c != ' ' && breakWidth(b, at) == 0:
+			begins = false
+		}
 		at++
 	}
 	return at
 }
 
-// isBlockIndicator reports whether a block scalar begins at at, where a node
-// does: a plain scalar cannot begin with either character.
-func isBlockIndicator(line []byte, at int) bool {
-	return at < len(line) && (line[at] == '|' || line[at] == '>')
-}
-
-// isIndented reports whether b begins with a line of text at column or past it.
-func isIndented(b []byte, column int) bool {
-	return len(b) > column && skipSpaces(b[:column], 0) == column
-}
-
-// rawBreaks are the line breaks YAML 1.1 has besides the newline that the
-// library writes in a block scalar as they are.
-var rawBreaks = [][]byte{[]byte("\u0085"), []byte("\u2028"), []byte("\u2029")}
-
-// breakWidth returns the length of the line break b begins with, or 0.
-func breakWidth(b []byte) int {
-	if b[0] == '\n' {
-		return 1
+// skipProperties returns where the node at at begins, past its tag and anchor.
+func skipProperties(b []byte, at int) int {
+	for byteAt(b, at) == '!' || byteAt(b, at) == '&' {
+		for at < len(b) && b[at] != ' ' && b[at] != '\n' {
+			at++
+		}
+		at = skipSpaces(b, at)
 	}
-	for _, raw := range rawBreaks {
-		if bytes.HasPrefix(b, raw) {
-			return len(raw)
+	return at
+}
+
+func skipSpaces(b []byte, at int) int {
+	for byteAt(b, at) == ' ' {
+		at++
+	}
+	return at
+}
+
+func skipBreaks(b []byte, at int) int {
+	for at < len(b) {
+		width := breakWidth(b, at)
+		if width == 0 {
+			break
+		}
+		at += width
+	}
+	return at
+}
+
+// nextLine returns the position past the line break that ends the line at at.
+func nextLine(b []byte, at int) int {
+	for ; at < len(b); at++ {
+		if width := breakWidth(b, at); width > 0 {
+			return at + width
+		}
+	}
+	return at
+}
+
+// breakWidth returns the length of the line break at at, or 0. The library
+// writes and reads the YAML 1.1 breaks: besides the newline a carriage return
+// and U+0085, which it writes only in a comment, and U+2028 and U+2029.
+func breakWidth(b []byte, at int) int {
+	switch b[at] {
+	case '\n', '\r':
+		return 1
+	case 0xC2:
+		if byteAt(b, at+1) == 0x85 {
+			return 2
+		}
+	case 0xE2:
+		if last := byteAt(b, at+2); byteAt(b, at+1) == 0x80 && (last == 0xA8 || last == 0xA9) {
+			return 3
 		}
 	}
 	return 0
 }
 
-// nextTextLine returns where the line after the one of block text holding at
-// begins, which any break ends: a key follows such a break with no newline
-// between when it was the last character of the text.
-func nextTextLine(b []byte, at int) int {
-	next := nextLine(b, at)
-	for _, raw := range rawBreaks {
-		if i := bytes.Index(b[at:next], raw); i >= 0 {
-			next = at + i + len(raw)
-		}
+func isBlank(c byte) bool { return c == ' ' || c == '\t' }
+
+// byteAt returns the byte at at, or 0 past the end. The library escapes a NUL.
+func byteAt(b []byte, at int) byte {
+	if at < len(b) {
+		return b[at]
 	}
-	return next
+	return 0
 }
 
-// nextLine returns where the line after the one holding at begins.
-func nextLine(b []byte, at int) int {
-	if end := bytes.IndexByte(b[at:], '\n'); end >= 0 {
-		return at + end + 1
+// isBlockAt reports whether a block scalar begins at at, where a node does: a
+// plain scalar cannot begin with either character.
+func isBlockAt(b []byte, at int) bool {
+	return byteAt(b, at) == '|' || byteAt(b, at) == '>'
+}
+
+// isIndented reports whether the line at at begins with column spaces.
+func isIndented(b []byte, at, column int) bool {
+	for end := at + column; at < end; at++ {
+		if byteAt(b, at) != ' ' {
+			return false
+		}
 	}
-	return len(b)
+	return true
 }

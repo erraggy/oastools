@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 )
 
 // indentedTextDocument holds a string whose first line of text begins with a tab
@@ -79,6 +80,65 @@ func TestWrittenYAMLKeepsTextWithAnIndentedFirstLine(t *testing.T) {
 		again := parse(written)
 		assert.Equal(t, source.Data, again.Data, "%s", written)
 		assert.Equal(t, source.Document, again.Document)
+	}
+}
+
+// TestResponsesKeysAreWrittenAsMapKeysAre compares the keys Responses writes on
+// its own with the ones the YAML encoder writes for a map.
+func TestResponsesKeysAreWrittenAsMapKeysAre(t *testing.T) {
+	for _, key := range []string{"default", "200", "2XX", "x-a", "x-a: b", "yes", "007", "1:20", "\xff", ""} {
+		want, err := yaml.Marshal(map[string]*Response{key: {Description: "ok"}})
+		require.NoError(t, err)
+		written, err := yaml.Marshal(&Responses{Codes: map[string]*Response{key: {Description: "ok"}}})
+		require.NoError(t, err)
+		assert.Equal(t, string(want), string(written))
+	}
+}
+
+// TestAResponseIsReadBackFromTheLibrarysOwnWriter writes what a type's
+// MarshalYAML method encodes on its own with yaml.Marshal, as a caller of this
+// module may.
+func TestAResponseIsReadBackFromTheLibrarysOwnWriter(t *testing.T) {
+	operation := &Operation{Security: []SecurityRequirement{}, Description: "\n  a\nb", Responses: &Responses{
+		Default: &Response{Description: "\t\na"},
+		Codes:   map[string]*Response{"200": {Description: "\n a\n"}},
+		Extra:   map[string]any{"x-list": []any{" a\nb"}, "\tx\n": "\ty\n"},
+	}}
+	written, err := yaml.Marshal(operation)
+	require.NoError(t, err)
+	var got map[string]any
+	require.NoError(t, yaml.Unmarshal(written, &got), "%s", written)
+	assert.Equal(t, map[string]any{
+		"description": "\n  a\nb",
+		"security":    []any{},
+		"responses": map[string]any{
+			"default": map[string]any{"description": "\t\na"},
+			"200":     map[string]any{"description": "\n a\n"},
+			"x-list":  []any{" a\nb"},
+			"\tx\n":   "\ty\n",
+		},
+	}, got)
+}
+
+func TestAChangedDocumentIsWrittenFromTheDocument(t *testing.T) {
+	for _, preserveOrder := range []bool{false, true} {
+		result, err := ParseWithOptions(WithPreserveOrder(preserveOrder), WithBytes([]byte(`
+openapi: 3.1.0
+info: {title: old, version: "1"}
+paths: {}
+`)))
+		require.NoError(t, err)
+		document, ok := result.OAS3Document()
+		require.True(t, ok)
+		document.Info.Title = "changed"
+		written, err := (&ParseResult{Document: document}).MarshalOrderedYAML()
+		require.NoError(t, err)
+		assert.Equal(t, `openapi: 3.1.0
+info:
+    title: changed
+    version: "1"
+paths: {}
+`, string(written))
 	}
 }
 

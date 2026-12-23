@@ -216,7 +216,7 @@ jsonBytes, _ := result.MarshalOrderedJSON()
 yamlBytes, _ := result.MarshalOrderedYAML()
 ```
 
-This is useful for hash-based caching, minimizing diffs, and CI pipelines that compare serialized output.
+This is useful for hash-based caching, minimizing diffs, and CI pipelines that compare serialized output. With order preserved, these methods write the source as it was parsed: to write a document you have changed, call `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()`.
 
 **OAS 3.2.0 and JSON Schema 2020-12 Features:**
 
