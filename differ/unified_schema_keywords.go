@@ -22,10 +22,10 @@ func (d *Differ) diffBoolSchemaUnified(source, target *parser.Schema, path strin
 		return false
 	case !sourceNothing:
 		d.addChange(result, path, ChangeTypeModified, CategorySchema,
-			SeverityError, source, target, "schema changed to accept nothing")
+			d.grade(narrowed, SeverityError, SeverityInfo), source, target, "schema changed to accept nothing")
 	case !targetNothing:
 		d.addChange(result, path, ChangeTypeModified, CategorySchema,
-			SeverityInfo, source, target, "schema no longer accepts nothing")
+			d.grade(widened, SeverityError, SeverityInfo), source, target, "schema no longer accepts nothing")
 	}
 	return true
 }
@@ -66,14 +66,14 @@ func (d *Differ) diffSchemaValuesUnified(source, target *parser.Schema, path str
 	switch {
 	case !wasLimited:
 		d.addChange(result, path+".const", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, target.Const, "const constraint added")
+			d.grade(narrowed, SeverityError, SeverityInfo), nil, target.Const, "const constraint added")
 	case !isLimited:
 		d.addChange(result, path+".const", ChangeTypeRemoved, CategorySchema,
-			SeverityInfo, source.Const, nil, "const constraint removed")
+			d.grade(widened, SeverityError, SeverityInfo), source.Const, nil, "const constraint removed")
 	case len(before) == 1 && len(after) == 1:
 		if !equalutil.JSONEqual(before[0], after[0]) {
 			d.addChange(result, path+".const", ChangeTypeModified, CategorySchema,
-				SeverityError, before[0], after[0],
+				d.grade(narrowed|widened, SeverityError, SeverityInfo), before[0], after[0],
 				fmt.Sprintf("const changed from %s to %s", valueText(before[0]), valueText(after[0])))
 		}
 	default:
@@ -81,14 +81,14 @@ func (d *Differ) diffSchemaValuesUnified(source, target *parser.Schema, path str
 		// Values are compared as JSON, which tells "1" from 1.
 		for _, value := range distinctValues(before) {
 			if !containsValue(after, value) {
-				d.addChange(result, path+".enum", ChangeTypeRemoved, CategoryParameter,
-					SeverityError, value, nil, fmt.Sprintf("enum value %s removed", valueText(value)))
+				d.addChange(result, path+".enum", ChangeTypeRemoved, CategorySchema,
+					d.grade(narrowed, SeverityError, SeverityInfo), value, nil, fmt.Sprintf("enum value %s removed", valueText(value)))
 			}
 		}
 		for _, value := range distinctValues(after) {
 			if !containsValue(before, value) {
-				d.addChange(result, path+".enum", ChangeTypeAdded, CategoryParameter,
-					SeverityInfo, nil, value, fmt.Sprintf("enum value %s added", valueText(value)))
+				d.addChange(result, path+".enum", ChangeTypeAdded, CategorySchema,
+					d.grade(widened, SeverityError, SeverityInfo), nil, value, fmt.Sprintf("enum value %s added", valueText(value)))
 			}
 		}
 	}
@@ -220,7 +220,7 @@ func enumText(value any, texts map[string]bool) string {
 
 // diffSchemaMapUnified compares a keyword that maps names to schemas. label names
 // an entry in messages, and removed and added grade one present on a single side.
-func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added Severity, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added grading, visited *schemaVisited, result *DiffResult) {
 	// Most schemas write none of these, so the path is built only when needed.
 	if len(source) == 0 && len(target) == 0 {
 		return
@@ -233,12 +233,12 @@ func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, 
 			continue
 		}
 		d.addChange(result, path+"."+name, ChangeTypeRemoved, CategorySchema,
-			removed, sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
+			d.gradeBy(removed), sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
 	}
 	for name, targetSchema := range target {
 		if _, ok := source[name]; !ok {
 			d.addChange(result, path+"."+name, ChangeTypeAdded, CategorySchema,
-				added, nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
+				d.gradeBy(added), nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
 		}
 	}
 }

@@ -310,6 +310,7 @@ func TestDiffSchemaAdditionalPropertiesBreaking(t *testing.T) {
 
 			d := New()
 			d.Mode = ModeBreaking // Need breaking mode for severity checks
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
@@ -856,7 +857,7 @@ func TestDiffSchemaAllOf(t *testing.T) {
 			expectedSevere: 1, // Adding allOf is Error in breaking mode
 		},
 		{
-			name: "AllOf schema removed (breaking mode - Info severity)",
+			name: "AllOf schema removed from a component nothing uses",
 			source: []*parser.Schema{
 				{Type: "string"},
 				{Type: "object"},
@@ -867,7 +868,7 @@ func TestDiffSchemaAllOf(t *testing.T) {
 			expectedCount:  1,
 			mode:           "breaking",
 			checkSeverity:  true,
-			expectedSevere: 0, // Removing allOf is Info in breaking mode
+			expectedSevere: 1, // It could be received, which removing allOf breaks
 		},
 		{
 			name: "AllOf schema modified",

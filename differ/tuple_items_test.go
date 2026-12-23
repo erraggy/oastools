@@ -135,7 +135,7 @@ func TestDiffSchemaTupleForm(t *testing.T) {
 			target:          []*parser.Schema{{Type: "string"}},
 			wantPath:        "test.schema.items",
 			wantType:        ChangeTypeAdded,
-			wantSeverity:    SeverityWarning,
+			wantSeverity:    SeverityError,
 			wantChangeCount: 1,
 		},
 		{
@@ -205,7 +205,7 @@ func TestDiffSchemaTupleForm(t *testing.T) {
 			target:          false,
 			wantPath:        "test.schema.unevaluatedItems",
 			wantType:        ChangeTypeModified,
-			wantSeverity:    SeverityWarning,
+			wantSeverity:    SeverityError,
 			wantChangeCount: 1,
 			wantMessagePart: "unevaluatedItems changed from tuple of schemas to boolean",
 		},
@@ -229,7 +229,7 @@ func TestDiffSchemaTupleForm(t *testing.T) {
 			target:          []*parser.Schema{{Type: "string"}, {Type: "integer"}},
 			wantPath:        "test.schema.items[1]",
 			wantType:        ChangeTypeAdded,
-			wantSeverity:    SeverityInfo,
+			wantSeverity:    SeverityError,
 			wantChangeCount: 1,
 		},
 	}

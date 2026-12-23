@@ -131,33 +131,6 @@ func TestSeverityWithRule_BreakingMode(t *testing.T) {
 	assert.False(t, ignore, "Expected ignore=false without ignore rule")
 }
 
-// TestSeverityConditionalWithRule_SimpleMode tests conditional severity in simple mode
-func TestSeverityConditionalWithRule_SimpleMode(t *testing.T) {
-	d := New()
-	d.Mode = ModeSimple
-
-	sev, ignore := d.severityConditionalWithRule(true, SeverityError, SeverityWarning, RuleKey{})
-
-	assert.Equal(t, Severity(0), sev)
-	assert.False(t, ignore, "Expected ignore=false in simple mode")
-}
-
-// TestSeverityConditionalWithRule_BreakingMode tests conditional severity in breaking mode
-func TestSeverityConditionalWithRule_BreakingMode(t *testing.T) {
-	d := New()
-	d.Mode = ModeBreaking
-
-	// Test condition=true
-	sev, ignore := d.severityConditionalWithRule(true, SeverityError, SeverityWarning, RuleKey{})
-	assert.Equal(t, SeverityError, sev)
-	assert.False(t, ignore, "Expected ignore=false")
-
-	// Test condition=false
-	sev, ignore = d.severityConditionalWithRule(false, SeverityError, SeverityWarning, RuleKey{})
-	assert.Equal(t, SeverityWarning, sev)
-	assert.False(t, ignore, "Expected ignore=false")
-}
-
 // TestAddChange tests the addChange helper method
 func TestAddChange(t *testing.T) {
 	t.Run("simple mode does not add severity", func(t *testing.T) {
@@ -181,57 +154,6 @@ func TestAddChange(t *testing.T) {
 		require.Len(t, result.Changes, 1)
 		assert.Equal(t, SeverityError, result.Changes[0].Severity)
 	})
-}
-
-// TestAddChangeConditional tests the addChangeConditional helper method
-func TestAddChangeConditional(t *testing.T) {
-	tests := []struct {
-		name             string
-		mode             DiffMode
-		condition        bool
-		severityIfTrue   Severity
-		severityIfFalse  Severity
-		expectedSeverity Severity
-	}{
-		{
-			name:             "breaking mode condition true",
-			mode:             ModeBreaking,
-			condition:        true,
-			severityIfTrue:   SeverityError,
-			severityIfFalse:  SeverityWarning,
-			expectedSeverity: SeverityError,
-		},
-		{
-			name:             "breaking mode condition false",
-			mode:             ModeBreaking,
-			condition:        false,
-			severityIfTrue:   SeverityError,
-			severityIfFalse:  SeverityWarning,
-			expectedSeverity: SeverityWarning,
-		},
-		{
-			name:             "simple mode",
-			mode:             ModeSimple,
-			condition:        true,
-			severityIfTrue:   SeverityError,
-			severityIfFalse:  SeverityWarning,
-			expectedSeverity: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			d := New()
-			d.Mode = tt.mode
-			result := &DiffResult{}
-
-			d.addChangeConditional(result, "test.path", ChangeTypeModified, CategorySchema,
-				tt.condition, tt.severityIfTrue, tt.severityIfFalse, "old", "new", "test message")
-
-			require.Len(t, result.Changes, 1)
-			assert.Equal(t, tt.expectedSeverity, result.Changes[0].Severity)
-		})
-	}
 }
 
 // TestIsCompatibleTypeChange_Extended tests additional type compatibility cases

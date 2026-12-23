@@ -219,3 +219,17 @@ func BenchmarkChangeString(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkDiffSchemaGraph compares documents whose operations each reach every
+// schema, with a change in each schema that is graded by how it is used.
+func BenchmarkDiffSchemaGraph(b *testing.B) {
+	source, target := graphPair(b, 200, 200)
+	d := New()
+	d.Mode = ModeBreaking
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := d.DiffParsed(source, target); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

@@ -36,9 +36,9 @@ Comparing:
       Total Changes: 12
 
 [2/3] Change Summary:
-      Breaking (Error+Critical): 5
-      Warnings: 3
-      Info: 4
+      Breaking (Error+Critical): 4
+      Warnings: 2
+      Info: 6
 
 [3/3] Detailed Changes:
 
@@ -67,9 +67,9 @@ Comparing:
       schema:
         [WARNING] property "inStock" removed
              at document.components.schemas.Product.properties.inStock
-        [WARNING] property "sku" added
+        [INFO] property "sku" added
              at document.components.schemas.Product.properties.sku
-        [ERROR] required field "sku" added
+        [INFO] required field "sku" added
              at document.components.schemas.Product.required[sku]
         [INFO] schema "Review" added
              at document.components.schemas.Review
@@ -79,7 +79,7 @@ Comparing:
              at document.paths./products/{productId}.get.parameters[productId:path].schema.type
 
 ---
-BREAKING CHANGES DETECTED: 5
+BREAKING CHANGES DETECTED: 4
 
 Recommendations:
   - Consider incrementing major version
@@ -113,7 +113,6 @@ Recommendations:
 | DELETE operation removed | operation | ERROR |
 | Parameter made required | parameter | ERROR |
 | Parameter type changed | schema | ERROR |
-| `sku` added to `required` | schema | ERROR |
 | Maximum reduced | schema | ERROR |
 
 ### Other Changes in v2
@@ -121,8 +120,8 @@ Recommendations:
 | Change | Category | Severity |
 |--------|----------|----------|
 | Optional property removed | schema | WARNING |
-| `sku` property added (its `required` entry is the ERROR above) | schema | WARNING |
 | Error response code removed | response | WARNING |
+| `sku` property added and required (`Product` is only in responses, so clients receive more than before) | schema | INFO |
 | New endpoint added | endpoint | INFO |
 | New schema added | schema | INFO |
 | API version and description changed | info | INFO |

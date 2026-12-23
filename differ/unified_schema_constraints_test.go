@@ -20,7 +20,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 		checkSeverity Severity
 	}{
 		{
-			name: "multipleOf changed",
+			name: "multipleOf changed to one of its multiples",
 			source: &parser.Schema{
 				MultipleOf: new(5.0),
 			},
@@ -30,7 +30,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.multipleOf",
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityError,
 		},
 		{
 			name: "maximum tightened (lowered) - error",
@@ -129,6 +129,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffSchemaNumericConstraintsUnified(tt.source, tt.target, "test", result)
@@ -300,6 +301,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffSchemaStringConstraintsUnified(tt.source, tt.target, "test", result)
@@ -459,6 +461,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffSchemaArrayConstraintsUnified(tt.source, tt.target, "test", result)
@@ -590,6 +593,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffSchemaObjectConstraintsUnified(tt.source, tt.target, "test", result)
@@ -672,6 +676,7 @@ func TestDiffSchemaRequiredFieldsUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffSchemaRequiredFieldsUnified(tt.source, tt.target, "test", result)
@@ -793,6 +798,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffSchemaOASFieldsUnified(tt.source, tt.target, "test", result)

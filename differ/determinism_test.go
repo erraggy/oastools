@@ -86,6 +86,7 @@ func TestDiffChangesAreInTheSameOrderEveryRun(t *testing.T) {
 func TestDiffAddedRequiredIsBreaking(t *testing.T) {
 	d := New()
 	d.Mode = ModeBreaking
+	d.at = position{fixed: sent}
 
 	severityOf := func(source, target []*parser.Parameter) Severity {
 		result := &DiffResult{}

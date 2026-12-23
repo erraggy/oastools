@@ -179,6 +179,7 @@ func TestDiffParameterUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffParameterUnified(tt.source, tt.target, "test.param", result)
@@ -310,6 +311,7 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffRequestBodyUnified(tt.source, tt.target, "test.requestBody", result)
@@ -394,6 +396,7 @@ func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffRequestBodyMediaTypeUnified(tt.source, tt.target, "test", result)
@@ -454,6 +457,7 @@ func TestDiffRequestBodyContentUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffRequestBodyContentUnified(tt.source, tt.target, "test", result)
@@ -515,6 +519,7 @@ func TestDiffOperationUnified_OperationId(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffOperationUnified(tt.source, tt.target, inheritedParams{}, "test.op", result)
@@ -604,6 +609,7 @@ func TestDiffParametersUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
 			d.diffParametersUnified(tt.source, tt.target, "test.params", result)

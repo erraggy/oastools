@@ -40,8 +40,10 @@ Changes are categorized by the part of the specification that changed:
 In ModeBreaking, changes are assigned severity levels:
 
   - SeverityCritical: Critical breaking changes, such as a removed endpoint
-  - SeverityError: Breaking changes, such as a removed operation, a new required parameter or a schema type change
-  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or a raised maximum
+  - SeverityError: Breaking changes, such as a removed operation, a new required parameter or a new enum
+    value in a response
+  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or a removed
+    optional parameter
   - SeverityInfo: Non-breaking changes, such as an added endpoint or optional parameter
 
 # Example (Simple Diff)
@@ -279,9 +281,10 @@ Common breaking changes detected in ModeBreaking:
   - Removed required parameters (SeverityError)
   - Added required parameters or request bodies (SeverityError)
   - Changed parameter types, except an OAS 2.0 parameter widening from integer to number (SeverityError)
-  - Removed required request bodies or required properties (SeverityError)
+  - Removed required request bodies (SeverityError)
   - Made optional parameters required (SeverityError)
-  - Removed enum values (SeverityError)
+  - Schemas that accept less in a request, such as a removed enum value (SeverityError)
+  - Schemas that accept more in a response, such as an added enum value (SeverityError)
   - Removed success response codes (SeverityError)
   - Removed schemas (SeverityError)
   - Removed security schemes or changed scheme types (SeverityError)
@@ -295,9 +298,9 @@ reported is the difference between what stands at a place in each document.
     where it is declared.
   - Where the names differ, what the two stand for is compared. Where a $ref
     stands on one side only, what it stands for is compared with what is written
-    on the other. The differences are listed once, at the first such place the
-    documents hold in path order (or else the first found inside another pair),
-    and every such place gets a "<place>.$ref" change carrying the gravest
+    on the other. The differences are listed once for requests and once for
+    responses, at the first such place the documents hold in path order (or else
+    the first found inside another pair), and every such place gets a "<place>.$ref" change carrying the gravest
     severity found. Alike, nothing is reported.
   - Schemas, responses, request bodies, headers, links, path items and OAS 3.2
     media types are read this way. A parameter $ref is read through for each
@@ -338,7 +341,7 @@ Common non-breaking changes in ModeBreaking:
   - Added endpoints or operations (SeverityInfo)
   - Added optional parameters (SeverityInfo)
   - Made required parameters optional (SeverityInfo)
-  - Added enum values (SeverityInfo)
+  - Added enum values in a request, removed ones in a response (SeverityInfo)
   - Added success response codes (SeverityInfo)
   - Documentation updates (SeverityInfo)
 
@@ -420,18 +423,29 @@ Array constraints:
 
 Object constraints:
   - maxProperties, minProperties
-  - entries of the required list (with smart severity: adding one=ERROR, removing one=INFO)
+  - entries of the required list
 
 OAS-specific fields:
   - nullable, readOnly, writeOnly, deprecated
 
-Schema comparison uses smart severity assignment in breaking mode:
-  - ERROR: Schema type changes, new required entries, added minimum, maximum, length or count bounds, lowered max values, raised min values
-  - WARNING: Changes that might affect consumers (raised max values, lowered min values, format and multipleOf changes)
-  - INFO: Removing entries from a schema's required list
+In ModeBreaking a schema change is graded by the way its values travel. Where
+the client sends them (parameters and request bodies) a schema that accepts less
+breaks it. Where it receives them (response bodies and headers) a schema that
+accepts more does. In a callback or a webhook the API makes the request, so the
+two are the other way round.
 
-A change is graded as if its schema applied to the value directly. Under not, if
-and oneOf the effect can be the reverse.
+  - An enum value or a type added, a limit relaxed, a required entry removed:
+    ERROR in a response, and INFO or WARNING in a request
+  - An enum value or a type removed, a limit tightened, a required entry added:
+    ERROR in a request, and INFO or WARNING in a response
+  - A changed format or pattern: WARNING, since which accepts more is not known
+
+A reusable schema is graded by every use the operations of both documents make of
+it, through any number of $refs. One used both ways, or not at all, gets the
+stricter grade. A readOnly property counts as only received and a writeOnly one
+as only sent. Under not, a schema that accepts more makes the whole accept less,
+and is graded so. The entries of oneOf are taken to exclude each other. The deep
+dive lists every rule.
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are
 compared separately to avoid cyclic comparison issues.

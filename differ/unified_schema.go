@@ -12,6 +12,7 @@ import (
 func (d *Differ) diffSchemasUnified(source, target map[string]*parser.Schema, path string, result *DiffResult) {
 	// Find removed schemas
 	for name, sourceSchema := range source {
+		d.at = position{component: componentKey{schemaComponent, name}}
 		targetSchema, exists := target[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategorySchema,
@@ -47,12 +48,12 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 	}
 	if source == nil {
 		d.addChange(result, path, ChangeTypeAdded, CategorySchema,
-			SeverityInfo, nil, target, "schema added")
+			d.grade(acceptedEffect(nil, target), SeverityError, SeverityInfo), nil, target, "schema added")
 		return
 	}
 	if target == nil {
 		d.addChange(result, path, ChangeTypeRemoved, CategorySchema,
-			SeverityError, source, nil, "schema removed")
+			d.grade(acceptedEffect(source, nil), SeverityError, SeverityInfo), source, nil, "schema removed")
 		return
 	}
 
@@ -93,16 +94,16 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 	d.diffSchemaIdentifiersUnified(source, target, path, result)
 
 	// Compare recursive/complex fields
-	d.diffSchemaPropertiesUnified(source.Properties, target.Properties, source.Required, target.Required, path, visited, result)
+	d.diffSchemaPropertiesUnified(source, target, path, visited, result)
 	d.diffSchemaItemsUnified(source.Items, target.Items, path, visited, result)
 	d.diffSchemaAdditionalPropertiesUnified(source.AdditionalProperties, target.AdditionalProperties, path, visited, result)
 	d.diffSchemaAdditionalItemsUnified(source.AdditionalItems, target.AdditionalItems, path, visited, result)
 	d.diffSchemaMapUnified(source.PatternProperties, target.PatternProperties, path,
-		"patternProperties", "patternProperty", SeverityWarning, SeverityWarning, visited, result)
+		"patternProperties", "patternProperty", grading{harmless: SeverityWarning}, grading{harmless: SeverityWarning}, visited, result)
 	// A $defs entry constrains nothing until something refers to it, so it is
 	// graded as a reusable parameter or response is.
 	d.diffSchemaMapUnified(source.Defs, target.Defs, path,
-		"$defs", "$defs entry", SeverityWarning, SeverityInfo, visited, result)
+		"$defs", "$defs entry", grading{harmless: SeverityWarning}, grading{harmless: SeverityInfo}, visited, result)
 
 	// Compare composition fields
 	d.diffSchemaAllOfUnified(source.AllOf, target.AllOf, path, visited, result)
@@ -146,7 +147,7 @@ func (d *Differ) diffSchemaTypeUnified(source, target *parser.Schema, path strin
 	targetTypeStr := formatSchemaType(target.Type)
 	if sourceTypeStr != targetTypeStr {
 		d.addChange(result, path+".type", ChangeTypeModified, CategorySchema,
-			SeverityError, source.Type, target.Type, "schema type changed")
+			d.grade(typeEffect(source.Type, target.Type), SeverityError, SeverityWarning), source.Type, target.Type, "schema type changed")
 	}
 
 	if source.Format != target.Format {
@@ -160,148 +161,70 @@ func (d *Differ) diffSchemaNumericConstraintsUnified(source, target *parser.Sche
 	// MultipleOf
 	if source.MultipleOf != nil && target.MultipleOf != nil && *source.MultipleOf != *target.MultipleOf {
 		d.addChange(result, path+".multipleOf", ChangeTypeModified, CategorySchema,
-			SeverityWarning, *source.MultipleOf, *target.MultipleOf, "multipleOf constraint changed")
+			d.grade(multipleOfEffect(*source.MultipleOf, *target.MultipleOf), SeverityError, SeverityWarning),
+			*source.MultipleOf, *target.MultipleOf, "multipleOf constraint changed")
 	}
 
-	// Maximum
-	if source.Maximum != nil && target.Maximum != nil && *source.Maximum != *target.Maximum {
-		// Tightening (lowering max) is error, relaxing is warning
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.Maximum < *source.Maximum {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".maximum", ChangeTypeModified, CategorySchema,
-			severity, *source.Maximum, *target.Maximum, "maximum constraint changed")
-	} else if source.Maximum == nil && target.Maximum != nil {
-		d.addChange(result, path+".maximum", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.Maximum, "maximum constraint added")
-	}
+	diffLimitUnified(d, source.Maximum, target.Maximum, true, path, "maximum", result)
+	diffLimitUnified(d, source.Minimum, target.Minimum, false, path, "minimum", result)
+}
 
-	// Minimum
-	if source.Minimum != nil && target.Minimum != nil && *source.Minimum != *target.Minimum {
-		// Tightening (raising min) is error, relaxing is warning
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.Minimum > *source.Minimum {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".minimum", ChangeTypeModified, CategorySchema,
-			severity, *source.Minimum, *target.Minimum, "minimum constraint changed")
-	} else if source.Minimum == nil && target.Minimum != nil {
-		d.addChange(result, path+".minimum", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.Minimum, "minimum constraint added")
+// diffLimitUnified compares a limit on a number, a length or a count. A limit that
+// is removed is not reported.
+func diffLimitUnified[T int | float64](d *Differ, source, target *T, upper bool, path, keyword string, result *DiffResult) {
+	switch {
+	case target == nil:
+	case source == nil:
+		d.addChange(result, path+"."+keyword, ChangeTypeAdded, CategorySchema,
+			d.grade(narrowed, SeverityError, SeverityWarning), nil, *target, keyword+" constraint added")
+	case *source != *target:
+		d.addChange(result, path+"."+keyword, ChangeTypeModified, CategorySchema,
+			d.grade(limitEffect(*source, *target, upper), SeverityError, SeverityWarning),
+			*source, *target, keyword+" constraint changed")
 	}
 }
 
 // diffSchemaStringConstraintsUnified compares string validation constraints
 func (d *Differ) diffSchemaStringConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
-	// MaxLength
-	if source.MaxLength != nil && target.MaxLength != nil && *source.MaxLength != *target.MaxLength {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.MaxLength < *source.MaxLength {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".maxLength", ChangeTypeModified, CategorySchema,
-			severity, *source.MaxLength, *target.MaxLength, "maxLength constraint changed")
-	} else if source.MaxLength == nil && target.MaxLength != nil {
-		d.addChange(result, path+".maxLength", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.MaxLength, "maxLength constraint added")
-	}
-
-	// MinLength
-	if source.MinLength != nil && target.MinLength != nil && *source.MinLength != *target.MinLength {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.MinLength > *source.MinLength {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".minLength", ChangeTypeModified, CategorySchema,
-			severity, *source.MinLength, *target.MinLength, "minLength constraint changed")
-	} else if source.MinLength == nil && target.MinLength != nil {
-		d.addChange(result, path+".minLength", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.MinLength, "minLength constraint added")
-	}
+	diffLimitUnified(d, source.MaxLength, target.MaxLength, true, path, "maxLength", result)
+	diffLimitUnified(d, source.MinLength, target.MinLength, false, path, "minLength", result)
 
 	// Pattern
 	if source.Pattern != target.Pattern {
-		if source.Pattern != "" || target.Pattern != "" {
-			severity := SeverityWarning
-			if d.Mode == ModeBreaking && source.Pattern == "" && target.Pattern != "" {
-				severity = SeverityError
-			}
-			d.addChange(result, path+".pattern", ChangeTypeModified, CategorySchema,
-				severity, source.Pattern, target.Pattern, "pattern constraint changed")
+		// Whether one pattern matches more than another is not worked out.
+		var change effect
+		switch {
+		case source.Pattern == "":
+			change = narrowed
+		case target.Pattern == "":
+			change = widened
 		}
+		d.addChange(result, path+".pattern", ChangeTypeModified, CategorySchema,
+			d.grade(change, SeverityError, SeverityWarning), source.Pattern, target.Pattern, "pattern constraint changed")
 	}
 }
 
 // diffSchemaArrayConstraintsUnified compares array validation constraints
 func (d *Differ) diffSchemaArrayConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
-	// MaxItems
-	if source.MaxItems != nil && target.MaxItems != nil && *source.MaxItems != *target.MaxItems {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.MaxItems < *source.MaxItems {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".maxItems", ChangeTypeModified, CategorySchema,
-			severity, *source.MaxItems, *target.MaxItems, "maxItems constraint changed")
-	} else if source.MaxItems == nil && target.MaxItems != nil {
-		d.addChange(result, path+".maxItems", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.MaxItems, "maxItems constraint added")
-	}
-
-	// MinItems
-	if source.MinItems != nil && target.MinItems != nil && *source.MinItems != *target.MinItems {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.MinItems > *source.MinItems {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".minItems", ChangeTypeModified, CategorySchema,
-			severity, *source.MinItems, *target.MinItems, "minItems constraint changed")
-	} else if source.MinItems == nil && target.MinItems != nil {
-		d.addChange(result, path+".minItems", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.MinItems, "minItems constraint added")
-	}
+	diffLimitUnified(d, source.MaxItems, target.MaxItems, true, path, "maxItems", result)
+	diffLimitUnified(d, source.MinItems, target.MinItems, false, path, "minItems", result)
 
 	// UniqueItems
 	if source.UniqueItems != target.UniqueItems {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && !source.UniqueItems && target.UniqueItems {
-			severity = SeverityError
-		}
 		d.addChange(result, path+".uniqueItems", ChangeTypeModified, CategorySchema,
-			severity, source.UniqueItems, target.UniqueItems, "uniqueItems constraint changed")
+			d.grade(requiredEffect(target.UniqueItems), SeverityError, SeverityWarning), source.UniqueItems, target.UniqueItems, "uniqueItems constraint changed")
 	}
 }
 
 // diffSchemaObjectConstraintsUnified compares object validation constraints
 func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
-	// MaxProperties
-	if source.MaxProperties != nil && target.MaxProperties != nil && *source.MaxProperties != *target.MaxProperties {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.MaxProperties < *source.MaxProperties {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".maxProperties", ChangeTypeModified, CategorySchema,
-			severity, *source.MaxProperties, *target.MaxProperties, "maxProperties constraint changed")
-	} else if source.MaxProperties == nil && target.MaxProperties != nil {
-		d.addChange(result, path+".maxProperties", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.MaxProperties, "maxProperties constraint added")
-	}
-
-	// MinProperties
-	if source.MinProperties != nil && target.MinProperties != nil && *source.MinProperties != *target.MinProperties {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && *target.MinProperties > *source.MinProperties {
-			severity = SeverityError
-		}
-		d.addChange(result, path+".minProperties", ChangeTypeModified, CategorySchema,
-			severity, *source.MinProperties, *target.MinProperties, "minProperties constraint changed")
-	} else if source.MinProperties == nil && target.MinProperties != nil {
-		d.addChange(result, path+".minProperties", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, *target.MinProperties, "minProperties constraint added")
-	}
+	diffLimitUnified(d, source.MaxProperties, target.MaxProperties, true, path, "maxProperties", result)
+	diffLimitUnified(d, source.MinProperties, target.MinProperties, false, path, "minProperties", result)
 }
 
-// diffSchemaRequiredFieldsUnified compares required field lists
+// diffSchemaRequiredFieldsUnified compares required field lists. The entry of a
+// readOnly property takes effect only on what is received, and that of a writeOnly
+// one only on what is sent.
 func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	sourceRequired := make(map[string]bool)
 	for _, req := range source.Required {
@@ -312,19 +235,24 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 		targetRequired[req] = true
 	}
 
+	at := d.at
+	defer func() { d.at = at }()
+
 	// Removed required fields - relaxing
 	for req := range sourceRequired {
 		if !targetRequired[req] {
+			d.at.hidden = at.hidden | d.sourceRefs.unusedWays(source.Properties[req])
 			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeRemoved, CategorySchema,
-				SeverityInfo, req, nil, fmt.Sprintf("required field %q removed", req))
+				d.grade(widened, SeverityError, SeverityInfo), req, nil, fmt.Sprintf("required field %q removed", req))
 		}
 	}
 
 	// Added required fields - stricter
 	for req := range targetRequired {
 		if !sourceRequired[req] {
+			d.at.hidden = at.hidden | d.targetRefs.unusedWays(target.Properties[req])
 			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeAdded, CategorySchema,
-				SeverityError, nil, req, fmt.Sprintf("required field %q added", req))
+				d.grade(narrowed, SeverityError, SeverityInfo), nil, req, fmt.Sprintf("required field %q added", req))
 		}
 	}
 }
@@ -333,22 +261,18 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	// Nullable
 	if source.Nullable != target.Nullable {
-		// Removing nullable is breaking (was accepting null, now not)
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && source.Nullable && !target.Nullable {
-			severity = SeverityError
-		}
 		d.addChange(result, path+".nullable", ChangeTypeModified, CategorySchema,
-			severity, source.Nullable, target.Nullable, "nullable changed")
+			d.grade(requiredEffect(source.Nullable), SeverityError, SeverityWarning), source.Nullable, target.Nullable, "nullable changed")
 	}
 
-	// ReadOnly
+	// ReadOnly and WriteOnly decide which messages carry the property. The
+	// specification only advises leaving it out of the other, so what a change
+	// refuses or lets through is not known.
 	if source.ReadOnly != target.ReadOnly {
 		d.addChange(result, path+".readOnly", ChangeTypeModified, CategorySchema,
 			SeverityWarning, source.ReadOnly, target.ReadOnly, "readOnly changed")
 	}
 
-	// WriteOnly
 	if source.WriteOnly != target.WriteOnly {
 		d.addChange(result, path+".writeOnly", ChangeTypeModified, CategorySchema,
 			SeverityWarning, source.WriteOnly, target.WriteOnly, "writeOnly changed")
@@ -388,61 +312,95 @@ func (d *Differ) diffEnumUnified(source, target []any, path string, result *Diff
 		note(value, &after)
 	}
 
-	// Removed enum values - restricts valid values
-	for _, value := range missingValues(source, &after) {
-		d.addChange(result, path, ChangeTypeRemoved, CategoryParameter,
-			SeverityError, value, nil, fmt.Sprintf("enum value %s removed", enumText(value, texts)))
+	// Without an enum every value is allowed, so a whole enum added restricts and
+	// one removed relaxes, whatever its values.
+	removed, added := narrowed, widened
+	if target == nil {
+		removed = widened
+	}
+	if source == nil {
+		added = narrowed
 	}
 
-	// Added enum values - expands valid values
+	for _, value := range missingValues(source, &after) {
+		d.addChange(result, path, ChangeTypeRemoved, CategorySchema,
+			d.grade(removed, SeverityError, SeverityInfo), value, nil, fmt.Sprintf("enum value %s removed", enumText(value, texts)))
+	}
+
 	for _, value := range missingValues(target, &before) {
-		d.addChange(result, path, ChangeTypeAdded, CategoryParameter,
-			SeverityInfo, nil, value, fmt.Sprintf("enum value %s added", enumText(value, texts)))
+		d.addChange(result, path, ChangeTypeAdded, CategorySchema,
+			d.grade(added, SeverityError, SeverityInfo), nil, value, fmt.Sprintf("enum value %s added", enumText(value, texts)))
 	}
 }
 
-// diffSchemaPropertiesUnified compares schema properties maps
-func (d *Differ) diffSchemaPropertiesUnified(source, target map[string]*parser.Schema, sourceRequired, targetRequired []string, path string, visited *schemaVisited, result *DiffResult) {
-	if len(source) == 0 && len(target) == 0 {
+// diffSchemaPropertiesUnified compares the properties of two schemas
+func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+	if len(source.Properties) == 0 && len(target.Properties) == 0 {
 		return
 	}
+	at := d.at
+	defer func() { d.at = at }()
 
-	// Find removed properties
-	for name, sourceSchema := range source {
+	for name, sourceSchema := range source.Properties {
 		propPath := fmt.Sprintf("%s.properties.%s", path, name)
-		if targetSchema, exists := target[name]; !exists {
-			// Severity depends on whether it was required
-			severity := SeverityWarning
-			if d.Mode == ModeBreaking && isPropertyRequired(name, sourceRequired) {
-				severity = SeverityError
-			}
+		hidden := d.sourceRefs.unusedWays(sourceSchema)
+		if targetSchema, exists := target.Properties[name]; !exists {
+			d.at.hidden = at.hidden | hidden
 			d.addChange(result, propPath, ChangeTypeRemoved, CategorySchema,
-				severity, sourceSchema, nil, fmt.Sprintf("property %q removed", name))
+				d.propertyRemovedSeverity(name, source, target), sourceSchema, nil, fmt.Sprintf("property %q removed", name))
 		} else {
 			// Property exists in both - recursive comparison
+			d.at.hidden = at.hidden | hidden&d.targetRefs.unusedWays(targetSchema)
 			d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, propPath, visited, result)
 		}
 	}
 
-	// Find added properties
-	for name, targetSchema := range target {
-		if _, exists := source[name]; !exists {
-			propPath := fmt.Sprintf("%s.properties.%s", path, name)
-			// Severity depends on whether it's required
-			severity := SeverityInfo
-			if d.Mode == ModeBreaking && isPropertyRequired(name, targetRequired) {
-				severity = SeverityWarning
-			}
-			d.addChange(result, propPath, ChangeTypeAdded, CategorySchema,
-				severity, nil, targetSchema, fmt.Sprintf("property %q added", name))
+	for name, targetSchema := range target.Properties {
+		if _, exists := source.Properties[name]; !exists {
+			d.at.hidden = at.hidden | d.targetRefs.unusedWays(targetSchema)
+			d.addChange(result, fmt.Sprintf("%s.properties.%s", path, name), ChangeTypeAdded, CategorySchema,
+				d.propertyAddedSeverity(name, source, target), nil, targetSchema, fmt.Sprintf("property %q added", name))
 		}
 	}
+}
+
+// propertyRemovedSeverity grades the removal of a property. A client that receives
+// it loses what it was promised if the property was required, and one that sends it
+// is refused only if the schema takes no property it does not define.
+func (d *Differ) propertyRemovedSeverity(name string, source, target *parser.Schema) Severity {
+	severity := SeverityWarning
+	if isPropertyRequired(name, source.Required) {
+		severity = d.grade(widened, SeverityError, SeverityWarning)
+	}
+	if isClosed(target) {
+		severity = graver(severity, d.grade(narrowed, SeverityError, SeverityWarning))
+	}
+	return severity
+}
+
+// propertyAddedSeverity grades the definition of a property. A new entry in the
+// required list is a change of its own.
+func (d *Differ) propertyAddedSeverity(name string, source, target *parser.Schema) Severity {
+	severity := SeverityInfo
+	switch {
+	case isPropertyRequired(name, source.Required):
+		// It was sent already, holding anything.
+		severity = d.grade(acceptedEffect(nil, target.Properties[name]), SeverityError, SeverityInfo)
+	case isPropertyRequired(name, target.Required):
+		severity = d.grade(narrowed, SeverityWarning, SeverityInfo)
+	}
+	if isClosed(source) {
+		severity = graver(severity, d.grade(widened, SeverityError, SeverityInfo))
+	}
+	return severity
 }
 
 // diffSchemaTupleUnified compares two OAS 2.0 tuple-form values element by
 // element, using the same severities as [Differ.diffSchemaPrefixItemsUnified]:
 // prefixItems is the JSON Schema 2020-12 spelling of the same construct, so an
-// identical edit must report identically under either name.
+// identical edit must report identically under either name. Whether an element
+// more or less accepts more depends on additionalItems, which is not read, so
+// neither depends on the direction.
 //
 // This walks the slices by index rather than with
 // [schemautil.SchemaOrBoolSchemas]. That helper skips nil elements, which suits
@@ -503,14 +461,14 @@ func (d *Differ) diffSchemaItemsUnified(source, target any, path string, visited
 	// Items added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeAdded, CategorySchema,
-			SeverityWarning, nil, target, "items schema added")
+			d.grade(acceptedEffect(nil, target), SeverityError, SeverityWarning), nil, target, "items schema added")
 		return
 	}
 
 	// Items removed
 	if sourceType != schemaOrBoolNil && targetType == schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeRemoved, CategorySchema,
-			SeverityError, source, nil, "items schema removed")
+			d.grade(acceptedEffect(source, nil), SeverityError, SeverityWarning), source, nil, "items schema removed")
 		return
 	}
 
@@ -519,12 +477,8 @@ func (d *Differ) diffSchemaItemsUnified(source, target any, path string, visited
 		if acceptsAnything(source) && acceptsAnything(target) {
 			return
 		}
-		severity := SeverityError
-		if sourceType == schemaOrBoolBool && targetType == schemaOrBoolSchema {
-			severity = SeverityWarning
-		}
 		d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-			severity, source, target, shapeChangeMessage("items", sourceType, targetType))
+			d.grade(acceptedEffect(source, target), SeverityError, SeverityWarning), source, target, shapeChangeMessage("items", sourceType, targetType))
 		return
 	}
 
@@ -540,12 +494,8 @@ func (d *Differ) diffSchemaItemsUnified(source, target any, path string, visited
 		sourceBool := source.(bool)
 		targetBool := target.(bool)
 		if sourceBool != targetBool {
-			severity := SeverityWarning
-			if d.Mode == ModeBreaking && sourceBool && !targetBool {
-				severity = SeverityError
-			}
 			d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-				severity, sourceBool, targetBool, fmt.Sprintf("items changed from %v to %v", sourceBool, targetBool))
+				d.grade(acceptedEffect(source, target), SeverityError, SeverityWarning), sourceBool, targetBool, fmt.Sprintf("items changed from %v to %v", sourceBool, targetBool))
 		}
 	case schemaOrBoolNil, schemaOrBoolUnknown:
 		// Already handled above before the switch
@@ -592,23 +542,19 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, path, fieldName
 
 	// Constraint added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
-		severity := SeverityInfo
-		if d.Mode == ModeBreaking && targetType == schemaOrBoolBool && !target.(bool) {
-			severity = SeverityError
-		}
 		d.addChange(result, addPropsPath, ChangeTypeAdded, CategorySchema,
-			severity, nil, target, fmt.Sprintf("%s constraint added", fieldName))
+			d.grade(acceptedEffect(nil, target), SeverityError, SeverityInfo), nil, target, fmt.Sprintf("%s constraint added", fieldName))
 		return
 	}
 
 	// Constraint removed
 	if sourceType != schemaOrBoolNil && targetType == schemaOrBoolNil {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && sourceType == schemaOrBoolBool && !source.(bool) {
-			severity = SeverityInfo
+		harmless := SeverityWarning
+		if accepted(source) == acceptedNone {
+			harmless = SeverityInfo
 		}
 		d.addChange(result, addPropsPath, ChangeTypeRemoved, CategorySchema,
-			severity, source, nil, fmt.Sprintf("%s constraint removed", fieldName))
+			d.grade(acceptedEffect(source, nil), SeverityError, harmless), source, nil, fmt.Sprintf("%s constraint removed", fieldName))
 		return
 	}
 
@@ -618,7 +564,7 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, path, fieldName
 			return
 		}
 		d.addChange(result, addPropsPath, ChangeTypeModified, CategorySchema,
-			SeverityWarning, source, target, shapeChangeMessage(fieldName, sourceType, targetType))
+			d.grade(acceptedEffect(source, target), SeverityError, SeverityWarning), source, target, shapeChangeMessage(fieldName, sourceType, targetType))
 		return
 	}
 
@@ -634,12 +580,8 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, path, fieldName
 		sourceBool := source.(bool)
 		targetBool := target.(bool)
 		if sourceBool != targetBool {
-			severity := SeverityInfo
-			if d.Mode == ModeBreaking && sourceBool && !targetBool {
-				severity = SeverityError
-			}
 			d.addChange(result, addPropsPath, ChangeTypeModified, CategorySchema,
-				severity, sourceBool, targetBool, fmt.Sprintf("%s changed from %v to %v", fieldName, sourceBool, targetBool))
+				d.grade(acceptedEffect(source, target), SeverityError, SeverityInfo), sourceBool, targetBool, fmt.Sprintf("%s changed from %v to %v", fieldName, sourceBool, targetBool))
 		}
 	case schemaOrBoolNil, schemaOrBoolUnknown:
 		// Already handled above before the switch

@@ -237,6 +237,10 @@ type Differ struct {
 	// comparing is the pair being compared.
 	refChanges []refChange
 	comparing  *pairResult
+	// at is where the comparison stands, and uses holds the directions each
+	// document uses its components in, worked out when first asked for.
+	at   position
+	uses *[2]map[componentKey]direction
 	// sharedParams holds the parameters compared where they are declared.
 	sharedParams map[parameterPair]bool
 	// bothOAS2 reports that both documents of the run are OAS 2.0.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -101,9 +102,8 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 
 	// Required changed
 	if source.Required != target.Required {
-		// Making a header required is an error, making it optional is info
-		d.addChangeConditional(result, path+".required", ChangeTypeModified, CategoryResponse,
-			!source.Required && target.Required, SeverityError, SeverityWarning,
+		d.addChange(result, path+".required", ChangeTypeModified, CategoryResponse,
+			d.grade(requiredEffect(target.Required), SeverityError, SeverityInfo),
 			source.Required, target.Required, fmt.Sprintf("required changed from %v to %v", source.Required, target.Required))
 	}
 
@@ -115,8 +115,13 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 
 	// Type changed
 	if source.Type != target.Type {
+		severity := SeverityWarning
+		// Without a type on one side, that side has a schema or content instead.
+		if source.Type != "" && target.Type != "" {
+			severity = d.grade(typeEffect(source.Type, target.Type), SeverityError, SeverityWarning)
+		}
 		d.addChange(result, path+".type", ChangeTypeModified, CategoryResponse,
-			SeverityWarning, source.Type, target.Type, fmt.Sprintf("type changed from %q to %q", source.Type, target.Type))
+			severity, source.Type, target.Type, fmt.Sprintf("type changed from %q to %q", source.Type, target.Type))
 	}
 
 	// Style changed (simple mode only)
@@ -141,6 +146,16 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
 
+// headerRequired reports whether a header is required, reading a $ref through the
+// document's reusable headers. One that cannot be followed is not known to be.
+func headerRequired(headers map[string]*parser.Header, header *parser.Header) bool {
+	if header == nil {
+		return false
+	}
+	_, target, _, ok := follow(headers, pathutil.RefPrefixHeaders, header, headerRef, nil)
+	return ok && target.Required
+}
+
 // diffResponseHeadersUnified compares header maps
 func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.Header, path string, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
@@ -153,8 +168,12 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	// Find removed headers
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
+			severity := SeverityWarning
+			if headerRequired(d.sourceRefs.headers, entry.value) {
+				severity = d.grade(widened, SeverityError, SeverityWarning)
+			}
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
+				severity, entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
 		}
 	}
 
@@ -162,8 +181,12 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	for key, targetEntry := range targetFolded {
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
+			severity := SeverityInfo
+			if headerRequired(d.targetRefs.headers, targetEntry.value) {
+				severity = d.grade(narrowed, SeverityError, SeverityInfo)
+			}
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("response header %q added", targetEntry.name))
+				severity, nil, targetEntry.value, fmt.Sprintf("response header %q added", targetEntry.name))
 			continue
 		}
 
@@ -180,10 +203,10 @@ func (d *Differ) diffResponseSchemaUnified(source, target *parser.Schema, path s
 		d.diffSchemaUnified(source, target, path, result)
 	case source != nil:
 		d.addChange(result, path, ChangeTypeRemoved, CategoryResponse,
-			SeverityWarning, source, nil, "schema removed")
+			d.grade(acceptedEffect(source, nil), SeverityError, SeverityWarning), source, nil, "schema removed")
 	case target != nil:
 		d.addChange(result, path, ChangeTypeAdded, CategoryResponse,
-			SeverityInfo, nil, target, "schema added")
+			d.grade(acceptedEffect(nil, target), SeverityError, SeverityInfo), nil, target, "schema added")
 	}
 }
 
@@ -215,8 +238,9 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 	// Find removed media types
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
+			// What answers a webhook is sent by the client, which can no longer send this.
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				SeverityWarning, entry.value, nil, fmt.Sprintf("response media type %q removed", entry.name))
+				d.grade(narrowed, SeverityError, SeverityWarning), entry.value, nil, fmt.Sprintf("response media type %q removed", entry.name))
 		}
 	}
 

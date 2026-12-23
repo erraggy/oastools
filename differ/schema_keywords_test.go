@@ -20,11 +20,16 @@ func gradedSummaries(result *DiffResult) []string {
 }
 
 // The boolean schemas, const, patternProperties, $defs and the keywords that
-// name a schema are each compared (#580).
+// name a schema are each compared (#580). The schema is one a client sends.
 func TestDiffSchemaKeywords(t *testing.T) {
 	const head = `
 openapi: 3.1.0
 info: {title: T, version: "1"}
+paths:
+  /s:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}
+      responses: {"204": {description: ok}}
 components:
   schemas:
     S: `
@@ -55,7 +60,7 @@ components:
 		{"additionalProperties false to empty", `{additionalProperties: false}`, `{additionalProperties: {}}`,
 			[]string{"warning modified" + at + ".additionalProperties"}},
 		{"items true to an enum of nothing", `{items: true}`, `{items: {enum: []}}`,
-			[]string{"warning modified" + at + ".items"}},
+			[]string{"error modified" + at + ".items"}},
 		{"dependentSchemas added", `{type: object}`, `{type: object, dependentSchemas: {a: {type: object}}}`,
 			[]string{"error added" + at + ".dependentSchemas.a"}},
 		{"dependentSchemas removed", `{type: object, dependentSchemas: {a: {type: object}}}`, `{type: object}`,

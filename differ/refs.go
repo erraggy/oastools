@@ -16,7 +16,8 @@ import (
 // both documents name one component, the component is compared where it is
 // declared, and only what is written beside the two $refs is compared here.
 // Anywhere else (the name differs, or a reference stands on one side only) what
-// stands there in each document is compared, each such pair once.
+// stands there in each document is compared, each such pair once for each
+// direction it is used in.
 
 const (
 	// maxRefDepth bounds both the $refs read one after another and the pairs
@@ -40,22 +41,33 @@ type refDoc struct {
 	links           map[string]*parser.Link
 	pathItems       map[string]*parser.PathItem
 	mediaTypes      map[string]*parser.MediaType
+	// The rest is read only to tell which ways a component is used.
+	parameters   map[string]*parser.Parameter
+	callbacks    map[string]*parser.Callback
+	callbackRefs map[string]*parser.Reference
+	paths        parser.Paths
+	webhooks     map[string]*parser.PathItem
 	// The prefix a reference to each kind begins with in this document's version.
-	schemaPrefix, responsePrefix string
+	schemaPrefix, responsePrefix, parameterPrefix string
 }
 
 func newRefDoc(pr parser.ParseResult) refDoc {
 	if doc, ok := pr.OAS2Document(); ok && doc != nil {
-		return refDoc{schemas: doc.Definitions, responses: doc.Responses,
-			schemaPrefix: pathutil.RefPrefixDefinitions, responsePrefix: pathutil.RefPrefixResponses}
+		return refDoc{schemas: doc.Definitions, responses: doc.Responses, parameters: doc.Parameters, paths: doc.Paths,
+			schemaPrefix: pathutil.RefPrefixDefinitions, responsePrefix: pathutil.RefPrefixResponses, parameterPrefix: pathutil.RefPrefixParameters}
 	}
 	// A document built in Go may name no version, and is read as the newest.
-	refs := refDoc{schemaPrefix: pathutil.RefPrefixSchemas, responsePrefix: pathutil.RefPrefixResponses3,
+	refs := refDoc{schemaPrefix: pathutil.RefPrefixSchemas, responsePrefix: pathutil.RefPrefixResponses3, parameterPrefix: pathutil.RefPrefixParameters3,
 		besideSchemaRef: pr.OASVersion == parser.Unknown || pr.OASVersion >= parser.OASVersion310}
-	if doc, ok := pr.OAS3Document(); ok && doc != nil && doc.Components != nil {
-		c := doc.Components
+	doc, ok := pr.OAS3Document()
+	if !ok || doc == nil {
+		return refs
+	}
+	refs.paths, refs.webhooks = doc.Paths, doc.Webhooks
+	if c := doc.Components; c != nil {
 		refs.schemas, refs.responses, refs.requestBodies = c.Schemas, c.Responses, c.RequestBodies
 		refs.headers, refs.links, refs.pathItems, refs.mediaTypes = c.Headers, c.Links, c.PathItems, c.MediaTypes
+		refs.parameters, refs.callbacks, refs.callbackRefs = c.Parameters, c.Callbacks, c.CallbackRefs
 	}
 	return refs
 }
@@ -148,8 +160,10 @@ func (d *Differ) headerRefs() refKind[parser.Header] {
 	return refKind[parser.Header]{label: "header", category: CategoryResponse,
 		source: d.sourceRefs.headers, target: d.targetRefs.headers,
 		sourcePrefix: pathutil.RefPrefixHeaders, targetPrefix: pathutil.RefPrefixHeaders,
-		ref: func(h *parser.Header) string { return h.Ref }}
+		ref: headerRef}
 }
+
+func headerRef(h *parser.Header) string { return h.Ref }
 
 func (d *Differ) linkRefs() refKind[parser.Link] {
 	return refKind[parser.Link]{label: "link", category: CategoryResponse,
@@ -220,6 +234,8 @@ type refPair struct {
 	// label keeps apart pairs graded by different rules: a request body's media
 	// type is not graded as a response's is.
 	label string
+	// direction keeps apart places where one difference is graded differently.
+	direction direction
 }
 
 // refChange is one place where a $ref was changed, added or removed.
@@ -232,6 +248,7 @@ type refChange struct {
 	// within is the pair whose comparison found this place, nil for a place the
 	// documents hold.
 	within  *pairResult
+	at      position
 	compare func(path string)
 }
 
@@ -318,8 +335,12 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 
 	// A side with annotations of its own is keyed by its place, and one without by
 	// its component, so that a pair of components is compared once.
+	pair := refPair{source: pairKey(source, before, sourceView), target: pairKey(target, after, targetView), label: kind.label}
+	if d.Mode == ModeBreaking {
+		pair.direction = d.direction()
+	}
 	d.refChanges = append(d.refChanges, refChange{path: path, from: from, to: to, label: kind.label, category: kind.category,
-		pair: refPair{pairKey(source, before, sourceView), pairKey(target, after, targetView), kind.label}, within: d.comparing,
+		pair: pair, within: d.comparing, at: d.at,
 		compare: func(path string) { compare(sourceView, targetView, path, result) }})
 	return both
 }
@@ -415,9 +436,9 @@ func (d *Differ) diffRefChanges(result *DiffResult) {
 				continue
 			}
 			start := len(result.Changes)
-			d.comparing = found
+			d.comparing, d.at = found, site.at
 			site.compare(site.path)
-			d.comparing = nil
+			d.comparing, d.at = nil, position{}
 			for _, change := range result.Changes[start:] {
 				found.raise(change.Severity)
 			}

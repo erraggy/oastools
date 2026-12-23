@@ -1,0 +1,896 @@
+package differ
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/erraggy/oastools/parser"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// useDoc is a document whose component S is the given schema, used the ways named.
+func useDoc(schema string, uses ...string) string {
+	paths := map[string]string{
+		"sent": `
+  /send:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}
+      responses: {"204": {description: ok}}`,
+		"received": `
+  /receive:
+    get:
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}}`,
+	}
+	doc := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /other: {get: {responses: {"204": {description: ok}}}}`
+	for _, use := range uses {
+		doc += paths[use]
+	}
+	return doc + `
+components:
+  schemas:
+    S: ` + schema + "\n"
+}
+
+// Every schema rule, for a schema the client sends, one it receives, and one that
+// is both or that nothing uses. deep_dive.md states this table.
+func TestDiffGradesByDirection(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	tests := []struct {
+		name                 string
+		source, target       string
+		change               string
+		sent, received, both string
+	}{
+		{"type changed", `{type: string}`, `{type: integer}`, "modified .type", breaks, breaks, breaks},
+		{"type widened", `{type: integer}`, `{type: number}`, "modified .type", warning, breaks, breaks},
+		{"type narrowed", `{type: number}`, `{type: integer}`, "modified .type", breaks, warning, breaks},
+		{"null added to type", `{type: string}`, `{type: [string, "null"]}`, "modified .type", warning, breaks, breaks},
+		{"null removed from type", `{type: [string, "null"]}`, `{type: string}`, "modified .type", breaks, warning, breaks},
+		{"type added", `{}`, `{type: string}`, "modified .type", breaks, warning, breaks},
+		{"type removed", `{type: string}`, `{}`, "modified .type", warning, breaks, breaks},
+		{"format changed", `{format: date}`, `{format: uuid}`, "modified .format", warning, warning, warning},
+
+		{"nullable added", `{nullable: false}`, `{nullable: true}`, "modified .nullable", warning, breaks, breaks},
+		{"nullable removed", `{nullable: true}`, `{nullable: false}`, "modified .nullable", breaks, warning, breaks},
+
+		{"required added", `{required: [a]}`, `{required: [a, b]}`, "added .required[b]", breaks, info, breaks},
+		{"required removed", `{required: [a, b]}`, `{required: [a]}`, "removed .required[b]", info, breaks, breaks},
+
+		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, info, info},
+		{"property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`, `{additionalProperties: false, properties: {a: {}, b: {type: string}}}`,
+			"added .properties.b", info, breaks, breaks},
+		{"property defined that was required", `{required: [b], properties: {a: {}}}`, `{required: [b], properties: {a: {}, b: {type: string}}}`,
+			"added .properties.b", breaks, info, breaks},
+		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning, warning},
+		{"required property removed", `{required: [b], properties: {a: {}, b: {type: string}}}`, `{required: [b], properties: {a: {}}}`,
+			"removed .properties.b", warning, breaks, breaks},
+		{"property removed from a closed object", `{additionalProperties: false, properties: {a: {}, b: {type: string}}}`, `{additionalProperties: false, properties: {a: {}}}`,
+			"removed .properties.b", breaks, warning, breaks},
+
+		{"enum value added", `{enum: [a]}`, `{enum: [a, b]}`, "added .enum", info, breaks, breaks},
+		{"enum value removed", `{enum: [a, b]}`, `{enum: [a]}`, "removed .enum", breaks, info, breaks},
+		{"enum added", `{type: string}`, `{type: string, enum: [a]}`, "added .enum", breaks, info, breaks},
+		{"enum removed", `{type: string, enum: [a]}`, `{type: string}`, "removed .enum", info, breaks, breaks},
+		{"const added", `{type: string}`, `{type: string, const: a}`, "added .const", breaks, info, breaks},
+		{"const removed", `{type: string, const: a}`, `{type: string}`, "removed .const", info, breaks, breaks},
+		{"const changed", `{const: a}`, `{const: b}`, "modified .const", breaks, breaks, breaks},
+		{"const widened to an enum", `{const: a}`, `{enum: [a, b]}`, "added .enum", info, breaks, breaks},
+		{"enum narrowed to a const", `{enum: [a, b]}`, `{const: a}`, "removed .enum", breaks, info, breaks},
+
+		{"maximum added", `{type: number}`, `{type: number, maximum: 5}`, "added .maximum", breaks, warning, breaks},
+		{"maximum lowered", `{maximum: 9}`, `{maximum: 5}`, "modified .maximum", breaks, warning, breaks},
+		{"maximum raised", `{maximum: 5}`, `{maximum: 9}`, "modified .maximum", warning, breaks, breaks},
+		{"minimum lowered", `{minimum: 9}`, `{minimum: 5}`, "modified .minimum", warning, breaks, breaks},
+		{"minimum raised", `{minimum: 5}`, `{minimum: 9}`, "modified .minimum", breaks, warning, breaks},
+		{"maxLength raised", `{maxLength: 5}`, `{maxLength: 9}`, "modified .maxLength", warning, breaks, breaks},
+		{"minLength raised", `{minLength: 5}`, `{minLength: 9}`, "modified .minLength", breaks, warning, breaks},
+		{"maxItems raised", `{maxItems: 5}`, `{maxItems: 9}`, "modified .maxItems", warning, breaks, breaks},
+		{"minItems added", `{type: array}`, `{type: array, minItems: 1}`, "added .minItems", breaks, warning, breaks},
+		{"maxProperties lowered", `{maxProperties: 9}`, `{maxProperties: 5}`, "modified .maxProperties", breaks, warning, breaks},
+		{"minProperties lowered", `{minProperties: 9}`, `{minProperties: 5}`, "modified .minProperties", warning, breaks, breaks},
+		{"uniqueItems set", `{type: array}`, `{type: array, uniqueItems: true}`, "modified .uniqueItems", breaks, warning, breaks},
+		{"uniqueItems unset", `{type: array, uniqueItems: true}`, `{type: array}`, "modified .uniqueItems", warning, breaks, breaks},
+		{"multipleOf narrowed", `{multipleOf: 0.1}`, `{multipleOf: 0.3}`, "modified .multipleOf", breaks, warning, breaks},
+		{"multipleOf widened", `{multipleOf: 4}`, `{multipleOf: 2}`, "modified .multipleOf", warning, breaks, breaks},
+		{"multipleOf changed", `{multipleOf: 2}`, `{multipleOf: 3}`, "modified .multipleOf", breaks, breaks, breaks},
+		{"pattern added", `{type: string}`, `{type: string, pattern: a}`, "modified .pattern", breaks, warning, breaks},
+		{"pattern removed", `{type: string, pattern: a}`, `{type: string}`, "modified .pattern", warning, breaks, breaks},
+		{"pattern changed", `{pattern: a}`, `{pattern: b}`, "modified .pattern", warning, warning, warning},
+
+		{"additionalProperties closed", `{type: object}`, `{type: object, additionalProperties: false}`, "added .additionalProperties", breaks, info, breaks},
+		{"additionalProperties opened", `{type: object, additionalProperties: false}`, `{type: object}`, "removed .additionalProperties", info, breaks, breaks},
+		{"additionalProperties constrained", `{type: object}`, `{type: object, additionalProperties: {type: string}}`, "added .additionalProperties", breaks, info, breaks},
+		{"additionalProperties true to false", `{additionalProperties: true}`, `{additionalProperties: false}`, "modified .additionalProperties", breaks, info, breaks},
+		{"additionalProperties schema to false", `{additionalProperties: {type: string}}`, `{additionalProperties: false}`, "modified .additionalProperties", breaks, warning, breaks},
+		{"additionalProperties schema to true", `{additionalProperties: {type: string}}`, `{additionalProperties: true}`, "modified .additionalProperties", warning, breaks, breaks},
+		{"additionalProperties true left out", `{type: object, additionalProperties: true}`, `{type: object}`, "removed .additionalProperties", warning, warning, warning},
+		{"unevaluatedProperties closed", `{type: object}`, `{type: object, unevaluatedProperties: false}`, "added .unevaluatedProperties", breaks, info, breaks},
+		{"unevaluatedProperties opened", `{type: object, unevaluatedProperties: false}`, `{type: object}`, "removed .unevaluatedProperties", warning, breaks, breaks},
+		{"unevaluatedItems schema to true", `{unevaluatedItems: {type: string}}`, `{unevaluatedItems: true}`, "modified .unevaluatedItems", warning, breaks, breaks},
+		{"unevaluatedItems false to true", `{unevaluatedItems: false}`, `{unevaluatedItems: true}`, "modified .unevaluatedItems", info, breaks, breaks},
+
+		{"items added", `{type: array}`, `{type: array, items: {type: string}}`, "added .items", breaks, warning, breaks},
+		{"items removed", `{type: array, items: {type: string}}`, `{type: array}`, "removed .items", warning, breaks, breaks},
+		{"items schema to false", `{items: {type: string}}`, `{items: false}`, "modified .items", breaks, warning, breaks},
+		{"items false to true", `{items: false}`, `{items: true}`, "modified .items", warning, breaks, breaks},
+		{"prefixItems entry added", `{prefixItems: [{}]}`, `{prefixItems: [{}, {type: string}]}`, "added .prefixItems[1]", info, info, info},
+		{"contains added", `{type: array}`, `{type: array, contains: {type: string}}`, "added .contains", breaks, info, breaks},
+		{"contains removed", `{type: array, contains: {type: string}}`, `{type: array}`, "removed .contains", warning, breaks, breaks},
+		{"propertyNames added", `{type: object}`, `{type: object, propertyNames: {maxLength: 3}}`, "added .propertyNames", breaks, warning, breaks},
+		{"propertyNames removed", `{type: object, propertyNames: {maxLength: 3}}`, `{type: object}`, "removed .propertyNames", warning, breaks, breaks},
+		{"patternProperties added", `{type: object}`, `{type: object, patternProperties: {a: {type: string}}}`, "added .patternProperties.a", warning, warning, warning},
+		{"dependentSchemas added", `{type: object}`, `{type: object, dependentSchemas: {a: {type: object}}}`, "added .dependentSchemas.a", breaks, warning, breaks},
+		{"dependentSchemas removed", `{type: object, dependentSchemas: {a: {type: object}}}`, `{type: object}`, "removed .dependentSchemas.a", warning, breaks, breaks},
+
+		{"allOf entry added", `{allOf: [{type: object}]}`, `{allOf: [{type: object}, {required: [a]}]}`, "added .allOf[1]", breaks, info, breaks},
+		{"allOf entry removed", `{allOf: [{type: object}, {required: [a]}]}`, `{allOf: [{type: object}]}`, "removed .allOf[1]", info, breaks, breaks},
+		{"anyOf entry added", `{anyOf: [{type: string}]}`, `{anyOf: [{type: string}, {type: boolean}]}`, "added .anyOf[1]", info, breaks, breaks},
+		{"anyOf entry removed", `{anyOf: [{type: string}, {type: boolean}]}`, `{anyOf: [{type: string}]}`, "removed .anyOf[1]", breaks, info, breaks},
+		{"anyOf added", `{title: t}`, `{title: t, anyOf: [{type: string}]}`, "added .anyOf[0]", breaks, info, breaks},
+		{"anyOf removed", `{title: t, anyOf: [{type: string}]}`, `{title: t}`, "removed .anyOf[0]", info, breaks, breaks},
+		{"oneOf entry added", `{oneOf: [{type: string}]}`, `{oneOf: [{type: string}, {type: boolean}]}`, "added .oneOf[1]", warning, breaks, breaks},
+		{"oneOf entry removed", `{oneOf: [{type: string}, {type: boolean}]}`, `{oneOf: [{type: string}]}`, "removed .oneOf[1]", breaks, warning, breaks},
+		{"oneOf added", `{title: t}`, `{title: t, oneOf: [{type: string}]}`, "added .oneOf[0]", breaks, warning, breaks},
+		{"oneOf removed", `{title: t, oneOf: [{type: string}]}`, `{title: t}`, "removed .oneOf[0]", warning, breaks, breaks},
+		{"not added", `{title: t}`, `{title: t, not: {type: string}}`, "added .not", breaks, warning, breaks},
+		{"not removed", `{title: t, not: {type: string}}`, `{title: t}`, "removed .not", warning, breaks, breaks},
+		{"enum value added under not", `{not: {enum: [a]}}`, `{not: {enum: [a, b]}}`, "added .not.enum", breaks, info, breaks},
+		{"enum value added under two nots", `{not: {not: {enum: [a]}}}`, `{not: {not: {enum: [a, b]}}}`, "added .not.not.enum", info, breaks, breaks},
+		{"enum value added under if", `{if: {enum: [a]}, then: {maxLength: 1}}`, `{if: {enum: [a, b]}, then: {maxLength: 1}}`, "added .if.enum", breaks, breaks, breaks},
+		{"enum value added under then", `{if: {type: string}, then: {enum: [a]}}`, `{if: {type: string}, then: {enum: [a, b]}}`, "added .then.enum", info, breaks, breaks},
+		{"then removed", `{if: {type: string}, then: {enum: [a]}}`, `{if: {type: string}}`, "removed .then", warning, warning, warning},
+
+		{"property accepts nothing", `{properties: {a: true}}`, `{properties: {a: false}}`, "modified .properties.a", breaks, info, breaks},
+		{"property accepts something", `{properties: {a: false}}`, `{properties: {a: true}}`, "modified .properties.a", info, breaks, breaks},
+
+		{"readOnly set", `{readOnly: false}`, `{readOnly: true}`, "modified .readOnly", warning, warning, warning},
+		{"writeOnly unset", `{writeOnly: true}`, `{writeOnly: false}`, "modified .writeOnly", warning, warning, warning},
+		{"deprecated set", `{deprecated: false}`, `{deprecated: true}`, "modified .deprecated", warning, warning, warning},
+		{"description changed", `{description: a}`, `{description: b}`, "modified .description", info, info, info},
+
+		// A readOnly property is only received and a writeOnly one only sent.
+		{"enum value added to a readOnly property", `{properties: {a: {readOnly: true, enum: [a]}}}`, `{properties: {a: {readOnly: true, enum: [a, b]}}}`,
+			"added .properties.a.enum", info, breaks, breaks},
+		{"enum value removed from a readOnly property", `{properties: {a: {readOnly: true, enum: [a, b]}}}`, `{properties: {a: {readOnly: true, enum: [a]}}}`,
+			"removed .properties.a.enum", info, info, info},
+		{"enum value added to a writeOnly property", `{properties: {a: {writeOnly: true, enum: [a]}}}`, `{properties: {a: {writeOnly: true, enum: [a, b]}}}`,
+			"added .properties.a.enum", info, info, info},
+		{"readOnly property required", `{properties: {a: {readOnly: true}}}`, `{required: [a], properties: {a: {readOnly: true}}}`,
+			"added .required[a]", info, info, info},
+		{"writeOnly property required", `{properties: {a: {writeOnly: true}}}`, `{required: [a], properties: {a: {writeOnly: true}}}`,
+			"added .required[a]", breaks, info, breaks},
+		{"readOnly property no longer required", `{required: [a], properties: {a: {readOnly: true}}}`, `{properties: {a: {readOnly: true}}}`,
+			"removed .required[a]", info, breaks, breaks},
+		{"writeOnly property no longer required", `{required: [a], properties: {a: {writeOnly: true}}}`, `{properties: {a: {writeOnly: true}}}`,
+			"removed .required[a]", info, info, info},
+		{"required writeOnly property removed", `{required: [b], properties: {a: {}, b: {writeOnly: true}}}`, `{required: [b], properties: {a: {}}}`,
+			"removed .properties.b", warning, warning, warning},
+		{"writeOnly property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`, `{additionalProperties: false, properties: {a: {}, b: {writeOnly: true}}}`,
+			"added .properties.b", info, info, info},
+
+		{"additionalProperties that accept anything added", `{type: object}`, `{type: object, additionalProperties: {description: any}}`,
+			"added .additionalProperties", info, info, info},
+		{"additionalProperties constrained by reference", `{type: object}`, `{type: object, additionalProperties: {$ref: "#/components/schemas/S"}}`,
+			"added .additionalProperties", breaks, info, breaks},
+		{"property added beside patternProperties", `{additionalProperties: false, patternProperties: {b: {}}, properties: {a: {}}}`,
+			`{additionalProperties: false, patternProperties: {b: {}}, properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, info, info},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, use := range []struct {
+				uses []string
+				want string
+			}{
+				{[]string{"sent"}, tt.sent}, {[]string{"received"}, tt.received},
+				{[]string{"sent", "received"}, tt.both}, {nil, tt.both},
+			} {
+				how, suffix, _ := strings.Cut(tt.change, " ")
+				result := diffCaseSpecs(t, useDoc(tt.source, use.uses...), useDoc(tt.target, use.uses...))
+				assert.Equal(t, []string{use.want + " " + how + " document.components.schemas.S" + suffix},
+					gradedSummaries(result), "used %v", use.uses)
+				for _, change := range result.Changes {
+					assert.Equal(t, CategorySchema, change.Category)
+				}
+			}
+		})
+	}
+}
+
+// Every position a schema is reached from, with a type that lets one more value
+// through (breaking where it is received) and one fewer (where it is sent).
+func TestDiffDirectionOfEachPosition(t *testing.T) {
+	const s = `{$ref: "#/components/schemas/S"}`
+	const content = `{content: {application/json: {schema: ` + s + `}}}`
+	const okResponse = `responses: {"204": {description: ok}}`
+	response := func(rest string) string {
+		return `{responses: {"200": {description: ok, ` + rest + `}}}`
+	}
+	webhook := func(op string) string { return "webhooks: {w: {post: " + op + "}}" }
+	path := func(op string) string { return "paths: {/a: {post: " + op + "}}" }
+	callback := func(op string) string {
+		return path(`{` + okResponse + `, callbacks: {c: {"{$request.body#/url}": {post: ` + op + `}}}}`)
+	}
+	component := func(more string) string { return "\ncomponents:\n  " + more }
+
+	tests := []struct {
+		name string
+		use  string // the document, up to what components.schemas adds
+		want direction
+	}{
+		{"query parameter", path(`{parameters: [{name: p, in: query, schema: ` + s + `}], ` + okResponse + `}`), sent},
+		{"path parameter", `paths: {"/a/{p}": {parameters: [{name: p, in: path, required: true, schema: ` + s + `}], get: {` + okResponse + `}}}`, sent},
+		{"header parameter", path(`{parameters: [{name: P, in: header, schema: ` + s + `}], ` + okResponse + `}`), sent},
+		{"cookie parameter", path(`{parameters: [{name: p, in: cookie, schema: ` + s + `}], ` + okResponse + `}`), sent},
+		{"parameter content", path(`{parameters: [{name: p, in: query, content: {application/json: {schema: ` + s + `}}}], ` + okResponse + `}`), sent},
+		{"request body", path(`{requestBody: ` + content + `, ` + okResponse + `}`), sent},
+		{"request itemSchema", path(`{requestBody: {content: {application/jsonl: {itemSchema: ` + s + `}}}, ` + okResponse + `}`), sent},
+		{"request encoding header", path(`{requestBody: {content: {multipart/form-data: {encoding: {f: {headers: {H: {schema: ` + s + `}}}}}}}, ` + okResponse + `}`), sent},
+		{"custom method", `paths: {/a: {additionalOperations: {PURGE: {requestBody: ` + content + `, ` + okResponse + `}}}}`, sent},
+		{"response body", path(response(content[1 : len(content)-1])), received},
+		{"default response", path(`{responses: {default: {description: ok, ` + content[1:len(content)-1] + `}}}`), received},
+		{"response header", path(response(`headers: {H: {schema: ` + s + `}}`)), received},
+		{"response header content", path(response(`headers: {H: ` + content + `}`)), received},
+
+		{"webhook request body", webhook(`{requestBody: ` + content + `, ` + okResponse + `}`), received},
+		{"webhook parameter", webhook(`{parameters: [{name: p, in: query, schema: ` + s + `}], ` + okResponse + `}`), received},
+		{"webhook response body", webhook(response(content[1 : len(content)-1])), sent},
+		{"webhook response header", webhook(response(`headers: {H: {schema: ` + s + `}}`)), sent},
+		{"callback request body", callback(`{requestBody: ` + content + `, ` + okResponse + `}`), received},
+		{"callback response body", callback(response(content[1 : len(content)-1])), sent},
+		{"callback of a webhook", webhook(`{` + okResponse + `, callbacks: {c: {"{$request.body#/url}": {post: {requestBody: ` + content + `, ` + okResponse + `}}}}}`), sent},
+
+		{"shared parameter", path(`{parameters: [{$ref: "#/components/parameters/P"}], `+okResponse+`}`) +
+			component(`parameters: {P: {name: p, in: query, schema: `+s+`}}`), sent},
+		{"shared request body", path(`{requestBody: {$ref: "#/components/requestBodies/B"}, `+okResponse+`}`) +
+			component(`requestBodies: {B: `+content+`}`), sent},
+		{"shared request body of a webhook", webhook(`{requestBody: {$ref: "#/components/requestBodies/B"}, `+okResponse+`}`) +
+			component(`requestBodies: {B: `+content+`}`), received},
+		{"shared response", path(`{responses: {"200": {$ref: "#/components/responses/R"}}}`) +
+			component(`responses: {R: {description: ok, `+content[1:]+`}`), received},
+		{"shared response header", path(response(`headers: {H: {$ref: "#/components/headers/H"}}`)) +
+			component(`headers: {H: {schema: `+s+`}}`), received},
+		{"shared media type", path(`{requestBody: {content: {application/json: {$ref: "#/components/mediaTypes/M"}}}, `+okResponse+`}`) +
+			component(`mediaTypes: {M: {schema: `+s+`}}`), sent},
+		{"shared path item of a path", `paths: {/a: {$ref: "#/components/pathItems/I"}}` +
+			component(`pathItems: {I: {post: {requestBody: `+content+`, `+okResponse+`}}}`), sent},
+		{"shared path item of a webhook", `webhooks: {w: {$ref: "#/components/pathItems/I"}}` +
+			component(`pathItems: {I: {post: {requestBody: `+content+`, `+okResponse+`}}}`), received},
+		{"shared callback", path(`{`+okResponse+`, callbacks: {c: {$ref: "#/components/callbacks/C"}}}`) +
+			component(`callbacks: {C: {"{$request.body#/url}": {post: {requestBody: `+content+`, `+okResponse+`}}}}`), received},
+		{"shared callback under another name", path(`{`+okResponse+`, callbacks: {c: {$ref: "#/components/callbacks/D"}}}`) +
+			component(`callbacks: {D: {$ref: "#/components/callbacks/C"}, C: {"{$request.body#/url}": {post: {requestBody: `+content+`, `+okResponse+`}}}}`), received},
+
+		{"nothing", `paths: {}`, eitherWay},
+		{"a shared response nothing uses", `paths: {}` + component(`responses: {R: {description: ok, `+content[1:]+`}`), eitherWay},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := func(schema string) string {
+				head := "openapi: 3.2.0\ninfo: {title: T, version: \"1\"}\n" + tt.use
+				if !strings.Contains(tt.use, "\ncomponents:\n") {
+					head += "\ncomponents:"
+				}
+				return head + "\n  schemas:\n    S: " + schema + "\n"
+			}
+			assertDirection(t, tt.want, doc)
+		})
+	}
+}
+
+// assertDirection checks which way S is used by the grade of a value added to its
+// enum, which breaks who receives it, and of one removed, which breaks who sends it.
+func assertDirection(t *testing.T, want direction, doc func(schema string) string) {
+	t.Helper()
+	one, two := doc(`{enum: [a]}`), doc(`{enum: [a, b]}`)
+	added, removed := diffCaseSpecs(t, one, two), diffCaseSpecs(t, two, one)
+	require.Len(t, added.Changes, 1)
+	require.Len(t, removed.Changes, 1)
+	var got direction
+	if removed.HasBreakingChanges {
+		got |= sent
+	}
+	if added.HasBreakingChanges {
+		got |= received
+	}
+	assert.Equal(t, want, got)
+}
+
+// How a component used by S's holder reaches S: through $refs, composition and
+// what a discriminator names.
+func TestDiffDirectionThroughComponents(t *testing.T) {
+	const ops = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /send:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/In"}}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Out"}}}}}
+components:
+  schemas:
+`
+	const s = `{$ref: "#/components/schemas/S"}`
+	tests := []struct {
+		name    string
+		schemas string
+		want    direction
+	}{
+		{"one hop", `
+    In: {type: object}
+    Out: {properties: {s: ` + s + `}}`, received},
+		{"two hops", `
+    In: {type: object}
+    Out: {items: {$ref: "#/components/schemas/Middle"}}
+    Middle: {properties: {s: ` + s + `}}`, received},
+		{"aliases", `
+    In: {$ref: "#/components/schemas/Middle"}
+    Out: {type: object}
+    Middle: ` + s, sent},
+		{"allOf", `
+    In: {allOf: [` + s + `, {type: object}]}
+    Out: {type: object}`, sent},
+		{"both sides", `
+    In: {properties: {s: ` + s + `}}
+    Out: {anyOf: [` + s + `]}`, eitherWay},
+		{"both sides through one component", `
+    In: {$ref: "#/components/schemas/Middle"}
+    Out: {properties: {m: {$ref: "#/components/schemas/Middle"}}}
+    Middle: {oneOf: [` + s + `]}`, eitherWay},
+		{"a cycle", `
+    In: {type: object}
+    Out: {properties: {m: {$ref: "#/components/schemas/Middle"}}}
+    Middle: {properties: {out: {$ref: "#/components/schemas/Out"}, s: ` + s + `}}`, received},
+		{"only from a component nothing uses", `
+    In: {type: object}
+    Out: {type: object}
+    Unused: {properties: {s: ` + s + `}}`, eitherWay},
+		{"also from a component nothing uses", `
+    In: {type: object}
+    Out: {properties: {s: ` + s + `}}
+    Unused: {properties: {s: ` + s + `}}`, received},
+		{"a place inside it", `
+    In: {$ref: "#/components/schemas/S/properties/x"}
+    Out: {type: object}`, sent},
+		{"a place inside it, percent-encoded", `
+    In: {$ref: "#%2Fcomponents%2Fschemas%2FS%2Fproperties%2Fx"}
+    Out: {type: object}`, sent},
+		{"under not", `
+    In: {not: ` + s + `}
+    Out: {type: object}`, received},
+		{"under not, received", `
+    In: {type: object}
+    Out: {not: {$ref: "#/components/schemas/Middle"}}
+    Middle: {not: ` + s + `}`, received},
+		{"under if", `
+    In: {if: ` + s + `}
+    Out: {type: object}`, eitherWay},
+		{"a readOnly property of both", `
+    In: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}
+    Out: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}`, received},
+		{"a writeOnly property of both, beside a $ref", `
+    In: {$ref: "#/components/schemas/Out"}
+    Out: {properties: {s: {$ref: "#/components/schemas/S", writeOnly: true}}}`, sent},
+
+		{"a mapping by default", `
+    In: {type: object}
+    Out: {discriminator: {propertyName: k, defaultMapping: S}}`, received},
+		{"the mapping of a base is not what one subtype can be", `
+    In: ` + s + `
+    Out: {allOf: [{discriminator: {propertyName: k, mapping: {s: S}}}]}`, sent},
+		{"an extension of an alias without a discriminator", `
+    In: {$ref: "#/components/schemas/Sub"}
+    Out: {$ref: "#/components/schemas/Alias"}
+    Alias: {$ref: "#/components/schemas/Plain"}
+    Plain: {type: object}
+    Sub: {allOf: [{$ref: "#/components/schemas/Alias"}, {properties: {s: ` + s + `}}]}`, sent},
+		{"a mapping by name", `
+    In: {type: object}
+    Out: {discriminator: {propertyName: k, mapping: {s: S}}}`, received},
+		{"a mapping by reference, in place", `
+    In: {items: {discriminator: {propertyName: k, mapping: {s: "#/components/schemas/S"}}}}
+    Out: {type: object}`, sent},
+		{"a subtype of what is received", `
+    In: {type: object}
+    Out: {discriminator: {propertyName: k}}
+    Middle: {allOf: [{$ref: "#/components/schemas/Out"}, {properties: {s: ` + s + `}}]}`, received},
+		{"a subtype of a subtype", `
+    In: {type: object}
+    Out: {$ref: "#/components/schemas/Base"}
+    Base: {discriminator: {propertyName: k}}
+    Sub: {allOf: [{$ref: "#/components/schemas/Base"}]}
+    SubSub: {allOf: [{$ref: "#/components/schemas/Sub"}, {properties: {s: ` + s + `}}]}`, received},
+		{"a sibling subtype is not what another subtype can be", `
+    In: {$ref: "#/components/schemas/Other"}
+    Out: {$ref: "#/components/schemas/Base"}
+    Base: {discriminator: {propertyName: k}}
+    Other: {allOf: [{$ref: "#/components/schemas/Base"}]}
+    Sub: {allOf: [{$ref: "#/components/schemas/Base"}, {properties: {s: ` + s + `}}]}`, received},
+		{"an allOf without a discriminator above", `
+    In: {$ref: "#/components/schemas/Base"}
+    Out: {$ref: "#/components/schemas/Sub"}
+    Base: {type: object}
+    Sub: {allOf: [{$ref: "#/components/schemas/Base"}, {properties: {s: ` + s + `}}]}`, received},
+
+		{"an anchor", `
+    In: {$ref: "#here"}
+    Out: {properties: {m: {$ref: "#/components/schemas/Middle"}}}
+    Middle: {$anchor: here, properties: {s: ` + s + `}}`, eitherWay},
+		{"an anchor elsewhere", `
+    In: {$ref: "#here"}
+    Out: ` + s + `
+    Middle: {$anchor: here}`, received},
+		{"an $id", `
+    In: {$ref: "https://example.com/middle"}
+    Out: {type: object}
+    Middle: {$id: "https://example.com/middle", properties: {s: ` + s + `}}`, sent},
+		{"a dynamic reference", `
+    In: {$dynamicRef: "#here"}
+    Out: {type: object}
+    Middle: {items: {$dynamicAnchor: here}, properties: {s: ` + s + `}}`, sent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertDirection(t, tt.want, func(schema string) string { return ops + tt.schemas[1:] + "\n    S: " + schema + "\n" })
+		})
+	}
+}
+
+// Before OAS 3.1 a readOnly beside a $ref is ignored, and one on the schema the
+// $ref names is read.
+func TestDiffReadOnlyBesideRef(t *testing.T) {
+	doc := func(version, property, kind string) func(string) string {
+		return func(schema string) string {
+			return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/Both"}}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Both"}}}}}
+components:
+  schemas:
+    Both: {type: object, properties: {p: ` + property + `}}
+    Kind: ` + kind + `
+    S: ` + schema + "\n"
+		}
+	}
+	const kind, readOnlyKind = `{items: {$ref: "#/components/schemas/S"}}`, `{readOnly: true, items: {$ref: "#/components/schemas/S"}}`
+	const plain, beside = `{$ref: "#/components/schemas/Kind"}`, `{$ref: "#/components/schemas/Kind", readOnly: true}`
+	assertDirection(t, eitherWay, doc("3.0.3", beside, kind))
+	assertDirection(t, received, doc("3.1.0", beside, kind))
+	assertDirection(t, received, doc("3.0.3", plain, readOnlyKind))
+}
+
+// A component sent in one document and received in the other is used both ways by
+// the clients of the two.
+func TestDiffDirectionIsReadFromBothDocuments(t *testing.T) {
+	result := diffCaseSpecs(t, useDoc(`{enum: [a, b]}`, "sent"), useDoc(`{enum: [b, c]}`, "sent", "received"))
+	assert.Equal(t, []string{
+		"info added document.paths./receive",
+		"error added document.components.schemas.S.enum",
+		"error removed document.components.schemas.S.enum",
+	}, sortedSummaries(result))
+	result = diffCaseSpecs(t, useDoc(`{enum: [a, b]}`, "sent", "received"), useDoc(`{enum: [b, c]}`, "sent"))
+	assert.Equal(t, []string{
+		"critical removed document.paths./receive",
+		"error added document.components.schemas.S.enum",
+		"error removed document.components.schemas.S.enum",
+	}, sortedSummaries(result))
+	result = diffCaseSpecs(t, useDoc(`{enum: [a, b]}`, "sent"), useDoc(`{enum: [b, c]}`, "sent"))
+	assert.Equal(t, []string{
+		"info added document.components.schemas.S.enum",
+		"error removed document.components.schemas.S.enum",
+	}, sortedSummaries(result))
+}
+
+// A place that a property hides from one direction does not hide what follows it.
+func TestDiffDirectionIsRestored(t *testing.T) {
+	compare := func(source, target string) []string {
+		return gradedSummaries(diffCaseSpecs(t, useDoc(source, "sent", "received"), useDoc(target, "sent", "received")))
+	}
+	const at = " document.components.schemas.S"
+	assert.ElementsMatch(t, []string{"info added" + at + ".properties.a.enum", "error added" + at + ".anyOf[1]"},
+		compare(`{properties: {a: {writeOnly: true, enum: [a]}}, anyOf: [{type: string}]}`,
+			`{properties: {a: {writeOnly: true, enum: [a, b]}}, anyOf: [{type: string}, {type: boolean}]}`))
+	assert.ElementsMatch(t, []string{"info removed" + at + ".required[a]", "error modified" + at + ".nullable"},
+		compare(`{required: [a], properties: {a: {writeOnly: true}}}`, `{nullable: true, properties: {a: {writeOnly: true}}}`))
+
+	sentOnly := func(source, target string) []string {
+		return gradedSummaries(diffCaseSpecs(t, useDoc(source, "sent"), useDoc(target, "sent")))
+	}
+	assert.ElementsMatch(t, []string{"error added" + at + ".not.enum", "warning removed" + at + ".contains"},
+		sentOnly(`{not: {enum: [a]}, contains: {type: string}}`, `{not: {enum: [a, b]}}`))
+
+	// A property hidden in one document alone is used both ways across the two.
+	for _, pair := range [][2]string{
+		{`{properties: {a: {readOnly: true, enum: [a, b]}}}`, `{properties: {a: {enum: [a]}}}`},
+		{`{properties: {a: {enum: [a, b]}}}`, `{properties: {a: {readOnly: true, enum: [a]}}}`},
+	} {
+		assert.ElementsMatch(t, []string{"warning modified" + at + ".properties.a.readOnly", "error removed" + at + ".properties.a.enum"},
+			sentOnly(pair[0], pair[1]))
+	}
+}
+
+// A reusable parameter, request body, response or path item no operation uses is
+// graded as an operation outside a callback would use it.
+func TestDiffUnusedComponents(t *testing.T) {
+	doc := func(values string) string {
+		schema := `{schema: {enum: ` + values + `}}`
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  parameters: {P: {name: p, in: query, schema: {enum: ` + values + `}}}
+  requestBodies: {B: {content: {a/b: ` + schema + `}}}
+  responses: {R: {description: ok, content: {a/b: ` + schema + `}}}
+  headers: {H: ` + schema + `}
+  pathItems: {I: {post: {requestBody: {content: {a/b: ` + schema + `}}, responses: {"200": {description: ok, content: {a/b: ` + schema + `}}}}}}
+`
+	}
+	grades := func(source, target string) map[string]string {
+		got := make(map[string]string)
+		for _, summary := range gradedSummaries(diffCaseSpecs(t, doc(source), doc(target))) {
+			grade, rest, _ := strings.Cut(summary, " ")
+			_, path, _ := strings.Cut(rest, "document.components.")
+			got[path] = grade
+		}
+		return got
+	}
+	const parameter, body, response, header = "parameters.P.schema.enum", "requestBodies.B.content.a/b.schema.enum", "responses.R.content.a/b.schema.enum", "headers.H.schema.enum"
+	const itemBody, itemResponse = "pathItems.I.post.requestBody.content.a/b.schema.enum", "pathItems.I.post.responses[200].content.a/b.schema.enum"
+	assert.Equal(t, map[string]string{parameter: "info", body: "info", response: "error", header: "error", itemBody: "info", itemResponse: "error"},
+		grades(`[a]`, `[a, b]`))
+	assert.Equal(t, map[string]string{parameter: "error", body: "error", response: "info", header: "error", itemBody: "error", itemResponse: "info"},
+		grades(`[a, b]`, `[a]`))
+}
+
+// sortedSummaries is gradedSummaries with the endpoints first.
+func sortedSummaries(result *DiffResult) []string {
+	var endpoints, rest []string
+	for _, summary := range gradedSummaries(result) {
+		if strings.Contains(summary, "document.paths.") {
+			endpoints = append(endpoints, summary)
+		} else {
+			rest = append(rest, summary)
+		}
+	}
+	return append(endpoints, rest...)
+}
+
+func TestDiffDirectionOAS2(t *testing.T) {
+	doc := func(operation, more string) func(string) string {
+		return func(schema string) string {
+			return `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post: ` + operation + more + `
+definitions:
+  S: ` + schema + "\n"
+		}
+	}
+	const s = `{$ref: "#/definitions/S"}`
+	const ok = `responses: {"204": {description: ok}}`
+	for _, tt := range []struct {
+		name            string
+		operation, more string
+		want            direction
+	}{
+		{"body parameter", `{parameters: [{name: b, in: body, schema: ` + s + `}], ` + ok + `}`, "", sent},
+		{"response schema", `{responses: {"200": {description: ok, schema: ` + s + `}}}`, "", received},
+		{"shared body parameter", `{parameters: [{$ref: "#/parameters/B"}], ` + ok + `}`, `
+parameters: {B: {name: b, in: body, schema: ` + s + `}}`, sent},
+		{"shared response", `{responses: {"200": {$ref: "#/responses/R"}}}`, `
+responses: {R: {description: ok, schema: ` + s + `}}`, received},
+	} {
+		t.Run(tt.name, func(t *testing.T) { assertDirection(t, tt.want, doc(tt.operation, tt.more)) })
+	}
+
+	// A discriminator is a property name, and its values name definitions.
+	assertDirection(t, received, func(schema string) string {
+		return doc(`{responses: {"200": {description: ok, schema: {$ref: "#/definitions/Base"}}}}`, "")(schema) + `
+  Base: {type: object, discriminator: kind, required: [kind], properties: {kind: {type: string}}}
+  Sub: {allOf: [{$ref: "#/definitions/Base"}, {properties: {s: ` + s + `}}]}
+`
+	})
+
+	const inline = `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters:
+        - {name: f, in: formData, type: integer}
+      responses:
+        "200": {description: ok, headers: {H: {type: integer}}}
+`
+	wider := strings.ReplaceAll(inline, "type: integer", "type: number")
+	assert.Equal(t, []string{
+		"warning modified document.paths./a.post.parameters[f:formData].type",
+		"error modified document.paths./a.post.responses[200].headers.H.type",
+	}, gradedSummaries(diffCaseSpecs(t, inline, wider)))
+	assert.Equal(t, []string{
+		"error modified document.paths./a.post.parameters[f:formData].type",
+		"warning modified document.paths./a.post.responses[200].headers.H.type",
+	}, gradedSummaries(diffCaseSpecs(t, wider, inline)))
+
+	// A header has to have a type, so one without says nothing about its values.
+	untyped := strings.Replace(inline, "H: {type: integer}", "H: {description: h}", 1)
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, inline, untyped)), "warning modified document.paths./a.post.responses[200].headers.H.type")
+}
+
+// What an operation asks for and answers with, for a path and for a webhook,
+// where the client is the one that answers.
+func TestDiffRequirementsByDirection(t *testing.T) {
+	doc := func(root, params, body, response string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+` + root + `:
+  /a:
+    post:
+      parameters: ` + params + `
+      ` + body + `
+      responses: {"200": {description: ok` + response + `}}
+components:
+  headers:
+    Shared: {required: true, schema: {type: string}}
+`
+	}
+	const optional, required = `[{name: P, in: header, schema: {type: string}}]`, `[{name: P, in: header, required: true, schema: {type: string}}]`
+	const json = `requestBody: {content: {application/json: {schema: {type: string}}}}`
+	tests := []struct {
+		name          string
+		source        [3]string
+		target        [3]string
+		change        string
+		path, webhook string
+	}{
+		{"parameter made required", [3]string{optional}, [3]string{required}, "modified .parameters[P:header].required", "error", "info"},
+		{"parameter made optional", [3]string{required}, [3]string{optional}, "modified .parameters[P:header].required", "info", "error"},
+		{"required parameter added", [3]string{`[]`}, [3]string{required}, "added .parameters[P:header]", "error", "info"},
+		{"optional parameter added", [3]string{`[]`}, [3]string{optional}, "added .parameters[P:header]", "info", "info"},
+		{"required parameter removed", [3]string{required}, [3]string{`[]`}, "removed .parameters[P:header]", "error", "error"},
+
+		{"body made required", [3]string{`[]`, json}, [3]string{`[]`, strings.Replace(json, "{", "{required: true, ", 1)}, "modified .requestBody.required", "error", "info"},
+		{"required body added", [3]string{`[]`}, [3]string{`[]`, strings.Replace(json, "{", "{required: true, ", 1)}, "added .requestBody", "error", "info"},
+		{"body media type removed", [3]string{`[]`, strings.Replace(json, "}}}}", "}}, a/b: {}}}", 1)}, [3]string{`[]`, json}, "removed .requestBody.content.a/b", "error", "info"},
+		{"body media type added", [3]string{`[]`, json}, [3]string{`[]`, strings.Replace(json, "}}}}", "}}, a/b: {}}}", 1)}, "added .requestBody.content.a/b", "info", "error"},
+		{"body schema removed", [3]string{`[]`, json}, [3]string{`[]`, `requestBody: {content: {application/json: {}}}`}, "removed .requestBody.content.application/json.schema", "warning", "error"},
+		{"body schema added", [3]string{`[]`, `requestBody: {content: {application/json: {}}}`}, [3]string{`[]`, json}, "added .requestBody.content.application/json.schema", "error", "warning"},
+
+		{"header made required", [3]string{`[]`, "", `, headers: {H: {}}`}, [3]string{`[]`, "", `, headers: {H: {required: true}}`}, "modified .responses[200].headers.H.required", "info", "error"},
+		{"header made optional", [3]string{`[]`, "", `, headers: {H: {required: true}}`}, [3]string{`[]`, "", `, headers: {H: {}}`}, "modified .responses[200].headers.H.required", "error", "info"},
+		{"required header removed", [3]string{`[]`, "", `, headers: {H: {required: true}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "error", "warning"},
+		{"shared required header removed", [3]string{`[]`, "", `, headers: {H: {$ref: "#/components/headers/Shared"}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "error", "warning"},
+		{"optional header removed", [3]string{`[]`, "", `, headers: {H: {}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "warning", "warning"},
+		{"required header added", [3]string{`[]`}, [3]string{`[]`, "", `, headers: {H: {required: true}}`}, "added .responses[200].headers.H", "info", "error"},
+		{"response media type removed", [3]string{`[]`, "", `, content: {a/b: {}}`}, [3]string{`[]`}, "removed .responses[200].content.a/b", "warning", "error"},
+		{"response schema removed", [3]string{`[]`, "", `, content: {a/b: {schema: {type: string}}}`}, [3]string{`[]`, "", `, content: {a/b: {}}`}, "removed .responses[200].content.a/b.schema", "error", "warning"},
+		{"response schema added", [3]string{`[]`, "", `, content: {a/b: {}}`}, [3]string{`[]`, "", `, content: {a/b: {schema: {type: string}}}`}, "added .responses[200].content.a/b.schema", "info", "error"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for root, want := range map[string]string{"paths": tt.path, "webhooks": tt.webhook} {
+				how, suffix, _ := strings.Cut(tt.change, " ")
+				assert.Equal(t, []string{want + " " + how + " document." + root + "./a.post" + suffix},
+					gradedSummaries(diffCaseSpecs(t, doc(root, tt.source[0], tt.source[1], tt.source[2]), doc(root, tt.target[0], tt.target[1], tt.target[2]))))
+			}
+		})
+	}
+}
+
+// Two $refs changed alike, one sent and one received, are graded each for its own
+// place, and the same on every run.
+func TestDiffRefPairIsGradedPerDirection(t *testing.T) {
+	doc := func(name string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/` + name + `"}}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/` + name + `"}}}}}
+  /b:
+    get:
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/` + name + `"}}}}}
+components:
+  schemas:
+    One: {enum: [a]}
+    Two: {enum: [a, b]}
+`
+	}
+	const body = "document.paths./a.post.requestBody.content.application/json.schema"
+	const answer = "document.paths./a.post.responses[200].content.application/json.schema"
+	want := []string{
+		"info modified " + body + ".$ref",
+		"info added " + body + ".enum",
+		"error modified " + answer + ".$ref",
+		"error added " + answer + ".enum",
+		"error modified document.paths./b.get.responses[200].content.application/json.schema.$ref",
+	}
+	for range 50 {
+		require.Equal(t, want, gradedSummaries(diffCaseSpecs(t, doc("One"), doc("Two"))))
+	}
+
+	// Without severities there is one grade, and the pair is listed once.
+	source, target := parseCase(t, doc("One")), parseCase(t, doc("Two"))
+	result, err := New().DiffParsed(source, target)
+	require.NoError(t, err)
+	assert.Len(t, result.Changes, 4)
+}
+
+func parseCase(t *testing.T, spec string) parser.ParseResult {
+	t.Helper()
+	parsed, err := parser.New().ParseBytes([]byte(spec))
+	require.NoError(t, err)
+	require.Empty(t, parsed.Errors)
+	return *parsed
+}
+
+// Which way a component is used does not depend on the order maps are read in.
+func TestDiffDirectionIsDeterministic(t *testing.T) {
+	source, target := graphPair(t, 12, 4)
+	d := New()
+	d.Mode = ModeBreaking
+	first, err := d.DiffParsed(source, target)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Changes)
+	for range 50 {
+		again, err := d.DiffParsed(source, target)
+		require.NoError(t, err)
+		require.Equal(t, first.Changes, again.Changes)
+	}
+}
+
+// graphPair returns two documents of many operations over schemas that each refer
+// to several others, so that every operation reaches every schema. The first half
+// of the operations receive and the second half send. Each schema's enum gains a
+// value, which asks for the direction of every one.
+func graphPair(tb testing.TB, schemas, operations int) (source, target parser.ParseResult) {
+	tb.Helper()
+	doc := func(values string) parser.ParseResult {
+		var b strings.Builder
+		b.WriteString("openapi: 3.0.3\ninfo: {title: T, version: \"1\"}\npaths:\n")
+		for i := range operations {
+			content := fmt.Sprintf(`content: {application/json: {schema: {$ref: "#/components/schemas/S%d"}}}`, i%schemas)
+			if i < operations/2 {
+				fmt.Fprintf(&b, "  /p%d: {get: {responses: {\"200\": {description: ok, %s}}}}\n", i, content)
+			} else {
+				fmt.Fprintf(&b, "  /p%d: {post: {requestBody: {%s}, responses: {\"204\": {description: ok}}}}\n", i, content)
+			}
+		}
+		b.WriteString("components:\n  schemas:\n")
+		for i := range schemas {
+			fmt.Fprintf(&b, "    S%d:\n      type: object\n      properties:\n        v: {type: string, enum: [%s]}\n", i, values)
+			for _, step := range []int{1, 2, 3, 5, 7} {
+				fmt.Fprintf(&b, "        r%d: {$ref: \"#/components/schemas/S%d\"}\n", step, (i+step)%schemas)
+			}
+		}
+		parsed, err := parser.New().ParseBytes([]byte(b.String()))
+		require.NoError(tb, err)
+		return *parsed
+	}
+	return doc("a"), doc("a, b")
+}
+
+// Reading the uses of components costs one pass over a document and not one for
+// each operation or changed component.
+func TestDiffDirectionCostIsLinear(t *testing.T) {
+	allocs := func(schemas, operations int) float64 {
+		source, _ := graphPair(t, schemas, operations)
+		doc := newRefDoc(source)
+		return testing.AllocsPerRun(1, func() { require.Len(t, componentUses(&doc), schemas) })
+	}
+	small, large := allocs(100, 100), allocs(400, 400)
+	assert.Less(t, large, 6*small, "four times the document")
+}
+
+// A document without a graded change is not read for the uses of its components.
+func TestDiffDirectionIsNotWorkedOutUnasked(t *testing.T) {
+	source, target := graphPair(t, 20, 20)
+	run := func(mode DiffMode, target parser.ParseResult) bool {
+		d := New()
+		d.Mode = mode
+		// The run works on a copy of d, so its parts are driven here.
+		d.sourceRefs, d.targetRefs = newRefDoc(source), newRefDoc(target)
+		d.diffSchemasUnified(d.sourceRefs.schemas, d.targetRefs.schemas, "s", &DiffResult{})
+		return d.uses != nil
+	}
+	assert.False(t, run(ModeBreaking, source))
+	assert.False(t, run(ModeSimple, target))
+	assert.True(t, run(ModeBreaking, target))
+}
+
+// Every field of a Schema that holds a schema is followed for its direction. A
+// field added to the parser later fails here until eachSubschema reads it.
+func TestEachSubschemaReachesEveryField(t *testing.T) {
+	child := &parser.Schema{Type: "string"}
+	schemaType := reflect.TypeFor[parser.Schema]()
+	for i := range schemaType.NumField() {
+		field := schemaType.Field(i)
+		var value any
+		switch field.Type {
+		case reflect.TypeFor[*parser.Schema]():
+			value = child
+		case reflect.TypeFor[[]*parser.Schema]():
+			value = []*parser.Schema{child}
+		case reflect.TypeFor[map[string]*parser.Schema]():
+			value = map[string]*parser.Schema{"k": child}
+		case reflect.TypeFor[any]():
+			switch field.Name {
+			case "Items", "AdditionalItems", "UnevaluatedItems", "AdditionalProperties", "UnevaluatedProperties":
+				value = child
+			default:
+				continue
+			}
+		default:
+			continue
+		}
+		schema := &parser.Schema{}
+		reflect.ValueOf(schema).Elem().Field(i).Set(reflect.ValueOf(value))
+		reached := 0
+		eachSubschema(schema, func(got *parser.Schema, _ keyword) {
+			if got == child {
+				reached++
+			}
+		})
+		assert.Equal(t, 1, reached, field.Name)
+	}
+}
+
+// A document built in Go can hold a schema or a path item that contains itself.
+func TestComponentUsesOfCyclicObjects(t *testing.T) {
+	loop := &parser.Schema{Type: "object"}
+	loop.Properties = map[string]*parser.Schema{"a": loop, "b": loop, "s": {Ref: "#/components/schemas/S"}}
+	loop.Not = loop
+	item := &parser.PathItem{}
+	item.Post = &parser.Operation{
+		RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"application/json": {Schema: loop}}},
+		Callbacks:   map[string]*parser.Callback{"c": {"x": item}},
+	}
+	doc := refDoc{paths: parser.Paths{"/a": item}, schemas: map[string]*parser.Schema{"S": {Type: "string"}},
+		schemaPrefix: "#/components/schemas/"}
+	assert.Equal(t, map[componentKey]direction{
+		{schemaComponent, "S"}: sent | received | sentNegated | receivedNegated,
+	}, componentUses(&doc))
+}
+
+// One schema object can stand both under an allOf and as a schema of its own, and
+// its discriminator is followed for the second whichever is read first.
+func TestComponentUsesOfSharedObject(t *testing.T) {
+	shared := &parser.Schema{Discriminator: &parser.Discriminator{PropertyName: "k", Mapping: map[string]string{"s": "S"}}}
+	root := &parser.Schema{Properties: map[string]*parser.Schema{"part": {AllOf: []*parser.Schema{shared}}, "whole": shared}}
+	item := &parser.PathItem{Post: &parser.Operation{
+		RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"application/json": {Schema: root}}}}}
+	doc := refDoc{paths: parser.Paths{"/a": item}, schemas: map[string]*parser.Schema{"S": {Type: "string"}},
+		schemaPrefix: "#/components/schemas/"}
+	for range 50 {
+		require.Equal(t, map[componentKey]direction{{schemaComponent, "S"}: sent}, componentUses(&doc))
+	}
+}
+
+// An alias is followed for its extensions when what it extends has a
+// discriminator, though it was already read as a schema without one.
+func TestComponentUsesOfExtendedAlias(t *testing.T) {
+	ref := func(name string) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/" + name} }
+	w := &useWalk{doc: &refDoc{schemaPrefix: "#/components/schemas/", schemas: map[string]*parser.Schema{
+		"Alias": ref("Plain"), "Plain": {Type: "object"}, "Sub": {AllOf: []*parser.Schema{ref("Alias")}},
+	}}, uses: make(map[componentKey]direction), seen: make(map[any]direction)}
+	w.discriminated("Alias", sent, false)
+	assert.NotContains(t, w.uses, componentKey{schemaComponent, "Sub"})
+	w.discriminated("Alias", sent, true)
+	assert.Contains(t, w.uses, componentKey{schemaComponent, "Sub"})
+}

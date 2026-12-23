@@ -259,6 +259,9 @@ func (d *Differ) diffWebhooksUnified(source, target map[string]*parser.PathItem,
 		return
 	}
 
+	// The API makes the request of a webhook, and the client receives it.
+	d.at = position{fixed: received}
+
 	// Find removed or modified webhooks
 	for name, sourceItem := range source {
 		targetItem, exists := target[name]

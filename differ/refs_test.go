@@ -92,7 +92,7 @@ func TestDiffSchemaRefs(t *testing.T) {
 		{"inline replaced by an external ref", "3.1.0", `{type: string, maxLength: 5}`, `{$ref: "a.yaml#/A"}`,
 			[]string{"warning added " + refSite + ".$ref"}},
 		{"keywords beside external refs are compared", "3.1.0", `{$ref: "a.yaml#/A"}`, `{$ref: "b.yaml#/B", maxLength: 5}`,
-			[]string{"warning modified " + refSite + ".$ref", "error added " + refSite + ".maxLength"}},
+			[]string{"warning modified " + refSite + ".$ref", "warning added " + refSite + ".maxLength"}},
 		{"alias loop unchanged", "3.1.0", ref("LoopA"), ref("LoopA"), nil},
 
 		// From 3.1 the keywords beside a schema's $ref apply along with it. An
@@ -106,7 +106,7 @@ func TestDiffSchemaRefs(t *testing.T) {
 		{"annotation written twice", "3.1.0", `{type: string, description: u}`, `{$ref: "#/components/schemas/Titled", description: u}`, nil},
 		{"a component that is a ref with a description", "3.1.0", ref("Described"), `{type: string, description: d}`, nil},
 		{"keyword changed beside an unchanged ref", "3.1.0", ref("Str"), `{$ref: "#/components/schemas/Str", maxLength: 5}`,
-			[]string{"error added " + refSite + ".maxLength"}},
+			[]string{"warning added " + refSite + ".maxLength"}},
 
 		// A constraint beside a $ref on one side only cannot be matched against a
 		// schema written in place, so it is reported as breaking and not compared.
@@ -480,10 +480,10 @@ components:
 	const response = "document.paths./a.post.responses[200].content.application/json"
 	assert.ElementsMatch(t, []string{
 		"error modified " + request + ".$ref",
-		"error removed " + request + ".schema",
-		"warning modified " + response + ".$ref",
-		"warning removed " + response + ".schema",
-	}, gradedSummaries(diffCaseSpecs(t, doc("A"), doc("B"))))
+		"error added " + request + ".schema",
+		"info modified " + response + ".$ref",
+		"info added " + response + ".schema",
+	}, gradedSummaries(diffCaseSpecs(t, doc("B"), doc("A"))))
 }
 
 // A pointer into a component, spelled alike after each version's prefix, is the
@@ -573,7 +573,7 @@ paths:
 	}
 	result := diffCaseSpecs(t, doc(ref("Int"), ref("Int")), doc(ref("Str"), `{$ref: "#/components/schemas/Str", maxLength: 5}`))
 	assert.Contains(t, gradedSummaries(result),
-		"error added document.paths./a.get.responses[201].content.application/json.schema.maxLength")
+		"warning added document.paths./a.get.responses[201].content.application/json.schema.maxLength")
 }
 
 // Places with the same keywords beside the same $refs are one pair.
@@ -599,7 +599,7 @@ func chainDoc(use string, first, second int) string {
 		name  string
 		size  int
 		extra string
-	}{{"A", first, ""}, {"B", second, ", maxProperties: 3"}} {
+	}{{"A", first, ", required: [n]"}, {"B", second, ""}} {
 		for i := range ring.size {
 			fmt.Fprintf(&b, "    %s%d: {type: object%s, properties: {n: {$ref: \"#/components/schemas/%s%d\"}}}\n",
 				ring.name, i, ring.extra, ring.name, (i+1)%ring.size)
@@ -843,8 +843,8 @@ func TestDiffComposedRefsPairedByName(t *testing.T) {
 		}
 		return strings.Join(names, ", ")
 	}
-	added := map[string]string{"allOf": "error", "anyOf": "info", "oneOf": "warning"}
-	removed := map[string]string{"allOf": "info", "anyOf": "warning", "oneOf": "warning"}
+	added := map[string]string{"allOf": "info", "anyOf": "error", "oneOf": "error"}
+	removed := map[string]string{"allOf": "error", "anyOf": "info", "oneOf": "warning"}
 
 	for keyword := range added {
 		t.Run(keyword, func(t *testing.T) {
