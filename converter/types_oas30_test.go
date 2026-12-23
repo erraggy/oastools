@@ -907,6 +907,7 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 		{"the array in an allOf", `{unevaluatedItems: false, allOf: [{type: [string, array]}]}`, []string{""}},
 		{"the array in a oneOf", `{unevaluatedItems: false, oneOf: [{type: [string, array]}]}`, []string{""}},
 		{"the array in a then", `{unevaluatedItems: false, if: {minItems: 1}, then: {type: [string, array]}}`, []string{""}},
+		{"the array in an else", `{unevaluatedItems: false, if: {type: string}, else: {type: [array, "null"]}}`, []string{""}},
 		{"the array in a dependentSchemas", `{unevaluatedItems: false, dependentSchemas: {a: {type: [string, array]}}}`, []string{""}},
 		{"a tuple in an allOf", `{type: array, unevaluatedItems: false, items: null, allOf: [{prefixItems: [{type: string}]}]}`, []string{""}},
 		{"two arrays, one report", `{unevaluatedItems: false, anyOf: [{type: [array, string]}, {type: [array, integer]}]}`, []string{""}},
