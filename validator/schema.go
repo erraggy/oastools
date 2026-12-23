@@ -75,6 +75,9 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 	// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
 	v.validateOAS32SchemaFields(schema, path, result)
 
+	// Before OAS 3.1 whatever stands beside a $ref is ignored.
+	defer v.leaveIgnored(v.enterIgnored(schema.Ref != "" && !schemaDialect2020Applies(v.oasVersion)))
+
 	// Validate that type names types this version has
 	v.validateSchemaType(schema, path, depth, result)
 
@@ -358,6 +361,12 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 		v.validateSchemaWithVisited(subSchema, path+".allOf["+strconv.Itoa(i)+"]", result, visited, nextDepth)
 	}
 
+	// Validate the keywords JSON Schema 2020-12 brought
+	v.validateDialectSchemas(schema, path, result, visited, nextDepth)
+
+	// OAS 2.0 takes allOf from JSON Schema and leaves out the three below.
+	defer v.leaveIgnored(v.enterIgnored(v.oasVersion == parser.OASVersion20))
+
 	// Validate oneOf
 	for i, subSchema := range schema.OneOf {
 		if subSchema == nil {
@@ -378,7 +387,4 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 	if schema.Not != nil {
 		v.validateSchemaWithVisited(schema.Not, path+".not", result, visited, nextDepth)
 	}
-
-	// Validate the keywords only some versions have
-	v.validateDialectSchemas(schema, path, result, visited, nextDepth)
 }

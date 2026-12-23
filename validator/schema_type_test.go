@@ -116,7 +116,6 @@ func TestTypeAtEveryOAS2Position(t *testing.T) {
 		"definitions.Unknown.type":                      notJSONType,
 		"definitions.Number.type":                       `"type" is 5; it must be the name of a type`,
 		"definitions.Tuple.items[1].type":               notJSONType,
-		"definitions.Tuple.additionalItems.type":        notJSONType,
 		"definitions.Nested.properties.p.type":          notJSONType,
 		"definitions.Nested.properties.file.type":       `"file" is not a type here; it must be one of: array, boolean, integer, null, number, object, string`,
 		"definitions.Nested.allOf[0].items.type":        notJSONType,
@@ -332,8 +331,8 @@ func TestTypeUnderEverySchemaKeyword(t *testing.T) {
 	assert.Equal(t, 19, reached)
 }
 
-// What an undefined keyword holds is not a schema.
-func TestTypeUnderKeywordOfALaterVersion(t *testing.T) {
+// What a keyword holds is not a schema where the version does not have the keyword.
+func TestTypeUnderKeywordTheVersionLacks(t *testing.T) {
 	assert.Empty(t, errorsAt(t, `openapi: 3.0.3
 info: {title: t, version: "1"}
 paths: {}
@@ -341,6 +340,22 @@ components:
   schemas:
     S: {type: object, patternProperties: {a: {type: strang}}}
 `))
+	assert.Empty(t, errorsAt(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Not: {not: {type: strang}}
+  OneOf: {oneOf: [{properties: {a: {type: strang}}}]}
+  AnyOf: {anyOf: [{type: strang}]}
+  AdditionalItems: {items: [{type: string}], additionalItems: {type: strang}}
+  PatternProperties: {patternProperties: {a: {type: strang}}}
+`))
+	assert.Equal(t, map[string]string{"definitions.S.allOf[0].type": notJSONType}, errorsAt(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  S: {oneOf: [{type: strang}], not: {type: strang}, allOf: [{type: strang}]}
+`), "a schema after an ignored one")
 }
 
 // OAS 2.0 takes `type` from JSON Schema draft 4, which allows a list, and holds

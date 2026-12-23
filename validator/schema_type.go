@@ -43,12 +43,11 @@ const maxTypeEntriesChecked = 8
 //
 // OAS 3.0 gives two of these rules a wording of its own: "null" is reported by
 // validateSchemaTypeConstraints, and a list is not looked into here (#792).
+//
+// Like the validator's other rules for a schema, these do not read `$schema` or
+// `jsonSchemaDialect`.
 func (v *Validator) validateSchemaType(schema *parser.Schema, path string, depth int, result *ValidationResult) {
-	if schema.Type == nil {
-		return
-	}
-	// Until OAS 3.1 whatever stands beside a $ref is ignored.
-	if schema.Ref != "" && !schemaDialect2020Applies(v.oasVersion) {
+	if schema.Type == nil || v.ignored {
 		return
 	}
 
@@ -197,22 +196,16 @@ func cutText(s string) string {
 }
 
 // schemaDialect2020Applies reports whether a Schema Object follows JSON Schema
-// 2020-12, as it does from OAS 3.1. An unrecognized version counts as in scope,
-// as it does for the other version gates.
+// 2020-12, as it does from OAS 3.1.
 func schemaDialect2020Applies(version parser.OASVersion) bool {
-	return !version.IsValid() || version >= parser.OASVersion310
+	return version >= parser.OASVersion310
 }
 
-// validateDialectSchemas validates the schemas held by the keywords that not
-// every version has: additionalItems, which belongs to the draft 4 tuple form of
-// OAS 2.0, and those JSON Schema 2020-12 brought to OAS 3.1. Where a version does
-// not define a keyword, what the keyword holds is not a schema.
+// validateDialectSchemas validates the schemas held by the keywords JSON Schema
+// 2020-12 brought to OAS 3.1. Before that what such a keyword holds is not a
+// schema.
 func (v *Validator) validateDialectSchemas(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
-	if v.oasVersion == parser.OASVersion20 {
-		v.validateSchemaOrBool(schema.AdditionalItems, path, ".additionalItems", result, visited, depth)
-		return
-	}
-	if !schemaDialect2020Applies(v.oasVersion) {
+	if v.ignored || !schemaDialect2020Applies(v.oasVersion) {
 		return
 	}
 

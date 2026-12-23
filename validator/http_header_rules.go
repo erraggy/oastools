@@ -21,6 +21,18 @@ func headerIgnoreRulesApply(version parser.OASVersion) bool {
 	return !version.IsValid() || version >= parser.OASVersion300
 }
 
+// isIgnoredHeaderParam reports whether param is a header parameter that SHALL be
+// ignored.
+func (v *Validator) isIgnoredHeaderParam(param *parser.Parameter) bool {
+	return param.In == parser.ParamInHeader && headerIgnoreRulesApply(v.oasVersion) && httputil.IsIgnoredHeaderParam(param.Name)
+}
+
+// isIgnoredHeaderField reports whether an entry of this name in a Response
+// Object's or an Encoding Object's headers map SHALL be ignored.
+func (v *Validator) isIgnoredHeaderField(name string) bool {
+	return headerIgnoreRulesApply(v.oasVersion) && httputil.IsIgnoredHeaderField(name)
+}
+
 // reportIgnoredHeaderParam warns that a header parameter named Accept,
 // Content-Type or Authorization is ignored. The Parameter Object says "the
 // parameter definition SHALL be ignored", so nothing is wrong with the document,

@@ -162,6 +162,9 @@ type Validator struct {
 	// typeFaults holds the path of each value the parser reported as the wrong
 	// type and left out of the document. Nil when there is none.
 	typeFaults map[string]bool
+	// ignored is set while the walk is inside what the specification says SHALL be
+	// ignored, or in a keyword the version does not have. See ignored.go.
+	ignored bool
 }
 
 // New creates a new Validator instance with default settings
@@ -303,7 +306,7 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		SourceFormat: parseResult.SourceFormat,
 		SourcePath:   parseResult.SourcePath,
 	}
-	v.typeFaults = nil
+	v.typeFaults, v.ignored = nil, false
 	for _, parseErr := range parseResult.Errors {
 		if errors.Is(parseErr, parser.ErrInvalidType) {
 			result.typeErrors = append(result.typeErrors, parseErr)

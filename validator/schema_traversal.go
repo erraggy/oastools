@@ -138,7 +138,7 @@ func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item 
 	if op == nil {
 		return
 	}
-	if op.RequestBody != nil {
+	if op.RequestBody != nil && op.RequestBody.Ref == "" {
 		v.validateContentSchemas(op.RequestBody.Content, path+".requestBody", result)
 	}
 	v.validateOperationSchemasAtDepth(op, item, path, result, visited, depth)
@@ -150,6 +150,7 @@ func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, 
 	if resp == nil {
 		return
 	}
+	defer v.leaveIgnored(v.enterIgnored(resp.Ref != ""))
 	v.validateResponseStructure(resp, path, result)
 	if resp.Ref == "" {
 		v.validateLinkExpressions(resp.Links, path, scope, result)
@@ -177,6 +178,7 @@ func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, 
 	if mt == nil {
 		return
 	}
+	defer v.leaveIgnored(v.enterIgnored(v.mediaTypeIsRef(mt)))
 	if mt.Schema != nil {
 		v.validateSchema(mt.Schema, path+".schema", result)
 	}
@@ -235,6 +237,7 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 	if param == nil {
 		return
 	}
+	defer v.leaveIgnored(v.enterIgnored(param.Ref != "" || v.isIgnoredHeaderParam(param)))
 	// Hooked here rather than at each call site so these rules inherit the
 	// structural reachability this traversal exists to provide: a parameter is
 	// a parameter wherever it occurs.
@@ -264,7 +267,9 @@ func (v *Validator) validateHeaderMapSchemas(headers map[string]*parser.Header, 
 	for name, header := range headers {
 		headerPath := path + ".headers." + name
 		v.validateHeaderName(name, headerPath, "headers", result)
+		outer := v.enterIgnored(v.isIgnoredHeaderField(name))
 		v.validateHeaderSchemas(header, headerPath, result)
+		v.leaveIgnored(outer)
 	}
 }
 
@@ -274,6 +279,7 @@ func (v *Validator) validateHeaderSchemas(header *parser.Header, path string, re
 	if header == nil {
 		return
 	}
+	defer v.leaveIgnored(v.enterIgnored(header.Ref != ""))
 	v.validateHeaderStructure(header, path, result)
 	v.validateHeaderAllowReserved(header, path, result)
 	if header.Schema != nil {

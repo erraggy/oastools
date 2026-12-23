@@ -1,8 +1,8 @@
 // object_structure.go holds the rules a Parameter, Header or Response Object
 // satisfies on its own: the fields it must have, and those that exclude each
 // other. There is one function for each object, called by the walk that reaches
-// every position the object has. A Reference Object is none of the three; what it
-// refers to is checked once, where that is declared.
+// every position the object has. None applies to a Reference Object, or to a header
+// the specification says SHALL be ignored: see ignored.go.
 
 package validator
 
@@ -35,7 +35,7 @@ func parameterLocations(version parser.OASVersion) []string {
 
 // validateParameterStructure checks the fields of a Parameter Object.
 func (v *Validator) validateParameterStructure(param *parser.Parameter, path string, result *ValidationResult) {
-	if param == nil || param.Ref != "" {
+	if v.ignored {
 		return
 	}
 
@@ -82,7 +82,7 @@ func (v *Validator) validateParameterStructure(param *parser.Parameter, path str
 // validateHeaderStructure checks the fields of an OAS 3.x Header Object, which
 // follows the structure of a parameter with `in: header`.
 func (v *Validator) validateHeaderStructure(header *parser.Header, path string, result *ValidationResult) {
-	if header == nil || header.Ref != "" {
+	if v.ignored {
 		return
 	}
 	v.validateSchemaOrContent("Header", header.Schema, header.Content, path, "#header-object", result)
@@ -132,7 +132,7 @@ func responseDescriptionRequired(version parser.OASVersion) bool {
 // validateResponseStructure checks the fields of a Response Object. An empty
 // description is one.
 func (v *Validator) validateResponseStructure(response *parser.Response, path string, result *ValidationResult) {
-	if response == nil || response.Ref != "" || response.HasDescription() || !responseDescriptionRequired(v.oasVersion) {
+	if v.ignored || response.HasDescription() || !responseDescriptionRequired(v.oasVersion) {
 		return
 	}
 	v.addStructureError(result, path, "Response must have a description", "#response-object", "description", nil)
