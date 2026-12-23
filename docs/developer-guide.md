@@ -733,16 +733,23 @@ for _, issue := range result.Issues {
 
 ```go
 import (
-    "os"
     "encoding/json"
+    "log"
+    "os"
+
+    "github.com/erraggy/oastools/converter"
+    "github.com/erraggy/oastools/parser"
 )
 
 result, err := converter.ConvertWithOptions(
     converter.WithFilePath("swagger.yaml"),
     converter.WithTargetVersion("3.0.3"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-// Write as YAML (preserves input format by default)
+// Write in the format of the input
 var output []byte
 if result.SourceFormat == parser.SourceFormatJSON {
     output, _ = json.MarshalIndent(result.Document, "", "  ")
