@@ -65,18 +65,17 @@ Ensuring that every endpoint in your API is correctly secured is paramount. It's
 
 **The Feature in Action**
 
-When enabled with [`GenerateSecurityEnforce`](https://pkg.go.dev/github.com/erraggy/oastools/generator#WithGenerateSecurityEnforce), the generator creates server-side middleware that automatically validates incoming requests against the `security` requirements defined for each operation in your OpenAPI specification.
+When enabled with [`GenerateSecurityEnforce`](https://pkg.go.dev/github.com/erraggy/oastools/generator#WithGenerateSecurityEnforce), and with a client, the generator writes the `security` requirements of each operation in your OpenAPI specification as Go data, and a validator to check them against the schemes your server has configured. It writes no middleware: your handler or middleware calls the validator, and checks the credentials.
 
 **Key Generated Artifacts:**
 
-- **[`SecurityRequirement`](https://pkg.go.dev/github.com/erraggy/oastools/generator#SecurityRequirement) Structs:** Type-safe representations of the security schemes defined in your spec.
-- **[`OperationSecurityRequirements`](https://pkg.go.dev/github.com/erraggy/oastools/generator#OperationSecurityRequirements) Map:** A map that links each operation ID to its specific security requirements.
-- **[`SecurityValidator`](https://pkg.go.dev/github.com/erraggy/oastools/generator#SecurityValidator):** Logic to validate a request against a set of security requirements.
-- **`RequireSecurityMiddleware`:** A plug-and-play middleware that enforces these requirements at runtime.
+- **`SecurityRequirement`:** A scheme an operation requires, with its scopes.
+- **`OperationSecurity`:** A map from the name of each operation's Go method to its requirements.
+- **`SecurityValidator`:** `ConfigureScheme` says which schemes your server has, and `ValidateOperation` says whether one that the operation lists is among them.
 
 **Why It Matters**
 
-This feature turns your OpenAPI specification into an **executable security policy**. It creates an unbreakable link between the security policy defined in your spec and the runtime behavior of your server, preventing entire classes of bugs where an endpoint is left unintentionally unsecured. By automating enforcement, it positions the spec as a strategic asset for security and compliance, aligning with modern "Policy as Code" principles.
+This feature turns your OpenAPI specification into an **executable security policy**. A server that calls the validator for each operation finds one whose schemes it has not configured, and the requirements it checks are regenerated with the spec. That positions the spec as a strategic asset for security and compliance, aligning with modern "Policy as Code" principles.
 
 ### 5. Taming Monolithic APIs with Intelligent Code Splitting
 

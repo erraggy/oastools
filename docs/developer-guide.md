@@ -1285,19 +1285,21 @@ result, err := generator.GenerateWithOptions(
 **Security Enforcement (Server-Side):**
 
 ```go
-// Generate security validation middleware
+// Generate the operations' security requirements and a validator.
+// The file is written only when a client is generated too.
 result, err := generator.GenerateWithOptions(
     generator.WithFilePath("openapi.yaml"),
     generator.WithPackageName("api"),
+    generator.WithClient(true),
     generator.WithServer(true),
     generator.WithSecurityEnforce(true),
 )
 
 // Generated enforcement code includes:
 // - SecurityRequirement struct
-// - OperationSecurityRequirements map
-// - SecurityValidator for validating requests
-// - RequireSecurityMiddleware for enforcement
+// - OperationSecurity map, keyed by the name of the operation's Go method
+// - SecurityValidator, whose ValidateOperation says whether a scheme the
+//   operation lists is configured
 ```
 
 **OpenID Connect Discovery:**
@@ -1314,7 +1316,7 @@ result, err := generator.GenerateWithOptions(
 // Generated OIDC code includes:
 // - OIDCConfiguration struct
 // - OIDCDiscoveryClient for .well-known discovery
-// - NewOAuth2ClientFromOIDC() helper
+// - GetOAuth2ConfigFromOIDC() helper
 ```
 
 **File Splitting for Large APIs:**
