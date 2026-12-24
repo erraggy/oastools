@@ -568,18 +568,18 @@ func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path str
 	}}
 }
 
-// unapplied reports whether a branch matches once the keywords that could not
-// be applied are left out (see unreadBound), and returns the errors that name
-// those keywords. A composition counts such a branch as matching and reports
-// the errors beside its verdict, since the verdict rests on them. A branch that
-// fails some other keyword fails either way, and its errors are not returned.
+// unapplied returns the errors of a branch that name a keyword that could not
+// be applied (see unreadBound), and reports whether the branch matches once
+// those keywords are left out. A composition reaches its verdict from that and
+// passes the errors on, whether or not the branch matches: an error of the
+// branch that is not one of them may itself rest on a keyword left out.
 func unapplied(branch []ValidationError) (critical []ValidationError, matches bool) {
 	for _, e := range branch {
-		if e.Severity != SeverityCritical {
-			return nil, false
+		if e.Severity == SeverityCritical {
+			critical = append(critical, e)
 		}
 	}
-	return branch, true
+	return critical, len(critical) == len(branch)
 }
 
 // validateComposition validates allOf, anyOf, oneOf.
@@ -608,15 +608,13 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 		matched := false
 		var leftOut []ValidationError
 		for _, subSchema := range anyOf {
-			critical, matches := unapplied(v.validate(data, subSchema, path))
-			if !matches {
-				continue
-			}
-			matched = true
-			if len(critical) == 0 {
-				leftOut = nil
+			subErrors := v.validate(data, subSchema, path)
+			if len(subErrors) == 0 {
+				matched, leftOut = true, nil
 				break
 			}
+			critical, matches := unapplied(subErrors)
+			matched = matched || matches
 			leftOut = append(leftOut, critical...)
 		}
 		errors = append(errors, leftOut...)

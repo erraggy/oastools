@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -786,8 +787,9 @@ func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
 			assert.Empty(t, v.Validate("a string", schema, "v"), "a bound says nothing of a string")
 		}
 	}
-	// The report comes through allOf, anyOf and oneOf at any depth, beside their
-	// own verdict, which is reached as if the bound were not written.
+	// A composition reaches its verdict as if the bound were not written, and
+	// the report comes through it at any depth. Only an anyOf branch that matches
+	// with nothing left out drops it, since no reading of the bound changes that.
 	unread := &parser.Schema{ExclusiveMaximum: json.Number("1e400")}
 	message := `exclusiveMaximum "1e400" cannot be read as a number`
 	for name, tt := range map[string]struct {
@@ -802,13 +804,9 @@ func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
 			&parser.Schema{OneOf: []*parser.Schema{unread, {Type: "string"}}},
 			[]string{message},
 		},
-		"oneOf, its branch fails another keyword": {
-			&parser.Schema{OneOf: []*parser.Schema{{Type: "string", ExclusiveMaximum: json.Number("1e400")}, {Type: "boolean"}}},
-			[]string{"value does not match any of the oneOf schemas"},
-		},
 		"oneOf, its branch fails a bound that is read": {
 			&parser.Schema{OneOf: []*parser.Schema{{Maximum: floatPtr(0), ExclusiveMaximum: json.Number("1e400")}, {}}},
-			[]string{},
+			[]string{message},
 		},
 		"oneOf, two branches with it": {
 			&parser.Schema{OneOf: []*parser.Schema{unread, unread}},
@@ -832,11 +830,19 @@ func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
 		},
 		"anyOf, its branch fails a bound that is read": {
 			&parser.Schema{AnyOf: []*parser.Schema{{Maximum: floatPtr(0), ExclusiveMaximum: json.Number("1e400")}}},
-			[]string{"value does not match any of the anyOf schemas"},
+			[]string{message, "value does not match any of the anyOf schemas"},
 		},
 		"anyOf inside oneOf": {
 			&parser.Schema{OneOf: []*parser.Schema{{AnyOf: []*parser.Schema{{Type: "string"}, unread}}, {Type: "string"}}},
 			[]string{message},
+		},
+		"oneOf inside oneOf": {
+			&parser.Schema{OneOf: []*parser.Schema{{OneOf: []*parser.Schema{unread, {}}}, {}}},
+			[]string{message},
+		},
+		"oneOf inside anyOf": {
+			&parser.Schema{AnyOf: []*parser.Schema{{OneOf: []*parser.Schema{unread, {}}}, {Type: "string"}}},
+			[]string{message, "value does not match any of the anyOf schemas"},
 		},
 		"allOf and anyOf naming one bound": {
 			&parser.Schema{AllOf: []*parser.Schema{unread}, AnyOf: []*parser.Schema{unread}},
@@ -908,4 +914,49 @@ func TestUniqueItemsOfDeepValues(t *testing.T) {
 	}
 	assert.False(t, hasDuplicates(arr))
 	assert.True(t, hasDuplicates(append(arr, items(1)...)))
+}
+
+// Every composition of allOf, anyOf and oneOf two deep over a schema with an
+// exclusive bound is validated with the bound unread, admitting and rejecting.
+// Unread, the verdict is the admitting one, and the bound is reported wherever
+// the rejecting verdict differs, so no verdict rests on it unsaid.
+func TestUnreadBoundIsReportedWhereverTheVerdictRestsOnIt(t *testing.T) {
+	compositions := func(bound any) []*parser.Schema {
+		level := []*parser.Schema{{ExclusiveMaximum: bound}, {}, {Type: "string"}, {Maximum: floatPtr(0)}}
+		for range 2 {
+			next := slices.Clone(level)
+			for _, a := range level {
+				for _, b := range level {
+					next = append(next,
+						&parser.Schema{AllOf: []*parser.Schema{a, b}},
+						&parser.Schema{AnyOf: []*parser.Schema{a, b}},
+						&parser.Schema{OneOf: []*parser.Schema{a, b}})
+				}
+			}
+			level = next
+		}
+		return level
+	}
+	v := NewSchemaValidator()
+	messages := func(schema *parser.Schema) (verdict []string, reported bool) {
+		verdict = []string{}
+		for _, e := range v.Validate(1, schema, "v") {
+			if e.Severity == SeverityCritical {
+				reported = true
+			} else {
+				verdict = append(verdict, e.Message)
+			}
+		}
+		return verdict, reported
+	}
+	unread, admitting, rejecting := compositions(json.Number("1e400")), compositions(2.0), compositions(0.0)
+	require.Greater(t, len(unread), 8000)
+	for i := range unread {
+		verdict, reported := messages(unread[i])
+		admitted, _ := messages(admitting[i])
+		require.Equal(t, admitted, verdict, "composition %d", i)
+		if rejected, _ := messages(rejecting[i]); !reported {
+			require.Equal(t, rejected, verdict, "composition %d names no bound", i)
+		}
+	}
 }

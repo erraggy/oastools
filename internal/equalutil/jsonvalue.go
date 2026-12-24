@@ -438,8 +438,8 @@ func significand(text string) (digits string, point int, far bool) {
 // holds. at is the map keys and the indexes leading to it, and the one returned
 // is the first by index and by key in sorted order, each slice and map being
 // walked where it is first met. Only a map no decoder gives has no such order:
-// one keyed by pointers, or by two keys of one type that are written and
-// printed alike.
+// one keyed by pointers, or by two keys that are written and printed alike
+// and whose types have one name.
 func UnreadNumber(v any) (n json.Number, at []any, found bool) {
 	var search unreadSearch
 	if _, found = search.find(v, 0); !found {
