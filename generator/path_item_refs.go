@@ -84,8 +84,8 @@ func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathIt
 // followPathItemRef returns item with the operations of the path items its $ref
 // leads to, and records in behind what they hold. The specification leaves a field
 // undefined that is written both beside the $ref and in the path item it names,
-// so one is reported: the operation beside the $ref is used, and the parameters
-// of both are.
+// so one is reported: the operation beside the $ref is used, and the parameter
+// lists are left for [withEffectiveParameters] to merge.
 func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths, components map[string]*parser.PathItem,
 	version parser.OASVersion, behind behindPathItemRefs, addIssue issueAdder) *parser.PathItem {
 	location := "paths." + pattern
@@ -126,7 +126,11 @@ func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths
 		}
 		if len(target.Parameters) > 0 {
 			if view.Parameters != nil || len(behind.parameters[pattern]) > 0 {
-				twice("parameters", "the lists are merged, and "+besideUsed+" for a parameter in both")
+				outcome := "the lists are merged, and " + besideUsed + " for a parameter in both"
+				if version == parser.OASVersion20 {
+					outcome += ", and for the body if both have one"
+				}
+				twice("parameters", outcome)
 			}
 			behind.parameters[pattern] = append(behind.parameters[pattern], pathItemParameters{targetLocation, target.Parameters})
 		}

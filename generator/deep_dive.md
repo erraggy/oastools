@@ -455,7 +455,7 @@ A client and a server have a method for every operation under `paths` whose meth
 
 Generation fails if the client or the split server files hold fewer operations for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
 
-A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. The parameters beside it and those of the path item it names are one list, for the operations on both sides. A parameter in both, by `name` and `in`, is taken from beside the `$ref`, and a warning says that there are two lists:
+A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. The parameters beside it and those of the path item it names are one list, for the operations on both sides. A parameter in both, by `name` and `in`, is taken from beside the `$ref`. In OAS 2.0, a body parameter beside the `$ref` also replaces one of another name behind it, since an operation has one body. A warning says that there are two lists:
 
 ```yaml
 paths:

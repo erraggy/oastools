@@ -678,6 +678,69 @@ components:
 	}
 }
 
+// A path item under paths that a $ref names is checked once for itself and once
+// behind the $ref, and what it repeats is reported once, where it is written.
+func TestPathItemRefToAPathReportsARepeatedParameterOnce(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/paths/~1b'}
+  /b:
+    parameters:
+      - {name: q, in: query, schema: {type: string}}
+      - {name: q, in: query, schema: {type: string}}
+    get: {responses: {"204": {description: ok}}}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	_, err = GenerateWithOptions(WithParsed(*parsed), WithClient(true))
+	require.ErrorContains(t, err, `duplicate parameter "q" in query at paths./b.parameters[1] (first at parameters[0])`)
+	assert.Equal(t, 1, strings.Count(err.Error(), "duplicate parameter"))
+}
+
+// An OAS 2.0 operation has one body, so the one beside a $ref replaces the
+// target's whatever the two are called, and the warning says so.
+func TestPathItemRefBodyParameters(t *testing.T) {
+	const warning = `warning paths./a: parameters is written both beside a path item $ref and in the path item "#/paths/~1b" names: ` +
+		`the lists are merged, and the one beside the $ref is used for a parameter in both, and for the body if both have one`
+	tests := []struct {
+		name, spec, method string
+	}{
+		{"on both sides", `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/paths/~1b'
+    parameters: [{name: pay, in: body, schema: {type: string}}]
+  /b:
+    parameters: [{name: data, in: body, schema: {type: integer}}]
+    post: {responses: {"204": {description: ok}}}
+`,
+			"PostA(ctx context.Context, body string) ("},
+		{"behind alone", `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/paths/~1b'
+    parameters: [{name: q, in: query, type: string}]
+  /b:
+    parameters: [{name: data, in: body, schema: {type: integer}}]
+    post: {responses: {"204": {description: ok}}}
+`,
+			"PostA(ctx context.Context, params *PostAParams, body int64) ("},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := generateFromSpec(t, tt.spec, WithClient(true))
+			assert.Equal(t, []string{warning}, issueLines(result))
+			assert.Contains(t, goFiles(result)["client.go"], tt.method)
+		})
+	}
+}
+
 // What is refused in a path item under paths is refused behind a $ref.
 func TestPathItemRefTargetIsChecked(t *testing.T) {
 	const spec = `
