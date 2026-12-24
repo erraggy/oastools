@@ -703,7 +703,11 @@ func TestWrongTypeIsNotAlsoMissingPastTheLimits(t *testing.T) {
 		fmt.Fprintf(&spec, "  /p%d: {parameters: [{name: 5, in: query, content: {a/b: 5}}]}\n", i)
 	}
 	fmt.Fprintf(&spec, "  /%s: {parameters: [{name: 5, in: query, content: {a/b: 5}}]}\n", strings.Repeat("a", 2000))
-	for _, e := range validateSpec(t, spec.String()).Errors {
+	result := validateSpec(t, spec.String())
+	require.True(t, slices.ContainsFunc(result.Errors, func(e ValidationError) bool {
+		return strings.HasSuffix(e.Message, " more values are not listed")
+	}), "the parser found more wrong values than it lists")
+	for _, e := range result.Errors {
 		require.Equal(t, "document", e.Path, e.Message)
 	}
 }
