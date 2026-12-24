@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -86,11 +87,18 @@ func toParamName(s string) string {
 	name := toTypeName(s)
 	if len(name) > 0 {
 		// Convert first character to lowercase for camelCase
-		name = strings.ToLower(name[:1]) + name[1:]
+		first := firstCharacter(name)
+		name = strings.ToLower(first) + name[len(first):]
 	} else {
 		name = "param"
 	}
 	return escapeReservedWord(name)
+}
+
+// firstCharacter returns the first character of s, which may be several bytes.
+func firstCharacter(s string) string {
+	_, size := utf8.DecodeRuneInString(s)
+	return s[:size]
 }
 
 // operationToMethodName generates a Go method name from an operation.
