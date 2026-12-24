@@ -165,6 +165,8 @@ type Validator struct {
 	// ignored is set while the walk is inside what the specification says SHALL be
 	// ignored, or in a keyword the version does not have. See ignored.go.
 	ignored bool
+	// propNames is the buffer validateNestedSchemas sorts property names in.
+	propNames []string
 }
 
 // New creates a new Validator instance with default settings

@@ -2,7 +2,9 @@ package validator
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,22 +35,28 @@ func (v *Validator) validateSchema(schema *parser.Schema, path string, result *V
 	v.validateSchemaWithVisited(schema, path, result, make(map[*parser.Schema]bool), 0)
 }
 
-// validateSchemaWithVisited performs basic schema validation with cycle detection
+// validateSchemaWithVisited performs basic schema validation with cycle
+// detection. visited holds the schemas the walk has been to, with true for one
+// visited where it counts and false for one visited only where it is ignored.
 func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	if schema == nil {
 		return
 	}
 
-	// Check for circular references
-	if visited[schema] {
+	// Each schema is visited once, which is what ends a cycle, and once more
+	// if the first visit was in an ignored place and this one is not.
+	counted, seen := visited[schema]
+	if counted || (seen && v.ignored) {
 		return
 	}
-	visited[schema] = true
+	visited[schema] = !v.ignored
 
 	// A bare-boolean schema has no keywords, so it is the whole check when
-	// present — nothing below applies to it.
+	// present: nothing below applies to it.
 	if _, isBool := schema.IsBool(); isBool {
-		v.validateBoolSchemaVersion(schema, path, result)
+		if !seen {
+			v.validateBoolSchemaVersion(schema, path, result)
+		}
 		return
 	}
 
@@ -61,19 +69,22 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 		return
 	}
 
-	// Validate enum values match the schema type
-	if len(schema.Enum) > 0 && schema.Type != "" {
-		v.validateEnumValues(schema, path, result)
+	// These speak in an ignored place too, so the first visit was enough.
+	if !seen {
+		// Validate enum values match the schema type
+		if len(schema.Enum) > 0 && schema.Type != "" {
+			v.validateEnumValues(schema, path, result)
+		}
+
+		// Validate type-specific constraints
+		v.validateSchemaTypeConstraints(schema, path, result)
+
+		// Validate the discriminator meets the varying requirements of each OAS version
+		v.validateDiscriminatorForm(schema, path, result)
+
+		// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
+		v.validateOAS32SchemaFields(schema, path, result)
 	}
-
-	// Validate type-specific constraints
-	v.validateSchemaTypeConstraints(schema, path, result)
-
-	// Validate the discriminator meets the varying requirements of each OAS version
-	v.validateDiscriminatorForm(schema, path, result)
-
-	// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
-	v.validateOAS32SchemaFields(schema, path, result)
 
 	// Before OAS 3.1 whatever stands beside a $ref is ignored.
 	defer v.leaveIgnored(v.enterIgnored(schema.Ref != "" && !schemaDialect2020Applies(v.oasVersion)))
@@ -335,13 +346,21 @@ func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string
 func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	nextDepth := depth + 1
 
-	// Validate properties
-	for propName, propSchema := range schema.Properties {
-		if propSchema == nil {
-			continue
+	// Validate properties, in order: a schema that two of them share is reported
+	// at the first.
+	//
+	// The names go after those of the schemas around this one, so that the walk
+	// allocates one buffer and not one for each schema.
+	outer := len(v.propNames)
+	v.propNames = slices.AppendSeq(v.propNames, maps.Keys(schema.Properties))
+	names := v.propNames[outer:]
+	slices.Sort(names)
+	for _, propName := range names {
+		if propSchema := schema.Properties[propName]; propSchema != nil {
+			v.validateSchemaWithVisited(propSchema, path+".properties."+propName, result, visited, nextDepth)
 		}
-		v.validateSchemaWithVisited(propSchema, path+".properties."+propName, result, visited, nextDepth)
 	}
+	v.propNames = v.propNames[:outer]
 
 	// Validate additionalProperties
 	for i, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {

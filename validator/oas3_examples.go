@@ -15,6 +15,7 @@ package validator
 import (
 	"strconv"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -121,6 +122,7 @@ func (v *Validator) traversePathItem(
 	itemQueryString, itemQuery := countQueryLocations(item.Parameters)
 	v.reportQueryStringConflicts(itemQueryString, itemQuery, prefix, result)
 
+	hasCallbacks := false
 	for method, op := range ops {
 		if op == nil {
 			continue
@@ -159,17 +161,24 @@ func (v *Validator) traversePathItem(
 			}
 		}
 
-		if len(op.Callbacks) > 0 {
-			// Recording this path item before descending is what keeps a callback
-			// leading back to it from walking it a second time. visited is a local,
-			// so assigning it here also shares one map across the operations below:
-			// each would otherwise build its own and none would see the others.
-			if visited == nil {
-				visited = make(map[*parser.PathItem]bool)
-			}
-			visited[item] = true
+		hasCallbacks = hasCallbacks || len(op.Callbacks) > 0
+	}
+	if !hasCallbacks {
+		return
+	}
+
+	// Recording this path item before descending is what keeps a callback leading
+	// back to it from walking it a second time. The operations share the map, so
+	// they are taken in order: see visitCallbacks.
+	if visited == nil {
+		visited = make(map[*parser.PathItem]bool)
+	}
+	visited[item] = true
+	for _, method := range maputil.SortedKeys(ops) {
+		if op := ops[method]; op != nil {
+			opPath := prefix + "." + parser.OperationPathSegment(item, method, op)
+			v.visitCallbacks(op.Callbacks, opPath, version, result, visited, depth)
 		}
-		v.visitCallbacks(op.Callbacks, opPath, version, result, visited, depth)
 	}
 }
 
@@ -194,11 +203,15 @@ func (v *Validator) visitCallbacks(
 	if len(callbacks) == 0 {
 		return
 	}
-	for name, cb := range callbacks {
+	// Sorted, so that a path item two callbacks share is always reported at the
+	// same one.
+	for _, name := range maputil.SortedKeys(callbacks) {
+		cb := callbacks[name]
 		if cb == nil {
 			continue
 		}
-		for expr, item := range *cb {
+		for _, expr := range maputil.SortedKeys(*cb) {
+			item := (*cb)[expr]
 			// Reading a nil map is legal, so the lookup above needs no map and
 			// only the write below does. A callback map holding nothing but nil
 			// entries therefore allocates nothing.
@@ -429,8 +442,8 @@ func (v *Validator) visitEncodingExamples(
 	}
 	visited[enc] = true
 
-	for name, nested := range enc.Encoding {
-		v.visitEncodingExamples(nested, prefix+".encoding."+name, result, visited, depth+1)
+	for _, name := range maputil.SortedKeys(enc.Encoding) {
+		v.visitEncodingExamples(enc.Encoding[name], prefix+".encoding."+name, result, visited, depth+1)
 	}
 	v.visitEncodingExamples(enc.ItemEncoding, prefix+".itemEncoding", result, visited, depth+1)
 	for i, nested := range enc.PrefixEncoding {

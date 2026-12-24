@@ -7,10 +7,9 @@
 // validateSchema runs, not only the OAS 3.2 ones that exposed it. Issue #423 has
 // the four-position reproduction.
 //
-// Sections are walked in map order, like every other walk in this package. The
-// validator's error order is already not stable — the existing path walk alone
-// produces five orderings in eight runs — so sorting keys here would allocate a
-// slice per map on every document to fix a fraction of a problem. Issue #425.
+// Sections are walked in map order, since [ValidationResult] is sorted at the end.
+// A walk that visits an object once goes through its maps in key order, so that an
+// object found in two places is always reported at the same one.
 
 package validator
 
@@ -18,7 +17,7 @@ import (
 	"strconv"
 
 	"github.com/erraggy/oastools/internal/httputil"
-
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -90,11 +89,15 @@ const maxCallbackNestingDepth = 100
 
 // validateCallbackMapSchemas validates the schemas held by a named callback map.
 func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Callback, path string, scope exprScope, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
-	for name, cb := range callbacks {
+	// Sorted, so that a path item two callbacks share is always reported at the
+	// same one.
+	for _, name := range maputil.SortedKeys(callbacks) {
+		cb := callbacks[name]
 		if cb == nil {
 			continue
 		}
-		for expr, item := range *cb {
+		for _, expr := range maputil.SortedKeys(*cb) {
+			item := (*cb)[expr]
 			if httputil.IsExtensionKey(expr) {
 				continue
 			}
@@ -127,8 +130,11 @@ func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, 
 	for _, entry := range pathItemOperations {
 		v.validateCallbackOperationSchemas(entry.get(item), item, path+"."+entry.method, result, visited, depth+1)
 	}
-	for method, op := range item.AdditionalOperations {
-		v.validateCallbackOperationSchemas(op, item, path+".additionalOperations."+method, result, visited, depth+1)
+	if len(item.AdditionalOperations) == 0 {
+		return
+	}
+	for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
+		v.validateCallbackOperationSchemas(item.AdditionalOperations[method], item, path+".additionalOperations."+method, result, visited, depth+1)
 	}
 }
 
@@ -213,8 +219,8 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, r
 	}
 	visited[enc] = true
 
-	for name, nested := range enc.Encoding {
-		v.validateEncodingSchemas(nested, path+".encoding."+name, result, visited, depth+1)
+	for _, name := range maputil.SortedKeys(enc.Encoding) {
+		v.validateEncodingSchemas(enc.Encoding[name], path+".encoding."+name, result, visited, depth+1)
 	}
 	v.validateEncodingSchemas(enc.ItemEncoding, path+".itemEncoding", result, visited, depth+1)
 	for i, nested := range enc.PrefixEncoding {
