@@ -191,7 +191,8 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 		}
 
 		// Convert schema once; deep-copy per media type to avoid shared mutation.
-		convertedSchema := c.convertOAS2SchemaToOAS3(oas2ResponseSchema(response.Schema), targetVersion, result, path+".schema")
+		schemaPath := path + ".schema"
+		convertedSchema := c.convertOAS2SchemaToOAS3(c.oas2ResponseSchema(response.Schema, result, schemaPath), targetVersion, result, schemaPath)
 		for _, mediaType := range mediaTypes {
 			converted.Content[mediaType] = &parser.MediaType{
 				Schema: convertedSchema.DeepCopy(),

@@ -249,3 +249,201 @@ func TestFileResponseLeavesSourceUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(written), `"x-origin":"export"`, "each media type has a schema of its own")
 }
+
+// fileFormatYAML writes a format other than binary beside type: file at every
+// position OAS 2.0 allows a file.
+const fileFormatYAML = `swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+schemes: [https]
+paths:
+  /operation:
+    post:
+      consumes: [multipart/form-data]
+      produces: [text/csv, application/pdf]
+      parameters:
+        - {name: own, in: formData, type: file, format: pdf}
+      responses:
+        "200":
+          description: ok
+          schema: {type: file, format: csv}
+        default:
+          description: a page describing the error
+          schema: {type: file, format: html}
+  /pathItem:
+    parameters:
+      - {name: inherited, in: formData, type: file, format: png}
+    post:
+      consumes: [multipart/form-data]
+      responses:
+        "204": {description: stored}
+  /shared:
+    post:
+      consumes: [multipart/form-data]
+      parameters:
+        - {$ref: "#/parameters/Upload"}
+      responses:
+        "200": {$ref: "#/responses/Shared"}
+parameters:
+  Upload: {name: upload, in: formData, type: file, format: zip}
+responses:
+  Shared:
+    description: ok
+    schema: {type: file, format: xml}
+`
+
+const fileFormatJSON = `{
+  "swagger": "2.0",
+  "info": {"title": "t", "version": "1"},
+  "host": "api.example.com",
+  "schemes": ["https"],
+  "paths": {
+    "/operation": {
+      "post": {
+        "consumes": ["multipart/form-data"],
+        "produces": ["text/csv", "application/pdf"],
+        "parameters": [
+          {"name": "own", "in": "formData", "type": "file", "format": "pdf"}
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "schema": {"type": "file", "format": "csv"}
+          },
+          "default": {
+            "description": "a page describing the error",
+            "schema": {"type": "file", "format": "html"}
+          }
+        }
+      }
+    },
+    "/pathItem": {
+      "parameters": [
+        {"name": "inherited", "in": "formData", "type": "file", "format": "png"}
+      ],
+      "post": {
+        "consumes": ["multipart/form-data"],
+        "responses": {
+          "204": {"description": "stored"}
+        }
+      }
+    },
+    "/shared": {
+      "post": {
+        "consumes": ["multipart/form-data"],
+        "parameters": [
+          {"$ref": "#/parameters/Upload"}
+        ],
+        "responses": {
+          "200": {"$ref": "#/responses/Shared"}
+        }
+      }
+    }
+  },
+  "parameters": {
+    "Upload": {"name": "upload", "in": "formData", "type": "file", "format": "zip"}
+  },
+  "responses": {
+    "Shared": {
+      "description": "ok",
+      "schema": {"type": "file", "format": "xml"}
+    }
+  }
+}`
+
+func TestFormatReplacedOnFileIsReported(t *testing.T) {
+	for format, source := range map[string]string{"yaml": fileFormatYAML, "json": fileFormatJSON} {
+		for _, target := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+			t.Run(format+" to "+target, func(t *testing.T) {
+				replaced := func(path, format string) ConversionIssue {
+					return ConversionIssue{
+						Path:     path,
+						Message:  "'format: " + format + "' replaced by 'format: binary'",
+						Severity: SeverityInfo,
+						Context:  "OAS " + target + " has no type 'file': it is written as 'type: string' with 'format: binary'",
+					}
+				}
+				want := []ConversionIssue{
+					replaced("components.responses.Shared.schema", "xml"),
+					{
+						Path:     "parameters.Upload",
+						Message:  "formData parameter definition has no OAS 3.x component; it is written into each request body that uses it",
+						Severity: SeverityInfo,
+						Context:  "OAS 3.x describes form fields as properties of a request body schema",
+					},
+					replaced("paths./operation.post.requestBody.properties.own", "pdf"),
+					replaced("paths./operation.post.responses.200.schema", "csv"),
+					replaced("paths./operation.post.responses.default.schema", "html"),
+					replaced("paths./pathItem.post.requestBody.properties.inherited", "png"),
+					replaced("paths./shared.post.requestBody.properties.upload", "zip"),
+				}
+
+				// Paths and status codes are ranged in map order, so one run proves
+				// nothing about the order of the issues.
+				for range 50 {
+					require.Equal(t, want, convertSpec(t, source, target).Issues)
+				}
+
+				result := convertSpec(t, source, target)
+				form := []string{"requestBody", "content", "multipart/form-data", "schema", "properties"}
+				for path, name := range map[string]string{"/operation": "own", "/pathItem": "inherited", "/shared": "upload"} {
+					at := append([]string{"paths", path, "post"}, form...)
+					assertValueAt(t, result.Document, binaryString, append(at, name)...)
+				}
+				for _, code := range []string{"200", "default"} {
+					for _, mediaType := range []string{"text/csv", "application/pdf"} {
+						assertValueAt(t, result.Document, binaryString,
+							"paths", "/operation", "post", "responses", code, "content", mediaType, "schema")
+					}
+				}
+				assertValueAt(t, result.Document, binaryString,
+					"components", "responses", "Shared", "content", "application/json", "schema")
+				assert.Empty(t, validateConverted(t, result).Errors)
+			})
+		}
+	}
+}
+
+// A file with no format, or with the one the output has, loses nothing, and
+// neither does a value that is no file.
+func TestFileWithNoFormatToReplaceIsNotReported(t *testing.T) {
+	const source = `swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+schemes: [https]
+paths:
+  /copy:
+    post:
+      consumes: [multipart/form-data]
+      produces: [application/pdf]
+      parameters:
+        - {name: plain, in: formData, type: file}
+        - {name: binary, in: formData, type: file, format: binary}
+        - {name: text, in: formData, type: string, format: pdf}
+      responses:
+        "200":
+          description: ok
+          schema: {type: file}
+        "201":
+          description: ok
+          schema: {type: file, format: binary}
+        "202":
+          description: ok
+          schema: {type: string, format: pdf}
+`
+	text := map[string]any{"type": "string", "format": "pdf"}
+	for _, target := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(target, func(t *testing.T) {
+			result := convertSpec(t, source, target)
+			assert.Empty(t, result.Issues)
+			for name, want := range map[string]any{"plain": binaryString, "binary": binaryString, "text": text} {
+				assertValueAt(t, result.Document, want, "paths", "/copy", "post", "requestBody", "content",
+					"multipart/form-data", "schema", "properties", name)
+			}
+			for code, want := range map[string]any{"200": binaryString, "201": binaryString, "202": text} {
+				assertValueAt(t, result.Document, want, "paths", "/copy", "post", "responses", code, "content",
+					"application/pdf", "schema")
+			}
+		})
+	}
+}

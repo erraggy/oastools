@@ -37,7 +37,9 @@ const (
 	paramInFormData = "formData"
 	// typeFile is the OAS 2.0 type of a file, sent by a formData parameter or
 	// returned by a response.
-	typeFile        = "file"
+	typeFile = "file"
+	// formatBinary is the format OAS 3.0 gives a binary file.
+	formatBinary    = "binary"
 	schemaTypeArray = "array"
 	// The two media types OAS 2.0 describes with formData parameters.
 	mediaTypeURLEncoded    = "application/x-www-form-urlencoded"

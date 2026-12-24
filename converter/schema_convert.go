@@ -29,12 +29,19 @@ const (
 
 // fileToBinaryString rewrites an OAS 2.0 file, a type no OAS 3.x version defines,
 // as type: string with format: binary. That is how OAS 3.0 describes a binary file,
-// and it is written at every 3.x target. Any other schema is left alone.
-func fileToBinaryString(schema *parser.Schema) {
-	if schema.Type == typeFile {
-		schema.Type = "string"
-		schema.Format = "binary"
+// and it is written at every 3.x target. A format this replaces is reported at path.
+// Any other schema is left alone.
+func (c *Converter) fileToBinaryString(schema *parser.Schema, result *ConversionResult, path string) {
+	if schema.Type != typeFile {
+		return
 	}
+	if schema.Format != "" && schema.Format != formatBinary {
+		c.addInfoWithContext(result, path,
+			fmt.Sprintf("'format: %s' replaced by 'format: %s'", schema.Format, formatBinary),
+			fmt.Sprintf("OAS %s has no type 'file': it is written as 'type: string' with 'format: %s'", result.TargetVersion, formatBinary))
+	}
+	schema.Type = "string"
+	schema.Format = formatBinary
 }
 
 // oas2ResponseSchema returns the schema of an OAS 2.0 response with a file rewritten
@@ -42,12 +49,12 @@ func fileToBinaryString(schema *parser.Schema) {
 // and in no other Schema Object. A file is rewritten on a shallow copy, so the
 // source document keeps what it holds, and a type beside a $ref, which OAS 2.0
 // ignores, is left for dropIgnoredRefSiblings.
-func oas2ResponseSchema(schema *parser.Schema) *parser.Schema {
+func (c *Converter) oas2ResponseSchema(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
 	if schema.Type != typeFile || schema.Ref != "" {
 		return schema
 	}
 	file := *schema
-	fileToBinaryString(&file)
+	c.fileToBinaryString(&file, result, path)
 	return &file
 }
 
