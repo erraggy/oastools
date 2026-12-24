@@ -108,7 +108,7 @@ func TestFileResponseBecomesBinaryString(t *testing.T) {
 				assertValueAt(t, result.Document, binaryString,
 					"components", "responses", "Shared", "content", "application/json", "schema")
 
-				assert.Empty(t, result.Issues, "a file form parameter is converted with no issue, and so is a response")
+				assert.Empty(t, result.Issues, "a file with no format is converted with no issue")
 				assert.Empty(t, validateConverted(t, result).Errors)
 			})
 		}
