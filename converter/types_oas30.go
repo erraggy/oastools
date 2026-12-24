@@ -355,7 +355,7 @@ func (c *Converter) typeForOAS30(s *parser.Schema, constRefuses bool, holders un
 		for i, name := range types {
 			branches[i] = &parser.Schema{Type: name}
 			if name == schemaTypeArray {
-				c.moved.followBoolean(s, branches[i], fieldItems)
+				c.moved.followBooleanItems(s, branches[i])
 				moveArrayKeywords(s, branches[i])
 				holders.follow(s, branches[i])
 				c.giveItems(branches[i], holders, result)
