@@ -725,6 +725,10 @@ func TestBlankMemberBesideNullForOAS30(t *testing.T) {
 	}{
 		{"in an anyOf", `{anyOf: [null, {type: string}, {type: "null"}]}`,
 			&parser.Schema{AnyOf: []*parser.Schema{nil, {Type: "string", Nullable: true}}}},
+		{"in an anyOf with no member to take the null", `{anyOf: [null, {$ref: '#/components/schemas/Blank'}, {type: "null"}]}`,
+			&parser.Schema{AnyOf: []*parser.Schema{nil, {Ref: "#/components/schemas/Blank"}, onlyNull()}}},
+		{"in a oneOf with no member to take the null", `{oneOf: [null, {$ref: '#/components/schemas/Blank'}, {type: "null"}]}`,
+			&parser.Schema{OneOf: []*parser.Schema{nil, {Ref: "#/components/schemas/Blank"}, onlyNull()}}},
 		{"in a oneOf beside a const", `{const: a, oneOf: [null, {type: string}, {type: "null"}]}`,
 			&parser.Schema{Const: "a", OneOf: []*parser.Schema{nil, {Type: "string", Nullable: true}}}},
 		{"in an anyOf of a oneOf beside a const", `{const: a, oneOf: [{anyOf: [null, {type: string}]}, {type: "null"}]}`,
@@ -742,6 +746,32 @@ func TestBlankMemberBesideNullForOAS30(t *testing.T) {
 			doc, _ := result.Document.(*parser.OAS3Document)
 			assert.Equal(t, tt.want, doc.Components.Schemas["S"])
 		})
+	}
+}
+
+// A blank member beside one of null is no schema for x-nullable to stand in for,
+// whether or not a $ref names the null one.
+func TestBlankMemberBesideNullForOAS2(t *testing.T) {
+	for _, body := range []string{
+		`{anyOf: [null, {type: "null"}]}`,
+		`{anyOf: [{type: "null"}, null]}`,
+		`{oneOf: [null, {type: "null"}]}`,
+		`{oneOf: [{type: "null"}, null]}`,
+	} {
+		keyword := body[1:6]
+		for _, position := range []string{"", "0", "1"} {
+			t.Run(body+", $ref to "+position, func(t *testing.T) {
+				spec := typesSpec("3.1.0", body)
+				if position != "" {
+					spec += "    Use: {$ref: '#/components/schemas/S/" + keyword + "/" + position + "'}\n"
+				}
+				doc, _ := convertSpecText(t, spec, "2.0").Document.(*parser.OAS2Document)
+				source, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+				require.NoError(t, err)
+				written, _ := source.Document.(*parser.OAS3Document)
+				assert.Equal(t, written.Components.Schemas["S"], doc.Definitions["S"])
+			})
+		}
 	}
 }
 
@@ -1452,6 +1482,14 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 		{"beside an x-nullable of false", "3.1.0", `{x-nullable: false, oneOf: [{type: string}, {type: "null"}]}`,
 			`{"x-nullable":false,"oneOf":[{"type":"string"},{"type":"null"}]}`,
 			[]string{"warning||Schema admits null, which cannot be written as 'x-nullable', which already holds false; left as written"}},
+		{"beside an x-nullable of false and an enum refusing null", "3.1.0", `{x-nullable: false, enum: [a], oneOf: [{type: string}, {type: "null"}]}`,
+			`{"x-nullable":false,"enum":["a"],"oneOf":[{"type":"string"},{"type":"null"}]}`,
+			[]string{"warning||Null, which 'enum' refuses, cannot be written as 'x-nullable', which already holds false; left as written"}},
+		{"beside an x-nullable of false and a type refusing null", "3.1.0", `{x-nullable: false, type: string, oneOf: [{type: string}, {type: "null"}]}`,
+			`{"x-nullable":false,"type":"string","oneOf":[{"type":"string"},{"type":"null"}]}`, nil},
+		{"beside an x-nullable of false and a const refusing null", "3.1.0", `{x-nullable: false, const: a, oneOf: [{type: string}, {type: "null"}]}`,
+			`{"x-nullable":false,"const":"a","allOf":[{"type":"string"}]}`,
+			[]string{"info||A 'oneOf' of a schema and null written as 'allOf', with no 'x-nullable: true' written, since 'const' is not null and refuses null"}},
 		{"a 3.0 source", "3.0.3", `{oneOf: [{type: string}, {enum: [null]}]}`, `{"allOf":[{"type":"string"}],"x-nullable":true}`, []string{written}},
 		{"a component admitting null", "3.1.0", `{oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
 			`{"oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`, []string{unsure}},
