@@ -413,7 +413,7 @@ The limits are compared with the whole document: its operations, its schemas, an
 2. The first path segment. A path that starts with a parameter is in the group `default`.
 3. Chunks of at most `MaxOperationsPerFile` operations (100 when it is 0), in the order of their operationIds. A chunk is named after the first letters of its first and last operationId, or after the operationId when it holds one operation.
 
-A group of the first two kinds is one file, even over the limits. The group's name, in lowercase with only letters, digits and underscores, ends the names of its files: `client_{group}.go`, `server_{group}.go`, `types_{group}.go` and `security_enforce_{group}.go`. A name that is already taken gets the first free number from 2. With `WithMaxOperationsPerFile(2)`:
+A group of the first two kinds is one file, even over the limits. The group's name, in lowercase with only letters, digits and underscores, ends the names of its files: `client_{group}.go`, `server_{group}.go`, `types_{group}.go` and `security_enforce_{group}.go`. A name with none of those characters left is `misc`. A name that is already taken gets the first free number from 2. With `WithMaxOperationsPerFile(2)`:
 
 ```yaml
 paths:
@@ -437,7 +437,8 @@ The generator writes its files and deletes none. A file that has another name th
 
 ```bash
 # client_linux.go of an earlier version declares what client_linux_2.go does now
-rm -f ./client/client_*.go ./client/server_*.go ./client/types_*.go ./client/oauth2_*.go ./client/security_enforce_*.go
+find ./client -maxdepth 1 -type f \( -name 'client_*.go' -o -name 'server_*.go' -o -name 'types_*.go' \
+  -o -name 'oauth2_*.go' -o -name 'security_enforce_*.go' \) -delete
 oastools generate --client --max-ops-per-file 2 -o ./client -p api openapi.yaml
 ```
 
