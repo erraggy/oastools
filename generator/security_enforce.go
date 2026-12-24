@@ -22,7 +22,8 @@ func NewSecurityEnforceGenerator(packageName string) *SecurityEnforceGenerator {
 	}
 }
 
-// OperationSecurityRequirements maps operation IDs to their security requirements.
+// OperationSecurityRequirements maps the name of each operation's Go method to its
+// security requirements.
 type OperationSecurityRequirements map[string][]parser.SecurityRequirement
 
 // writeSecurityRequirement writes a single security requirement entry to the buffer.
@@ -83,7 +84,8 @@ import (
 	buf.WriteString(g.generateSecurityRequirementType())
 
 	// Empty operation security map (populated by init() functions in group files)
-	buf.WriteString(`// OperationSecurity maps operation IDs to their security requirements.
+	buf.WriteString(`// OperationSecurity maps the name of each operation's Go method to its security
+// requirements.
 // Each operation may have multiple alternative security requirements (OR relationship).
 // Within each requirement, multiple schemes may be required (AND relationship).
 // NOTE: This map is populated by init() functions in security_enforce_*.go files.
@@ -131,16 +133,16 @@ package %s
 	// Generate init() function to populate the map
 	buf.WriteString("func init() {\n")
 
-	// Sort operation IDs for deterministic output
-	opIDs := maputil.SortedKeys(groupOpSecurity)
+	// Sort method names for deterministic output
+	methodNames := maputil.SortedKeys(groupOpSecurity)
 
-	for _, opID := range opIDs {
-		reqs := groupOpSecurity[opID]
+	for _, methodName := range methodNames {
+		reqs := groupOpSecurity[methodName]
 		if len(reqs) == 0 {
 			continue
 		}
 
-		_, _ = fmt.Fprintf(&buf, "\tOperationSecurity[%q] = []SecurityRequirement{\n", opID)
+		_, _ = fmt.Fprintf(&buf, "\tOperationSecurity[%q] = []SecurityRequirement{\n", methodName)
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
@@ -172,22 +174,23 @@ type SecurityRequirement struct {
 func (g *SecurityEnforceGenerator) generateOperationSecurityMap(opSecurity OperationSecurityRequirements, globalSecurity []parser.SecurityRequirement) string {
 	var buf bytes.Buffer
 
-	buf.WriteString(`// OperationSecurity maps operation IDs to their security requirements.
+	buf.WriteString(`// OperationSecurity maps the name of each operation's Go method to its security
+// requirements.
 // Each operation may have multiple alternative security requirements (OR relationship).
 // Within each requirement, multiple schemes may be required (AND relationship).
 var OperationSecurity = map[string][]SecurityRequirement{
 `)
 
-	// Sort operation IDs for deterministic output
-	opIDs := maputil.SortedKeys(opSecurity)
+	// Sort method names for deterministic output
+	methodNames := maputil.SortedKeys(opSecurity)
 
-	for _, opID := range opIDs {
-		reqs := opSecurity[opID]
+	for _, methodName := range methodNames {
+		reqs := opSecurity[methodName]
 		if len(reqs) == 0 {
 			continue
 		}
 
-		_, _ = fmt.Fprintf(&buf, "\t%q: {\n", opID)
+		_, _ = fmt.Fprintf(&buf, "\t%q: {\n", methodName)
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
@@ -249,9 +252,11 @@ func (v *SecurityValidator) ConfigureScheme(scheme string, scopes ...string) {
 }
 
 // ValidateOperation checks if the required security for an operation is configured.
+// methodName is the name of the operation's Go method, a key of OperationSecurity.
 // Returns nil if security is properly configured, or an error describing what's missing.
-func (v *SecurityValidator) ValidateOperation(operationID string) error {
-	reqs, ok := OperationSecurity[operationID]
+// A name that is not a key of OperationSecurity requires none.
+func (v *SecurityValidator) ValidateOperation(methodName string) error {
+	reqs, ok := OperationSecurity[methodName]
 	if !ok || len(reqs) == 0 {
 		// No security required for this operation
 		return nil
@@ -278,7 +283,7 @@ func (v *SecurityValidator) ValidateOperation(operationID string) error {
 		}
 	}
 
-	return fmt.Errorf("operation %q requires one of: %v", operationID, formatRequirements(reqs))
+	return fmt.Errorf("operation %q requires one of: %v", methodName, formatRequirements(reqs))
 }
 
 // formatRequirements formats security requirements for error messages.

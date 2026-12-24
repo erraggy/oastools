@@ -329,7 +329,7 @@ func generateSplitServerShared(ctx *splitServerContext) error {
 	// Generate the base server.go (interface, unimplemented, error types)
 	ctx.generateBaseServer()
 
-	// Build a map of operation ID to path/method for quick lookup
+	// Build a map of method name to path/method for quick lookup
 	opToPathMethod := buildOperationMap(ctx.operations)
 
 	// Generate a server file for each group (request types only)

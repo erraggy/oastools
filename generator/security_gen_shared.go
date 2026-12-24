@@ -16,7 +16,7 @@ import (
 // Operation Mapping Helpers
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// OperationMapping holds the path, method, and operation for quick lookup by operation ID.
+// OperationMapping holds the path, method, and operation for quick lookup by method name.
 type OperationMapping struct {
 	Path   string
 	Method string
@@ -283,9 +283,9 @@ func generateSplitSecurityEnforceShared(ctx *securityGenerationContext, opSecuri
 
 		// Filter operation security for this group
 		groupOpSecurity := make(OperationSecurityRequirements)
-		for _, opID := range group.Operations {
-			if sec, ok := opSecurity[opID]; ok {
-				groupOpSecurity[opID] = sec
+		for _, methodName := range group.Operations {
+			if sec, ok := opSecurity[methodName]; ok {
+				groupOpSecurity[methodName] = sec
 			}
 		}
 
@@ -336,18 +336,14 @@ func buildReadmeContextShared(b *readmeContextBuilder, secSummaries []SecuritySc
 
 	// Build split summary if applicable
 	var splitSummary *SplitSummary
-	if b.SplitPlan != nil && b.SplitPlan.NeedsSplit {
-		strategy := "by tag"
-		if !b.Config.SplitByTag {
-			strategy = "by path prefix"
-		}
+	if b.SplitPlan != nil && b.SplitPlan.NeedsSplit && len(b.SplitPlan.Groups) > 0 {
 		groups := make([]string, 0, len(b.SplitPlan.Groups))
 		for _, grp := range b.SplitPlan.Groups {
 			groups = append(groups, grp.DisplayName)
 		}
 		splitSummary = &SplitSummary{
 			WasSplit:        true,
-			Strategy:        strategy,
+			Strategy:        b.SplitPlan.strategy,
 			Groups:          groups,
 			SharedTypesFile: fileNameTypes,
 		}

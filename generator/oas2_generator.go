@@ -462,7 +462,7 @@ func (cg *oas2CodeGenerator) generateSplitClient() error {
 		return err
 	}
 
-	// Build a map of operation ID to path/method for quick lookup
+	// Build a map of method name to path/method for quick lookup
 	opToPathMethod := buildOperationMap(cg.operations)
 
 	// Generate a client file for each group

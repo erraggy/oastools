@@ -13,15 +13,18 @@ import (
 // FileSplitter analyzes OpenAPI documents and determines how to split generated
 // code across multiple files for large APIs.
 type FileSplitter struct {
-	// MaxLinesPerFile is the estimated maximum lines per file before splitting.
+	// MaxLinesPerFile is the number of lines a document's code may be estimated
+	// at, 30 for each operation and 15 for each schema, before it is split.
 	// Default: 2000, 0 = no limit
 	MaxLinesPerFile int
 
-	// MaxTypesPerFile is the maximum types per file before splitting.
+	// MaxTypesPerFile is the number of schemas a document may have before it is
+	// split.
 	// Default: 200, 0 = no limit
 	MaxTypesPerFile int
 
-	// MaxOperationsPerFile is the maximum operations per file before splitting.
+	// MaxOperationsPerFile is the number of operations a document may have before
+	// it is split, and the most in a group made by operation ID.
 	// Default: 100, 0 = no limit
 	MaxOperationsPerFile int
 
@@ -67,7 +70,18 @@ type SplitPlan struct {
 
 	// EstimatedLines is the estimated total lines of generated code.
 	EstimatedLines int
+
+	// strategy says how the operations were split into Groups, as the end of the
+	// sentence "Files were split ...".
+	strategy string
 }
+
+// The strategies of a SplitPlan.
+const (
+	splitByTag        = "by tag"
+	splitByPathPrefix = "by path prefix"
+	splitIntoChunks   = "into chunks of operations ordered by operationId"
+)
 
 // FileGroup represents a group of operations and types that will be
 // generated into a single file.
@@ -79,7 +93,8 @@ type FileGroup struct {
 	// DisplayName is the human-readable name for documentation.
 	DisplayName string
 
-	// Operations contains the operation IDs in this group.
+	// Operations contains the names of the operations in this group: those of
+	// their Go methods, or in a plan that needs no split their operation IDs.
 	Operations []string
 
 	// Types contains the type names specific to this group.
@@ -176,7 +191,8 @@ func (fs *FileSplitter) analyzeOAS3(doc *parser.OAS3Document, documentOps operat
 	}
 
 	// Group operations and build file groups using shared helpers
-	groups := fs.groupOperations(operations, reserved)
+	groups, strategy := fs.groupOperations(operations, reserved)
+	plan.strategy = strategy
 	typeUsage := fs.analyzeTypeUsage(doc, groups)
 	fs.buildFileGroupsFromGroups(groups, typeUsage, plan)
 
@@ -211,7 +227,8 @@ func (fs *FileSplitter) analyzeOAS2(doc *parser.OAS2Document, documentOps operat
 	}
 
 	// Group operations and build file groups using shared helpers
-	groups := fs.groupOperations(operations, reserved)
+	groups, strategy := fs.groupOperations(operations, reserved)
+	plan.strategy = strategy
 	typeUsage := fs.analyzeOAS2TypeUsage(doc, groups)
 	fs.buildFileGroupsFromGroups(groups, typeUsage, plan)
 
@@ -258,10 +275,12 @@ func (fs *FileSplitter) finalizePlanIfNoSplit(plan *SplitPlan, operations []*spl
 }
 
 // groupOperations groups operations using the configured strategies (tag, path prefix,
-// alphabetical) and names each group. The groups are ordered by name.
+// alphabetical) and names each group. The groups are ordered by name, and the
+// strategy that made them is returned with them.
 // This is shared between OAS 2.0 and OAS 3.x analysis.
-func (fs *FileSplitter) groupOperations(operations []*splitOperation, reserved map[string]bool) []operationGroup {
+func (fs *FileSplitter) groupOperations(operations []*splitOperation, reserved map[string]bool) ([]operationGroup, string) {
 	var byName map[string][]*splitOperation
+	strategy := splitByTag
 	if fs.SplitByTag {
 		byName = fs.groupByTag(operations)
 	}
@@ -269,12 +288,14 @@ func (fs *FileSplitter) groupOperations(operations []*splitOperation, reserved m
 	// Fall back to path prefix if no tags or not enabled
 	if len(byName) <= 1 && fs.SplitByPathPrefix {
 		byName = fs.groupByPathPrefix(operations)
+		strategy = splitByPathPrefix
 	}
 
 	var groups []operationGroup
 	if len(byName) <= 1 {
 		// If still only one group, fall back to alphabetical chunking
 		groups = fs.groupAlphabetically(operations, fs.MaxOperationsPerFile)
+		strategy = splitIntoChunks
 	} else {
 		groups = make([]operationGroup, 0, len(byName))
 		for _, name := range maputil.SortedKeys(byName) {
@@ -289,7 +310,7 @@ func (fs *FileSplitter) groupOperations(operations []*splitOperation, reserved m
 	for i, name := range assignFileNames(names, reserved) {
 		groups[i].fileName = name
 	}
-	return groups
+	return groups, strategy
 }
 
 // buildFileGroupsFromGroups builds file groups from grouped operations and type usage info.
