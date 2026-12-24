@@ -28,16 +28,18 @@ func lacksRequiredResponses(source, target parser.OASVersion) bool {
 // missingResponse returns the start of the warning for op, an operation of the
 // output with no response, or "" if op has one. A Responses Object with no
 // response in it is invalid in every version, but like a missing one it
-// documents nothing, so both count. A document built in Go may hold `default`
-// in Extra, where no parse puts it; it is written as the default response, so
-// the operation has one.
+// documents nothing, so both count. A document built in Go may hold a response
+// in Extra, where no parse puts one; every key of Extra is written, so a key
+// there that is no extension is a response the operation has.
 func missingResponse(op *parser.Operation) string {
 	switch {
 	case op.Responses == nil:
 		return "Operation has no responses object"
 	case op.Responses.IsEmpty():
-		if _, written := op.Responses.Extra["default"]; written {
-			return ""
+		for key := range op.Responses.Extra {
+			if !httputil.IsExtensionKey(key) {
+				return ""
+			}
 		}
 		return "Operation has a responses object with no response in it"
 	}

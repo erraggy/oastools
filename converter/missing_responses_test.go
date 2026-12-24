@@ -426,27 +426,29 @@ func TestNoResponseIsAddedWhereTheSourceRequiresOne(t *testing.T) {
 	}
 }
 
-// A document built in Go may hold its default response in Extra, where no parse
-// puts it. The writer still writes it, so the operation documents a response.
-func TestNoResponseIsAddedBesideADefaultHeldInExtra(t *testing.T) {
+// A document built in Go may hold a response in Extra, where no parse puts it.
+// The writer writes every key of Extra, so the operation documents a response.
+func TestNoResponseIsAddedBesideAResponseHeldInExtra(t *testing.T) {
 	written := map[string]any{"description": "mine"}
-	for _, target := range []string{"2.0", "3.0.3"} {
-		t.Run(target, func(t *testing.T) {
-			res, err := New().ConvertParsed(parser.ParseResult{
-				Version:    "3.1.0",
-				OASVersion: parser.OASVersion310,
-				Document: &parser.OAS3Document{
-					OpenAPI: "3.1.0",
-					Info:    &parser.Info{Title: "T", Version: "1"},
-					Paths: parser.Paths{"/a": {Get: &parser.Operation{
-						Responses: &parser.Responses{Extra: map[string]any{"default": written}},
-					}}},
-				},
-			}, target)
-			require.NoError(t, err)
-			assert.Empty(t, addedResponseIssues(res))
-			assertValueAt(t, res.Document, map[string]any{"default": written}, "paths", "/a", "get", "responses")
-		})
+	for _, key := range []string{"default", "200"} {
+		for _, target := range []string{"2.0", "3.0.3"} {
+			t.Run(key+" to "+target, func(t *testing.T) {
+				res, err := New().ConvertParsed(parser.ParseResult{
+					Version:    "3.1.0",
+					OASVersion: parser.OASVersion310,
+					Document: &parser.OAS3Document{
+						OpenAPI: "3.1.0",
+						Info:    &parser.Info{Title: "T", Version: "1"},
+						Paths: parser.Paths{"/a": {Get: &parser.Operation{
+							Responses: &parser.Responses{Extra: map[string]any{key: written, "x-note": "n"}},
+						}}},
+					},
+				}, target)
+				require.NoError(t, err)
+				assert.Empty(t, addedResponseIssues(res))
+				assertValueAt(t, res.Document, map[string]any{key: written, "x-note": "n"}, "paths", "/a", "get", "responses")
+			})
+		}
 	}
 }
 
