@@ -104,6 +104,28 @@ func TestInvalidTypePositionsOfAnyLength(t *testing.T) {
 	}
 }
 
+// The path of the document itself is empty, and a field leads on from it as from
+// any other object.
+func TestInvalidTypePositionsFromTheRoot(t *testing.T) {
+	result, err := New().ParseBytes([]byte(`{
+  "openapi": "3.0.3",
+  "tags": 5,
+  "info": {"title": 5, "version": "1"},
+  "paths": {"/a": 5}
+}`))
+	require.NoError(t, err)
+	positions := result.InvalidTypePositions()
+
+	assert.True(t, positions.Has("", "tags"))
+	assert.True(t, positions.Has("", "info", "title"))
+	assert.True(t, positions.Has("", "paths", "/a"))
+	assert.False(t, positions.Has("", "info"))
+	assert.False(t, positions.Has(""))
+	assert.Equal(t, 1, positions.Entries(""))
+	assert.Equal(t, 1, positions.Entries("", "info"))
+	assert.Equal(t, 1, positions.Entries("", "paths"))
+}
+
 // Changing the key after the first fault under it shows that the second does not
 // read it again: an author chooses how long a key is and how many faults are under
 // it.

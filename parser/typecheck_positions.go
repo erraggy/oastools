@@ -42,8 +42,10 @@ func hashPosition(path string, fields []string) positionHash {
 	var h maphash.Hash
 	h.SetSeed(positionSeed)
 	_, _ = h.WriteString(path)
-	for _, field := range fields {
-		_ = h.WriteByte('.')
+	for i, field := range fields {
+		if i > 0 || path != "" {
+			_ = h.WriteByte('.')
+		}
 		_, _ = h.WriteString(field)
 	}
 	return positionHash(h.Sum64())
@@ -51,7 +53,7 @@ func hashPosition(path string, fields []string) positionHash {
 
 // Has reports whether the value at path had the wrong type, or the one that fields
 // lead to from there: Has("info", "title") is Has("info.title"), without the cost
-// of building a long path.
+// of building a long path. The path of the document itself is empty.
 func (p *InvalidTypePositions) Has(path string, fields ...string) bool {
 	if p == nil {
 		return false
