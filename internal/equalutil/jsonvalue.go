@@ -177,10 +177,12 @@ const (
 )
 
 // containerPair identifies two slices or maps of one length under comparison.
-// Slices of one array may start alike and differ in length.
+// Slices of one array may start alike and differ in length, and a slice of arrays
+// starts where a slice of its first array does, so the types are part of it.
 type containerPair struct {
-	a, b   uintptr
-	length int
+	a, b        uintptr
+	length      int
+	left, right reflect.Type
 }
 
 func (c *comparison) equal(a, b any, depth int) bool {
@@ -258,7 +260,7 @@ func (c *comparison) shape(v any) any {
 }
 
 // settled reports whether two containers of one length need no look inside: they
-// are one container, or this comparison has met the pair before. The pair it met
+// are one container, of one type, or this comparison has met the pair before. The pair it met
 // is equal or the comparison ends in false where the difference is found, so
 // taking it as equal changes no answer.
 func (c *comparison) settled(a, b any, depth int) bool {
@@ -266,8 +268,8 @@ func (c *comparison) settled(a, b any, depth int) bool {
 	if !hasIdentity(x) || !hasIdentity(y) {
 		return false
 	}
-	pair := containerPair{a: x.Pointer(), b: y.Pointer(), length: x.Len()}
-	if pair.a == pair.b {
+	left, right := x.Pointer(), y.Pointer()
+	if left == right && x.Type() == y.Type() {
 		return true
 	}
 	c.visits++
@@ -277,6 +279,7 @@ func (c *comparison) settled(a, b any, depth int) bool {
 		}
 		c.seen = make(map[containerPair]struct{})
 	}
+	pair := containerPair{a: left, b: right, length: x.Len(), left: x.Type(), right: y.Type()}
 	if _, met := c.seen[pair]; met {
 		return true
 	}
@@ -445,9 +448,10 @@ func (n number) unsigned() uint64 {
 	return n.u
 }
 
-// Text returns v as fmt prints it, except that a number of any type that is an
-// integer is printed in digits: 1000000 is 1000000 whether it was read from YAML
-// as an int or from JSON as a float64, which fmt prints as 1e+06.
+// Text returns v as fmt prints it, except that a float64, a float32 or a
+// json.Number that is an integer is printed in digits, alone or inside a []any or
+// a map[string]any: 1000000 is 1000000 whether it was read from YAML as an int or
+// from JSON as a float64, which fmt prints as 1e+06.
 func Text(v any) string {
 	return fmt.Sprint(integersAsIntegers(v))
 }

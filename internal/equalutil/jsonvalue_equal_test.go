@@ -126,6 +126,19 @@ func TestJSONEqualTellsSlicesOfOneArrayApart(t *testing.T) {
 
 // The JSON decoder reads a value up to 10,000 levels deep. Such a value has a
 // key, and one that differs only at the bottom has another.
+// Two containers at one address with one length are one container only when
+// they have one type: a slice of arrays starts where its first array does.
+func TestJSONEqualTellsContainersOfTwoTypesAtOneAddressApart(t *testing.T) {
+	outer := [][1]any{{1}}
+	inner := outer[0][:]
+	assert.False(t, JSONEqual(outer, inner), "[[1]] and [1]")
+	assert.False(t, JSONEqual(inner, outer), "[1] and [[1]]")
+	assert.True(t, JSONEqual(outer, [][1]any{{1.0}}))
+
+	// Elements of no size share one address.
+	assert.False(t, JSONEqual([]struct{}{{}, {}}, [][0]int{{}, {}}), "[{},{}] and [[],[]]")
+}
+
 func TestDeepValuesHaveKeys(t *testing.T) {
 	for _, depth := range []int{6, maxPlainDepth - 1, maxPlainDepth, maxPlainDepth + 1, 2*maxPlainDepth + 1, 10_000} {
 		key := func(leaf any) string {
