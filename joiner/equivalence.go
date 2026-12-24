@@ -514,7 +514,7 @@ func compareDocFields(left, right *parser.Schema, path *docpath.Path, result *Eq
 		path.Pop()
 	}
 
-	if !reflect.DeepEqual(left.Example, right.Example) {
+	if !equalAnyField(left.Example, right.Example) {
 		path.Field("example")
 		result.Differences = append(result.Differences, SchemaDifference{
 			Path:        path.String(),
@@ -525,7 +525,7 @@ func compareDocFields(left, right *parser.Schema, path *docpath.Path, result *Eq
 		path.Pop()
 	}
 
-	if !reflect.DeepEqual(left.Examples, right.Examples) {
+	if !equalutil.JSONEqualSlices(left.Examples, right.Examples) {
 		path.Field("examples")
 		result.Differences = append(result.Differences, SchemaDifference{
 			Path:        path.String(),
@@ -656,7 +656,7 @@ func compareStructuralSchemaFields(
 	}
 
 	// Value and serialization semantics.
-	if !reflect.DeepEqual(left.Default, right.Default) {
+	if !equalAnyField(left.Default, right.Default) {
 		st.result.record(path, "default", left.Default, right.Default, "default mismatch")
 	}
 	if left.CollectionFormat != right.CollectionFormat {
@@ -684,11 +684,11 @@ func compareStructuralSchemaFields(
 	if !equalutil.EqualPtr(left.MultipleOf, right.MultipleOf) {
 		st.result.record(path, "multipleOf", left.MultipleOf, right.MultipleOf, "multipleOf constraint mismatch")
 	}
-	if !reflect.DeepEqual(left.ExclusiveMaximum, right.ExclusiveMaximum) {
+	if !equalAnyField(left.ExclusiveMaximum, right.ExclusiveMaximum) {
 		st.result.record(path, "exclusiveMaximum", left.ExclusiveMaximum, right.ExclusiveMaximum,
 			"exclusiveMaximum constraint mismatch")
 	}
-	if !reflect.DeepEqual(left.ExclusiveMinimum, right.ExclusiveMinimum) {
+	if !equalAnyField(left.ExclusiveMinimum, right.ExclusiveMinimum) {
 		st.result.record(path, "exclusiveMinimum", left.ExclusiveMinimum, right.ExclusiveMinimum,
 			"exclusiveMinimum constraint mismatch")
 	}
@@ -733,6 +733,16 @@ func compareStructuralSchemaFields(
 	}
 }
 
+// equalAnyField compares a field that holds any JSON value. A field left out
+// (nil) equals only another left out, and not one holding a nil slice or map,
+// which is written as null.
+func equalAnyField(left, right any) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return equalutil.JSONEqual(left, right)
+}
+
 // equalDiscriminators compares two Discriminator Objects.
 //
 // StringForm is excluded for the same reason parser's equalDiscriminator excludes
@@ -765,18 +775,15 @@ func equalDiscriminators(left, right *parser.Discriminator, st *compareState) bo
 
 // equalExternalDocs compares two External Documentation Objects.
 //
-// Mirrors parser's equalExternalDocs field by field rather than reaching for
-// reflect.DeepEqual, whose comparison of the Extra map would split a nil map from
-// an empty one and disagree with parser about the same pair.
+// It compares field by field, as parser's equalExternalDocs does.
 func equalExternalDocs(left, right *parser.ExternalDocs) bool {
 	if left == nil || right == nil {
 		return left == right
 	}
 	return left.Description == right.Description &&
 		left.URL == right.URL &&
-		// EqualFunc with DeepEqual, not maps.Equal: Extra holds arbitrary JSON, and
-		// == on a slice value panics. Same pairing parser's equalMapStringAny uses.
-		maps.EqualFunc(left.Extra, right.Extra, reflect.DeepEqual)
+		// A nil map and an empty one are equal, as in parser's equalMapStringAny.
+		maps.EqualFunc(left.Extra, right.Extra, equalutil.JSONEqual)
 }
 
 // equalStringSliceMaps compares two name-keyed string-slice maps, order-independently.
@@ -840,7 +847,7 @@ func compareCommonFields(left, right *parser.Schema, path *docpath.Path, st *com
 	}
 
 	// Compare enum (order matters for enum)
-	if !reflect.DeepEqual(left.Enum, right.Enum) {
+	if !equalutil.JSONEqualSlices(left.Enum, right.Enum) {
 		path.Field("enum")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),
@@ -1029,7 +1036,7 @@ func compareDeep(left, right *parser.Schema, path *docpath.Path, st *compareStat
 	}
 
 	// Compare const
-	if !reflect.DeepEqual(left.Const, right.Const) {
+	if !equalAnyField(left.Const, right.Const) {
 		path.Field("const")
 		st.result.Differences = append(st.result.Differences, SchemaDifference{
 			Path:        path.String(),

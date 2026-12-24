@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -705,7 +706,7 @@ func (c *Converter) exampleToExtension(extra *map[string]any, field *any, exampl
 		}
 		return
 	}
-	if v, present := (*extra)[schemautil.ExtensionExample]; present && !reflect.DeepEqual(v, *field) {
+	if v, present := (*extra)[schemautil.ExtensionExample]; present && !equalutil.JSONEqual(v, *field) {
 		c.addIssueWithContext(result, at,
 			"'example' cannot be written as 'x-example', which already holds another value; left as written",
 			"OAS 2.0 has no 'example' here. Remove the one that is wrong")
@@ -722,7 +723,7 @@ func (c *Converter) exampleToExtension(extra *map[string]any, field *any, exampl
 // namesExample reports whether one of examples holds value.
 func namesExample(examples map[string]*parser.Example, value any) bool {
 	for _, example := range examples {
-		if v, ok := exampleValue(example); ok && reflect.DeepEqual(v, value) {
+		if v, ok := exampleValue(example); ok && equalutil.JSONEqual(v, value) {
 			return true
 		}
 	}

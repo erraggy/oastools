@@ -295,8 +295,7 @@ func (cg *oas2CodeGenerator) generateSchemaType(name string, schema *parser.Sche
 		if len(schema.Enum) > 0 {
 			fmt.Fprintf(&buf, "type %s string\n\n", typeName)
 			buf.WriteString("const (\n")
-			for _, e := range schema.Enum {
-				enumVal := fmt.Sprintf("%v", e)
+			for _, enumVal := range enumTexts(schema.Enum) {
 				enumName := typeName + toFieldName(enumVal)
 				fmt.Fprintf(&buf, "\t%s %s = %q\n", enumName, typeName, enumVal)
 			}

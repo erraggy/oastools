@@ -2,8 +2,8 @@ package differ
 
 import (
 	"fmt"
-	"reflect"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -24,7 +24,7 @@ func (d *Differ) diffExtrasUnified(source, target map[string]any, path string, r
 		}
 
 		// Check if value changed
-		if !reflect.DeepEqual(sourceValue, targetValue) {
+		if !equalutil.JSONEqual(sourceValue, targetValue) {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, key), ChangeTypeModified, CategoryExtension,
 				SeverityInfo, sourceValue, targetValue, fmt.Sprintf("extension %q modified", key))
 		}

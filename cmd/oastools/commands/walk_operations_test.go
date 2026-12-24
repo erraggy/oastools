@@ -2,6 +2,8 @@ package commands
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -406,5 +408,43 @@ func TestWalkOperations_MatchOperationTag(t *testing.T) {
 			got := matchOperationTag(tt.tags, tt.filter)
 			assert.Equal(t, tt.expected, got)
 		})
+	}
+}
+
+// An extension holding a number is found by the digits written, in YAML and in
+// JSON, and listed with them.
+func TestWalkOperations_ExtensionNumberInEitherFormat(t *testing.T) {
+	const fromYAML = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      x-limit: 1000000
+      x-list: [1000000, 2.5]
+      responses: {"200": {description: ok}}
+`
+	const fromJSON = `{
+  "openapi": "3.0.3",
+  "info": {"title": "t", "version": "1"},
+  "paths": {"/a": {"get": {
+    "operationId": "getA",
+    "x-limit": 1000000,
+    "x-list": [1000000, 2.5],
+    "responses": {"200": {"description": "ok"}}
+  }}}
+}`
+	for name, spec := range map[string]string{"spec.yaml": fromYAML, "spec.json": fromJSON} {
+		file := filepath.Join(t.TempDir(), name)
+		require.NoError(t, os.WriteFile(file, []byte(spec), 0o600))
+		for filter, found := range map[string]bool{
+			"x-limit=1000000": true, "x-list=[1000000 2.5]": true, "x-limit!=1000000": false, "x-limit=1000001": false,
+		} {
+			output := captureStdout(t, func() {
+				require.NoError(t, HandleWalk([]string{"operations", "-extension", filter, file}))
+			})
+			assert.Equal(t, found, strings.Contains(output, "x-limit=1000000"), "%s, %s: %s", name, filter, output)
+		}
 	}
 }
