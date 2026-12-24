@@ -16,6 +16,8 @@ import (
 // A path is spelled as the validator spells the path of an issue
 // ("paths./pets.get.parameters[0].name"). It is where the value was written:
 // what $ref resolution copies to another place is not at a position of its own.
+// Two positions can have one spelling, since a key may hold a dot: a header named
+// "A.content" is at the path of the `content` of a header named "A".
 type InvalidTypePositions struct {
 	at map[positionHash]struct{}
 	// entries counts the wrong values directly under each object.
@@ -24,8 +26,9 @@ type InvalidTypePositions struct {
 
 // positionHash is the FNV-1a hash of a path. The author of a document chooses how
 // many values are wrong and how long the paths to them are, so what is kept for
-// one has a fixed size. Two paths with one hash would hide that a second field is
-// missing in a document that is reported as invalid either way.
+// one has a fixed size. Two paths with one hash, like two positions with one path,
+// can hide that a field is missing or count an entry of another object, but only
+// in a document that is reported as invalid either way.
 type positionHash uint64
 
 const (

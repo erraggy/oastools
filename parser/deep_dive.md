@@ -543,7 +543,9 @@ the document is returned **without** the value. Check
 says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
 last entry counts the rest. To tell a field that was written with the wrong type
 from a missing one, ask `result.InvalidTypePositions().Has(path)`, which knows of
-every such value, listed or not.
+every such value, listed or not. A key may hold a dot, so two positions can have
+one path: a header named `A.content` is at the path of the `content` of a header
+named `A`.
 
 `info.version` is the exception. `version: 1.10` without quotes is read as the
 string `"1.10"`, with a warning in `result.Warnings`, because nothing in a
