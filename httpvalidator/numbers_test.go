@@ -786,6 +786,54 @@ func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
 			assert.Empty(t, v.Validate("a string", schema, "v"), "a bound says nothing of a string")
 		}
 	}
+	// The report comes through allOf, anyOf and oneOf at any depth, beside their
+	// own verdict, which is reached as if the bound were not written.
+	unread := &parser.Schema{ExclusiveMaximum: json.Number("1e400")}
+	message := `exclusiveMaximum "1e400" cannot be read as a number`
+	for name, tt := range map[string]struct {
+		schema *parser.Schema
+		want   []string
+	}{
+		"oneOf, another branch matches": {
+			&parser.Schema{OneOf: []*parser.Schema{unread, {}}},
+			[]string{message, "value matches 2 oneOf schemas, expected exactly 1"},
+		},
+		"oneOf, no other branch matches": {
+			&parser.Schema{OneOf: []*parser.Schema{unread, {Type: "string"}}},
+			[]string{message},
+		},
+		"oneOf, its branch fails another keyword": {
+			&parser.Schema{OneOf: []*parser.Schema{{Type: "string", ExclusiveMaximum: json.Number("1e400")}, {Type: "boolean"}}},
+			[]string{"value does not match any of the oneOf schemas"},
+		},
+		"oneOf, its branch fails a bound that is read": {
+			&parser.Schema{OneOf: []*parser.Schema{{Maximum: floatPtr(0), ExclusiveMaximum: json.Number("1e400")}, {}}},
+			[]string{message},
+		},
+		"anyOf": {
+			&parser.Schema{AnyOf: []*parser.Schema{unread, {Type: "string"}}},
+			[]string{message},
+		},
+		"anyOf inside oneOf": {
+			&parser.Schema{OneOf: []*parser.Schema{{AnyOf: []*parser.Schema{{Type: "string"}, unread}}, {Type: "string"}}},
+			[]string{message},
+		},
+		"allOf": {
+			&parser.Schema{AllOf: []*parser.Schema{unread, {Type: "string"}}},
+			[]string{"allOf[1] validation failed", message, "expected type string but got integer"},
+		},
+	} {
+		errs := v.Validate(1, tt.schema, "v")
+		messages := make([]string, 0, len(errs))
+		for _, e := range errs {
+			messages = append(messages, e.Message)
+		}
+		assert.Equal(t, tt.want, messages, name)
+	}
+	// A branch never tried reports nothing, and a mismatch stays a mismatch.
+	assert.Empty(t, v.Validate(1, &parser.Schema{AnyOf: []*parser.Schema{{}, unread}}, "v"))
+	assert.Empty(t, v.Validate(1, &parser.Schema{OneOf: []*parser.Schema{{Type: "string"}, {}}}, "v"))
+
 	// One with a reading is the bound, exactly.
 	past := &parser.Schema{ExclusiveMaximum: json.Number("9007199254740993.0")}
 	assert.Empty(t, v.Validate(uint64(9007199254740992), past, "v"))

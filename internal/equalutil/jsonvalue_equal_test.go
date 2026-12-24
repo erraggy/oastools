@@ -152,6 +152,11 @@ func TestJSONNumberThatRoundsToAWholeNumberIsNotThatNumber(t *testing.T) {
 	}
 }
 
+// aliased is a map key that prints as something other than its own text.
+type aliased string
+
+func (aliased) String() string { return "alias" }
+
 // UnreadNumber finds one at any depth of the plain containers, the same one on
 // every run, and ends on a value that reaches itself.
 func TestUnreadNumber(t *testing.T) {
@@ -236,6 +241,13 @@ func TestUnreadNumber(t *testing.T) {
 	assert.True(t, found)
 	assert.Equal(t, json.Number("1e400"), n)
 	assert.Equal(t, []any{3}, at)
+
+	// A key is named as JSON writes it, which is not always as fmt prints it.
+	_, at, found = UnreadNumber(map[aliased]any{"actual": json.Number("1e400")})
+	assert.True(t, found)
+	assert.Equal(t, []any{"actual"}, at)
+	_, at, _ = UnreadNumber(map[any]any{nil: json.Number("1e400")})
+	assert.Equal(t, []any{"<nil>"}, at)
 
 	// Containers of other types are walked too, a map's keys in sorted order.
 	typed := map[string][]json.Number{"b": {"1", "1e-400"}, "a": {"1", "2"}, "c": {"x"}}

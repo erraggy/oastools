@@ -154,7 +154,9 @@ func (v *SchemaValidator) validate(data any, schema *parser.Schema, path string)
 // unreadBound reports an exclusive bound that a schema built in Go holds as a
 // json.Number no number is read from. Such a bound orders against nothing, so
 // passed over it would admit every value. The text is the schema's, not a
-// value's, so it is named whatever the redaction.
+// value's, so it is named whatever the redaction. The error is critical, which
+// is how allOf, anyOf and oneOf tell a keyword that could not be applied from
+// a branch that did not match (see unapplied).
 func unreadBound(keyword string, bound any) (message string, unread bool) {
 	n, spelled := bound.(json.Number)
 	if !spelled || equalutil.ExactNumber(n) != nil {
@@ -337,7 +339,7 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// orders nothing here.
 	if schema.ExclusiveMinimum != nil {
 		if message, unread := unreadBound("exclusiveMinimum", schema.ExclusiveMinimum); unread {
-			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityError})
+			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityCritical})
 		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
@@ -348,7 +350,7 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	}
 	if schema.ExclusiveMaximum != nil {
 		if message, unread := unreadBound("exclusiveMaximum", schema.ExclusiveMaximum); unread {
-			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityError})
+			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityCritical})
 		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
@@ -561,6 +563,19 @@ func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path str
 	}}
 }
 
+// unapplied returns the errors of a branch that say a keyword of its schema
+// could not be applied (see unreadBound), and whether the branch matches with
+// that keyword left out. allOf, anyOf and oneOf report these errors beside
+// their own verdict, which they reach from what could be applied.
+func unapplied(branch []ValidationError) (critical []ValidationError, matches bool) {
+	for _, e := range branch {
+		if e.Severity == SeverityCritical {
+			critical = append(critical, e)
+		}
+	}
+	return critical, len(critical) == len(branch)
+}
+
 // validateComposition validates allOf, anyOf, oneOf.
 func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, path string) []ValidationError {
 	var errors []ValidationError
@@ -569,14 +584,14 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	if len(schema.AllOf) > 0 {
 		for i, subSchema := range schema.AllOf {
 			subErrors := v.validate(data, subSchema, path)
-			if len(subErrors) > 0 {
+			if _, matches := unapplied(subErrors); !matches {
 				errors = append(errors, ValidationError{
 					Path:     path,
 					Message:  fmt.Sprintf("allOf[%d] validation failed", i),
 					Severity: SeverityError,
 				})
-				errors = append(errors, subErrors...)
 			}
+			errors = append(errors, subErrors...)
 		}
 	}
 
@@ -584,7 +599,9 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	if anyOf := schemautil.Members(schema.AnyOf); len(anyOf) > 0 {
 		matched := false
 		for _, subSchema := range anyOf {
-			if len(v.validate(data, subSchema, path)) == 0 {
+			critical, matches := unapplied(v.validate(data, subSchema, path))
+			errors = append(errors, critical...)
+			if matches {
 				matched = true
 				break
 			}
@@ -602,7 +619,9 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	if oneOf := schemautil.Members(schema.OneOf); len(oneOf) > 0 {
 		matchCount := 0
 		for _, subSchema := range oneOf {
-			if len(v.validate(data, subSchema, path)) == 0 {
+			critical, matches := unapplied(v.validate(data, subSchema, path))
+			errors = append(errors, critical...)
+			if matches {
 				matchCount++
 			}
 		}

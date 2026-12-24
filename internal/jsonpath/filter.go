@@ -92,7 +92,9 @@ func equalValues(left, right any) bool {
 }
 
 // compareLess reports whether left < right, for two numbers of any Go types or
-// two strings. Values of other types have no order.
+// two strings. Values of other types have no order, and neither has a
+// json.Number that spells no number equalutil reads (see
+// equalutil.UnreadNumber), which only a document built in Go can hold.
 func compareLess(left, right any) bool {
 	if order, ok := equalutil.CompareNumbers(left, right); ok {
 		return order < 0

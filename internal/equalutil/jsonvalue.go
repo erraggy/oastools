@@ -600,11 +600,18 @@ func (s *unreadSearch) find(v any, depth int) (json.Number, bool) {
 		if key.Kind() == reflect.Interface {
 			key = key.Elem()
 		}
-		kind := ""
+		// The key is named as JSON writes it where it can be written, since
+		// fmt asks a String method that may say something else.
+		name, kind := "<nil>", ""
 		if key.IsValid() {
 			kind = key.Type().String()
+			if written, ok := jsonName(key); ok {
+				name = written
+			} else {
+				name = fmt.Sprint(key)
+			}
 		}
-		sorted = append(sorted, member{key: fmt.Sprint(key), kind: kind, value: members.Value().Interface()})
+		sorted = append(sorted, member{key: name, kind: kind, value: members.Value().Interface()})
 	}
 	// Keys of two types can print alike, so the type breaks the tie.
 	slices.SortStableFunc(sorted, func(a, b member) int {
