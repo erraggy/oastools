@@ -52,7 +52,7 @@ func TestRenderValueCutsALongValue(t *testing.T) {
 		{"a control character across the cut", strings.Repeat("a", 195) + "\x01bbbbb", `"` + strings.Repeat("a", 195) + "... (cut from a string of 201 bytes)"},
 		{"a quote in a list, across the cut", []any{strings.Repeat("a", 197) + `"`, "b"}, `["` + strings.Repeat("a", 197) + "... (cut from a list of 2)"},
 		{"a list", many, `[` + strings.Repeat(`"b",`, 49) + `"b"` + "... (cut from a list of 120000)"},
-		{"names", strings.Fields(strings.Repeat("b ", 300)), `[` + strings.Repeat(`"b",`, 49) + `"b"` + "... (cut from a list of 300)"},
+		{"names", strings.Fields(strings.Repeat("b ", 120_000)), `[` + strings.Repeat(`"b",`, 49) + `"b"` + "... (cut from a list of 120000)"},
 		{"a string in a list", []any{long, "b"}, `["` + strings.Repeat("a", 198) + "... (cut from a list of 2)"},
 		{"an object", map[string]any{"k": long, "l": 1}, `{"k":"` + strings.Repeat("a", 194) + "... (cut from an object of 2 keys)"},
 		{"an object of many keys", keys, "{... (cut from an object of 1000 keys)"},

@@ -1447,3 +1447,36 @@ func TestNamedNullMemberReportedForOAS2(t *testing.T) {
 		})
 	}
 }
+
+// Each schema of a nested chain is recorded for one holder, so finding them takes
+// a visit for each schema and not one for each pair of them.
+func TestUnevaluatedItemsHolderLeavesNestedHoldersOut(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		hold func(sub *parser.Schema) *parser.Schema
+	}{
+		{"allOf", func(sub *parser.Schema) *parser.Schema { return &parser.Schema{AllOf: []*parser.Schema{sub}} }},
+		{"if", func(sub *parser.Schema) *parser.Schema { return &parser.Schema{If: sub} }},
+		{"dependentSchemas", func(sub *parser.Schema) *parser.Schema {
+			return &parser.Schema{DependentSchemas: map[string]*parser.Schema{"a": sub}}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			plain := &parser.Schema{Type: schemaTypeArray}
+			inner := tt.hold(plain)
+			inner.UnevaluatedItems = false
+			between := tt.hold(inner)
+			outer := tt.hold(between)
+			outer.UnevaluatedItems = false
+
+			holders, holder := make(unevaluatedHolders), &unevaluatedHolder{}
+			holders.add(outer, holder)
+			assert.Equal(t, unevaluatedHolders{outer: holder, between: holder}, holders)
+
+			own := &unevaluatedHolder{}
+			holders = make(unevaluatedHolders)
+			holders.add(inner, own)
+			assert.Equal(t, unevaluatedHolders{inner: own, plain: own}, holders)
+		})
+	}
+}
