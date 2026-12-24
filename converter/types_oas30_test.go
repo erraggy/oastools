@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -713,11 +714,35 @@ func TestMemberThatIsNotMovedOntoItsSchema(t *testing.T) {
 	}
 }
 
-// A list entry written with no value is a nil member, which is left where it is.
+// A list entry or a component written with no value is a nil schema, which is
+// left where it is and is not known to refuse null.
 func TestBlankMemberBesideNullForOAS30(t *testing.T) {
-	result := convertSpecText(t, typesSpec("3.1.0", `{anyOf: [null, {type: string}, {type: "null"}]}`), "3.0.3")
-	doc, _ := result.Document.(*parser.OAS3Document)
-	assert.Equal(t, []*parser.Schema{nil, {Type: "string", Nullable: true}}, doc.Components.Schemas["S"].AnyOf)
+	text := func() *parser.Schema { return &parser.Schema{Type: "string"} }
+	onlyNull := func() *parser.Schema { return &parser.Schema{Enum: []any{nil}} }
+	tests := []struct {
+		name, body string
+		want       *parser.Schema
+	}{
+		{"in an anyOf", `{anyOf: [null, {type: string}, {type: "null"}]}`,
+			&parser.Schema{AnyOf: []*parser.Schema{nil, {Type: "string", Nullable: true}}}},
+		{"in a oneOf beside a const", `{const: a, oneOf: [null, {type: string}, {type: "null"}]}`,
+			&parser.Schema{Const: "a", OneOf: []*parser.Schema{nil, {Type: "string", Nullable: true}}}},
+		{"in an anyOf of a oneOf beside a const", `{const: a, oneOf: [{anyOf: [null, {type: string}]}, {type: "null"}]}`,
+			&parser.Schema{Const: "a", OneOf: []*parser.Schema{{AnyOf: []*parser.Schema{nil, text()}}, onlyNull()}}},
+		{"in the anyOf of a component", `{const: a, oneOf: [{$ref: '#/components/schemas/Holder'}, {type: "null"}]}`,
+			&parser.Schema{Const: "a", OneOf: []*parser.Schema{{Ref: "#/components/schemas/Holder"}, onlyNull()}}},
+		{"a component", `{const: a, oneOf: [{$ref: '#/components/schemas/Blank'}, {type: "null"}]}`,
+			&parser.Schema{Const: "a", OneOf: []*parser.Schema{{Ref: "#/components/schemas/Blank"}, onlyNull()}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpecText(t, typesSpec("3.1.0", tt.body+`
+    Blank:
+    Holder: {anyOf: [null, {type: string}]}`), "3.0.3")
+			doc, _ := result.Document.(*parser.OAS3Document)
+			assert.Equal(t, tt.want, doc.Components.Schemas["S"])
+		})
+	}
 }
 
 // The tuple rewrite, which comes after, finds the positions and the length beside
@@ -1407,6 +1432,26 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 			`{"allOf":[{"$ref":"#/definitions/Owner"}],"x-nullable":true}`, []string{written}},
 		{"a component naming another", "3.1.0", `{oneOf: [{$ref: '#/components/schemas/Alias'}, {type: "null"}]}`,
 			`{"allOf":[{"$ref":"#/definitions/Alias"}],"x-nullable":true}`, []string{written}},
+		{"a type beside an x-nullable of false", "3.1.0", `{oneOf: [{type: string, x-nullable: false}, {type: "null"}]}`,
+			`{"allOf":[{"type":"string","x-nullable":false}],"x-nullable":true}`, []string{written}},
+		{"a type beside an x-nullable that is no boolean", "3.1.0", `{oneOf: [{type: string, x-nullable: "true"}, {type: "null"}]}`,
+			`{"allOf":[{"type":"string","x-nullable":"true"}],"x-nullable":true}`, []string{written}},
+		{"a component with an x-nullable of false", "3.1.0", `{oneOf: [{$ref: '#/components/schemas/NotNull'}, {type: "null"}]}`,
+			`{"allOf":[{"$ref":"#/definitions/NotNull"}],"x-nullable":true}`, []string{written}},
+		{"null in type beside an x-nullable of false", "3.1.0", `{oneOf: [{type: [string, "null"], x-nullable: false}, {type: "null"}]}`,
+			`{"oneOf":[{"type":["string","null"],"x-nullable":false},{"type":"null"}]}`,
+			[]string{unsure, "warning|.oneOf[0]|Schema admits null, which cannot be written as 'x-nullable', which already holds false; left as written"}},
+		{"null in type beside an enum refusing it", "3.1.0", `{oneOf: [{type: [string, "null"], enum: [a]}, {type: "null"}]}`,
+			`{"allOf":[{"type":"string","enum":["a"],"x-nullable":true}],"x-nullable":true}`,
+			[]string{written, "info|.oneOf[0]|'null' in 'type' written as 'x-nullable: true'"}},
+		{"a type OAS 2.0 reads as admitting null by an x-nullable", "3.1.0", `{oneOf: [{type: string, x-nullable: true}, {type: "null"}]}`,
+			`{"oneOf":[{"type":"string","x-nullable":true},{"type":"null"}]}`,
+			[]string{unsure, "warning|.oneOf[0]|'x-nullable: true' left as written, which OAS 2.0 reads as admitting null though the source does not say so"}},
+		{"beside an x-nullable of true", "3.1.0", `{x-nullable: true, oneOf: [{type: string}, {type: "null"}]}`,
+			`{"allOf":[{"type":"string"}],"x-nullable":true}`, []string{written}},
+		{"beside an x-nullable of false", "3.1.0", `{x-nullable: false, oneOf: [{type: string}, {type: "null"}]}`,
+			`{"x-nullable":false,"oneOf":[{"type":"string"},{"type":"null"}]}`,
+			[]string{"warning||Schema admits null, which cannot be written as 'x-nullable', which already holds false; left as written"}},
 		{"a 3.0 source", "3.0.3", `{oneOf: [{type: string}, {enum: [null]}]}`, `{"allOf":[{"type":"string"}],"x-nullable":true}`, []string{written}},
 		{"a component admitting null", "3.1.0", `{oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
 			`{"oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`, []string{unsure}},
@@ -1461,6 +1506,7 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
     Alias: {$ref: '#/components/schemas/Owner'}
     Far: {$ref: 'other.yaml#/X', type: object}
     Loop: {$ref: '#/components/schemas/Loop'}
+    NotNull: {type: string, x-nullable: false}
     Maybe: {type: string}`)
 			if tt.version == "3.1.0" {
 				spec = strings.Replace(spec, "Maybe: {type: string}", `Maybe: {type: [string, "null"]}`, 1)
@@ -1530,6 +1576,50 @@ func TestOneOfWithNullFollowsEachRefOnce(t *testing.T) {
 				assert.Less(t, allocs(target, last, 0)-short, float64(10*count))
 			})
 		}
+	}
+}
+
+// What a component says about null is worked out once, however many oneOf name
+// it, so a conversion does not cost the one's length times the other.
+func TestOneOfWithNullReadsEachComponentOnce(t *testing.T) {
+	const length, count = 20_000, 200
+	list := make([]any, length)
+	// Four names each, since the few bytes a shorter list takes are not allocated.
+	members := make([]*parser.Schema, length)
+	for i := range length {
+		list[i], members[i] = "string", &parser.Schema{Type: list[:4:4]}
+	}
+	allocated := func(target string, long *parser.Schema, count int) uint64 {
+		schemas := map[string]*parser.Schema{"Long": long}
+		for i := range count {
+			schemas["O"+strconv.Itoa(i)] = &parser.Schema{Const: "a", OneOf: []*parser.Schema{{Ref: "#/components/schemas/Long"}, {Type: "null"}}}
+		}
+		parsed := parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+			Info: &parser.Info{Title: "t", Version: "1"}, Components: &parser.Components{Schemas: schemas},
+		}}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := ConvertWithOptions(WithParsed(parsed), WithTargetVersion(target))
+		runtime.ReadMemStats(&after)
+		require.NoError(t, err)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	tests := []struct {
+		name, target string
+		long         *parser.Schema
+	}{
+		{"a type list to 2.0", "2.0", &parser.Schema{Type: list}},
+		{"a type list to 3.0", "3.0.3", &parser.Schema{Type: list}},
+		{"an anyOf to 3.0", "3.0.3", &parser.Schema{AnyOf: members}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			one, all := allocated(tt.target, tt.long, 1), allocated(tt.target, tt.long, count)
+			// Reading Long for every oneOf allocates at least 16 bytes for each of
+			// its entries every time, 64 MB in all.
+			assert.Less(t, all, one+16*length*count/4)
+		})
 	}
 }
 

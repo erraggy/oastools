@@ -210,30 +210,20 @@ func (c *Converter) refusesNullForOAS30(member *parser.Schema, result *Conversio
 	if member == nil {
 		return false
 	}
-	version := result.TargetOASVersion
-	if member.Ref != "" {
-		if member = c.componentAt(member.Ref, pathutil.RefPrefixSchemas); member == nil {
-			return false
-		}
+	refuses := func(s *parser.Schema, version parser.OASVersion) bool {
+		admits := func(m *parser.Schema) bool { return !refusesNullWithoutConst(m, version) }
+		return !admits(s) || len(s.AnyOf) > 0 && !slices.ContainsFunc(s.AnyOf, admits)
+	}
+	if member.Ref == "" {
+		return refuses(member, result.TargetOASVersion)
+	}
+	return c.componentRefusesNull(member.Ref, pathutil.RefPrefixSchemas, func(component *parser.Schema) bool {
 		// The component is read as the source has it, where a null in its type may
 		// be one that typeForOAS30 removes for a const.
-		version = result.SourceOASVersion
-		dialect := cmp.Or(member.Schema, c.documentDialect)
-		if draftOf(dialect) != draftUnknown && len(schemautil.GetSchemaTypes(member)) > 0 && !typeIsNullAlone(member.Type) &&
-			schemautil.ConstRefusesNull(withoutUnreadKeywords(member, dialect), version) {
-			return true
-		}
-	}
-	refuses := func(s *parser.Schema) bool {
-		if s == nil {
-			return false
-		}
-		read := *s
-		read.Const = nil
-		return schemautil.ReadNull(&read, version) == schemautil.NullRefused
-	}
-	admits := func(s *parser.Schema) bool { return !refuses(s) }
-	return refuses(member) || len(member.AnyOf) > 0 && !slices.ContainsFunc(member.AnyOf, admits)
+		version, dialect := result.SourceOASVersion, cmp.Or(component.Schema, c.documentDialect)
+		return draftOf(dialect) != draftUnknown && len(schemautil.GetSchemaTypes(component)) > 0 && !typeIsNullAlone(component.Type) &&
+			schemautil.ConstRefusesNull(withoutUnreadKeywords(component, dialect), version) || refuses(component, version)
+	})
 }
 
 // typeSettlesNull reports whether the type, nullable and enum of m, already

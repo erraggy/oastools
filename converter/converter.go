@@ -173,6 +173,9 @@ type Converter struct {
 	// schemaEnds is where each chain of $refs through sourceSchemas followed so
 	// far ends.
 	schemaEnds chainEnds[parser.Schema]
+	// refusesNull is what componentRefusesNull answered for each of sourceSchemas
+	// asked about so far.
+	refusesNull map[*parser.Schema]bool
 	// documentDialect is the jsonSchemaDialect of the document in conversion, ""
 	// where it names none.
 	documentDialect string
@@ -675,8 +678,8 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 	}
 
 	if doc.Components != nil {
-		c.sourceSchemas, c.schemaEnds = doc.Components.Schemas, chainEnds[parser.Schema]{}
-		defer func() { c.sourceSchemas, c.schemaEnds = nil, nil }()
+		c.sourceSchemas, c.schemaEnds, c.refusesNull = doc.Components.Schemas, chainEnds[parser.Schema]{}, map[*parser.Schema]bool{}
+		defer func() { c.sourceSchemas, c.schemaEnds, c.refusesNull = nil, nil, nil }()
 	}
 
 	// Last: the detections above read the document as the caller wrote it, and a

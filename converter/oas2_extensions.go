@@ -427,22 +427,50 @@ func nullAnyOfMember(anyOf []*parser.Schema, source parser.OASVersion) *parser.S
 // leads to. Beside a member that admits null, the null member of a oneOf makes
 // it refuse null, where that of an anyOf changes nothing.
 //
-// member may be converted already, where an x-nullable stands for the null it
-// admits.
+// member may be converted already, where an x-nullable of true stands for the
+// null its type admits. OAS 2.0 reads one the source wrote as admitting null too,
+// but neither does so beside an enum that refuses null.
 func (c *Converter) memberRefusesNull(member *parser.Schema, source parser.OASVersion) bool {
-	if member.Ref != "" {
-		// The $ref in member is rewritten already.
-		if member = c.componentAt(member.Ref, pathutil.RefPrefixDefinitions); member == nil {
+	refuses := func(s *parser.Schema) bool {
+		if schemautil.HasNullableExtension(s) && !schemautil.EnumRefusesNull(s) {
 			return false
 		}
+		return refusesNullWithoutConst(s, source)
 	}
-	if _, admitted := member.Extra[schemautil.ExtensionNullable]; admitted {
+	if member.Ref != "" {
+		// The $ref in member is rewritten already.
+		return c.componentRefusesNull(member.Ref, pathutil.RefPrefixDefinitions, refuses)
+	}
+	return refuses(member)
+}
+
+// refusesNullWithoutConst reports whether s is known to refuse null at version by
+// its type or enum. It reads no const: OAS 2.0 and 3.0 have none, and whether one
+// applies in the source depends on the dialect.
+func refusesNullWithoutConst(s *parser.Schema, version parser.OASVersion) bool {
+	if s == nil {
 		return false
 	}
-	// Whether a const applies depends on the dialect.
-	read := *member
+	read := *s
 	read.Const = nil
-	return schemautil.ReadNull(&read, source) == schemautil.NullRefused
+	return schemautil.ReadNull(&read, version) == schemautil.NullRefused
+}
+
+// componentRefusesNull reports what refuses says of the component that ref leads
+// to, as componentAt finds it, and false where it leads to none. refuses is asked
+// once for each component, since its answer can take reading a long type, enum or
+// anyOf, so a conversion has to pass the same one every time.
+func (c *Converter) componentRefusesNull(ref, prefix string, refuses func(*parser.Schema) bool) bool {
+	component := c.componentAt(ref, prefix)
+	if component == nil {
+		return false
+	}
+	answer, known := c.refusesNull[component]
+	if !known {
+		answer = refuses(component)
+		c.refusesNull[component] = answer
+	}
+	return answer
 }
 
 // componentAt returns the component schema of the source, one that is no $ref,
