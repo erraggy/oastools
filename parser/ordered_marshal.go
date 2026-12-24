@@ -78,9 +78,10 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 // If PreserveOrder was not enabled, it falls back to standard YAML marshaling
 // which sorts map keys alphabetically.
 //
-// With PreserveOrder it writes Data, the source as it was parsed, so a change
-// made to Document is not in the output. Without it, it writes Document. To
-// write a changed document in every case:
+// With PreserveOrder it writes Data, not Document, so a field set in Document is
+// not in the output. A change made inside a map or a list that the two share (in
+// an extension, example, default or enum) is. Without PreserveOrder it writes
+// Document. To write a changed document in every case:
 //
 //	(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()
 //

@@ -876,11 +876,19 @@ Which call to use instead depends on what is to be written:
 
 | To write | Call |
 |---|---|
-| The source as it was parsed, in its key order | `result.MarshalOrderedYAML()` with `PreserveOrder`, which writes `result.Data`: a change made to `result.Document` is **not** in the output |
+| A document that was not changed, in the key order of its source | `result.MarshalOrderedYAML()` with `PreserveOrder`, which writes `result.Data` |
 | A document that was changed, parsed without `PreserveOrder` | `result.MarshalOrderedYAML()`, which writes `result.Document` |
 | A document that was changed, parsed with `PreserveOrder`, or one held on its own | `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` |
 
-One string is not kept by these calls either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
+With `PreserveOrder`, a field set in `result.Document` is **not** in the output of `result.MarshalOrderedYAML()`. A change made inside a map or a list that `Document` and `Data` share (in an extension, `example`, `default` or `enum`) is:
+
+```go
+doc.Info.Title = "New"                              // not in the output
+doc.Info.Extra["x-a"] = "new"                       // not in the output
+doc.Info.Extra["x-b"].(map[string]any)["k"] = "new" // in the output
+```
+
+One string is not kept by the calls in the table either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
 
 ```yaml
 x-note: >-
