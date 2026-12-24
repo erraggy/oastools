@@ -166,8 +166,9 @@ type Converter struct {
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
-	// sourceSchemas holds the OAS 3.x component schemas during a conversion to
-	// 2.0, for the declarations that must be written inline.
+	// sourceSchemas holds the OAS 3.x component schemas during a conversion from
+	// OAS 3.x, for the declarations that OAS 2.0 needs written inline and for what a
+	// $ref says about null.
 	sourceSchemas map[string]*parser.Schema
 	// schemaEnds is where each chain of $refs through sourceSchemas followed so
 	// far ends.
@@ -671,6 +672,11 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 	// below it can arrive holding a document the target refuses.
 	if targetVersion >= parser.OASVersion321 && parseResult.OASVersion < parser.OASVersion321 {
 		c.detectOAS321Constraints(converted, result)
+	}
+
+	if doc.Components != nil {
+		c.sourceSchemas, c.schemaEnds = doc.Components.Schemas, chainEnds[parser.Schema]{}
+		defer func() { c.sourceSchemas, c.schemaEnds = nil, nil }()
 	}
 
 	// Last: the detections above read the document as the caller wrote it, and a

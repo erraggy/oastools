@@ -430,20 +430,9 @@ func nullAnyOfMember(anyOf []*parser.Schema, source parser.OASVersion) *parser.S
 // member may be converted already, where an x-nullable stands for the null it
 // admits.
 func (c *Converter) memberRefusesNull(member *parser.Schema, source parser.OASVersion) bool {
-	named := func(prefix string) func(string) (*parser.Schema, bool) {
-		return func(ref string) (*parser.Schema, bool) {
-			_, target, _ := pathutil.LookupComponent(c.sourceSchemas, ref, prefix)
-			return target, target != nil
-		}
-	}
 	if member.Ref != "" {
 		// The $ref in member is rewritten already.
-		target, ok := named(pathutil.RefPrefixDefinitions)(member.Ref)
-		if !ok {
-			return false
-		}
-		link := func(s *parser.Schema) (ref, description string) { return s.Ref, "" }
-		if member = c.schemaEnds.follow(target, link, named(pathutil.RefPrefixSchemas)).target; member == nil {
+		if member = c.componentAt(member.Ref, pathutil.RefPrefixDefinitions); member == nil {
 			return false
 		}
 	}
@@ -454,6 +443,24 @@ func (c *Converter) memberRefusesNull(member *parser.Schema, source parser.OASVe
 	read := *member
 	read.Const = nil
 	return schemautil.ReadNull(&read, source) == schemautil.NullRefused
+}
+
+// componentAt returns the component schema of the source, one that is no $ref,
+// that ref leads to, or nil where it names no component or leads to none. prefix
+// is what a $ref to a component begins with in the version ref is written for.
+func (c *Converter) componentAt(ref, prefix string) *parser.Schema {
+	named := func(prefix string) func(string) (*parser.Schema, bool) {
+		return func(ref string) (*parser.Schema, bool) {
+			_, target, _ := pathutil.LookupComponent(c.sourceSchemas, ref, prefix)
+			return target, target != nil
+		}
+	}
+	target, ok := named(prefix)(ref)
+	if !ok {
+		return nil
+	}
+	link := func(s *parser.Schema) (ref, description string) { return s.Ref, "" }
+	return c.schemaEnds.follow(target, link, named(pathutil.RefPrefixSchemas)).target
 }
 
 // isNullOnlyAt is [schemautil.IsNullOnly] taking no account of a nullable that
@@ -543,9 +550,10 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 		}
 	}
 	types := schemautil.GetSchemaTypes(s)
-	typeNull := len(types) > 1 && slices.Contains(types, "null")
-	// A type of null alone says nothing x-nullable could stand in for.
-	nullOnly := len(types) == 1 && types[0] == "null"
+	// A type of null alone, which may name it twice, says nothing x-nullable could
+	// stand in for.
+	nullOnly := len(types) > 0 && !slices.ContainsFunc(types, func(t string) bool { return t != "null" })
+	typeNull := !nullOnly && slices.Contains(types, "null")
 	unknown := c.isOAS31OrLater(result.SourceOASVersion) && draftOf(dialect) == draftUnknown
 	anyOfNamed, oneOfNamed := refNamesNullMember(s.AnyOf, result.SourceOASVersion), refNamesNullMember(s.OneOf, result.SourceOASVersion)
 	if unknown && (s.Nullable || typeNull || member != nil || unsureOneOf || anyOfNamed || oneOfNamed ||

@@ -4,11 +4,13 @@
 package converter
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -121,10 +123,14 @@ const sinceConstRefusesNull = "since 'const' is not null and refuses null"
 // that has a type and nothing else to refuse null, and where that is the only
 // member left s becomes that member, unless their keywords would then mean
 // something else. Where no member can take it, as beside a $ref, the null member
-// stays, spelled by [schemautil.NullOnly] as the builder spells it. Where
-// constRefuses says that a const of s refuses null, the null member is removed
-// from beside the others and nothing admits null in its place. Members that all
-// admit only null stay, each spelled the same way.
+// stays, spelled by [schemautil.NullOnly] as the builder spells it. Members that
+// all admit only null stay, each spelled the same way.
+//
+// Where constRefuses says that a const of s refuses null, the null member is
+// removed from beside the others and nothing admits null in its place. Under a
+// oneOf that is only where refusesNullForOAS30 says that every other member
+// refuses null: beside one that admits it the null member makes the oneOf refuse
+// null, and without it a reader that passes over the const would accept null.
 func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at string) {
 	list := &s.AnyOf
 	if keyword == "oneOf" {
@@ -136,7 +142,8 @@ func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRe
 	if nulls == 0 {
 		return
 	}
-	if constRefuses && len(kept) > 0 {
+	admitsNull := func(m *parser.Schema) bool { return !c.refusesNullForOAS30(m, result) }
+	if constRefuses && len(kept) > 0 && (keyword == "anyOf" || !slices.ContainsFunc(kept, admitsNull)) {
 		*list = kept
 		c.addInfoWithContext(result, at,
 			fmt.Sprintf("Null member of '%s' removed, %s", keyword, sinceConstRefusesNull),
@@ -193,6 +200,40 @@ func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRe
 		c.addInfoWithContext(result, at,
 			fmt.Sprintf("Null member of '%s' replaced by 'nullable: true' on %s[%d]", keyword, keyword, carrier), context)
 	}
+}
+
+// refusesNullForOAS30 reports whether member, already spelled for OAS 3.0, is
+// known to refuse null there by its type or enum, by those of each member of its
+// anyOf, which is what a list of types becomes, or by those of the component a
+// $ref in it leads to. OAS 3.0 has no const, so none is read.
+func (c *Converter) refusesNullForOAS30(member *parser.Schema, result *ConversionResult) bool {
+	if member == nil {
+		return false
+	}
+	version := result.TargetOASVersion
+	if member.Ref != "" {
+		if member = c.componentAt(member.Ref, pathutil.RefPrefixSchemas); member == nil {
+			return false
+		}
+		// The component is read as the source has it, where a null in its type may
+		// be one that typeForOAS30 removes for a const.
+		version = result.SourceOASVersion
+		dialect := cmp.Or(member.Schema, c.documentDialect)
+		if draftOf(dialect) != draftUnknown && len(schemautil.GetSchemaTypes(member)) > 0 && !typeIsNullAlone(member.Type) &&
+			schemautil.ConstRefusesNull(withoutUnreadKeywords(member, dialect), version) {
+			return true
+		}
+	}
+	refuses := func(s *parser.Schema) bool {
+		if s == nil {
+			return false
+		}
+		read := *s
+		read.Const = nil
+		return schemautil.ReadNull(&read, version) == schemautil.NullRefused
+	}
+	admits := func(s *parser.Schema) bool { return !refuses(s) }
+	return refuses(member) || len(member.AnyOf) > 0 && !slices.ContainsFunc(member.AnyOf, admits)
 }
 
 // typeSettlesNull reports whether the type, nullable and enum of m, already

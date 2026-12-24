@@ -588,6 +588,17 @@ func TestNullThatAConstRefusesForOAS30(t *testing.T) {
 		removed = "info||'null' in 'type' removed, with no 'nullable: true' written, since 'const' is not null and refuses null"
 		written = "info||'null' in 'type' replaced by 'nullable: true'"
 		member  = "info||Null member of '%s' removed, since 'const' is not null and refuses null"
+		// The null member of the oneOf stays.
+		oneOfNull = "info|.oneOf[1]|'type' of null replaced by 'enum: [null]'"
+		others    = `
+    Alias: {$ref: '#/components/schemas/Owner'}
+    Maybe: {type: [string, "null"]}
+    Held: {type: [string, "null"], const: a}
+    OnlyNull: {type: "null", const: a}
+    Untyped: {const: a}
+    Several: {anyOf: [{type: string}, {type: integer}]}
+    Unknown: {$schema: 'https://example.com/d', type: [string, "null"], const: a}
+    Draft4: {$schema: 'http://json-schema.org/draft-04/schema#', type: [string, "null"], const: a}`
 	)
 	tests := []struct {
 		name, body, want string
@@ -609,6 +620,46 @@ func TestNullThatAConstRefusesForOAS30(t *testing.T) {
 		{"on a member of a oneOf, which null then matches once", `{oneOf: [{type: [string, "null"], const: a}, {type: "null"}]}`,
 			`{oneOf: [{type: string, const: a}, {enum: [null]}]}`,
 			[]string{strings.Replace(removed, "||", "|.oneOf[0]|", 1), "info|.oneOf[1]|'type' of null replaced by 'enum: [null]'"}},
+		{"beside a oneOf of a schema that takes any value", `{const: 1, oneOf: [{}, {type: "null"}]}`, `{const: 1, oneOf: [{}, {enum: [null]}]}`,
+			[]string{oneOfNull}},
+		{"beside a oneOf of a schema admitting null", `{const: a, oneOf: [{type: [string, "null"]}, {type: "null"}]}`,
+			`{const: a, oneOf: [{type: string, nullable: true}, {enum: [null]}]}`,
+			[]string{strings.Replace(written, "||", "|.oneOf[0]|", 1), oneOfNull}},
+		{"beside a oneOf of a component admitting null", `{const: a, oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/Maybe'}, {enum: [null]}]}`, []string{oneOfNull}},
+		{"beside a oneOf of a component naming one that refuses null", `{const: a, oneOf: [{$ref: '#/components/schemas/Alias'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/Alias'}]}`, []string{fmt.Sprintf(member, "oneOf")}},
+		{"beside a oneOf of a reference that names nothing", `{const: a, oneOf: [{$ref: 'other.yaml#/X'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: 'other.yaml#/X'}, {enum: [null]}]}`, []string{oneOfNull}},
+		{"beside a oneOf of several types", `{const: a, oneOf: [{type: [string, integer]}, {type: "null"}]}`,
+			`{const: a, oneOf: [{anyOf: [{type: string}, {type: integer}]}]}`,
+			[]string{"info|.oneOf[0]|'type' list of string, integer replaced by an 'anyOf' of one schema for each", fmt.Sprintf(member, "oneOf")}},
+		{"beside a oneOf of several types and null", `{const: a, oneOf: [{type: [string, integer, "null"]}, {type: "null"}]}`,
+			`{const: a, oneOf: [{anyOf: [{type: string, nullable: true}, {type: integer}]}, {enum: [null]}]}`,
+			[]string{"info|.oneOf[0]|'type' list of string, integer replaced by an 'anyOf' of one schema for each, with 'nullable: true' on the first", oneOfNull}},
+		{"beside a oneOf of a const alone, which refuses nothing in OAS 3.0", `{const: a, oneOf: [{const: a}, {type: "null"}]}`,
+			`{const: a, oneOf: [{const: a}, {enum: [null]}]}`, []string{oneOfNull}},
+		{"beside a oneOf whose null a const refuses too", `{const: a, oneOf: [{type: [string, "null"], const: a}, {type: "null"}]}`,
+			`{const: a, oneOf: [{type: string, const: a}]}`,
+			[]string{strings.Replace(removed, "||", "|.oneOf[0]|", 1), fmt.Sprintf(member, "oneOf")}},
+		{"beside a oneOf of a component whose null a const refuses too", `{const: a, oneOf: [{$ref: '#/components/schemas/Held'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/Held'}]}`, []string{fmt.Sprintf(member, "oneOf")}},
+		{"beside a oneOf of a component whose dialect has no const", `{const: a, oneOf: [{$ref: '#/components/schemas/Draft4'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/Draft4'}, {enum: [null]}]}`, []string{oneOfNull}},
+		{"beside a oneOf of a component whose dialect is not known", `{const: a, oneOf: [{$ref: '#/components/schemas/Unknown'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/Unknown'}, {enum: [null]}]}`, []string{oneOfNull}},
+		{"beside a oneOf of a component of null alone", `{const: a, oneOf: [{$ref: '#/components/schemas/OnlyNull'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/OnlyNull'}, {enum: [null]}]}`, []string{oneOfNull}},
+		{"beside a oneOf of a component with a const and no type", `{const: a, oneOf: [{$ref: '#/components/schemas/Untyped'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/Untyped'}, {enum: [null]}]}`, []string{oneOfNull}},
+		{"beside a oneOf of a component of several schemas", `{const: a, oneOf: [{$ref: '#/components/schemas/Several'}, {type: "null"}]}`,
+			`{const: a, oneOf: [{$ref: '#/components/schemas/Several'}]}`, []string{fmt.Sprintf(member, "oneOf")}},
+		{"beside a oneOf of three, of which one admits null", `{const: a, oneOf: [{type: "null"}, {type: string}, {$ref: '#/components/schemas/Maybe'}]}`,
+			`{const: a, oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/Maybe'}]}`,
+			[]string{"info||Null member of 'oneOf' replaced by 'nullable: true' on oneOf[1]"}},
+		{"beside an anyOf of a schema admitting null", `{const: a, anyOf: [{type: [string, "null"]}, {type: "null"}]}`,
+			`{const: a, anyOf: [{type: string, nullable: true}]}`,
+			[]string{strings.Replace(written, "||", "|.anyOf[0]|", 1), fmt.Sprintf(member, "anyOf")}},
 		{"a dialect without const", `{` + draft04 + `type: [string, "null"], const: a}`, `{` + draft04 + `type: string, nullable: true, const: a}`, []string{written}},
 		{"a dialect that is not known", `{` + unknown + `type: [string, "null"], const: a}`, `{` + unknown + `type: string, nullable: true, const: a}`, []string{written}},
 	}
@@ -616,14 +667,29 @@ func TestNullThatAConstRefusesForOAS30(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			want, err := parser.ParseWithOptions(parser.WithBytes([]byte(typesSpec("3.0.3", tt.want))))
 			require.NoError(t, err)
-			result := convertSpecText(t, typesSpec("3.1.0", tt.body), "3.0.3")
-			requireValidOutput(t, result)
+			result := convertSpecText(t, typesSpec("3.1.0", tt.body+others), "3.0.3")
+			if !strings.Contains(tt.body, "other.yaml") {
+				requireValidOutput(t, result)
+			}
 			wantDoc, _ := want.OAS3Document()
 			gotDoc, _ := result.Document.(*parser.OAS3Document)
 			assert.Equal(t, documentText(t, wantDoc.Components.Schemas["S"]), documentText(t, gotDoc.Components.Schemas["S"]))
 			assert.ElementsMatch(t, tt.issues, issuesBelow(result, "components.schemas.S"))
 		})
 	}
+}
+
+// A component that names no dialect is read by the document's, where a const may
+// refuse nothing, whatever the schema that refers to it names.
+func TestOneOfOfAComponentInTheDialectOfTheDocumentForOAS30(t *testing.T) {
+	spec := strings.Replace(typesSpec("3.1.0", `{$schema: 'https://json-schema.org/draft/2020-12/schema', const: a, oneOf: [{$ref: '#/components/schemas/Held'}, {type: "null"}]}
+    Held: {type: [string, "null"], const: a}`), "openapi: 3.1.0", "openapi: 3.1.0\njsonSchemaDialect: 'http://json-schema.org/draft-04/schema#'", 1)
+	result := convertSpecText(t, spec, "3.0.3")
+	doc, _ := result.Document.(*parser.OAS3Document)
+	assert.True(t, doc.Components.Schemas["Held"].Nullable)
+	members := doc.Components.Schemas["S"].OneOf
+	require.Len(t, members, 2)
+	assert.Equal(t, []any{nil}, members[1].Enum)
 }
 
 // A schema does not become its one member where something may name the member,
@@ -1353,6 +1419,13 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 			`{"oneOf":[{"$ref":"other.yaml#/X"},{"type":"null"}]}`, []string{unsure}},
 		{"a reference that names nothing, beside a type its dialect may ignore", "3.1.0", `{oneOf: [{$ref: '#/components/schemas/Far'}, {type: "null"}]}`,
 			`{"oneOf":[{"$ref":"#/definitions/Far"},{"type":"null"}]}`, []string{unsure}},
+		{"beside null in type", "3.1.0", `{type: [string, "null"], oneOf: [{type: string}, {type: "null"}]}`,
+			`{"type":"string","allOf":[{"type":"string"}],"x-nullable":true}`, []string{written}},
+		{"beside a nullable", "3.0.3", `{type: string, nullable: true, oneOf: [{type: string}, {enum: [null]}]}`,
+			`{"type":"string","allOf":[{"type":"string"}],"x-nullable":true}`, []string{written}},
+		{"a schema admitting null, beside null in type", "3.1.0", `{type: [string, "null"], oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
+			`{"type":["string","null"],"oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`,
+			[]string{unsure, "warning||Schema admits null only where its other keywords do; left as written"}},
 		{"beside an anyOf", "3.1.0", `{anyOf: [{minLength: 1}], oneOf: [{type: string}, {type: "null"}]}`,
 			`{"anyOf":[{"minLength":1}],"oneOf":[{"type":"string"},{"type":"null"}]}`, []string{kept}},
 		{"beside an anyOf of a schema and null", "3.1.0", `{anyOf: [{minLength: 1}, {type: "null"}], oneOf: [{type: string}, {type: "null"}]}`,
@@ -1400,34 +1473,63 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 	}
 }
 
+// A type that names null more than once and nothing else is a type of null alone,
+// which stays going to OAS 2.0.
+func TestNullNamedTwiceStaysForOAS2(t *testing.T) {
+	for _, tt := range []struct{ body, want string }{
+		{`{type: ["null", "null"]}`, `{"type":["null","null"]}`},
+		{`{type: ["null", "null"], const: a}`, `{"type":["null","null"],"const":"a"}`},
+		{`{type: ["null", "null"], const: a, oneOf: [{type: string}, {type: "null"}]}`,
+			`{"type":["null","null"],"const":"a","oneOf":[{"type":"string"},{"type":"null"}]}`},
+		{`{type: ["null", "null"], anyOf: [{type: string}, {type: "null"}]}`,
+			`{"type":["null","null"],"anyOf":[{"type":"string"},{"type":"null"}]}`},
+	} {
+		t.Run(tt.body, func(t *testing.T) {
+			result := convertSpecText(t, typesSpec("3.1.0", tt.body), "2.0")
+			doc, _ := result.Document.(*parser.OAS2Document)
+			assert.JSONEq(t, tt.want, documentText(t, doc.Definitions["S"]))
+
+			// Named once, null is written and reported in the same way.
+			once := convertSpecText(t, typesSpec("3.1.0", strings.Replace(tt.body, `["null", "null"]`, `["null"]`, 1)), "2.0")
+			assert.ElementsMatch(t, issuesBelow(once, "components.schemas.S"), issuesBelow(result, "components.schemas.S"))
+		})
+	}
+}
+
 // Each component on a chain of references is followed once, however many oneOf
 // lead into it, so a conversion does not cost the one times the other.
-func TestOneOfWithNullFollowsEachRefOnceForOAS2(t *testing.T) {
+func TestOneOfWithNullFollowsEachRefOnce(t *testing.T) {
 	const count = 300
 	// Reading a $ref with an escape in it allocates, so following one is counted.
 	ref := func(i int) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/C~1" + strconv.Itoa(i)} }
-	allocs := func(last *parser.Schema, start int) float64 {
+	// Going to OAS 3.0 the members are read only beside a const.
+	allocs := func(target string, last *parser.Schema, start int) float64 {
 		schemas := map[string]*parser.Schema{"C/" + strconv.Itoa(count): last}
 		for i := range count {
 			schemas["C/"+strconv.Itoa(i)] = ref(i + 1)
 			schemas["O"+strconv.Itoa(i)] = &parser.Schema{OneOf: []*parser.Schema{ref(start), {Type: "null"}}}
+			if target != "2.0" {
+				schemas["O"+strconv.Itoa(i)].Const = "a"
+			}
 		}
 		parsed := parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
 			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
 			Info: &parser.Info{Title: "t", Version: "1"}, Components: &parser.Components{Schemas: schemas},
 		}}
 		return testing.AllocsPerRun(5, func() {
-			_, err := ConvertWithOptions(WithParsed(parsed), WithTargetVersion("2.0"))
+			_, err := ConvertWithOptions(WithParsed(parsed), WithTargetVersion(target))
 			require.NoError(t, err)
 		})
 	}
 	typed := &parser.Schema{Type: "string"}
-	short := allocs(typed, count)
-	for name, last := range map[string]*parser.Schema{"a chain": typed, "a cycle": ref(0)} {
-		t.Run(name, func(t *testing.T) {
-			// Following every link for every oneOf takes count*count allocations.
-			assert.Less(t, allocs(last, 0)-short, float64(10*count))
-		})
+	for _, target := range []string{"2.0", "3.0.3"} {
+		short := allocs(target, typed, count)
+		for name, last := range map[string]*parser.Schema{"a chain": typed, "a cycle": ref(0)} {
+			t.Run(target+", "+name, func(t *testing.T) {
+				// Following every link for every oneOf takes count*count allocations.
+				assert.Less(t, allocs(target, last, 0)-short, float64(10*count))
+			})
+		}
 	}
 }
 

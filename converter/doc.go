@@ -107,8 +107,10 @@
 // this way gets an empty one where it had none, as in g. An unevaluatedItems then
 // has no element left to refuse, which is reported as a warning. Where a const
 // refuses null in the source, a null beside other types or members is removed with
-// no nullable written, since OAS 3.0 has no const to refuse it with. A type of null
-// alone is written as in f all the same, since a schema without it accepts more.
+// no nullable written, since OAS 3.0 has no const to refuse it with. One in a oneOf
+// stays where another member is not known to refuse null, since the two together
+// refuse it. A type of null alone is written as in f all the same, since a schema
+// without it accepts more.
 //
 // A nullable in an OAS 3.1 or later source, where it says nothing, is dropped
 // first, with a warning, since OAS 3.0 has the keyword and whoever wrote it may
