@@ -228,6 +228,15 @@ func TestUnreadNumber(t *testing.T) {
 		assert.Equal(t, []any{"1"}, at)
 	}
 
+	// What is no slice, array or map is not looked into, and a map of another
+	// type with nothing to find is passed on the way to one that has.
+	_, _, found = UnreadNumber(struct{ N json.Number }{"1e400"})
+	assert.False(t, found)
+	n, at, found = UnreadNumber([]any{map[string]json.Number{"a": "1"}, struct{}{}, json.Number("1e400")})
+	assert.True(t, found)
+	assert.Equal(t, json.Number("1e400"), n)
+	assert.Equal(t, []any{2}, at)
+
 	// Containers of other types are walked too, a map's keys in sorted order.
 	typed := map[string][]json.Number{"b": {"1", "1e-400"}, "a": {"1", "2"}, "c": {"x"}}
 	for range 50 {
