@@ -465,6 +465,40 @@ func TestOverlayKeepsALargeFloatOfACallerTypeAFloat(t *testing.T) {
 	}
 }
 
+// An integer held by a type declared outside the parser package keeps every digit
+// where JSON writes other digits for the float64 nearest to it.
+func TestOverlayKeepsTheDigitsOfAnIntegerOfACallerType(t *testing.T) {
+	const integer = 9007199254740993
+	type (
+		tenant struct {
+			ID int64 `json:"id"`
+		}
+		count  int64
+		serial uint64
+	)
+	tests := []struct {
+		name        string
+		value, want any
+	}{
+		{"a struct", tenant{integer}, map[string]any{"id": numberOfSize(integer)}},
+		{"a pointer to a struct", &tenant{-integer}, map[string]any{"id": numberOfSize(-integer)}},
+		{"an integer", count(integer), numberOfSize(integer)},
+		{"an unsigned integer", serial(18446744073709551615), uint64(18446744073709551615)},
+		{"a json.Number", json.Number("9007199254740993"), numberOfSize(integer)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: &parser.OAS3Document{
+				OpenAPI: "3.0.3",
+				Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-value": tt.value}},
+				Paths:   parser.Paths{},
+			}}, describeInfo())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, requireMember(t, requireMember(t, applied.Document, "info"), "x-value"))
+		})
+	}
+}
+
 // Every Go integer type of a document built in Go is read as the integer it is.
 func TestOverlayReadsLargeIntegersOfADocumentBuiltInGo(t *testing.T) {
 	const integer = 1234567890123456800
