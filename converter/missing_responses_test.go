@@ -426,6 +426,30 @@ func TestNoResponseIsAddedWhereTheSourceRequiresOne(t *testing.T) {
 	}
 }
 
+// A document built in Go may hold its default response in Extra, where no parse
+// puts it. The writer still writes it, so the operation documents a response.
+func TestNoResponseIsAddedBesideADefaultHeldInExtra(t *testing.T) {
+	written := map[string]any{"description": "mine"}
+	for _, target := range []string{"2.0", "3.0.3"} {
+		t.Run(target, func(t *testing.T) {
+			res, err := New().ConvertParsed(parser.ParseResult{
+				Version:    "3.1.0",
+				OASVersion: parser.OASVersion310,
+				Document: &parser.OAS3Document{
+					OpenAPI: "3.1.0",
+					Info:    &parser.Info{Title: "T", Version: "1"},
+					Paths: parser.Paths{"/a": {Get: &parser.Operation{
+						Responses: &parser.Responses{Extra: map[string]any{"default": written}},
+					}}},
+				},
+			}, target)
+			require.NoError(t, err)
+			assert.Empty(t, addedResponseIssues(res))
+			assertValueAt(t, res.Document, map[string]any{"default": written}, "paths", "/a", "get", "responses")
+		})
+	}
+}
+
 // An entry written with no value holds no operation, so nothing is added to it.
 func TestBlankEntriesGainNoResponse(t *testing.T) {
 	res := convertSpecText(t, `openapi: 3.2.0
