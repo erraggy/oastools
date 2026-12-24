@@ -1191,6 +1191,8 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 		{"an anyOf of an array and null", `{unevaluatedItems: false, anyOf: [{type: array}, {type: "null"}]}`, []string{""}},
 		{"on a member its schema becomes", `{anyOf: [{type: "null"}, {type: array, prefixItems: [{type: string}], unevaluatedItems: false}]}`, []string{".anyOf[1]"}},
 		{"the nearest one", `{unevaluatedItems: false, allOf: [{type: [string, array], unevaluatedItems: {type: string}}]}`, []string{".allOf[0]"}},
+		{"an array below a member with a list in items", `{unevaluatedItems: false, allOf: [{items: [{type: string}], allOf: [{type: [string, array]}]}]}`, []string{""}},
+		{"a tuple in a member its schema becomes", `{unevaluatedItems: false, allOf: [{anyOf: [{type: array, prefixItems: [{type: string}]}, {type: "null"}]}]}`, []string{""}},
 
 		{"true refuses nothing", `{type: [string, array], unevaluatedItems: true}`, nil},
 		{"nor does an empty schema", `{type: [string, array], unevaluatedItems: {}}`, nil},
@@ -1201,6 +1203,12 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 		{"items after the tuple of a member", `{unevaluatedItems: false, allOf: [{prefixItems: [{type: string}], items: {type: integer}}]}`, nil},
 		{"items beside it, and an array in an allOf", `{unevaluatedItems: false, items: {type: string}, allOf: [{type: [string, array]}]}`, nil},
 		{"no element past its own tuple, and an array in an allOf", `{unevaluatedItems: false, prefixItems: [{type: string}, {type: integer}], maxItems: 2, allOf: [{type: [string, array]}]}`, nil},
+		{"an array in a member with a true of its own", `{unevaluatedItems: false, allOf: [{type: [string, array], unevaluatedItems: true}]}`, nil},
+		{"an array in a member with an empty schema of its own", `{unevaluatedItems: false, allOf: [{type: [string, array], unevaluatedItems: {}}]}`, nil},
+		{"an array below a member with a true of its own", `{unevaluatedItems: false, anyOf: [{unevaluatedItems: true, allOf: [{type: [string, array]}]}]}`, nil},
+		{"an array below a member with items", `{unevaluatedItems: false, allOf: [{items: {type: string}, allOf: [{type: [string, array]}]}]}`, nil},
+		{"a tuple in a member with a true of its own", `{unevaluatedItems: false, allOf: [{prefixItems: [{type: string}], unevaluatedItems: true}]}`, nil},
+		{"a member with a true of its own that its schema becomes", `{unevaluatedItems: false, allOf: [{anyOf: [{type: array, prefixItems: [{type: string}], unevaluatedItems: true}, {type: "null"}]}]}`, nil},
 		{"an array elsewhere", `{unevaluatedItems: false, properties: {p: {type: [string, array]}}, not: {type: [string, array]}}`, nil},
 		{"an array that keeps its spelling", `{type: array, unevaluatedItems: false}`, nil},
 	}
@@ -1225,6 +1233,8 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 	}
 
 	assert.False(t, unevaluatedItemsApply(&parser.Schema{UnevaluatedItems: (*parser.Schema)(nil)}), "a nil schema, which Go code can write")
+	assert.False(t, describesEveryItem(&parser.Schema{UnevaluatedItems: (*parser.Schema)(nil)}), "a nil schema, which Go code can write")
+	assert.False(t, describesEveryItem(&parser.Schema{Items: (*parser.Schema)(nil)}), "a nil schema, which Go code can write")
 
 	// OAS 3.0 has no unevaluatedItems, so in a 3.0 source it refused nothing.
 	result := convertSpecText(t, typesSpec("3.0.0", `{type: [string, array], unevaluatedItems: false}`), "3.0.3")

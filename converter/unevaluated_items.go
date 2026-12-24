@@ -41,6 +41,26 @@ func unevaluatedItemsApply(s *parser.Schema) bool {
 	return s.Items == nil && holdsMoreThan(s, len(s.PrefixItems))
 }
 
+// describesEveryItem reports whether each element of an array s accepts is one
+// that the items or unevaluatedItems of s describes, or an earlier position of its
+// prefixItems, so that an unevaluatedItems further out has none left to refuse.
+// A list in items describes only its own positions.
+func describesEveryItem(s *parser.Schema) bool {
+	return written(s.UnevaluatedItems) || written(s.Items)
+}
+
+// written reports whether v, the value of a keyword taking a schema or a boolean,
+// is one of the two.
+func written(v any) bool {
+	switch v := v.(type) {
+	case bool:
+		return true
+	case *parser.Schema:
+		return v != nil
+	}
+	return false
+}
+
 // holdsMoreThan reports whether the maxItems of s lets an array have more than n
 // elements.
 func holdsMoreThan(s *parser.Schema, n int) bool { return s.MaxItems == nil || *s.MaxItems > n }
@@ -59,12 +79,13 @@ func findUnevaluatedItems(schema *parser.Schema, held schemaSurvey, path string)
 }
 
 // add records holder for s and the schemas in it that apply to the same array.
-// One with an unevaluatedItems of its own is left out, since that is the one the
-// schemas below it answer to, and so none is visited for two holders.
+// One that describes every element itself is left out, with the schemas below it:
+// holder refuses nothing there, and an unevaluatedItems of its own is the one they
+// answer to, so none is visited for two holders.
 func (u unevaluatedHolders) add(s *parser.Schema, holder *unevaluatedHolder) {
 	u[s] = holder
 	visit := func(sub *parser.Schema) {
-		if sub != nil && !unevaluatedItemsApply(sub) {
+		if sub != nil && !describesEveryItem(sub) {
 			u.add(sub, holder)
 		}
 	}
@@ -79,10 +100,12 @@ func (u unevaluatedHolders) add(s *parser.Schema, holder *unevaluatedHolder) {
 }
 
 // follow has to, which takes the array keywords of from, answer to the
-// unevaluatedItems that from does.
+// unevaluatedItems that from does, or to none where from does.
 func (u unevaluatedHolders) follow(from, to *parser.Schema) {
 	if holder := u[from]; holder != nil {
 		u[to] = holder
+	} else {
+		delete(u, to)
 	}
 }
 
