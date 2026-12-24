@@ -672,3 +672,42 @@ components:
 	}
 	assert.Len(t, outcomes, 1)
 }
+
+// TestWrongTypedItemsAreNotMissing writes `items` with the wrong type in each OAS
+// 2.0 object that must have one, beside an object that has none.
+func TestWrongTypedItemsAreNotMissing(t *testing.T) {
+	result := validateSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    parameters:
+      - {name: a, in: query, type: array, items: 5}
+    get:
+      summary: s
+      parameters:
+        - {name: b, in: query, type: array, items: [{type: string}]}
+      responses:
+        "200": {description: ok, headers: {H: {type: array, items: x}}}
+parameters:
+  Wrong: {name: a, in: query, type: array, items: 5}
+  WrongBelow: {name: a, in: query, type: array, items: {type: array, items: 5}}
+  Missing: {name: a, in: query, type: array}
+  MissingBelow: {name: a, in: query, type: array, items: {type: array}}
+responses:
+  R: {description: ok, headers: {Wrong: {type: array, items: true}, Missing: {type: array}}}
+`)
+	const document = "document: parser: invalid type at "
+	assert.Equal(t, []string{
+		document + "'parameters.Wrong.items': expected object, got number",
+		document + "'parameters.WrongBelow.items.items': expected object, got number",
+		document + "'paths./a.get.parameters[0].items': expected object, got array",
+		document + "'paths./a.get.responses.200.headers.H.items': expected object, got string",
+		document + "'paths./a.parameters[0].items': expected object, got number",
+		document + "'responses.R.headers.Wrong.items': expected object, got boolean",
+		`parameters.Missing: Non-body parameter with type "array" must have 'items' defined`,
+		`parameters.MissingBelow.items: Items with type "array" must have 'items' defined`,
+		`responses.R.headers.Missing: Header with type "array" must have 'items' defined`,
+	}, issueLines(result.Errors))
+	assert.Equal(t, "https://spec.openapis.org/oas/v2.0.html#items-object", result.Errors[7].SpecRef)
+}

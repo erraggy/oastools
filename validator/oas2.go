@@ -254,11 +254,7 @@ func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path 
 		}
 		// Swagger 2.0 Header Object: `items` is "Required if type is 'array'".
 		if header.Type == "array" && header.Items == nil {
-			v.addError(result, headerPath,
-				`Header with type "array" must have 'items' defined`,
-				withSpecRef(fmt.Sprintf("%s#header-object", baseURL)),
-				withField("items"),
-			)
+			v.addStructureError(result, headerPath, `Header with type "array" must have 'items' defined`, "#header-object", "items", nil)
 		}
 		v.validateOAS2ObjectType(header.Type, oas2ItemTypeNames, headerPath, "#header-object", result)
 		v.validateOAS2Items(header.Items, headerPath+".items", result, baseURL)
@@ -292,11 +288,7 @@ func (v *Validator) validateOAS2PrimitiveParameter(param *parser.Parameter, path
 	}
 	v.validateOAS2ParameterType(param, path, result)
 	if param.Type == "array" && param.Items == nil {
-		v.addError(result, path,
-			`Non-body parameter with type "array" must have 'items' defined`,
-			withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-			withField("items"),
-		)
+		v.addStructureError(result, path, `Non-body parameter with type "array" must have 'items' defined`, "#parameter-object", "items", nil)
 	}
 	v.validateOAS2Items(param.Items, path+".items", result, baseURL)
 }
@@ -316,11 +308,7 @@ func (v *Validator) validateOAS2Items(items *parser.Items, path string, result *
 			return
 		}
 		if items.Type == "array" && items.Items == nil {
-			v.addError(result, path,
-				`Items with type "array" must have 'items' defined`,
-				withSpecRef(fmt.Sprintf("%s#items-object", baseURL)),
-				withField("items"),
-			)
+			v.addStructureError(result, path, `Items with type "array" must have 'items' defined`, "#items-object", "items", nil)
 		}
 		if items.Type == "" {
 			v.addStructureError(result, path, "Items must have a type", "#items-object", "type", nil)
