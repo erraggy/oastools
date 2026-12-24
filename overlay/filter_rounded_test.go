@@ -10,9 +10,10 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// A filter reads an integer of the document from 2^53 up as the float64 nearest
-// to it, whichever format the document has, and an entry the filter leaves is
-// still written with the digits the parser holds.
+// A filter compares an integer the parser holds exactly, and one it holds as a
+// float64, as every integer of an extension in a JSON document is, with the
+// float64 nearest to the number the filter names. An entry the filter leaves is
+// written with the digits the parser holds.
 func TestFilterSelectsAndKeepsLargeIntegers(t *testing.T) {
 	const fromYAML = `
 openapi: 3.0.3
@@ -48,26 +49,28 @@ x-tenants:
 		"1234567890123456800", "-1234567890123456800", "18446744073709552000", "-9007199254740992"}
 
 	for _, tt := range []struct {
-		filter string
-		kept   []int
+		filter   string
+		fromYAML []int // the positions kept
+		fromJSON []int
 	}{
-		{"@.id == 1234567890123456789", []int{0, 1, 2, 4, 5, 6}},
-		{"@.id != 1234567890123456789", []int{3}},
-		{"@.id == -1234567890123456789", []int{0, 1, 2, 3, 5, 6}},
-		{"@.id > 1234567890123456789", []int{0, 1, 2, 3, 4, 6}},
-		{"@.id >= 1234567890123456789", []int{0, 1, 2, 4, 6}},
-		{"@.id < 9007199254740993", []int{1, 2, 3, 5}},
-		{"@.id <= 9007199254740993", []int{3, 5}},
-		{"@.id == 9007199254740993", []int{0, 3, 4, 5, 6}},
-		{"@.id == 9007199254740991", []int{1, 2, 3, 4, 5, 6}},
-		{"@.id > -9007199254740993", []int{4, 6}},
+		{"@.id == 1234567890123456789", []int{0, 1, 2, 4, 5, 6}, []int{0, 1, 2, 4, 5, 6}},
+		{"@.id != 1234567890123456789", []int{3}, []int{3}},
+		{"@.id == -1234567890123456789", []int{0, 1, 2, 3, 5, 6}, []int{0, 1, 2, 3, 5, 6}},
+		{"@.id > 1234567890123456789", []int{0, 1, 2, 3, 4, 6}, []int{0, 1, 2, 3, 4, 6}},
+		{"@.id >= 1234567890123456789", []int{0, 1, 2, 4, 6}, []int{0, 1, 2, 4, 6}},
+		{"@.id < 9007199254740993", []int{2, 3, 5}, []int{1, 2, 3, 5}},
+		{"@.id <= 9007199254740993", []int{3, 5}, []int{3, 5}},
+		{"@.id == 9007199254740993", []int{0, 1, 3, 4, 5, 6}, []int{0, 3, 4, 5, 6}},
+		{"@.id == 9007199254740991", []int{1, 2, 3, 4, 5, 6}, []int{1, 2, 3, 4, 5, 6}},
+		{"@.id > -9007199254740993", []int{4}, []int{4, 6}},
 	} {
 		for _, source := range []struct {
 			format, document string
 			digits           []string
+			kept             []int
 		}{
-			{"YAML", fromYAML, yamlDigits},
-			{"JSON", fromJSON, jsonDigits},
+			{"YAML", fromYAML, yamlDigits, tt.fromYAML},
+			{"JSON", fromJSON, jsonDigits, tt.fromJSON},
 		} {
 			t.Run(tt.filter+", "+source.format, func(t *testing.T) {
 				o := describeInfo()
@@ -80,8 +83,8 @@ x-tenants:
 				require.NoError(t, err)
 				var written []struct{ ID json.Number }
 				require.NoError(t, json.Unmarshal(data, &written))
-				want := make([]string, len(tt.kept))
-				for i, position := range tt.kept {
+				want := make([]string, len(source.kept))
+				for i, position := range source.kept {
 					want[i] = source.digits[position]
 				}
 				got := make([]string, len(written))
@@ -93,7 +96,7 @@ x-tenants:
 				preview, err := NewApplier().DryRun(parsed, o)
 				require.NoError(t, err)
 				require.Len(t, preview.Changes, 1)
-				assert.Equal(t, len(source.digits)-len(tt.kept), preview.Changes[0].MatchCount)
+				assert.Equal(t, len(source.digits)-len(source.kept), preview.Changes[0].MatchCount)
 			})
 		}
 	}

@@ -154,40 +154,32 @@
 //	  schemas:
 //	    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
 //
-// Given a typed parser document, an integer of it is an int in
+// Given a typed parser document, an integer the parser holds as one is an int in
 // [ApplyResult].Document (an int64 where int is too short for it), or a uint64
-// when it is above the int64 range. Any other number of the document is a
-// float64, and so is an integer outside the range of those types. A whole number
-// the parser holds as a float64, such as `maximum: 1000000` or `example:
-// 1000000.0`, is an integer there too when it is above -2^63 and below 2^64 and
-// is not negative zero, so YAML output spells it 1000000 and not 1e+06. A
-// map[string]any document keeps the types it holds.
-//
-// The parser holds an exclusiveMaximum or exclusiveMinimum as a float64 when the
-// document is JSON, or is YAML and writes it with a fraction or an exponent:
-//
-//	exclusiveMaximum: 1234567890123456789.0
-//	# the float64 the parser holds: 1234567890123456768
-//	# the integer in ApplyResult.Document: 1234567890123456800
-//
-// The integer has the digits JSON output writes for the float64, so where the
-// two differ, as here, a conversion to OAS 3.0 that applies an overlay first
-// (converter.WithPreConversionOverlay) warns that it cannot hold the bound
-// exactly, which the same conversion without the overlay does not.
+// when it is above the int64 range. So is a whole number between -2^53 and 2^53
+// that the parser holds as a float64, such as `maximum: 1000000` or `example:
+// 1000000.0`, unless it is negative zero, and YAML output spells it 1000000 and
+// not 1e+06. Any other number of the document stays the float64 the parser holds.
+// A map[string]any document keeps the types it holds.
 //
 // A number in an update is read as the parser reads a YAML one: an integer from
 // -2^63 to below 2^64, written with no fraction and no exponent, keeps every
 // digit, and any other number is a float64, so `maximum: 1000000.0` in an update
 // is spelled 1e+06 in YAML output.
 //
-// A filter reads an integer of a typed document from 2^53 up, or from -2^53 down,
-// as the float64 nearest to it, since a parse of a JSON document holds no other
-// digits. The filter then finds the number the document writes, and with it any
-// other integer that has the same nearest float64:
+// A filter compares an integer exactly, and a float64 with the one nearest to the
+// number the filter names. The parser holds an integer of a JSON document as a
+// float64 in an extension and in a value such as example, default or enum, so a
+// filter there finds the number the document writes, and with it any other integer
+// that has the same nearest float64:
 //
-//	x-tenants:
-//	  - {id: 9007199254740992}
-//	  - {id: 9007199254740993} # @.id == 9007199254740992 selects both
+//	"x-tenants": [
+//	  {"id": 9007199254740992},
+//	  {"id": 9007199254740993}
+//	]
+//
+// The filter @.id == 9007199254740992 selects both entries here, and only the
+// first one in a YAML document.
 //
 // # Values JSON Cannot Hold
 //

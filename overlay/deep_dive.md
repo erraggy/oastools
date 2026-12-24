@@ -85,11 +85,11 @@ Given a typed parser document, each number of it has one of these types in `Appl
 
 | Number | Go type |
 |--------|---------|
-| Integer in the `int64` range | `int`, or `int64` where `int` is too short for it |
-| Integer above that and below 2^64 | `uint64` |
-| Any other number | `float64` |
+| Integer the parser holds as an integer | `int`, or `int64` where `int` is too short for it, or `uint64` above the `int64` range |
+| Whole number between -2^53 and 2^53 the parser holds as a `float64` | `int`, or `int64` where `int` is too short for it |
+| Any other number, and negative zero | `float64` |
 
-A whole number the parser holds as a `float64`, such as `maximum: 1000000` or `example: 1000000.0`, is an integer there too when it is above -2^63 and below 2^64 and is not negative zero, so YAML output spells it `1000000` and not `1e+06`.
+So YAML output spells `maximum: 1000000` and `example: 1000000.0`, which the parser holds as a `float64`, `1000000` and not `1e+06`. A larger one stays the `float64` it is, since the digits JSON writes for a `float64` can be those of another integer: 1234567890123456800 for 1234567890123456768.
 
 A number in an update is read as the parser reads a YAML one: an integer from -2^63 to below 2^64, written with no fraction and no exponent, keeps every digit, and any other number is a `float64`:
 
@@ -101,13 +101,16 @@ actions:
       maximum: 1000000.0          # written 1e+06 in YAML output
 ```
 
-A filter reads an integer of a typed document from 2^53 up, or from -2^53 down, as the `float64` nearest to it, since a parse of a JSON document holds no other digits. It finds the number the document writes, and with it any other integer that has the same nearest `float64`:
+A filter compares an integer exactly, and a `float64` with the one nearest to the number the filter names. The parser holds an integer of a JSON document as a `float64` in an extension and in a value such as `example`, `default` or `enum`, so a filter there finds the number the document writes, and with it any other integer that has the same nearest `float64`:
 
-```yaml
-x-tenants:
-  - {id: 9007199254740992}
-  - {id: 9007199254740993}   # @.id == 9007199254740992 selects both
+```json
+"x-tenants": [
+  {"id": 9007199254740992},
+  {"id": 9007199254740993}
+]
 ```
+
+`$.x-tenants[?(@.id == 9007199254740992)]` selects both entries here, and only the first one in a YAML document.
 
 The actions are applied to the document's JSON form, so `ApplyParsed` and `DryRun` refuse a document holding a number JSON cannot write:
 

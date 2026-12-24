@@ -1,10 +1,7 @@
 package overlay
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"strconv"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
 	"github.com/erraggy/oastools/parser"
@@ -105,7 +102,6 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 		result.ActionsApplied++
 	}
 
-	restoreIntegers(doc)
 	return result, nil
 }
 
@@ -410,123 +406,6 @@ func deepCopyValue(v any) any {
 		// For unknown types, return as-is (they may be immutable or
 		// the caller may not need a deep copy for this type)
 		return val
-	}
-}
-
-// typedDocToMap converts a typed parser document to the map[string]any its
-// JSON form decodes to, with each number as numberValue reads it, so the caller
-// passes the document through restoreIntegers after the last action. A document JSON cannot hold is an error: YAML can write `.nan` and
-// `.inf`, and a document built in Go can hold any type.
-func typedDocToMap(doc any) (map[string]any, error) {
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var result map[string]any
-	if err := dec.Decode(&result); err != nil {
-		return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
-	}
-	if !readNumbers(result) {
-		// The plain decoder refuses the same numbers, and names the first one in
-		// the order they are written, where ranging the maps would name any.
-		if err := json.Unmarshal(data, &result); err != nil {
-			return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
-		}
-	}
-	return result, nil
-}
-
-// readNumbers replaces each json.Number held in v, at any depth, by the value
-// numberValue reads it as. It reports false when one is too large for a float64.
-func readNumbers(v any) bool {
-	switch v := v.(type) {
-	case map[string]any:
-		for key, member := range v {
-			if number, ok := member.(json.Number); ok {
-				value, ok := numberValue(number.String())
-				if !ok {
-					return false
-				}
-				v[key] = value
-			} else if !readNumbers(member) {
-				return false
-			}
-		}
-	case []any:
-		for i, element := range v {
-			if number, ok := element.(json.Number); ok {
-				value, ok := numberValue(number.String())
-				if !ok {
-					return false
-				}
-				v[i] = value
-			} else if !readNumbers(element) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// exactFloatLimit is 2^53. An integer nearer to zero compares with any number as
-// its float64 does.
-const exactFloatLimit = 1 << 53
-
-// numberValue reads a JSON number as the parser reads a YAML one: an integer is
-// an int (an int64 where int is too short for it) or a uint64, and any other
-// number, or an integer neither type holds, is a float64. "-0" is a float64 too,
-// since no integer keeps its sign. It reports false for a number too large for a
-// float64.
-//
-// An integer from exactFloatLimit up, or from its negative down, is held in a
-// jsonpath.RoundedInteger. The digits do not say whether the document held them
-// or a float64: a parse of the JSON integer 1234567890123456789 keeps a float64,
-// written 1234567890123456800. A filter that compared those digits exactly would
-// not find the number the document writes.
-func numberValue(digits string) (any, bool) {
-	var integer any
-	if digits != "-0" {
-		if n, err := strconv.ParseInt(digits, 10, 64); err == nil {
-			integer = n
-			if n == int64(int(n)) {
-				integer = int(n)
-			}
-			if -exactFloatLimit < n && n < exactFloatLimit {
-				return integer, true
-			}
-		} else if n, err := strconv.ParseUint(digits, 10, 64); err == nil {
-			integer = n
-		}
-	}
-	f, err := strconv.ParseFloat(digits, 64)
-	if integer != nil {
-		return jsonpath.RoundedInteger{Integer: integer, Rounded: f}, true
-	}
-	return f, err == nil
-}
-
-// restoreIntegers replaces each jsonpath.RoundedInteger held in v, at any depth,
-// by its integer.
-func restoreIntegers(v any) {
-	switch v := v.(type) {
-	case map[string]any:
-		for key, member := range v {
-			if n, ok := member.(jsonpath.RoundedInteger); ok {
-				v[key] = n.Integer
-			} else {
-				restoreIntegers(member)
-			}
-		}
-	case []any:
-		for i, element := range v {
-			if n, ok := element.(jsonpath.RoundedInteger); ok {
-				v[i] = n.Integer
-			} else {
-				restoreIntegers(element)
-			}
-		}
 	}
 }
 

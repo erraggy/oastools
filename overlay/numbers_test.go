@@ -3,8 +3,13 @@ package overlay
 import (
 	"encoding/json"
 	"math/big"
+	"os"
+	"os/exec"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,7 +69,7 @@ func writtenReading(t *testing.T, document any, asJSON bool) map[string]string {
 }
 
 // A number no action touches is written as the document is written with no
-// overlay. The exception is a whole number above -2^63 and below 2^64 that the
+// overlay. The exception is a whole number between -2^53 and 2^53 that the
 // document holds as a float64: it is the same number, written with no exponent.
 func TestOverlayWritesAnUntouchedNumberAsTheDocumentDoes(t *testing.T) {
 	tests := []struct {
@@ -207,7 +212,19 @@ components:
   "paths": {},
   "components": {"schemas": {"Reading": {"example": 1234567890123456789}}}
 }`,
-			key: "example", inFull: true,
+			key: "example",
+		},
+		{
+			name: "a float64 field above 2^53",
+			document: `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Reading: {maximum: 9223372036854775807}
+`,
+			key: "maximum",
 		},
 	}
 
@@ -304,6 +321,136 @@ paths: {}
 	require.NoError(t, err)
 	assert.Equal(t, document.Info.Extra["x-values"],
 		requireMember(t, requireMember(t, applied.Document, "info"), "x-values"))
+}
+
+// A float64 and an integer that JSON writes with the same digits are told apart,
+// wherever in the document each one is.
+func TestOverlayTellsAFloatFromAnIntegerOfTheSameDigits(t *testing.T) {
+	const integer = 1234567890123456800
+	const float = float64(1234567890123456800)
+	parsed := parseText(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - name: p
+          in: query
+          type: array
+          maximum: 1234567890123456800
+          default: 1234567890123456800
+          items: {type: integer, maximum: 1234567890123456800, default: 1234567890123456800}
+      responses:
+        "200":
+          description: ok
+          headers:
+            H: {type: integer, minimum: 1234567890123456800, default: 1234567890123456800}
+          schema:
+            type: integer
+            multipleOf: 1234567890123456800
+            enum: [1234567890123456800, 1234567890123456800.0]
+            x-nested: [{a: [1234567890123456800, 1234567890123456800.0]}]
+        x-r: 1234567890123456800.0
+      x-op: 1234567890123456800
+`)
+	before := parsed.Document.(*parser.OAS2Document).DeepCopy()
+	want := map[string]any{
+		"parameters": []any{map[string]any{
+			"name": "p", "in": "query", "type": "array", "maximum": float, "default": numberOfSize(integer),
+			"items": map[string]any{"type": "integer", "maximum": float, "default": numberOfSize(integer)},
+		}},
+		"responses": map[string]any{
+			"200": map[string]any{
+				"description": "ok",
+				"headers": map[string]any{
+					"H": map[string]any{"type": "integer", "minimum": float, "default": numberOfSize(integer)},
+				},
+				"schema": map[string]any{
+					"type": "integer", "multipleOf": float,
+					"enum":     []any{numberOfSize(integer), float},
+					"x-nested": []any{map[string]any{"a": []any{numberOfSize(integer), float}}},
+				},
+			},
+			"x-r": float,
+		},
+		"x-op": numberOfSize(integer),
+	}
+	for range 50 {
+		applied, err := NewApplier().ApplyParsed(parsed, describeInfo())
+		require.NoError(t, err)
+		paths := requireMember(t, applied.Document, "paths")
+		require.Equal(t, want, requireMember(t, requireMember(t, paths, "/a"), "get"))
+	}
+	assert.Equal(t, before, parsed.Document, "the document given is changed")
+}
+
+// A document built in Go may hold types no parse gives.
+func TestOverlayReadsLargeFloatsOfADocumentBuiltInGo(t *testing.T) {
+	const float = float64(1234567890123456800)
+	floats := []float64{float}
+	spec := &parser.ParseResult{Document: &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info: &parser.Info{Title: "t", Version: "1", Extra: map[string]any{
+			"x-floats":  floats,
+			"x-array":   [1]float64{float},
+			"x-pointer": &floats[0],
+			"x-null":    map[string]any{"a": nil, "b": []any(nil), "c": (*float64)(nil)},
+		}},
+		Paths: parser.Paths{},
+	}}
+	applied, err := NewApplier().ApplyParsed(spec, describeInfo())
+	require.NoError(t, err)
+	info := requireMember(t, applied.Document, "info")
+	assert.Equal(t, []any{float}, requireMember(t, info, "x-floats"))
+	assert.Equal(t, []any{float}, requireMember(t, info, "x-array"))
+	assert.Equal(t, float, requireMember(t, info, "x-pointer"))
+	assert.Equal(t, map[string]any{"a": nil, "b": nil, "c": nil}, requireMember(t, info, "x-null"))
+	assert.Equal(t, []float64{float}, floats)
+}
+
+// linked reaches itself by a field JSON leaves out.
+type linked struct {
+	Limit float64 `json:"limit"`
+	Self  *linked `json:"-"`
+}
+
+const unwrittenCycleEnv = "OASTOOLS_TEST_UNWRITTEN_CYCLE"
+
+// A value that reaches itself where JSON does not look is written, so it is
+// applied to as well. It runs in its own process, since passing the stack limit
+// ends the process.
+func TestOverlayOnAnUnwrittenCycleEnds(t *testing.T) {
+	if os.Getenv(unwrittenCycleEnv) == "" {
+		self, err := os.Executable()
+		require.NoError(t, err)
+		cmd := exec.Command(self, "-test.run=^TestOverlayOnAnUnwrittenCycleEnds$", "-test.v", "-test.timeout=30s")
+		cmd.Env = append(os.Environ(), unwrittenCycleEnv+"=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%.2000s", out)
+		assert.Contains(t, string(out), "--- PASS: TestOverlayOnAnUnwrittenCycleEnds")
+		return
+	}
+	debug.SetMaxStack(1 << 20)
+	go func() {
+		for range time.Tick(10 * time.Millisecond) {
+			var stats runtime.MemStats
+			if runtime.ReadMemStats(&stats); stats.HeapAlloc > 256<<20 {
+				panic("the heap passed 256 MB")
+			}
+		}
+	}()
+
+	loop := &linked{Limit: 1234567890123456800}
+	loop.Self = loop
+	applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-linked": loop}},
+		Paths:   parser.Paths{},
+	}}, describeInfo())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"limit": numberOfSize(1234567890123456800)},
+		requireMember(t, requireMember(t, applied.Document, "info"), "x-linked"))
 }
 
 // A document holding numbers no float64 can hold is refused, and the refusal

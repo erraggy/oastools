@@ -1,0 +1,236 @@
+package overlay
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"strconv"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+// typedDocToMap converts a typed parser document to the map[string]any its JSON
+// form decodes to, with each number as the document holds it (see numberValue).
+// A document JSON cannot hold is an error: YAML can write `.nan` and `.inf`, and
+// a document built in Go can hold any type.
+func typedDocToMap(doc any) (map[string]any, error) {
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	result, err := decodeJSONForm(data)
+	if err != nil {
+		return nil, err
+	}
+	complete, ok := readNumbers(result)
+	if !ok {
+		// The plain decoder refuses the same numbers, and names the first one in
+		// the order they are written, where ranging the maps would name any.
+		if err := json.Unmarshal(data, &result); err != nil {
+			return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
+		}
+	}
+	if complete {
+		return result, nil
+	}
+
+	// A number left over is a float64 or an integer written with the same digits.
+	// Written again with every float replaced, the document has other digits where
+	// it holds a float and the same where it holds an integer.
+	data, err = json.Marshal(replaceFloats(reflect.ValueOf(doc)).Interface())
+	if err != nil {
+		return nil, err
+	}
+	replaced, err := decodeJSONForm(data)
+	if err != nil {
+		return nil, err
+	}
+	readAmbiguousNumbers(result, replaced)
+	return result, nil
+}
+
+// decodeJSONForm decodes a JSON object with each number in it a json.Number.
+func decodeJSONForm(data []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var result map[string]any
+	if err := dec.Decode(&result); err != nil {
+		return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
+	}
+	return result, nil
+}
+
+// readNumbers replaces each json.Number held in v, at any depth, by the value
+// numberValue reads it as. It reports complete as false when it left one that is
+// ambiguous, and ok as false when one is too large for a float64.
+func readNumbers(v any) (complete, ok bool) {
+	complete = true
+	read := func(member any) (any, bool) {
+		number, isNumber := member.(json.Number)
+		if !isNumber {
+			memberComplete, memberOK := readNumbers(member)
+			complete = complete && memberComplete
+			return member, memberOK
+		}
+		value, ok := numberValue(number.String())
+		if ambiguous(value, number.String()) {
+			complete = false
+			return member, true
+		}
+		return value, ok
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		for key, member := range v {
+			value, ok := read(member)
+			if !ok {
+				return false, false
+			}
+			v[key] = value
+		}
+	case []any:
+		for i, element := range v {
+			value, ok := read(element)
+			if !ok {
+				return false, false
+			}
+			v[i] = value
+		}
+	}
+	return complete, true
+}
+
+// readAmbiguousNumbers replaces each json.Number readNumbers left in v. replaced
+// is the value at the same place in the document written with its floats replaced:
+// a number with the same digits there is an integer, and any other is a float64.
+func readAmbiguousNumbers(v, replaced any) {
+	read := func(member, other any) any {
+		number, ok := member.(json.Number)
+		if !ok {
+			readAmbiguousNumbers(member, other)
+			return member
+		}
+		if other == member {
+			integer, _ := numberValue(number.String())
+			return integer
+		}
+		f, _ := number.Float64() // readNumbers refused one too large
+		return f
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		others, _ := replaced.(map[string]any)
+		for key, member := range v {
+			v[key] = read(member, others[key])
+		}
+	case []any:
+		others, _ := replaced.([]any)
+		for i, element := range v {
+			var other any
+			if i < len(others) {
+				other = others[i]
+			}
+			v[i] = read(element, other)
+		}
+	}
+}
+
+// numberValue reads a JSON number as the parser reads a YAML one: an integer is
+// an int (an int64 where int is too short for it) or a uint64, and any other
+// number, or an integer neither type holds, is a float64. "-0" is a float64 too,
+// since no integer keeps its sign. It reports false for a number too large for a
+// float64.
+func numberValue(digits string) (any, bool) {
+	if digits != "-0" {
+		if n, err := strconv.ParseInt(digits, 10, 64); err == nil {
+			if n == int64(int(n)) {
+				return int(n), true
+			}
+			return n, true
+		}
+		if n, err := strconv.ParseUint(digits, 10, 64); err == nil {
+			return n, true
+		}
+	}
+	f, err := strconv.ParseFloat(digits, 64)
+	return f, err == nil
+}
+
+// exactFloatLimit is 2^53. Below it, an integer and the float64 written with its
+// digits are the same number.
+const exactFloatLimit = 1 << 53
+
+// ambiguous reports whether value, which numberValue read from digits, is an
+// integer whose digits JSON also writes for a float64 that is another number:
+// 1234567890123456800 is written for the float64 1234567890123456768. Read as an
+// integer, that float64 would equal neither the one in the same document with no
+// overlay nor the one a request holds.
+//
+// The integer 2^53 is ambiguous though its float64 is equal to it, since a filter
+// compares an integer exactly and a float64 with the nearest one to the number the
+// filter names, 9007199254740993 for example.
+func ambiguous(value any, digits string) bool {
+	if _, isFloat := value.(float64); isFloat {
+		return false
+	}
+	f, err := strconv.ParseFloat(digits, 64)
+	return err == nil && math.Abs(f) >= exactFloatLimit && strconv.FormatFloat(f, 'f', -1, 64) == digits
+}
+
+// floatReplacement is written by JSON with a fraction, as no integer is.
+const floatReplacement = 0.5
+
+// parserPackage is the import path of the types a parsed document is made of.
+var parserPackage = reflect.TypeFor[parser.Schema]().PkgPath()
+
+// replaceFloats returns v with floatReplacement for each float it holds, at any
+// depth, and an empty slice or map for each nil one. It changes nothing v holds. A
+// value of a type declared outside the parser package, which only a document built
+// in Go can hold, is returned as it is: it may write its own JSON, and may reach
+// itself by a field JSON leaves out.
+func replaceFloats(v reflect.Value) reflect.Value {
+	if pkg := v.Type().PkgPath(); pkg != "" && pkg != parserPackage {
+		return v
+	}
+	switch v.Kind() {
+	case reflect.Float32, reflect.Float64:
+		return reflect.ValueOf(floatReplacement).Convert(v.Type())
+	case reflect.Interface:
+		if !v.IsNil() {
+			return replaceFloats(v.Elem())
+		}
+	case reflect.Pointer:
+		if !v.IsNil() {
+			out := reflect.New(v.Type().Elem())
+			out.Elem().Set(replaceFloats(v.Elem()))
+			return out
+		}
+	case reflect.Struct:
+		out := reflect.New(v.Type()).Elem()
+		out.Set(v)
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				out.Field(i).Set(replaceFloats(v.Field(i)))
+			}
+		}
+		return out
+	case reflect.Map:
+		out := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for iter := v.MapRange(); iter.Next(); {
+			out.SetMapIndex(iter.Key(), replaceFloats(iter.Value()))
+		}
+		return out
+	case reflect.Slice, reflect.Array:
+		out := reflect.New(v.Type()).Elem()
+		if v.Kind() == reflect.Slice {
+			out.Set(reflect.MakeSlice(v.Type(), v.Len(), v.Len()))
+		}
+		for i := range v.Len() {
+			out.Index(i).Set(replaceFloats(v.Index(i)))
+		}
+		return out
+	}
+	return v
+}
