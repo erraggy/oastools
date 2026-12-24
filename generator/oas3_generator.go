@@ -109,13 +109,13 @@ func (cg *oas3CodeGenerator) generateSplitTypes() error {
 	return nil
 }
 
-// generateTypesFile generates a types file with only the specified types
+// generateTypesFile generates a types file with only the types of the schemas
+// includeTypes names
 func (cg *oas3CodeGenerator) generateTypesFile(fileName, comment string, allSchemas []schemaEntry, includeTypes map[string]bool) error {
 	// Build filtered types list (pre-allocate with reasonable capacity)
 	filteredSchemas := make([]schemaEntry, 0, len(includeTypes))
 	for _, entry := range allSchemas {
-		typeName := toTypeName(entry.name)
-		if includeTypes[typeName] || includeTypes[entry.name] {
+		if includeTypes[entry.name] {
 			filteredSchemas = append(filteredSchemas, entry)
 		}
 	}

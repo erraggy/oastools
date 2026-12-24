@@ -55,6 +55,47 @@ definitions:
   Pet: {type: object, properties: {fromUpper: {type: string}}}
 `, map[string]string{"Pet": "FromUpper"},
 		[]string{"warning definitions.pet: duplicate type name Pet - skipping"}},
+	{"punctuation, 3.1", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      tags: [A]
+      operationId: getA
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/OrderItem'}}}}}
+  /b:
+    get:
+      tags: [B]
+      operationId: getB
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/Order-Item'}}}}}
+components:
+  schemas:
+    order_item: {type: object, properties: {fromSnake: {type: string}}}
+    OrderItem: {type: object, properties: {fromPlain: {type: string}}}
+    Order-Item: {type: object, properties: {fromHyphen: {type: integer}}}
+`, map[string]string{"OrderItem": "FromHyphen"},
+		[]string{
+			"warning components.schemas.OrderItem: duplicate type name OrderItem - skipping",
+			"warning components.schemas.order_item: duplicate type name OrderItem - skipping",
+		}},
+	{"punctuation, 2.0", `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get: {tags: [A], operationId: getA, responses: {"200": {description: ok, schema: {$ref: '#/definitions/OrderItem'}}}}
+  /b:
+    get: {tags: [B], operationId: getB, responses: {"200": {description: ok, schema: {$ref: '#/definitions/Order-Item'}}}}
+definitions:
+  order_item: {type: object, properties: {fromSnake: {type: string}}}
+  OrderItem: {type: object, properties: {fromPlain: {type: string}}}
+  Order-Item: {type: object, properties: {fromHyphen: {type: integer}}}
+`, map[string]string{"OrderItem": "FromHyphen"},
+		[]string{
+			"warning definitions.OrderItem: duplicate type name OrderItem - skipping",
+			"warning definitions.order_item: duplicate type name OrderItem - skipping",
+		}},
 }
 
 // typeNameSplits are the flags that put all types in one file, and those that
