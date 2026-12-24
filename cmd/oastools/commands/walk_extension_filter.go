@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/erraggy/oastools/internal/equalutil"
 )
 
 // ExtensionFilter represents a parsed --extension filter.
@@ -131,8 +133,7 @@ func matchExpr(expr ExtensionExpr, extensions map[string]any) bool {
 	}
 
 	// Value comparison
-	valStr := fmt.Sprintf("%v", val)
-	matches := exists && valStr == *expr.Value
+	matches := exists && equalutil.Text(val) == *expr.Value
 
 	if expr.Negated {
 		return !matches
@@ -149,7 +150,7 @@ func FormatExtensions(extra map[string]any) string {
 	var parts []string
 	for k, v := range extra {
 		if strings.HasPrefix(k, "x-") {
-			parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+			parts = append(parts, k+"="+equalutil.Text(v))
 		}
 	}
 	slices.Sort(parts)

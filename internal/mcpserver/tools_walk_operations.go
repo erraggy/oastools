@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
@@ -258,5 +259,5 @@ func matchExtension(extensions map[string]any, key, value string) bool {
 	if value == "" {
 		return true // existence check
 	}
-	return fmt.Sprintf("%v", val) == value
+	return equalutil.Text(val) == value
 }
