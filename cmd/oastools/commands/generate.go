@@ -104,7 +104,7 @@ func SetupGenerateFlags() (*flag.FlagSet, *GenerateFlags) {
 	fs.BoolVar(&flags.NoSecurity, "no-security", false, "don't generate security helper functions")
 	fs.BoolVar(&flags.OAuth2Flows, "oauth2-flows", false, "generate OAuth2 token flow helpers")
 	fs.BoolVar(&flags.CredentialMgmt, "credential-mgmt", false, "generate credential management interfaces")
-	fs.BoolVar(&flags.SecurityEnforce, "security-enforce", false, "generate security enforcement middleware")
+	fs.BoolVar(&flags.SecurityEnforce, "security-enforce", false, "generate the operations' security requirements and a validator (with --client)")
 	fs.BoolVar(&flags.OIDCDiscovery, "oidc-discovery", false, "generate OpenID Connect discovery client")
 	fs.BoolVar(&flags.NoReadme, "no-readme", false, "don't generate README.md file")
 

@@ -448,25 +448,29 @@ A client and a server have a method for every operation under `paths` whose meth
 | Left out | Reported at |
 |----------|-------------|
 | An entry of `additionalOperations` (OAS 3.2) | `paths./a.additionalOperations.PURGE` |
-| An operation whose `operationId` comes to the Go method name of an earlier one (`get_pet` and `getPet`) | `paths./b.get` |
+| An operation written under a path whose `operationId` comes to the Go method name of an earlier one that is (`get_pet` and `getPet`) | `paths./b.get` |
 | What is behind a path item `$ref` that names another document, no path item under `paths` or `components.pathItems`, or one more than ten path items away | `paths./c` |
 | In a path item a `$ref` names, an operation for a method that is also written beside the `$ref` | `paths./d` |
 
 Generation fails if the client or the split server files hold fewer operations for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
 
-A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. An operation reached from several paths has its `operationId` at the path it is written under, or else at the first of them, by path. At the others it is named after its path, which an info message says:
+A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. An operation behind a `$ref` never takes the method name of one written under `paths`. Where another operation has the name its `operationId` comes to, also when that is the same path item reached from an earlier path, it is named after its path, which an info message says:
 
 ```yaml
 paths:
   /a: {$ref: '#/components/pathItems/Item'}    # client.GetItem
   /b: {$ref: '#/components/pathItems/Item'}    # client.GetB
+  /c: {$ref: '#/components/pathItems/Other'}   # client.GetC
+  /d: {get: {operationId: getOther}}           # client.GetOther
 components:
   pathItems:
     Item:
       get: {operationId: getItem}
+    Other:
+      get: {operationId: get_other}
 ```
 
-The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`.
+The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`. Resolving writes the path item at every path that names it, so for one named twice, as `Item` is above, `ParseResult.Errors` holds a `duplicate operationId` error. `NewRequestBinder` accepts such a result, but the generator refuses it: give the generator the document parsed without that option.
 
 An operation with no `operationId` is named after its method and path. When another operation has that name, it gets a number, which an info message says:
 
@@ -1276,13 +1280,13 @@ func main() {
 ```
 generated/api/
 ├── client.go                 # Core client type and helpers
-├── users_client.go           # Operations tagged "users"
-├── orders_client.go          # Operations tagged "orders"
-├── products_client.go        # Operations tagged "products"
-├── admin_client.go           # Operations tagged "admin"
+├── client_admin.go           # Operations tagged "admin"
+├── client_orders.go          # Operations tagged "orders"
+├── client_products.go        # Operations tagged "products"
+├── client_users.go           # Operations tagged "users"
 ├── types.go                  # Shared types
-├── users_types.go            # Types for users operations
-├── orders_types.go           # Types for orders operations
+├── types_orders.go           # Types for orders operations
+├── types_users.go            # Types for users operations
 ├── security_helpers.go       # Authentication helpers
 └── README.md                 # Usage documentation
 ```

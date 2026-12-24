@@ -163,10 +163,12 @@
 //
 // # Operations
 //
-// A client and a server have a method for each operation under paths, including
-// those behind a local path item $ref. An operation that gets none is reported
-// as a warning, which strict mode fails on. Nothing is generated from the
-// operations under webhooks or in an operation's callbacks, with no warning.
+// A client and a server have a method for each operation under paths whose HTTP
+// method the document's OAS version defines, including those behind a local path
+// item $ref. One of these that gets none is reported as a warning, which strict
+// mode fails on. Nothing is generated from the operations under webhooks or in an
+// operation's callbacks, or for a method the version does not define, such as
+// query in a 3.1 document, with no warning.
 //
 // # README Generation
 //

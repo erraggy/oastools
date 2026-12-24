@@ -1168,7 +1168,7 @@ client_g_2.go        getCherries, getDates
 client_getfigs.go    getFigs
 ```
 
-Every operation of a path under `paths` is generated however the files are split, or named in a warning, which `--strict` fails on. The operations in `callbacks` and `webhooks` get no code and no warning. `Operations:` in the output counts the generated ones. See [File Splitting for Large APIs](packages/generator.md#file-splitting-for-large-apis) for the other names that get a number, and [Which Operations Get Code](packages/generator.md#which-operations-get-code) for the operations that get none.
+Every operation of a path under `paths` whose method the document's OAS version defines is generated however the files are split, or named in a warning, which `--strict` fails on. One the version does not define, such as `query` in a 3.1 document, gets no code and no warning: `oastools validate` reports it. The operations in `callbacks` and `webhooks` get no code and no warning. `Operations:` in the output counts the generated ones. See [File Splitting for Large APIs](packages/generator.md#file-splitting-for-large-apis) for the other names that get a number, and [Which Operations Get Code](packages/generator.md#which-operations-get-code) for the operations that get none.
 
 The command deletes no files. When the output directory holds files of an earlier run, delete its `client_*.go`, `server_*.go`, `types_*.go`, `oauth2_*.go` and `security_enforce_*.go` first: a file whose name has changed since, such as `client_linux.go`, which is now `client_linux_2.go`, would declare the same methods twice.
 
