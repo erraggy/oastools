@@ -7,12 +7,13 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
+
+	"github.com/erraggy/oastools/internal/maputil"
 )
 
 // JSONShape returns v as the type a JSON decoder would give back for it, so that
@@ -593,7 +594,7 @@ func appendJSONKey(key []byte, v any, t trail) (out []byte, ok bool) {
 			return key, false
 		}
 		key = append(key, '{')
-		for _, name := range slices.Sorted(maps.Keys(x)) {
+		for _, name := range maputil.SortedKeys(x) {
 			key = append(strconv.AppendQuote(key, name), ':')
 			if key, ok = appendJSONKey(key, x[name], t); !ok {
 				return key, false
