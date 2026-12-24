@@ -768,6 +768,30 @@ func TestJSONNumberWholeInAnySpellingIsExact(t *testing.T) {
 	}
 }
 
+// An exclusive bound a schema built in Go holds as a json.Number with no reading
+// decides nothing, so it is reported and not passed over.
+func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
+	v := NewSchemaValidator()
+	for _, text := range []string{"1.00000000000000000001", "1e400", "abc"} {
+		bound := json.Number(text)
+		for name, schema := range map[string]*parser.Schema{
+			"exclusiveMaximum": {ExclusiveMaximum: bound},
+			"exclusiveMinimum": {ExclusiveMinimum: bound},
+		} {
+			for _, value := range []any{2, 0.5, json.Number("-3")} {
+				errs := v.Validate(value, schema, "v")
+				require.Len(t, errs, 1, "%s %s", name, text)
+				assert.Equal(t, name+" "+strconv.Quote(text)+" cannot be read as a number", errs[0].Message)
+			}
+			assert.Empty(t, v.Validate("a string", schema, "v"), "a bound says nothing of a string")
+		}
+	}
+	// One with a reading is the bound, exactly.
+	past := &parser.Schema{ExclusiveMaximum: json.Number("9007199254740993.0")}
+	assert.Empty(t, v.Validate(uint64(9007199254740992), past, "v"))
+	assert.Len(t, v.Validate(uint64(9007199254740993), past, "v"), 1)
+}
+
 // A json.Number whose rounding keeps a fraction a fraction is the float64 a
 // decoder gives for the same text.
 func TestJSONNumberRoundedLikeADecoder(t *testing.T) {

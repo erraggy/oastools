@@ -151,6 +151,18 @@ func (v *SchemaValidator) validate(data any, schema *parser.Schema, path string)
 	return errors
 }
 
+// unreadBound reports an exclusive bound that a schema built in Go holds as a
+// json.Number no number is read from. Such a bound orders against nothing, so
+// passed over it would admit every value. The text is the schema's, not a
+// value's, so it is named whatever the redaction.
+func unreadBound(keyword string, bound any) (message string, unread bool) {
+	n, spelled := bound.(json.Number)
+	if !spelled || equalutil.ExactNumber(n) != nil {
+		return "", false
+	}
+	return keyword + " " + strconv.Quote(string(n)) + " cannot be read as a number", true
+}
+
 // unreadNumberMessage says why a json.Number was not validated, naming it
 // unless values are redacted.
 func (v *SchemaValidator) unreadNumberMessage(n json.Number) string {
@@ -324,7 +336,9 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// form, which qualifies minimum or maximum instead, is no number, so it
 	// orders nothing here.
 	if schema.ExclusiveMinimum != nil {
-		if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
+		if message, unread := unreadBound("exclusiveMinimum", schema.ExclusiveMinimum); unread {
+			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityError})
+		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
 				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), schema.ExclusiveMinimum),
@@ -333,7 +347,9 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 		}
 	}
 	if schema.ExclusiveMaximum != nil {
-		if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
+		if message, unread := unreadBound("exclusiveMaximum", schema.ExclusiveMaximum); unread {
+			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityError})
+		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
 				Message:  fmt.Sprintf("value%s must be less than %v", shown(), schema.ExclusiveMaximum),
