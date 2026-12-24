@@ -84,9 +84,9 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 //
 //	(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()
 //
-// Calling yaml.Marshal on a document instead can write a string of several
-// lines whose text begins with a space or a tab so that it is refused or read
-// back as another string, and returns no error when it does.
+// Calling yaml.Marshal on a document instead can write a string that holds a
+// line break, and whose text begins with a space or a tab, so that it is refused
+// or read back as another string, and returns no error when it does.
 //
 // Example:
 //

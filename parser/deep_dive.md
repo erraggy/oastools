@@ -832,7 +832,7 @@ This ensures deterministic output in all cases, just without preserving the orig
 
 ### Text With an Indented First Line
 
-`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. A string of several lines whose text begins with a space or a tab needs its indentation width in the header of the block:
+`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. Most strings that hold a line break are written as a block, and one whose text begins with a space or a tab needs its indentation width in the header of the block:
 
 ```yaml
 description: |4-
@@ -852,9 +852,9 @@ info:
   x-quoted: "\ttext"
 ```
 
-The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break, and states the width for one of several lines that needs it.
+The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
 
-`yaml.Marshal` writes a string of one line, such as `"\ttext"`, in quotes, which is read back. On a document, or on any object of one, it can write a string of several lines without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
+`yaml.Marshal` writes such a string in quotes when it holds no line break, as `"\ttext"`, which is read back. On a document, or on any object of one, it can write a string that holds a line break without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
 
 ```go
 op := &parser.Operation{

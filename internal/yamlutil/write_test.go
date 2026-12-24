@@ -308,6 +308,9 @@ func TestMarshalStatesTheIndent(t *testing.T) {
     ` + "\t" + `
     b
 `},
+		{"one line that ends in a break", map[string]any{"a": "\ttext\n"}, `a: |4
+    ` + "\t" + `text
+`},
 		{"a line break before an indented line", map[string]any{"a": "\n  b\nc\n"}, `a: |4
 
       b
