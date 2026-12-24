@@ -1160,7 +1160,7 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 | `--no-split-by-tag` | Disable splitting files by operation tag (splitting is enabled by default) |
 | `--no-split-by-path` | Disable splitting files by path prefix (splitting is enabled by default) |
 
-A document over a limit is split by tag, then by first path segment, and when that gives only one group, into chunks of at most `--max-ops-per-file` operations ordered by operationId. The file of a tag or a path segment holds all of its operations, however many. A chunk is named after the first letters of its first and last operationId, and a name already taken gets a number. Five operations `getApples` to `getFigs` under `/v1` with `--max-ops-per-file 2` give:
+A document over a limit is split by tag, then by first path segment, and when that gives only one group, into chunks of at most `--max-ops-per-file` operations ordered by operationId. The file of a tag or a path segment holds all of its operations, however many. A chunk is named after the first letters of its first and last operationId, or `misc` when neither is a letter from a to z or a digit, and a name already taken gets a number. Five operations `getApples` to `getFigs` under `/v1` with `--max-ops-per-file 2` give:
 
 ```text
 client_g.go          getApples, getBananas

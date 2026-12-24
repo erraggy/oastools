@@ -464,8 +464,8 @@ func (fs *FileSplitter) getGroupNameFromOps(ops []*splitOperation) string {
 	}
 
 	// Use first letter range (e.g., "a_m" for operations starting with a-m)
-	first := strings.ToLower(ops[0].OperationID[:1])
-	last := strings.ToLower(ops[len(ops)-1].OperationID[:1])
+	first := strings.ToLower(firstCharacter(ops[0].OperationID))
+	last := strings.ToLower(firstCharacter(ops[len(ops)-1].OperationID))
 
 	if first == last {
 		return first

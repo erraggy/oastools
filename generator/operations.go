@@ -3,10 +3,10 @@ package generator
 import (
 	"fmt"
 	"iter"
-	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -39,7 +39,8 @@ type documentOperation struct {
 	custom bool
 
 	// misplaced is true for a custom entry named after a method that has a field
-	// of its own on the path item, which the specification does not allow.
+	// of its own on the path item, compared ignoring case, which the
+	// specification does not allow.
 	misplaced bool
 
 	// duplicate is true when the operationId of an operation written under a path
@@ -132,7 +133,8 @@ func documentOperations(paths parser.Paths, version parser.OASVersion, behindRef
 			continue
 		}
 		for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
-			add(method, item.AdditionalOperations[method], true, slices.Contains(httpMethods, method))
+			_, misplaced := httputil.FixedFieldMethod(method)
+			add(method, item.AdditionalOperations[method], true, misplaced)
 		}
 	}
 	list.assignMethodNames()

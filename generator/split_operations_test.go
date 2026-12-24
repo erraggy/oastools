@@ -311,6 +311,29 @@ components:
 		assert.Contains(t, files["client_g_2.go"], "// This file contains g_2 operations.")
 	})
 
+	t.Run("a chunk is named after whole letters", func(t *testing.T) {
+		result := generateFromSpec(t, `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /v1/a:
+    get: {operationId: _alpha, responses: {"204": {description: ok}}}
+  /v1/b:
+    get: {operationId: _beta, responses: {"204": {description: ok}}}
+  /v1/c:
+    get: {operationId: Élan, responses: {"204": {description: ok}}}
+  /v1/d:
+    get: {operationId: Öffnen, responses: {"204": {description: ok}}}
+`, WithClient(true), WithReadme(true), WithMaxOperationsPerFile(2))
+		assert.Equal(t, []string{"client_misc.go", "client_misc_2.go"}, goFileNames(result, "client_"))
+		files := goFiles(result)
+		assert.Contains(t, files["client_misc.go"], "// This file contains _ operations.")
+		assert.Contains(t, files["client_misc_2.go"], "// This file contains é_ö operations.")
+		for _, file := range result.Files {
+			assert.NotContains(t, string(file.Content), "\uFFFD", file.Name)
+		}
+	})
+
 	t.Run("chunks are in the order of their names", func(t *testing.T) {
 		result := generateFromSpec(t, `
 openapi: 3.0.3
@@ -424,6 +447,7 @@ func TestOperationsLeftOutAreReported(t *testing.T) {
 			Get: &parser.Operation{OperationID: "getA"},
 			AdditionalOperations: map[string]*parser.Operation{
 				"get": {OperationID: "other"}, "post": {OperationID: "postA"}, "blank": nil,
+				"DELETE": {OperationID: "deleteA"}, "Trace": {OperationID: "traceA"},
 			},
 		}}}
 		for _, version := range []parser.OASVersion{parser.OASVersion320, parser.OASVersion310} {
@@ -434,6 +458,8 @@ func TestOperationsLeftOutAreReported(t *testing.T) {
 			var want []string
 			if version == parser.OASVersion320 {
 				want = []string{
+					"warning paths./a.additionalOperations.DELETE: additionalOperations cannot hold DELETE, which is a field of the path item: no code is generated for the operation",
+					"warning paths./a.additionalOperations.Trace: additionalOperations cannot hold Trace, which is a field of the path item: no code is generated for the operation",
 					"warning paths./a.additionalOperations.get: additionalOperations cannot hold get, which is a field of the path item: no code is generated for the operation",
 					"warning paths./a.additionalOperations.post: additionalOperations cannot hold post, which is a field of the path item: no code is generated for the operation",
 				}
@@ -510,6 +536,20 @@ func TestLostOperationsAreAnError(t *testing.T) {
 			require.EqualError(t, cg.generateServer(), "generated 5 server request type(s) for 6 operation(s)")
 		})
 	}
+}
+
+// An operation reported as failed is not also an operation that was lost.
+func TestFailedOperationsAreNotLost(t *testing.T) {
+	b := &baseCodeGenerator{
+		operations: documentOperations(parser.Paths{"/a": &parser.PathItem{
+			Get:  &parser.Operation{OperationID: "getA"},
+			Post: &parser.Operation{OperationID: "postA"},
+		}}, parser.OASVersion300, nil),
+		result: &GenerateResult{GeneratedOperations: 1},
+	}
+	require.EqualError(t, b.checkClientOperations(), "generated 1 client method(s) for 2 operation(s)")
+	b.failedOperations = 1
+	require.NoError(t, b.checkClientOperations())
 }
 
 // A document built in Go may leave its version to the parse result.

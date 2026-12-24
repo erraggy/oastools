@@ -46,8 +46,11 @@ paths:
 	addIssue := func(location, _ string, _ Severity) { locations = append(locations, location) }
 	fail := func(_, _, _ string, _ *parser.Operation) (string, error) { return "", errors.New("boom") }
 
-	generateGroupClientMethods(&bytes.Buffer{}, group, mapping, &GenerateResult{}, addIssue, fail)
+	result := &GenerateResult{}
+	failed := generateGroupClientMethods(&bytes.Buffer{}, group, mapping, result, addIssue, fail)
 
+	assert.Equal(t, 2, failed)
+	assert.Zero(t, result.GeneratedOperations)
 	assert.ElementsMatch(t, []string{
 		"paths./items.get",
 		"paths./items.additionalOperations.PURGE",
