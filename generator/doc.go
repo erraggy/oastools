@@ -147,11 +147,14 @@
 //	)
 //
 // File splitting options:
-//   - WithMaxLinesPerFile(n): Maximum lines per generated file (default: 2000)
-//   - WithMaxTypesPerFile(n): Maximum types per file (default: 200)
-//   - WithMaxOperationsPerFile(n): Maximum operations per file (default: 100)
+//   - WithMaxLinesPerFile(n): Split over this many estimated lines (default: 2000)
+//   - WithMaxTypesPerFile(n): Split over this many schemas (default: 200)
+//   - WithMaxOperationsPerFile(n): Split over this many operations (default: 100)
 //   - WithSplitByTag(bool): Split by operation tags (default: true)
 //   - WithSplitByPathPrefix(bool): Split by path prefix (default: true)
+//
+// The limits are for the whole document and decide whether it is split. The files
+// of a tag or a path prefix hold all of its operations, however many.
 //
 // When neither tags nor path prefixes give more than one group, the operations
 // are split into chunks ordered by operationId, each named after the first

@@ -87,12 +87,12 @@ The generator provides configuration options to intelligently split the generate
 
 **Available Splitting Strategies:**
 
-- **[`WithSplitByTag(true)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Splits the generated operations into separate files based on their operation tags (e.g., `users.go`, `products.go`).
-- **[`WithMaxLinesPerFile(2000)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Automatically splits a file once it exceeds a specified line count, providing a fallback for untagged operations.
+- **[`WithSplitByTag(true)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Splits the generated operations into separate files based on their operation tags (e.g., `client_users.go`, `client_products.go`).
+- **[`WithMaxLinesPerFile(2000)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Splits the output of a document whose code is estimated at more lines than this. When the tags give only one group, the operations are split by the first segment of their path, or else into chunks ordered by operationId.
 
 **Why It Matters**
 
-This is more than a quality-of-life feature; it's critical for team scalability. A single, massive generated file is a notorious source of merge conflicts and a bottleneck for parallel development. By splitting files based on tags, `oastools` aligns the generated codebase with the API's feature domains. This allows different teams or developers to work on separate parts of the client (e.g., the "users" team in `users.go`, the "products" team in `products.go`) without collision, a profound benefit for large projects.
+This is more than a quality-of-life feature; it's critical for team scalability. A single, massive generated file is a notorious source of merge conflicts and a bottleneck for parallel development. By splitting files based on tags, `oastools` aligns the generated codebase with the API's feature domains. This allows different teams or developers to work on separate parts of the client (e.g., the "users" team in `client_users.go`, the "products" team in `client_products.go`) without collision, a profound benefit for large projects.
 
 ### Conclusion
 

@@ -1154,13 +1154,13 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 
 | Flag | Description |
 |------|-------------|
-| `--max-lines-per-file int` | Maximum lines per generated file (default: 2000) |
-| `--max-types-per-file int` | Maximum types per generated file (default: 200) |
-| `--max-ops-per-file int` | Maximum operations per generated file (default: 100) |
+| `--max-lines-per-file int` | Split the output of a document estimated at more lines than this: 30 for each operation and 15 for each schema (default: 2000) |
+| `--max-types-per-file int` | Split the output of a document with more schemas than this (default: 200) |
+| `--max-ops-per-file int` | Split the output of a document with more operations than this (default: 100) |
 | `--no-split-by-tag` | Disable splitting files by operation tag (splitting is enabled by default) |
 | `--no-split-by-path` | Disable splitting files by path prefix (splitting is enabled by default) |
 
-A document over a limit is split by tag, then by first path segment, and when that gives only one group, into chunks of operations ordered by operationId. A chunk is named after the first letters of its first and last operationId, and a name already taken gets a number. Five operations `getApples` to `getFigs` under `/v1` with `--max-ops-per-file 2` give:
+A document over a limit is split by tag, then by first path segment, and when that gives only one group, into chunks of at most `--max-ops-per-file` operations ordered by operationId. The file of a tag or a path segment holds all of its operations, however many. A chunk is named after the first letters of its first and last operationId, and a name already taken gets a number. Five operations `getApples` to `getFigs` under `/v1` with `--max-ops-per-file 2` give:
 
 ```text
 client_g.go          getApples, getBananas

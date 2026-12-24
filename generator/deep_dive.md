@@ -407,7 +407,7 @@ See also: [File splitting example](https://pkg.go.dev/github.com/erraggy/oastool
 
 Large API specifications like Microsoft Graph or Stripe can produce thousands of lines of generated code. The generator automatically splits output across multiple files based on configurable thresholds and grouping strategies.
 
-A document over one of the limits is split by the first of these that gives more than one group:
+The limits are compared with the whole document: its operations, its schemas, and its lines, estimated at 30 for each operation and 15 for each schema. A document over one of them is split by the first of these that gives more than one group:
 
 1. The first tag of each operation. An operation with no tag is in the group `default`.
 2. The first path segment. A path that starts with a parameter is in the group `default`.
@@ -1254,9 +1254,9 @@ func main() {
         generator.WithClient(true),
         
         // File splitting configuration
-        generator.WithMaxLinesPerFile(2000),      // Split at 2000 lines
-        generator.WithMaxTypesPerFile(200),       // Max 200 types per file
-        generator.WithMaxOperationsPerFile(100),  // Max 100 operations per file
+        generator.WithMaxLinesPerFile(2000),      // Split over 2000 estimated lines
+        generator.WithMaxTypesPerFile(200),       // Split over 200 schemas
+        generator.WithMaxOperationsPerFile(100),  // Split over 100 operations
         generator.WithSplitByTag(true),           // Group by operation tags
         generator.WithSplitByPathPrefix(true),    // Fallback: group by path prefix
     )
@@ -1331,7 +1331,8 @@ type SecurityRequirement struct {
     Scopes []string
 }
 
-// OperationSecurity maps the name of each operation's Go method to its security requirements.
+// OperationSecurity maps the name of each operation's Go method to its security
+// requirements.
 var OperationSecurity = map[string][]SecurityRequirement{
     "AdminAction": {{Scheme: "bearerAuth", Scopes: []string{"admin"}}},
     "CreateUser":  {{Scheme: "bearerAuth", Scopes: []string{"write"}}},
@@ -1342,8 +1343,9 @@ var OperationSecurity = map[string][]SecurityRequirement{
 func (v *SecurityValidator) ConfigureScheme(scheme string, scopes ...string)
 
 // ValidateOperation returns an error when none of the schemes listed for an
-// operation is configured with the scopes it needs.
-func (v *SecurityValidator) ValidateOperation(operationID string) error
+// operation is configured with the scopes it needs. It returns nil for a name
+// that is not a key of OperationSecurity.
+func (v *SecurityValidator) ValidateOperation(methodName string) error
 ```
 
 One configured scheme is enough for `ValidateOperation`, also where the document requires two together:
@@ -1518,7 +1520,7 @@ type Generator struct {
 | `WithCredentialMgmt(bool)` | Enable credential management |
 | `WithSecurityEnforce(bool)` | Enable security enforcement |
 | `WithOIDCDiscovery(bool)` | Enable OIDC discovery client |
-| `WithMaxLinesPerFile(int)` | File splitting threshold |
+| `WithMaxLinesPerFile(int)` | Estimated lines over which the output is split |
 | `WithSplitByTag(bool)` | Group operations by tag |
 | `WithReadme(bool)` | Generate README.md |
 | `WithServerResponses(bool)` | Generate typed response writers |

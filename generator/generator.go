@@ -127,16 +127,20 @@ type Generator struct {
 
 	// File splitting options for large APIs
 
-	// MaxLinesPerFile is the maximum lines per generated file before splitting.
-	// When exceeded, files are split by tag or path prefix.
+	// MaxLinesPerFile is the number of lines a document's code may be estimated
+	// at, 30 for each operation and 15 for each schema, before it is split into
+	// several files. A file can still be longer.
 	// Default: 2000, 0 = no limit
 	MaxLinesPerFile int
 
-	// MaxTypesPerFile is the maximum types per generated file before splitting.
+	// MaxTypesPerFile is the number of schemas a document may have before its
+	// code is split into several files.
 	// Default: 200, 0 = no limit
 	MaxTypesPerFile int
 
-	// MaxOperationsPerFile is the maximum operations per generated file before splitting.
+	// MaxOperationsPerFile is the number of operations a document may have before
+	// its code is split into several files, and the most in a file when they are
+	// split by operationId.
 	// Default: 100, 0 = no limit
 	MaxOperationsPerFile int
 
@@ -536,8 +540,9 @@ func WithUserAgent(ua string) Option {
 
 // File splitting options
 
-// WithMaxLinesPerFile sets the maximum lines per generated file before splitting.
-// When exceeded, files are split by tag or path prefix.
+// WithMaxLinesPerFile sets the number of lines a document's code may be estimated
+// at, 30 for each operation and 15 for each schema, before it is split into
+// several files. A file can still be longer.
 // Default: 2000, 0 = no limit
 func WithMaxLinesPerFile(n int) Option {
 	return func(cfg *generateConfig) error {
@@ -549,7 +554,8 @@ func WithMaxLinesPerFile(n int) Option {
 	}
 }
 
-// WithMaxTypesPerFile sets the maximum types per generated file before splitting.
+// WithMaxTypesPerFile sets the number of schemas a document may have before its
+// code is split into several files.
 // Default: 200, 0 = no limit
 func WithMaxTypesPerFile(n int) Option {
 	return func(cfg *generateConfig) error {
@@ -561,7 +567,9 @@ func WithMaxTypesPerFile(n int) Option {
 	}
 }
 
-// WithMaxOperationsPerFile sets the maximum operations per generated file before splitting.
+// WithMaxOperationsPerFile sets the number of operations a document may have
+// before its code is split into several files, and the most in a file when they are
+// split by operationId.
 // Default: 100, 0 = no limit
 func WithMaxOperationsPerFile(n int) Option {
 	return func(cfg *generateConfig) error {

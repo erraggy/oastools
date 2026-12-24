@@ -109,9 +109,9 @@ func SetupGenerateFlags() (*flag.FlagSet, *GenerateFlags) {
 	fs.BoolVar(&flags.NoReadme, "no-readme", false, "don't generate README.md file")
 
 	// File splitting flags
-	fs.IntVar(&flags.MaxLinesPerFile, "max-lines-per-file", 2000, "maximum lines per generated file (0 = no limit)")
-	fs.IntVar(&flags.MaxTypesPerFile, "max-types-per-file", 200, "maximum types per generated file (0 = no limit)")
-	fs.IntVar(&flags.MaxOpsPerFile, "max-ops-per-file", 100, "maximum operations per generated file (0 = no limit)")
+	fs.IntVar(&flags.MaxLinesPerFile, "max-lines-per-file", 2000, "split the output of a document estimated at more lines than this (0 = no limit)")
+	fs.IntVar(&flags.MaxTypesPerFile, "max-types-per-file", 200, "split the output of a document with more schemas than this (0 = no limit)")
+	fs.IntVar(&flags.MaxOpsPerFile, "max-ops-per-file", 100, "split the output of a document with more operations than this (0 = no limit)")
 	fs.BoolVar(&flags.NoSplitByTag, "no-split-by-tag", false, "don't split files by operation tag")
 	fs.BoolVar(&flags.NoSplitByPath, "no-split-by-path", false, "don't split files by path prefix")
 
