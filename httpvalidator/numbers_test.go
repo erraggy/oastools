@@ -808,11 +808,31 @@ func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
 		},
 		"oneOf, its branch fails a bound that is read": {
 			&parser.Schema{OneOf: []*parser.Schema{{Maximum: floatPtr(0), ExclusiveMaximum: json.Number("1e400")}, {}}},
-			[]string{message},
+			[]string{},
 		},
-		"anyOf": {
+		"oneOf, two branches with it": {
+			&parser.Schema{OneOf: []*parser.Schema{unread, unread}},
+			[]string{message, "value matches 2 oneOf schemas, expected exactly 1"},
+		},
+		"anyOf, no other branch matches": {
 			&parser.Schema{AnyOf: []*parser.Schema{unread, {Type: "string"}}},
 			[]string{message},
+		},
+		"anyOf, a later branch matches whole": {
+			&parser.Schema{AnyOf: []*parser.Schema{unread, {}}},
+			[]string{},
+		},
+		"anyOf, an earlier branch matches whole": {
+			&parser.Schema{AnyOf: []*parser.Schema{{}, unread}},
+			[]string{},
+		},
+		"anyOf, two bounds and no branch whole": {
+			&parser.Schema{AnyOf: []*parser.Schema{unread, {ExclusiveMinimum: json.Number("abc")}}},
+			[]string{`exclusiveMaximum "1e400" cannot be read as a number`, `exclusiveMinimum "abc" cannot be read as a number`},
+		},
+		"anyOf, its branch fails a bound that is read": {
+			&parser.Schema{AnyOf: []*parser.Schema{{Maximum: floatPtr(0), ExclusiveMaximum: json.Number("1e400")}}},
+			[]string{"value does not match any of the anyOf schemas"},
 		},
 		"anyOf inside oneOf": {
 			&parser.Schema{OneOf: []*parser.Schema{{AnyOf: []*parser.Schema{{Type: "string"}, unread}}, {Type: "string"}}},
@@ -830,9 +850,6 @@ func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
 		}
 		assert.Equal(t, tt.want, messages, name)
 	}
-	// A branch never tried reports nothing, and a mismatch stays a mismatch.
-	assert.Empty(t, v.Validate(1, &parser.Schema{AnyOf: []*parser.Schema{{}, unread}}, "v"))
-	assert.Empty(t, v.Validate(1, &parser.Schema{OneOf: []*parser.Schema{{Type: "string"}, {}}}, "v"))
 
 	// One with a reading is the bound, exactly.
 	past := &parser.Schema{ExclusiveMaximum: json.Number("9007199254740993.0")}

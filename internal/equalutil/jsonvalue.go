@@ -438,7 +438,8 @@ func significand(text string) (digits string, point int, far bool) {
 // holds. at is the map keys and the indexes leading to it, and the one returned
 // is the first by index and by key in sorted order, each slice and map being
 // walked where it is first met. Only a map no decoder gives has no such order:
-// one keyed by pointers, or by two keys of one type that print alike.
+// one keyed by pointers, or by two keys of one type that are written and
+// printed alike.
 func UnreadNumber(v any) (n json.Number, at []any, found bool) {
 	var search unreadSearch
 	if _, found = search.find(v, 0); !found {
@@ -490,6 +491,17 @@ func (s *unreadSearch) enter(v any, length, depth int) bool {
 	}
 	s.seen[id] = struct{}{}
 	return true
+}
+
+// writtenName is jsonName, except that a key whose MarshalText panics has no
+// written name, as fmt gives it a printed one all the same.
+func writtenName(key reflect.Value) (name string, ok bool) {
+	defer func() {
+		if recover() != nil {
+			name, ok = "", false
+		}
+	}()
+	return jsonName(key)
 }
 
 // mayHoldNumber reports whether a member of type t can be or hold a json.Number,
@@ -591,8 +603,8 @@ func (s *unreadSearch) find(v any, depth int) (json.Number, bool) {
 		return "", false
 	}
 	type member struct {
-		key, kind string
-		value     any
+		key, kind, printed string
+		value              any
 	}
 	var sorted []member
 	for members.Next() {
@@ -602,20 +614,20 @@ func (s *unreadSearch) find(v any, depth int) (json.Number, bool) {
 		}
 		// The key is named as JSON writes it where it can be written, since
 		// fmt asks a String method that may say something else.
-		name, kind := "<nil>", ""
+		name, kind, printed := "<nil>", "", "<nil>"
 		if key.IsValid() {
-			kind = key.Type().String()
-			if written, ok := jsonName(key); ok {
+			kind, printed = key.Type().String(), fmt.Sprint(key)
+			name = printed
+			if written, ok := writtenName(key); ok {
 				name = written
-			} else {
-				name = fmt.Sprint(key)
 			}
 		}
-		sorted = append(sorted, member{key: name, kind: kind, value: members.Value().Interface()})
+		sorted = append(sorted, member{key: name, kind: kind, printed: printed, value: members.Value().Interface()})
 	}
-	// Keys of two types can print alike, so the type breaks the tie.
+	// Keys of two types can be written alike, and two keys of one type can
+	// too, so the type and then what fmt prints break the tie.
 	slices.SortStableFunc(sorted, func(a, b member) int {
-		return cmp.Or(strings.Compare(a.key, b.key), strings.Compare(a.kind, b.kind))
+		return cmp.Or(strings.Compare(a.key, b.key), strings.Compare(a.kind, b.kind), strings.Compare(a.printed, b.printed))
 	})
 	for _, m := range sorted {
 		if n, found := s.step(-1, m.key, m.value, depth+1); found {

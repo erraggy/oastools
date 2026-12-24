@@ -563,17 +563,31 @@ func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path str
 	}}
 }
 
-// unapplied returns the errors of a branch that say a keyword of its schema
-// could not be applied (see unreadBound), and whether the branch matches with
-// that keyword left out. allOf, anyOf and oneOf report these errors beside
-// their own verdict, which they reach from what could be applied.
+// unapplied reports whether a branch matches once the keywords that could not
+// be applied are left out (see unreadBound), and returns the errors that name
+// those keywords. A composition counts such a branch as matching and reports
+// the errors beside its verdict, since the verdict rests on them. A branch that
+// fails some other keyword fails either way, and its errors are not returned.
 func unapplied(branch []ValidationError) (critical []ValidationError, matches bool) {
 	for _, e := range branch {
-		if e.Severity == SeverityCritical {
-			critical = append(critical, e)
+		if e.Severity != SeverityCritical {
+			return nil, false
 		}
 	}
-	return critical, len(critical) == len(branch)
+	return branch, true
+}
+
+// appendNew appends each of more that errors does not hold yet, so that two
+// branches naming one keyword at one path report it once.
+func appendNew(errors, more []ValidationError) []ValidationError {
+	for _, e := range more {
+		if !slices.ContainsFunc(errors, func(held ValidationError) bool {
+			return held.Path == e.Path && held.Message == e.Message && held.Severity == e.Severity
+		}) {
+			errors = append(errors, e)
+		}
+	}
+	return errors
 }
 
 // validateComposition validates allOf, anyOf, oneOf.
@@ -597,15 +611,23 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 
 	// anyOf - at least one schema must match
 	if anyOf := schemautil.Members(schema.AnyOf); len(anyOf) > 0 {
+		// A branch that matches with nothing left out settles it, whatever came
+		// before, so the order of the branches does not decide what is reported.
 		matched := false
+		var leftOut []ValidationError
 		for _, subSchema := range anyOf {
 			critical, matches := unapplied(v.validate(data, subSchema, path))
-			errors = append(errors, critical...)
-			if matches {
-				matched = true
+			if !matches {
+				continue
+			}
+			matched = true
+			if len(critical) == 0 {
+				leftOut = nil
 				break
 			}
+			leftOut = appendNew(leftOut, critical)
 		}
+		errors = append(errors, leftOut...)
 		if !matched {
 			errors = append(errors, ValidationError{
 				Path:     path,
@@ -620,7 +642,7 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 		matchCount := 0
 		for _, subSchema := range oneOf {
 			critical, matches := unapplied(v.validate(data, subSchema, path))
-			errors = append(errors, critical...)
+			errors = appendNew(errors, critical)
 			if matches {
 				matchCount++
 			}

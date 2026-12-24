@@ -157,6 +157,16 @@ type aliased string
 
 func (aliased) String() string { return "alias" }
 
+// sameText is a map key that every value of writes as one text.
+type sameText struct{ N int }
+
+func (sameText) MarshalText() ([]byte, error) { return []byte("same"), nil }
+
+// panics is a map key that cannot be written.
+type panics struct{}
+
+func (panics) MarshalText() ([]byte, error) { panic("no text") }
+
 // UnreadNumber finds one at any depth of the plain containers, the same one on
 // every run, and ends on a value that reaches itself.
 func TestUnreadNumber(t *testing.T) {
@@ -248,6 +258,17 @@ func TestUnreadNumber(t *testing.T) {
 	assert.Equal(t, []any{"actual"}, at)
 	_, at, _ = UnreadNumber(map[any]any{nil: json.Number("1e400")})
 	assert.Equal(t, []any{"<nil>"}, at)
+
+	// Two keys written alike are told apart by how they print, and a key whose
+	// MarshalText panics is named as it prints.
+	for range 50 {
+		n, _, found = UnreadNumber(map[sameText]any{{2}: json.Number("1e401"), {1}: json.Number("1e400")})
+		require.True(t, found)
+		assert.Equal(t, json.Number("1e400"), n)
+	}
+	_, at, found = UnreadNumber(map[panics]any{{}: json.Number("1e400")})
+	assert.True(t, found)
+	assert.Equal(t, []any{"{}"}, at)
 
 	// Containers of other types are walked too, a map's keys in sorted order.
 	typed := map[string][]json.Number{"b": {"1", "1e-400"}, "a": {"1", "2"}, "c": {"x"}}
