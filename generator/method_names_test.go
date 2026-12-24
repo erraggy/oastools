@@ -304,11 +304,11 @@ func TestMethodNamesAreTheSameOnEveryRun(t *testing.T) {
 		outcomes := make(map[string]int)
 		for range 50 {
 			b := baseCodeGenerator{g: New(), result: &GenerateResult{}}
-			view, behindRef := withPathItemRefs(*parsed, b.addIssue)
+			view, behind := withPathItemRefs(*parsed, b.addIssue)
 			if doc, ok := view.OAS2Document(); ok {
-				b.operations = documentOperations(doc.Paths, parser.OASVersion20, behindRef)
+				b.operations = documentOperations(doc.Paths, parser.OASVersion20, behind.operations)
 			} else if doc, ok := view.OAS3Document(); ok {
-				b.operations = documentOperations(doc.Paths, doc.OASVersion, behindRef)
+				b.operations = documentOperations(doc.Paths, doc.OASVersion, behind.operations)
 			}
 			require.NotEmpty(t, b.operations)
 			b.reportOperations()

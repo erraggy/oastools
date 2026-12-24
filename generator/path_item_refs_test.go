@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -310,12 +311,27 @@ components:
 `,
 			[]string{
 				`warning paths./a: get is written both beside a path item $ref and in the path item "#/components/pathItems/A" names: the one beside the $ref is used`,
-				`warning paths./a: parameters is written both beside a path item $ref and in the path item "#/components/pathItems/A" names: the one beside the $ref is used`,
+				`warning paths./a: parameters is written both beside a path item $ref and in the path item "#/components/pathItems/A" names: the lists are merged, and the one beside the $ref is used for a parameter in both`,
 				`warning paths./a: additionalOperations.PURGE is written both beside a path item $ref and in the path item "#/components/pathItems/A" names: the one beside the $ref is used`,
 				`warning paths./a.additionalOperations.COPY: custom method COPY is not supported: no code is generated for the operation`,
 				`warning paths./a.additionalOperations.PURGE: custom method PURGE is not supported: no code is generated for the operation`,
 			},
 			[]string{"Beside"}},
+		{"parameters in two path items of a chain", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/components/pathItems/A'}
+components:
+  pathItems:
+    A:
+      $ref: '#/components/pathItems/B'
+      parameters: [{name: q, in: query, schema: {type: string}}]
+    B:
+      parameters: [{name: r, in: query, schema: {type: string}}]
+      get: {operationId: getA,` + tail,
+			[]string{`warning paths./a: parameters is written both beside a path item $ref and in the path item "#/components/pathItems/B" names: the lists are merged, and the one beside the $ref is used for a parameter in both`},
+			[]string{"GetA"}},
 		{"custom methods on both sides in 3.1, which has none", `
 openapi: 3.1.0
 info: {title: T, version: "1"}
@@ -344,8 +360,8 @@ components:
 	}
 }
 
-// An empty parameters list beside a $ref is a list the author wrote, so it is
-// used and the other reported. One left out takes the target's.
+// An empty parameters list beside a $ref adds nothing to the target's, and is
+// reported as any list written there is. One left out is not.
 func TestPathItemRefParametersWrittenEmpty(t *testing.T) {
 	tests := []struct {
 		name, spec string
@@ -365,8 +381,8 @@ components:
       parameters: [{name: q, in: query, schema: {type: string}}]
       get: {operationId: getA, responses: {"204": {description: ok}}}
 `,
-			[]string{`warning paths./a: parameters is written both beside a path item $ref and in the path item "#/components/pathItems/A" names: the one beside the $ref is used`},
-			"GetA(ctx context.Context) ("},
+			[]string{`warning paths./a: parameters is written both beside a path item $ref and in the path item "#/components/pathItems/A" names: the lists are merged, and the one beside the $ref is used for a parameter in both`},
+			"GetA(ctx context.Context, params *GetAParams) ("},
 		{"left out", `
 openapi: 3.1.0
 info: {title: T, version: "1"}
@@ -401,6 +417,263 @@ components:
 			result := generateFromSpec(t, tt.spec, WithClient(true))
 			assert.Equal(t, tt.issues, issueLines(result))
 			assert.Contains(t, goFiles(result)["client.go"], tt.method)
+		})
+	}
+}
+
+// mergedParamsSpecs holds, for each version, a path with parameters beside its
+// $ref and in the path items the $ref leads to. Each operation takes id, limit
+// as an integer, q, page and X-One.
+var mergedParamsSpecs = map[string]string{
+	"2.0": `
+swagger: "2.0"
+info: {title: T, version: "1"}
+security: [{key: []}]
+securityDefinitions:
+  key: {type: apiKey, in: header, name: X-Key}
+parameters:
+  id: {name: id, in: path, required: true, type: integer}
+  one: {name: x-one, in: header, type: integer}
+paths:
+  /items/{id}:
+    $ref: '#/paths/~1middle~1{id}'
+    parameters:
+      - $ref: '#/parameters/one'
+      - {name: limit, in: query, type: integer}
+    post: {operationId: postItem, tags: [b], responses: {"204": {description: ok}}}
+  /middle/{id}:
+    $ref: '#/paths/~1end~1{id}'
+    parameters:
+      - {name: page, in: query, type: integer}
+      - {name: limit, in: query, type: boolean}
+  /end/{id}:
+    parameters:
+      - $ref: '#/parameters/id'
+      - {name: limit, in: query, type: string}
+      - {name: page, in: query, type: string}
+      - {name: q, in: query, type: string}
+      - {name: X-One, in: header, type: string}
+    get: {operationId: getEnd, tags: [a], responses: {"204": {description: ok}}}
+`,
+	"3.1": `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+security: [{key: []}]
+paths:
+  /items/{id}:
+    $ref: '#/components/pathItems/Middle'
+    parameters:
+      - $ref: '#/components/parameters/one'
+      - {name: limit, in: query, schema: {type: integer}}
+    post: {operationId: postItem, tags: [b], responses: {"204": {description: ok}}}
+components:
+  securitySchemes:
+    key: {type: apiKey, in: header, name: X-Key}
+  parameters:
+    id: {name: id, in: path, required: true, schema: {type: integer}}
+    one: {name: x-one, in: header, schema: {type: integer}}
+  pathItems:
+    Middle:
+      $ref: '#/components/pathItems/End'
+      parameters:
+        - {name: page, in: query, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: boolean}}
+    End:
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - {name: limit, in: query, schema: {type: string}}
+        - {name: page, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: X-One, in: header, schema: {type: string}}
+      get: {operationId: getItemsById, tags: [a], responses: {"204": {description: ok}}}
+`,
+}
+
+// The parameters beside a path item $ref and those behind it are one list, for
+// the operations on both sides and in every file that reads it.
+func TestPathItemRefParametersAreMerged(t *testing.T) {
+	for version, spec := range mergedParamsSpecs {
+		for name, limit := range map[string]int{"single file": 0, "split": 1} {
+			t.Run(version+" "+name, func(t *testing.T) {
+				result := generateFromSpec(t, spec, WithClient(true), WithServerAll(),
+					WithSecurityEnforce(true), WithMaxOperationsPerFile(limit))
+				outcome := strings.Join(issueLines(result), "\n")
+				assert.Equal(t, 2, strings.Count(outcome, "warning paths./items/{id}: parameters is written both beside a path item $ref"))
+
+				var all string
+				for _, name := range maputil.SortedKeys(goFiles(result)) {
+					all += goFiles(result)[name]
+				}
+				code := strings.Join(strings.Fields(all), " ")
+				for _, method := range []string{"GetItemsById", "PostItem"} {
+					assert.Contains(t, code, "func (c *Client) "+method+"(ctx context.Context, id int64, params *"+method+"Params)")
+					assert.Contains(t, code, "type "+method+"Params struct { "+
+						"Q *string `json:\"q,omitempty\"` "+
+						"Page *int64 `json:\"page,omitempty\"` "+
+						"Limit *int64 `json:\"limit,omitempty\"` }")
+				}
+
+				if testing.Short() {
+					return
+				}
+				dir := writeServerModule(t, result)
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "spec.yaml"), []byte(spec), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "merged_test.go"), []byte(mergedParamsRouteTest), 0o600))
+				goInModule(t, dir, "test", "./...")
+			})
+		}
+	}
+}
+
+const mergedParamsRouteTest = `package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+type server struct {
+	UnimplementedServer
+	get  *GetItemsByIdRequest
+	post *PostItemRequest
+}
+
+func (s *server) GetItemsById(_ context.Context, req *GetItemsByIdRequest) (*http.Response, error) {
+	s.get = req
+	return nil, nil
+}
+
+func (s *server) PostItem(_ context.Context, req *PostItemRequest) (*http.Response, error) {
+	s.post = req
+	return nil, nil
+}
+
+func TestMergedParameters(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithFilePath("spec.yaml"), parser.WithResolveRefs(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &server{}
+	router, err := NewServerRouter(s, parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var url string
+	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		url = r.Method + " " + r.URL.String()
+		router.ServeHTTP(w, r)
+	}))
+	defer httpServer.Close()
+
+	client, err := NewClient(httpServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, page, limit := "x", int64(2), int64(5)
+	_, _ = client.GetItemsById(context.Background(), 7, &GetItemsByIdParams{Q: &q, Page: &page, Limit: &limit})
+	if want := "GET /items/7?limit=5&page=2&q=x"; url != want {
+		t.Errorf("sent %q, want %q", url, want)
+	}
+	if s.get == nil || s.get.Id != 7 {
+		t.Errorf("GetItemsById got %+v", s.get)
+	}
+	_, _ = client.PostItem(context.Background(), 8, &PostItemParams{Q: &q, Page: &page, Limit: &limit})
+	if want := "POST /items/8?limit=5&page=2&q=x"; url != want {
+		t.Errorf("sent %q, want %q", url, want)
+	}
+	if s.post == nil || s.post.Id != 8 {
+		t.Errorf("PostItem got %+v", s.post)
+	}
+
+	one := int64(3)
+	_ = GetItemsByIdRequest{Id: 7, Q: &q, Page: &page, Limit: &limit, XOne: &one}
+	_ = PostItemRequest{Id: 8, Q: &q, Page: &page, Limit: &limit, XOne: &one}
+
+	binder, err := NewRequestBinder(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := binder.BindGetItemsByIdRequest(httptest.NewRequest("GET", "/items/7?limit=5&page=2&q=x", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bound.Id != 7 || bound.Q == nil || *bound.Q != q || bound.Page == nil || *bound.Page != page ||
+		bound.Limit == nil || *bound.Limit != limit {
+		t.Errorf("bound %+v", bound)
+	}
+
+	for _, method := range []string{"GetItemsById", "PostItem"} {
+		if len(OperationSecurity[method]) == 0 {
+			t.Errorf("%s has no security requirement", method)
+		}
+	}
+}
+`
+
+// An operation's own parameter overrides one of the merged list, whichever side
+// of the $ref the operation is written on.
+func TestPathItemRefParametersAreOverriddenByTheOperation(t *testing.T) {
+	result := generateFromSpec(t, `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/components/pathItems/A'
+    parameters: [{name: q, in: query, schema: {type: integer}}]
+    put:
+      operationId: putA
+      parameters: [{name: r, in: query, schema: {type: number}}]
+      responses: {"204": {description: ok}}
+components:
+  pathItems:
+    A:
+      parameters: [{name: r, in: query, schema: {type: string}}]
+      get:
+        operationId: getA
+        parameters: [{name: q, in: query, schema: {type: boolean}}]
+        responses: {"204": {description: ok}}
+`, WithClient(true))
+	code := strings.Join(strings.Fields(goFiles(result)["client.go"]), " ")
+	assert.Contains(t, code, "type GetAParams struct { R *string `json:\"r,omitempty\"` Q *bool `json:\"q,omitempty\"` }")
+	assert.Contains(t, code, "type PutAParams struct { Q *int64 `json:\"q,omitempty\"` R *float64 `json:\"r,omitempty\"` }")
+}
+
+// A list on either side of a $ref that repeats a parameter is refused, though
+// merging the two would hide it.
+func TestPathItemRefParameterListsAreCheckedAsWritten(t *testing.T) {
+	const twice = `[{name: q, in: query, schema: {type: string}}, {name: q, in: query, schema: {type: integer}}]`
+	const once = `[{name: q, in: query, schema: {type: string}}]`
+	tests := []struct {
+		name, beside, behind, want string
+	}{
+		{"beside", twice, once, `duplicate parameter "q" in query at paths./a.parameters[1] (first at parameters[0])`},
+		{"behind", once, twice, `duplicate parameter "q" in query at components.pathItems.A.parameters[1] (first at parameters[0])`},
+		{"behind, with none beside", `[]`, twice, `duplicate parameter "q" in query at components.pathItems.A.parameters[1] (first at parameters[0])`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/components/pathItems/A'
+    parameters: ` + tt.beside + `
+  /b: {$ref: '#/components/pathItems/A'}
+components:
+  pathItems:
+    A:
+      parameters: ` + tt.behind + `
+      get: {responses: {"204": {description: ok}}}
+`)))
+			require.NoError(t, err)
+			_, err = GenerateWithOptions(WithParsed(*parsed), WithClient(true))
+			require.ErrorContains(t, err, tt.want)
+			assert.Equal(t, 1, strings.Count(err.Error(), "duplicate parameter"))
 		})
 	}
 }
@@ -461,7 +734,7 @@ components:
       additionalOperations:
         COPY: {responses: {"204": {description: ok}}}
 `
-	for _, spec := range []string{pathItemRefSpec, custom} {
+	for _, spec := range []string{pathItemRefSpec, custom, mergedParamsSpecs["3.1"]} {
 		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
 		require.NoError(t, err)
 		doc, ok := parsed.OAS3Document()
@@ -548,13 +821,16 @@ components:
     A:
       get: {operationId: getIt, responses: {"204": {description: ok}}}
 `
-	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
-	require.NoError(t, err)
-	outcomes := make(map[string]int)
-	for range 50 {
-		result, err := GenerateWithOptions(WithParsed(*parsed), WithClient(true), WithReadme(false))
+	for _, spec := range []string{spec, mergedParamsSpecs["2.0"], mergedParamsSpecs["3.1"]} {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
 		require.NoError(t, err)
-		outcomes[goFiles(result)["client.go"]+strings.Join(issueLines(result), "\n")]++
+		outcomes := make(map[string]int)
+		for range 50 {
+			result, err := GenerateWithOptions(WithParsed(*parsed), WithClient(true), WithServer(true), WithReadme(false))
+			require.NoError(t, err)
+			files := goFiles(result)
+			outcomes[files["client.go"]+files["server.go"]+strings.Join(issueLines(result), "\n")]++
+		}
+		assert.Len(t, outcomes, 1)
 	}
-	assert.Len(t, outcomes, 1)
 }

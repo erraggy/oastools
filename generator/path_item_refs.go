@@ -14,16 +14,34 @@ import (
 // limit, following every path of a long chain costs the square of its length.
 const maxPathItemRefs = 10
 
+// behindPathItemRefs is what the $refs of path items lead to.
+type behindPathItemRefs struct {
+	// operations holds the operations a $ref brings to a path.
+	operations map[operationKey]bool
+	// parameters holds, for each path, the lists of the path items its $ref leads
+	// to, the nearest first.
+	parameters map[string][]pathItemParameters
+}
+
+// pathItemParameters is the parameter list written in the path item at location.
+type pathItemParameters struct {
+	location string
+	list     []*parser.Parameter
+}
+
 // withPathItemRefs returns pr over a view of its document in which a path item
-// under paths that has a $ref holds the operations and parameters of the path
-// item it names. The caller's document is not changed; the view shares everything
-// it does not replace and is only read. The operations put into the view by a
-// $ref are returned with it.
+// under paths that has a $ref holds the operations of the path item it names. The
+// caller's document is not changed; the view shares everything it does not
+// replace and is only read.
+//
+// What the $refs lead to is returned with the view. The parameters are left out
+// of the view, since each list is checked as written before
+// [withEffectiveParameters] merges them.
 //
 // A $ref that cannot be followed is reported through addIssue, since the
 // operations behind it get no code.
-func withPathItemRefs(pr parser.ParseResult, addIssue issueAdder) (parser.ParseResult, map[operationKey]bool) {
-	behindRef := make(map[operationKey]bool)
+func withPathItemRefs(pr parser.ParseResult, addIssue issueAdder) (parser.ParseResult, behindPathItemRefs) {
+	behind := behindPathItemRefs{make(map[operationKey]bool), make(map[string][]pathItemParameters)}
 	if doc, ok := pr.OAS3Document(); ok {
 		view := *doc
 		// A document built in Go may leave its version to the parse result.
@@ -32,20 +50,20 @@ func withPathItemRefs(pr parser.ParseResult, addIssue issueAdder) (parser.ParseR
 		if doc.Components != nil {
 			components = doc.Components.PathItems
 		}
-		view.Paths = followPathItemRefs(doc.Paths, components, view.OASVersion, behindRef, addIssue)
+		view.Paths = followPathItemRefs(doc.Paths, components, view.OASVersion, behind, addIssue)
 		pr.Document = &view
 	} else if doc, ok := pr.OAS2Document(); ok {
 		view := *doc
-		view.Paths = followPathItemRefs(doc.Paths, nil, parser.OASVersion20, behindRef, addIssue)
+		view.Paths = followPathItemRefs(doc.Paths, nil, parser.OASVersion20, behind, addIssue)
 		pr.Document = &view
 	}
-	return pr, behindRef
+	return pr, behind
 }
 
-// followPathItemRefs copies the path items that have a $ref, and adds each
-// operation the $ref brings in to behindRef. Everything else is shared.
+// followPathItemRefs copies the path items that have a $ref, and records in
+// behind what each $ref leads to. Everything else is shared.
 func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathItem, version parser.OASVersion,
-	behindRef map[operationKey]bool, addIssue issueAdder) parser.Paths {
+	behind behindPathItemRefs, addIssue issueAdder) parser.Paths {
 	refs := false
 	for _, item := range paths {
 		refs = refs || item != nil && item.Ref != ""
@@ -57,23 +75,24 @@ func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathIt
 	view := maps.Clone(paths)
 	for _, pattern := range maputil.SortedKeys(paths) {
 		if item := paths[pattern]; item != nil && item.Ref != "" {
-			view[pattern] = followPathItemRef(item, pattern, paths, components, version, behindRef, addIssue)
+			view[pattern] = followPathItemRef(item, pattern, paths, components, version, behind, addIssue)
 		}
 	}
 	return view
 }
 
-// followPathItemRef returns item with the operations and parameters of the path
-// items its $ref leads to. The specification leaves a field undefined that is
-// written both beside the $ref and in the path item it names: the one beside the
-// $ref is used, and the other reported.
+// followPathItemRef returns item with the operations of the path items its $ref
+// leads to, and records in behind what they hold. The specification leaves a field
+// undefined that is written both beside the $ref and in the path item it names,
+// so one is reported: the operation beside the $ref is used, and the parameters
+// of both are.
 func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths, components map[string]*parser.PathItem,
-	version parser.OASVersion, behindRef map[operationKey]bool, addIssue issueAdder) *parser.PathItem {
+	version parser.OASVersion, behind behindPathItemRefs, addIssue issueAdder) *parser.PathItem {
 	location := "paths." + pattern
 	view := *item
 	followed := map[*parser.PathItem]bool{item: true}
 	for ref := item.Ref; ref != ""; {
-		target, why := namedPathItem(ref, paths, components)
+		target, targetLocation, why := namedPathItem(ref, paths, components)
 		if target != nil && followed[target] {
 			// The operations of the items in between have been taken.
 			addIssue(location, fmt.Sprintf("path item $ref %q leads back to a path item already followed: there is nothing more behind it", ref), SeverityInfo)
@@ -88,8 +107,9 @@ func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths
 		}
 		followed[target] = true
 
-		twice := func(field string) {
-			addIssue(location, fmt.Sprintf("%s is written both beside a path item $ref and in the path item %q names: the one beside the $ref is used", field, ref), SeverityWarning)
+		const besideUsed = "the one beside the $ref is used"
+		twice := func(field, outcome string) {
+			addIssue(location, fmt.Sprintf("%s is written both beside a path item $ref and in the path item %q names: %s", field, ref, outcome), SeverityWarning)
 		}
 		operations := parser.GetOperations(target, version)
 		for i, slot := range operationSlots(&view) {
@@ -98,24 +118,23 @@ func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths
 			case op == nil:
 				continue
 			case *slot != nil:
-				twice(httpMethods[i])
+				twice(httpMethods[i], besideUsed)
 				continue
 			}
 			*slot = op
-			behindRef[operationKey{pattern, httpMethods[i]}] = true
+			behind.operations[operationKey{pattern, httpMethods[i]}] = true
 		}
 		if len(target.Parameters) > 0 {
-			if view.Parameters == nil {
-				view.Parameters = target.Parameters
-			} else {
-				twice("parameters")
+			if view.Parameters != nil || len(behind.parameters[pattern]) > 0 {
+				twice("parameters", "the lists are merged, and "+besideUsed+" for a parameter in both")
 			}
+			behind.parameters[pattern] = append(behind.parameters[pattern], pathItemParameters{targetLocation, target.Parameters})
 		}
 		if version >= parser.OASVersion320 {
 			custom := maps.Clone(target.AdditionalOperations)
 			for _, method := range maputil.SortedKeys(view.AdditionalOperations) {
 				if custom[method] != nil {
-					twice("additionalOperations." + method)
+					twice("additionalOperations."+method, besideUsed)
 				}
 				if custom == nil {
 					custom = make(map[string]*parser.Operation)
@@ -129,17 +148,17 @@ func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths
 	return &view
 }
 
-// namedPathItem returns the path item a $ref names, or why there is none.
-func namedPathItem(ref string, paths parser.Paths, components map[string]*parser.PathItem) (item *parser.PathItem, why string) {
+// namedPathItem returns the path item a $ref names and where it is written, or
+// why there is none.
+func namedPathItem(ref string, paths parser.Paths, components map[string]*parser.PathItem) (item *parser.PathItem, location, why string) {
 	if _, local := pathutil.CutRefPrefix(ref, "#"); !local {
-		return nil, "points outside the document, which is not followed"
+		return nil, "", "points outside the document, which is not followed"
 	}
-	_, item, _ = pathutil.LookupComponent(components, ref, pathutil.RefPrefixPathItems)
-	if item == nil {
-		_, item, _ = pathutil.LookupComponent(paths, ref, "#/paths/")
+	if name, item, _ := pathutil.LookupComponent(components, ref, pathutil.RefPrefixPathItems); item != nil {
+		return item, "components.pathItems." + name, ""
 	}
-	if item == nil {
-		return nil, "names no path item under paths or components.pathItems"
+	if name, item, _ := pathutil.LookupComponent(paths, ref, "#/paths/"); item != nil {
+		return item, "paths." + name, ""
 	}
-	return item, ""
+	return nil, "", "names no path item under paths or components.pathItems"
 }

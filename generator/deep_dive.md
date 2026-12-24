@@ -455,7 +455,24 @@ A client and a server have a method for every operation under `paths` whose meth
 
 Generation fails if the client or the split server files hold fewer operations for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
 
-A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. An operation behind a `$ref` never takes the method name of one written under `paths`. Where another operation has the name its `operationId` comes to, also when that is the same path item reached from an earlier path, it is named after its path, which an info message says:
+A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. The parameters beside it and those of the path item it names are one list, for the operations on both sides. A parameter in both, by `name` and `in`, is taken from beside the `$ref`, and a warning says that there are two lists:
+
+```yaml
+paths:
+  /items/{id}:
+    $ref: '#/components/pathItems/Item'
+    parameters:
+      - {name: limit, in: query, schema: {type: integer}}
+components:
+  pathItems:
+    Item:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: string}}
+      get: {operationId: getItem}   # takes id, and limit as an integer
+```
+
+An operation behind a `$ref` never takes the method name of one written under `paths`. Where another operation has the name its `operationId` comes to, also when that is the same path item reached from an earlier path, it is named after its path, which an info message says:
 
 ```yaml
 paths:
@@ -471,7 +488,7 @@ components:
       get: {operationId: get_other}
 ```
 
-The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`. Resolving writes the path item at every path that names it, so for one named twice, as `Item` is above, `ParseResult.Errors` holds a `duplicate operationId` error. `NewRequestBinder` accepts such a result, but the generator refuses it: give the generator the document parsed without that option.
+The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`. Resolving puts the path item in place of the `$ref` and of what is written beside it, so the binder and the middleware check `limit` above as a string, leave a parameter written only beside the `$ref` unset, and refuse a request for an operation written there. Resolving also writes the path item at every path that names it, so for one named twice, as `Item` is above, `ParseResult.Errors` holds a `duplicate operationId` error. `NewRequestBinder` accepts such a result, but the generator refuses it: give the generator the document parsed without that option.
 
 An operation with no `operationId` is named after its method and path. When another operation has that name, it gets a number, which an info message says:
 

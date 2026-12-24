@@ -824,25 +824,25 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	// Types alone use no operation.
 	methods := g.GenerateClient || g.GenerateServer
 	reporter := baseCodeGenerator{g: g, result: result}
-	var behindRef map[operationKey]bool
+	var behind behindPathItemRefs
 	if methods {
-		parseResult, behindRef = withPathItemRefs(parseResult, reporter.addIssue)
+		parseResult, behind = withPathItemRefs(parseResult, reporter.addIssue)
 	}
-	if err := rejectDuplicateParameters(&parseResult); err != nil {
+	if err := rejectDuplicateParameters(&parseResult, behind.parameters); err != nil {
 		return nil, err
 	}
 	// The check above reads each list as written; the generators read what each
 	// operation takes.
 	if methods {
-		parseResult = withEffectiveParameters(parseResult, reporter.addIssue)
+		parseResult = withEffectiveParameters(parseResult, behind.parameters, reporter.addIssue)
 	}
 
 	// Create code generator based on OAS version
 	var cg codeGenerator
 	if doc, ok := parseResult.OAS2Document(); ok {
-		cg = newOAS2CodeGenerator(g, doc, behindRef, result)
+		cg = newOAS2CodeGenerator(g, doc, behind.operations, result)
 	} else if doc, ok := parseResult.OAS3Document(); ok {
-		cg = newOAS3CodeGenerator(g, doc, behindRef, result)
+		cg = newOAS3CodeGenerator(g, doc, behind.operations, result)
 	} else {
 		return nil, fmt.Errorf("generator: unsupported OAS version: %s", parseResult.Version)
 	}
