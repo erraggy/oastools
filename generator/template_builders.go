@@ -2,6 +2,7 @@ package generator
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -241,8 +242,7 @@ func (cg *oas3CodeGenerator) buildEnumTypeDefinition(typeName string, schema *pa
 	}
 
 	// Build enum values
-	for _, e := range schema.Enum {
-		enumVal := equalutil.Text(e)
+	for _, enumVal := range enumTexts(schema.Enum) {
 		enumName := typeName + toFieldName(enumVal)
 		enumData.Values = append(enumData.Values, EnumValueData{
 			ConstName: enumName,
@@ -482,4 +482,17 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		Kind:  "oneof",
 		OneOf: oneOfData,
 	}
+}
+
+// enumTexts returns the text of each member of an enum, once each and in the
+// order written. The number 1000000 and the string "1000000" have one text, and
+// a constant can be declared once.
+func enumTexts(enum []any) []string {
+	texts := make([]string, 0, len(enum))
+	for _, member := range enum {
+		if text := equalutil.Text(member); !slices.Contains(texts, text) {
+			texts = append(texts, text)
+		}
+	}
+	return texts
 }
