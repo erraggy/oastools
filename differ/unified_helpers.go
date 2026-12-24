@@ -1,7 +1,6 @@
 package differ
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 )
@@ -46,24 +45,6 @@ func isErrorCode(code string) bool {
 		return codeNum >= 400
 	}
 	return false
-}
-
-// anyToString converts any value to a string representation
-func anyToString(v any) string {
-	switch val := v.(type) {
-	case string:
-		return val
-	case int:
-		return strconv.Itoa(val)
-	case int64:
-		return strconv.FormatInt(val, 10)
-	case float64:
-		return strconv.FormatFloat(val, 'f', -1, 64)
-	case fmt.Stringer:
-		return val.String()
-	default:
-		return fmt.Sprint(val)
-	}
 }
 
 // severityWithRule returns severity based on diff mode and breaking rules.

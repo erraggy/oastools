@@ -540,3 +540,33 @@ paths:
 	assert.Nil(t, output.Summaries, "detail mode should not populate summaries")
 	assert.Len(t, output.Operations, 25)
 }
+
+// An extension holding a number is found by the digits written, in YAML and in
+// JSON.
+func TestWalkOperations_ExtensionNumberInEitherFormat(t *testing.T) {
+	const fromYAML = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      x-limit: 1000000
+      responses: {"200": {description: ok}}
+`
+	const fromJSON = `{
+  "openapi": "3.0.3",
+  "info": {"title": "t", "version": "1"},
+  "paths": {"/a": {"get": {
+    "operationId": "getA",
+    "x-limit": 1000000,
+    "responses": {"200": {"description": "ok"}}
+  }}}
+}`
+	for name, spec := range map[string]string{"YAML": fromYAML, "JSON": fromJSON} {
+		_, output := callWalkOperations(t, walkOperationsInput{Spec: specInput{Content: spec}, Extension: "x-limit=1000000"})
+		assert.Equal(t, 1, output.Matched, name)
+		_, output = callWalkOperations(t, walkOperationsInput{Spec: specInput{Content: spec}, Extension: "x-limit=1e+06"})
+		assert.Zero(t, output.Matched, name)
+	}
+}

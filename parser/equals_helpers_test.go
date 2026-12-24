@@ -672,7 +672,7 @@ func TestEqualSchemaOrBool(t *testing.T) {
 	}
 }
 
-func TestEqualBoolOrNumber(t *testing.T) {
+func TestEqualJSONValueBoolOrNumber(t *testing.T) {
 	tests := []struct {
 		name string
 		a    any
@@ -752,16 +752,16 @@ func TestEqualBoolOrNumber(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "int vs float64 - type mismatch",
+			name: "int and float64 of one value",
 			a:    int(42),
 			b:    float64(42.0),
-			want: false,
+			want: true,
 		},
 		{
-			name: "float64 vs int - type mismatch",
+			name: "float64 and int of one value",
 			a:    float64(42.0),
 			b:    int(42),
-			want: false,
+			want: true,
 		},
 		{
 			name: "both same int64",
@@ -776,10 +776,10 @@ func TestEqualBoolOrNumber(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "int vs int64 - type mismatch",
+			name: "int and int64 of one value",
 			a:    int(42),
 			b:    int64(42),
-			want: false,
+			want: true,
 		},
 		{
 			name: "zero values - float64",
@@ -822,7 +822,7 @@ func TestEqualBoolOrNumber(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := equalBoolOrNumber(tt.a, tt.b)
+			got := equalJSONValue(tt.a, tt.b)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -1089,10 +1089,10 @@ func TestEqualJSONValue(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "int vs float64 - type mismatch",
+			name: "int and float64 of one value",
 			a:    int(42),
 			b:    float64(42),
-			want: false,
+			want: true,
 		},
 		{
 			name: "bool vs string - type mismatch",

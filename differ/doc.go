@@ -397,7 +397,8 @@ Metadata:
 
 Type information:
   - type, format
-  - enum and const (const is an enum of one value; a const of null is not read)
+  - enum and const (const is an enum of one value; a const of null is not read),
+    whose values are compared as JSON values: 1 equals 1.0 and not "1"
   - the boolean schemas: false accepts nothing, and rewriting true as the empty
     schema or back reports nothing
 

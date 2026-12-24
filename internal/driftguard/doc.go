@@ -9,6 +9,9 @@
 // looking identical. That is issue #397, and #414 found nine more fields in the
 // same state afterwards.
 //
+// One guard is about code and not fields: TestDeepEqualIsNotUsedOnDocumentValues
+// keeps values out of a document compared by equalutil.JSONEqual.
+//
 // The guards live here, in one internal package with no exported symbols, rather
 // than spread across the packages they exercise. Keeping them together means the
 // reflection helper they share is not a maintained API for anyone else, and the
