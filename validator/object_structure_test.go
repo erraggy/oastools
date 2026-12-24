@@ -580,14 +580,16 @@ paths:
 // beside a good one.
 func TestWrongContentEntryCounts(t *testing.T) {
 	for _, tt := range []struct {
+		version      string
 		position     structurePosition
 		object, want string
 	}{
-		{oas3ParameterPositions[2], `{name: q, in: query, content: {a/b: 5, c/d: {}}}`, "Parameter content must have exactly one entry, not 2"},
-		{oas3HeaderPositions[len(oas3HeaderPositions)-3], `{content: {a/b: 5, c/d: 6}}`, "Header content must have exactly one entry, not 2"},
+		{"3.0.3", oas3ParameterPositions[2], `{name: q, in: query, content: {a/b: 5, c/d: {}}}`, "Parameter content must have exactly one entry, not 2"},
+		{"3.2.0", oas3ParameterPositions[2], `{name: q, in: querystring, content: {a/b: 5, c/d: {}}}`, "Parameter content must have exactly one entry, not 2"},
+		{"3.0.3", oas3HeaderPositions[len(oas3HeaderPositions)-3], `{content: {a/b: 5, c/d: 6}}`, "Header content must have exactly one entry, not 2"},
 	} {
 		found := map[string]bool{}
-		for _, e := range validateSpec(t, tt.position.at("3.0.3", tt.object)).Errors {
+		for _, e := range validateSpec(t, tt.position.at(tt.version, tt.object)).Errors {
 			if e.Path == tt.position.path {
 				found[e.Message] = true
 			}

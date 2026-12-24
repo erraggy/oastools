@@ -245,41 +245,51 @@ func TestSharedPathItemIsReportedAtOneSite(t *testing.T) {
 		}
 	}
 
-	for name, build := range map[string]func(*parser.OAS3Document){
-		"callbacks of one operation": func(doc *parser.OAS3Document) {
+	// Before OAS 3.2 the rule for type does not read what is under
+	// additionalOperations, and from 3.2 the gate for its fields does not run.
+	additionalOperations := func(doc *parser.OAS3Document) {
+		shared := callbacks()
+		item := &parser.PathItem{AdditionalOperations: map[string]*parser.Operation{
+			"C": operation(shared), "A": operation(shared), "B": operation(shared),
+		}}
+		doc.Paths = parser.Paths{"/a": {Get: operation(map[string]*parser.Callback{"x": {"https://x": item}})}}
+	}
+
+	for _, tt := range []struct {
+		name, version string
+		build         func(*parser.OAS3Document)
+	}{
+		{"callbacks of one operation", "3.1.0", func(doc *parser.OAS3Document) {
 			doc.Paths = parser.Paths{"/a": {Get: operation(callbacks())}}
-		},
-		"components.callbacks": func(doc *parser.OAS3Document) {
+		}},
+		{"components.callbacks", "3.1.0", func(doc *parser.OAS3Document) {
 			doc.Components.Callbacks = callbacks()
-		},
-		"callbacks of two operations": func(doc *parser.OAS3Document) {
+		}},
+		{"callbacks of two operations", "3.1.0", func(doc *parser.OAS3Document) {
 			shared := callbacks()
 			doc.Paths = parser.Paths{"/a": {Get: operation(shared), Put: operation(shared), Post: operation(shared)}}
-		},
-		"additional operations of a callback": func(doc *parser.OAS3Document) {
-			shared := callbacks()
-			item := &parser.PathItem{AdditionalOperations: map[string]*parser.Operation{
-				"C": operation(shared), "A": operation(shared), "B": operation(shared),
-			}}
-			doc.Paths = parser.Paths{"/a": {Get: operation(map[string]*parser.Callback{"x": {"https://x": item}})}}
-		},
-		"paths": func(doc *parser.OAS3Document) {
+		}},
+		{"additional operations of a callback", "3.1.0", additionalOperations},
+		{"additional operations of a callback", "3.2.0", additionalOperations},
+		{"paths", "3.1.0", func(doc *parser.OAS3Document) {
 			item := &parser.PathItem{Get: operation(nil)}
 			doc.Paths = parser.Paths{"/c": item, "/a": item, "/b": item}
-		},
-		"webhooks": func(doc *parser.OAS3Document) {
+		}},
+		{"webhooks", "3.1.0", func(doc *parser.OAS3Document) {
 			item := &parser.PathItem{Get: operation(nil)}
 			doc.Webhooks = parser.Paths{"c": item, "a": item, "b": item}
-		},
+		}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tt.version+"/"+tt.name, func(t *testing.T) {
 			outcomes := map[string]bool{}
 			for range 50 {
 				parsed := oas30WithSchema(&parser.Schema{})
 				doc := parsed.Document.(*parser.OAS3Document)
-				parsed.Version, parsed.OASVersion = "3.1.0", parser.OASVersion310 // the first with webhooks
+				version, ok := parser.ParseVersion(tt.version)
+				require.True(t, ok)
+				parsed.Version, parsed.OASVersion = tt.version, version
 				doc.OpenAPI, doc.OASVersion = parsed.Version, parsed.OASVersion
-				build(doc)
+				tt.build(doc)
 				result, err := New().ValidateParsed(parsed)
 				require.NoError(t, err)
 				outcomes[strings.Join(issueLines(append(slices.Clone(result.Errors), result.Warnings...)), "\n")] = true
@@ -288,7 +298,9 @@ func TestSharedPathItemIsReportedAtOneSite(t *testing.T) {
 			for outcome := range outcomes {
 				assert.Contains(t, outcome, "is not a type here")
 				assert.Contains(t, outcome, "must not have both example and examples")
-				assert.Contains(t, outcome, "was introduced in OpenAPI 3.2.0")
+				if tt.version == "3.1.0" {
+					assert.Contains(t, outcome, "was introduced in OpenAPI 3.2.0")
+				}
 			}
 		})
 	}
