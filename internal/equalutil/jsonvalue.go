@@ -437,7 +437,8 @@ func significand(text string) (digits string, point int, far bool) {
 // (see spelledNumber), in v or at any depth of the slices, arrays and maps it
 // holds. at is the map keys and the indexes leading to it, and the one returned
 // is the first by index and by key in sorted order, each slice and map being
-// walked where it is first met.
+// walked where it is first met. Only a map no decoder gives has no such order:
+// one keyed by pointers, or by two keys of one type that print alike.
 func UnreadNumber(v any) (n json.Number, at []any, found bool) {
 	var search unreadSearch
 	if _, found = search.find(v, 0); !found {
