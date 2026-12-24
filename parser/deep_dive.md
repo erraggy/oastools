@@ -534,8 +534,8 @@ nil `err` as "this document is valid" misses every structural fault.
 A structure error that names the object it concerns is a `*parser.StructureError`,
 which carries a `Kind`, the dot-joined `Path` and the `Message` (use
 `errors.As`). The empty Responses Object has one, as does an operation's parameter
-with no `name`, with no `in` or one its version does not define, or in `path`
-without `required: true`. The rest are plain errors.
+with no `name`, with no `in` or one its version does not define, or (in an OAS 3.x
+document) in `path` without `required: true`. The rest are plain errors.
 
 A value of the wrong type for its field is also reported in `result.Errors`, and
 the document is returned **without** the value. Check

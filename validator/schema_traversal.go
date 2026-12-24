@@ -120,7 +120,9 @@ func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, 
 	// before the bound is reached — two such operations ran for minutes without
 	// returning. Visiting each path item once, and once more if the first visit was
 	// in an ignored place and this one is not, is what makes it terminate; the
-	// bound stays as a fail-safe. Mirrors validateSchemaWithVisited.
+	// bound stays as a fail-safe. The rules that speak in an ignored place report
+	// what they find at both visits, where validateSchemaWithVisited keeps them out
+	// of the second. Only a document built in Go can hold one path item twice.
 	if counted, seen := visited[item]; counted || (seen && v.ignored) {
 		return
 	}
@@ -219,7 +221,8 @@ func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, 
 // carry, and recurses through the encoding nesting 3.2 added. depth mirrors the
 // guard on [Validator.visitEncodingExamples], and visited holds the most that
 // applied of each encoding the walk has been to: one is visited again only where
-// more of it applies.
+// more of it applies. The rules that speak in an ignored place report what they
+// find at each visit. Only a document built in Go can hold one encoding twice.
 func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, use encodingUse, result *ValidationResult, visited map[*parser.Encoding]encodingUse, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth {
 		return

@@ -391,7 +391,8 @@ paths:
 `))
 }
 
-// OAS 3.0 has no components.pathItems, so the rules leave what is under it alone.
+// OAS 3.0 has no components.pathItems, so the rules leave what is under it alone,
+// but for the one TestRequiredPathParameterInComponentPathItems checks.
 func TestComponentPathItemsBeforeOAS31(t *testing.T) {
 	const spec = `
 info: {title: t, version: "1"}
@@ -410,6 +411,48 @@ components:
 	}
 	found := errorsAt(t, "openapi: 3.1.0"+spec)
 	assert.Len(t, found, 5, "%v", found)
+}
+
+// A path parameter of a path item under components.pathItems must have required:
+// true at OAS 3.0 too, where no error says that the version lacks the field.
+func TestRequiredPathParameterInComponentPathItems(t *testing.T) {
+	const spec = `
+info: {title: t, version: "1"}
+paths: {}
+components:
+  parameters: {Id: {name: id, in: path, required: true, schema: {type: string}}}
+  pathItems:
+    P:
+      parameters:
+        - {name: a, in: path, required: true, schema: {type: string}}
+        - {name: b, in: path, schema: {type: string}}
+        - {name: c, in: path, required: false, schema: {type: string}}
+        - {$ref: '#/components/parameters/Id', in: path}
+        - {name: d, in: query, schema: {type: string}}
+`
+	for _, version := range oas3Versions {
+		assert.Equal(t, map[string]string{
+			"components.pathItems.P.parameters[1]": "Path parameters must have required: true",
+			"components.pathItems.P.parameters[2]": "Path parameters must have required: true",
+		}, errorsAt(t, "openapi: "+version+spec), version)
+	}
+
+	// The parser reports these, and nothing is said to be missing beside that.
+	for _, parameter := range []string{
+		`{name: a, in: path, required: "yes", schema: {type: string}}`,
+		`{$ref: 5, in: path}`,
+		`5`,
+	} {
+		for _, version := range oas3Versions {
+			result := validateSpec(t, "openapi: "+version+`
+info: {title: t, version: "1"}
+paths: {}
+components: {pathItems: {P: {parameters: [`+parameter+`]}}}
+`)
+			require.Len(t, result.Errors, 1, "%s: %v", version, issueLines(result.Errors))
+			assert.Contains(t, result.Errors[0].Message, "invalid type at 'components.pathItems.P.parameters[0]")
+		}
+	}
 }
 
 // The rules leave alone what is under a field the declared version does not have,

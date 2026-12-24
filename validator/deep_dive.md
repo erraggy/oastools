@@ -713,7 +713,18 @@ paths:
       responses: {"200": {description: ok}}
 ```
 
-A field the declared version does not have gets an error saying so, and what stands under it is left alone as well: `webhooks` and `components.pathItems` at 3.0, and `itemSchema`, `components.mediaTypes`, `query` and `additionalOperations` before 3.2.
+A field the declared version does not have gets an error saying so, and what stands under it is left alone as well: `webhooks` at 3.0, and `itemSchema`, `components.mediaTypes`, `query` and `additionalOperations` before 3.2. The error for `webhooks` is the parser's, so a document built in Go does not get it.
+
+`components.pathItems` at 3.0 gets no error of its own. What stands under it is left alone, except that a path parameter of a path item must still have `required: true`:
+
+```yaml
+openapi: 3.0.3
+components:
+  pathItems:
+    Pet:
+      parameters:
+        - {name: id, in: path, schema: {type: strang}}   # Path parameters must have required: true; no error for the type
+```
 
 Nor are the headers of an encoding that does not apply:
 

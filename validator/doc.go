@@ -58,7 +58,9 @@
 // a response or an encoding, the headers of an encoding whose media type is not
 // a multipart or, before OAS 3.2, that is not in a request body, and at OAS 3.0 the
 // requestBody of a method other than POST, PUT and PATCH. Nor do they apply to what
-// stands under a field the version does not have, such as webhooks at OAS 3.0.
+// stands under a field the version does not have, such as webhooks at OAS 3.0, but for
+// one: a path parameter of a path item under components.pathItems must have
+// required: true at OAS 3.0 too.
 //
 // # Version-Specific Fields
 //

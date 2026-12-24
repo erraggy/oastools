@@ -4,11 +4,12 @@
 // apply, the requestBody of a method that has none at OAS 3.0, or a field the
 // version does not have.
 //
-// The rules for `type` and for an object's own fields do not apply there. The
-// older rules for schemas and header names still do, except in the schema of an
-// OAS 2.0 response or body parameter, in the requestBody of a callback's
-// operation, and under the keywords OAS 3.1 brought: none of these is walked where
-// it is ignored.
+// The rules for `type` and for an object's own fields do not apply there, but for
+// one: a path parameter of a path item under components.pathItems must have
+// `required: true` at OAS 3.0 as well. The older rules for schemas and header names
+// still apply, except in the schema of an OAS 2.0 response or body parameter, in
+// the requestBody of a callback's operation, and under the keywords OAS 3.1
+// brought: none of these is walked where it is ignored.
 
 package validator
 

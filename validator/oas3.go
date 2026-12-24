@@ -574,8 +574,10 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 		return
 	}
 
-	// OAS 3.0 does not define the field (#566).
-	defer v.leaveIgnored(v.enterIgnored(isOAS30x(v.oasVersion)))
+	// OAS 3.0 does not define the field. No error says so (#566), and one rule
+	// about what is under it applies all the same: see below.
+	beforeOAS31 := isOAS30x(v.oasVersion)
+	defer v.leaveIgnored(v.enterIgnored(beforeOAS31))
 
 	for name, pathItem := range doc.Components.PathItems {
 		if pathItem == nil {
@@ -583,6 +585,16 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 		}
 
 		prefix := "components.pathItems." + name
+
+		if beforeOAS31 {
+			// validateParameterStructure, which asks this from OAS 3.1, is silent here.
+			for i, param := range pathItem.Parameters {
+				path := prefix + ".parameters[" + strconv.Itoa(i) + "]"
+				if param != nil && !v.isReference(param.Ref, path) {
+					v.validatePathParamRequired(param, path, result)
+				}
+			}
+		}
 
 		operations := parser.GetOperations(pathItem, doc.OASVersion)
 

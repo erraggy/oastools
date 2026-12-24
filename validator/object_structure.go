@@ -53,9 +53,7 @@ func (v *Validator) validateParameterStructure(param *parser.Parameter, path str
 			fmt.Sprintf("%s is not a location of a parameter in this version; 'in' must be one of: %s", describeValue(param.In), strings.Join(locations, ", ")),
 			"#parameter-object", "in", cutText(param.In))
 	}
-	if paramutil.NeedsRequiredTrue(param) {
-		v.addStructureError(result, path, "Path parameters must have required: true", "#parameter-object", "required", nil)
-	}
+	v.validatePathParamRequired(param, path, result)
 
 	if v.oasVersion == parser.OASVersion20 {
 		switch {
@@ -79,6 +77,14 @@ func (v *Validator) validateParameterStructure(param *parser.Parameter, path str
 	v.validateSchemaOrContent("Parameter", param.Schema, param.Content, path, "#parameter-object", result)
 	if known && param.Schema != nil && param.Style != "" {
 		v.validateParameterStyle(param, path, result)
+	}
+}
+
+// validatePathParamRequired checks that a parameter with `in: path` has
+// `required: true`.
+func (v *Validator) validatePathParamRequired(param *parser.Parameter, path string, result *ValidationResult) {
+	if paramutil.NeedsRequiredTrue(param) {
+		v.addStructureError(result, path, "Path parameters must have required: true", "#parameter-object", "required", nil)
 	}
 }
 
