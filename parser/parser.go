@@ -1056,7 +1056,7 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 	if op.RequestBody != nil && op.RequestBody.Ref == "" {
 		rbPath := fmt.Sprintf("%s.requestBody", opPath)
 		if len(op.RequestBody.Content) == 0 {
-			errors = append(errors, atField(rbPath+".content", fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath)))
+			errors = append(errors, &fieldError{field: rbPath + ".content", emptyIn: rbPath, error: fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath)})
 		}
 	}
 

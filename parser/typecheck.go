@@ -306,6 +306,9 @@ func describeValue(v any) string {
 // is its error's own; field is that field's path, as a type fault spells it.
 type fieldError struct {
 	field string
+	// emptyIn is set when the error is that the map at field has no entry, to the
+	// path of the object holding it, which may be a Reference Object.
+	emptyIn string
 	error
 }
 
@@ -313,9 +316,9 @@ func atField(field string, err error) error { return &fieldError{field: field, e
 
 func (e *fieldError) Unwrap() error { return e.error }
 
-// withoutFaultedFields drops each structure error about a field a fault already
-// reports, so the empty field a fault leaves behind is not also reported as
-// missing.
+// withoutFaultedFields drops each structure error a fault already explains, so
+// what a fault leaves behind (an empty field, a map without the entry, a Reference
+// Object without its $ref) is not also reported as missing.
 func withoutFaultedFields(errs, faulted []error) []error {
 	if len(faulted) == 0 || len(errs) == 0 {
 		return errs
@@ -323,14 +326,32 @@ func withoutFaultedFields(errs, faulted []error) []error {
 	positions := positionsOf(faulted)
 	kept := errs[:0:0]
 	for _, err := range errs {
-		var field *fieldError
-		var structure *StructureError
-		if (errors.As(err, &field) && positions.Has(field.field)) || (errors.As(err, &structure) && positions.Has(structure.Path)) {
-			continue
+		if !positions.explain(err) {
+			kept = append(kept, err)
 		}
-		kept = append(kept, err)
 	}
 	return kept
+}
+
+// explain reports whether a value of the wrong type is why err was found.
+func (p *InvalidTypePositions) explain(err error) bool {
+	var field *fieldError
+	if errors.As(err, &field) {
+		if p.Has(field.field) {
+			return true
+		}
+		if field.emptyIn != "" && (p.Entries(field.field) > 0 || p.Has(field.emptyIn+".$ref")) {
+			return true
+		}
+	}
+	var structure *StructureError
+	if !errors.As(err, &structure) {
+		return false
+	}
+	if structure.Kind == StructureEmptyResponses && p.Entries(structure.Path) > 0 {
+		return true
+	}
+	return p.Has(structure.Path) || p.Has(structure.Path+".$ref")
 }
 
 // typeCheck is what checkDocumentTypes found in a document.
