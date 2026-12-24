@@ -1482,7 +1482,8 @@ components:
 The YAML spelling differs for some numbers already in the specification. `fix`
 writes a whole number of a million or more, or of minus a million or less, with
 an exponent (`1e+06`, `-1e+06`) when it is a `maximum`, `minimum` or
-`multipleOf`, or when the specification writes it with a fraction or an exponent
+`multipleOf`, or when it is in an extension or in a value such as `example`,
+`default` or `enum` and the specification writes it with a fraction or an exponent
 (`1000000.0`). `overlay apply` writes `1000000` or `-1000000` for the same number
 when it is between -2^53 and 2^53.
 
@@ -1490,10 +1491,11 @@ An integer in an update from -2^63 to below 2^64, written with no fraction and n
 exponent, keeps every digit. Any other number in an update is written as `fix`
 writes one: `maximum: 1000000.0` is `1e+06` in YAML output.
 
-A filter finds an integer by the number the specification writes. In a JSON
-specification, an integer of 2^53 or more, or of -2^53 or less, in an extension or
-in a value such as `example`, `default` or `enum`, is read as the `float64` nearest
-to it. A filter then selects any other integer with the same nearest `float64` too:
+A filter finds an integer by the number the specification writes. An integer of
+2^53 or more, or of -2^53 or less, is read as the `float64` nearest to it when it is
+a `maximum`, `minimum` or `multipleOf`, and in a JSON specification also when it is
+in an extension or in a value such as `example`, `default` or `enum`. A filter then
+selects any other integer with the same nearest `float64` too:
 
 ```json
 "x-tenants": [
