@@ -316,6 +316,22 @@ components:
 				`warning paths./a.additionalOperations.PURGE: custom method PURGE is not supported: no code is generated for the operation`,
 			},
 			[]string{"Beside"}},
+		{"custom methods on both sides in 3.1, which has none", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/components/pathItems/A'
+    additionalOperations:
+      PURGE: {responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    A:
+      additionalOperations:
+        PURGE: {responses: {"204": {description: ok}}}
+      get: {operationId: getA,` + tail,
+			nil,
+			[]string{"GetA"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -324,6 +340,67 @@ components:
 			got := readGenerated(t, result)
 			assert.Equal(t, tt.methods, got.clientMethods)
 			assert.Equal(t, tt.methods, got.serverMethods)
+		})
+	}
+}
+
+// An empty parameters list beside a $ref is a list the author wrote, so it is
+// used and the other reported. One left out takes the target's.
+func TestPathItemRefParametersWrittenEmpty(t *testing.T) {
+	tests := []struct {
+		name, spec string
+		issues     []string
+		method     string
+	}{
+		{"empty", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/components/pathItems/A'
+    parameters: []
+components:
+  pathItems:
+    A:
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      get: {operationId: getA, responses: {"204": {description: ok}}}
+`,
+			[]string{`warning paths./a: parameters is written both beside a path item $ref and in the path item "#/components/pathItems/A" names: the one beside the $ref is used`},
+			"GetA(ctx context.Context) ("},
+		{"left out", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/components/pathItems/A'}
+components:
+  pathItems:
+    A:
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      get: {operationId: getA, responses: {"204": {description: ok}}}
+`,
+			nil,
+			"GetA(ctx context.Context, params *GetAParams) ("},
+		{"empty on both sides", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/components/pathItems/A'
+    parameters: []
+components:
+  pathItems:
+    A:
+      parameters: []
+      get: {operationId: getA, responses: {"204": {description: ok}}}
+`,
+			nil,
+			"GetA(ctx context.Context) ("},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := generateFromSpec(t, tt.spec, WithClient(true))
+			assert.Equal(t, tt.issues, issueLines(result))
+			assert.Contains(t, goFiles(result)["client.go"], tt.method)
 		})
 	}
 }
