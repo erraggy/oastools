@@ -435,11 +435,11 @@ func (cg *oas2CodeGenerator) generateSingleClient() error {
 	writeClientBoilerplate(&buf, cg.doc.Info)
 
 	// Generate methods for each operation
-	for o := range cg.operations.supported() {
-		code, err := cg.generateClientMethod(o.path, o.method, o.op)
+	for o := range cg.operations.named() {
+		code, err := cg.generateClientMethod(o.methodName, o.path, o.method, o.op)
 		if err != nil {
 			cg.addIssue(o.location(), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
-			cg.reportedOperations++
+			cg.failedOperations++
 			continue
 		}
 		buf.WriteString(code)
@@ -461,8 +461,6 @@ func (cg *oas2CodeGenerator) generateSplitClient() error {
 	if err := cg.generateOAS2BaseClient(); err != nil {
 		return err
 	}
-
-	cg.reportSplitClientDuplicates()
 
 	// Build a map of operation ID to path/method for quick lookup
 	opToPathMethod := buildOperationMap(cg.operations)
@@ -510,7 +508,7 @@ func (cg *oas2CodeGenerator) generateOAS2ClientGroupFile(group FileGroup, opToPa
 	buf.WriteString(")\n\n")
 
 	// Generate each operation in this group using shared helper
-	cg.reportedOperations += generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
+	cg.failedOperations += generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
 
 	// Format and append the file
 	fileName := fmt.Sprintf("client_%s.go", group.Name)
@@ -522,10 +520,8 @@ func (cg *oas2CodeGenerator) generateOAS2ClientGroupFile(group FileGroup, opToPa
 // generateClientMethod generates a client method for an operation
 //
 //nolint:unparam // error return kept for API consistency with interface requirements
-func (cg *oas2CodeGenerator) generateClientMethod(path, method string, op *parser.Operation) (string, error) {
+func (cg *oas2CodeGenerator) generateClientMethod(methodName, path, method string, op *parser.Operation) (string, error) {
 	var buf bytes.Buffer
-
-	methodName := operationToMethodName(op, path, method)
 
 	// Build parameter list
 	var params []string
@@ -645,8 +641,8 @@ func (cg *oas2CodeGenerator) generateSingleServer() {
 // writeRequestTypes generates request types for all operations.
 // This is used as a callback for single-file server generation.
 func (cg *oas2CodeGenerator) writeRequestTypes(buf *bytes.Buffer) {
-	for o := range cg.operations.supported() {
-		buf.WriteString(cg.generateRequestType(o.path, o.method, o.op))
+	for o := range cg.operations.named() {
+		buf.WriteString(cg.generateRequestType(o.methodName, o.op))
 	}
 }
 
@@ -677,15 +673,14 @@ func (cg *oas2CodeGenerator) generateOAS2BaseServer() {
 }
 
 // generateServerMethodSignature generates the interface method signature
-func (cg *oas2CodeGenerator) generateServerMethodSignature(path, method string, op *parser.Operation) string {
-	return buildServerMethodSignature(path, method, op, cg.getResponseType(op), cg.generatedTypes)
+func (cg *oas2CodeGenerator) generateServerMethodSignature(methodName string, op *parser.Operation) string {
+	return buildServerMethodSignature(methodName, op, cg.getResponseType(op), cg.generatedTypes)
 }
 
 // generateRequestType generates a request struct for an operation
-func (cg *oas2CodeGenerator) generateRequestType(path, method string, op *parser.Operation) string {
+func (cg *oas2CodeGenerator) generateRequestType(methodName string, op *parser.Operation) string {
 	var buf bytes.Buffer
 
-	methodName := operationToMethodName(op, path, method)
 	wrapperName := resolveWrapperName(methodName, cg.generatedTypes)
 
 	fmt.Fprintf(&buf, "// %s contains the request data for %s.\n", wrapperName, methodName)

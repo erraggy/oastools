@@ -24,9 +24,9 @@ type baseCodeGenerator struct {
 
 	// operations lists the document's operations.
 	operations operationList
-	// reportedOperations counts the operations left out of the client, each
-	// reported in an issue.
-	reportedOperations int
+	// failedOperations counts the operations whose client method could not be
+	// written, each reported in an issue.
+	failedOperations int
 
 	// Version-specific callbacks (set in constructor)
 	statusCodeDataBuilder      func(string, *parser.Response) StatusCodeData

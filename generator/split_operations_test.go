@@ -366,16 +366,18 @@ func TestOperationsLeftOutAreReported(t *testing.T) {
 		"server":            {WithServer(true)},
 		"client and server": {WithClient(true), WithServer(true)},
 	} {
-		t.Run(name, func(t *testing.T) {
-			result := generateFromSpec(t, sameMethodNameSpec, append(opts, WithMaxOperationsPerFile(1))...)
-			var got []string
-			for _, issue := range result.Issues {
-				assert.Equal(t, SeverityWarning, issue.Severity)
-				got = append(got, issue.Path+": "+issue.Message)
-			}
-			assert.ElementsMatch(t, want, got)
-			assert.Equal(t, 3, result.GeneratedOperations)
-		})
+		for _, limit := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s ops=%d", name, limit), func(t *testing.T) {
+				result := generateFromSpec(t, sameMethodNameSpec, append(opts, WithMaxOperationsPerFile(limit))...)
+				var got []string
+				for _, issue := range result.Issues {
+					assert.Equal(t, SeverityWarning, issue.Severity)
+					got = append(got, issue.Path+": "+issue.Message)
+				}
+				assert.ElementsMatch(t, want, got)
+				assert.Equal(t, 3, result.GeneratedOperations)
+			})
+		}
 	}
 
 	t.Run("an entry named after a field of the path item", func(t *testing.T) {

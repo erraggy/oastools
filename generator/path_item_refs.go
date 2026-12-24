@@ -10,6 +10,10 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
+// maxPathItemRefs is how many path items are followed from one path. Without a
+// limit, following every path of a long chain costs the square of its length.
+const maxPathItemRefs = 10
+
 // withPathItemRefs returns pr over a view of its document in which a path item
 // under paths that has a $ref holds the operations and parameters of the path
 // item it names. The caller's document is not changed; the view shares everything
@@ -76,7 +80,12 @@ func followPathItemRef(item *parser.PathItem, location string, paths parser.Path
 	for ref := item.Ref; ref != ""; {
 		target, why := namedPathItem(ref, paths, components)
 		if target != nil && followed[target] {
-			why = "leads back to itself"
+			// The operations of the items in between have been taken.
+			addIssue(location, fmt.Sprintf("path item $ref %q leads back to a path item already followed: there is nothing more behind it", ref), SeverityInfo)
+			break
+		}
+		if target != nil && len(followed) > maxPathItemRefs {
+			why = fmt.Sprintf("is more than %d path items away", maxPathItemRefs)
 		}
 		if why != "" {
 			addIssue(location, fmt.Sprintf("path item $ref %q %s: no code is generated for the operations behind it", ref, why), SeverityWarning)

@@ -39,10 +39,9 @@ func resolveWrapperName(methodName string, schemaTypes map[string]bool) string {
 
 // buildServerMethodSignature builds an interface method signature for an operation.
 // This is 100% identical between OAS 2.0 and OAS 3.x.
-func buildServerMethodSignature(path, method string, op *parser.Operation, responseType string, schemaTypes map[string]bool) string {
+func buildServerMethodSignature(methodName string, op *parser.Operation, responseType string, schemaTypes map[string]bool) string {
 	var buf bytes.Buffer
 
-	methodName := operationToMethodName(op, path, method)
 	wrapperName := resolveWrapperName(methodName, schemaTypes)
 
 	// Write comment - handle multiline descriptions properly
@@ -61,7 +60,7 @@ func buildServerMethodSignature(path, method string, op *parser.Operation, respo
 }
 
 // clientMethodGenerator is a callback for generating a client method.
-type clientMethodGenerator func(path, method string, op *parser.Operation) (string, error)
+type clientMethodGenerator func(methodName, path, method string, op *parser.Operation) (string, error)
 
 // generateGroupClientMethods generates client methods for all operations in a group.
 // It returns the number of operations it reported as failed.
@@ -80,7 +79,7 @@ func generateGroupClientMethods(
 			continue
 		}
 
-		code, err := generateMethod(info.Path, info.Method, info.Op)
+		code, err := generateMethod(opID, info.Path, info.Method, info.Op)
 		if err != nil {
 			addIssue(fmt.Sprintf("paths.%s.%s", info.Path, info.segment),
 				fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
@@ -243,7 +242,7 @@ type baseServerContext struct {
 	result      *GenerateResult
 	addIssue    issueAdder
 	// generateMethodSignature generates a server method signature for the interface
-	generateMethodSignature func(path, method string, op *parser.Operation) string
+	generateMethodSignature func(methodName string, op *parser.Operation) string
 	// getResponseType returns the Go type for the operation's response
 	getResponseType func(op *parser.Operation) string
 	// generateRequestTypes is an optional callback to generate request types inline.
@@ -274,13 +273,9 @@ func generateBaseServerShared(ctx *baseServerContext) {
 	buf.WriteString("type ServerInterface interface {\n")
 
 	methods := 0
-	for o := range ctx.operations.supported() {
-		if o.duplicate {
-			ctx.addIssue(o.location(), fmt.Sprintf("duplicate method name %s - skipping", o.methodName), SeverityWarning)
-			continue
-		}
+	for o := range ctx.operations.named() {
 		methods++
-		buf.WriteString(ctx.generateMethodSignature(o.path, o.method, o.op))
+		buf.WriteString(ctx.generateMethodSignature(o.methodName, o.op))
 	}
 
 	buf.WriteString("}\n\n")
@@ -325,7 +320,7 @@ type splitServerContext struct {
 	result              *GenerateResult
 	addIssue            issueAdder
 	generateBaseServer  func()
-	generateRequestType func(path, method string, op *parser.Operation) string
+	generateRequestType func(methodName string, op *parser.Operation) string
 }
 
 // generateSplitServerShared generates server code split across multiple files.
@@ -364,7 +359,7 @@ type serverGroupContext struct {
 	packageName         string
 	result              *GenerateResult
 	addIssue            issueAdder
-	generateRequestType func(path, method string, op *parser.Operation) string
+	generateRequestType func(methodName string, op *parser.Operation) string
 }
 
 // generateServerGroupFileShared generates a server_{group}.go file with request types.
@@ -390,7 +385,7 @@ func generateServerGroupFileShared(ctx *serverGroupContext) (requestTypes int) {
 			continue
 		}
 
-		reqType := ctx.generateRequestType(info.Path, info.Method, info.Op)
+		reqType := ctx.generateRequestType(opID, info.Op)
 		if reqType != "" {
 			buf.WriteString(reqType)
 			requestTypes++

@@ -44,7 +44,7 @@ paths:
 
 	var locations []string
 	addIssue := func(location, _ string, _ Severity) { locations = append(locations, location) }
-	fail := func(_, _ string, _ *parser.Operation) (string, error) { return "", errors.New("boom") }
+	fail := func(_, _, _ string, _ *parser.Operation) (string, error) { return "", errors.New("boom") }
 
 	generateGroupClientMethods(&bytes.Buffer{}, group, mapping, &GenerateResult{}, addIssue, fail)
 

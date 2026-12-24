@@ -870,7 +870,7 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 // to result.
 func (g *Generator) generateFiles(cg codeGenerator, result *GenerateResult) error {
 	if g.GenerateClient || g.GenerateServer {
-		cg.reportCustomMethods()
+		cg.reportOperations()
 	}
 
 	// Generate types if enabled
@@ -957,7 +957,7 @@ func (g *Generator) updateCounts(result *GenerateResult) {
 // codeGenerator is the internal interface for version-specific code generation
 type codeGenerator interface {
 	generateTypes() error
-	reportCustomMethods()
+	reportOperations()
 	generateClient() error
 	generateServer() error
 	generateSecurityHelpers()

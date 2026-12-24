@@ -448,13 +448,13 @@ A client and a server have a method for every operation under `paths` whose meth
 | Left out | Reported at |
 |----------|-------------|
 | An entry of `additionalOperations` (OAS 3.2) | `paths./a.additionalOperations.PURGE` |
-| In a split client and in a server, an operation whose Go method name another one already has (`get_pet` and `getPet`) | `paths./b.get` |
-| What is behind a path item `$ref` that names another document, no path item under `paths` or `components.pathItems`, or a path item that leads back to it | `paths./c` |
+| An operation whose `operationId` comes to the Go method name of an earlier one (`get_pet` and `getPet`) | `paths./b.get` |
+| What is behind a path item `$ref` that names another document, no path item under `paths` or `components.pathItems`, or one more than ten path items away | `paths./c` |
 | In a path item a `$ref` names, an operation for a method that is also written beside the `$ref` | `paths./d` |
 
 Generation fails if the client or the split server files hold fewer operations for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
 
-A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of them too, and the operations beside it are kept. An operation reached from two paths has its `operationId` at the first, by path, and is named after its path at the others, which an info message says:
+A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. An operation reached from several paths has its `operationId` at the path it is written under, or else at the first of them, by path. At the others it is named after its path, which an info message says:
 
 ```yaml
 paths:
@@ -468,7 +468,16 @@ components:
 
 The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`.
 
-Nothing is generated from the operations under `webhooks`, and no warning says so: they are requests the API sends, not ones it receives.
+An operation with no `operationId` is named after its method and path. When another operation has that name, it gets a number, which an info message says:
+
+```yaml
+paths:
+  /a-b: {get: {}}                      # client.GetAB2
+  /a_b: {get: {}}                      # client.GetAB3
+  /z:   {get: {operationId: getAB}}    # client.GetAB
+```
+
+Nothing is generated from the operations under `webhooks` or in an operation's `callbacks`, and no warning says so: they are requests the API sends, not ones it receives.
 
 A document built in Go may leave its `OASVersion` empty. It is then read as the version of the `ParseResult` that holds it, and as 3.0 when that has none either, which decides whether its `QUERY` operations get code.
 
@@ -1280,7 +1289,7 @@ generated/api/
 
 ### Server-Side Security Enforcement
 
-Generate security validation middleware for server implementations:
+Generate the operations' security requirements and a `SecurityValidator`. The file is written only when a client is generated too:
 
 ```go
 package main
@@ -1295,6 +1304,7 @@ func main() {
     result, err := generator.GenerateWithOptions(
         generator.WithFilePath("api.yaml"),
         generator.WithPackageName("api"),
+        generator.WithClient(true),
         generator.WithServer(true),
         generator.WithSecurityEnforce(true),  // Generate SecurityValidator
     )

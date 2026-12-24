@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
@@ -19,6 +20,11 @@ type documentOperation struct {
 	// methodName is the Go method name generated for the operation.
 	methodName string
 
+	// asked is the name made from the path and method of an operation with no
+	// operationId, when another operation has that name and methodName is it
+	// with a number.
+	asked string
+
 	// segment is the path segment that names the operation in the document, which
 	// differs from method for an OAS 3.2 custom method.
 	segment string
@@ -31,8 +37,9 @@ type documentOperation struct {
 	// of its own on the path item, which the specification does not allow.
 	misplaced bool
 
-	// duplicate is true when an operation before this one has the same
-	// methodName. One Go method cannot stand for both, so the first keeps it.
+	// duplicate is true when the operationId of an operation before this one
+	// comes to the same methodName. One Go method cannot stand for both, so the
+	// first keeps it.
 	duplicate bool
 }
 
@@ -87,7 +94,6 @@ func oas3Version(version parser.OASVersion) parser.OASVersion {
 // a path item's additionalOperations come after its other operations.
 func documentOperations(paths parser.Paths, version parser.OASVersion) operationList {
 	var list operationList
-	seen := make(map[string]bool)
 	for _, path := range maputil.SortedKeys(paths) {
 		item := paths[path]
 		if item == nil {
@@ -98,20 +104,14 @@ func documentOperations(paths parser.Paths, version parser.OASVersion) operation
 			if op == nil {
 				return
 			}
-			o := documentOperation{
-				path:       path,
-				method:     method,
-				op:         op,
-				methodName: operationToMethodName(op, path, method),
-				segment:    parser.OperationPathSegment(item, method, op),
-				custom:     custom,
-				misplaced:  misplaced,
-			}
-			if !custom {
-				o.duplicate = seen[o.methodName]
-				seen[o.methodName] = true
-			}
-			list = append(list, o)
+			list = append(list, documentOperation{
+				path:      path,
+				method:    method,
+				op:        op,
+				segment:   parser.OperationPathSegment(item, method, op),
+				custom:    custom,
+				misplaced: misplaced,
+			})
 		}
 		for _, method := range httpMethods {
 			add(method, operations[method], false, false)
@@ -123,41 +123,65 @@ func documentOperations(paths parser.Paths, version parser.OASVersion) operation
 			add(method, item.AdditionalOperations[method], true, slices.Contains(httpMethods, method))
 		}
 	}
+	list.assignMethodNames()
 	return list
 }
 
-// reportCustomMethods adds a warning for each operation no code is generated
-// for because it is an entry of additionalOperations.
-func (b *baseCodeGenerator) reportCustomMethods() {
+// assignMethodNames gives each operation its method name. A name an operationId
+// comes to belongs to the first operation with it, and the others are
+// duplicates. A name made from a path gives way to those, and to the same name
+// made from an earlier path, by a number: GetA, GetA2, GetA3.
+func (l operationList) assignMethodNames() {
+	written := make(map[string]bool, len(l))
+	var unnamed []*documentOperation
+	for i := range l {
+		o := &l[i]
+		o.methodName = operationToMethodName(o.op, o.path, o.method)
+		switch {
+		case o.custom:
+		case o.op.OperationID == "":
+			unnamed = append(unnamed, o)
+		default:
+			o.duplicate = written[o.methodName]
+			written[o.methodName] = true
+		}
+	}
+
+	numbered := func(i, number int) string {
+		if number == 0 {
+			return unnamed[i].methodName
+		}
+		return unnamed[i].methodName + strconv.Itoa(number)
+	}
+	numbers := distinctNumbers(len(unnamed), numbered, func(name string) bool { return !written[name] })
+	for i, number := range numbers {
+		if number != 0 {
+			unnamed[i].asked, unnamed[i].methodName = unnamed[i].methodName, numbered(i, number)
+		}
+	}
+}
+
+// reportOperations adds a warning for each operation no code is generated for,
+// and an info message for each whose method name has a number.
+func (b *baseCodeGenerator) reportOperations() {
 	for i := range b.operations {
 		switch o := &b.operations[i]; {
 		case o.misplaced:
 			b.addIssue(o.location(), fmt.Sprintf("additionalOperations cannot hold %s, which is a field of the path item: no code is generated for the operation", o.method), SeverityWarning)
 		case o.custom:
 			b.addIssue(o.location(), fmt.Sprintf("custom method %s is not supported: no code is generated for the operation", o.method), SeverityWarning)
-		}
-	}
-}
-
-// reportSplitClientDuplicates adds a warning for each operation left out of a
-// split client because another one has its method name. The server generator
-// reports the same operations, so nothing is added when it runs too.
-func (b *baseCodeGenerator) reportSplitClientDuplicates() {
-	for o := range b.operations.supported() {
-		if !o.duplicate {
-			continue
-		}
-		b.reportedOperations++
-		if !b.g.GenerateServer {
+		case o.duplicate:
 			b.addIssue(o.location(), fmt.Sprintf("duplicate method name %s - skipping", o.methodName), SeverityWarning)
+		case o.asked != "":
+			b.addIssue(o.location(), fmt.Sprintf("another operation has the method name %s: this one is named %s", o.asked, o.methodName), SeverityInfo)
 		}
 	}
 }
 
-// checkClientOperations returns an error when the client holds fewer operations
-// than the document and the difference was not reported.
+// checkClientOperations returns an error when the client does not hold every
+// operation that has a method name to itself, less those reported as failed.
 func (b *baseCodeGenerator) checkClientOperations() error {
-	return checkOperationCount("client method", b.result.GeneratedOperations, count(b.operations.supported())-b.reportedOperations)
+	return checkOperationCount("client method", b.result.GeneratedOperations, count(b.operations.named())-b.failedOperations)
 }
 
 // checkOperationCount returns an error when the number of generated items of a

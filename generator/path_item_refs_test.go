@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,10 +211,39 @@ paths:
   /c:
     get: {operationId: getC,` + tail,
 			[]string{
-				`warning paths./a: path item $ref "#/paths/~1a" leads back to itself: no code is generated for the operations behind it`,
-				`warning paths./b: path item $ref "#/paths/~1b" leads back to itself: no code is generated for the operations behind it`,
+				`info paths./a: path item $ref "#/paths/~1a" leads back to a path item already followed: there is nothing more behind it`,
+				`info paths./b: path item $ref "#/paths/~1b" leads back to a path item already followed: there is nothing more behind it`,
 			},
 			[]string{"GetC"}},
+		{"a loop with operations", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/paths/~1b'
+    get: {operationId: getOne, responses: {"204": {description: ok}}}
+  /b:
+    $ref: '#/paths/~1a'
+    put: {operationId: putTwo,` + tail,
+			[]string{
+				`info paths./a.put: operationId "putTwo" names the method of paths./b.put: this one is named after its path`,
+				`info paths./a: path item $ref "#/paths/~1a" leads back to a path item already followed: there is nothing more behind it`,
+				`info paths./b.get: operationId "getOne" names the method of paths./a.get: this one is named after its path`,
+				`info paths./b: path item $ref "#/paths/~1b" leads back to a path item already followed: there is nothing more behind it`,
+			},
+			[]string{"GetB", "GetOne", "PutA", "PutTwo"}},
+		{"a path with no value beside one with a $ref", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /0:
+  /a: {$ref: '#/components/pathItems/A'}
+components:
+  pathItems:
+    A:
+      get: {operationId: getA,` + tail,
+			nil,
+			[]string{"GetA"}},
 		{"a path item reached twice", `
 openapi: 3.1.0
 info: {title: T, version: "1"}
@@ -321,14 +351,89 @@ components:
 
 // Following a $ref leaves the caller's document as it was.
 func TestPathItemRefLeavesTheDocumentAlone(t *testing.T) {
-	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(pathItemRefSpec)))
-	require.NoError(t, err)
-	doc, ok := parsed.OAS3Document()
-	require.True(t, ok)
-	before := doc.DeepCopy()
-	_, err = GenerateWithOptions(WithParsed(*parsed), WithClient(true), WithServer(true))
-	require.NoError(t, err)
-	assert.Equal(t, before, doc)
+	const custom = `
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/components/pathItems/A'
+    additionalOperations:
+      PURGE: {responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    A:
+      get: {responses: {"204": {description: ok}}}
+      additionalOperations:
+        COPY: {responses: {"204": {description: ok}}}
+`
+	for _, spec := range []string{pathItemRefSpec, custom} {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+		require.NoError(t, err)
+		doc, ok := parsed.OAS3Document()
+		require.True(t, ok)
+		before := doc.DeepCopy()
+		_, err = GenerateWithOptions(WithParsed(*parsed), WithClient(true), WithServer(true))
+		require.NoError(t, err)
+		assert.Equal(t, before, doc)
+	}
+}
+
+// Types alone use no operation, so nothing is said about a $ref that leads to
+// none.
+func TestPathItemRefsAreNotReadForTypesAlone(t *testing.T) {
+	result := generateFromSpec(t, `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/components/pathItems/Nope'}
+components:
+  schemas:
+    A: {type: object, properties: {v: {type: string}}}
+`, WithTypes(true))
+	assert.Empty(t, result.Issues)
+}
+
+// pathItemRefChain is a document whose paths each lead to the next one and have
+// a get of their own.
+func pathItemRefChain(paths int) string {
+	var spec strings.Builder
+	spec.WriteString("openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\npaths:\n")
+	for i := range paths {
+		fmt.Fprintf(&spec, "  /p%d:\n    get: {responses: {\"204\": {description: ok}}}\n", i)
+		if i < paths-1 {
+			fmt.Fprintf(&spec, "    $ref: '#/paths/~1p%d'\n", i+1)
+		}
+	}
+	return spec.String()
+}
+
+// The operations of ten path items in a row are found, and what lies past them
+// is reported.
+func TestPathItemRefChainLimit(t *testing.T) {
+	spec := func(items int) string {
+		var spec strings.Builder
+		spec.WriteString("openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\npaths:\n  /a: {$ref: '#/components/pathItems/I1'}\ncomponents:\n  pathItems:\n")
+		for i := 1; i < items; i++ {
+			fmt.Fprintf(&spec, "    I%d: {$ref: '#/components/pathItems/I%d'}\n", i, i+1)
+		}
+		fmt.Fprintf(&spec, "    I%d:\n      get: {operationId: getA, responses: {\"204\": {description: ok}}}\n", items)
+		return spec.String()
+	}
+	result := generateFromSpec(t, spec(10), WithClient(true))
+	assert.Empty(t, issueLines(result))
+	assert.Equal(t, 1, result.GeneratedOperations)
+
+	result = generateFromSpec(t, spec(11), WithClient(true))
+	assert.Equal(t, []string{`warning paths./a: path item $ref "#/components/pathItems/I11" is more than 10 path items away: no code is generated for the operations behind it`}, issueLines(result))
+	assert.Zero(t, result.GeneratedOperations)
+}
+
+// Twice the paths in a chain give about twice the issues, not four times.
+func TestPathItemRefChainIssuesGrowWithTheDocument(t *testing.T) {
+	issues := func(paths int) int {
+		return len(generateFromSpec(t, pathItemRefChain(paths), WithClient(true), WithMaxOperationsPerFile(0)).Issues)
+	}
+	assert.Less(t, issues(200), 3*issues(100))
 }
 
 // Which path keeps the operationId of a path item reached from several does not
