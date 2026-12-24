@@ -10,9 +10,10 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
-// A filter compares an integer the parser holds exactly, and one it holds as a
-// float64, as every integer of an extension in a JSON document is, with the
-// float64 nearest to the number the filter names. An entry the filter leaves is
+// A filter naming an integer compares one the parser holds exactly, and one it
+// holds as a float64, as every integer of an extension in a JSON document is, with
+// the float64 nearest to the integer named. A filter naming a number with a
+// fraction compares every number as a float64. An entry the filter leaves is
 // written with the digits the parser holds.
 func TestFilterSelectsAndKeepsLargeIntegers(t *testing.T) {
 	const fromYAML = `
@@ -42,9 +43,9 @@ x-tenants:
     {"id": -9007199254740992}
   ]
 }`
-	// JSON writes these for the float64 values the parser reads from fromJSON.
 	yamlDigits := []string{"9007199254740991", "9007199254740992", "9007199254740993",
 		"1234567890123456789", "-1234567890123456789", "18446744073709551615", "-9007199254740992"}
+	// JSON writes these for the float64 values the parser reads from fromJSON.
 	jsonDigits := []string{"9007199254740991", "9007199254740992", "9007199254740992",
 		"1234567890123456800", "-1234567890123456800", "18446744073709552000", "-9007199254740992"}
 
@@ -63,6 +64,8 @@ x-tenants:
 		{"@.id == 9007199254740993", []int{0, 1, 3, 4, 5, 6}, []int{0, 3, 4, 5, 6}},
 		{"@.id == 9007199254740991", []int{1, 2, 3, 4, 5, 6}, []int{1, 2, 3, 4, 5, 6}},
 		{"@.id > -9007199254740993", []int{4}, []int{4, 6}},
+		{"@.id == 9007199254740993.0", []int{0, 3, 4, 5, 6}, []int{0, 3, 4, 5, 6}},
+		{"@.id == 18446744073709551615.0", []int{0, 1, 2, 3, 4, 6}, []int{0, 1, 2, 3, 4, 6}},
 	} {
 		for _, source := range []struct {
 			format, document string

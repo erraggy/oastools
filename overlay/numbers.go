@@ -171,8 +171,8 @@ const exactFloatLimit = 1 << 53
 // overlay nor the one a request holds.
 //
 // The integer 2^53 is ambiguous though its float64 is equal to it, since a filter
-// compares an integer exactly and a float64 with the nearest one to the number the
-// filter names, 9007199254740993 for example.
+// naming an integer compares another integer exactly and a float64 with the one
+// nearest to the integer named, 9007199254740993 for example.
 func ambiguous(value any, digits string) bool {
 	if _, isFloat := value.(float64); isFloat {
 		return false

@@ -169,11 +169,12 @@
 // digit, and any other number is a float64, so `maximum: 1000000.0` in an update
 // is spelled 1e+06 in YAML output.
 //
-// A filter compares an integer exactly, and a float64 with the one nearest to the
-// number the filter names. The parser holds a maximum, minimum or multipleOf as a
-// float64, and in a JSON document also an integer in an extension or in a value
-// such as example, default or enum, so a filter there finds the number the document
-// writes, and with it any other integer that has the same nearest float64:
+// A filter naming an integer compares an integer of the document exactly, and a
+// float64 with the one nearest to the integer named. The parser holds a maximum,
+// minimum or multipleOf as a float64, and in a JSON document also an integer in an
+// extension or in a value such as example, default or enum, so a filter there finds
+// the number the document writes, and with it any other integer that has the same
+// nearest float64:
 //
 //	"x-tenants": [
 //	  {"id": 9007199254740992},
@@ -182,6 +183,11 @@
 //
 // The filter @.id == 9007199254740992 selects both entries here, and only the
 // first one in a YAML document.
+//
+// An integer in a filter has to be from -2^63 to below 2^63: any other, such
+// as 18446744073709551615, is refused as an invalid number. A number written with
+// a fraction is compared as a float64 in every document, so the filter
+// @.id == 9007199254740993.0 selects both entries in YAML too.
 //
 // # Values JSON Cannot Hold
 //

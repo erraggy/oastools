@@ -1491,7 +1491,7 @@ An integer in an update from -2^63 to below 2^64, written with no fraction and n
 exponent, keeps every digit. Any other number in an update is written as `fix`
 writes one: `maximum: 1000000.0` is `1e+06` in YAML output.
 
-A filter finds an integer by the number the specification writes. An integer of
+A filter naming an integer finds it by the digits the specification writes. An integer of
 2^53 or more, or of -2^53 or less, is read as the `float64` nearest to it when it is
 a `maximum`, `minimum` or `multipleOf`, and in a JSON specification also when it is
 in an extension or in a value such as `example`, `default` or `enum`. A filter then
@@ -1506,6 +1506,11 @@ selects any other integer with the same nearest `float64` too:
 
 `$.x-tenants[?(@.id == 9007199254740992)]` selects both entries here, and only the
 first one when the specification is YAML.
+
+An integer in a filter has to be from -2^63 to below 2^63: any other, such as
+18446744073709551615, is refused as an invalid number. A number written with a
+fraction is compared as a `float64` in every specification, so
+`@.id == 9007199254740993.0` selects both entries in YAML too.
 
 #### Numbers JSON Cannot Write
 
