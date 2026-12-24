@@ -1,6 +1,7 @@
 package stringutil
 
 import (
+	"encoding/json"
 	"math"
 	"runtime"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRenderValue(t *testing.T) {
@@ -43,6 +45,12 @@ func TestRenderValueCutsALongValue(t *testing.T) {
 		{"a string one byte too long", strings.Repeat("a", 199), `"` + strings.Repeat("a", 199) + "... (cut from a string of 199 bytes)"},
 		{"a string", long, `"` + strings.Repeat("a", 199) + "... (cut from a string of 500000 bytes)"},
 		{"a character across the cut", strings.Repeat("é", 200), `"` + strings.Repeat("é", 99) + "... (cut from a string of 400 bytes)"},
+		{"the start of a character at the cut", strings.Repeat("a", 198) + strings.Repeat("\U0001F600", 20), `"` + strings.Repeat("a", 198) + "... (cut from a string of 278 bytes)"},
+		{"a quote across the cut", strings.Repeat("a", 198) + `"bbbbb`, `"` + strings.Repeat("a", 198) + "... (cut from a string of 204 bytes)"},
+		{"a quote before the cut", strings.Repeat("a", 197) + `"bbbbb`, `"` + strings.Repeat("a", 197) + `\"` + "... (cut from a string of 203 bytes)"},
+		{"backslashes", strings.Repeat(`\`, 300), `"` + strings.Repeat(`\\`, 99) + "... (cut from a string of 300 bytes)"},
+		{"a control character across the cut", strings.Repeat("a", 195) + "\x01bbbbb", `"` + strings.Repeat("a", 195) + "... (cut from a string of 201 bytes)"},
+		{"a quote in a list, across the cut", []any{strings.Repeat("a", 197) + `"`, "b"}, `["` + strings.Repeat("a", 197) + "... (cut from a list of 2)"},
 		{"a list", many, `[` + strings.Repeat(`"b",`, 49) + `"b"` + "... (cut from a list of 120000)"},
 		{"names", strings.Fields(strings.Repeat("b ", 300)), `[` + strings.Repeat(`"b",`, 49) + `"b"` + "... (cut from a list of 300)"},
 		{"a string in a list", []any{long, "b"}, `["` + strings.Repeat("a", 198) + "... (cut from a list of 2)"},
@@ -104,5 +112,20 @@ func TestJoinCutAllocatesLittleForALongName(t *testing.T) {
 	for _, length := range []int{1_000, 1_000_000, 10_000_000} {
 		names := []string{"b", strings.Repeat("a", length)}
 		assert.Less(t, bytesAllocated(func() { JoinCut(names) }), uint64(10_000), "bytes allocated for a name of %d", length)
+	}
+}
+
+// Whatever stands at the cut, closing the quotes gives the start of the value.
+func TestRenderValueCutsBetweenCharacters(t *testing.T) {
+	for _, char := range []string{`"`, `\`, "\n", "\x01", "\u2028", "é", "\u20ac", "\U0001F600", `\u0041`} {
+		for offset := range 12 {
+			value := strings.Repeat("a", offset) + strings.Repeat(char, 220)
+			text, _, found := strings.Cut(RenderValue(value), "... (cut from")
+			require.True(t, found)
+			var read string
+			require.NoError(t, json.Unmarshal([]byte(text+`"`), &read), "%q", text)
+			assert.True(t, strings.HasPrefix(value, read), "%q", text)
+			assert.Greater(t, len(text), renderLimit-6)
+		}
 	}
 }

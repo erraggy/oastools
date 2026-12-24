@@ -32,7 +32,7 @@ func Render(v any) (text string, whole bool) {
 	if !r.cut {
 		return r.text.String(), true
 	}
-	return cutAt(r.text.String()) + "... (cut from " + sizeOf(v) + ")", false
+	return cutEncoded(r.text.String()) + "... (cut from " + sizeOf(v) + ")", false
 }
 
 // CutText returns s, or where it is long its start and its length.
@@ -70,6 +70,28 @@ func cutAt(s string) string {
 		end--
 	}
 	return s[:end]
+}
+
+// cutEncoded returns the first renderLimit bytes of s, which is JSON text, less
+// any part of a character or of an escape at their end.
+func cutEncoded(s string) string {
+	end := 0
+	for end < len(s) {
+		size := 1
+		switch {
+		case strings.HasPrefix(s[end:], `\u`):
+			size = len(`\u0000`)
+		case s[end] == '\\':
+			size = len(`\n`)
+		case s[end] >= utf8.RuneSelf:
+			_, size = utf8.DecodeRuneInString(s[end:])
+		}
+		if end+size > renderLimit {
+			return s[:end]
+		}
+		end += size
+	}
+	return s
 }
 
 // sizeOf says what v is and how long.
