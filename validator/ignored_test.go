@@ -67,7 +67,11 @@ func TestSiblingsOfAReferenceAreNotHeldToTheRules(t *testing.T) {
 		})
 	}
 	t.Run("2.0", func(t *testing.T) {
-		assert.Empty(t, errorsAt(t, `swagger: "2.0"
+		// The root responses take no Reference Object, and what stands beside a
+		// $ref there is not read either.
+		assert.Equal(t, map[string]string{
+			"responses.Alias": "Response must have a description",
+		}, errorsAt(t, `swagger: "2.0"
 info: {title: t, version: "1"}
 paths:
   /a:

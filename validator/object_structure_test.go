@@ -506,8 +506,9 @@ components:
 `))
 
 	assert.Equal(t, map[string]string{
-		"parameters.P": "Non-body parameter must have a type",
-		"responses.R":  "Response must have a description",
+		"parameters.P":    "Non-body parameter must have a type",
+		"responses.R":     "Response must have a description",
+		"responses.Alias": "Response must have a description", // the root takes no Reference Object
 	}, errorsAt(t, `
 swagger: "2.0"
 info: {title: t, version: "1"}
