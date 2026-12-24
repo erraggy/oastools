@@ -186,27 +186,29 @@ const floatReplacement = 0.5
 var parserPackage = reflect.TypeFor[parser.Schema]().PkgPath()
 
 // replaceFloats returns v with floatReplacement for each float it holds, at any
-// depth, and an empty slice or map for each nil one. It changes nothing v holds. A
-// value of a type declared outside the parser package, which only a document built
-// in Go can hold, is returned as it is: it may write its own JSON, and may reach
-// itself by a field JSON leaves out.
+// depth. It changes nothing v holds. A value of a type declared outside the
+// parser package, which only a document built in Go can hold, is returned as it
+// is: it may write its own JSON, and may reach itself by a field JSON leaves out.
 func replaceFloats(v reflect.Value) reflect.Value {
 	if pkg := v.Type().PkgPath(); pkg != "" && pkg != parserPackage {
 		return v
 	}
 	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer, reflect.Map, reflect.Slice:
+		// Most fields of a schema are nil, and copying one would allocate.
+		if v.IsNil() {
+			return v
+		}
+	}
+	switch v.Kind() {
 	case reflect.Float32, reflect.Float64:
 		return reflect.ValueOf(floatReplacement).Convert(v.Type())
 	case reflect.Interface:
-		if !v.IsNil() {
-			return replaceFloats(v.Elem())
-		}
+		return replaceFloats(v.Elem())
 	case reflect.Pointer:
-		if !v.IsNil() {
-			out := reflect.New(v.Type().Elem())
-			out.Elem().Set(replaceFloats(v.Elem()))
-			return out
-		}
+		out := reflect.New(v.Type().Elem())
+		out.Elem().Set(replaceFloats(v.Elem()))
+		return out
 	case reflect.Struct:
 		out := reflect.New(v.Type()).Elem()
 		out.Set(v)
@@ -223,9 +225,11 @@ func replaceFloats(v reflect.Value) reflect.Value {
 		}
 		return out
 	case reflect.Slice, reflect.Array:
-		out := reflect.New(v.Type()).Elem()
+		var out reflect.Value
 		if v.Kind() == reflect.Slice {
-			out.Set(reflect.MakeSlice(v.Type(), v.Len(), v.Len()))
+			out = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		} else {
+			out = reflect.New(v.Type()).Elem()
 		}
 		for i := range v.Len() {
 			out.Index(i).Set(replaceFloats(v.Index(i)))
