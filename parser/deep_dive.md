@@ -852,7 +852,7 @@ info:
   x-quoted: "\ttext"
 ```
 
-The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools states the width in what it writes.
+The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break, and states the width for one of several lines that needs it.
 
 `yaml.Marshal` writes a string of one line, such as `"\ttext"`, in quotes, which is read back. On a document, or on any object of one, it can write a string of several lines without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
 
@@ -864,7 +864,13 @@ op := &parser.Operation{
 data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
 ```
 
-In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil, and for a `Responses` holding such a description. It returns none for either now.
+In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse with such a string in them:
+
+- a `Responses`
+- an `Operation` whose `Security`, `Consumes` or `Produces` is empty and not nil
+- an `OAS3Document` whose `Webhooks`, or a `SecurityScheme` whose `Scopes`, is empty and not nil
+- an `Operation` or a `Components` with an entry in `CallbackRefs`
+- any object that holds one of these with such a string in it, up to the whole document
 
 Which call to use instead depends on what is to be written:
 

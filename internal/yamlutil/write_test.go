@@ -24,7 +24,7 @@ import (
 
 const workVariable = "OASTOOLS_YAMLUTIL_WORK"
 
-// steps counts the blocks of write.go entered since limitSteps was last called,
+// steps counts the blocks of the pass in write.go entered since limitSteps was last called,
 // in the copy of the file TestThePassReadsTheTextOnce makes. The copy panics
 // past stepLimit.
 var steps, stepLimit int
@@ -38,7 +38,9 @@ func limitSteps(text []byte) { steps, stepLimit = 0, 64*len(text)+64 }
 // TestThePassReadsTheTextOnce runs every test of the package on a copy of
 // write.go that counts each block it enters, an empty loop body too, and stops
 // at a number of steps for each byte of the text. The file imports nothing but
-// the YAML library, so no search of the text is hidden in one statement.
+// the YAML library, so no search of the text is hidden in one statement. The
+// exported functions and methods are not part of the pass and are not counted,
+// so they may hold no loop.
 //
 // It is the first test of the package, and ends the run when the copy was
 // stopped: the tests after it would run the same endless loop with no limit.
@@ -48,7 +50,7 @@ func TestThePassReadsTheTextOnce(t *testing.T) {
 	}
 	const count = `
 if steps++; steps > stepLimit {
-	panic("the pass goes over the text again")
+	panic("the pass goes over the text again, or was called without limitSteps")
 }
 `
 	path, err := filepath.Abs("write.go")
@@ -66,6 +68,16 @@ if steps++; steps > stepLimit {
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
+			if n.Name.IsExported() {
+				ast.Inspect(n, func(inner ast.Node) bool {
+					switch inner.(type) {
+					case *ast.ForStmt, *ast.RangeStmt:
+						assert.Fail(t, "a loop whose steps are not counted", "in %s", n.Name.Name)
+					}
+					return true
+				})
+				return false
+			}
 			if n.Name.Name == "stateIndents" {
 				entry = files.Position(n.Body.Lbrace).Offset + 1
 			}
@@ -136,6 +148,29 @@ func TestWriteWork(t *testing.T) {
 			require.Positive(t, steps)
 			t.Logf("%.2f steps for each byte", float64(steps)/float64(len(out)))
 		}
+	}
+}
+
+// TestOnlyThePassNeedsAStepLimit calls what is outside the pass where no step is
+// allowed, as in a test that runs before any other has set a limit.
+func TestOnlyThePassNeedsAStepLimit(t *testing.T) {
+	refused := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "\xff"}
+	calls := []struct {
+		name string
+		call func() error
+		fail bool
+	}{
+		{"Marshal", func() error { _, err := Marshal("a"); return err }, false},
+		{"Marshal of a refused value", func() error { _, err := Marshal(refused); return err }, true},
+		{"EncodeNode", func() error { _, err := EncodeNode("a"); return err }, false},
+		{"EncodeNode of a refused value", func() error { _, err := EncodeNode(refused); return err }, true},
+		{"parsedNode", func() error { return yaml.Unmarshal([]byte("a"), &parsedNode{}) }, false},
+	}
+	for _, tt := range calls {
+		t.Run(tt.name, func(t *testing.T) {
+			steps, stepLimit = 0, 0
+			assert.Equal(t, tt.fail, tt.call() != nil)
+		})
 	}
 }
 
