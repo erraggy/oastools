@@ -527,10 +527,10 @@ func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.
 
 // choose reads the anyOf or oneOf alternatives into declared. Each is judged by
 // what it reads as, so "null" and false may be written behind a $ref. A false
-// alternative admits nothing and so is none. A lone alternative beside "null" is
-// read in full. Of several, only the types of the first OAS 2.0 can name are
-// taken, since one alternative's constraints would narrow what the value may be.
-// from gains where the alternative read came from.
+// alternative admits nothing and so is none. A lone alternative beside "null", or
+// beside an enum of null alone, is read in full. Of several, only the types of
+// the first OAS 2.0 can name are taken, since one alternative's constraints would
+// narrow what the value may be. from gains where the alternative read came from.
 func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword string, branches []*parser.Schema) {
 	if len(branches) == 0 {
 		return
@@ -540,7 +540,7 @@ func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword str
 		*parser.Schema
 		from origin
 	}
-	var candidates []candidate
+	var candidates, nullEnums []candidate
 	for i, branch := range branches {
 		if branch == nil {
 			continue
@@ -556,9 +556,16 @@ func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword str
 			continue
 		}
 		live++
-		if schemautil.GetPrimaryType(read) != "null" {
+		switch {
+		case schemautil.GetPrimaryType(read) == "null":
+		case enumOnlyNull(read):
+			nullEnums = append(nullEnums, candidate{read, behind})
+		default:
 			candidates = append(candidates, candidate{read, behind})
 		}
+	}
+	if len(candidates) == 0 {
+		candidates = nullEnums
 	}
 	if live == 0 {
 		r.cannotSay(unsaidFalse)
@@ -592,6 +599,13 @@ func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword str
 		from.flags = append(from.flags, chosen.from.flags...)
 		from.items, from.prefixItems = chosen.from.items, chosen.from.prefixItems
 	}
+}
+
+// enumOnlyNull reports whether schema has an enum of null alone, which is how OAS
+// 3.0 says a type of "null".
+func enumOnlyNull(schema *parser.Schema) bool {
+	return schema != nil && len(schema.Enum) > 0 &&
+		!slices.ContainsFunc(schema.Enum, func(member any) bool { return member != nil })
 }
 
 // typesOnly returns the types a declaration and its elements have, and none of
