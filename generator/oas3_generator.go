@@ -3,7 +3,6 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
@@ -182,15 +181,17 @@ type schemaEntry struct {
 	schema *parser.Schema
 }
 
-// collectSchemas collects and deduplicates schemas from components.
-// It tracks generated types to avoid duplicates and populates schemaNames map.
+// collectSchemas returns the schemas a type is generated for, in name order, and
+// populates generatedTypes and schemaNames. Of the schemas that come to one Go
+// type name, the first in that order is returned and each other one is reported.
 func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 	if cg.doc.Components == nil || cg.doc.Components.Schemas == nil {
 		return nil
 	}
 
 	schemas := make([]schemaEntry, 0, len(cg.doc.Components.Schemas))
-	for name, schema := range cg.doc.Components.Schemas {
+	for _, name := range maputil.SortedKeys(cg.doc.Components.Schemas) {
+		schema := cg.doc.Components.Schemas[name]
 		if schema == nil {
 			continue
 		}
@@ -206,11 +207,6 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		schemas = append(schemas, schemaEntry{name: name, schema: schema})
 		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 	}
-
-	// Sort for deterministic output
-	sort.Slice(schemas, func(i, j int) bool {
-		return schemas[i].name < schemas[j].name
-	})
 
 	return schemas
 }
@@ -1026,7 +1022,8 @@ func (cg *oas3CodeGenerator) buildBinderOperationData(methodName string, op *par
 	if op.RequestBody != nil {
 		opData.HasBody = true
 		if op.RequestBody.Content != nil {
-			for _, mediaType := range op.RequestBody.Content {
+			for _, contentType := range schemautil.SortedContentTypes(op.RequestBody.Content) {
+				mediaType := op.RequestBody.Content[contentType]
 				if mediaType != nil && mediaType.Schema != nil {
 					opData.BodyType = cg.schemaToGoType(mediaType.Schema, true)
 					break

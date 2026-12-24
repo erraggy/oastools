@@ -3,7 +3,6 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
@@ -55,14 +54,15 @@ func (cg *oas2CodeGenerator) generateTypes() error {
 	return cg.generateSingleTypes()
 }
 
-// collectSchemas extracts all schemas from definitions and populates schemaNames mapping.
-// Returns a sorted slice of schema entries for deterministic output.
-// Duplicate type names (e.g., "user_profile" and "UserProfile" both becoming "UserProfile")
-// are detected and skipped with a warning.
+// collectSchemas returns the definitions a type is generated for, in name order,
+// and populates generatedTypes and schemaNames. Of the definitions that come to
+// one Go type name, the first in that order is returned and each other one is
+// reported.
 func (cg *oas2CodeGenerator) collectSchemas() []oas2SchemaEntry {
 	var schemas []oas2SchemaEntry
 	if cg.doc.Definitions != nil {
-		for name, schema := range cg.doc.Definitions {
+		for _, name := range maputil.SortedKeys(cg.doc.Definitions) {
+			schema := cg.doc.Definitions[name]
 			if schema == nil {
 				continue
 			}
@@ -79,11 +79,6 @@ func (cg *oas2CodeGenerator) collectSchemas() []oas2SchemaEntry {
 			cg.schemaNames[pathutil.DefinitionRef(name)] = typeName
 		}
 	}
-
-	// Sort schemas for deterministic output
-	sort.Slice(schemas, func(i, j int) bool {
-		return schemas[i].name < schemas[j].name
-	})
 
 	return schemas
 }

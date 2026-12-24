@@ -393,6 +393,19 @@ When two names would collide in Go, one gets a suffix and the name on the wire d
 
 A path parameter is never a pointer, even when its schema is `nullable`, since a path segment cannot be absent. A client sends a pointer query field as the value it points to, and leaves it out when it is nil.
 
+### Schemas with one Go type name
+
+Two schemas whose names become one Go type name share one type. The first name in sorted order (uppercase letters come before lowercase ones) has it, whatever order the document writes them in, and each other one is skipped with a warning. A `$ref` to a skipped schema is typed as the one that was generated:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {id: {type: integer}}}    # skipped: duplicate type name Pet - skipping
+    Pet: {type: object, properties: {name: {type: string}}}   # type Pet, also for a $ref to pet
+```
+
+Rename one of the schemas to have both.
+
 ### Names the generator refuses
 
 A property name, a query parameter name (when a client is generated) or a discriminator property name becomes the name in a `json` struct tag. `encoding/json` only honors a tag name made of letters, digits, spaces and ``! # $ % & ( ) * + - . / : ; < = > ? @ [ ] ^ _ { | } ~``; for any other name it sends the field under its Go field name instead. Rather than generate a type that silently uses a different wire name than your spec, the generator refuses the document with an error that names each offender and its path. A backtick is the case that matters most for safety: it cannot appear in a raw string tag at all.
