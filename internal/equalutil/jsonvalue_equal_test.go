@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -122,6 +123,291 @@ func TestJSONEqualTellsSlicesOfOneArrayApart(t *testing.T) {
 	pair := func(a, b []any) any { return nested(maxPlainDepth+1, []any{a, b}) }
 	assert.True(t, JSONEqual(pair(left[:1], left[:1]), pair(right[:1], right[:1])))
 	assert.False(t, JSONEqual(pair(left[:1], left), pair(right[:1], right)))
+}
+
+// A json.Number is read as a float64 only when that leaves a fraction a fraction:
+// one that rounding would make whole is no number these functions can hold.
+func TestJSONNumberThatRoundsToAWholeNumberIsNotThatNumber(t *testing.T) {
+	for _, text := range []string{
+		"1.00000000000000000001",
+		"0.99999999999999999999",
+		"9007199254740993.5",
+		"-9007199254740993.5",
+		"1e-400",
+		"-1e-400",
+		"1e-99999999999999999999",
+		"100000000000000000000.5",
+		"10000000000000000000000000000000000001e-37",
+	} {
+		n := json.Number(text)
+		assert.Nil(t, ExactNumber(n), text)
+		assert.Equal(t, n, JSONShape(n), text)
+		for _, other := range []any{0, 1, 1.0, 0.0, float64(two53 + 2), -float64(two53 + 2), 1e20} {
+			assert.False(t, JSONEqual(n, other), "%s and %v", text, other)
+		}
+		assert.True(t, JSONEqual(n, json.Number(text)), text)
+		_, ok := CompareNumbers(n, 1)
+		assert.False(t, ok, text)
+		assert.Equal(t, text, Text(n))
+	}
+}
+
+// aliased is a map key that prints as something other than its own text.
+type aliased string
+
+func (aliased) String() string { return "alias" }
+
+// sameText is a map key that every value of writes as one text.
+type sameText struct{ N int }
+
+func (sameText) MarshalText() ([]byte, error) { return []byte("same"), nil }
+
+// panics is a map key that cannot be written.
+type panics struct{}
+
+func (panics) MarshalText() ([]byte, error) { panic("no text") }
+
+// UnreadNumber finds one at any depth of the plain containers, the same one on
+// every run, and ends on a value that reaches itself.
+func TestUnreadNumber(t *testing.T) {
+	_, _, found := UnreadNumber(map[string]any{"a": []any{json.Number("1"), json.Number("1.5"), 2.5, "1e400", nil}})
+	assert.False(t, found)
+	plain := func(leaf any) any {
+		for range maxPlainDepth + 50 {
+			leaf = []any{map[string]any{"a": leaf}}
+		}
+		return leaf
+	}
+	_, _, found = UnreadNumber(plain(json.Number("0.5")))
+	assert.False(t, found)
+
+	v := map[string]any{"z": json.Number("1e400"), "m": []any{0, map[string]any{"k": json.Number("x")}}, "y": json.Number("1e-400")}
+	for range 50 {
+		n, at, found := UnreadNumber(v)
+		require.True(t, found)
+		assert.Equal(t, json.Number("x"), n)
+		assert.Equal(t, []any{"m", 1, "k"}, at)
+	}
+	n, at, found := UnreadNumber(json.Number("+1"))
+	assert.True(t, found)
+	assert.Equal(t, json.Number("+1"), n)
+	assert.Empty(t, at)
+
+	loop := []any{nil, json.Number("1e400")}
+	loop[0] = loop
+	n, _, found = UnreadNumber(plain(loop))
+	assert.True(t, found)
+	assert.Equal(t, json.Number("1e400"), n)
+
+	decoded := map[string]any{"a": []any{1, 1.5, "x", nil, true, map[string]any{"b": 1}}, "c": make([]any, 1000), "d": make([]string, 1000)}
+	assert.Zero(t, testing.AllocsPerRun(100, func() { _, _, _ = UnreadNumber(decoded) }), "a value holding no json.Number is walked in place")
+
+	closed := []any{nil}
+	closed[0] = closed
+	_, _, found = UnreadNumber(closed)
+	assert.False(t, found)
+
+	// Two ways round, and one value shared 2^200 times over, are walked once.
+	twice := []any{nil, nil, map[string]any{"a": nil}}
+	twice[0], twice[1] = twice, twice
+	twice[2].(map[string]any)["a"] = twice
+	_, _, found = UnreadNumber(twice)
+	assert.False(t, found)
+	var shared any = json.Number("1e400")
+	for range 200 {
+		shared = []any{1, shared, shared}
+	}
+	n, at, found = UnreadNumber(shared)
+	assert.True(t, found)
+	assert.Equal(t, json.Number("1e400"), n)
+	assert.Len(t, at, 200)
+
+	// The path does not go round a value that reaches itself.
+	round := map[string]any{"z": json.Number("1e400")}
+	round["a"] = round
+	n, at, found = UnreadNumber(round)
+	assert.True(t, found)
+	assert.Equal(t, json.Number("1e400"), n)
+	assert.Equal(t, []any{"z"}, at)
+
+	// A key that equals nothing, NaN, still leads to its value, and keys of two
+	// types that print alike are taken in one order.
+	_, _, found = UnreadNumber(map[any]any{math.NaN(): 1, nil: 2})
+	assert.False(t, found)
+	_, _, found = UnreadNumber(map[float64]any{math.NaN(): json.Number("1e400")})
+	assert.True(t, found)
+	for range 50 {
+		n, at, found = UnreadNumber(map[any]any{1: json.Number("int"), "1": json.Number("string"), nil: 0})
+		require.True(t, found)
+		assert.Equal(t, json.Number("int"), n)
+		assert.Equal(t, []any{"1"}, at)
+	}
+
+	// What is no slice, array or map is not looked into, and a map of another
+	// type with nothing to find is passed on the way to one that has.
+	_, _, found = UnreadNumber(struct{ N json.Number }{"1e400"})
+	assert.False(t, found)
+	n, at, found = UnreadNumber([]any{map[string]json.Number{"a": "1"}, map[string]any{"b": 1}, struct{}{}, json.Number("1e400")})
+	assert.True(t, found)
+	assert.Equal(t, json.Number("1e400"), n)
+	assert.Equal(t, []any{3}, at)
+
+	// A key is named as JSON writes it, which is not always as fmt prints it.
+	_, at, found = UnreadNumber(map[aliased]any{"actual": json.Number("1e400")})
+	assert.True(t, found)
+	assert.Equal(t, []any{"actual"}, at)
+	_, at, _ = UnreadNumber(map[any]any{nil: json.Number("1e400")})
+	assert.Equal(t, []any{"<nil>"}, at)
+
+	// Two keys written alike are told apart by how they print, and a key whose
+	// MarshalText panics is named as it prints.
+	for range 50 {
+		n, _, found = UnreadNumber(map[sameText]any{{2}: json.Number("1e401"), {1}: json.Number("1e400")})
+		require.True(t, found)
+		assert.Equal(t, json.Number("1e400"), n)
+	}
+	_, at, found = UnreadNumber(map[panics]any{{}: json.Number("1e400")})
+	assert.True(t, found)
+	assert.Equal(t, []any{"{}"}, at)
+
+	// Containers of other types are walked too, a map's keys in sorted order.
+	typed := map[string][]json.Number{"b": {"1", "1e-400"}, "a": {"1", "2"}, "c": {"x"}}
+	for range 50 {
+		n, at, found = UnreadNumber([1]any{typed})
+		require.True(t, found)
+		assert.Equal(t, json.Number("1e-400"), n)
+		assert.Equal(t, []any{0, "b", 1}, at)
+	}
+}
+
+// strconv gives up counting an exponent at 10000 and misreads a long run of
+// zeros beside a large one, so the digits and their place are read here: the
+// zeros change nothing, and none are built to the length of an exponent.
+func TestJSONNumberWithZerosAndALargeExponent(t *testing.T) {
+	zeros := strings.Repeat("0", 9980)
+	for _, text := range []string{
+		"0." + zeros + "1e100000000",
+		"1" + zeros + "e-100000",
+		"1e10000",
+		"1e-10000",
+		"5e99999999999999999999",
+		"5e-99999999999999999999",
+		"1e1073741824",
+	} {
+		assert.Nil(t, ExactNumber(json.Number(text)), text[:7])
+	}
+	// A zero is held to the grammar like any other number.
+	for _, text := range []string{"0e5 ", "0e5\n", "-0.0E1 ", " 0", "0 ", "", "-", "00", "0e", "0.", "null", "true", `"0"`, "[0]"} {
+		assert.False(t, IsJSONNumber(text), "%q", text)
+		assert.Nil(t, ExactNumber(json.Number(text)), "%q", text)
+	}
+	for _, text := range []string{"0e10000", "0.000e-10000", "-0e99999999999999999999", "0E-99999999999999999999", "-0.0"} {
+		assert.True(t, JSONEqual(json.Number(text), 0), text)
+	}
+	assert.True(t, JSONEqual(json.Number("0."+zeros+"1e9985"), 10000))
+	assert.True(t, JSONEqual(json.Number("1"+zeros+"e-10000"), 1e-20))
+	assert.True(t, JSONEqual(json.Number("9007199254740993"+zeros+"e-9980"), uint64(two53+1)))
+	assert.True(t, JSONEqual(json.Number("0."+zeros+"9007199254740993e9996"), uint64(two53+1)))
+	assert.True(t, JSONEqual(json.Number("0."+strings.Repeat("0", 100000)+"9007199254740993e100016"), uint64(two53+1)))
+	assert.True(t, JSONEqual(json.Number("0."+zeros+"15e9981"), 1.5))
+}
+
+// A whole number is the integer it names in any spelling, where 64 bits hold it.
+func TestJSONNumberWholeSpellingsAreOneInteger(t *testing.T) {
+	for _, tt := range []struct {
+		text string
+		want any
+	}{
+		{"9007199254740993.0", uint64(two53 + 1)},
+		{"9007199254740993.000", int64(two53 + 1)},
+		{"-9007199254740993.0", int64(-two53 - 1)},
+		{"9007199254740993e0", uint64(two53 + 1)},
+		{"900719925474099.3e1", uint64(two53 + 1)},
+		{"90071992547409930E-1", uint64(two53 + 1)},
+		{"0.9007199254740993e16", uint64(two53 + 1)},
+		{"18446744073709551615.0", uint64(math.MaxUint64)},
+		{"1.8446744073709551615e19", uint64(math.MaxUint64)},
+		{"-9223372036854775808.0", int64(math.MinInt64)},
+		{"1e18", int64(1000000000000000000)},
+		{"1e19", uint64(10000000000000000000)},
+	} {
+		n := json.Number(tt.text)
+		assert.True(t, JSONEqual(n, tt.want), "%s and %v", tt.text, tt.want)
+		assert.False(t, JSONEqual(n, float64(two53)), tt.text)
+		key, ok := AppendJSONKey(nil, n)
+		require.True(t, ok)
+		want, ok := AppendJSONKey(nil, tt.want)
+		require.True(t, ok)
+		assert.Equal(t, string(want), string(key), tt.text)
+	}
+	assert.True(t, JSONEqual(json.Number("9007199254740993.0"), json.Number("9007199254740993")))
+	assert.False(t, JSONEqual(json.Number("9007199254740993.0"), json.Number("9007199254740992")))
+	// Past 64 bits it is the nearest float64, as in plain digits.
+	assert.True(t, JSONEqual(json.Number("18446744073709551617.0"), json.Number("18446744073709551617")))
+	assert.True(t, JSONEqual(json.Number("1e30"), 1e30))
+}
+
+// Rounding that leaves a fraction a fraction, or a whole number whole, is the
+// reading every JSON decoder gives, so the number is still read.
+func TestJSONNumberReadAsTheNearestFloat(t *testing.T) {
+	for _, tt := range []struct {
+		text string
+		want any
+	}{
+		{"0.1", 0.1},
+		{"0.10000000000000001", 0.1},
+		{"0.30000000000000000001", 0.3},
+		{"1.10", 1.1},
+		{"1.0", 1},
+		{"1.000", 1.0},
+		{"10e-1", 1},
+		{"1.5e1", 15},
+		{"0.0", 0},
+		{"-0.0", 0},
+		{"0e-99999999999999999999", 0},
+		{"0.000e5", 0},
+		{"1e2", 100},
+		{"1E+2", 100},
+		{"12345678901234567890123", 1.2345678901234568e22},
+		{"18446744073709551616", 18446744073709551616.0},
+		{"1.8446744073709551616e19", 18446744073709551616.0},
+		{"1e-300", 1e-300},
+	} {
+		assert.True(t, JSONEqual(json.Number(tt.text), tt.want), "%s and %v", tt.text, tt.want)
+	}
+}
+
+// A value of a named type is the plain value JSON writes for it.
+func TestJSONEqualReadsNamedTypes(t *testing.T) {
+	type (
+		text    string
+		flag    bool
+		count   uint
+		ratio   float64
+		ratio32 float32
+	)
+	for _, pair := range [][2]any{
+		{text("a"), "a"},
+		{flag(true), true},
+		{count(3), 3},
+		{ratio(1.5), 1.5},
+		{ratio32(1.5), 1.5},
+	} {
+		assert.True(t, JSONEqual(pair[0], pair[1]), "%#v and %#v", pair[0], pair[1])
+		named, ok := AppendJSONKey(nil, pair[0])
+		require.True(t, ok)
+		plain, ok := AppendJSONKey(nil, pair[1])
+		require.True(t, ok)
+		assert.Equal(t, string(plain), string(named), "%#v", pair[0])
+	}
+	assert.False(t, JSONEqual(text("1"), 1))
+	assert.False(t, JSONEqual(flag(false), 0))
+
+	type level int8
+	assert.Equal(t, int64(-3), JSONShape(level(-3)))
+	assert.Equal(t, uint64(3), JSONShape(count(3)))
+	assert.Equal(t, 1.5, JSONShape(ratio(1.5)))
+	assert.Equal(t, float32(1.5), JSONShape(ratio32(1.5)))
 }
 
 // Two containers at one address with one length are one container only when

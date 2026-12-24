@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 )
@@ -130,6 +131,10 @@ func jsonName(key reflect.Value) (string, bool) {
 // is not float64(1<<53). A number equals no string and no bool. NaN equals
 // nothing, but a slice or map holding it equals itself, as under
 // reflect.DeepEqual. A nil slice or map is null and not an empty one.
+//
+// A json.Number is the number it spells. One that spells none these functions
+// read (see UnreadNumber) equals only a json.Number of the same text, so 1e400
+// is not 1E400.
 //
 // A value that reaches itself, which only Go code can build, is compared until a
 // pair of slices or maps comes round again. One that reaches itself through an
@@ -334,24 +339,302 @@ func numberOf(v any) (n number, ok bool) {
 	return number{}, false
 }
 
-// spelledNumber reads the text of a json.Number: exactly when it is an integer
-// that an int64 or uint64 holds, and otherwise as the nearest float64. ok is
-// false for text that is not a JSON number, or is past the range of a float64.
+// spelledNumber reads the text of a json.Number: exactly when it is a whole
+// number that an int64 or uint64 holds, however it is spelled (1e3, 7.0), and
+// otherwise as the nearest float64. ok is false for text that is not a JSON
+// number, or is past the range of a float64, or is a fraction whose nearest
+// float64 is a whole number (1.00000000000000000001, 1e-400): read as that
+// whole number it would be an integer, and equal to one, when what was written
+// is neither.
 func spelledNumber(text string) (n number, ok bool) {
 	// strconv also reads text JSON has no number for, such as "+1" and "inf".
-	if !json.Valid([]byte(text)) {
+	if !IsJSONNumber(text) {
 		return number{}, false
 	}
-	if i, err := strconv.ParseInt(text, 10, 64); err == nil {
+	if n, ok := integerOf(text); ok {
+		return n, true
+	}
+	digits, point, far := significand(text)
+	switch {
+	case digits == "":
+		return number{kind: reflect.Int64}, true
+	case far || point > maxDecimalPoint || point < -maxDecimalPoint:
+		return number{}, false
+	}
+	sign := ""
+	if strings.HasPrefix(text, "-") {
+		sign = "-"
+	}
+	whole := point >= len(digits)
+	// An int64 or a uint64 holds no more than 20 digits.
+	if whole && point <= 20 {
+		if n, ok := integerOf(sign + digits + strings.Repeat("0", point-len(digits))); ok {
+			return n, true
+		}
+	}
+	// strconv gives up counting an exponent at 10000 and misreads long runs of
+	// zeros beside a large one, so it is handed the significand and its place.
+	f, err := strconv.ParseFloat(sign+"0."+digits+"e"+strconv.Itoa(point), 64)
+	if err != nil || (!whole && f == math.Trunc(f)) {
+		return number{}, false
+	}
+	return number{kind: reflect.Float64, f: f}, true
+}
+
+// IsJSONNumber reports whether text is a JSON number and nothing else.
+func IsJSONNumber(text string) bool {
+	// json.Valid takes any JSON value, with space around it.
+	if text == "" || strings.TrimLeft(text[:1], "-0123456789") != "" || strings.TrimLeft(text[len(text)-1:], "0123456789") != "" {
+		return false
+	}
+	return json.Valid([]byte(text))
+}
+
+// integerOf reads digits as the integer an int64 or a uint64 holds.
+func integerOf(digits string) (n number, ok bool) {
+	if i, err := strconv.ParseInt(digits, 10, 64); err == nil {
 		return number{kind: reflect.Int64, i: i}, true
 	}
-	if u, err := strconv.ParseUint(text, 10, 64); err == nil {
+	if u, err := strconv.ParseUint(digits, 10, 64); err == nil {
 		return number{kind: reflect.Uint64, u: u}, true
 	}
-	if f, err := strconv.ParseFloat(text, 64); err == nil {
-		return number{kind: reflect.Float64, f: f}, true
-	}
 	return number{}, false
+}
+
+const (
+	// maxDecimalPoint is further from the digits than the decimal point of any
+	// float64 but zero: the largest is below 1e309 and the smallest above 1e-324.
+	maxDecimalPoint = 400
+	// farExponent is an exponent no text short enough to be held brings back
+	// into range with zeros.
+	farExponent = 1 << 30
+)
+
+// significand reads text, a JSON number, as 0.digits times ten to the power
+// point, where digits neither begins nor ends with 0 and is empty for zero. The
+// number is whole exactly when point is at least len(digits). far reports an
+// exponent of farExponent or more either way, and point is then not set.
+func significand(text string) (digits string, point int, far bool) {
+	mantissa, exponent := text, ""
+	if at := strings.IndexAny(text, "eE"); at >= 0 {
+		mantissa, exponent = text[:at], text[at+1:]
+	}
+	whole, fraction, _ := strings.Cut(strings.TrimPrefix(mantissa, "-"), ".")
+	digits = strings.TrimLeft(whole+fraction, "0")
+	point = len(whole) - (len(whole) + len(fraction) - len(digits))
+	digits = strings.TrimRight(digits, "0")
+	if exponent == "" || digits == "" {
+		return digits, point, false
+	}
+	shift, err := strconv.Atoi(exponent)
+	if err != nil || shift >= farExponent || shift <= -farExponent {
+		return digits, 0, true
+	}
+	return digits, point + shift, false
+}
+
+// UnreadNumber finds a json.Number that spells no number these functions read
+// (see spelledNumber), in v or at any depth of the slices, arrays and maps it
+// holds. at is the map keys and the indexes leading to it, and the one returned
+// is the first by index and by key in sorted order, each slice and map being
+// walked where it is first met. Only a map no decoder gives has no such order:
+// one keyed by pointers, or by two keys that are written and printed alike
+// and whose types have one name.
+func UnreadNumber(v any) (n json.Number, at []any, found bool) {
+	var search unreadSearch
+	if _, found = search.find(v, 0); !found {
+		return "", nil, false
+	}
+	// Remembering from the start keeps a value that reaches itself out of at.
+	first := unreadSearch{ordered: true, seen: make(map[container]struct{})}
+	n, _ = first.find(v, 0)
+	return n, first.at, true
+}
+
+// unreadSearch walks a value once. A slice or map met a second time is not
+// walked again, which is remembered only once visitBudget of them have been
+// walked or one lies maxPlainDepth levels down, since a decoded value is a tree
+// and remembering costs a map entry for each.
+type unreadSearch struct {
+	// ordered visits a map's keys in sorted order and keeps in at the keys and
+	// indexes that lead to where the search stands.
+	ordered bool
+	at      []any
+	visits  int
+	seen    map[container]struct{}
+}
+
+// container identifies a slice or a map. A slice of arrays starts where a slice
+// of its first array does, so the type is part of it.
+type container struct {
+	pointer uintptr
+	length  int
+	kind    reflect.Type
+}
+
+// enter reports whether v, a slice or map of length members, is to be walked.
+func (s *unreadSearch) enter(v any, length, depth int) bool {
+	if length == 0 {
+		return false
+	}
+	s.visits++
+	if s.seen == nil {
+		if s.visits <= visitBudget && depth <= maxPlainDepth {
+			return true
+		}
+		s.seen = make(map[container]struct{})
+	}
+	rv := reflect.ValueOf(v)
+	id := container{pointer: rv.Pointer(), length: length, kind: rv.Type()}
+	if _, met := s.seen[id]; met {
+		return false
+	}
+	s.seen[id] = struct{}{}
+	return true
+}
+
+// writtenName is jsonName, except that a key whose MarshalText panics has no
+// written name, as fmt gives it a printed one all the same.
+func writtenName(key reflect.Value) (name string, ok bool) {
+	defer func() {
+		if recover() != nil {
+			name, ok = "", false
+		}
+	}()
+	return jsonName(key)
+}
+
+// mayHoldNumber reports whether a member of type t can be or hold a json.Number,
+// so that a []string or a []float64 is not read member by member.
+func mayHoldNumber(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Interface, reflect.Slice, reflect.Array, reflect.Map:
+		return true
+	}
+	return t == reflect.TypeFor[json.Number]()
+}
+
+// step searches item, which index i of the container above leads to, or key
+// when i is negative. The two are apart so that an index is put in an interface
+// only where at is kept.
+func (s *unreadSearch) step(i int, key string, item any, depth int) (json.Number, bool) {
+	if !s.ordered {
+		return s.find(item, depth)
+	}
+	if i < 0 {
+		s.at = append(s.at, key)
+	} else {
+		s.at = append(s.at, i)
+	}
+	if n, found := s.find(item, depth); found {
+		return n, true
+	}
+	s.at = s.at[:len(s.at)-1]
+	return "", false
+}
+
+func (s *unreadSearch) find(v any, depth int) (json.Number, bool) {
+	switch x := v.(type) {
+	case nil, string, bool, float32, float64, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64, []byte:
+		return "", false
+	case json.Number:
+		_, read := spelledNumber(string(x))
+		return x, !read
+	case []any:
+		if !s.enter(v, len(x), depth) {
+			return "", false
+		}
+		for i, item := range x {
+			if n, found := s.step(i, "", item, depth+1); found {
+				return n, true
+			}
+		}
+		return "", false
+	case map[string]any:
+		if !s.enter(v, len(x), depth) {
+			return "", false
+		}
+		if !s.ordered {
+			for _, item := range x {
+				if n, found := s.find(item, depth+1); found {
+					return n, true
+				}
+			}
+			return "", false
+		}
+		for _, name := range maputil.SortedKeys(x) {
+			if n, found := s.step(-1, name, x[name], depth+1); found {
+				return n, true
+			}
+		}
+		return "", false
+	}
+
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Map:
+		if !mayHoldNumber(rv.Type().Elem()) || !s.enter(v, rv.Len(), depth) {
+			return "", false
+		}
+	case reflect.Array:
+		if !mayHoldNumber(rv.Type().Elem()) {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	if rv.Kind() != reflect.Map {
+		for i := range rv.Len() {
+			if n, found := s.step(i, "", rv.Index(i).Interface(), depth+1); found {
+				return n, true
+			}
+		}
+		return "", false
+	}
+	// The members come from the iterator: a NaN key cannot be looked up.
+	members := rv.MapRange()
+	if !s.ordered {
+		for members.Next() {
+			if n, found := s.find(members.Value().Interface(), depth+1); found {
+				return n, true
+			}
+		}
+		return "", false
+	}
+	type member struct {
+		key, kind, printed string
+		value              any
+	}
+	var sorted []member
+	for members.Next() {
+		key := members.Key()
+		if key.Kind() == reflect.Interface {
+			key = key.Elem()
+		}
+		// The key is named as JSON writes it where it can be written, since
+		// fmt asks a String method that may say something else.
+		name, kind, printed := "<nil>", "", "<nil>"
+		if key.IsValid() {
+			kind, printed = key.Type().String(), fmt.Sprint(key)
+			name = printed
+			if written, ok := writtenName(key); ok {
+				name = written
+			}
+		}
+		sorted = append(sorted, member{key: name, kind: kind, printed: printed, value: members.Value().Interface()})
+	}
+	// Keys of two types can be written alike, and two keys of one type can
+	// too, so the type and then what fmt prints break the tie.
+	slices.SortStableFunc(sorted, func(a, b member) int {
+		return cmp.Or(strings.Compare(a.key, b.key), strings.Compare(a.kind, b.kind), strings.Compare(a.printed, b.printed))
+	})
+	for _, m := range sorted {
+		if n, found := s.step(-1, m.key, m.value, depth+1); found {
+			return n, true
+		}
+	}
+	return "", false
 }
 
 // equalNumbers reports whether a and b are equal numbers, exactly as comparing
@@ -452,8 +735,8 @@ func (n number) unsigned() uint64 {
 
 // Text returns v as fmt prints it, except that a float64, a float32 or a
 // json.Number that is an integer an int64 or a uint64 holds is printed in digits,
-// alone or inside a []any or a map[string]any: 1000000 is 1000000 whether it was read from YAML as an int or
-// from JSON as a float64, which fmt prints as 1e+06.
+// alone or inside a []any or a map[string]any: 1000000 is 1000000 whether it was
+// read from YAML as an int or from JSON as a float64, which fmt prints as 1e+06.
 func Text(v any) string {
 	return fmt.Sprint(integersAsIntegers(v))
 }
@@ -464,8 +747,12 @@ func integersAsIntegers(v any) any {
 	switch x := v.(type) {
 	case float32, float64, json.Number:
 		n, ok := numberOf(x)
-		if !ok || n.kind != reflect.Float64 {
+		if !ok {
 			break
+		}
+		if n.kind != reflect.Float64 {
+			// A json.Number that spells a whole number (1e6) is that integer.
+			return n.value()
 		}
 		if i, whole := wholeInt64(n.f); whole {
 			return i

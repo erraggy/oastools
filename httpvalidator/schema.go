@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/big"
@@ -56,10 +57,39 @@ func NewRedactingSchemaValidator() *SchemaValidator {
 // Validate validates data against an OpenAPI schema.
 // Returns a slice of validation errors (empty if valid), ordered by path (an
 // array index by its number), then message.
+//
+// A json.Number is validated as the number its text spells: a whole number
+// exactly where an int64 or a uint64 holds it, and otherwise the nearest
+// float64. One with no such reading is the only error returned, under any
+// schema, wherever it is in the slices and maps of data: text that is no JSON
+// number, a number past the range of a float64, and a fraction whose nearest
+// float64 is a whole number (1.00000000000000000001).
 func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string) []ValidationError {
+	if schema == nil {
+		return nil
+	}
+	if n, at, found := equalutil.UnreadNumber(data); found {
+		// A key of the data is a value too, so redaction leaves where out.
+		for _, step := range at {
+			if v.redactValues {
+				break
+			}
+			if index, ok := step.(int); ok {
+				path += "[" + strconv.Itoa(index) + "]"
+			} else {
+				path += "." + step.(string)
+			}
+		}
+		return []ValidationError{{Path: path, Message: v.unreadNumberMessage(n), Severity: SeverityError}}
+	}
 	errors := v.validate(data, schema, path)
 	sortIssues(errors)
-	return errors
+	// A keyword that could not be applied is reported once, however many
+	// schemas reached it at one path. The sort has put the repeats together.
+	return slices.CompactFunc(errors, func(a, b ValidationError) bool {
+		return a.Severity == SeverityCritical && b.Severity == SeverityCritical &&
+			a.Path == b.Path && a.Message == b.Message
+	})
 }
 
 // validate is Validate without the ordering, which the outermost call applies
@@ -124,6 +154,33 @@ func (v *SchemaValidator) validate(data any, schema *parser.Schema, path string)
 	errors = append(errors, v.validateComposition(data, schema, path)...)
 
 	return errors
+}
+
+// unreadBound reports an exclusive bound that a schema built in Go holds as a
+// json.Number no number is read from. Such a bound orders against nothing, so
+// passed over it would admit every value. The text is the schema's, not a
+// value's, so it is named whatever the redaction. The error is critical, which
+// is how allOf, anyOf and oneOf tell a keyword that could not be applied from
+// a branch that did not match (see unapplied).
+func unreadBound(keyword string, bound any) (message string, unread bool) {
+	n, spelled := bound.(json.Number)
+	if !spelled || equalutil.ExactNumber(n) != nil {
+		return "", false
+	}
+	return keyword + " " + strconv.Quote(string(n)) + " cannot be read as a number", true
+}
+
+// unreadNumberMessage says why a json.Number was not validated, naming it
+// unless values are redacted.
+func (v *SchemaValidator) unreadNumberMessage(n json.Number) string {
+	name := ""
+	if !v.redactValues {
+		name = " " + strconv.Quote(string(n))
+	}
+	if !equalutil.IsJSONNumber(string(n)) {
+		return fmt.Sprintf("json.Number%s is not a JSON number", name)
+	}
+	return fmt.Sprintf("json.Number%s cannot be validated: it is past the range of a float64, or rounding it to one would make a fraction a whole number", name)
 }
 
 // validateType validates that the data matches the schema type(s).
@@ -286,7 +343,9 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// form, which qualifies minimum or maximum instead, is no number, so it
 	// orders nothing here.
 	if schema.ExclusiveMinimum != nil {
-		if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
+		if message, unread := unreadBound("exclusiveMinimum", schema.ExclusiveMinimum); unread {
+			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityCritical})
+		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
 				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), schema.ExclusiveMinimum),
@@ -295,7 +354,9 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 		}
 	}
 	if schema.ExclusiveMaximum != nil {
-		if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
+		if message, unread := unreadBound("exclusiveMaximum", schema.ExclusiveMaximum); unread {
+			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityCritical})
+		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
 			errors = append(errors, ValidationError{
 				Path:     path,
 				Message:  fmt.Sprintf("value%s must be less than %v", shown(), schema.ExclusiveMaximum),
@@ -507,6 +568,20 @@ func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path str
 	}}
 }
 
+// unapplied returns the errors of a branch that name a keyword that could not
+// be applied (see unreadBound), and reports whether the branch matches once
+// those keywords are left out. A composition reaches its verdict from that and
+// passes the errors on, whether or not the branch matches: an error of the
+// branch that is not one of them may itself rest on a keyword left out.
+func unapplied(branch []ValidationError) (critical []ValidationError, matches bool) {
+	for _, e := range branch {
+		if e.Severity == SeverityCritical {
+			critical = append(critical, e)
+		}
+	}
+	return critical, len(critical) == len(branch)
+}
+
 // validateComposition validates allOf, anyOf, oneOf.
 func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, path string) []ValidationError {
 	var errors []ValidationError
@@ -515,26 +590,34 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	if len(schema.AllOf) > 0 {
 		for i, subSchema := range schema.AllOf {
 			subErrors := v.validate(data, subSchema, path)
-			if len(subErrors) > 0 {
+			if _, matches := unapplied(subErrors); !matches {
 				errors = append(errors, ValidationError{
 					Path:     path,
 					Message:  fmt.Sprintf("allOf[%d] validation failed", i),
 					Severity: SeverityError,
 				})
-				errors = append(errors, subErrors...)
 			}
+			errors = append(errors, subErrors...)
 		}
 	}
 
 	// anyOf - at least one schema must match
 	if anyOf := schemautil.Members(schema.AnyOf); len(anyOf) > 0 {
+		// A branch that matches with nothing left out settles it, whatever came
+		// before, so the order of the branches does not decide what is reported.
 		matched := false
+		var leftOut []ValidationError
 		for _, subSchema := range anyOf {
-			if len(v.validate(data, subSchema, path)) == 0 {
-				matched = true
+			subErrors := v.validate(data, subSchema, path)
+			if len(subErrors) == 0 {
+				matched, leftOut = true, nil
 				break
 			}
+			critical, matches := unapplied(subErrors)
+			matched = matched || matches
+			leftOut = append(leftOut, critical...)
 		}
+		errors = append(errors, leftOut...)
 		if !matched {
 			errors = append(errors, ValidationError{
 				Path:     path,
@@ -548,7 +631,9 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 	if oneOf := schemautil.Members(schema.OneOf); len(oneOf) > 0 {
 		matchCount := 0
 		for _, subSchema := range oneOf {
-			if len(v.validate(data, subSchema, path)) == 0 {
+			critical, matches := unapplied(v.validate(data, subSchema, path))
+			errors = append(errors, critical...)
+			if matches {
 				matchCount++
 			}
 		}

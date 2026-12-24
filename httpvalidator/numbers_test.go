@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -657,6 +658,228 @@ func TestValidateReadsJSONNumber(t *testing.T) {
 	assert.Len(t, v.Validate(json.Number("7"), &parser.Schema{Type: "string"}, "v"), 1, "not a string")
 }
 
+// A json.Number no Go number holds without turning a fraction into a whole
+// number is refused, whatever the schema asks (the schema true too), and never
+// read as the number it rounds to or as a string.
+func TestJSONNumberThatCannotBeReadIsRefused(t *testing.T) {
+	v := NewSchemaValidator()
+	for _, text := range []string{"1.00000000000000000001", "0.99999999999999999999", "9007199254740993.5", "1e-400", "1e400", "abc"} {
+		for name, schema := range map[string]*parser.Schema{
+			"integer":     {Type: "integer"},
+			"number":      {Type: "number"},
+			"string":      {Type: "string"},
+			"no type":     {},
+			"maximum":     {Maximum: floatPtr(1)},
+			"enum":        {Enum: []any{1, 0, "abc", text}},
+			"multipleOf":  {MultipleOf: floatPtr(1)},
+			"anyOf":       {AnyOf: []*parser.Schema{{Type: "string"}, {Type: "number"}}},
+			"array items": {Type: "array", Items: &parser.Schema{}},
+			"true":        parser.NewBoolSchema(true),
+		} {
+			var data any = json.Number(text)
+			if name == "array items" {
+				data = []any{data}
+			}
+			errs := v.Validate(data, schema, "v")
+			if assert.NotEmpty(t, errs, "%s against %s", text, name) {
+				assert.Contains(t, errs[0].Message, text, name)
+			}
+		}
+	}
+
+	// The text of a JSON value that is no number is named as that.
+	for _, text := range []string{"null", "true", `"x"`, " 1 ", "{}", "abc", ""} {
+		errs := v.Validate(json.Number(text), &parser.Schema{}, "v")
+		require.Len(t, errs, 1, text)
+		assert.Contains(t, errs[0].Message, "is not a JSON number", text)
+	}
+
+	redacting := NewRedactingSchemaValidator()
+	for _, text := range []string{"1.00000000000000000001", "s3cret"} {
+		errs := redacting.Validate(json.Number(text), &parser.Schema{Type: "integer"}, "v")
+		require.Len(t, errs, 1)
+		assert.NotContains(t, errs[0].Message, text)
+
+		errs = redacting.Validate(map[string]any{"s3cret-key": []any{json.Number(text)}}, &parser.Schema{}, "v")
+		require.Len(t, errs, 1)
+		assert.Equal(t, "v", errs[0].Path, "a key of the data is not named either")
+		assert.NotContains(t, errs[0].Message, text)
+	}
+}
+
+// The refusal holds wherever in the data the number is, whether or not a schema
+// reaches it, so no keyword answers for a value it could not read: a oneOf
+// branch is not counted out by it, and two spellings of it are not two items.
+func TestJSONNumberThatCannotBeReadIsRefusedAtAnyDepth(t *testing.T) {
+	v := NewSchemaValidator()
+	unread := json.Number("1.00000000000000000001")
+	object := map[string]any{"b": []any{1, unread}, "a": 1, "c": json.Number("1e400")}
+	number := &parser.Schema{Properties: map[string]*parser.Schema{"b": {Type: "array", Items: &parser.Schema{Type: "number"}}}}
+	for name, schema := range map[string]*parser.Schema{
+		"no keyword":           {},
+		"true":                 parser.NewBoolSchema(true),
+		"oneOf":                {OneOf: []*parser.Schema{number, {Type: "object"}}},
+		"additionalProperties": {Type: "object", AdditionalProperties: &parser.Schema{}},
+	} {
+		for range 50 {
+			errs := v.Validate(object, schema, "v")
+			require.Len(t, errs, 1, name)
+			assert.Equal(t, "v.b[1]", errs[0].Path, name)
+			assert.Contains(t, errs[0].Message, string(unread), name)
+		}
+	}
+	unique := &parser.Schema{Type: "array", UniqueItems: true}
+	errs := v.Validate([]any{unread, json.Number("1.000000000000000000010")}, unique, "v")
+	require.Len(t, errs, 1)
+	assert.Equal(t, "v[0]", errs[0].Path)
+
+	// A container of another type is looked through as well.
+	for name, data := range map[string]any{
+		"map of numbers":  map[string]json.Number{"a": "1.5", "b": unread},
+		"slice of maps":   []map[string]any{{"b": unread}},
+		"array of slices": [1][]json.Number{{"1", unread}},
+	} {
+		assert.Len(t, v.Validate(data, &parser.Schema{}, "v"), 1, name)
+	}
+
+	// Data that reaches itself by two ways, or shares one value many times
+	// over, is looked through once.
+	loop := []any{nil, nil, 1}
+	loop[0], loop[1] = loop, loop
+	assert.Empty(t, v.Validate(loop, &parser.Schema{}, "v"))
+	var shared any = 1
+	for range 200 {
+		shared = []any{shared, shared}
+	}
+	assert.Empty(t, v.Validate(shared, &parser.Schema{}, "v"))
+
+	assert.Empty(t, v.Validate(object, nil, "v"), "no schema is no validation")
+	assert.Empty(t, v.Validate(map[string]any{"a": []any{json.Number("1.5"), json.Number("7")}}, &parser.Schema{}, "v"))
+}
+
+// A whole number written with a fraction or an exponent is the integer it
+// names, exactly, where 64 bits hold it.
+func TestJSONNumberWholeInAnySpellingIsExact(t *testing.T) {
+	v := NewSchemaValidator()
+	even := &parser.Schema{Type: "integer", MultipleOf: floatPtr(2)}
+	for _, text := range []string{"9007199254740993", "9007199254740993.0", "9007199254740993e0", "900719925474099.3e1", "90071992547409930e-1"} {
+		assert.Len(t, v.Validate(json.Number(text), even, "v"), 1, text)
+		assert.Empty(t, v.Validate(json.Number(text), &parser.Schema{Enum: []any{uint64(9007199254740993)}}, "v"), text)
+		assert.Len(t, v.Validate(json.Number(text), &parser.Schema{Enum: []any{uint64(9007199254740992)}}, "v"), 1, text)
+	}
+}
+
+// An exclusive bound a schema built in Go holds as a json.Number with no reading
+// decides nothing, so it is reported and not passed over.
+func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
+	v := NewSchemaValidator()
+	for _, text := range []string{"1.00000000000000000001", "1e400", "abc"} {
+		bound := json.Number(text)
+		for name, schema := range map[string]*parser.Schema{
+			"exclusiveMaximum": {ExclusiveMaximum: bound},
+			"exclusiveMinimum": {ExclusiveMinimum: bound},
+		} {
+			for _, value := range []any{2, 0.5, json.Number("-3")} {
+				errs := v.Validate(value, schema, "v")
+				require.Len(t, errs, 1, "%s %s", name, text)
+				assert.Equal(t, name+" "+strconv.Quote(text)+" cannot be read as a number", errs[0].Message)
+			}
+			assert.Empty(t, v.Validate("a string", schema, "v"), "a bound says nothing of a string")
+		}
+	}
+	// A composition reaches its verdict as if the bound were not written, and
+	// the report comes through it at any depth. Only an anyOf branch that matches
+	// with nothing left out drops it, since no reading of the bound changes that.
+	unread := &parser.Schema{ExclusiveMaximum: json.Number("1e400")}
+	message := `exclusiveMaximum "1e400" cannot be read as a number`
+	for name, tt := range map[string]struct {
+		schema *parser.Schema
+		want   []string
+	}{
+		"oneOf, another branch matches": {
+			&parser.Schema{OneOf: []*parser.Schema{unread, {}}},
+			[]string{message, "value matches 2 oneOf schemas, expected exactly 1"},
+		},
+		"oneOf, no other branch matches": {
+			&parser.Schema{OneOf: []*parser.Schema{unread, {Type: "string"}}},
+			[]string{message},
+		},
+		"oneOf, its branch fails a bound that is read": {
+			&parser.Schema{OneOf: []*parser.Schema{{Maximum: floatPtr(0), ExclusiveMaximum: json.Number("1e400")}, {}}},
+			[]string{message},
+		},
+		"oneOf, two branches with it": {
+			&parser.Schema{OneOf: []*parser.Schema{unread, unread}},
+			[]string{message, "value matches 2 oneOf schemas, expected exactly 1"},
+		},
+		"anyOf, no other branch matches": {
+			&parser.Schema{AnyOf: []*parser.Schema{unread, {Type: "string"}}},
+			[]string{message},
+		},
+		"anyOf, a later branch matches whole": {
+			&parser.Schema{AnyOf: []*parser.Schema{unread, {}}},
+			[]string{},
+		},
+		"anyOf, an earlier branch matches whole": {
+			&parser.Schema{AnyOf: []*parser.Schema{{}, unread}},
+			[]string{},
+		},
+		"anyOf, two bounds and no branch whole": {
+			&parser.Schema{AnyOf: []*parser.Schema{unread, {ExclusiveMinimum: json.Number("abc")}}},
+			[]string{`exclusiveMaximum "1e400" cannot be read as a number`, `exclusiveMinimum "abc" cannot be read as a number`},
+		},
+		"anyOf, its branch fails a bound that is read": {
+			&parser.Schema{AnyOf: []*parser.Schema{{Maximum: floatPtr(0), ExclusiveMaximum: json.Number("1e400")}}},
+			[]string{message, "value does not match any of the anyOf schemas"},
+		},
+		"anyOf inside oneOf": {
+			&parser.Schema{OneOf: []*parser.Schema{{AnyOf: []*parser.Schema{{Type: "string"}, unread}}, {Type: "string"}}},
+			[]string{message},
+		},
+		"oneOf inside oneOf": {
+			&parser.Schema{OneOf: []*parser.Schema{{OneOf: []*parser.Schema{unread, {}}}, {}}},
+			[]string{message},
+		},
+		"oneOf inside anyOf": {
+			&parser.Schema{AnyOf: []*parser.Schema{{OneOf: []*parser.Schema{unread, {}}}, {Type: "string"}}},
+			[]string{message, "value does not match any of the anyOf schemas"},
+		},
+		"allOf and anyOf naming one bound": {
+			&parser.Schema{AllOf: []*parser.Schema{unread}, AnyOf: []*parser.Schema{unread}},
+			[]string{message},
+		},
+		"the schema and its allOf naming one bound": {
+			&parser.Schema{ExclusiveMaximum: json.Number("1e400"), AllOf: []*parser.Schema{unread, unread}},
+			[]string{message},
+		},
+		"allOf": {
+			&parser.Schema{AllOf: []*parser.Schema{unread, {Type: "string"}}},
+			[]string{"allOf[1] validation failed", message, "expected type string but got integer"},
+		},
+	} {
+		errs := v.Validate(1, tt.schema, "v")
+		messages := make([]string, 0, len(errs))
+		for _, e := range errs {
+			messages = append(messages, e.Message)
+		}
+		assert.Equal(t, tt.want, messages, name)
+	}
+
+	// One with a reading is the bound, exactly.
+	past := &parser.Schema{ExclusiveMaximum: json.Number("9007199254740993.0")}
+	assert.Empty(t, v.Validate(uint64(9007199254740992), past, "v"))
+	assert.Len(t, v.Validate(uint64(9007199254740993), past, "v"), 1)
+}
+
+// A json.Number whose rounding keeps a fraction a fraction is the float64 a
+// decoder gives for the same text.
+func TestJSONNumberRoundedLikeADecoder(t *testing.T) {
+	v := NewSchemaValidator()
+	assert.Empty(t, v.Validate(json.Number("0.10000000000000001"), &parser.Schema{Type: "number", Enum: []any{0.1}}, "v"))
+	assert.Empty(t, v.Validate(json.Number("1.000"), &parser.Schema{Type: "integer", Enum: []any{1}}, "v"))
+	assert.Empty(t, v.Validate(json.Number("12345678901234567890123"), &parser.Schema{Type: "integer"}, "v"))
+}
+
 // The JSON number a decoder kept is one value with the same number held in
 // another Go type, and not one with the string that spells it.
 func TestJSONNumberAgainstEnumAndUniqueItems(t *testing.T) {
@@ -691,4 +914,49 @@ func TestUniqueItemsOfDeepValues(t *testing.T) {
 	}
 	assert.False(t, hasDuplicates(arr))
 	assert.True(t, hasDuplicates(append(arr, items(1)...)))
+}
+
+// Every composition of allOf, anyOf and oneOf two deep over a schema with an
+// exclusive bound is validated with the bound unread, admitting and rejecting.
+// Unread, the verdict is the admitting one, and the bound is reported wherever
+// the rejecting verdict differs, so no verdict rests on it unsaid.
+func TestUnreadBoundIsReportedWhereverTheVerdictRestsOnIt(t *testing.T) {
+	compositions := func(bound any) []*parser.Schema {
+		level := []*parser.Schema{{ExclusiveMaximum: bound}, {}, {Type: "string"}, {Maximum: floatPtr(0)}}
+		for range 2 {
+			next := slices.Clone(level)
+			for _, a := range level {
+				for _, b := range level {
+					next = append(next,
+						&parser.Schema{AllOf: []*parser.Schema{a, b}},
+						&parser.Schema{AnyOf: []*parser.Schema{a, b}},
+						&parser.Schema{OneOf: []*parser.Schema{a, b}})
+				}
+			}
+			level = next
+		}
+		return level
+	}
+	v := NewSchemaValidator()
+	messages := func(schema *parser.Schema) (verdict []string, reported bool) {
+		verdict = []string{}
+		for _, e := range v.Validate(1, schema, "v") {
+			if e.Severity == SeverityCritical {
+				reported = true
+			} else {
+				verdict = append(verdict, e.Message)
+			}
+		}
+		return verdict, reported
+	}
+	unread, admitting, rejecting := compositions(json.Number("1e400")), compositions(2.0), compositions(0.0)
+	require.Greater(t, len(unread), 8000)
+	for i := range unread {
+		verdict, reported := messages(unread[i])
+		admitted, _ := messages(admitting[i])
+		require.Equal(t, admitted, verdict, "composition %d", i)
+		if rejected, _ := messages(rejecting[i]); !reported {
+			require.Equal(t, rejected, verdict, "composition %d names no bound", i)
+		}
+	}
 }
