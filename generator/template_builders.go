@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -240,8 +241,7 @@ func (cg *oas3CodeGenerator) buildEnumTypeDefinition(typeName string, schema *pa
 	}
 
 	// Build enum values
-	for _, e := range schema.Enum {
-		enumVal := fmt.Sprintf("%v", e)
+	for _, enumVal := range enumTexts(schema.Enum) {
 		enumName := typeName + toFieldName(enumVal)
 		enumData.Values = append(enumData.Values, EnumValueData{
 			ConstName: enumName,
@@ -481,4 +481,21 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		Kind:  "oneof",
 		OneOf: oneOfData,
 	}
+}
+
+// enumTexts returns the text of each member of an enum, once each and in the
+// order written. The number 1000000 and the string "1000000" have one text, and
+// a constant can be declared once.
+func enumTexts(enum []any) []string {
+	texts := make([]string, 0, len(enum))
+	seen := make(map[string]struct{}, len(enum))
+	for _, member := range enum {
+		text := equalutil.Text(member)
+		if _, repeated := seen[text]; repeated {
+			continue
+		}
+		seen[text] = struct{}{}
+		texts = append(texts, text)
+	}
+	return texts
 }

@@ -1,8 +1,10 @@
 package jsonpath
 
 import (
+	"encoding/json"
 	"fmt"
-	"reflect"
+
+	"github.com/erraggy/oastools/internal/equalutil"
 )
 
 // evalFilter evaluates a filter expression against a value.
@@ -62,112 +64,65 @@ func compare(left any, op string, right any) bool {
 	if left == nil || right == nil {
 		return op == "!="
 	}
-
-	// Normalize types for comparison
-	leftNorm := normalizeValue(left)
-	rightNorm := normalizeValue(right)
+	// Not being able to compare two numbers is not their being unequal, so !=
+	// does not select the node either. Against a string or a boolean the answer
+	// needs no reading.
+	if (unread(left) && number(right)) || (unread(right) && number(left)) {
+		return false
+	}
 
 	switch op {
 	case "==":
-		return valuesEqual(leftNorm, rightNorm)
+		return equalValues(left, right)
 	case "!=":
-		return !valuesEqual(leftNorm, rightNorm)
+		return !equalValues(left, right)
 	case "<":
-		return compareLess(leftNorm, rightNorm)
+		return compareLess(left, right)
 	case "<=":
-		return compareLess(leftNorm, rightNorm) || valuesEqual(leftNorm, rightNorm)
+		return compareLess(left, right) || equalValues(left, right)
 	case ">":
-		return compareLess(rightNorm, leftNorm)
+		return compareLess(right, left)
 	case ">=":
-		return compareLess(rightNorm, leftNorm) || valuesEqual(leftNorm, rightNorm)
+		return compareLess(right, left) || equalValues(left, right)
 	default:
 		return false
 	}
 }
 
-// normalizeValue converts values to comparable types.
-//
-// This handles the common case where YAML unmarshaling produces different
-// numeric types (int vs int64 vs float64).
-func normalizeValue(v any) any {
-	switch val := v.(type) {
-	case int:
-		return float64(val)
-	case int8:
-		return float64(val)
-	case int16:
-		return float64(val)
-	case int32:
-		return float64(val)
-	case int64:
-		return float64(val)
-	case uint:
-		return float64(val)
-	case uint8:
-		return float64(val)
-	case uint16:
-		return float64(val)
-	case uint32:
-		return float64(val)
-	case uint64:
-		return float64(val)
-	case float32:
-		return float64(val)
-	default:
-		return v
+// equalValues reports whether left and right are one value, reading two numbers
+// as equalutil.CompareNumbers does.
+func equalValues(left, right any) bool {
+	if order, ok := equalutil.CompareNumbers(left, right); ok {
+		return order == 0
 	}
+	return equalutil.JSONEqual(left, right)
 }
 
-// valuesEqual checks if two normalized values are equal.
-func valuesEqual(left, right any) bool {
-	// Direct comparison for simple types
-	if left == right {
+// unread reports whether v is a json.Number that spells no number equalutil
+// reads (see equalutil.UnreadNumber), which only a document built in Go can
+// hold.
+func unread(v any) bool {
+	n, ok := v.(json.Number)
+	return ok && equalutil.ExactNumber(n) == nil
+}
+
+// number reports whether v is a number, read or not.
+func number(v any) bool {
+	if _, ok := v.(json.Number); ok {
 		return true
 	}
-
-	// Handle float comparison with tolerance for integer values
-	leftFloat, leftIsFloat := left.(float64)
-	rightFloat, rightIsFloat := right.(float64)
-	if leftIsFloat && rightIsFloat {
-		return leftFloat == rightFloat
-	}
-
-	// String comparison
-	leftStr, leftIsStr := left.(string)
-	rightStr, rightIsStr := right.(string)
-	if leftIsStr && rightIsStr {
-		return leftStr == rightStr
-	}
-
-	// Boolean comparison
-	leftBool, leftIsBool := left.(bool)
-	rightBool, rightIsBool := right.(bool)
-	if leftIsBool && rightIsBool {
-		return leftBool == rightBool
-	}
-
-	// Use reflection for complex types
-	return reflect.DeepEqual(left, right)
+	return equalutil.ExactNumber(v) != nil
 }
 
-// compareLess checks if left < right for ordered types.
+// compareLess reports whether left < right, for two numbers of any Go types or
+// two strings. Values of other types have no order.
 func compareLess(left, right any) bool {
-	// Numeric comparison
-	leftFloat, leftIsFloat := left.(float64)
-	rightFloat, rightIsFloat := right.(float64)
-	if leftIsFloat && rightIsFloat {
-		return leftFloat < rightFloat
+	if order, ok := equalutil.CompareNumbers(left, right); ok {
+		return order < 0
 	}
-
-	// String comparison
 	leftStr, leftIsStr := left.(string)
 	rightStr, rightIsStr := right.(string)
-	if leftIsStr && rightIsStr {
-		return leftStr < rightStr
-	}
-
-	// Cannot compare - return false
-	return false
+	return leftIsStr && rightIsStr && leftStr < rightStr
 }
 
 // String returns a string representation of the filter expression.

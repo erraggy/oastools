@@ -15,7 +15,8 @@ type schemaPair struct {
 }
 
 // Equals compares two Schemas for structural equality.
-// Returns true if both schemas have identical content.
+// Returns true if both schemas have identical content. A number in a field of any
+// type, such as Default, equals the same number of another Go type.
 // This method handles cyclic schema references safely.
 func (s *Schema) Equals(other *Schema) bool {
 	return s.equalsWithVisited(other, make(map[schemaPair]bool))
@@ -118,10 +119,10 @@ func (s *Schema) equalsWithVisited(other *Schema, visited map[schemaPair]bool) b
 	if !equalSchemaType(s.Type, other.Type) {
 		return false
 	}
-	if !equalBoolOrNumber(s.ExclusiveMinimum, other.ExclusiveMinimum) {
+	if !equalJSONValue(s.ExclusiveMinimum, other.ExclusiveMinimum) {
 		return false
 	}
-	if !equalBoolOrNumber(s.ExclusiveMaximum, other.ExclusiveMaximum) {
+	if !equalJSONValue(s.ExclusiveMaximum, other.ExclusiveMaximum) {
 		return false
 	}
 
