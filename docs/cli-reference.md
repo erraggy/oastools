@@ -1320,7 +1320,7 @@ The command generates the following files in the output directory:
 - **`security_enforce.go`** (when `--security-enforce` is used)
   - SecurityRequirement struct
   - OperationSecurity map, keyed by the name of the operation's Go method
-  - SecurityValidator, whose `ValidateOperation` says whether a scheme the operation lists is configured
+  - SecurityValidator, whose `ValidateOperation` says whether a scheme the operation lists is configured with the scopes it needs
 
 - **`oidc_discovery.go`** (when `--oidc-discovery` is used)
   - OIDCConfiguration struct

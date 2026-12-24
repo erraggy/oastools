@@ -904,7 +904,7 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `oauth2_<scheme>.go` | `-oauth2-flows` | A client per OAuth2 scheme for its flows, plus `GeneratePKCEChallenge() (*PKCEChallenge, error)`, `GetAuthorizationURLWithPKCE(state, pkce)`, `ExchangeCodeWithPKCE(ctx, code, codeVerifier)` and `RefreshToken` |
 | `credentials.go` | `-credential-mgmt` | `CredentialProvider`, `NewMemoryCredentialProvider()` (filled with `Set(name, value)`), `NewEnvCredentialProvider(prefix)`, `NewCredentialChain(...)`, `WithCredentialProvider(provider, credentialName)` |
 | `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
-| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that the schemes an operation requires are configured |
+| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that a scheme an operation lists is configured with the scopes it needs |
 | `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
 | `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |

@@ -513,7 +513,7 @@ Beyond basic authentication helpers, the generator supports advanced security sc
 
 **Credential Management** generates a `CredentialProvider` interface with built-in implementations for memory storage, environment variables, and credential chains.
 
-**Security Enforcement** generates a `SecurityValidator` that checks that a scheme an operation lists is among those a server configures. `OperationSecurity` holds each operation that has a generated method and a security requirement, `QUERY` operations (OAS 3.2) included.
+**Security Enforcement** generates a `SecurityValidator` that checks that a scheme an operation lists is among those a server configures, with the scopes the operation needs. `OperationSecurity` holds each operation that has a generated method and a security requirement, `QUERY` operations (OAS 3.2) included.
 
 **OpenID Connect Discovery** generates clients for OIDC `.well-known` endpoint discovery and auto-configuration. `DefaultOIDCDiscoveryURL` is the URL of the first `openIdConnect` scheme by name. A warning names each other scheme with another URL, which is passed to `NewOIDCDiscoveryClient` instead.
 
@@ -1366,7 +1366,7 @@ func (v *SecurityValidator) ConfigureScheme(scheme string, scopes ...string)
 func (v *SecurityValidator) ValidateOperation(methodName string) error
 ```
 
-One configured scheme is enough for `ValidateOperation`, also where the document requires two together:
+One scheme configured with its scopes is enough for `ValidateOperation`, also where the document requires two together:
 
 ```yaml
 security:

@@ -115,7 +115,7 @@
 //   - SecurityRequirement struct
 //   - OperationSecurity map, keyed by the name of the operation's Go method
 //   - SecurityValidator, whose ValidateOperation says whether a scheme the
-//     operation lists is configured
+//     operation lists is configured with the scopes it needs
 //
 // # OpenID Connect Discovery
 //

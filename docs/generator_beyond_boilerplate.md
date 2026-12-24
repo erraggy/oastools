@@ -71,7 +71,7 @@ When enabled with [`GenerateSecurityEnforce`](https://pkg.go.dev/github.com/erra
 
 - **`SecurityRequirement`:** A scheme an operation requires, with its scopes.
 - **`OperationSecurity`:** A map from the name of each operation's Go method to its requirements.
-- **`SecurityValidator`:** `ConfigureScheme` says which schemes your server has, and `ValidateOperation` says whether one that the operation lists is among them.
+- **`SecurityValidator`:** `ConfigureScheme` says which schemes your server has, with which scopes, and `ValidateOperation` says whether one that the operation lists is among them with the scopes it needs.
 
 **Why It Matters**
 
