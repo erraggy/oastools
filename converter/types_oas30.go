@@ -39,7 +39,8 @@ func holdsTypeForOAS30(s *parser.Schema, source parser.OASVersion) bool {
 // for a schema whose own keywords, as [schemautil.ReadNull] reads them, admit null
 // without it, and do so in the output too. In
 // an OAS 2.0 source it leaves one beside a boolean x-nullable to nullFromExtension,
-// which reads the two together.
+// which reads the two together, unless the type is null alone, which is written
+// with no nullable.
 func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) []placedSchema {
 	if !held.typeForOAS30 {
 		return nil
@@ -52,7 +53,7 @@ func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, resu
 	}
 	fromOAS2 := result.SourceOASVersion < parser.OASVersion300
 	for _, p := range found {
-		if _, read := p.schema.Extra[schemautil.ExtensionNullable].(bool); read && fromOAS2 {
+		if _, read := p.schema.Extra[schemautil.ExtensionNullable].(bool); read && fromOAS2 && !typeIsNullAlone(p.schema.Type) {
 			continue
 		}
 		if p.schema.Nullable {
@@ -343,6 +344,13 @@ func (c *Converter) typeForOAS30(s *parser.Schema, constRefuses bool, holders un
 		}
 		c.addInfoWithContext(result, at, message, context)
 	}
+}
+
+// typeIsNullAlone reports whether typ, a value of `type`, names null and nothing
+// else, once or in a list.
+func typeIsNullAlone(typ any) bool {
+	names, ok := schemautil.TypeNames(typ)
+	return ok && len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return name != "null" })
 }
 
 // whyNoTypes says what is wrong with typ, a value of `type` that is not one or

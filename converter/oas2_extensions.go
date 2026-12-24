@@ -267,6 +267,8 @@ func (c *Converter) nullFromExtension(s *parser.Schema, result *ConversionResult
 	if !value {
 		return
 	}
+	// typeForOAS30 writes a type of null alone as an enum, with no nullable.
+	becomesEnum := c.isOAS30(result.TargetOASVersion) && typeIsNullAlone(s.Type)
 	// The keyword OAS 2.0 lacks, if the source wrote it anyway: AdmitNull
 	// writes the spelling the target uses.
 	s.Nullable = false
@@ -278,6 +280,9 @@ func (c *Converter) nullFromExtension(s *parser.Schema, result *ConversionResult
 		c.addInfoWithContext(result, at,
 			"'x-nullable: true' replaced by an 'anyOf' of the schema and null",
 			context+". A $ref or composition has no type to widen, and may refuse null")
+	case widened && becomesEnum:
+		c.addInfoWithContext(result, at,
+			"'x-nullable: true' dropped: 'type' is null alone, so it already admits null", context)
 	case widened && c.isOAS31OrLater(result.TargetOASVersion):
 		c.addInfoWithContext(result, at, "'x-nullable: true' replaced by 'null' in 'type'", context)
 	case widened:
@@ -425,15 +430,24 @@ func nullAnyOfMember(anyOf []*parser.Schema, source parser.OASVersion) *parser.S
 // member may be converted already, where an x-nullable stands for the null it
 // admits.
 func (c *Converter) memberRefusesNull(member *parser.Schema, source parser.OASVersion) bool {
-	prefix := pathutil.RefPrefixDefinitions // a $ref in member is rewritten already
-	for range len(c.sourceSchemas) {
-		_, target, _ := pathutil.LookupComponent(c.sourceSchemas, member.Ref, prefix)
-		if target == nil {
-			break
+	named := func(prefix string) func(string) (*parser.Schema, bool) {
+		return func(ref string) (*parser.Schema, bool) {
+			_, target, _ := pathutil.LookupComponent(c.sourceSchemas, ref, prefix)
+			return target, target != nil
 		}
-		member, prefix = target, pathutil.RefPrefixSchemas
 	}
-	if _, admitted := member.Extra[schemautil.ExtensionNullable]; admitted || member.Ref != "" {
+	if member.Ref != "" {
+		// The $ref in member is rewritten already.
+		target, ok := named(pathutil.RefPrefixDefinitions)(member.Ref)
+		if !ok {
+			return false
+		}
+		link := func(s *parser.Schema) (ref, description string) { return s.Ref, "" }
+		if member = c.schemaEnds.follow(target, link, named(pathutil.RefPrefixSchemas)).target; member == nil {
+			return false
+		}
+	}
+	if _, admitted := member.Extra[schemautil.ExtensionNullable]; admitted {
 		return false
 	}
 	// Whether a const applies depends on the dialect.

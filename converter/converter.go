@@ -169,6 +169,9 @@ type Converter struct {
 	// sourceSchemas holds the OAS 3.x component schemas during a conversion to
 	// 2.0, for the declarations that must be written inline.
 	sourceSchemas map[string]*parser.Schema
+	// schemaEnds is where each chain of $refs through sourceSchemas followed so
+	// far ends.
+	schemaEnds chainEnds[parser.Schema]
 	// documentDialect is the jsonSchemaDialect of the document in conversion, ""
 	// where it names none.
 	documentDialect string

@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -696,8 +697,8 @@ func TestUnreadableTypeReportedForOAS30(t *testing.T) {
 	}
 }
 
-// typePositions is a document with a list in `type` at each position a schema
-// can be in, and the paths of those schemas.
+// typePositions is a document with a list in `type` at each position of a schema
+// that TestTypesWrittenForOAS30AtEveryPosition names.
 const typePositions = `openapi: 3.2.0
 info: {title: t, version: "1"}
 paths:
@@ -710,14 +711,23 @@ paths:
         - {name: c, in: query, content: {application/json: {schema: {type: [string, "null"]}}}}
       requestBody:
         content:
-          application/json: {schema: {type: [string, "null"]}}
+          application/json: {schema: {type: [string, "null"]}, itemSchema: {type: [string, "null"]}}
           multipart/form-data:
             schema: {type: object}
-            encoding: {f: {headers: {X-E: {schema: {type: [string, "null"]}}}}}
+            encoding:
+              f:
+                headers: {X-E: {schema: {type: [string, "null"]}}}
+                encoding: {g: {headers: {X-N: {schema: {type: [string, "null"]}}}}}
+          multipart/mixed:
+            schema: {type: array}
+            prefixEncoding: [{headers: {X-P: {schema: {type: [string, "null"]}}}}]
+            itemEncoding: {headers: {X-I: {schema: {type: [string, "null"]}}}}
       responses:
         default:
           description: d
-          headers: {X-H: {schema: {type: [string, "null"]}}}
+          headers:
+            X-H: {schema: {type: [string, "null"]}}
+            X-C: {content: {text/plain: {schema: {type: [string, "null"]}}}}
           content:
             application/json: {schema: {type: [string, "null"]}}
       callbacks:
@@ -726,6 +736,13 @@ paths:
             post:
               requestBody: {content: {application/json: {schema: {type: [string, "null"]}}}}
               responses: {"200": {description: ok}}
+    query:
+      requestBody: {content: {application/json: {schema: {type: [string, "null"]}}}}
+      responses: {"200": {description: ok}}
+    additionalOperations:
+      PURGE:
+        parameters: [{name: z, in: query, schema: {type: [string, "null"]}}]
+        responses: {"200": {description: ok}}
 webhooks:
   hook:
     post:
@@ -736,6 +753,8 @@ components:
     P: {name: p, in: query, schema: {type: [string, "null"]}}
   headers:
     H: {schema: {type: [string, "null"]}}
+  mediaTypes:
+    M: {schema: {type: [string, "null"]}, itemSchema: {type: [string, "null"]}}
   requestBodies:
     B: {content: {application/json: {schema: {type: [string, "null"]}}}}
   responses:
@@ -771,12 +790,18 @@ components:
       type: array
       prefixItems: [{type: [string, "null"]}, {type: [string, "null"]}]
       items: false
+    U:
+      type: array
+      items: {type: string}
+      additionalItems: {type: [string, "null"]}
 `
 
 func TestTypesWrittenForOAS30AtEveryPosition(t *testing.T) {
 	want := []string{
 		"components.callbacks.C.http://h/.post.responses.200.content.application/json.schema",
 		"components.headers.H.schema",
+		"components.mediaTypes.M.itemSchema",
+		"components.mediaTypes.M.schema",
 		"components.parameters.P.schema",
 		"components.pathItems.I.get.responses.200.content.application/json.schema",
 		"components.requestBodies.B.content.application/json.schema",
@@ -802,14 +827,22 @@ func TestTypesWrittenForOAS30AtEveryPosition(t *testing.T) {
 		"components.schemas.S.unevaluatedProperties",
 		"components.schemas.T.prefixItems[0]",
 		"components.schemas.T.prefixItems[1]",
+		"components.schemas.U.additionalItems",
+		"paths./p.additionalOperations.PURGE.parameters[0].schema",
 		"paths./p.get.callbacks.cb.{$request.query.a}.post.requestBody.content.application/json.schema",
 		"paths./p.get.parameters[0].schema",
 		"paths./p.get.parameters[1].content.application/json.schema",
+		"paths./p.get.requestBody.content.application/json.itemSchema",
 		"paths./p.get.requestBody.content.application/json.schema",
+		"paths./p.get.requestBody.content.multipart/form-data.encoding.f.encoding.g.headers.X-N.schema",
 		"paths./p.get.requestBody.content.multipart/form-data.encoding.f.headers.X-E.schema",
+		"paths./p.get.requestBody.content.multipart/mixed.itemEncoding.headers.X-I.schema",
+		"paths./p.get.requestBody.content.multipart/mixed.prefixEncoding[0].headers.X-P.schema",
 		"paths./p.get.responses.default.content.application/json.schema",
+		"paths./p.get.responses.default.headers.X-C.content.text/plain.schema",
 		"paths./p.get.responses.default.headers.X-H.schema",
 		"paths./p.parameters[0].schema",
+		"paths./p.query.requestBody.content.application/json.schema",
 		"webhooks.hook.post.requestBody.content.application/json.schema",
 	}
 	require.Equal(t, strings.Count(typePositions, `, "null"]`), len(want), "a path for each list in the document")
@@ -886,6 +919,60 @@ definitions:
 	// The path is where the source wrote it, though x-nullable moves it.
 	assert.Equal(t, []string{"info||'null' in 'type' replaced by 'nullable: true'"},
 		issuesBelow(result, "components.schemas.Nested.allOf[0]"))
+}
+
+// A type of null alone goes to OAS 3.0 as an enum, with no nullable beside it, so
+// no issue says that the output holds one.
+func TestOAS2NullTypeBesideNullExtensionsForOAS30(t *testing.T) {
+	const (
+		enum     = "info||'type' of null replaced by 'enum: [null]'"
+		dropped  = "info||'x-nullable: true' dropped: 'type' is null alone, so it already admits null"
+		nullable = "info||'nullable: true' dropped, since the schema admits null without it"
+	)
+	tests := []struct {
+		name, body, want string
+		issues           []string
+	}{
+		{"x-nullable", `{type: "null", x-nullable: true}`, `{"enum":[null]}`, []string{enum, dropped}},
+		{"a list of null", `{type: ["null"], x-nullable: true}`, `{"enum":[null]}`, []string{enum, dropped}},
+		{"a list of null twice", `{type: ["null", "null"], x-nullable: true}`, `{"enum":[null]}`, []string{enum, dropped}},
+		{"x-nullable false", `{type: "null", x-nullable: false}`, `{"enum":[null]}`, []string{enum}},
+		{"nullable and x-nullable", `{type: "null", nullable: true, x-nullable: true}`, `{"enum":[null]}`, []string{enum, nullable, dropped}},
+		{"nullable and x-nullable false", `{type: "null", nullable: true, x-nullable: false}`, `{"enum":[null]}`, []string{enum, nullable}},
+		{"an enum refusing null", `{type: "null", enum: [a], x-nullable: true}`, `{"enum":["a"],"allOf":[{"enum":[null]}]}`, []string{
+			"info||'type' of null replaced by an 'allOf' member of 'enum: [null]', beside an 'enum' that refuses null",
+			dropped, "info||'enum' has no null member, so null is still not accepted",
+		}},
+		{"an allOf", `{type: "null", allOf: [{minLength: 1}], x-nullable: true}`, `{"enum":[null],"anyOf":[{"minLength":1},{"enum":[null]}]}`,
+			[]string{enum, "info||'x-nullable: true' replaced by an 'anyOf' of the schema and null"}},
+		{"a list that names no type", `{type: [], nullable: true, x-nullable: false}`, `{"type":[],"nullable":true,"x-nullable":false}`, []string{
+			"warning||'type' is [], a list that names no type; left as written",
+			"warning||'nullable: true' and 'x-nullable: false' disagree; both left as written",
+		}},
+		{"null among types", `{type: [string, "null"], x-nullable: true}`, `{"type":"string","nullable":true}`,
+			[]string{"info||'null' in 'type' replaced by 'nullable: true'", "info||'x-nullable: true' replaced by 'nullable: true'"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := convertSpecText(t, "swagger: \"2.0\"\ninfo: {title: t, version: \"1\"}\npaths: {}\ndefinitions:\n  S: "+tt.body+"\n", "3.0.3")
+			doc, _ := result.Document.(*parser.OAS3Document)
+			assert.JSONEq(t, tt.want, documentText(t, doc.Components.Schemas["S"]))
+			assert.ElementsMatch(t, tt.issues, issuesBelow(result, "components.schemas.S"))
+		})
+	}
+}
+
+// OAS 3.1 has a type of null, so there an x-nullable beside it is in the type.
+func TestOAS2NullTypeBesideNullExtensionForOAS31(t *testing.T) {
+	result := convertSpecText(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  S: {type: "null", x-nullable: true}
+`, "3.1.0")
+	doc, _ := result.Document.(*parser.OAS3Document)
+	assert.JSONEq(t, `{"type":"null"}`, documentText(t, doc.Components.Schemas["S"]))
+	assert.Equal(t, []string{"info||'x-nullable: true' replaced by 'null' in 'type'"}, issuesBelow(result, "components.schemas.S"))
 }
 
 // An OAS 2.0 nullable says nothing, whether beside one name or a list, so the
@@ -1294,6 +1381,37 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 			doc, _ := result.Document.(*parser.OAS2Document)
 			assert.JSONEq(t, tt.want, documentText(t, doc.Definitions["S"]))
 			assert.ElementsMatch(t, tt.issues, issuesBelow(result, "components.schemas.S"))
+		})
+	}
+}
+
+// Each component on a chain of references is followed once, however many oneOf
+// lead into it, so a conversion does not cost the one times the other.
+func TestOneOfWithNullFollowsEachRefOnceForOAS2(t *testing.T) {
+	const count = 300
+	// Reading a $ref with an escape in it allocates, so following one is counted.
+	ref := func(i int) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/C~1" + strconv.Itoa(i)} }
+	allocs := func(last *parser.Schema, start int) float64 {
+		schemas := map[string]*parser.Schema{"C/" + strconv.Itoa(count): last}
+		for i := range count {
+			schemas["C/"+strconv.Itoa(i)] = ref(i + 1)
+			schemas["O"+strconv.Itoa(i)] = &parser.Schema{OneOf: []*parser.Schema{ref(start), {Type: "null"}}}
+		}
+		parsed := parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+			Info: &parser.Info{Title: "t", Version: "1"}, Components: &parser.Components{Schemas: schemas},
+		}}
+		return testing.AllocsPerRun(5, func() {
+			_, err := ConvertWithOptions(WithParsed(parsed), WithTargetVersion("2.0"))
+			require.NoError(t, err)
+		})
+	}
+	typed := &parser.Schema{Type: "string"}
+	short := allocs(typed, count)
+	for name, last := range map[string]*parser.Schema{"a chain": typed, "a cycle": ref(0)} {
+		t.Run(name, func(t *testing.T) {
+			// Following every link for every oneOf takes count*count allocations.
+			assert.Less(t, allocs(last, 0)-short, float64(10*count))
 		})
 	}
 }

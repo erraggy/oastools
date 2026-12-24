@@ -414,7 +414,7 @@ g: {type: string}                                                        # warni
 
 - **A list that names no type.** `type: []` and a list holding anything but strings, such as `[string, null]` with the null unquoted, is left as written, with a warning.
 
-An OAS 2.0 source takes `type` from JSON Schema draft 4, which has lists and `"null"`, and going to 3.0 its types are written the same way. A `nullable`, which says nothing in 2.0, is dropped in the same way, whether beside one name, a list or no type. One beside an `x-nullable` that is true or false is read with it: see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks).
+An OAS 2.0 source takes `type` from JSON Schema draft 4, which has lists and `"null"`, and going to 3.0 its types are written the same way. A `nullable`, which says nothing in 2.0, is dropped in the same way, whether beside one name, a list or no type. One beside an `x-nullable` that is true or false is read with it, unless the `type` is null alone, which becomes `enum: [null]` with neither beside it: see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks).
 
 ### OAS 3.x to OAS 2.0 Downgrade
 
