@@ -2,6 +2,7 @@ package parser
 
 import (
 	"errors"
+	"hash/maphash"
 	"strconv"
 )
 
@@ -24,42 +25,48 @@ type InvalidTypePositions struct {
 	entries map[positionHash]int
 }
 
-// positionHash is the FNV-1a hash of a path. The author of a document chooses how
-// many values are wrong and how long the paths to them are, so what is kept for
-// one has a fixed size. Two paths with one hash, like two positions with one path,
-// can hide that a field is missing or count an entry of another object, but only
-// in a document that is reported as invalid either way.
+// positionHash is the hash of a path. The author of a document chooses how many
+// values are wrong and how long the paths to them are, so what is kept for one has
+// a fixed size. Two paths with one hash, like two positions with one path, can hide
+// that a field is missing or count an entry of another object, but only in a
+// document that is reported as invalid either way.
+//
+// The validator asks about several fields of each object it visits, and the path of
+// one is as long as the keys above it. So the hash is one that reads a path about
+// as fast as it is copied, and a field is asked about without building its path.
 type positionHash uint64
 
-const (
-	emptyPath positionHash = 14695981039346656037
-	fnvPrime  positionHash = 1099511628211
-)
+var positionSeed = maphash.MakeSeed()
 
-// with returns the hash of the path that s is added to.
-func (h positionHash) with(s string) positionHash {
-	for i := range len(s) {
-		h = (h ^ positionHash(s[i])) * fnvPrime
+func hashPosition(path string, fields []string) positionHash {
+	var h maphash.Hash
+	h.SetSeed(positionSeed)
+	_, _ = h.WriteString(path)
+	for _, field := range fields {
+		_ = h.WriteByte('.')
+		_, _ = h.WriteString(field)
 	}
-	return h
+	return positionHash(h.Sum64())
 }
 
-// Has reports whether the value at path had the wrong type.
-func (p *InvalidTypePositions) Has(path string) bool {
+// Has reports whether the value at path had the wrong type, or the one that fields
+// lead to from there: Has("info", "title") is Has("info.title"), without the cost
+// of building a long path.
+func (p *InvalidTypePositions) Has(path string, fields ...string) bool {
 	if p == nil {
 		return false
 	}
-	_, ok := p.at[emptyPath.with(path)]
+	_, ok := p.at[hashPosition(path, fields)]
 	return ok
 }
 
 // Entries returns how many entries of the object at path had the wrong type, not
-// counting what is wrong inside an entry.
-func (p *InvalidTypePositions) Entries(path string) int {
+// counting what is wrong inside an entry. It takes fields as Has does.
+func (p *InvalidTypePositions) Entries(path string, fields ...string) int {
 	if p == nil {
 		return 0
 	}
-	return p.entries[emptyPath.with(path)]
+	return p.entries[hashPosition(path, fields)]
 }
 
 // InvalidTypePositions returns where the values are that r.Errors reports with
@@ -84,30 +91,35 @@ func (f *faults) addPosition() {
 	if f.positions == nil {
 		f.positions = &InvalidTypePositions{at: map[positionHash]struct{}{}, entries: map[positionHash]int{}}
 	}
-	from := len(f.segs) - 1
-	for from > 0 && !f.segs[from-1].hashed {
+	last := len(f.segs) - 1
+	from := last
+	for from > 0 && f.segs[from-1].hash == nil {
 		from--
 	}
-	parent := emptyPath
+	var h maphash.Hash
 	if from > 0 {
-		parent = f.segs[from-1].hash
+		h = *f.segs[from-1].hash
+	} else {
+		h.SetSeed(positionSeed)
 	}
-	for i := from; ; i++ {
-		s := &f.segs[i]
-		switch {
-		case s.isIdx:
-			s.hash = parent.with("[" + strconv.Itoa(s.idx) + "]")
-		case i == 0:
-			s.hash = parent.with(s.key)
-		default:
-			s.hash = parent.with(".").with(s.key)
-		}
-		s.hashed = true
-		if i == len(f.segs)-1 {
-			f.positions.at[s.hash] = struct{}{}
-			f.positions.entries[parent]++
-			return
-		}
-		parent = s.hash
+	for i := from; i < last; i++ {
+		f.segs[i].writeTo(&h, i == 0)
+		upTo := h
+		f.segs[i].hash = &upTo
 	}
+	f.positions.entries[positionHash(h.Sum64())]++
+	f.segs[last].writeTo(&h, last == 0)
+	f.positions.at[positionHash(h.Sum64())] = struct{}{}
+}
+
+// writeTo adds the segment to a path as the validator spells it.
+func (s *faultSeg) writeTo(h *maphash.Hash, first bool) {
+	if s.isIdx {
+		_, _ = h.WriteString("[" + strconv.Itoa(s.idx) + "]")
+		return
+	}
+	if !first {
+		_ = h.WriteByte('.')
+	}
+	_, _ = h.WriteString(s.key)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"math"
 	"slices"
 	"strconv"
@@ -107,10 +108,9 @@ type faultSeg struct {
 	date *dateNode
 	// rounded is this position in faults.rounded, likewise.
 	rounded *dateNode
-	// hash is this position in faults.positions, once something under it is a
-	// fault, which hashed says.
-	hash   positionHash
-	hashed bool
+	// hash has read the path up to this position, once something under it is a
+	// fault.
+	hash *maphash.Hash
 }
 
 // addRounded records the field named key at the current position in rounded,
@@ -340,7 +340,7 @@ func (p *InvalidTypePositions) explain(err error) bool {
 		if p.Has(field.field) {
 			return true
 		}
-		if field.emptyIn != "" && (p.Entries(field.field) > 0 || p.Has(field.emptyIn+".$ref")) {
+		if field.emptyIn != "" && (p.Entries(field.field) > 0 || p.Has(field.emptyIn, "$ref")) {
 			return true
 		}
 	}
@@ -351,7 +351,7 @@ func (p *InvalidTypePositions) explain(err error) bool {
 	if structure.Kind == StructureEmptyResponses && p.Entries(structure.Path) > 0 {
 		return true
 	}
-	return p.Has(structure.Path) || p.Has(structure.Path+".$ref")
+	return p.Has(structure.Path) || p.Has(structure.Path, "$ref")
 }
 
 // typeCheck is what checkDocumentTypes found in a document.

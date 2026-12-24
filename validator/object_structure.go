@@ -111,7 +111,7 @@ func (v *Validator) validateSchemaOrContent(object string, schema *parser.Schema
 	switch {
 	case schema == nil && content == nil:
 		// The wrong type for content is reported as that, and leaves it empty.
-		if !v.typeFaults.Has(path + ".content") {
+		if !v.typeFaults.Has(path, "content") {
 			v.addStructureError(result, path, object+" must have either a schema or content", anchor, "schema", nil)
 		}
 	case schema != nil && content != nil:
@@ -133,7 +133,7 @@ func (v *Validator) contentEntries(content map[string]*parser.MediaType, path st
 	if v.typeFaults == nil {
 		return len(content)
 	}
-	return len(content) + v.typeFaults.Entries(path+".content")
+	return len(content) + v.typeFaults.Entries(path, "content")
 }
 
 func (v *Validator) addContentCountError(result *ValidationResult, object string, entries int, path, anchor string) {
@@ -190,7 +190,7 @@ func (v *Validator) validateResponseStructure(response *parser.Response, path st
 // value has the wrong type. In a document parsed with $ref resolution the
 // value was reported where it was written, and a copy of the object says missing.
 func (v *Validator) addStructureError(result *ValidationResult, path, message, anchor, field string, value any) {
-	if v.typeFaults != nil && (v.typeFaults.Has(path) || v.typeFaults.Has(path+"."+field)) {
+	if v.typeFaults != nil && (v.typeFaults.Has(path) || v.typeFaults.Has(path, field)) {
 		return
 	}
 	// The copy keeps path from escaping, so a caller whose object has no fault can

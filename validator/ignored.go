@@ -48,7 +48,7 @@ func (v *Validator) withIgnoredSkipped(walk func()) {
 // $ref. The parser leaves out a $ref of the wrong type and reports it, and the
 // object is one all the same.
 func (v *Validator) isReference(ref, path string) bool {
-	return ref != "" || (v.typeFaults != nil && v.typeFaults.Has(path+".$ref"))
+	return ref != "" || (v.typeFaults != nil && v.typeFaults.Has(path, "$ref"))
 }
 
 // ignoresRequestBody reports whether a requestBody has no effect on an operation
