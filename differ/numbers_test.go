@@ -156,6 +156,7 @@ func TestDiffEnumTextTellsValuesApart(t *testing.T) {
 			`enum value true removed`, `enum value "true" added`}},
 		{"null and its text", []any{nil}, []any{"null"}, []string{
 			`enum value null removed`, `enum value "null" added`}},
+		{"null with no string beside it", []any{nil, 1}, []any{1}, []string{`enum value null removed`}},
 		{"lists", []any{[]any{1, true}}, []any{[]any{"1", "true"}, []any{"1, true"}}, []string{
 			`enum value [1, true] removed`, `enum value ["1", "true"] added`, `enum value ["1, true"] added`}},
 		{"objects", []any{map[string]any{"b": 1000000.0, "a": nil}}, []any{map[string]any{"b": "1000000", "a": "null"}}, []string{
