@@ -41,6 +41,15 @@ func oas2WithDefinition(schema *parser.Schema) parser.ParseResult {
 	}
 }
 
+// oas31WithSchema returns an OAS 3.1.0 parse result with the schemas D and Z.
+func oas31WithSchema(schema *parser.Schema) parser.ParseResult {
+	parsed := oas30WithSchema(schema)
+	parsed.Version, parsed.OASVersion = "3.1.0", parser.OASVersion310
+	doc := parsed.Document.(*parser.OAS3Document)
+	doc.OpenAPI, doc.OASVersion = parsed.Version, parsed.OASVersion
+	return parsed
+}
+
 // oas30WithSchema returns an OAS 3.0.3 parse result with the schemas D and Z.
 func oas30WithSchema(schema *parser.Schema) parser.ParseResult {
 	return parser.ParseResult{
@@ -56,14 +65,13 @@ func oas30WithSchema(schema *parser.Schema) parser.ParseResult {
 // A schema that stands both where it is ignored and where it counts is held to the
 // rule for type, whichever of the two the walk reaches first.
 func TestSharedSchemaIsCheckedWhereItCounts(t *testing.T) {
-	const enumMessage = "Enum value must be an integer (found string)"
 	refZ := "#/components/schemas/Z"
 	bad := func() *parser.Schema { return &parser.Schema{Type: "strang"} }
 
 	for _, tt := range []struct {
-		name             string
-		build            func() parser.ParseResult
-		errors, warnings []string
+		name   string
+		build  func() parser.ParseResult
+		errors []string
 	}{
 		{
 			name: "ignored first, in properties",
@@ -106,31 +114,71 @@ func TestSharedSchemaIsCheckedWhereItCounts(t *testing.T) {
 			errors: []string{"definitions.D.properties.b.type: " + notJSONType},
 		},
 		{
-			name: "a rule that reads both places speaks once",
+			name: "two names under $defs",
 			build: func() parser.ParseResult {
-				shared := &parser.Schema{Type: "integer", Enum: []any{"x"}}
-				return oas2WithDefinition(&parser.Schema{Properties: map[string]*parser.Schema{"a": {Not: shared}, "b": shared}})
+				return oas31WithSchema(&parser.Schema{Defs: sharedUnderNames(bad())})
 			},
-			warnings: []string{"definitions.D.properties.a.not.enum[0]: " + enumMessage},
+			errors: []string{"components.schemas.D.$defs.a.type: " + notJSONType},
 		},
 		{
-			name: "a boolean schema is reported once",
+			name: "two names under patternProperties",
 			build: func() parser.ParseResult {
-				shared := parser.NewBoolSchema(true)
-				return oas2WithDefinition(&parser.Schema{Properties: map[string]*parser.Schema{"a": {Not: shared}, "b": shared}})
+				return oas31WithSchema(&parser.Schema{PatternProperties: sharedUnderNames(bad())})
 			},
-			errors: []string{"definitions.D.properties.a.not: Boolean schemas (true) require OpenAPI 3.1 or later; in this version a schema must be an object"},
+			errors: []string{"components.schemas.D.patternProperties.a.type: " + notJSONType},
+		},
+		{
+			name: "two names under dependentSchemas",
+			build: func() parser.ParseResult {
+				return oas31WithSchema(&parser.Schema{DependentSchemas: sharedUnderNames(bad())})
+			},
+			errors: []string{"components.schemas.D.dependentSchemas.a.type: " + notJSONType},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for range 50 {
 				result, err := New().ValidateParsed(tt.build())
 				require.NoError(t, err)
-				require.Equal(t, append([]string{}, tt.errors...), issueLines(result.Errors))
-				require.Equal(t, append([]string{}, tt.warnings...), issueLines(result.Warnings))
+				require.Equal(t, tt.errors, issueLines(result.Errors))
+				require.Empty(t, result.Warnings)
 			}
 		})
 	}
+}
+
+// A schema that stands both where it is ignored and where it counts gets one issue
+// from each rule it breaks, however often the walk visits it.
+func TestSharedSchemaIsReportedOnce(t *testing.T) {
+	for _, tt := range []struct {
+		name, message string
+		build         func() *parser.Schema
+	}{
+		{"enum", "Enum value must be an integer (found string)", func() *parser.Schema {
+			return &parser.Schema{Type: "integer", Enum: []any{"x"}}
+		}},
+		{"boolean schema", "Boolean schemas (true) require OpenAPI 3.1 or later; in this version a schema must be an object", func() *parser.Schema {
+			return parser.NewBoolSchema(true)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			outcomes := map[string]bool{}
+			for range 50 {
+				shared := tt.build()
+				result, err := New().ValidateParsed(oas2WithDefinition(&parser.Schema{Properties: map[string]*parser.Schema{"a": {Not: shared}, "b": shared}}))
+				require.NoError(t, err)
+				issues := append(slices.Clone(result.Errors), result.Warnings...)
+				require.Len(t, issues, 1)
+				require.Equal(t, tt.message, issues[0].Message)
+				outcomes[issues[0].Path] = true
+			}
+			assert.Len(t, outcomes, 1, "every run reports it at the same place")
+		})
+	}
+}
+
+// sharedUnderNames returns a map holding schema under several names, "a" the first.
+func sharedUnderNames(schema *parser.Schema) map[string]*parser.Schema {
+	return map[string]*parser.Schema{"c": schema, "a": schema, "d": schema, "b": schema, "e": schema}
 }
 
 const sharedSchemaCycleEnv = "OASTOOLS_TEST_SHARED_SCHEMA_CYCLE"
@@ -244,31 +292,52 @@ func TestSharedPathItemIsReportedAtOneSite(t *testing.T) {
 }
 
 // An encoding that nests under two names is reported under the same one by each
-// walk that goes through encodings.
+// walk that goes through encodings. Nesting is an error before OAS 3.2, which one
+// walk reports, and applies from there on, where the others go.
 func TestSharedEncodingIsReportedAtOneSite(t *testing.T) {
-	outcomes := map[string]bool{}
-	for range 50 {
-		shared := &parser.Encoding{Headers: map[string]*parser.Header{"X": {
-			Schema:  contradictoryLengths(),
-			Example: 1, Examples: map[string]*parser.Example{},
-		}}}
-		shared.Encoding = map[string]*parser.Encoding{"d": {}}
-		parsed := oas30WithSchema(&parser.Schema{})
-		parsed.Document.(*parser.OAS3Document).Paths = parser.Paths{"/a": {Post: &parser.Operation{
-			Summary: "s",
-			RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"multipart/form-data": {
-				Encoding: map[string]*parser.Encoding{"p": {Encoding: map[string]*parser.Encoding{"c": shared, "a": shared, "b": shared}}},
-			}}},
-		}}}
-		result, err := New().ValidateParsed(parsed)
-		require.NoError(t, err)
-		lines := issueLines(append(slices.Clone(result.Errors), result.Warnings...))
-		for _, line := range lines {
-			outcomes[line] = true
-			assert.NotContains(t, line, "encoding.p.encoding.b")
-			assert.NotContains(t, line, "encoding.p.encoding.c")
-		}
-		require.Len(t, outcomes, len(lines), "every run reports the same issues")
+	const first = "paths./a.post.requestBody.content.multipart/form-data.encoding.p.encoding.a"
+	for _, tt := range []struct {
+		version  string
+		parsed   parser.OASVersion
+		messages []string
+	}{
+		{"3.0.3", parser.OASVersion303, []string{"was introduced in OpenAPI 3.2.0"}},
+		{"3.2.0", parser.OASVersion320, []string{"minLength (2) cannot be greater than maxLength (1)", "must not have both example and examples"}},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			outcomes := map[string]bool{}
+			for range 50 {
+				shared := &parser.Encoding{Headers: map[string]*parser.Header{"X": {
+					Schema:  contradictoryLengths(),
+					Example: 1, Examples: map[string]*parser.Example{},
+				}}}
+				shared.Encoding = map[string]*parser.Encoding{"d": {}}
+				parsed := oas30WithSchema(&parser.Schema{})
+				parsed.Version, parsed.OASVersion = tt.version, tt.parsed
+				doc := parsed.Document.(*parser.OAS3Document)
+				doc.OpenAPI, doc.OASVersion = tt.version, tt.parsed
+				doc.Paths = parser.Paths{"/a": {Post: &parser.Operation{
+					Summary: "s",
+					RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"multipart/form-data": {
+						Encoding: map[string]*parser.Encoding{"p": {
+							ContentType: "multipart/mixed",
+							Encoding:    map[string]*parser.Encoding{"c": shared, "a": shared, "b": shared},
+						}},
+					}}},
+				}}}
+				result, err := New().ValidateParsed(parsed)
+				require.NoError(t, err)
+				outcomes[strings.Join(issueLines(append(slices.Clone(result.Errors), result.Warnings...)), "\n")] = true
+			}
+			require.Len(t, outcomes, 1, "every run reports the same issues")
+			for outcome := range outcomes {
+				assert.NotContains(t, outcome, "encoding.p.encoding.b")
+				assert.NotContains(t, outcome, "encoding.p.encoding.c")
+				assert.Contains(t, outcome, first)
+				for _, message := range tt.messages {
+					assert.Contains(t, outcome, message)
+				}
+			}
+		})
 	}
-	assert.Len(t, outcomes, 4, "%v", outcomes)
 }

@@ -702,6 +702,19 @@ paths:
 
 OAS 2.0 does not say so of the headers, so there they are held to the rules.
 
+Nor is a `requestBody` at OAS 3.0 under a method whose request body HTTP gives no meaning, which is every one but POST, PUT and PATCH. OAS 3.1 permits it, so there it is held to the rules:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    get:
+      requestBody: {content: {application/json: {schema: {type: strang}}}}   # ignored: no error for the type
+      responses: {"200": {description: ok}}
+```
+
+What stands under `components.pathItems` in a 3.0 document, which does not define the field, is left alone as well.
+
 Nor are the headers of an encoding that does not apply:
 
 ```yaml
@@ -724,6 +737,20 @@ paths:
 ```
 
 An encoding nested in another (OAS 3.2) goes by the `contentType` of the one around it. Under `components.mediaTypes` the media type is not known, so the headers there are held to the rules.
+
+An encoding whose key names no property SHALL be ignored from OAS 3.2 (before that the key MUST name one). The keys are not compared with the schema's properties, so its headers are held to the rules:
+
+```yaml
+openapi: 3.2.0
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {type: object, properties: {photo: {type: string}}}
+            encoding: {other: {headers: {X-Id: {}}}}      # Header must have either a schema or content
+```
 
 - `name` is required
 - `in` is required, and must be one of the locations the version has:

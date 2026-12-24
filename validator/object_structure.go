@@ -180,10 +180,11 @@ func (v *Validator) validateResponseStructure(response *parser.Response, path st
 
 // addStructureError reports a fault in an object's own fields. A field the parser
 // left empty because its value has the wrong type has been reported as that, so
-// it is not also called missing. In a document parsed with $ref resolution the
+// it is not also called missing, and neither are the fields of an object whose own
+// value has the wrong type. In a document parsed with $ref resolution the
 // value was reported where it was written, and a copy of the object says missing.
 func (v *Validator) addStructureError(result *ValidationResult, path, message, anchor, field string, value any) {
-	if v.typeFaults.Has(path + "." + field) {
+	if v.typeFaults != nil && (v.typeFaults.Has(path) || v.typeFaults.Has(path+"."+field)) {
 		return
 	}
 	// The copy keeps path from escaping, so a caller whose object has no fault can

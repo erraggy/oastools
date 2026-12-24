@@ -254,7 +254,7 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validateOAS3Operation(op, pathItem, opPath, result, baseURL)
+			v.validateOAS3Operation(op, pathItem, method, opPath, result, baseURL)
 
 			// Warning: recommend description
 			if v.IncludeWarnings && op.Description == "" && op.Summary == "" {
@@ -267,11 +267,14 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 	}
 }
 
-// validateOAS3Operation validates an operation in OAS 3.x
-func (v *Validator) validateOAS3Operation(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult, baseURL string) {
+// validateOAS3Operation validates an operation in OAS 3.x. method is its key in
+// what [parser.GetOperations] returns.
+func (v *Validator) validateOAS3Operation(op *parser.Operation, item *parser.PathItem, method, path string, result *ValidationResult, baseURL string) {
 	// Validate request body if present
 	if op.RequestBody != nil {
+		outer := v.enterIgnored(v.ignoresRequestBody(method))
 		v.validateOAS3RequestBody(op.RequestBody, path+".requestBody", result, baseURL)
+		v.leaveIgnored(outer)
 	}
 
 	// Validate response status codes
@@ -289,7 +292,7 @@ func (v *Validator) validateOAS3RequestBody(requestBody *parser.RequestBody, pat
 	}
 
 	// Skip validation if this is a $ref
-	if requestBody.Ref != "" {
+	if v.isReference(requestBody.Ref, path) {
 		return
 	}
 
@@ -370,7 +373,7 @@ func (v *Validator) validateOAS3SecurityScheme(scheme *parser.SecurityScheme, pa
 	// every 3.x version. A $ref carries no sibling fields, so requiring `type`
 	// of one rejects a valid document; the target is checked where it is
 	// defined. Mirrors validateOAS3RequestBody.
-	if scheme.Ref != "" {
+	if v.isReference(scheme.Ref, path) {
 		return
 	}
 
@@ -537,7 +540,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validateOAS3Operation(op, pathItem, opPath, result, baseURL)
+			v.validateOAS3Operation(op, pathItem, method, opPath, result, baseURL)
 		}
 	}
 }
@@ -561,12 +564,15 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 // would warn about every well-formed path parameter. Webhooks are excluded for
 // the same reason.
 //
-// [Validator.validatePathParamsRequired] is not a template check and does apply:
-// `required: true` is a property of the parameter alone.
+// `required: true` on a path parameter is not a template check and does apply. It
+// is a property of the parameter alone: see [Validator.validateParameterStructure].
 func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
 	if doc.Components == nil || len(doc.Components.PathItems) == 0 {
 		return
 	}
+
+	// OAS 3.0 does not define the field (#566).
+	defer v.leaveIgnored(v.enterIgnored(isOAS30x(v.oasVersion)))
 
 	for name, pathItem := range doc.Components.PathItems {
 		if pathItem == nil {
@@ -586,7 +592,7 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 			if op == nil {
 				continue
 			}
-			v.validateOAS3Operation(op, pathItem, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
+			v.validateOAS3Operation(op, pathItem, method, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
 		}
 	}
 }

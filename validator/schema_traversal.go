@@ -128,24 +128,26 @@ func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, 
 	v.validateParameterListSchemas(item.Parameters, path, result)
 
 	for _, entry := range pathItemOperations {
-		v.validateCallbackOperationSchemas(entry.get(item), item, path+"."+entry.method, result, visited, depth+1)
+		v.validateCallbackOperationSchemas(entry.get(item), item, entry.method, path+"."+entry.method, result, visited, depth+1)
 	}
 	if len(item.AdditionalOperations) == 0 {
 		return
 	}
 	for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
-		v.validateCallbackOperationSchemas(item.AdditionalOperations[method], item, path+".additionalOperations."+method, result, visited, depth+1)
+		v.validateCallbackOperationSchemas(item.AdditionalOperations[method], item, method, path+".additionalOperations."+method, result, visited, depth+1)
 	}
 }
 
 // validateCallbackOperationSchemas validates every schema an operation inside a
 // callback carries, the request body's included.
-func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item *parser.PathItem, method, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	if op == nil {
 		return
 	}
-	if op.RequestBody != nil && op.RequestBody.Ref == "" {
-		v.validateContentSchemas(op.RequestBody.Content, path+".requestBody", true, result)
+	if body := op.RequestBody; body != nil && !v.isReference(body.Ref, path+".requestBody") {
+		outer := v.enterIgnored(v.ignoresRequestBody(method))
+		v.validateContentSchemas(body.Content, path+".requestBody", true, result)
+		v.leaveIgnored(outer)
 	}
 	v.validateOperationSchemasAtDepth(op, item, path, result, visited, depth)
 }
@@ -156,12 +158,13 @@ func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, 
 	if resp == nil {
 		return
 	}
-	defer v.leaveIgnored(v.enterIgnored(resp.Ref != ""))
+	isRef := v.isReference(resp.Ref, path)
+	defer v.leaveIgnored(v.enterIgnored(isRef))
 	v.validateResponseStructure(resp, path, result)
-	if resp.Ref == "" {
-		v.validateLinkExpressions(resp.Links, path, scope, result)
-	} else {
+	if isRef {
 		v.validateResponseRefExpressions(resp, path, scope, result)
+	} else {
+		v.validateLinkExpressions(resp.Links, path, scope, result)
 	}
 	v.validateContentSchemas(resp.Content, path, false, result)
 	v.validateHeaderMapNames(resp.Headers, path, v.specRef("#response-object"), result)
@@ -255,7 +258,7 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 	if param == nil {
 		return
 	}
-	defer v.leaveIgnored(v.enterIgnored(param.Ref != "" || v.isIgnoredHeaderParam(param)))
+	defer v.leaveIgnored(v.enterIgnored(v.isReference(param.Ref, path) || v.isIgnoredHeaderParam(param)))
 	// Hooked here rather than at each call site so these rules inherit the
 	// structural reachability this traversal exists to provide: a parameter is
 	// a parameter wherever it occurs.
@@ -297,7 +300,7 @@ func (v *Validator) validateHeaderSchemas(header *parser.Header, path string, re
 	if header == nil {
 		return
 	}
-	defer v.leaveIgnored(v.enterIgnored(header.Ref != ""))
+	defer v.leaveIgnored(v.enterIgnored(v.isReference(header.Ref, path)))
 	v.validateHeaderStructure(header, path, result)
 	v.validateHeaderAllowReserved(header, path, result)
 	if header.Schema != nil {

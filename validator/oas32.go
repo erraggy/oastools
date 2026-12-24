@@ -140,7 +140,7 @@ func queryStringRulesApply(version parser.OASVersion) bool {
 // present.
 // https://spec.openapis.org/oas/v3.2.0.html#fixed-fields-for-use-with-schema
 func (v *Validator) validateQueryStringParam(param *parser.Parameter, path string, result *ValidationResult) {
-	if param == nil || param.Ref != "" || param.In != parser.ParamInQueryString {
+	if param == nil || v.isReference(param.Ref, path) || param.In != parser.ParamInQueryString {
 		return
 	}
 	if !queryStringRulesApply(v.oasVersion) {

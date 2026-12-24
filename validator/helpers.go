@@ -65,8 +65,8 @@ func statusCodeKeyProblem(code string, allowWildcards bool) string {
 // operation (paths, webhooks, callbacks, component path items, additional
 // operations) does not decide whether it is checked.
 func (v *Validator) validateResponsesNotEmpty(responses *parser.Responses, path string, result *ValidationResult) {
-	if !responses.IsEmpty() {
-		return
+	if !responses.IsEmpty() || v.typeFaults.Entries(path+".responses") > 0 {
+		return // a response of the wrong type is one, which the parser reported
 	}
 	v.addError(result, path+".responses",
 		"Responses Object must contain at least one response code (a status code, a range such as 2XX, or default)",

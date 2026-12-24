@@ -3,6 +3,7 @@ package validator
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -391,6 +392,18 @@ components:
 	})
 }
 
+// TestQueryStringBeforeOAS32 checks that a location the version does not have
+// leaves the rule for schema and content as it is.
+func TestQueryStringBeforeOAS32(t *testing.T) {
+	for _, version := range []string{"3.0.3", "3.1.0"} {
+		result := validateSpec(t, oas3ParameterPositions[2].at(version, `{name: q, in: querystring}`))
+		assert.Equal(t, []string{
+			`components.parameters.P: "querystring" is not a location of a parameter in this version; 'in' must be one of: query, header, path, cookie`,
+			"components.parameters.P: Parameter must have either a schema or content",
+		}, issueLines(result.Errors))
+	}
+}
+
 func TestHeaderStructureAtOAS2(t *testing.T) {
 	assertStructure(t, "2.0", headerPositions(oas2ResponsePositions), []structureCase{
 		{"complete", `{type: string}`, ""},
@@ -533,6 +546,8 @@ func TestWrongTypeIsNotAlsoMissing(t *testing.T) {
 		{"component header content entry", oas3HeaderPositions[len(oas3HeaderPositions)-3].at("3.1.0", `{content: {a/b: 5}}`), "a/b"},
 		{"OAS 2.0 items type", oas2ParameterPositions[0].at("2.0", `{name: q, in: query, type: array, items: {type: 5}}`), "items.type"},
 		{"component parameter", oas3ParameterPositions[2].at("3.0.3", `5`), "P"},
+		{"only response", oas3ResponsePositions[0].at("3.0.3", `5`), "200"},
+		{"only OAS 2.0 response", oas2ResponsePositions[0].at("2.0", `5`), "200"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -544,6 +559,19 @@ func TestWrongTypeIsNotAlsoMissing(t *testing.T) {
 			require.Len(t, result.Errors, 1, "%v", result.Errors)
 			assert.Contains(t, result.Errors[0].Message, "."+tt.path+"': expected ")
 		})
+	}
+}
+
+// TestWrongTypedResponseIsNotAlsoIncomplete writes a value that is no object under
+// a key that is no status code, which the parser keeps to report the key.
+func TestWrongTypedResponseIsNotAlsoIncomplete(t *testing.T) {
+	for _, header := range []string{"openapi: 3.0.3", `swagger: "2.0"`} {
+		result := validateSpec(t, header+`
+info: {title: t, version: "1"}
+paths:
+  /a: {get: {responses: {"200": {description: ok}, "2": 5}}}
+`)
+		assert.Equal(t, []string{"Invalid HTTP status code: 2"}, messagesAt("paths./a.get.responses.2", result.Errors))
 	}
 }
 
@@ -570,18 +598,97 @@ func TestWrongContentEntryCounts(t *testing.T) {
 // TestWrongRequestBodyContentIsNotAlsoMissing is the same for a Request Body
 // Object, which may have more than one entry.
 func TestWrongRequestBodyContentIsNotAlsoMissing(t *testing.T) {
-	for _, content := range []string{`5`, `{a/b: 5}`} {
-		result := validateSpec(t, `
-openapi: 3.0.3
+	const operation = `{summary: s, responses: {"200": {description: ok}}, requestBody: {content: %s}}`
+	for _, spec := range []string{
+		"\npaths: {}\ncomponents: {requestBodies: {B: {content: %s}}}\n",
+		"\npaths: {/a: {post: " + operation + "}}\n",
+	} {
+		for _, content := range []string{`5`, `{a/b: 5}`} {
+			result := validateSpec(t, "openapi: 3.0.3\ninfo: {title: t, version: \"1\"}"+fmt.Sprintf(spec, content))
+			require.Len(t, result.Errors, 1, "%v", issueLines(result.Errors))
+			assert.Contains(t, result.Errors[0].Message, "expected object, got number")
+		}
+	}
+}
+
+// TestWrongTypedRefIsAReference writes a $ref that is no string in each place that
+// takes a Reference Object. The parser reports it, and the object is not held to
+// the rules for one written in place.
+func TestWrongTypedRefIsAReference(t *testing.T) {
+	const object = `{$ref: 5, schema: {type: strang}, content: {a/b: {schema: {type: strang}}, c/d: {}}, headers: {X: {}}}`
+	for _, version := range append([]string{"2.0"}, oas3Versions...) {
+		var positions []structurePosition
+		if version == "2.0" {
+			positions = append(positions, oas2ParameterPositions...)
+			positions = append(positions, headerPositions(oas2ResponsePositions, oas2ResponsePositions...)...)
+		} else {
+			positions = append(positions, structurePosition{
+				name: "components.securitySchemes", path: "components.securitySchemes.S", spec: "\ncomponents: {securitySchemes: {S: %s}}\n",
+			})
+			positions = append(positions, oas3ParameterPositions...)
+			positions = append(positions, oas3HeaderPositions...)
+			positions = append(positions, oas3ResponsePositions...)
+			positions = append(positions, requestBodyPositions...)
+		}
+		for _, p := range positions {
+			if !p.in(version) {
+				continue
+			}
+			for _, object := range []string{`{$ref: 5}`, object} {
+				t.Run(version+"/"+p.name+"/"+object, func(t *testing.T) {
+					result := validateSpec(t, p.at(version, object))
+					require.Len(t, result.Errors, 1, "%v", issueLines(result.Errors))
+					assert.Contains(t, result.Errors[0].Message, "invalid type at '"+p.path+".$ref': expected string, got number")
+				})
+			}
+		}
+	}
+
+	t.Run("3.2.0/querystring parameter", func(t *testing.T) {
+		assert.Len(t, validateSpec(t, oas3ParameterPositions[0].at("3.2.0", `{$ref: 5, in: querystring}`)).Errors, 1)
+	})
+	t.Run("schema", func(t *testing.T) {
+		const schema = `
+openapi: %s
 info: {title: t, version: "1"}
 paths: {}
-components:
-  requestBodies:
-    B: {content: `+content+`}
-`)
-		require.Len(t, result.Errors, 1)
-		assert.Contains(t, result.Errors[0].Message, "expected object, got number")
+components: {schemas: {S: {$ref: 5, type: strang}}}
+`
+		assert.Len(t, validateSpec(t, fmt.Sprintf(schema, "3.0.3")).Errors, 1)
+		assert.Len(t, validateSpec(t, fmt.Sprintf(schema, "3.1.0")).Errors, 2, "what is beside a schema's $ref counts from 3.1")
+	})
+	t.Run("schema of an OAS 2.0 body parameter", func(t *testing.T) {
+		assert.Len(t, validateSpec(t, oas2ParameterPositions[2].at("2.0", `{name: b, in: body, schema: {$ref: 5, type: file}}`)).Errors, 1)
+	})
+	t.Run("schema of an OAS 2.0 response", func(t *testing.T) {
+		result := validateSpec(t, oas2ResponsePositions[2].at("2.0", `{description: d, schema: {$ref: 5, type: integer, enum: [a]}}`))
+		assert.Len(t, result.Errors, 1)
+		assert.Empty(t, messagesAt("responses.R", result.Warnings))
+	})
+}
+
+// messagesAt returns the messages of the issues at or below path.
+func messagesAt(path string, issues []ValidationError) []string {
+	var messages []string
+	for _, issue := range issues {
+		if strings.HasPrefix(issue.Path, path) {
+			messages = append(messages, issue.Message)
+		}
 	}
+	return messages
+}
+
+var requestBodyPositions = []structurePosition{
+	{name: "operation request body", path: "paths./a.post.requestBody", spec: `
+paths:
+  /a: {post: {responses: {"200": {description: ok}}, requestBody: %s}}
+`},
+	{name: "components.requestBodies", path: "components.requestBodies.B", spec: `
+components: {requestBodies: {B: %s}}
+`},
+	{name: "callback request body", path: "components.callbacks.c.https://h.post.requestBody", spec: `
+components: {callbacks: {c: {https://h: {post: {requestBody: %s, responses: {"200": {description: ok}}}}}}}
+`},
 }
 
 // TestWrongTypeIsNotAlsoMissingPastTheLimits validates more wrong values than the
@@ -598,9 +705,8 @@ func TestWrongTypeIsNotAlsoMissingPastTheLimits(t *testing.T) {
 	}
 }
 
-// TestValidatorForgetsTheLastDocument validates a document with one Validator
-// after another that has a wrong type, a missing field and an ignored part at the
-// same places.
+// TestValidatorForgetsTheLastDocument validates two documents with one Validator:
+// a name of the wrong type, and then no name at the same place.
 func TestValidatorForgetsTheLastDocument(t *testing.T) {
 	v := New()
 	for _, tt := range []struct{ object, want string }{
@@ -620,14 +726,17 @@ func TestValidatorForgetsTheLastDocument(t *testing.T) {
 // the message and in Value.
 func TestStructureErrorsStaySmall(t *testing.T) {
 	long := strings.Repeat("x", 500_000)
-	for _, object := range []string{
-		`{name: q, in: ` + long + `, schema: {type: string}}`,
-		`{name: q, in: query, style: ` + long + `, schema: {type: string}}`,
-	} {
-		result := validateSpec(t, oas3ParameterPositions[2].at("3.2.0", object))
-		require.Len(t, result.Errors, 1)
-		assert.Less(t, len(result.Errors[0].Message), 400)
-		assert.Less(t, len(fmt.Sprint(result.Errors[0].Value)), 200)
+	for _, version := range oas3Versions {
+		for _, object := range []string{
+			`{name: q, in: ` + long + `, schema: {type: string}}`,
+			`{name: q, in: query, style: ` + long + `, schema: {type: string}}`,
+		} {
+			result := validateSpec(t, oas3ParameterPositions[2].at(version, object))
+			issues := append(slices.Clone(result.Errors), result.Warnings...)
+			require.Len(t, issues, 1)
+			assert.Less(t, len(issues[0].Message), 400)
+			assert.Less(t, len(fmt.Sprint(issues[0].Value)), 200)
+		}
 	}
 }
 

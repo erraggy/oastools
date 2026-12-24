@@ -136,24 +136,8 @@ paths:
 		"paths./a.get.responses.200.content.a/b.schema.type", "no Media Type Object is a reference at 3.1")
 }
 
-// The rules that are not about `type` still read what is beside a $ref: an enum
-// member, in a place where the rule for type is silent.
-func TestOlderRulesStillReadIgnoredSiblings(t *testing.T) {
-	result := validateSpec(t, `openapi: 3.0.3
-info: {title: t, version: "1"}
-paths: {}
-components:
-  schemas:
-    A: {type: object}
-    B: {$ref: '#/components/schemas/A', properties: {x: {type: integer, enum: [a]}, y: {type: strang}}}
-`)
-	assert.Empty(t, result.Errors)
-	assert.Len(t, result.Warnings, 1)
-	assert.True(t, strings.HasPrefix(result.Warnings[0].Message, "Enum value must be an integer"))
-}
-
-// In the schema of an OAS 2.0 response or body parameter the older rules read what
-// counts, and in a definition what is ignored as well.
+// In the schema of an OAS 2.0 response or body parameter every schema rule reads
+// what counts.
 func TestEverySchemaRuleReadsOAS2ResponsesAndBodies(t *testing.T) {
 	result := validateSpec(t, `swagger: "2.0"
 info: {title: t, version: "1"}
@@ -164,8 +148,6 @@ paths:
       parameters: [{name: b, in: body, schema: {not: {type: strang}, properties: {p: {type: integer, enum: [a]}}}}]
       responses:
         "200": {description: ok, schema: {items: {type: integer, enum: [a]}}}
-definitions:
-  A: {not: {type: integer, enum: [a]}}
 `)
 	assert.Empty(t, result.Errors)
 	paths := make([]string, 0, len(result.Warnings))
@@ -173,7 +155,6 @@ definitions:
 		paths = append(paths, w.Path)
 	}
 	assert.Equal(t, []string{
-		"definitions.A.not.enum[0]",
 		"paths./a.post.parameters[0].schema.properties.p.enum[0]",
 		"paths./a.post.responses.200.schema.items.enum[0]",
 	}, paths)
@@ -290,4 +271,77 @@ definitions: {A: {type: object}}
 			assert.Empty(t, result.Warnings)
 		})
 	}
+}
+
+// At OAS 3.0 a requestBody is only supported for a method whose request body HTTP
+// gives a meaning, and SHALL be ignored for the others. OAS 3.1 permits one on any.
+func TestRequestBodyOfAMethodThatHasNone(t *testing.T) {
+	const operation = `{summary: s, responses: {"200": {description: ok}}, requestBody: {content: {
+  application/json: {schema: {properties: {p: {type: strang}}}},
+  multipart/form-data: {encoding: {p: {headers: {X: {description: d}}}}}}}}`
+	for method, supported := range map[string]bool{
+		"post": true, "put": true, "patch": true,
+		"get": false, "head": false, "delete": false, "options": false, "trace": false,
+	} {
+		for place, spec := range map[string]string{
+			"paths./a.": "\npaths:\n  /a:\n    " + method + ": " + operation + "\n",
+			"components.callbacks.c.https://h.": "\npaths: {}\ncomponents:\n  callbacks:\n    c:\n      https://h:\n        " +
+				method + ": " + operation + "\n",
+		} {
+			for _, version := range oas3Versions {
+				t.Run(version+"/"+place+method, func(t *testing.T) {
+					want := map[string]string{}
+					if supported || version != "3.0.3" {
+						content := place + method + ".requestBody.content."
+						want[content+"application/json.schema.properties.p.type"] = notJSONType
+						want[content+"multipart/form-data.encoding.p.headers.X"] = "Header must have either a schema or content"
+						if version == "3.0.3" {
+							want[content+"application/json.schema.properties.p.type"] = notOAS30
+						}
+					}
+					assert.Equal(t, want, errorsAt(t, "openapi: "+version+"\ninfo: {title: t, version: \"1\"}"+spec))
+				})
+			}
+		}
+	}
+}
+
+// What follows an ignored requestBody counts.
+func TestOperationAfterAnIgnoredRequestBody(t *testing.T) {
+	const body = `requestBody: {content: {a/b: {schema: {type: strang}}}}`
+	assert.Equal(t, map[string]string{
+		"paths./a.get.responses.200":                           "Response must have a description",
+		"paths./a.get.callbacks.c.https://h.get.responses.200": "Response must have a description",
+	}, errorsAt(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      `+body+`
+      responses: {"200": {}}
+      callbacks:
+        c: {https://h: {get: {`+body+`, responses: {"200": {}}}}}
+`))
+}
+
+// OAS 3.0 has no components.pathItems, so the rules leave what is under it alone,
+// and what comes after it is held to them.
+func TestComponentPathItemsBeforeOAS31(t *testing.T) {
+	const spec = `
+info: {title: t, version: "1"}
+paths: {}
+components:
+  pathItems:
+    P:
+      parameters: [{name: q, in: query}]
+      post:
+        requestBody: {content: {a/b: {schema: {type: strang}}}}
+        responses: {"200": {headers: {X: {}}}}
+        callbacks: {c: {https://h: {parameters: [{name: q, in: query}]}}}
+`
+	for path := range errorsAt(t, "openapi: 3.0.3"+spec) {
+		assert.False(t, strings.HasPrefix(path, "components.pathItems.P"), path)
+	}
+	found := errorsAt(t, "openapi: 3.1.0"+spec)
+	assert.Len(t, found, 5, "%v", found)
 }

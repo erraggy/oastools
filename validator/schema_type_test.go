@@ -358,7 +358,7 @@ definitions:
 `), "a schema after an ignored one")
 }
 
-// A list without a name is valid JSON Schema that nothing matches.
+// No instance can match a list without a name.
 func TestEmptyTypeList(t *testing.T) {
 	for _, tt := range []struct{ name, spec, path string }{
 		{"3.1", `openapi: 3.1.0
@@ -491,6 +491,29 @@ components:
 		values = append(values, e.Value)
 	}
 	assert.Equal(t, []any{"strang", nil, nil, 5}, values)
+}
+
+// A value is written the same whether it comes from YAML or from JSON, whose numbers
+// are floats.
+func TestTypeErrorWritesTheValueAsTheDocumentDoes(t *testing.T) {
+	want := map[string]string{
+		"components.schemas.A.type":    `"type" is 1000000; it must be the name of a type`,
+		"components.schemas.B.type[0]": `"type" lists 12345678901; each entry must be the name of a type`,
+		"components.schemas.C.type":    `"type" is 1.5; it must be the name of a type`,
+	}
+	assert.Equal(t, want, errorsAt(t, `{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {},
+"components": {"schemas": {"A": {"type": 1000000}, "B": {"type": [12345678901]}, "C": {"type": 1.5}}}}`))
+	want["components.schemas.D.type"] = `"type" is a date; it must be the name of a type`
+	assert.Equal(t, want, errorsAt(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: 1000000}
+    B: {type: [12345678901]}
+    C: {type: 1.5}
+    D: {type: 2020-01-02}
+`))
 }
 
 func TestCutText(t *testing.T) {

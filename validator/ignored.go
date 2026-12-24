@@ -1,11 +1,13 @@
 // ignored.go tracks whether the walk is inside a part of the document that has no
 // effect: what stands beside a $ref in a Reference Object, a header the
 // specification says SHALL be ignored, the headers of an encoding that does not
-// apply, or a keyword the version does not have.
+// apply, the requestBody of a method that has none at OAS 3.0, a keyword the
+// version does not have, or components.pathItems before OAS 3.1.
 //
 // The rules for `type` and for an object's own fields do not apply there. The
 // older rules for schemas and header names still do, except in the schema of an
-// OAS 2.0 response or body parameter.
+// OAS 2.0 response or body parameter, and under the keywords OAS 3.1 brought:
+// neither is walked where it is ignored.
 
 package validator
 
@@ -19,7 +21,7 @@ import (
 // enterIgnored marks what is walked from here on as ignored if ignored is true,
 // and returns the earlier state for leaveIgnored:
 //
-//	defer v.leaveIgnored(v.enterIgnored(param.Ref != ""))
+//	defer v.leaveIgnored(v.enterIgnored(v.isReference(param.Ref, path)))
 func (v *Validator) enterIgnored(ignored bool) (outer bool) {
 	outer = v.ignored
 	v.ignored = outer || ignored
@@ -27,6 +29,28 @@ func (v *Validator) enterIgnored(ignored bool) (outer bool) {
 }
 
 func (v *Validator) leaveIgnored(outer bool) { v.ignored = outer }
+
+// isReference reports whether the object at path is a Reference Object, given its
+// $ref. The parser leaves out a $ref of the wrong type and reports it, and the
+// object is one all the same.
+func (v *Validator) isReference(ref, path string) bool {
+	return ref != "" || (v.typeFaults != nil && v.typeFaults.Has(path+".$ref"))
+}
+
+// ignoresRequestBody reports whether a requestBody has no effect on an operation
+// of method, as a Path Item spells it. At OAS 3.0 it "is only supported in HTTP
+// methods where the HTTP 1.1 specification has explicitly defined semantics for
+// request bodies", and otherwise "SHALL be ignored". From 3.1 it is permitted.
+func (v *Validator) ignoresRequestBody(method string) bool {
+	if !isOAS30x(v.oasVersion) {
+		return false
+	}
+	switch method {
+	case httputil.MethodPost, httputil.MethodPut, httputil.MethodPatch:
+		return false
+	}
+	return true
+}
 
 // mediaTypeIsRef reports whether mt is a Reference Object, which OAS 3.2 allows
 // in place of a Media Type Object. The parser's type has no field for the $ref.
@@ -56,6 +80,9 @@ const (
 // encodingUseIn returns how much of the encoding of mt applies, where mediaType is
 // its key in a content map. Before OAS 3.2 "the encoding field SHALL only apply to
 // Request Body Objects".
+//
+// An entry of an encoding map that names no property is taken to apply, though
+// OAS 3.2 says it SHALL be ignored (#454).
 func (v *Validator) encodingUseIn(mt *parser.MediaType, mediaType string, inRequestBody bool) encodingUse {
 	if mt == nil || (mt.Encoding == nil && mt.ItemEncoding == nil && mt.PrefixEncoding == nil) {
 		return encodingIgnored // spares reading the media type

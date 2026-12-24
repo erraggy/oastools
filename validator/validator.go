@@ -311,7 +311,7 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		SourceFormat: parseResult.SourceFormat,
 		SourcePath:   parseResult.SourcePath,
 	}
-	v.typeFaults, v.ignored = parseResult.InvalidTypePositions(), false
+	v.typeFaults = parseResult.InvalidTypePositions()
 	for _, parseErr := range parseResult.Errors {
 		if errors.Is(parseErr, parser.ErrInvalidType) {
 			result.typeErrors = append(result.typeErrors, parseErr)

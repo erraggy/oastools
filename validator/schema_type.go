@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -143,7 +145,7 @@ func (v *Validator) validateOAS2ParameterType(param *parser.Parameter, path stri
 
 // validateOAS2BodySchema validates the schema of an OAS 2.0 body parameter.
 func (v *Validator) validateOAS2BodySchema(schema *parser.Schema, path string, result *ValidationResult) {
-	if schema == nil || schema.Ref != "" {
+	if schema == nil || v.isReference(schema.Ref, path) {
 		return // whatever stands beside a $ref is ignored
 	}
 	if schema.Type == typeNameFile {
@@ -190,8 +192,10 @@ func describeValue(value any) string {
 		return "a list"
 	case map[string]any:
 		return "an object"
+	case time.Time:
+		return "a date"
 	}
-	return cutText(fmt.Sprint(value))
+	return cutText(equalutil.Text(value))
 }
 
 // maxQuotedText is the number of bytes of a document's text that a message quotes.

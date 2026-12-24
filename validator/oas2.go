@@ -210,10 +210,11 @@ func (v *Validator) validateOAS2Parameters(doc *parser.OAS2Document, result *Val
 	for name, param := range doc.Parameters {
 		// A pure $ref alias to another parameter definition is valid OAS. The
 		// referenced definition is validated in its own right.
-		if param == nil || param.Ref != "" {
+		path := "parameters." + name
+		if param == nil || v.isReference(param.Ref, path) {
 			continue
 		}
-		v.validateOAS2PrimitiveParameter(param, "parameters."+name, result, baseURL)
+		v.validateOAS2PrimitiveParameter(param, path, result, baseURL)
 	}
 }
 
@@ -231,7 +232,7 @@ func (v *Validator) validateOAS2Responses(doc *parser.OAS2Document, result *Vali
 // validateOAS2Response validates the schema and the headers of an OAS 2.0
 // Response Object.
 func (v *Validator) validateOAS2Response(response *parser.Response, path string, result *ValidationResult, baseURL string) {
-	if response.Ref != "" {
+	if v.isReference(response.Ref, path) {
 		return // whatever stands beside a $ref is ignored
 	}
 	v.validateResponseStructure(response, path, result)
@@ -245,10 +246,10 @@ func (v *Validator) validateOAS2Response(response *parser.Response, path string,
 // of an OAS 2.0 Response Object.
 func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path string, result *ValidationResult, baseURL string) {
 	for name, header := range response.Headers {
-		if header == nil || header.Ref != "" {
+		headerPath := path + ".headers." + name
+		if header == nil || v.isReference(header.Ref, headerPath) {
 			continue
 		}
-		headerPath := path + ".headers." + name
 		if header.Type == "" {
 			v.addStructureError(result, headerPath, "Header must have a type", "#header-object", "type", nil)
 		}
@@ -265,10 +266,11 @@ func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path 
 // each entry of an inline parameter list.
 func (v *Validator) validateOAS2PrimitiveParameters(params []*parser.Parameter, path string, result *ValidationResult, baseURL string) {
 	for i, param := range params {
-		if param == nil || param.Ref != "" {
+		paramPath := path + ".parameters[" + strconv.Itoa(i) + "]"
+		if param == nil || v.isReference(param.Ref, paramPath) {
 			continue
 		}
-		v.validateOAS2PrimitiveParameter(param, path+".parameters["+strconv.Itoa(i)+"]", result, baseURL)
+		v.validateOAS2PrimitiveParameter(param, paramPath, result, baseURL)
 	}
 }
 

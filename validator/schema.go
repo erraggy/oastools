@@ -43,7 +43,7 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 		return
 	}
 
-	if v.skipIgnored && (v.ignored || schema.Ref != "") {
+	if v.skipIgnored && (v.ignored || v.isReference(schema.Ref, path)) {
 		return
 	}
 
@@ -91,7 +91,7 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 	}
 
 	// Before OAS 3.1 whatever stands beside a $ref is ignored.
-	defer v.leaveIgnored(v.enterIgnored(schema.Ref != "" && !schemaDialect2020Applies(v.oasVersion)))
+	defer v.leaveIgnored(v.enterIgnored(!schemaDialect2020Applies(v.oasVersion) && v.isReference(schema.Ref, path)))
 
 	// Validate that type names types this version has
 	v.validateSchemaType(schema, path, depth, result)

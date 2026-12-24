@@ -55,8 +55,9 @@
 // the one for type apply to what the specification says SHALL be ignored: what
 // stands beside a $ref (a schema's before OAS 3.1), and from OAS 3.0 a header
 // parameter named Accept, Content-Type or Authorization, a Content-Type header of
-// a response or an encoding, and the headers of an encoding whose media type is not
-// a multipart or, before OAS 3.2, that is not in a request body.
+// a response or an encoding, the headers of an encoding whose media type is not
+// a multipart or, before OAS 3.2, that is not in a request body, and at OAS 3.0 the
+// requestBody of a method other than POST, PUT and PATCH.
 //
 // # Version-Specific Fields
 //

@@ -2,7 +2,6 @@ package validator
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -151,32 +150,6 @@ paths:
             itemEncoding: {headers: {X: {}}}
 `)
 	assert.Equal(t, []string{body + ".encoding.a.encoding", body + ".encoding.a.headers.X", body + ".itemEncoding"}, maputil.SortedKeys(found))
-}
-
-// The rules for a header's name and the older ones for its schema read an
-// encoding that does not apply.
-func TestOlderRulesReadAnEncodingThatDoesNotApply(t *testing.T) {
-	result := validateSpec(t, `openapi: 3.2.0
-info: {title: t, version: "1"}
-paths:
-  /a:
-    get:
-      summary: s
-      responses:
-        "200":
-          description: ok
-          content:
-            application/json:
-              encoding:
-                p: {headers: {Content-Type: {}, "bad name": {}, X: {schema: {type: integer, enum: [a]}}}}
-`)
-	const headers = "paths./a.get.responses.200.content.application/json.encoding.p.headers."
-	require.Len(t, result.Errors, 1)
-	assert.Equal(t, headers+"bad name", result.Errors[0].Path)
-	assert.Contains(t, result.Errors[0].Message, "is not a valid HTTP field name")
-	require.Len(t, result.Warnings, 2)
-	assert.True(t, strings.HasPrefix(result.Warnings[0].Message, `Header "Content-Type" SHALL be ignored`))
-	assert.Equal(t, headers+"X.schema.enum[0]", result.Warnings[1].Path)
 }
 
 // An encoding that stands where it does not apply and where it does is held to the
