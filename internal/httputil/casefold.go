@@ -75,6 +75,12 @@ func MediaTypeEssence(mediaType string) string {
 	return strings.ToLower(strings.TrimSpace(essence))
 }
 
+// IsMultipart reports whether a media type is a multipart of any subtype.
+func IsMultipart(mediaType string) bool {
+	typ, _, hasSubtype := strings.Cut(strings.TrimSpace(mediaType), "/")
+	return hasSubtype && strings.EqualFold(typ, "multipart")
+}
+
 // Specificity of a content key against a media type, lowest first. The
 // specification says that for a request matching several keys "only the most
 // specific key is applicable".

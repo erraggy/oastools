@@ -62,6 +62,21 @@ func TestMediaTypeKey(t *testing.T) {
 	assert.Equal(t, "not a media type", MediaTypeKey("Not A Media Type"))
 }
 
+func TestIsMultipart(t *testing.T) {
+	for mediaType, want := range map[string]bool{
+		"multipart/form-data":               true,
+		" Multipart/MIXED; boundary=b":      true,
+		"multipart/*":                       true,
+		"multipart":                         false,
+		"text/multipart/form-data":          false,
+		"application/x-www-form-urlencoded": false,
+		"*/*":                               false,
+		"":                                  false,
+	} {
+		assert.Equal(t, want, IsMultipart(mediaType), "%q", mediaType)
+	}
+}
+
 func TestMatchMediaType(t *testing.T) {
 	for _, tc := range []struct {
 		pattern, mediaType string

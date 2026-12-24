@@ -320,7 +320,7 @@ func (v *Validator) validateOAS3RequestBody(requestBody *parser.RequestBody, pat
 		// Both the schema and the 3.2 itemSchema beside it, so a request body is
 		// covered the same way every other media type position is. See
 		// schema_traversal.go.
-		v.validateMediaTypeSchemas(mediaTypeObj, mediaTypePath, result)
+		v.validateMediaTypeSchemas(mediaTypeObj, mediaTypePath, v.encodingUseIn(mediaTypeObj, mediaType, true), result)
 	}
 }
 

@@ -145,7 +145,7 @@ func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item 
 		return
 	}
 	if op.RequestBody != nil && op.RequestBody.Ref == "" {
-		v.validateContentSchemas(op.RequestBody.Content, path+".requestBody", result)
+		v.validateContentSchemas(op.RequestBody.Content, path+".requestBody", true, result)
 	}
 	v.validateOperationSchemasAtDepth(op, item, path, result, visited, depth)
 }
@@ -163,24 +163,25 @@ func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, 
 	} else {
 		v.validateResponseRefExpressions(resp, path, scope, result)
 	}
-	v.validateContentSchemas(resp.Content, path, result)
+	v.validateContentSchemas(resp.Content, path, false, result)
 	v.validateHeaderMapNames(resp.Headers, path, v.specRef("#response-object"), result)
 	v.validateHeaderMapSchemas(resp.Headers, path, result)
 }
 
-// validateContentSchemas validates the schema of each media type in a content map.
-func (v *Validator) validateContentSchemas(content map[string]*parser.MediaType, path string, result *ValidationResult) {
+// validateContentSchemas validates the schema of each media type in a content map,
+// which is a request body's or another object's.
+func (v *Validator) validateContentSchemas(content map[string]*parser.MediaType, path string, inRequestBody bool, result *ValidationResult) {
 	if len(content) == 0 {
 		return
 	}
 	for mediaType, mt := range content {
-		v.validateMediaTypeSchemas(mt, path+".content."+mediaType, result)
+		v.validateMediaTypeSchemas(mt, path+".content."+mediaType, v.encodingUseIn(mt, mediaType, inRequestBody), result)
 	}
 }
 
 // validateMediaTypeSchemas validates a Media Type Object's schema and, at 3.2, the
-// itemSchema beside it.
-func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, result *ValidationResult) {
+// itemSchema beside it. use is how much of its encoding applies.
+func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, use encodingUse, result *ValidationResult) {
 	if mt == nil {
 		return
 	}
@@ -193,38 +194,49 @@ func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, 
 	}
 
 	for name, enc := range mt.Encoding {
-		v.validateEncodingSchemas(enc, path+".encoding."+name, result, nil, 0)
+		v.validateEncodingSchemas(enc, path+".encoding."+name, use, result, nil, 0)
 	}
-	v.validateEncodingSchemas(mt.ItemEncoding, path+".itemEncoding", result, nil, 0)
+	byPosition := v.positionalUse(use)
+	v.validateEncodingSchemas(mt.ItemEncoding, path+".itemEncoding", byPosition, result, nil, 0)
 	for i, enc := range mt.PrefixEncoding {
-		v.validateEncodingSchemas(enc, path+".prefixEncoding["+strconv.Itoa(i)+"]", result, nil, 0)
+		v.validateEncodingSchemas(enc, path+".prefixEncoding["+strconv.Itoa(i)+"]", byPosition, result, nil, 0)
 	}
 }
 
 // validateEncodingSchemas validates the schemas an Encoding Object's headers
-// carry, and recurses through the encoding nesting 3.2 added. visited and depth
-// mirror the guards on [Validator.visitEncodingExamples].
-func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, result *ValidationResult, visited map[*parser.Encoding]bool, depth int) {
-	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
+// carry, and recurses through the encoding nesting 3.2 added. depth mirrors the
+// guard on [Validator.visitEncodingExamples], and visited holds the most that
+// applied of each encoding the walk has been to: one is visited again only where
+// more of it applies.
+func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, use encodingUse, result *ValidationResult, visited map[*parser.Encoding]encodingUse, depth int) {
+	if enc == nil || depth > maxEncodingNestingDepth {
+		return
+	}
+	if most, seen := visited[enc]; seen && use <= most {
 		return
 	}
 	v.validateHeaderMapNames(enc.Headers, path, v.specRef("#encoding-object"), result)
+	outer := v.enterIgnored(use != encodingApplies)
 	v.validateHeaderMapSchemas(enc.Headers, path, result)
+	v.leaveIgnored(outer)
 
 	if !encodingNests(enc) {
 		return
 	}
 	if visited == nil {
-		visited = make(map[*parser.Encoding]bool)
+		visited = make(map[*parser.Encoding]encodingUse)
 	}
-	visited[enc] = true
+	visited[enc] = use
+
+	nested := v.nestedEncodingUse(enc, use)
+	byPosition := v.positionalUse(nested)
 
 	for _, name := range maputil.SortedKeys(enc.Encoding) {
-		v.validateEncodingSchemas(enc.Encoding[name], path+".encoding."+name, result, visited, depth+1)
+		v.validateEncodingSchemas(enc.Encoding[name], path+".encoding."+name, nested, result, visited, depth+1)
 	}
-	v.validateEncodingSchemas(enc.ItemEncoding, path+".itemEncoding", result, visited, depth+1)
-	for i, nested := range enc.PrefixEncoding {
-		v.validateEncodingSchemas(nested, path+".prefixEncoding["+strconv.Itoa(i)+"]", result, visited, depth+1)
+	v.validateEncodingSchemas(enc.ItemEncoding, path+".itemEncoding", byPosition, result, visited, depth+1)
+	for i, held := range enc.PrefixEncoding {
+		v.validateEncodingSchemas(held, path+".prefixEncoding["+strconv.Itoa(i)+"]", byPosition, result, visited, depth+1)
 	}
 }
 
@@ -262,7 +274,7 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 	if param.Schema != nil {
 		v.validateSchema(param.Schema, path+".schema", result)
 	}
-	v.validateContentSchemas(param.Content, path, result)
+	v.validateContentSchemas(param.Content, path, false, result)
 }
 
 // validateHeaderMapSchemas validates the schemas of a named header map.
@@ -291,7 +303,7 @@ func (v *Validator) validateHeaderSchemas(header *parser.Header, path string, re
 	if header.Schema != nil {
 		v.validateSchema(header.Schema, path+".schema", result)
 	}
-	v.validateContentSchemas(header.Content, path, result)
+	v.validateContentSchemas(header.Content, path, false, result)
 }
 
 // validateOAS3ComponentSchemas validates the schemas held by the Components
@@ -320,7 +332,8 @@ func (v *Validator) validateOAS3ComponentSchemas(c *parser.Components, result *V
 		v.validateHeaderSchemas(header, headerPath, result)
 	}
 	for name, mt := range c.MediaTypes {
-		v.validateMediaTypeSchemas(mt, "components.mediaTypes."+name, result)
+		// Nothing here says which media type it is, or where it is used.
+		v.validateMediaTypeSchemas(mt, "components.mediaTypes."+name, encodingApplies, result)
 	}
 	if len(c.Callbacks) > 0 {
 		v.validateCallbackMapSchemas(c.Callbacks, "components", exprScope{}, result, make(map[*parser.PathItem]bool), 0)

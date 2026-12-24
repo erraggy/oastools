@@ -54,8 +54,9 @@
 // with parser.WithResolveRefs, which holds a copy at each. Neither these rules nor
 // the one for type apply to what the specification says SHALL be ignored: what
 // stands beside a $ref (a schema's before OAS 3.1), and from OAS 3.0 a header
-// parameter named Accept, Content-Type or Authorization and a Content-Type header
-// of a response or an encoding.
+// parameter named Accept, Content-Type or Authorization, a Content-Type header of
+// a response or an encoding, and the headers of an encoding whose media type is not
+// a multipart or, before OAS 3.2, that is not in a request body.
 //
 // # Version-Specific Fields
 //

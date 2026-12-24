@@ -702,6 +702,29 @@ paths:
 
 OAS 2.0 does not say so of the headers, so there they are held to the rules.
 
+Nor are the headers of an encoding that does not apply:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:                            # held to the rules
+            encoding: {photo: {headers: {X-Id: {schema: {type: string}}}}}
+          application/json:                               # ignored: not a multipart
+            encoding: {photo: {headers: {X-Id: {}}}}
+      responses:
+        "200":
+          description: ok
+          content:
+            multipart/mixed:                              # ignored before 3.2: not a request body
+              encoding: {photo: {headers: {X-Id: {}}}}
+```
+
+An encoding nested in another (OAS 3.2) goes by the `contentType` of the one around it. Under `components.mediaTypes` the media type is not known, so the headers there are held to the rules.
+
 - `name` is required
 - `in` is required, and must be one of the locations the version has:
 
