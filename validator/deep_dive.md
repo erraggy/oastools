@@ -805,7 +805,7 @@ components:
 - OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
 - An empty list (`type: []`) is a warning, since no instance can match it
 - Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
-- At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords
+- At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords. In the schema of a response or a body parameter no other rule looks there either
 - The names are the same whatever dialect a schema declares, as the other schema rules read no `$schema` either. A dialect with type names of its own gets an error:
 
 ```yaml

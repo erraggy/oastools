@@ -43,6 +43,10 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 		return
 	}
 
+	if v.skipIgnored && (v.ignored || schema.Ref != "") {
+		return
+	}
+
 	// Each schema is visited once, which is what ends a cycle, and once more
 	// if the first visit was in an ignored place and this one is not.
 	counted, seen := visited[schema]

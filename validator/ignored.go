@@ -4,7 +4,8 @@
 // apply, or a keyword the version does not have.
 //
 // The rules for `type` and for an object's own fields do not apply there. The
-// older rules for schemas and header names still do.
+// older rules for schemas and header names still do, except in the schema of an
+// OAS 2.0 response or body parameter.
 
 package validator
 

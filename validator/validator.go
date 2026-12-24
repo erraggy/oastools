@@ -165,6 +165,9 @@ type Validator struct {
 	// ignored is set while the walk is inside what the specification says SHALL be
 	// ignored, or in a keyword the version does not have. See ignored.go.
 	ignored bool
+	// skipIgnored is set while walking a schema in which no rule reads what is
+	// ignored. See validateOAS2ObjectSchema.
+	skipIgnored bool
 	// propNames is the buffer validateNestedSchemas sorts property names in.
 	propNames []string
 }

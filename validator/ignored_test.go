@@ -152,6 +152,33 @@ components:
 	assert.True(t, strings.HasPrefix(result.Warnings[0].Message, "Enum value must be an integer"))
 }
 
+// In the schema of an OAS 2.0 response or body parameter the older rules read what
+// counts, and in a definition what is ignored as well.
+func TestEverySchemaRuleReadsOAS2ResponsesAndBodies(t *testing.T) {
+	result := validateSpec(t, `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      summary: s
+      parameters: [{name: b, in: body, schema: {not: {type: strang}, properties: {p: {type: integer, enum: [a]}}}}]
+      responses:
+        "200": {description: ok, schema: {items: {type: integer, enum: [a]}}}
+definitions:
+  A: {not: {type: integer, enum: [a]}}
+`)
+	assert.Empty(t, result.Errors)
+	paths := make([]string, 0, len(result.Warnings))
+	for _, w := range result.Warnings {
+		paths = append(paths, w.Path)
+	}
+	assert.Equal(t, []string{
+		"definitions.A.not.enum[0]",
+		"paths./a.post.parameters[0].schema.properties.p.enum[0]",
+		"paths./a.post.responses.200.schema.items.enum[0]",
+	}, paths)
+}
+
 // A header parameter named Accept, Content-Type or Authorization, and a
 // Content-Type header of a response or an encoding, SHALL be ignored at OAS 3.x.
 // OAS 2.0 has no such sentence.
@@ -234,6 +261,26 @@ paths:
         "200": {description: ok, schema: {$ref: '#/definitions/A', properties: {p: ` + enum + `}}}
         "400": {$ref: '#/responses/R', schema: ` + enum + `}
 responses: {R: {description: ok}}
+definitions: {A: {type: object}}
+`,
+		"below the root, and under a keyword OAS 2.0 lacks": `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      summary: s
+      parameters:
+        - name: b
+          in: body
+          schema:
+            not: ` + enum + `
+            properties:
+              p: {$ref: '#/definitions/A', properties: {q: ` + enum + `}}
+              r: {$ref: '#/definitions/A', type: integer, enum: [a]}
+            allOf: [{oneOf: [{discriminator: {propertyName: p}}], anyOf: [` + enum + `]}]
+      responses:
+        "200": {description: ok, schema: {oneOf: [` + enum + `], anyOf: [true], items: {not: ` + enum + `}}}
+responses: {R: {description: ok, schema: {not: {minLength: 2, maxLength: 1, type: string}}}}
 definitions: {A: {type: object}}
 `,
 	} {

@@ -235,8 +235,8 @@ func (v *Validator) validateOAS2Response(response *parser.Response, path string,
 		return // whatever stands beside a $ref is ignored
 	}
 	v.validateResponseStructure(response, path, result)
-	if response.Schema != nil && response.Schema.Ref == "" {
-		v.validateSchema(response.Schema, path+".schema", result)
+	if response.Schema != nil {
+		v.validateOAS2ObjectSchema(response.Schema, path+".schema", result)
 	}
 	v.validateOAS2ResponseHeaders(response, path, result, baseURL)
 }
