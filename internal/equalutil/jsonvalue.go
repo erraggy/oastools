@@ -132,7 +132,9 @@ func jsonName(key reflect.Value) (string, bool) {
 // reflect.DeepEqual. A nil slice or map is null and not an empty one.
 //
 // A value that reaches itself, which only Go code can build, is compared until a
-// pair of containers comes round again.
+// pair of slices or maps comes round again. One that reaches itself through an
+// array, compared with one that does so through a slice, has no such pair and
+// is not supported.
 func JSONEqual(a, b any) bool {
 	var c comparison
 	return c.equal(a, b, 0)
@@ -259,10 +261,10 @@ func (c *comparison) shape(v any) any {
 	return JSONShape(v)
 }
 
-// settled reports whether two containers of one length need no look inside: they
-// are one container, of one type, or this comparison has met the pair before. The pair it met
-// is equal or the comparison ends in false where the difference is found, so
-// taking it as equal changes no answer.
+// settled reports whether two containers of one length need no look inside:
+// they are one container, of one type, or this comparison has met the pair
+// before. The pair it met is equal or the comparison ends in false where the
+// difference is found, so taking it as equal changes no answer.
 func (c *comparison) settled(a, b any, depth int) bool {
 	x, y := reflect.ValueOf(a), reflect.ValueOf(b)
 	if !hasIdentity(x) || !hasIdentity(y) {
@@ -449,8 +451,8 @@ func (n number) unsigned() uint64 {
 }
 
 // Text returns v as fmt prints it, except that a float64, a float32 or a
-// json.Number that is an integer is printed in digits, alone or inside a []any or
-// a map[string]any: 1000000 is 1000000 whether it was read from YAML as an int or
+// json.Number that is an integer an int64 or a uint64 holds is printed in digits,
+// alone or inside a []any or a map[string]any: 1000000 is 1000000 whether it was read from YAML as an int or
 // from JSON as a float64, which fmt prints as 1e+06.
 func Text(v any) string {
 	return fmt.Sprint(integersAsIntegers(v))

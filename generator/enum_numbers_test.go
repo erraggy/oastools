@@ -104,7 +104,7 @@ definitions:
 			types := goFiles(generateFromSpec(t, tc.spec, WithTypes(true)))["types.go"]
 			assert.Equal(t, 1, strings.Count(types, `Name = "1000000"`), types)
 			assert.Equal(t, 1, strings.Count(types, `Name = "a"`), types)
-			_, err := parser.ParseFile(token.NewFileSet(), "types.go", types, 0)
+			_, err := parser.ParseFile(token.NewFileSet(), "types.go", types, parser.DeclarationErrors)
 			assert.NoError(t, err)
 		})
 	}

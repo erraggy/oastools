@@ -2,7 +2,6 @@ package generator
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -489,10 +488,14 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 // a constant can be declared once.
 func enumTexts(enum []any) []string {
 	texts := make([]string, 0, len(enum))
+	seen := make(map[string]struct{}, len(enum))
 	for _, member := range enum {
-		if text := equalutil.Text(member); !slices.Contains(texts, text) {
-			texts = append(texts, text)
+		text := equalutil.Text(member)
+		if _, repeated := seen[text]; repeated {
+			continue
 		}
+		seen[text] = struct{}{}
+		texts = append(texts, text)
 	}
 	return texts
 }
