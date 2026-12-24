@@ -525,7 +525,8 @@ func hasRefMark(extra map[string]any) bool {
 // conversion.
 //
 // A null that a const refuses is removed with no x-nullable written, since OAS
-// 2.0 has no const to refuse it with.
+// 2.0 has no const to refuse it with. A type of null alone stays: without it the
+// schema would accept more.
 //
 // A keyword that dialect, the one s is read by, does not have refuses nothing in
 // the source. What an OAS 3.1 or later source says about null in a dialect that
@@ -568,22 +569,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 		c.reportUnsureOneOf(source, result, at)
 	}
 
-	// Nothing is gained where the output refuses null whatever x-nullable says.
-	if schemautil.HasNullableExtension(s) && schemautil.ReadNull(s, result.TargetOASVersion) != schemautil.NullRefused {
-		reading := schemautil.ReadNull(source, result.SourceOASVersion)
-		if unknown && reading == schemautil.NullRefused {
-			// The keyword that refuses null may be one the dialect does not have.
-			reading = schemautil.NullUnsettled
-		}
-		switch reading {
-		case schemautil.NullRefused:
-			c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
-		case schemautil.NullUnsettled:
-			c.addIssueWithContext(result, at,
-				"'x-nullable: true' left as written, which OAS 2.0 reads as admitting null whatever the schema's other keywords refuse",
-				noExtensionMeaning)
-		}
-	}
+	c.reportGainedNull(s, source, unknown, result, at)
 
 	if !s.Nullable && !typeNull && (member == nil || nullOnly) {
 		// What refuses null does so whatever the null member says.
@@ -597,6 +583,10 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 	// The keywords beside it that x-nullable would override. An anyOf with a
 	// member is one of a schema and null, which is not among them.
 	composed := schemautil.LeavesNullUnsettled(source, result.SourceOASVersion)
+	if composed && typeNull {
+		// Only the null in type can go. The anyOf or oneOf stays as written.
+		member = nil
+	}
 	// A null that is only removed leaves what stands beside it as it was, but an
 	// anyOf becomes an allOf, which may be there already.
 	removable := refused && member == nil
@@ -662,6 +652,29 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 	}
 	s.Extra[schemautil.ExtensionNullable] = true
 	c.addInfoWithContext(result, at, written, "OAS 2.0 has no keyword for null")
+}
+
+// reportGainedNull reports an x-nullable of true that s wrote itself, where the
+// output admits null by it and source, which is s as its dialect reads it, may not.
+// unknown says that the dialect is not known.
+func (c *Converter) reportGainedNull(s, source *parser.Schema, unknown bool, result *ConversionResult, at string) {
+	// Nothing is gained where the output refuses null whatever x-nullable says.
+	if !schemautil.HasNullableExtension(s) || schemautil.ReadNull(s, result.TargetOASVersion) == schemautil.NullRefused {
+		return
+	}
+	reading := schemautil.ReadNull(source, result.SourceOASVersion)
+	if unknown && reading == schemautil.NullRefused {
+		// The keyword that refuses null may be one the dialect does not have.
+		reading = schemautil.NullUnsettled
+	}
+	switch reading {
+	case schemautil.NullRefused:
+		c.reportGainedMeaning("'x-nullable: true'", "admitting null", result, at)
+	case schemautil.NullUnsettled:
+		c.addIssueWithContext(result, at,
+			"'x-nullable: true' left as written, which OAS 2.0 reads as admitting null whatever the schema's other keywords refuse",
+			noExtensionMeaning)
+	}
 }
 
 // reportUnsureOneOf reports the oneOf of s, of a schema and null, whose schema
