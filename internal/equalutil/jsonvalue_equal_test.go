@@ -124,6 +124,39 @@ func TestJSONEqualTellsSlicesOfOneArrayApart(t *testing.T) {
 	assert.False(t, JSONEqual(pair(left[:1], left), pair(right[:1], right)))
 }
 
+// A value of a named type is the plain value JSON writes for it.
+func TestJSONEqualReadsNamedTypes(t *testing.T) {
+	type (
+		text    string
+		flag    bool
+		count   uint
+		ratio   float64
+		ratio32 float32
+	)
+	for _, pair := range [][2]any{
+		{text("a"), "a"},
+		{flag(true), true},
+		{count(3), 3},
+		{ratio(1.5), 1.5},
+		{ratio32(1.5), 1.5},
+	} {
+		assert.True(t, JSONEqual(pair[0], pair[1]), "%#v and %#v", pair[0], pair[1])
+		named, ok := AppendJSONKey(nil, pair[0])
+		require.True(t, ok)
+		plain, ok := AppendJSONKey(nil, pair[1])
+		require.True(t, ok)
+		assert.Equal(t, string(plain), string(named), "%#v", pair[0])
+	}
+	assert.False(t, JSONEqual(text("1"), 1))
+	assert.False(t, JSONEqual(flag(false), 0))
+
+	type level int8
+	assert.Equal(t, int64(-3), JSONShape(level(-3)))
+	assert.Equal(t, uint64(3), JSONShape(count(3)))
+	assert.Equal(t, 1.5, JSONShape(ratio(1.5)))
+	assert.Equal(t, float32(1.5), JSONShape(ratio32(1.5)))
+}
+
 // Two containers at one address with one length are one container only when
 // they have one type: a slice of arrays starts where its first array does.
 func TestJSONEqualTellsContainersOfTwoTypesAtOneAddressApart(t *testing.T) {
