@@ -1,6 +1,7 @@
 package httpvalidator
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/big"
@@ -56,7 +57,31 @@ func NewRedactingSchemaValidator() *SchemaValidator {
 // Validate validates data against an OpenAPI schema.
 // Returns a slice of validation errors (empty if valid), ordered by path (an
 // array index by its number), then message.
+//
+// A json.Number is validated as the number its text spells: a whole number
+// exactly where an int64 or a uint64 holds it, and otherwise the nearest
+// float64. One with no such reading is the only error returned, under any
+// schema, wherever it is in the slices and maps of data: text that is no JSON
+// number, a number past the range of a float64, and a fraction whose nearest
+// float64 is a whole number (1.00000000000000000001).
 func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string) []ValidationError {
+	if schema == nil {
+		return nil
+	}
+	if n, at, found := equalutil.UnreadNumber(data); found {
+		// A key of the data is a value too, so redaction leaves where out.
+		for _, step := range at {
+			if v.redactValues {
+				break
+			}
+			if index, ok := step.(int); ok {
+				path += "[" + strconv.Itoa(index) + "]"
+			} else {
+				path += "." + step.(string)
+			}
+		}
+		return []ValidationError{{Path: path, Message: v.unreadNumberMessage(n), Severity: SeverityError}}
+	}
 	errors := v.validate(data, schema, path)
 	sortIssues(errors)
 	return errors
@@ -124,6 +149,19 @@ func (v *SchemaValidator) validate(data any, schema *parser.Schema, path string)
 	errors = append(errors, v.validateComposition(data, schema, path)...)
 
 	return errors
+}
+
+// unreadNumberMessage says why a json.Number was not validated, naming it
+// unless values are redacted.
+func (v *SchemaValidator) unreadNumberMessage(n json.Number) string {
+	name := ""
+	if !v.redactValues {
+		name = " " + strconv.Quote(string(n))
+	}
+	if !equalutil.IsJSONNumber(string(n)) {
+		return fmt.Sprintf("json.Number%s is not a JSON number", name)
+	}
+	return fmt.Sprintf("json.Number%s cannot be validated: it is past the range of a float64, or rounding it to one would make a fraction a whole number", name)
 }
 
 // validateType validates that the data matches the schema type(s).

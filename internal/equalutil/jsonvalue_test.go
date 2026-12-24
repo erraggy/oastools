@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"math/big"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -180,5 +183,54 @@ func TestJSONEqualNumbersDoNotAllocate(t *testing.T) {
 		a, b := pair[0], pair[1]
 		allocs := testing.AllocsPerRun(100, func() { JSONEqual(a, b) })
 		assert.Zero(t, allocs, "%#v and %#v", a, b)
+	}
+}
+
+// spellsWhole reports whether text, a JSON number, is a whole number, as
+// spelledNumber decides it. A far exponent is whole when it is positive.
+func spellsWhole(text string) bool {
+	digits, point, far := significand(text)
+	if far {
+		return !strings.Contains(strings.ToLower(text), "e-")
+	}
+	return digits == "" || point >= len(digits)
+}
+
+// significand agrees with exact arithmetic on every spelling of a few digits
+// and a small exponent, where exact arithmetic is cheap.
+func TestSignificandAgreesWithExactArithmetic(t *testing.T) {
+	var tried int
+	for _, whole := range []string{"0", "1", "10", "100", "120", "7001"} {
+		for _, fraction := range []string{"", ".0", ".5", ".00", ".050", ".000001", ".10"} {
+			for _, exponent := range []string{"", "e0", "e1", "E2", "e+3", "e-1", "E-2", "e-3", "e7", "e-7", "e+06", "e-06"} {
+				for _, sign := range []string{"", "-"} {
+					text := sign + whole + fraction + exponent
+					exact, ok := new(big.Rat).SetString(text)
+					require.True(t, ok, text)
+					assert.Equal(t, exact.IsInt(), spellsWhole(text), text)
+					digits, point, far := significand(text)
+					require.False(t, far, text)
+					back, ok := new(big.Rat).SetString("0." + digits + "0e" + strconv.Itoa(point))
+					require.True(t, ok, text)
+					assert.Zero(t, back.Cmp(new(big.Rat).Abs(exact)), text)
+					tried++
+				}
+			}
+		}
+	}
+	assert.Equal(t, 1008, tried)
+
+	for text, want := range map[string]bool{
+		"1e99999999999999999999":    true,
+		"1.5e9223372036854775807":   true,
+		"1e-99999999999999999999":   false,
+		"1e-9223372036854775808":    false,
+		"0.000e-99999999999999999":  true,
+		"0e-9223372036854775808":    true,
+		"15e-1":                     false,
+		"150e-1":                    true,
+		"0.00000000000000000000001": false,
+	} {
+		assert.Equal(t, want, spellsWhole(text), text)
 	}
 }

@@ -657,6 +657,126 @@ func TestValidateReadsJSONNumber(t *testing.T) {
 	assert.Len(t, v.Validate(json.Number("7"), &parser.Schema{Type: "string"}, "v"), 1, "not a string")
 }
 
+// A json.Number no Go number holds without turning a fraction into a whole
+// number is refused, whatever the schema asks (the schema true too), and never
+// read as the number it rounds to or as a string.
+func TestJSONNumberThatCannotBeReadIsRefused(t *testing.T) {
+	v := NewSchemaValidator()
+	for _, text := range []string{"1.00000000000000000001", "0.99999999999999999999", "9007199254740993.5", "1e-400", "1e400", "abc"} {
+		for name, schema := range map[string]*parser.Schema{
+			"integer":     {Type: "integer"},
+			"number":      {Type: "number"},
+			"string":      {Type: "string"},
+			"no type":     {},
+			"maximum":     {Maximum: floatPtr(1)},
+			"enum":        {Enum: []any{1, 0, "abc", text}},
+			"multipleOf":  {MultipleOf: floatPtr(1)},
+			"anyOf":       {AnyOf: []*parser.Schema{{Type: "string"}, {Type: "number"}}},
+			"array items": {Type: "array", Items: &parser.Schema{}},
+			"true":        parser.NewBoolSchema(true),
+		} {
+			var data any = json.Number(text)
+			if name == "array items" {
+				data = []any{data}
+			}
+			errs := v.Validate(data, schema, "v")
+			if assert.NotEmpty(t, errs, "%s against %s", text, name) {
+				assert.Contains(t, errs[0].Message, text, name)
+			}
+		}
+	}
+
+	// The text of a JSON value that is no number is named as that.
+	for _, text := range []string{"null", "true", `"x"`, " 1 ", "{}", "abc", ""} {
+		errs := v.Validate(json.Number(text), &parser.Schema{}, "v")
+		require.Len(t, errs, 1, text)
+		assert.Contains(t, errs[0].Message, "is not a JSON number", text)
+	}
+
+	redacting := NewRedactingSchemaValidator()
+	for _, text := range []string{"1.00000000000000000001", "s3cret"} {
+		errs := redacting.Validate(json.Number(text), &parser.Schema{Type: "integer"}, "v")
+		require.Len(t, errs, 1)
+		assert.NotContains(t, errs[0].Message, text)
+
+		errs = redacting.Validate(map[string]any{"s3cret-key": []any{json.Number(text)}}, &parser.Schema{}, "v")
+		require.Len(t, errs, 1)
+		assert.Equal(t, "v", errs[0].Path, "a key of the data is not named either")
+		assert.NotContains(t, errs[0].Message, text)
+	}
+}
+
+// The refusal holds wherever in the data the number is, whether or not a schema
+// reaches it, so no keyword answers for a value it could not read: a oneOf
+// branch is not counted out by it, and two spellings of it are not two items.
+func TestJSONNumberThatCannotBeReadIsRefusedAtAnyDepth(t *testing.T) {
+	v := NewSchemaValidator()
+	unread := json.Number("1.00000000000000000001")
+	object := map[string]any{"b": []any{1, unread}, "a": 1, "c": json.Number("1e400")}
+	number := &parser.Schema{Properties: map[string]*parser.Schema{"b": {Type: "array", Items: &parser.Schema{Type: "number"}}}}
+	for name, schema := range map[string]*parser.Schema{
+		"no keyword":           {},
+		"true":                 parser.NewBoolSchema(true),
+		"oneOf":                {OneOf: []*parser.Schema{number, {Type: "object"}}},
+		"additionalProperties": {Type: "object", AdditionalProperties: &parser.Schema{}},
+	} {
+		for range 50 {
+			errs := v.Validate(object, schema, "v")
+			require.Len(t, errs, 1, name)
+			assert.Equal(t, "v.b[1]", errs[0].Path, name)
+			assert.Contains(t, errs[0].Message, string(unread), name)
+		}
+	}
+	unique := &parser.Schema{Type: "array", UniqueItems: true}
+	errs := v.Validate([]any{unread, json.Number("1.000000000000000000010")}, unique, "v")
+	require.Len(t, errs, 1)
+	assert.Equal(t, "v[0]", errs[0].Path)
+
+	// A container of another type is looked through as well.
+	for name, data := range map[string]any{
+		"map of numbers":  map[string]json.Number{"a": "1.5", "b": unread},
+		"slice of maps":   []map[string]any{{"b": unread}},
+		"array of slices": [1][]json.Number{{"1", unread}},
+	} {
+		assert.Len(t, v.Validate(data, &parser.Schema{}, "v"), 1, name)
+	}
+
+	// Data that reaches itself by two ways, or shares one value many times
+	// over, is looked through once.
+	loop := []any{nil, nil, 1}
+	loop[0], loop[1] = loop, loop
+	assert.Empty(t, v.Validate(loop, &parser.Schema{}, "v"))
+	var shared any = 1
+	for range 200 {
+		shared = []any{shared, shared}
+	}
+	assert.Empty(t, v.Validate(shared, &parser.Schema{}, "v"))
+
+	assert.Empty(t, v.Validate(object, nil, "v"), "no schema is no validation")
+	assert.Empty(t, v.Validate(map[string]any{"a": []any{json.Number("1.5"), json.Number("7")}}, &parser.Schema{}, "v"))
+}
+
+// A whole number written with a fraction or an exponent is the integer it
+// names, exactly, where 64 bits hold it.
+func TestJSONNumberWholeInAnySpellingIsExact(t *testing.T) {
+	v := NewSchemaValidator()
+	even := &parser.Schema{Type: "integer", MultipleOf: floatPtr(2)}
+	for _, text := range []string{"9007199254740993", "9007199254740993.0", "9007199254740993e0", "900719925474099.3e1", "90071992547409930e-1"} {
+		assert.Len(t, v.Validate(json.Number(text), even, "v"), 1, text)
+		assert.Empty(t, v.Validate(json.Number(text), &parser.Schema{Enum: []any{uint64(9007199254740993)}}, "v"), text)
+		assert.Len(t, v.Validate(json.Number(text), &parser.Schema{Enum: []any{uint64(9007199254740992)}}, "v"), 1, text)
+	}
+}
+
+// A json.Number whose rounding keeps a fraction a fraction is the float64 a
+// decoder gives for the same text.
+func TestJSONNumberRoundedLikeADecoder(t *testing.T) {
+	v := NewSchemaValidator()
+	assert.Empty(t, v.Validate(json.Number("0.10000000000000001"), &parser.Schema{Type: "number", Enum: []any{0.1}}, "v"))
+	assert.Empty(t, v.Validate(json.Number("1.000"), &parser.Schema{Type: "integer", Enum: []any{1}}, "v"))
+	assert.Empty(t, v.Validate(json.Number("12345678901234567890123"), &parser.Schema{Type: "integer"}, "v"))
+}
+
 // The JSON number a decoder kept is one value with the same number held in
 // another Go type, and not one with the string that spells it.
 func TestJSONNumberAgainstEnumAndUniqueItems(t *testing.T) {
