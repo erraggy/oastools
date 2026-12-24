@@ -1,6 +1,7 @@
 package equalutil
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"testing"
@@ -72,6 +73,10 @@ func TestJSONShape(t *testing.T) {
 		{nilAnySlice, nil},
 		{nilAnyMap, nil},
 		{[]byte("ab"), []byte("ab")},
+		{json.Number("7"), int64(7)},
+		{json.Number("18446744073709551615"), uint64(math.MaxUint64)},
+		{json.Number("1.5"), 1.5},
+		{json.Number("1e400"), json.Number("1e400")},
 	} {
 		assert.Equal(t, tc.want, JSONShape(tc.in), "%#v", tc.in)
 	}

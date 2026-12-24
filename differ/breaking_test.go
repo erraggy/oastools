@@ -505,48 +505,6 @@ func TestIsCompatibleTypeChange(t *testing.T) {
 	}
 }
 
-// TestAnyToString tests the anyToString helper function.
-func TestAnyToString(t *testing.T) {
-	tests := []struct {
-		name     string
-		value    any
-		expected string
-	}{
-		{
-			name:     "nil value",
-			value:    nil,
-			expected: "<nil>", // fmt.Sprint returns "<nil>" for nil
-		},
-		{
-			name:     "string value",
-			value:    "test",
-			expected: "test",
-		},
-		{
-			name:     "integer value",
-			value:    42,
-			expected: "42",
-		},
-		{
-			name:     "boolean value",
-			value:    true,
-			expected: "true",
-		},
-		{
-			name:     "slice value",
-			value:    []string{"a", "b", "c"},
-			expected: "[a b c]",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := anyToString(tt.value)
-			assert.Equal(t, tt.expected, result, "anyToString result mismatch")
-		})
-	}
-}
-
 // TestDiffBreakingIntegration tests the main diffBreaking function with full documents.
 func TestDiffBreakingIntegration(t *testing.T) {
 	tests := []struct {

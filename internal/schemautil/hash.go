@@ -1,13 +1,13 @@
 package schemautil
 
 import (
-	"fmt"
 	"hash"
 	"hash/fnv"
 	"reflect"
 	"sort"
 	"strconv"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -17,6 +17,8 @@ import (
 // and focus on fields that affect the schema's semantic meaning.
 type SchemaHasher struct {
 	visited map[uintptr]bool
+	// key and value are reused by writeValue.
+	key, value []byte
 }
 
 // NewSchemaHasher creates a new SchemaHasher.
@@ -395,14 +397,13 @@ func (h *SchemaHasher) hashEnumConstRequired(hasher hash.Hash64, schema *parser.
 	if len(schema.Enum) > 0 {
 		h.writeString(hasher, "enum:")
 		for _, v := range schema.Enum {
-			h.writeLabeled(hasher, "v", fmt.Sprintf("%v", v))
+			h.writeValue(hasher, "v", v)
 		}
 	}
 
 	// Const
 	if schema.Const != nil {
-		h.writeString(hasher, "const:")
-		h.writeString(hasher, fmt.Sprintf("%v", schema.Const))
+		h.writeValue(hasher, "const", schema.Const)
 	}
 
 	// Required (sort for order-independent comparison). Length-framed for the same
@@ -420,7 +421,7 @@ func (h *SchemaHasher) hashEnumConstRequired(hasher hash.Hash64, schema *parser.
 
 func (h *SchemaHasher) hashValueSemantics(hasher hash.Hash64, schema *parser.Schema) {
 	if schema.Default != nil {
-		h.writeLabeled(hasher, "default", fmt.Sprintf("%v", schema.Default))
+		h.writeValue(hasher, "default", schema.Default)
 	}
 	if schema.CollectionFormat != "" {
 		h.writeLabeled(hasher, "collectionFormat", schema.CollectionFormat)
@@ -453,19 +454,19 @@ func (h *SchemaHasher) hashContentKeywords(hasher hash.Hash64, schema *parser.Sc
 // hashNumericConstraints hashes numeric validation fields.
 func (h *SchemaHasher) hashNumericConstraints(hasher hash.Hash64, schema *parser.Schema) {
 	if schema.Minimum != nil {
-		h.writeString(hasher, "minimum:"+strconv.FormatFloat(*schema.Minimum, 'g', -1, 64))
+		h.writeValue(hasher, "minimum", *schema.Minimum)
 	}
 	if schema.Maximum != nil {
-		h.writeString(hasher, "maximum:"+strconv.FormatFloat(*schema.Maximum, 'g', -1, 64))
+		h.writeValue(hasher, "maximum", *schema.Maximum)
 	}
 	if schema.ExclusiveMinimum != nil {
-		h.writeString(hasher, fmt.Sprintf("exclusiveMinimum:%v", schema.ExclusiveMinimum))
+		h.writeValue(hasher, "exclusiveMinimum", schema.ExclusiveMinimum)
 	}
 	if schema.ExclusiveMaximum != nil {
-		h.writeString(hasher, fmt.Sprintf("exclusiveMaximum:%v", schema.ExclusiveMaximum))
+		h.writeValue(hasher, "exclusiveMaximum", schema.ExclusiveMaximum)
 	}
 	if schema.MultipleOf != nil {
-		h.writeString(hasher, "multipleOf:"+strconv.FormatFloat(*schema.MultipleOf, 'g', -1, 64))
+		h.writeValue(hasher, "multipleOf", *schema.MultipleOf)
 	}
 }
 
@@ -537,6 +538,22 @@ func (h *SchemaHasher) hashComposition(hasher hash.Hash64, schema *parser.Schema
 // writeString writes a string to the hash.
 func (h *SchemaHasher) writeString(hasher hash.Hash64, s string) {
 	_, _ = hasher.Write([]byte(s))
+}
+
+// writeValue writes a labeled value of any type, framed as writeLabeled frames
+// text. Values that are equal under equalutil.JSONEqual, which the comparison
+// after the hash asks, are written alike whatever Go types hold them. A value
+// with no key is written as one mark for all such values, which the comparison
+// then tells apart.
+func (h *SchemaHasher) writeValue(hasher hash.Hash64, label string, value any) {
+	var ok bool
+	if h.value, ok = equalutil.AppendJSONKey(h.value[:0], value); !ok {
+		h.value = append(h.value[:0], "unkeyed"...)
+	}
+	h.key = append(append(h.key[:0], label...), ':')
+	h.key = append(strconv.AppendInt(h.key, int64(len(h.value)), 10), ':')
+	h.key = append(h.key, h.value...)
+	_, _ = hasher.Write(h.key)
 }
 
 // writeLabeled writes a labeled value framed by its byte length, so no value can

@@ -3,6 +3,7 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -364,37 +365,39 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 	}
 }
 
-// diffEnumUnified compares enum values
+// diffEnumUnified compares enum values as JSON values, which tells "1" from 1
+// and reads a number alike whatever its Go type.
 func (d *Differ) diffEnumUnified(source, target []any, path string, result *DiffResult) {
-	if len(source) == 0 && len(target) == 0 {
+	// Equal enums, which most are, need no set of keys.
+	if equalutil.JSONEqualSlices(source, target) {
 		return
 	}
 
-	// Keyed by the text compared, holding the value as written.
-	sourceMap := make(map[string]any)
-	for _, val := range source {
-		sourceMap[anyToString(val)] = val
+	var before, after valueSet
+	texts := make(map[string]bool)
+	note := func(value any, set *valueSet) {
+		set.add(value)
+		if text, ok := equalutil.JSONShape(value).(string); ok {
+			texts[text] = true
+		}
 	}
-
-	targetMap := make(map[string]any)
-	for _, val := range target {
-		targetMap[anyToString(val)] = val
+	for _, value := range source {
+		note(value, &before)
+	}
+	for _, value := range target {
+		note(value, &after)
 	}
 
 	// Removed enum values - restricts valid values
-	for val, written := range sourceMap {
-		if _, ok := targetMap[val]; !ok {
-			d.addChange(result, path, ChangeTypeRemoved, CategoryParameter,
-				SeverityError, written, nil, fmt.Sprintf("enum value %q removed", val))
-		}
+	for _, value := range missingValues(source, &after) {
+		d.addChange(result, path, ChangeTypeRemoved, CategoryParameter,
+			SeverityError, value, nil, fmt.Sprintf("enum value %s removed", enumText(value, texts)))
 	}
 
 	// Added enum values - expands valid values
-	for val, written := range targetMap {
-		if _, ok := sourceMap[val]; !ok {
-			d.addChange(result, path, ChangeTypeAdded, CategoryParameter,
-				SeverityInfo, nil, written, fmt.Sprintf("enum value %q added", val))
-		}
+	for _, value := range missingValues(target, &before) {
+		d.addChange(result, path, ChangeTypeAdded, CategoryParameter,
+			SeverityInfo, nil, value, fmt.Sprintf("enum value %s added", enumText(value, texts)))
 	}
 }
 
