@@ -602,6 +602,8 @@ func TestNullThatAConstRefusesForOAS30(t *testing.T) {
 			[]string{fmt.Sprintf(member, "anyOf")}},
 		{"beside a oneOf of a $ref", `{const: a, oneOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}`, `{const: a, oneOf: [{$ref: '#/components/schemas/Owner'}]}`,
 			[]string{fmt.Sprintf(member, "oneOf")}},
+		{"a type of null alone, which stays", `{type: "null", const: a}`, `{enum: [null], const: a}`,
+			[]string{"info||'type' of null replaced by 'enum: [null]'"}},
 		{"beside an anyOf of null alone", `{const: a, anyOf: [{type: "null"}]}`, `{const: a, anyOf: [{enum: [null]}]}`,
 			[]string{"info|.anyOf[0]|'type' of null replaced by 'enum: [null]'"}},
 		{"on a member of a oneOf, which null then matches once", `{oneOf: [{type: [string, "null"], const: a}, {type: "null"}]}`,
@@ -1173,6 +1175,17 @@ func TestOAS30SourceKeepsItsNullableForOAS30(t *testing.T) {
 	result = convertSpecText(t, typesSpec("3.0.0", `{type: "null", nullable: true}`), "3.0.3")
 	doc, _ := result.Document.(*parser.OAS3Document)
 	assert.Equal(t, &parser.Schema{Enum: []any{nil}}, doc.Components.Schemas["S"], "no nullable with no type to apply it")
+
+	// A null member is spelled where it stands, and stays beside the others.
+	for _, keyword := range []string{"anyOf", "oneOf"} {
+		result = convertSpecText(t, typesSpec("3.0.0", `{type: [string], `+keyword+`: [{type: string}, {type: "null"}]}`), "3.0.3")
+		beside, _ := result.Document.(*parser.OAS3Document)
+		assert.JSONEq(t, `{"type":"string","`+keyword+`":[{"type":"string"},{"enum":[null]}]}`, documentText(t, beside.Components.Schemas["S"]))
+		assert.ElementsMatch(t, []string{
+			"info||'type' list naming string alone replaced by that name",
+			"info|." + keyword + "[1]|'type' of null replaced by 'enum: [null]'",
+		}, issuesBelow(result, "components.schemas.S"))
+	}
 }
 
 // An issue about null, a type, or a readOnly beside a writeOnly names the place
@@ -1351,6 +1364,8 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 			`{"oneOf":[{"allOf":[{"$ref":"#/definitions/Maybe"}]},{"type":"null"}]}`, []string{unsure}},
 		{"beside a longer anyOf that admits null", "3.1.0", `{oneOf: [{type: string}, {type: "null"}], anyOf: [{minLength: 2}, {type: integer}, {type: "null"}]}`,
 			`{"allOf":[{"type":"string"}],"anyOf":[{"minLength":2},{"type":"integer"},{"type":"null"}],"x-nullable":true}`, []string{written}},
+		{"a schema refusing null, beside a type refusing it", "3.1.0", `{type: string, oneOf: [{type: string}, {type: "null"}]}`,
+			`{"type":"string","oneOf":[{"type":"string"},{"type":"null"}]}`, nil},
 		{"a component admitting null, beside a type refusing it", "3.1.0", `{type: object, oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
 			`{"type":"object","oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`, nil},
 		{"a component admitting null, beside an enum refusing it", "3.1.0", `{enum: [a], oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,

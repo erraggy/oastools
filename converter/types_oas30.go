@@ -123,7 +123,8 @@ const sinceConstRefusesNull = "since 'const' is not null and refuses null"
 // something else. Where no member can take it, as beside a $ref, the null member
 // stays, spelled by [schemautil.NullOnly] as the builder spells it. Where
 // constRefuses says that a const of s refuses null, the null member is removed
-// from beside the others and nothing admits null in its place.
+// from beside the others and nothing admits null in its place. Members that all
+// admit only null stay, each spelled the same way.
 func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at string) {
 	list := &s.AnyOf
 	if keyword == "oneOf" {
@@ -257,7 +258,9 @@ func becomeMember(s *parser.Schema, list *[]*parser.Schema, member *parser.Schem
 
 // typeForOAS30 writes the type of s alone as OAS 3.0 can. A nullable already on s
 // is one that applies: typesForOAS30 has dropped any that said nothing. A null
-// that a const refuses, as constRefuses says, is removed with no nullable written.
+// listed beside other types that a const refuses, as constRefuses says, is removed
+// with no nullable written. A type of null alone is written as an enum of null
+// whatever a const says: without it the schema would accept more.
 //
 // A list of several types becomes an anyOf of one schema for each. The other
 // keywords stay on s, where each still constrains the values it is defined for
