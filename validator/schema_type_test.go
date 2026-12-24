@@ -358,30 +358,40 @@ definitions:
 `), "a schema after an ignored one")
 }
 
-// No instance can match a list without a name.
+// JSON Schema requires a list in `type` to hold at least one name.
 func TestEmptyTypeList(t *testing.T) {
-	for _, tt := range []struct{ name, spec, path string }{
+	for _, tt := range []struct{ name, spec, path, specRef string }{
+		{"2.0", `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  S: {type: []}
+`, "definitions.S.type", "https://spec.openapis.org/oas/v2.0.html#schema-object"},
 		{"3.1", `openapi: 3.1.0
 info: {title: t, version: "1"}
 paths: {}
 components:
   schemas:
     S: {type: []}
-`, "components.schemas.S.type"},
-		{"2.0", `swagger: "2.0"
+`, "components.schemas.S.type", "https://spec.openapis.org/oas/v3.1.0.html#schema-object"},
+		{"3.2", `openapi: 3.2.0
 info: {title: t, version: "1"}
 paths: {}
-definitions:
-  S: {type: []}
-`, "definitions.S.type"},
+components:
+  schemas:
+    S: {type: []}
+`, "components.schemas.S.type", "https://spec.openapis.org/oas/v3.2.0.html#schema-object"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			result := validateSpec(t, tt.spec)
-			assert.Empty(t, result.Errors)
-			require.Len(t, result.Warnings, 1)
-			assert.Equal(t, tt.path, result.Warnings[0].Path)
-			assert.Equal(t, `"type" is an empty list, so no instance can match this schema`, result.Warnings[0].Message)
-			assert.Equal(t, "type", result.Warnings[0].Field)
+			assert.False(t, result.Valid)
+			assert.Empty(t, result.Warnings)
+			require.Len(t, result.Errors, 1)
+			assert.Equal(t, tt.path, result.Errors[0].Path)
+			assert.Equal(t, `"type" is an empty list; it must name at least one type`, result.Errors[0].Message)
+			assert.Equal(t, "type", result.Errors[0].Field)
+			assert.Equal(t, tt.specRef, result.Errors[0].SpecRef)
+			assert.Nil(t, result.Errors[0].Value)
 		})
 	}
 }
@@ -430,14 +440,17 @@ func TestTypeListBuiltInGo(t *testing.T) {
 			Components: &parser.Components{Schemas: map[string]*parser.Schema{
 				"Good": {Type: []string{"string", "null"}},
 				"Bad":  {Type: []string{"string", "string"}},
+				"None": {Type: []string{}},
 			}},
 		},
 	})
 	require.NoError(t, err)
-	require.Len(t, result.Errors, 1)
+	require.Len(t, result.Errors, 2)
 	assert.Equal(t, "components.schemas.Bad.type[1]", result.Errors[0].Path)
 	assert.Equal(t, "string", result.Errors[0].Value)
 	assert.Equal(t, "https://spec.openapis.org/oas/v3.1.0.html#schema-object", result.Errors[0].SpecRef)
+	assert.Equal(t, "components.schemas.None.type", result.Errors[1].Path)
+	assert.Nil(t, result.Errors[1].Value)
 }
 
 // A long name is cut, and a list that a document repeats by alias costs a few

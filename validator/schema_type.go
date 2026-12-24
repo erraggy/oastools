@@ -40,8 +40,8 @@ const typeNameFile = "file"
 const maxTypeEntriesChecked = 8
 
 // validateSchemaType reports a Schema Object's `type` that is not the name of a
-// type or, at OAS 2.0 and from OAS 3.1, a list of names without repeats. depth is 0
-// for a schema that no other schema holds.
+// type or, at OAS 2.0 and from OAS 3.1, a list of one or more names without
+// repeats. depth is 0 for a schema that no other schema holds.
 //
 // OAS 3.0 gives two of these rules a wording of its own: "null" is reported by
 // validateSchemaTypeConstraints, and a list is not looked into here (#792).
@@ -87,8 +87,8 @@ func validateTypeList[T any](v *Validator, list []T, path string, result *Valida
 		return
 	}
 	if len(list) == 0 {
-		v.addSchemaWarning(result, path+".type",
-			`"type" is an empty list, so no instance can match this schema`, withField("type"))
+		v.addTypeError(result, path+".type",
+			`"type" is an empty list; it must name at least one type`, nil, "#schema-object")
 		return
 	}
 

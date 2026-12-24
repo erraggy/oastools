@@ -831,17 +831,17 @@ components:
     B: {type: [string, null]}   # "type" lists null; ... To admit null, write it in quotes: "null"
     C: {type: [string, string]} # "type" lists "string" more than once; remove the repeat
     D: {type: 5}                # "type" is 5; it must be the name of a type
+    E: {type: []}               # "type" is an empty list; it must name at least one type
 ```
 
 | Object | Names | List |
 |--------|-------|------|
-| Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | Each name at most once |
+| Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | One or more names, each at most once |
 | Schema Object, OAS 3.0 | The same without `null` | Not covered by this rule |
-| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema`, outside a list | Each name at most once |
+| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema`, outside a list | One or more names, each at most once |
 | OAS 2.0 Parameter (not `in: body`), Header and Items Object | `array`, `boolean`, `integer`, `number`, `string`, and `file` for a parameter with `in: formData` | Error |
 
 - OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
-- An empty list (`type: []`) is a warning, since no instance can match it
 - Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
 - At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords. In the schema of a response or a body parameter no other schema rule looks there either, except the check that a `$ref` resolves
 - The names are the same whatever dialect a schema declares, as the other schema rules read no `$schema` either. A dialect with type names of its own gets an error:
