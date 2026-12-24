@@ -838,6 +838,14 @@ func TestExclusiveBoundThatCannotBeReadIsReported(t *testing.T) {
 			&parser.Schema{OneOf: []*parser.Schema{{AnyOf: []*parser.Schema{{Type: "string"}, unread}}, {Type: "string"}}},
 			[]string{message},
 		},
+		"allOf and anyOf naming one bound": {
+			&parser.Schema{AllOf: []*parser.Schema{unread}, AnyOf: []*parser.Schema{unread}},
+			[]string{message},
+		},
+		"the schema and its allOf naming one bound": {
+			&parser.Schema{ExclusiveMaximum: json.Number("1e400"), AllOf: []*parser.Schema{unread, unread}},
+			[]string{message},
+		},
 		"allOf": {
 			&parser.Schema{AllOf: []*parser.Schema{unread, {Type: "string"}}},
 			[]string{"allOf[1] validation failed", message, "expected type string but got integer"},

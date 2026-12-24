@@ -84,7 +84,12 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 	}
 	errors := v.validate(data, schema, path)
 	sortIssues(errors)
-	return errors
+	// A keyword that could not be applied is reported once, however many
+	// schemas reached it at one path. The sort has put the repeats together.
+	return slices.CompactFunc(errors, func(a, b ValidationError) bool {
+		return a.Severity == SeverityCritical && b.Severity == SeverityCritical &&
+			a.Path == b.Path && a.Message == b.Message
+	})
 }
 
 // validate is Validate without the ordering, which the outermost call applies
@@ -577,19 +582,6 @@ func unapplied(branch []ValidationError) (critical []ValidationError, matches bo
 	return branch, true
 }
 
-// appendNew appends each of more that errors does not hold yet, so that two
-// branches naming one keyword at one path report it once.
-func appendNew(errors, more []ValidationError) []ValidationError {
-	for _, e := range more {
-		if !slices.ContainsFunc(errors, func(held ValidationError) bool {
-			return held.Path == e.Path && held.Message == e.Message && held.Severity == e.Severity
-		}) {
-			errors = append(errors, e)
-		}
-	}
-	return errors
-}
-
 // validateComposition validates allOf, anyOf, oneOf.
 func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, path string) []ValidationError {
 	var errors []ValidationError
@@ -625,7 +617,7 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 				leftOut = nil
 				break
 			}
-			leftOut = appendNew(leftOut, critical)
+			leftOut = append(leftOut, critical...)
 		}
 		errors = append(errors, leftOut...)
 		if !matched {
@@ -642,7 +634,7 @@ func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, p
 		matchCount := 0
 		for _, subSchema := range oneOf {
 			critical, matches := unapplied(v.validate(data, subSchema, path))
-			errors = appendNew(errors, critical)
+			errors = append(errors, critical...)
 			if matches {
 				matchCount++
 			}

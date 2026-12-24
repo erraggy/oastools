@@ -1,6 +1,7 @@
 package jsonpath
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/equalutil"
@@ -63,6 +64,11 @@ func compare(left any, op string, right any) bool {
 	if left == nil || right == nil {
 		return op == "!="
 	}
+	// Not being able to compare is not being unequal, so != does not select
+	// the node either.
+	if unread(left) || unread(right) {
+		return false
+	}
 
 	switch op {
 	case "==":
@@ -91,10 +97,16 @@ func equalValues(left, right any) bool {
 	return equalutil.JSONEqual(left, right)
 }
 
+// unread reports whether v is a json.Number that spells no number equalutil
+// reads (see equalutil.UnreadNumber), which only a document built in Go can
+// hold.
+func unread(v any) bool {
+	n, ok := v.(json.Number)
+	return ok && equalutil.ExactNumber(n) == nil
+}
+
 // compareLess reports whether left < right, for two numbers of any Go types or
-// two strings. Values of other types have no order, and neither has a
-// json.Number that spells no number equalutil reads (see
-// equalutil.UnreadNumber), which only a document built in Go can hold.
+// two strings. Values of other types have no order.
 func compareLess(left, right any) bool {
 	if order, ok := equalutil.CompareNumbers(left, right); ok {
 		return order < 0
