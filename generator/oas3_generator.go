@@ -302,11 +302,7 @@ func (cg *oas3CodeGenerator) buildValidateTag(schema *parser.Schema, required bo
 
 	// Enum constraint
 	if len(schema.Enum) > 0 {
-		var enumVals []string
-		for _, e := range schema.Enum {
-			enumVals = append(enumVals, fmt.Sprintf("%v", e))
-		}
-		parts = append(parts, "oneof="+strings.Join(enumVals, " "))
+		parts = append(parts, "oneof="+strings.Join(enumTexts(schema.Enum), " "))
 	}
 
 	return strings.Join(parts, ",")

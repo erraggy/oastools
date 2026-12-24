@@ -41,8 +41,9 @@ func (j *Joiner) collapseEquivalent(schemas map[string]*parser.Schema, owner map
 	opts := j.buildCompareOptions(EquivalenceModeDeep)
 
 	aliases := make(map[string]string)
+	hasher := schemautil.NewSchemaHasher()
 	for _, group := range collapseGroups(result.deferred, schemas, views) {
-		for _, class := range partitionEquivalent(group, schemas, views, opts) {
+		for _, class := range partitionEquivalent(group, schemas, views, opts, hasher) {
 			if len(class) < 2 {
 				continue
 			}
@@ -213,14 +214,15 @@ func collapseGroups(deferred []deferredRename, schemas map[string]*parser.Schema
 }
 
 // partitionEquivalent splits a group into classes of interchangeable schemas,
-// in the order their first member appears in the group.
+// in the order their first member appears in the group. The groups of a join share
+// one hasher, which carries only its buffers from one schema to the next.
 func partitionEquivalent(
 	group []string,
 	schemas map[string]*parser.Schema,
 	views *viewIndex,
 	opts CompareOptions,
+	hasher *schemautil.SchemaHasher,
 ) [][]string {
-	hasher := schemautil.NewSchemaHasher()
 	var classes [][]string
 	byHash := make(map[uint64][]int)
 

@@ -9,9 +9,9 @@ package converter
 import (
 	"cmp"
 	"fmt"
-	"reflect"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -430,7 +430,7 @@ func (c *Converter) mergeInlineExtensions(dst *map[string]any, from map[string]a
 	}
 	for _, key := range maputil.SortedKeys(from) {
 		if held, present := (*dst)[key]; present {
-			if !reflect.DeepEqual(held, from[key]) {
+			if !equalutil.JSONEqual(held, from[key]) {
 				c.addIssueWithContext(result, path,
 					fmt.Sprintf("Schema extension '%s' left out: the %s holds another value for it", key, strings.ToLower(subject)),
 					"OAS 2.0 declares the value on the "+strings.ToLower(subject)+" itself, which can hold the extension once")

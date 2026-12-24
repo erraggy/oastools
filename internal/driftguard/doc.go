@@ -14,7 +14,9 @@
 // reflection helper they share is not a maintained API for anyone else, and the
 // list of deliberate exclusions sits next to the checks that honor it.
 //
-// One guard is about code rather than fields: YAML text is written by
+// Two guards are about code rather than fields.
+// TestDeepEqualIsNotUsedOnDocumentValues keeps values out of a document compared
+// by equalutil.JSONEqual. The other one keeps YAML text written by
 // internal/yamlutil alone. It is here because it loads the module's packages with
 // golang.org/x/tools, which go mod tidy asks of every module that imports a
 // package whose tests use it, and no other package imports this one.
