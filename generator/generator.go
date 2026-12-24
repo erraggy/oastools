@@ -167,7 +167,8 @@ type Generator struct {
 	GenerateCredentialMgmt bool
 
 	// GenerateSecurityEnforce enables security enforcement code generation.
-	// Generates per-operation security requirements and validation middleware.
+	// Generates the operations' security requirements and a SecurityValidator, when a
+	// client is generated too.
 	// Default: false
 	GenerateSecurityEnforce bool
 
@@ -624,7 +625,8 @@ func WithGenerateCredentialMgmt(enabled bool) Option {
 }
 
 // WithGenerateSecurityEnforce enables or disables security enforcement code generation.
-// Generates per-operation security requirements and validation middleware.
+// Generates the operations' security requirements and a SecurityValidator, when a
+// client is generated too.
 // Default: false
 func WithGenerateSecurityEnforce(enabled bool) Option {
 	return func(cfg *generateConfig) error {
@@ -814,8 +816,9 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	// Types alone use no operation.
 	methods := g.GenerateClient || g.GenerateServer
 	reporter := baseCodeGenerator{g: g, result: result}
+	var behindRef map[operationKey]bool
 	if methods {
-		parseResult = withPathItemRefs(parseResult, reporter.addIssue)
+		parseResult, behindRef = withPathItemRefs(parseResult, reporter.addIssue)
 	}
 	if err := rejectDuplicateParameters(&parseResult); err != nil {
 		return nil, err
@@ -829,9 +832,9 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	// Create code generator based on OAS version
 	var cg codeGenerator
 	if doc, ok := parseResult.OAS2Document(); ok {
-		cg = newOAS2CodeGenerator(g, doc, result)
+		cg = newOAS2CodeGenerator(g, doc, behindRef, result)
 	} else if doc, ok := parseResult.OAS3Document(); ok {
-		cg = newOAS3CodeGenerator(g, doc, result)
+		cg = newOAS3CodeGenerator(g, doc, behindRef, result)
 	} else {
 		return nil, fmt.Errorf("generator: unsupported OAS version: %s", parseResult.Version)
 	}

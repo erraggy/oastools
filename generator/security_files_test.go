@@ -133,7 +133,7 @@ func TestSecurityFilesAreTheSameOnEveryRun(t *testing.T) {
 			require.NoError(t, err)
 			outcomes := make(map[string]int)
 			for range 50 {
-				result, err := GenerateWithOptions(append([]Option{WithParsed(*parsed), WithReadme(false), WithMaxOperationsPerFile(1)}, allSecurityOptions...)...)
+				result, err := GenerateWithOptions(append([]Option{WithParsed(*parsed), WithTypes(false), WithReadme(false), WithMaxOperationsPerFile(0)}, allSecurityOptions...)...)
 				require.NoError(t, err)
 				var all strings.Builder
 				for _, file := range result.Files {
@@ -180,6 +180,10 @@ func TestSchemeGoNames(t *testing.T) {
 			" a": "A", "-a": "A2", "-a-": "A3", ".a": "A4", ".a.": "A5", "_a": "A6", "_a_": "A7", "a": "A8", "a ": "A9",
 			"a-": "A10", "a-1": "A1", "a.": "A11", "a1": "A12", "a_": "A13",
 		}},
+		{"schemes with no option", map[string]*parser.SecurityScheme{
+			"My-Token": {Type: "mutualTLS"}, "MyToken": {Type: "mutualTLS"}, "my": {Type: "openIdConnect"},
+			"a-key": key(""), "a_key": key("header"), "A-Key": key("body"),
+		}, map[string]string{"My-Token": "MyToken", "MyToken": "MyToken", "my": "My", "a-key": "AKey", "a_key": "AKey", "A-Key": "AKey"}},
 		{"no scheme", map[string]*parser.SecurityScheme{"a": nil}, map[string]string{}},
 	}
 	for _, tt := range tests {
@@ -251,9 +255,9 @@ func TestGeneratedFileNamesAreCheckedLast(t *testing.T) {
 				result := &GenerateResult{PackageName: "api"}
 				var cg codeGenerator
 				if doc, ok := parsed.OAS2Document(); ok {
-					cg = newOAS2CodeGenerator(g, doc, result)
+					cg = newOAS2CodeGenerator(g, doc, nil, result)
 				} else if doc, ok := parsed.OAS3Document(); ok {
-					cg = newOAS3CodeGenerator(g, doc, result)
+					cg = newOAS3CodeGenerator(g, doc, nil, result)
 				}
 				return g.generateFiles(lateFile{cg, result, name}, result)
 			}

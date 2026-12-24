@@ -47,10 +47,98 @@ components:
       get: {operationId: getItem, responses: {"204": {description: ok}}}
 `,
 		map[string]string{"GetItem": "/a", "GetB2": "/b", "GetB": "/other"},
+		[]string{"info paths./b.get: paths./a.get has the method name GetItem: this one is named GetB2"}},
+	{"behind a $ref, the operationId of a later path", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/components/pathItems/Item'}
+  /z:
+    get: {operationId: getItem, responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    Item:
+      get: {operationId: get_item, responses: {"204": {description: ok}}}
+`,
+		map[string]string{"GetItem": "/z", "GetA": "/a"},
+		[]string{"info paths./a.get: paths./z.get has the method name GetItem: this one is named GetA"}},
+	{"behind a $ref, the name made from a later path", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/components/pathItems/Item'}
+  /z:
+    get: {responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    Item:
+      get: {operationId: getZ, responses: {"204": {description: ok}}}
+`,
+		map[string]string{"GetZ": "/z", "GetA": "/a"},
+		[]string{"info paths./a.get: paths./z.get has the method name GetZ: this one is named GetA"}},
+	{"behind a $ref with no operationId", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a-b: {$ref: '#/components/pathItems/Item'}
+  /a_b:
+    get: {responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    Item:
+      get: {responses: {"204": {description: ok}}}
+`,
+		map[string]string{"GetAB": "/a_b", "GetAB2": "/a-b"},
+		[]string{"info paths./a-b.get: paths./a_b.get has the method name GetAB: this one is named GetAB2"}},
+	{"behind a $ref, a number a later path has", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/components/pathItems/Item'}
+  /b-c:
+    get: {responses: {"204": {description: ok}}}
+  /b_c:
+    get: {responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    Item:
+      parameters: [{name: q, in: query, schema: {type: string}}]
+      get: {operationId: getBC2, responses: {"204": {description: ok}}}
+`,
+		map[string]string{"GetBC": "/b-c", "GetBC2": "/b_c", "GetA": "/a"},
 		[]string{
-			`info paths./b.get: operationId "getItem" names the method of paths./a.get: this one is named after its path`,
-			"info paths./b.get: another operation has the method name GetB: this one is named GetB2",
+			"info paths./b_c.get: paths./b-c.get has the method name GetBC: this one is named GetBC2",
+			"info paths./a.get: paths./b_c.get has the method name GetBC2: this one is named GetA",
 		}},
+	{"behind two $refs", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {$ref: '#/components/pathItems/One'}
+  /b: {$ref: '#/components/pathItems/Two'}
+components:
+  pathItems:
+    One:
+      get: {operationId: get_item, responses: {"204": {description: ok}}}
+    Two:
+      get: {operationId: getItem, responses: {"204": {description: ok}}}
+`,
+		map[string]string{"GetItem": "/a", "GetB": "/b"},
+		[]string{"info paths./b.get: paths./a.get has the method name GetItem: this one is named GetB"}},
+	{"beside a $ref", `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    $ref: '#/components/pathItems/Item'
+    put: {operationId: do_it, responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    Item:
+      get: {operationId: doIt, responses: {"204": {description: ok}}}
+`,
+		map[string]string{"DoIt": "/a", "GetA": "/a"},
+		[]string{"info paths./a.get: paths./a.put has the method name DoIt: this one is named GetA"}},
 	{"behind a $ref in 2.0", `
 swagger: "2.0"
 info: {title: T, version: "1"}
@@ -62,10 +150,7 @@ paths:
     get: {operationId: get_b, responses: {"204": {description: ok}}}
 `,
 		map[string]string{"GetItem": "/a", "GetB2": "/b", "GetB": "/other"},
-		[]string{
-			`info paths./b.get: operationId "getItem" names the method of paths./a.get: this one is named after its path`,
-			"info paths./b.get: another operation has the method name GetB: this one is named GetB2",
-		}},
+		[]string{"info paths./b.get: paths./a.get has the method name GetItem: this one is named GetB2"}},
 	{"no operationId", `
 openapi: 3.0.3
 info: {title: T, version: "1"}
@@ -81,8 +166,8 @@ paths:
 `,
 		map[string]string{"GetAB": "/z", "GetAB2": "/a_b_2", "GetAB3": "/a-b", "GetAB4": "/a_b"},
 		[]string{
-			"info paths./a-b.get: another operation has the method name GetAB: this one is named GetAB3",
-			"info paths./a_b.get: another operation has the method name GetAB: this one is named GetAB4",
+			"info paths./a-b.get: paths./z.get has the method name GetAB: this one is named GetAB3",
+			"info paths./a_b.get: paths./z.get has the method name GetAB: this one is named GetAB4",
 		}},
 	{"no operationId in 2.0", `
 swagger: "2.0"
@@ -94,7 +179,7 @@ paths:
     get: {responses: {"204": {description: ok}}}
 `,
 		map[string]string{"GetAB": "/a-b", "GetAB2": "/a_b"},
-		[]string{"info paths./a_b.get: another operation has the method name GetAB: this one is named GetAB2"}},
+		[]string{"info paths./a_b.get: paths./a-b.get has the method name GetAB: this one is named GetAB2"}},
 	{"two operationIds", `
 openapi: 3.0.3
 info: {title: T, version: "1"}
@@ -218,15 +303,20 @@ func TestMethodNamesAreTheSameOnEveryRun(t *testing.T) {
 		require.NoError(t, err)
 		outcomes := make(map[string]int)
 		for range 50 {
-			result, err := GenerateWithOptions(WithParsed(*parsed), WithClient(true), WithServer(true),
-				WithReadme(false), WithMaxOperationsPerFile(1))
-			require.NoError(t, err)
-			var all strings.Builder
-			for _, file := range result.Files {
-				all.WriteString(file.Name + "\n" + string(file.Content))
+			b := baseCodeGenerator{g: New(), result: &GenerateResult{}}
+			view, behindRef := withPathItemRefs(*parsed, b.addIssue)
+			if doc, ok := view.OAS2Document(); ok {
+				b.operations = documentOperations(doc.Paths, parser.OASVersion20, behindRef)
+			} else if doc, ok := view.OAS3Document(); ok {
+				b.operations = documentOperations(doc.Paths, doc.OASVersion, behindRef)
 			}
-			all.WriteString(strings.Join(issueLines(result), "\n"))
-			outcomes[all.String()]++
+			require.NotEmpty(t, b.operations)
+			b.reportOperations()
+			lines := issueLines(b.result)
+			for i := range b.operations {
+				lines = append(lines, b.operations[i].location()+" "+b.operations[i].methodName)
+			}
+			outcomes[strings.Join(lines, "\n")]++
 		}
 		assert.Len(t, outcomes, 1, tt.name)
 	}

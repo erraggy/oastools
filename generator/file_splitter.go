@@ -150,7 +150,7 @@ type TypeInfo struct {
 
 // AnalyzeOAS3 analyzes an OAS 3.x document and returns a split plan.
 func (fs *FileSplitter) AnalyzeOAS3(doc *parser.OAS3Document) *SplitPlan {
-	return fs.analyzeOAS3(doc, documentOperations(doc.Paths, oas3Version(doc.OASVersion)), nil)
+	return fs.analyzeOAS3(doc, documentOperations(doc.Paths, oas3Version(doc.OASVersion), nil), nil)
 }
 
 // analyzeOAS3 is AnalyzeOAS3 for the document's operations. No group gets a name
@@ -185,7 +185,7 @@ func (fs *FileSplitter) analyzeOAS3(doc *parser.OAS3Document, documentOps operat
 
 // AnalyzeOAS2 analyzes an OAS 2.0 document and returns a split plan.
 func (fs *FileSplitter) AnalyzeOAS2(doc *parser.OAS2Document) *SplitPlan {
-	return fs.analyzeOAS2(doc, documentOperations(doc.Paths, parser.OASVersion20), nil)
+	return fs.analyzeOAS2(doc, documentOperations(doc.Paths, parser.OASVersion20, nil), nil)
 }
 
 // analyzeOAS2 is AnalyzeOAS2 for the document's operations. No group gets a name
@@ -345,7 +345,7 @@ func extractOperations(documentOps operationList) []*splitOperation {
 	operations := make([]*splitOperation, 0, len(documentOps))
 	for o := range documentOps.supported() {
 		opID := o.op.OperationID
-		if opID == "" {
+		if o.fromPath {
 			opID = o.methodName
 		}
 		operations = append(operations, &splitOperation{

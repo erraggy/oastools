@@ -13,21 +13,26 @@ import (
 
 // documentOperation is one operation under the document's paths.
 type documentOperation struct {
-	path   string
-	method string
-	op     *parser.Operation
+	operationKey
+	op *parser.Operation
 
 	// methodName is the Go method name generated for the operation.
 	methodName string
 
-	// asked is the name made from the path and method of an operation with no
-	// operationId, when another operation has that name and methodName is it
-	// with a number.
-	asked string
+	// fromPath is true when methodName is made from the path and method and not
+	// from the operationId.
+	fromPath bool
+
+	// asked is the name the operation would have if askedOwner, the location of
+	// another operation, did not have it.
+	asked, askedOwner string
 
 	// segment is the path segment that names the operation in the document, which
 	// differs from method for an OAS 3.2 custom method.
 	segment string
+
+	// behindRef is true for an operation that a path item $ref brings to the path.
+	behindRef bool
 
 	// custom is true for an entry of additionalOperations, which no code is
 	// generated for.
@@ -37,10 +42,15 @@ type documentOperation struct {
 	// of its own on the path item, which the specification does not allow.
 	misplaced bool
 
-	// duplicate is true when the operationId of an operation before this one
-	// comes to the same methodName. One Go method cannot stand for both, so the
-	// first keeps it.
+	// duplicate is true when the operationId of an operation written under a path
+	// before this one comes to the same methodName. One Go method cannot stand
+	// for both, so the first keeps it.
 	duplicate bool
+}
+
+// operationKey says where an operation is served.
+type operationKey struct {
+	path, method string
 }
 
 // location is the operation's path in the document, as issues report it.
@@ -91,8 +101,9 @@ func oas3Version(version parser.OASVersion) parser.OASVersion {
 
 // documentOperations lists the operations of paths that the version defines,
 // ordered by path and then by method in the order of httpMethods. The entries of
-// a path item's additionalOperations come after its other operations.
-func documentOperations(paths parser.Paths, version parser.OASVersion) operationList {
+// a path item's additionalOperations come after its other operations. behindRef
+// holds the operations that withPathItemRefs has put into paths.
+func documentOperations(paths parser.Paths, version parser.OASVersion, behindRef map[operationKey]bool) operationList {
 	var list operationList
 	for _, path := range maputil.SortedKeys(paths) {
 		item := paths[path]
@@ -104,13 +115,14 @@ func documentOperations(paths parser.Paths, version parser.OASVersion) operation
 			if op == nil {
 				return
 			}
+			key := operationKey{path, method}
 			list = append(list, documentOperation{
-				path:      path,
-				method:    method,
-				op:        op,
-				segment:   parser.OperationPathSegment(item, method, op),
-				custom:    custom,
-				misplaced: misplaced,
+				operationKey: key,
+				op:           op,
+				segment:      parser.OperationPathSegment(item, method, op),
+				behindRef:    behindRef[key],
+				custom:       custom,
+				misplaced:    misplaced,
 			})
 		}
 		for _, method := range httpMethods {
@@ -127,42 +139,64 @@ func documentOperations(paths parser.Paths, version parser.OASVersion) operation
 	return list
 }
 
-// assignMethodNames gives each operation its method name. A name an operationId
-// comes to belongs to the first operation with it, and the others are
-// duplicates. A name made from a path gives way to those, and to the same name
-// made from an earlier path, by a number: GetA, GetA2, GetA3.
+// assignMethodNames gives each operation its method name. The operations written
+// under paths are named first, so that one a $ref brings in changes none of their
+// names.
+//
+// A name an operationId comes to belongs to the first operation with it. Another
+// one written under paths is a duplicate, and one behind a $ref is named after
+// its path. A name made from a path gives way to those, and to the same name made
+// from an earlier path, by a number: GetA, GetA2, GetA3.
 func (l operationList) assignMethodNames() {
-	written := make(map[string]bool, len(l))
-	var unnamed []*documentOperation
-	for i := range l {
-		o := &l[i]
-		o.methodName = operationToMethodName(o.op, o.path, o.method)
-		switch {
-		case o.custom:
-		case o.op.OperationID == "":
-			unnamed = append(unnamed, o)
-		default:
-			o.duplicate = written[o.methodName]
-			written[o.methodName] = true
+	// The location of the operation that has each name.
+	owners := make(map[string]string, len(l))
+	for _, behindRef := range []bool{false, true} {
+		var fromPath []*documentOperation
+		for i := range l {
+			o := &l[i]
+			if o.behindRef != behindRef {
+				continue
+			}
+			o.methodName = operationToMethodName(o.op, o.path, o.method)
+			o.fromPath = o.op.OperationID == ""
+			if o.custom {
+				continue
+			}
+			owner := owners[o.methodName]
+			switch {
+			case o.fromPath:
+				fromPath = append(fromPath, o)
+			case owner == "":
+				owners[o.methodName] = o.location()
+			case behindRef:
+				o.asked, o.askedOwner = o.methodName, owner
+				o.methodName, o.fromPath = generateMethodNameFromPathMethod(o.path, o.method), true
+				fromPath = append(fromPath, o)
+			default:
+				o.duplicate = true
+			}
 		}
-	}
 
-	numbered := func(i, number int) string {
-		if number == 0 {
-			return unnamed[i].methodName
+		numbered := func(i, number int) string {
+			if number == 0 {
+				return fromPath[i].methodName
+			}
+			return fromPath[i].methodName + strconv.Itoa(number)
 		}
-		return unnamed[i].methodName + strconv.Itoa(number)
-	}
-	numbers := distinctNumbers(len(unnamed), numbered, func(name string) bool { return !written[name] })
-	for i, number := range numbers {
-		if number != 0 {
-			unnamed[i].asked, unnamed[i].methodName = unnamed[i].methodName, numbered(i, number)
+		numbers := distinctNumbers(len(fromPath), numbered, func(name string) bool { return owners[name] == "" })
+		for i, number := range numbers {
+			o := fromPath[i]
+			if number != 0 && o.asked == "" {
+				o.asked, o.askedOwner = o.methodName, owners[o.methodName]
+			}
+			o.methodName = numbered(i, number)
+			owners[o.methodName] = o.location()
 		}
 	}
 }
 
 // reportOperations adds a warning for each operation no code is generated for,
-// and an info message for each whose method name has a number.
+// and an info message for each that gave a method name up to another one.
 func (b *baseCodeGenerator) reportOperations() {
 	for i := range b.operations {
 		switch o := &b.operations[i]; {
@@ -173,7 +207,7 @@ func (b *baseCodeGenerator) reportOperations() {
 		case o.duplicate:
 			b.addIssue(o.location(), fmt.Sprintf("duplicate method name %s - skipping", o.methodName), SeverityWarning)
 		case o.asked != "":
-			b.addIssue(o.location(), fmt.Sprintf("another operation has the method name %s: this one is named %s", o.asked, o.methodName), SeverityInfo)
+			b.addIssue(o.location(), fmt.Sprintf("%s has the method name %s: this one is named %s", o.askedOwner, o.asked, o.methodName), SeverityInfo)
 		}
 	}
 }

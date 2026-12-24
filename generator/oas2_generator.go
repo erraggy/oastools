@@ -18,13 +18,13 @@ type oas2CodeGenerator struct {
 	doc *parser.OAS2Document
 }
 
-func newOAS2CodeGenerator(g *Generator, doc *parser.OAS2Document, result *GenerateResult) *oas2CodeGenerator {
+func newOAS2CodeGenerator(g *Generator, doc *parser.OAS2Document, behindRef map[operationKey]bool, result *GenerateResult) *oas2CodeGenerator {
 	cg := &oas2CodeGenerator{
 		doc: doc,
 	}
 	cg.initBase(g, result)
 
-	cg.operations = documentOperations(doc.Paths, parser.OASVersion20)
+	cg.operations = documentOperations(doc.Paths, parser.OASVersion20, behindRef)
 
 	// Analyze document for file splitting
 	splitter := &FileSplitter{

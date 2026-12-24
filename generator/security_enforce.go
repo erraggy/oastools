@@ -307,12 +307,12 @@ func quotedStrings(strs []string) string {
 
 // ExtractOperationSecurityOAS3 extracts security requirements from an OAS 3.x document.
 func ExtractOperationSecurityOAS3(doc *parser.OAS3Document) OperationSecurityRequirements {
-	return operationSecurity(documentOperations(doc.Paths, oas3Version(doc.OASVersion)), doc.Security)
+	return operationSecurity(documentOperations(doc.Paths, oas3Version(doc.OASVersion), nil), doc.Security)
 }
 
 // ExtractOperationSecurityOAS2 extracts security requirements from an OAS 2.0 document.
 func ExtractOperationSecurityOAS2(doc *parser.OAS2Document) OperationSecurityRequirements {
-	return operationSecurity(documentOperations(doc.Paths, parser.OASVersion20), doc.Security)
+	return operationSecurity(documentOperations(doc.Paths, parser.OASVersion20, nil), doc.Security)
 }
 
 // operationSecurity returns the requirements of each operation code is

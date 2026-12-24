@@ -391,35 +391,44 @@ func schemeGoNames(schemes map[string]*parser.SecurityScheme) map[string]string 
 
 // summaryGoNames is schemeGoNames for summaries ordered by name.
 func summaryGoNames(schemes []SecuritySchemeSummary) []string {
-	goName := func(i, number int) string {
-		name := sanitizeSecurityFunctionName(schemes[i].Name)
-		if number > 0 {
-			name += strconv.Itoa(number)
-		}
-		return name
-	}
-	numbers := distinctNumbers(len(schemes), func(i, number int) string {
-		return goName(i, number) + clientOptionSuffix(schemes[i])
-	}, func(string) bool { return true })
 	names := make([]string, len(schemes))
+	// The indexes of the schemes that have a ClientOption. The others declare
+	// nothing another name could meet.
+	var withOption []int
+	for i, scheme := range schemes {
+		names[i] = sanitizeSecurityFunctionName(scheme.Name)
+		if clientOptionSuffix(scheme) != "" {
+			withOption = append(withOption, i)
+		}
+	}
+	goName := func(i, number int) string {
+		if number == 0 {
+			return names[withOption[i]]
+		}
+		return names[withOption[i]] + strconv.Itoa(number)
+	}
+	numbers := distinctNumbers(len(withOption), func(i, number int) string {
+		return goName(i, number) + clientOptionSuffix(schemes[withOption[i]])
+	}, func(string) bool { return true })
 	for i, number := range numbers {
-		names[i] = goName(i, number)
+		names[withOption[i]] = goName(i, number)
 	}
 	return names
 }
 
 // clientOptionSuffix returns what follows a scheme's name in the name of its
-// ClientOption.
+// ClientOption, or "" for a scheme that has none.
 func clientOptionSuffix(scheme SecuritySchemeSummary) string {
 	switch scheme.Type {
 	case schemeTypeAPIKey:
 		switch scheme.Location {
+		case parser.ParamInHeader:
+			return "APIKey"
 		case parser.ParamInQuery:
 			return "APIKeyQuery"
 		case parser.ParamInCookie:
 			return "APIKeyCookie"
 		}
-		return "APIKey"
 	case schemeTypeBasic:
 		return "BasicAuth"
 	case schemeTypeHTTP:
@@ -435,7 +444,6 @@ func clientOptionSuffix(scheme SecuritySchemeSummary) string {
 	case schemeTypeOpenIDConnect:
 		return "Token"
 	}
-	// Another type has no ClientOption.
 	return ""
 }
 

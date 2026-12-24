@@ -256,6 +256,19 @@ paths:
   /v1/figs:
     get: {operationId: getFigs, responses: {"204": {description: ok}}}
 `
+	const namedAfterItsPath = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /v1/a: {$ref: '#/components/pathItems/Item'}
+  /v1/b: {$ref: '#/components/pathItems/Item'}
+  /v1/c:
+    get: {operationId: all, responses: {"204": {description: ok}}}
+components:
+  pathItems:
+    Item:
+      get: {operationId: getItem, responses: {"204": {description: ok}}}
+`
 	tests := []struct {
 		name string
 		spec string
@@ -263,6 +276,8 @@ paths:
 	}{
 		{"letter ranges", letters,
 			[]string{"client_g.go", "client_g_2.go", "client_getfigs.go"}},
+		{"a letter range of an operation named after its path", namedAfterItsPath,
+			[]string{"client_g_a.go", "client_getitem.go"}},
 		{"no two groups meet", fmt.Sprintf(twoTags, "user admin", "pets"),
 			[]string{"client_pets.go", "client_plain.go", "client_user_admin.go"}},
 		{"tags differing in punctuation", fmt.Sprintf(twoTags, "user admin", "user-admin"),
@@ -294,6 +309,29 @@ paths:
 		files := goFiles(generateFromSpec(t, letters, WithClient(true), WithMaxOperationsPerFile(2)))
 		assert.Contains(t, files["client_g.go"], "// This file contains g operations.")
 		assert.Contains(t, files["client_g_2.go"], "// This file contains g_2 operations.")
+	})
+
+	t.Run("chunks are in the order of their names", func(t *testing.T) {
+		result := generateFromSpec(t, `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /v1/a:
+    get: {operationId: Zebra, responses: {"204": {description: ok}}}
+  /v1/b:
+    get: {operationId: Zoo, responses: {"204": {description: ok}}}
+  /v1/c:
+    get: {operationId: apple, responses: {"204": {description: ok}}}
+  /v1/d:
+    get: {operationId: axe, responses: {"204": {description: ok}}}
+`, WithClient(true), WithMaxOperationsPerFile(2))
+		var names []string
+		for _, file := range result.Files {
+			if strings.HasPrefix(file.Name, "client") {
+				names = append(names, file.Name)
+			}
+		}
+		assert.Equal(t, []string{"client.go", "client_a.go", "client_z.go"}, names)
 	})
 
 	t.Run("server options without a server reserve no name", func(t *testing.T) {
@@ -447,13 +485,13 @@ func TestLostOperationsAreAnError(t *testing.T) {
 		"2.0": func(parsed *parser.ParseResult) (codeGenerator, *SplitPlan) {
 			doc, ok := parsed.OAS2Document()
 			require.True(t, ok)
-			cg := newOAS2CodeGenerator(g, doc, &GenerateResult{PackageName: "api"})
+			cg := newOAS2CodeGenerator(g, doc, nil, &GenerateResult{PackageName: "api"})
 			return cg, cg.splitPlan
 		},
 		"3.0": func(parsed *parser.ParseResult) (codeGenerator, *SplitPlan) {
 			doc, ok := parsed.OAS3Document()
 			require.True(t, ok)
-			cg := newOAS3CodeGenerator(g, doc, &GenerateResult{PackageName: "api"})
+			cg := newOAS3CodeGenerator(g, doc, nil, &GenerateResult{PackageName: "api"})
 			return cg, cg.splitPlan
 		},
 	}

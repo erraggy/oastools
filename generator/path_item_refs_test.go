@@ -30,6 +30,7 @@ info: {title: T, version: "1"}
 security: [{key: []}]
 paths:
   /direct/{id}: {$ref: '#/components/pathItems/Item'}
+  /shared/{id}: {$ref: '#/components/pathItems/Item'}
   /chain/{id}/{part}: {$ref: '#/components/pathItems/Chain'}
   /beside:
     $ref: '#/components/pathItems/Beside'
@@ -60,13 +61,13 @@ components:
 // The operations behind a path item $ref build, take the parameters of the path
 // item they are written in, and are routed at the path that has the $ref.
 func TestPathItemRefOperationsAreGeneratedAndRouted(t *testing.T) {
-	want := []string{"DeleteEnd", "GetBeside", "GetItem", "PostBeside"}
+	want := []string{"DeleteEnd", "GetBeside", "GetItem", "GetSharedById", "PostBeside"}
 	for name, limit := range map[string]int{"single file": 0, "split": 1} {
 		t.Run(name, func(t *testing.T) {
 			result := generateFromSpec(t, pathItemRefSpec, WithClient(true), WithServerAll(),
 				WithSecurityEnforce(true), WithMaxOperationsPerFile(limit))
-			assert.Empty(t, issueLines(result))
-			assert.Equal(t, 4, result.GeneratedOperations)
+			assert.Equal(t, []string{"info paths./shared/{id}.get: paths./direct/{id}.get has the method name GetItem: this one is named GetSharedById"}, issueLines(result))
+			assert.Equal(t, 5, result.GeneratedOperations)
 			got := readGenerated(t, result)
 			assert.Equal(t, want, got.clientMethods)
 			assert.Equal(t, want, got.serverMethods)
@@ -112,6 +113,13 @@ func (s *server) GetItem(_ context.Context, req *GetItemRequest) (*http.Response
 	return nil, nil
 }
 
+func (s *server) GetSharedById(_ context.Context, req *GetSharedByIdRequest) (*http.Response, error) {
+	if req.Id == 7 {
+		s.got = "shared"
+	}
+	return nil, nil
+}
+
 func (s *server) DeleteEnd(_ context.Context, req *DeleteEndRequest) (*http.Response, error) {
 	if req.Id == "x" && req.Part == 3 {
 		s.got = "end"
@@ -144,6 +152,7 @@ func TestRoutes(t *testing.T) {
 	}
 	for _, tt := range [][3]string{
 		{"GET", "/direct/7", "item"},
+		{"GET", "/shared/7", "shared"},
 		{"DELETE", "/chain/x/3", "end"},
 		{"GET", "/beside", "get beside"},
 		{"POST", "/beside", "post beside"},
@@ -198,7 +207,7 @@ paths:
     get: {operationId: getB,` + tail,
 			[]string{
 				`warning paths./a: path item $ref "https://example.com/b.yaml" points outside the document, which is not followed: no code is generated for the operations behind it`,
-				`info paths./a.get: operationId "getB" names the method of paths./b.get: this one is named after its path`,
+				`info paths./a.get: paths./b.get has the method name GetB: this one is named GetA`,
 				`warning paths./b: path item $ref "https://example.com/b.yaml" points outside the document, which is not followed: no code is generated for the operations behind it`,
 			},
 			[]string{"GetA", "GetB"}},
@@ -226,9 +235,9 @@ paths:
     $ref: '#/paths/~1a'
     put: {operationId: putTwo,` + tail,
 			[]string{
-				`info paths./a.put: operationId "putTwo" names the method of paths./b.put: this one is named after its path`,
+				`info paths./a.put: paths./b.put has the method name PutTwo: this one is named PutA`,
 				`info paths./a: path item $ref "#/paths/~1a" leads back to a path item already followed: there is nothing more behind it`,
-				`info paths./b.get: operationId "getOne" names the method of paths./a.get: this one is named after its path`,
+				`info paths./b.get: paths./a.get has the method name GetOne: this one is named GetB`,
 				`info paths./b: path item $ref "#/paths/~1b" leads back to a path item already followed: there is nothing more behind it`,
 			},
 			[]string{"GetB", "GetOne", "PutA", "PutTwo"}},
@@ -244,6 +253,15 @@ components:
       get: {operationId: getA,` + tail,
 			nil,
 			[]string{"GetA"}},
+		{"a path with no value in 3.2", `
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /0:
+  /a:
+    get: {operationId: getA,` + tail,
+			nil,
+			[]string{"GetA"}},
 		{"a path item reached twice", `
 openapi: 3.1.0
 info: {title: T, version: "1"}
@@ -255,7 +273,7 @@ components:
     A:
       put: {responses: {"204": {description: ok}}}
       get: {operationId: getIt,` + tail,
-			[]string{`info paths./b.get: operationId "getIt" names the method of paths./a.get: this one is named after its path`},
+			[]string{`info paths./b.get: paths./a.get has the method name GetIt: this one is named GetB`},
 			[]string{"GetB", "GetIt", "PutA", "PutB"}},
 		{"a custom method beside it", `
 openapi: 3.2.0

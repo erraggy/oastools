@@ -17,11 +17,13 @@ const maxPathItemRefs = 10
 // withPathItemRefs returns pr over a view of its document in which a path item
 // under paths that has a $ref holds the operations and parameters of the path
 // item it names. The caller's document is not changed; the view shares everything
-// it does not replace and is only read.
+// it does not replace and is only read. The operations put into the view by a
+// $ref are returned with it.
 //
 // A $ref that cannot be followed is reported through addIssue, since the
 // operations behind it get no code.
-func withPathItemRefs(pr parser.ParseResult, addIssue issueAdder) parser.ParseResult {
+func withPathItemRefs(pr parser.ParseResult, addIssue issueAdder) (parser.ParseResult, map[operationKey]bool) {
+	behindRef := make(map[operationKey]bool)
 	if doc, ok := pr.OAS3Document(); ok {
 		view := *doc
 		// A document built in Go may leave its version to the parse result.
@@ -30,19 +32,20 @@ func withPathItemRefs(pr parser.ParseResult, addIssue issueAdder) parser.ParseRe
 		if doc.Components != nil {
 			components = doc.Components.PathItems
 		}
-		view.Paths = followPathItemRefs(doc.Paths, components, view.OASVersion, addIssue)
+		view.Paths = followPathItemRefs(doc.Paths, components, view.OASVersion, behindRef, addIssue)
 		pr.Document = &view
 	} else if doc, ok := pr.OAS2Document(); ok {
 		view := *doc
-		view.Paths = followPathItemRefs(doc.Paths, nil, parser.OASVersion20, addIssue)
+		view.Paths = followPathItemRefs(doc.Paths, nil, parser.OASVersion20, behindRef, addIssue)
 		pr.Document = &view
 	}
-	return pr
+	return pr, behindRef
 }
 
-// followPathItemRefs copies the path items that have a $ref. Everything else is
-// shared.
-func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathItem, version parser.OASVersion, addIssue issueAdder) parser.Paths {
+// followPathItemRefs copies the path items that have a $ref, and adds each
+// operation the $ref brings in to behindRef. Everything else is shared.
+func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathItem, version parser.OASVersion,
+	behindRef map[operationKey]bool, addIssue issueAdder) parser.Paths {
 	refs := false
 	for _, item := range paths {
 		refs = refs || item != nil && item.Ref != ""
@@ -51,19 +54,10 @@ func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathIt
 		return paths
 	}
 
-	// named holds the location of the operation that has each operationId to
-	// itself. Those written under paths come before those a $ref reaches.
-	named := make(map[*parser.Operation]string)
-	for o := range documentOperations(paths, version).supported() {
-		if named[o.op] == "" {
-			named[o.op] = o.location()
-		}
-	}
-
 	view := maps.Clone(paths)
 	for _, pattern := range maputil.SortedKeys(paths) {
 		if item := paths[pattern]; item != nil && item.Ref != "" {
-			view[pattern] = followPathItemRef(item, "paths."+pattern, paths, components, version, named, addIssue)
+			view[pattern] = followPathItemRef(item, pattern, paths, components, version, behindRef, addIssue)
 		}
 	}
 	return view
@@ -73,8 +67,9 @@ func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathIt
 // items its $ref leads to. The specification leaves a field undefined that is
 // written both beside the $ref and in the path item it names: the one beside the
 // $ref is used, and the other reported.
-func followPathItemRef(item *parser.PathItem, location string, paths parser.Paths, components map[string]*parser.PathItem,
-	version parser.OASVersion, named map[*parser.Operation]string, addIssue issueAdder) *parser.PathItem {
+func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths, components map[string]*parser.PathItem,
+	version parser.OASVersion, behindRef map[operationKey]bool, addIssue issueAdder) *parser.PathItem {
+	location := "paths." + pattern
 	view := *item
 	followed := map[*parser.PathItem]bool{item: true}
 	for ref := item.Ref; ref != ""; {
@@ -106,17 +101,8 @@ func followPathItemRef(item *parser.PathItem, location string, paths parser.Path
 				twice(httpMethods[i])
 				continue
 			}
-			at := location + "." + httpMethods[i]
-			if first := named[op]; first == "" {
-				named[op] = at
-			} else if op.OperationID != "" {
-				// One path item reached twice: two methods cannot have one name.
-				addIssue(at, fmt.Sprintf("operationId %q names the method of %s: this one is named after its path", op.OperationID, first), SeverityInfo)
-				unnamed := *op
-				unnamed.OperationID = ""
-				op = &unnamed
-			}
 			*slot = op
+			behindRef[operationKey{pattern, httpMethods[i]}] = true
 		}
 		if len(target.Parameters) > 0 {
 			if view.Parameters == nil {
