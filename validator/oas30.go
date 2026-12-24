@@ -18,10 +18,13 @@ import (
 // OAS 2.0 takes `type` from JSON Schema draft 4 unchanged, and OAS 3.1 and later
 // from 2020-12, where it may be "null" or a list.
 //
+// A type beside a $ref is not reported: OAS 3.0 says of what stands there that it
+// "SHALL be ignored".
+//
 // The Value of the error is the list, or for a long one its text as the message
 // cuts it: a document can repeat one list in every schema by alias.
 func (v *Validator) validateOAS30Type(schema *parser.Schema, path string, result *ValidationResult) {
-	if !isOAS30x(v.oasVersion) {
+	if !isOAS30x(v.oasVersion) || schema.Ref != "" {
 		return
 	}
 	switch t := schema.Type.(type) {

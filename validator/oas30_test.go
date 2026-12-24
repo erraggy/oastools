@@ -106,6 +106,30 @@ components:
 	assert.Equal(t, `"null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "enum: [null]" to admit null alone, or "nullable: true" beside one of those types to admit null as well.`, found[0].Message)
 }
 
+// OAS 3.0 ignores what stands beside a $ref. A schema held there is still
+// checked, as one that another $ref may name.
+func TestTypeBesideARefAtOAS30(t *testing.T) {
+	const body = `
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    T: {type: string}
+    A: {$ref: '#/components/schemas/T', type: [string, "null"]}
+    B: {$ref: '#/components/schemas/T', type: "null"}
+    C: {type: object, properties: {p: {$ref: '#/components/schemas/T', type: [string, integer]}}}
+`
+	for _, version := range []string{"3.0.0", "3.0.4"} {
+		t.Run(version, func(t *testing.T) {
+			assert.Empty(t, typeErrors(t, "openapi: "+version+body))
+		})
+	}
+	found := typeErrors(t, "openapi: 3.0.3"+body+`    D: {$ref: '#/components/schemas/T', properties: {p: {type: [string]}}}
+`)
+	require.Len(t, found, 1)
+	assert.Equal(t, "components.schemas.D.properties.p.type", found[0].Path)
+}
+
 // A list that a document repeats by alias is cut in the error at each use.
 func TestLongTypeListCutAtOAS30(t *testing.T) {
 	long := strings.Repeat("a", 50_000)

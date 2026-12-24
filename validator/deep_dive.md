@@ -702,7 +702,7 @@ appears, so the same checks apply in each place.
 
 **Checked Items:**
 
-- In OAS 3.0, `type` is one name: a list (`type: [string, "null"]`) is an error at the schema's `type`, and `type: "null"` an error at the schema. OAS 2.0, whose `type` follows JSON Schema draft 4, and OAS 3.1 and later accept both
+- In OAS 3.0, `type` is one name: a list (`type: [string, "null"]`) is an error at the schema's `type`, and `type: "null"` an error at the schema, but neither beside a `$ref`, where 3.0 ignores it. OAS 2.0, whose `type` follows JSON Schema draft 4, and OAS 3.1 and later accept both
 - Correct `format` for the specified `type`
 - `$ref` targets must resolve to existing schemas
 - Nested schema structures (allOf, oneOf, anyOf, properties, items, additionalProperties)
