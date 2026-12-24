@@ -333,7 +333,7 @@ fmt.Printf("Converted to %s\n", result.TargetVersion)
 
 ### OAS 3.1 or 3.2 to OAS 3.0 Conversion
 
-OAS 3.0 takes the name of one type in `type`, and has no `"null"` type. The conversion writes each spelling it lacks as one it has, with an Info issue at the schema, so that the schema accepts the same values, but for arrays an `unevaluatedItems` refused, below ([#793](https://github.com/erraggy/oastools/issues/793)):
+OAS 3.0 takes the name of one type in `type`, and has no `"null"` type. The conversion writes each spelling it lacks as one it has, with an Info issue at the schema, so that the schema accepts the same values, but for arrays an `unevaluatedItems` refused, below. That holds for a reader that applies the `const` the output keeps, which OAS 3.0 does not have: `{type: "null", const: x}` accepts nothing, and one that passes over the `const` accepts null from `{enum: [null], const: x}` ([#793](https://github.com/erraggy/oastools/issues/793)):
 
 ```yaml
 # OAS 3.1
@@ -1352,7 +1352,7 @@ Understanding what information is lost during conversion is crucial for making i
 
 | Feature | Impact | Mitigation |
 |---------|--------|------------|
-| `nullable` vs type array | Rewritten in both directions | The schema accepts the same values, but for arrays an `unevaluatedItems` refused, which is reported |
+| `nullable` vs type array | Rewritten in both directions | The schema accepts the same values, but for arrays an `unevaluatedItems` refused, which is reported, and where a reader of the 3.0 output passes over a `const` |
 | JSON Schema keywords | Available in 3.1 only | Document requirements |
 | Operation with no `responses` | Gains a `default` response going to 3.0, which a conversion back does not remove | Warning issued; document the operation's responses |
 

@@ -73,7 +73,8 @@ func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, resu
 
 // spellTypesForOAS30 writes the type of each schema of found, deepest last, as
 // OAS 3.0 can, so that it accepts what it accepted in the source, but for an
-// array that an unevaluatedItems of holders refused.
+// array that an unevaluatedItems of holders refused, to a reader that applies the
+// const it keeps.
 func (c *Converter) spellTypesForOAS30(found []placedSchema, held schemaSurvey, holders unevaluatedHolders, result *ConversionResult) {
 	fromOAS31 := c.isOAS31OrLater(result.SourceOASVersion)
 	// The members admitting only null, which the schema holding them spells.

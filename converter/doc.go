@@ -82,7 +82,9 @@
 //
 // Converting to OAS 3.0, whose type is one name and never "null", writes what
 // admits null, and a list of types, so that the schema accepts the same values,
-// but for arrays an unevaluatedItems refused (#793), each reported as info:
+// but for arrays an unevaluatedItems refused (#793), each reported as info. That
+// holds for a reader that applies the const the output keeps, which OAS 3.0 does
+// not have:
 //
 //	# OAS 3.1
 //	a: {type: [string, "null"]}
