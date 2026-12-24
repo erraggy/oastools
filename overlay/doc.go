@@ -180,6 +180,15 @@
 // digit, and any other number is a float64, so `maximum: 1000000.0` in an update
 // is spelled 1e+06 in YAML output.
 //
+// A filter reads an integer of a typed document from 2^53 up, or from -2^53 down,
+// as the float64 nearest to it, since a parse of a JSON document holds no other
+// digits. The filter then finds the number the document writes, and with it any
+// other integer that has the same nearest float64:
+//
+//	x-tenants:
+//	  - {id: 9007199254740992}
+//	  - {id: 9007199254740993} # @.id == 9007199254740992 selects both
+//
 // # Values JSON Cannot Hold
 //
 // The actions are applied to the JSON form of a typed document, so one holding

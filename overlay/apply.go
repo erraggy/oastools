@@ -105,6 +105,7 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 		result.ActionsApplied++
 	}
 
+	restoreIntegers(doc)
 	return result, nil
 }
 
@@ -413,8 +414,8 @@ func deepCopyValue(v any) any {
 }
 
 // typedDocToMap converts a typed parser document to the map[string]any its
-// JSON form decodes to, with each number of the Go type a parse of the digits
-// gives it. A document JSON cannot hold is an error: YAML can write `.nan` and
+// JSON form decodes to, with each number as numberValue reads it, so the caller
+// passes the document through restoreIntegers after the last action. A document JSON cannot hold is an error: YAML can write `.nan` and
 // `.inf`, and a document built in Go can hold any type.
 func typedDocToMap(doc any) (map[string]any, error) {
 	data, err := json.Marshal(doc)
@@ -469,25 +470,64 @@ func readNumbers(v any) bool {
 	return true
 }
 
+// exactFloatLimit is 2^53. An integer nearer to zero compares with any number as
+// its float64 does.
+const exactFloatLimit = 1 << 53
+
 // numberValue reads a JSON number as the parser reads a YAML one: an integer is
 // an int (an int64 where int is too short for it) or a uint64, and any other
 // number, or an integer neither type holds, is a float64. "-0" is a float64 too,
 // since no integer keeps its sign. It reports false for a number too large for a
 // float64.
+//
+// An integer from exactFloatLimit up, or from its negative down, is held in a
+// jsonpath.RoundedInteger. The digits do not say whether the document held them
+// or a float64: a parse of the JSON integer 1234567890123456789 keeps a float64,
+// written 1234567890123456800. A filter that compared those digits exactly would
+// not find the number the document writes.
 func numberValue(digits string) (any, bool) {
+	var integer any
 	if digits != "-0" {
 		if n, err := strconv.ParseInt(digits, 10, 64); err == nil {
+			integer = n
 			if n == int64(int(n)) {
-				return int(n), true
+				integer = int(n)
 			}
-			return n, true
-		}
-		if n, err := strconv.ParseUint(digits, 10, 64); err == nil {
-			return n, true
+			if -exactFloatLimit < n && n < exactFloatLimit {
+				return integer, true
+			}
+		} else if n, err := strconv.ParseUint(digits, 10, 64); err == nil {
+			integer = n
 		}
 	}
 	f, err := strconv.ParseFloat(digits, 64)
+	if integer != nil {
+		return jsonpath.RoundedInteger{Integer: integer, Rounded: f}, true
+	}
 	return f, err == nil
+}
+
+// restoreIntegers replaces each jsonpath.RoundedInteger held in v, at any depth,
+// by its integer.
+func restoreIntegers(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		for key, member := range v {
+			if n, ok := member.(jsonpath.RoundedInteger); ok {
+				v[key] = n.Integer
+			} else {
+				restoreIntegers(member)
+			}
+		}
+	case []any:
+		for i, element := range v {
+			if n, ok := element.(jsonpath.RoundedInteger); ok {
+				v[i] = n.Integer
+			} else {
+				restoreIntegers(element)
+			}
+		}
+	}
 }
 
 // ParseOverlaySingle is a helper that returns an overlay from either an instance or a file path.

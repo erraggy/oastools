@@ -1490,6 +1490,16 @@ An integer in an update from -2^63 to below 2^64, written with no fraction and n
 exponent, keeps every digit. Any other number in an update is written as `fix`
 writes one: `maximum: 1000000.0` is `1e+06` in YAML output.
 
+A filter reads an integer of the specification from 2^53 up, or from -2^53 down,
+as the `float64` nearest to it. It finds the number the specification writes, and
+with it any other integer that has the same nearest `float64`:
+
+```yaml
+x-tenants:
+  - {id: 9007199254740992}
+  - {id: 9007199254740993}   # @.id == 9007199254740992 selects both
+```
+
 #### Numbers JSON Cannot Write
 
 The actions are applied to the specification's JSON form. A YAML specification

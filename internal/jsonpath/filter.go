@@ -7,6 +7,14 @@ import (
 	"github.com/erraggy/oastools/internal/equalutil"
 )
 
+// RoundedInteger is an integer that a filter compares as the float64 nearest to
+// it, and that its document is written with in full. The caller puts one in place
+// of the integer before it queries a document, and takes it out again after.
+type RoundedInteger struct {
+	Integer any     // an int, an int64 or a uint64
+	Rounded float64 // what a filter reads
+}
+
 // evalFilter evaluates a filter expression against a value.
 //
 // The value is typically a map[string]any representing an object.
@@ -34,6 +42,9 @@ func evalFilter(value any, expr *FilterExpr) bool {
 
 	// Simple condition: @.field op value
 	fieldValue := getFieldValue(value, expr.Field)
+	if n, ok := fieldValue.(RoundedInteger); ok {
+		fieldValue = n.Rounded
+	}
 	return compare(fieldValue, expr.Operator, expr.Value)
 }
 

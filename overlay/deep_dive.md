@@ -101,6 +101,14 @@ actions:
       maximum: 1000000.0          # written 1e+06 in YAML output
 ```
 
+A filter reads an integer of a typed document from 2^53 up, or from -2^53 down, as the `float64` nearest to it, since a parse of a JSON document holds no other digits. It finds the number the document writes, and with it any other integer that has the same nearest `float64`:
+
+```yaml
+x-tenants:
+  - {id: 9007199254740992}
+  - {id: 9007199254740993}   # @.id == 9007199254740992 selects both
+```
+
 The actions are applied to the document's JSON form, so `ApplyParsed` and `DryRun` refuse a document holding a number JSON cannot write:
 
 ```yaml
