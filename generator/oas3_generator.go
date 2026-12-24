@@ -183,13 +183,15 @@ type schemaEntry struct {
 
 // collectSchemas returns the schemas a type is generated for, in name order, and
 // populates generatedTypes and schemaNames. Of the schemas that come to one Go
-// type name, the first in that order is returned and each other one is reported.
+// type name, the first in that order is returned and each other one is reported,
+// as is one returned whose type refers to itself through another.
 func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 	if cg.doc.Components == nil || cg.doc.Components.Schemas == nil {
 		return nil
 	}
 
 	schemas := make([]schemaEntry, 0, len(cg.doc.Components.Schemas))
+	var skipped []string
 	for _, name := range maputil.SortedKeys(cg.doc.Components.Schemas) {
 		schema := cg.doc.Components.Schemas[name]
 		if schema == nil {
@@ -200,6 +202,7 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		if cg.generatedTypes[typeName] {
 			cg.addIssue(fmt.Sprintf("components.schemas.%s", name),
 				fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
+			skipped = append(skipped, name)
 			continue
 		}
 		cg.generatedTypes[typeName] = true
@@ -207,6 +210,7 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		schemas = append(schemas, schemaEntry{name: name, schema: schema})
 		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 	}
+	cg.reportSelfTypes(schemas, skipped, "components.schemas", pathutil.SchemaRef, false)
 
 	return schemas
 }

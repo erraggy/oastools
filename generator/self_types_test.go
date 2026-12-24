@@ -1,0 +1,303 @@
+package generator
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// selfTypeCases hold schemas that come to one Go type name, one of which may be
+// typed as holding itself because a $ref to a skipped one is typed as the one
+// kept. The generated package fails to build exactly where there are warnings.
+var selfTypeCases = []struct {
+	name    string
+	schemas string
+	opts    []Option
+	// warnings give the name of the kept schema and the message.
+	warnings []string
+	// buildsAt20 is set where OAS 2.0 generates a pointer that 3.x does not.
+	buildsAt20 bool
+}{
+	{name: "alias", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {$ref: '#/components/schemas/pet'}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "alias, punctuation", schemas: `
+    OrderItem: {type: object, properties: {id: {type: integer}}}
+    Order-Item: {$ref: '#/components/schemas/OrderItem'}
+`, warnings: []string{`Order-Item: type OrderItem refers to itself through the skipped schema "OrderItem": the generated package will not build; rename one of the two schemas`}},
+	{name: "allOf", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{$ref: '#/components/schemas/pet'}, {type: object, properties: {name: {type: string}}}]}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "chain of aliases", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Mid: {$ref: '#/components/schemas/pet'}
+    Pet: {$ref: '#/components/schemas/Mid'}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "chain of allOf", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Low: {allOf: [{$ref: '#/components/schemas/pet'}]}
+    Mid: {allOf: [{$ref: '#/components/schemas/Low'}]}
+    Pet: {allOf: [{$ref: '#/components/schemas/Mid'}]}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "alias of an allOf", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Mid: {allOf: [{$ref: '#/components/schemas/pet'}]}
+    Pet: {$ref: '#/components/schemas/Mid'}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "chain with a cycle of its own", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    A: {allOf: [{$ref: '#/components/schemas/B'}]}
+    B: {allOf: [{$ref: '#/components/schemas/A'}, {$ref: '#/components/schemas/pet'}]}
+    Pet: {allOf: [{$ref: '#/components/schemas/A'}]}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "two skipped schemas", schemas: `
+    order_item: {type: object, properties: {id: {type: integer}}}
+    OrderItem: {type: object, properties: {id: {type: integer}}}
+    Order-Item: {allOf: [{$ref: '#/components/schemas/order_item'}, {$ref: '#/components/schemas/Mid'}]}
+    Mid: {allOf: [{$ref: '#/components/schemas/OrderItem'}]}
+`, warnings: []string{`Order-Item: type OrderItem refers to itself through the skipped schemas "OrderItem", "order_item": the generated package will not build; rename the schemas so that each has a type name of its own`}},
+	{name: "two kept schemas", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    tag: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{$ref: '#/components/schemas/tag'}]}
+    Tag: {allOf: [{$ref: '#/components/schemas/pet'}]}
+`, warnings: []string{
+		`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`,
+		`Tag: type Tag refers to itself through the skipped schema "tag": the generated package will not build; rename one of the two schemas`,
+	}},
+	{name: "chain through a skipped schema of another name", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    tag: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{$ref: '#/components/schemas/tag'}]}
+    Tag: {allOf: [{$ref: '#/components/schemas/Pet'}]}
+`, warnings: []string{`Tag: type Tag refers to itself through the skipped schema "tag": the generated package will not build; rename one of the two schemas`}},
+	{name: "chain through required properties", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Mid: {type: object, required: [pet], properties: {pet: {$ref: '#/components/schemas/pet'}}}
+    Pet: {type: object, required: [mid], properties: {mid: {$ref: '#/components/schemas/Mid'}}}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "chain through optional properties without pointers", opts: []Option{WithPointers(false)}, schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Mid: {type: object, properties: {pet: {$ref: '#/components/schemas/pet'}}}
+    Pet: {type: object, properties: {mid: {$ref: '#/components/schemas/Mid'}}}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "required property of an allOf member", buildsAt20: true, schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{type: object, required: [pet], properties: {pet: {$ref: '#/components/schemas/pet'}}}]}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+
+	{name: "no reference", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: object, properties: {name: {type: string}}}
+`},
+	{name: "alias from another name", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: object, properties: {name: {type: string}}}
+    Animal: {$ref: '#/components/schemas/pet'}
+    Cat: {allOf: [{$ref: '#/components/schemas/pet'}]}
+`},
+	{name: "skipped schema refers to the kept one", schemas: `
+    pet: {allOf: [{$ref: '#/components/schemas/Pet'}]}
+    Pet: {type: object, properties: {name: {type: string}}}
+`},
+	{name: "required property", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: object, required: [pet], properties: {pet: {$ref: '#/components/schemas/pet'}}}
+`},
+	{name: "optional property", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{type: object, properties: {pet: {$ref: '#/components/schemas/pet'}}}]}
+`},
+	{name: "chain with an optional property", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Mid: {$ref: '#/components/schemas/pet'}
+    Pet: {type: object, properties: {mid: {$ref: '#/components/schemas/Mid'}}}
+`},
+	{name: "array", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: array, items: {$ref: '#/components/schemas/pet'}}
+`},
+	{name: "chain with an array", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Mid: {type: array, items: {$ref: '#/components/schemas/pet'}}
+    Pet: {allOf: [{$ref: '#/components/schemas/Mid'}]}
+`},
+	{name: "required property holding an array", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{type: object, required: [pets], properties: {pets: {type: array, items: {$ref: '#/components/schemas/pet'}}}}]}
+`},
+	{name: "additionalProperties", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: object, additionalProperties: {$ref: '#/components/schemas/pet'}}
+`},
+	{name: "required property holding a map", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{type: object, required: [pets], properties: {pets: {type: object, additionalProperties: {$ref: '#/components/schemas/pet'}}}}]}
+`},
+	{name: "allOf beside a type", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: object, allOf: [{$ref: '#/components/schemas/pet'}]}
+`},
+	{name: "allOf beside an array type", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: array, items: {type: string}, allOf: [{$ref: '#/components/schemas/pet'}]}
+`},
+	{name: "array of one schema for each position", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: array, items: [{$ref: '#/components/schemas/pet'}, {type: string}]}
+`},
+	{name: "oneOf", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {oneOf: [{$ref: '#/components/schemas/pet'}, {type: string}]}
+`},
+	{name: "anyOf", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {anyOf: [{$ref: '#/components/schemas/pet'}, {type: string}]}
+`},
+	{name: "allOf in an allOf", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{allOf: [{$ref: '#/components/schemas/pet'}]}]}
+`},
+}
+
+// selfTypeVersions gives the head of a document of each version, and the start
+// of a reference to one of its schemas.
+var selfTypeVersions = map[string]struct{ head, path string }{
+	"2.0": {`
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths: {}
+definitions:`, "definitions"},
+	"3.0": {`
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:`, "components.schemas"},
+	"3.1": {`
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:`, "components.schemas"},
+}
+
+// selfTypeSpec is the document of the given version that holds schemas.
+func selfTypeSpec(version, schemas string) string {
+	v := selfTypeVersions[version]
+	return v.head + strings.ReplaceAll(schemas, "#/components/schemas/", "#/"+strings.ReplaceAll(v.path, ".", "/")+"/")
+}
+
+// selfTypeWarnings are the issues of result that say a type refers to itself.
+func selfTypeWarnings(result *GenerateResult) []string {
+	var lines []string
+	for _, line := range issueLines(result) {
+		if strings.Contains(line, "refers to itself") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func TestTypeReferringToItselfIsReported(t *testing.T) {
+	for _, tt := range selfTypeCases {
+		for version, v := range selfTypeVersions {
+			t.Run(tt.name+", "+version, func(t *testing.T) {
+				var want []string
+				if !tt.buildsAt20 || version != "2.0" {
+					for _, warning := range tt.warnings {
+						want = append(want, "warning "+v.path+"."+warning)
+					}
+				}
+				spec := selfTypeSpec(version, tt.schemas)
+				result := generateFromSpec(t, spec, append([]Option{WithTypes(true)}, tt.opts...)...)
+				assert.Equal(t, want, selfTypeWarnings(result))
+				if len(tt.warnings) == 0 || version == "3.1" {
+					return // 3.0 and 3.1 have one generator
+				}
+				assert.Len(t, outcomesOf(t, spec, append([]Option{WithTypes(true)}, tt.opts...)...), 1, "outcomes of 50 runs")
+			})
+		}
+	}
+}
+
+// The warning is given where go build refuses a type for referring to itself,
+// and nowhere else.
+func TestTypeReferringToItselfDoesNotBuild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping compile check in short mode")
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(testModuleGoMod), 0o600))
+	names := make(map[string]string)
+	want := make(map[string]bool)
+	for i, tt := range selfTypeCases {
+		for version := range selfTypeVersions {
+			pkg := "v" + strings.ReplaceAll(version, ".", "") + "case" + strconv.Itoa(i)
+			names[pkg] = tt.name + ", " + version
+			result := generateFromSpec(t, selfTypeSpec(version, tt.schemas), append([]Option{WithTypes(true)}, tt.opts...)...)
+			require.NoError(t, result.WriteFiles(filepath.Join(dir, pkg)))
+			if len(selfTypeWarnings(result)) > 0 {
+				want[names[pkg]] = true
+			}
+		}
+	}
+
+	cmd := exec.Command("go", "build", "./...")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.Error(t, err)
+
+	got := make(map[string]bool)
+	for _, failed := range strings.Split("\n"+string(out), "\n# testapi/")[1:] {
+		pkg, errors, _ := strings.Cut(failed, "\n")
+		require.Regexp(t, regexp.MustCompile(`invalid recursive type`), errors, names[pkg])
+		got[names[pkg]] = true
+	}
+	assert.Equal(t, want, got)
+}
+
+// The warning is given in split output too, and fails strict mode.
+func TestTypeReferringToItselfFailsStrictMode(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      tags: [A]
+      operationId: getA
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/Pet'}}}}}
+  /b: {get: {tags: [B], operationId: getB, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {$ref: '#/components/schemas/pet'}
+`
+	want := []string{
+		"warning components.schemas.pet: duplicate type name Pet - skipping",
+		`warning components.schemas.Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`,
+	}
+	for split, opts := range typeNameSplits {
+		result := generateFromSpec(t, spec, opts...)
+		assert.Equal(t, want, issueLines(result), split)
+		assert.Equal(t, 2, result.WarningCount, split)
+	}
+
+	g := New()
+	g.PackageName = "api"
+	g.StrictMode = true
+	path := filepath.Join(t.TempDir(), "spec.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(spec), 0o600))
+	_, err := g.Generate(path)
+	require.EqualError(t, err, "generator: generation failed in strict mode: 0 critical issue(s), 2 warning(s)")
+}

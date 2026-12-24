@@ -57,9 +57,10 @@ func (cg *oas2CodeGenerator) generateTypes() error {
 // collectSchemas returns the definitions a type is generated for, in name order,
 // and populates generatedTypes and schemaNames. Of the definitions that come to
 // one Go type name, the first in that order is returned and each other one is
-// reported.
-func (cg *oas2CodeGenerator) collectSchemas() []oas2SchemaEntry {
-	var schemas []oas2SchemaEntry
+// reported, as is one returned whose type refers to itself through another.
+func (cg *oas2CodeGenerator) collectSchemas() []schemaEntry {
+	var schemas []schemaEntry
+	var skipped []string
 	if cg.doc.Definitions != nil {
 		for _, name := range maputil.SortedKeys(cg.doc.Definitions) {
 			schema := cg.doc.Definitions[name]
@@ -71,14 +72,16 @@ func (cg *oas2CodeGenerator) collectSchemas() []oas2SchemaEntry {
 			if cg.generatedTypes[typeName] {
 				cg.addIssue(fmt.Sprintf("definitions.%s", name),
 					fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
+				skipped = append(skipped, name)
 				continue
 			}
 			cg.generatedTypes[typeName] = true
 
-			schemas = append(schemas, oas2SchemaEntry{name: name, schema: schema})
+			schemas = append(schemas, schemaEntry{name: name, schema: schema})
 			cg.schemaNames[pathutil.DefinitionRef(name)] = typeName
 		}
 	}
+	cg.reportSelfTypes(schemas, skipped, "definitions", pathutil.DefinitionRef, true)
 
 	return schemas
 }
@@ -169,9 +172,9 @@ func (cg *oas2CodeGenerator) generateSplitTypes() error {
 
 // generateOAS2TypesFile generates a types file with only the types of the schemas
 // includeTypes names
-func (cg *oas2CodeGenerator) generateOAS2TypesFile(fileName, comment string, allSchemas []oas2SchemaEntry, includeTypes map[string]bool) error {
+func (cg *oas2CodeGenerator) generateOAS2TypesFile(fileName, comment string, allSchemas []schemaEntry, includeTypes map[string]bool) error {
 	// Build filtered types list (pre-allocate with reasonable capacity)
-	filteredSchemas := make([]oas2SchemaEntry, 0, len(includeTypes))
+	filteredSchemas := make([]schemaEntry, 0, len(includeTypes))
 	for _, entry := range allSchemas {
 		if includeTypes[entry.name] {
 			filteredSchemas = append(filteredSchemas, entry)
@@ -226,12 +229,6 @@ func (cg *oas2CodeGenerator) generateOAS2TypesFile(fileName, comment string, all
 	appendFormattedFile(cg.result, fileName, &buf, cg.addIssue)
 
 	return nil
-}
-
-// oas2SchemaEntry holds a schema name and its definition
-type oas2SchemaEntry struct {
-	name   string
-	schema *parser.Schema
 }
 
 // generateSchemaType generates Go code for a schema type

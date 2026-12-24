@@ -406,6 +406,16 @@ components:
 
 Rename one of the schemas to have both.
 
+When the schema that has the type is an alias of a skipped one, or holds it by value, the type refers to itself and the package does not build, which a second warning says:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {id: {type: integer}}}   # skipped
+    Pet: {$ref: '#/components/schemas/pet'}                  # type Pet = Pet
+    # type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas
+```
+
 ### Names the generator refuses
 
 A property name, a query parameter name (when a client is generated) or a discriminator property name becomes the name in a `json` struct tag. `encoding/json` only honors a tag name made of letters, digits, spaces and ``! # $ % & ( ) * + - . / : ; < = > ? @ [ ] ^ _ { | } ~``; for any other name it sends the field under its Go field name instead. Rather than generate a type that silently uses a different wire name than your spec, the generator refuses the document with an error that names each offender and its path. A backtick is the case that matters most for safety: it cannot appear in a raw string tag at all.
