@@ -17,6 +17,9 @@ func (v *Validator) validateOAS2(doc *parser.OAS2Document, result *ValidationRes
 	// Validate required fields in info object
 	v.validateOAS2Info(doc, result, baseURL)
 
+	// Validate tags
+	v.validateTags(doc.Tags, result, baseURL)
+
 	// Validate paths and operations
 	v.validateOAS2Paths(doc, result, baseURL)
 
