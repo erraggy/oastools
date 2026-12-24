@@ -713,7 +713,7 @@ paths:
       responses: {"200": {description: ok}}
 ```
 
-What stands under `components.pathItems` in a 3.0 document, which does not define the field, is left alone as well.
+A field the declared version does not have gets an error saying so, and what stands under it is left alone as well: `webhooks` and `components.pathItems` at 3.0, and `itemSchema`, `components.mediaTypes`, `query` and `additionalOperations` before 3.2.
 
 Nor are the headers of an encoding that does not apply:
 
@@ -832,7 +832,7 @@ components:
 - OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
 - An empty list (`type: []`) is a warning, since no instance can match it
 - Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
-- At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords. In the schema of a response or a body parameter no other rule looks there either
+- At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords. In the schema of a response or a body parameter no other schema rule looks there either, except the check that a `$ref` resolves
 - The names are the same whatever dialect a schema declares, as the other schema rules read no `$schema` either. A dialect with type names of its own gets an error:
 
 ```yaml

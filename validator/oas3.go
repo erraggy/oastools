@@ -519,6 +519,9 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 		return
 	}
 
+	// OAS 3.0 does not define the field.
+	defer v.leaveIgnored(v.enterIgnored(isOAS30x(v.oasVersion)))
+
 	for webhookName, pathItem := range doc.Webhooks {
 		if pathItem == nil {
 			continue

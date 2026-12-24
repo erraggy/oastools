@@ -163,10 +163,10 @@ type Validator struct {
 	// wrong type and left out of the document. Nil when there is none.
 	typeFaults *parser.InvalidTypePositions
 	// ignored is set while the walk is inside what the specification says SHALL be
-	// ignored, or in a keyword the version does not have. See ignored.go.
+	// ignored, or in a field the version does not have. See ignored.go.
 	ignored bool
-	// skipIgnored is set while walking a schema in which no rule reads what is
-	// ignored. See validateOAS2ObjectSchema.
+	// skipIgnored is set while the walk is in a place where no rule for a schema or
+	// a header reads what is ignored. See withIgnoredSkipped.
 	skipIgnored bool
 	// propNames is the buffer validateNestedSchemas sorts property names in.
 	propNames []string

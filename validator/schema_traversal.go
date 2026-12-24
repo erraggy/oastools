@@ -118,35 +118,42 @@ func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, 
 	// The depth bound alone does not contain a cycle: a path item whose operations
 	// each lead back to it branches, so the walk is exponential in depth long
 	// before the bound is reached — two such operations ran for minutes without
-	// returning. Visiting each path item once is what makes it terminate; the
+	// returning. Visiting each path item once, and once more if the first visit was
+	// in an ignored place and this one is not, is what makes it terminate; the
 	// bound stays as a fail-safe. Mirrors validateSchemaWithVisited.
-	if visited[item] {
+	if counted, seen := visited[item]; counted || (seen && v.ignored) {
 		return
 	}
-	visited[item] = true
+	visited[item] = !v.ignored
 
 	v.validateParameterListSchemas(item.Parameters, path, result)
 
+	beforeOAS32 := oas32FieldGateApplies(v.oasVersion)
 	for _, entry := range pathItemOperations {
+		outer := v.enterIgnored(beforeOAS32 && entry.method == httputil.MethodQuery)
 		v.validateCallbackOperationSchemas(entry.get(item), item, entry.method, path+"."+entry.method, result, visited, depth+1)
+		v.leaveIgnored(outer)
 	}
 	if len(item.AdditionalOperations) == 0 {
 		return
 	}
+	defer v.leaveIgnored(v.enterIgnored(beforeOAS32))
 	for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
 		v.validateCallbackOperationSchemas(item.AdditionalOperations[method], item, method, path+".additionalOperations."+method, result, visited, depth+1)
 	}
 }
 
 // validateCallbackOperationSchemas validates every schema an operation inside a
-// callback carries, the request body's included.
+// callback carries, the request body's included. What is ignored in that body is
+// read by no rule for a schema or a header, where in the body of an operation under
+// `paths` the older rules read it.
 func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item *parser.PathItem, method, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	if op == nil {
 		return
 	}
 	if body := op.RequestBody; body != nil && !v.isReference(body.Ref, path+".requestBody") {
 		outer := v.enterIgnored(v.ignoresRequestBody(method))
-		v.validateContentSchemas(body.Content, path+".requestBody", true, result)
+		v.withIgnoredSkipped(func() { v.validateContentSchemas(body.Content, path+".requestBody", true, result) })
 		v.leaveIgnored(outer)
 	}
 	v.validateOperationSchemasAtDepth(op, item, path, result, visited, depth)
@@ -193,7 +200,9 @@ func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, 
 		v.validateSchema(mt.Schema, path+".schema", result)
 	}
 	if mt.ItemSchema != nil {
+		outer := v.enterIgnored(oas32FieldGateApplies(v.oasVersion))
 		v.validateSchema(mt.ItemSchema, path+".itemSchema", result)
+		v.leaveIgnored(outer)
 	}
 
 	for name, enc := range mt.Encoding {
@@ -218,9 +227,11 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, u
 	if most, seen := visited[enc]; seen && use <= most {
 		return
 	}
-	v.validateHeaderMapNames(enc.Headers, path, v.specRef("#encoding-object"), result)
 	outer := v.enterIgnored(use != encodingApplies)
-	v.validateHeaderMapSchemas(enc.Headers, path, result)
+	if !v.skipsIgnored() {
+		v.validateHeaderMapNames(enc.Headers, path, v.specRef("#encoding-object"), result)
+		v.validateHeaderMapSchemas(enc.Headers, path, result)
+	}
 	v.leaveIgnored(outer)
 
 	if !encodingNests(enc) {
@@ -301,6 +312,9 @@ func (v *Validator) validateHeaderSchemas(header *parser.Header, path string, re
 		return
 	}
 	defer v.leaveIgnored(v.enterIgnored(v.isReference(header.Ref, path)))
+	if v.skipsIgnored() {
+		return
+	}
 	v.validateHeaderStructure(header, path, result)
 	v.validateHeaderAllowReserved(header, path, result)
 	if header.Schema != nil {
@@ -334,10 +348,12 @@ func (v *Validator) validateOAS3ComponentSchemas(c *parser.Components, result *V
 		v.validateHeaderName(name, headerPath, "headers", result)
 		v.validateHeaderSchemas(header, headerPath, result)
 	}
+	outer := v.enterIgnored(oas32FieldGateApplies(v.oasVersion))
 	for name, mt := range c.MediaTypes {
 		// Nothing here says which media type it is, or where it is used.
 		v.validateMediaTypeSchemas(mt, "components.mediaTypes."+name, encodingApplies, result)
 	}
+	v.leaveIgnored(outer)
 	if len(c.Callbacks) > 0 {
 		v.validateCallbackMapSchemas(c.Callbacks, "components", exprScope{}, result, make(map[*parser.PathItem]bool), 0)
 	}

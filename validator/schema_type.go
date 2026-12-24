@@ -158,11 +158,10 @@ func (v *Validator) validateOAS2BodySchema(schema *parser.Schema, path string, r
 
 // validateOAS2ObjectSchema validates the schema of an OAS 2.0 response or body
 // parameter. What stands beside a $ref in it, or under a keyword OAS 2.0 does not
-// have, is not read by any rule, where in a definition the older rules read it.
+// have, is read by no schema rule but the one that a $ref resolves, where in a
+// definition the older rules read it.
 func (v *Validator) validateOAS2ObjectSchema(schema *parser.Schema, path string, result *ValidationResult) {
-	v.skipIgnored = true
-	v.validateSchema(schema, path, result)
-	v.skipIgnored = false
+	v.withIgnoredSkipped(func() { v.validateSchema(schema, path, result) })
 }
 
 // addTypeNameError reports a name that is none of names.

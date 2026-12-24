@@ -276,7 +276,10 @@ func TestSharedPathItemIsReportedAtOneSite(t *testing.T) {
 			outcomes := map[string]bool{}
 			for range 50 {
 				parsed := oas30WithSchema(&parser.Schema{})
-				build(parsed.Document.(*parser.OAS3Document))
+				doc := parsed.Document.(*parser.OAS3Document)
+				parsed.Version, parsed.OASVersion = "3.1.0", parser.OASVersion310 // the first with webhooks
+				doc.OpenAPI, doc.OASVersion = parsed.Version, parsed.OASVersion
+				build(doc)
 				result, err := New().ValidateParsed(parsed)
 				require.NoError(t, err)
 				outcomes[strings.Join(issueLines(append(slices.Clone(result.Errors), result.Warnings...)), "\n")] = true

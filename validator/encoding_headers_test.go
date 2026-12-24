@@ -108,6 +108,8 @@ func TestHeadersOfANestedEncoding(t *testing.T) {
 			[]string{".itemEncoding.itemEncoding.headers.X", ".itemEncoding.prefixEncoding[0].headers.X"}},
 		{"in a list", "multipart/mixed", `encoding: {a: {contentType: "text/plain, multipart/mixed", encoding: {b: {headers: {X: {}}}}}}`,
 			[]string{".encoding.a.encoding.b.headers.X"}},
+		{"first in a list", "multipart/mixed", `encoding: {a: {contentType: "multipart/mixed, text/plain", encoding: {b: {headers: {X: {}}}}}}`,
+			[]string{".encoding.a.encoding.b.headers.X"}},
 		{"not a multipart", "multipart/mixed", `encoding: {a: {contentType: application/json, encoding: {b: {headers: {X: {}}}}}}`, nil},
 		{"no contentType, whose default is no multipart", "multipart/mixed", `encoding: {a: {headers: {X: {}}, encoding: {b: {headers: {X: {}}}}}}`,
 			[]string{".encoding.a.headers.X"}},

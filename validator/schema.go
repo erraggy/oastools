@@ -43,7 +43,9 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 		return
 	}
 
-	if v.skipIgnored && (v.ignored || v.isReference(schema.Ref, path)) {
+	// Before OAS 3.1 whatever stands beside a $ref is ignored.
+	defer v.leaveIgnored(v.enterIgnored(!schemaDialect2020Applies(v.oasVersion) && v.isReference(schema.Ref, path)))
+	if v.skipsIgnored() {
 		return
 	}
 
@@ -89,9 +91,6 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 		// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
 		v.validateOAS32SchemaFields(schema, path, result)
 	}
-
-	// Before OAS 3.1 whatever stands beside a $ref is ignored.
-	defer v.leaveIgnored(v.enterIgnored(!schemaDialect2020Applies(v.oasVersion) && v.isReference(schema.Ref, path)))
 
 	// Validate that type names types this version has
 	v.validateSchemaType(schema, path, depth, result)

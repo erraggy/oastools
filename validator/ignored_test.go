@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
 )
 
 // The fault every part of a response, parameter or header beside a $ref holds in
@@ -154,14 +157,10 @@ paths:
         "200": {description: ok, schema: {items: {type: integer, enum: [a]}}}
 `)
 	assert.Empty(t, result.Errors)
-	paths := make([]string, 0, len(result.Warnings))
-	for _, w := range result.Warnings {
-		paths = append(paths, w.Path)
-	}
 	assert.Equal(t, []string{
 		"paths./a.post.parameters[0].schema.properties.p.enum[0]",
 		"paths./a.post.responses.200.schema.items.enum[0]",
-	}, paths)
+	}, issuePaths(result.Warnings))
 }
 
 // A header parameter named Accept, Content-Type or Authorization, and a
@@ -268,6 +267,19 @@ paths:
 responses: {R: {description: ok, schema: {not: {minLength: 2, maxLength: 1, type: string}}}}
 definitions: {A: {type: object}}
 `,
+		"requestBody of a callback's GET at OAS 3.0": callbackBody("3.0.3", "get", `{content: {
+  a/b: {schema: {type: "null", minLength: 2, maxLength: 1, discriminator: p, properties: {p: true, q: `+enum+`}}},
+  multipart/mixed: {encoding: {p: {headers: {Content-Type: {}, "b d": {}, X: {allowReserved: true, schema: true}, x: {}}}}}}}`),
+		"beside a $ref in a callback's body at OAS 3.0": callbackBody("3.0.3", "post", `{content: {
+  a/b: {schema: {$ref: '#/components/schemas/A', type: "null", properties: {p: true}, items: {$ref: '#/components/schemas/A', enum: [a], type: integer}}}}}`),
+		"encoding that does not apply in a callback's body": callbackBody("3.0.3", "post", `{content: {
+  application/json: {encoding: {p: {headers: {Content-Type: {}, "b d": {}, X: {allowReserved: true, schema: true}, x: {}}}}}}}`),
+		"nested encoding that does not apply in a callback's body": callbackBody("3.2.0", "post", `{content: {
+  multipart/mixed: {encoding: {p: {contentType: text/plain, encoding: {q: {headers: {Content-Type: {}, X: {schema: {discriminator: p}}}}}}}}}}`),
+		"header beside a $ref in a callback's body": callbackBody("3.1.0", "post", `{content: {
+  multipart/mixed: {encoding: {p: {headers: {X: {$ref: '#/components/headers/H', allowReserved: true, schema: {discriminator: p}, content: {a/b: {schema: {discriminator: p}}}}}}}}}}`),
+		"beside a media type's $ref in a callback's body": callbackBody("3.2.0", "post", `{content: {
+  multipart/mixed: {$ref: '#/components/mediaTypes/M', schema: {discriminator: p}, encoding: {p: {headers: {Content-Type: {}, X: {schema: {discriminator: p}}}}}}}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			result := validateSpec(t, spec)
@@ -275,6 +287,57 @@ definitions: {A: {type: object}}
 			assert.Empty(t, result.Warnings)
 		})
 	}
+}
+
+// callbackBody returns a document whose one fault can be in body, the requestBody
+// of a callback's operation of method.
+func callbackBody(version, method, body string) string {
+	spec := "openapi: " + version + `
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      summary: s
+      responses: {"200": {description: ok}}
+      callbacks: {c: {https://h: {` + method + `: {responses: {"200": {description: ok}}, requestBody: ` + body + `}}}}
+components:
+  schemas: {A: {type: object}}
+  headers: {H: {schema: {type: string}}}
+`
+	if version == "3.2.0" {
+		spec += "  mediaTypes: {M: {}}\n"
+	}
+	return spec
+}
+
+// Every schema and header rule reads what counts in a callback's requestBody.
+func TestEverySchemaRuleReadsACallbackBody(t *testing.T) {
+	const content = "paths./a.post.callbacks.c.https://h.post.requestBody.content."
+	result := validateSpec(t, callbackBody("3.0.3", "post", `{content: {
+  a/b: {schema: {properties: {p: true, q: {type: integer, enum: [a]}}}},
+  multipart/mixed: {encoding: {p: {headers: {Content-Type: {}, X: {schema: true}}}}}}}`))
+	assert.Equal(t, []string{
+		content + "a/b.schema.properties.p",
+		content + "multipart/mixed.encoding.p.headers.X.schema",
+	}, issuePaths(result.Errors))
+	assert.Equal(t, []string{
+		content + "a/b.schema.properties.q.enum[0]",
+		content + "multipart/mixed.encoding.p.headers.Content-Type",
+	}, issuePaths(result.Warnings))
+
+	result = validateSpec(t, callbackBody("3.1.0", "post", `{content: {
+  a/b: {schema: {$ref: '#/components/schemas/A', type: integer, enum: [a]}}}}`))
+	assert.Empty(t, result.Errors)
+	assert.Equal(t, []string{content + "a/b.schema.enum[0]"}, issuePaths(result.Warnings),
+		"what is beside a schema's $ref counts from 3.1")
+}
+
+func issuePaths(issues []ValidationError) []string {
+	paths := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		paths = append(paths, issue.Path)
+	}
+	return paths
 }
 
 // At OAS 3.0 a requestBody is only supported for a method whose request body HTTP
@@ -328,8 +391,7 @@ paths:
 `))
 }
 
-// OAS 3.0 has no components.pathItems, so the rules leave what is under it alone,
-// and what comes after it is held to them.
+// OAS 3.0 has no components.pathItems, so the rules leave what is under it alone.
 func TestComponentPathItemsBeforeOAS31(t *testing.T) {
 	const spec = `
 info: {title: t, version: "1"}
@@ -348,4 +410,144 @@ components:
 	}
 	found := errorsAt(t, "openapi: 3.1.0"+spec)
 	assert.Len(t, found, 5, "%v", found)
+}
+
+// The rules leave alone what is under a field the declared version does not have,
+// which has an error of its own, and hold it to them where the version has it.
+func TestFieldsTheVersionLacks(t *testing.T) {
+	const (
+		operation = `{summary: s, parameters: [{name: q, in: query}], requestBody: {content: {a/b: {schema: {type: strang}}}}, responses: {"200": {description: ok, headers: {X: {}}}}}`
+		callback  = `
+paths: {/a: {post: {summary: s, responses: {"200": {description: ok}}, callbacks: {c: {https://h: {%s}}}}}}
+`
+	)
+	for _, tt := range []struct {
+		name, spec, since string
+		lacking           string   // the last version without the field
+		errors            int      // where the version has the field
+		others            []string // what is reported beside the field where it does not
+	}{
+		{"webhooks", "\nwebhooks: {w: {parameters: [{name: q, in: query}], post: " + operation + "}}\n", "3.1.0", "3.0.3", 4, nil},
+		{"components.mediaTypes", "\ncomponents: {mediaTypes: {M: {schema: {type: strang}, encoding: {a: {headers: {X: {}}}}}}}\n", "3.2.0", "3.1.0", 2, nil},
+		{"itemSchema", `
+paths: {/a: {get: {summary: s, responses: {"200": {description: ok, content: {a/b: {itemSchema: {type: strang}}}}}}}}
+`, "3.2.0", "3.1.0", 1, nil},
+		{"itemSchema of a callback's body", strings.Replace(callback, "%s",
+			`post: {responses: {"200": {description: ok}}, requestBody: {content: {a/b: {itemSchema: {type: strang}}}}}`, 1), "3.2.0", "3.1.0", 1, nil},
+		{"itemSchema before an encoding that applies", `
+paths: {/a: {post: {summary: s, responses: {"200": {description: ok}}, requestBody: {content: {multipart/mixed: {
+  itemSchema: {type: strang}, encoding: {p: {headers: {X: {}}}}}}}}}}
+`, "3.2.0", "3.1.0", 2, []string{"paths./a.post.requestBody.content.multipart/mixed.encoding.p.headers.X"}},
+		{"query of a callback", strings.Replace(callback, "%s", "query: "+operation, 1), "3.2.0", "3.1.0", 3, nil},
+		{"additionalOperations of a callback", strings.Replace(callback, "%s", "additionalOperations: {PURGE: "+operation+"}", 1), "3.2.0", "3.1.0", 3, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			document := func(version string) string {
+				spec := "openapi: " + version + "\ninfo: {title: t, version: \"1\"}" + tt.spec
+				if !strings.Contains(spec, "\npaths:") {
+					spec += "paths: {}\n"
+				}
+				return spec
+			}
+			assert.Len(t, errorsAt(t, document(tt.since)), tt.errors)
+			var lacking []string
+			for path, message := range errorsAt(t, document(tt.lacking)) {
+				if !strings.Contains(message, "introduced in OpenAPI 3.2.0") && !strings.Contains(message, "only supported in OAS 3.1.0") {
+					lacking = append(lacking, path)
+				}
+			}
+			assert.Equal(t, tt.others, lacking)
+		})
+	}
+}
+
+// A path item two callbacks share is held to the rules where it counts, though the
+// walk comes to it first under a field the version does not have.
+func TestPathItemSharedWithAnIgnoredCallback(t *testing.T) {
+	ok := func() *parser.Responses {
+		return &parser.Responses{Codes: map[string]*parser.Response{"200": {Description: "ok"}}}
+	}
+	for range 50 {
+		shared := &parser.PathItem{Parameters: []*parser.Parameter{{Name: "q", In: "query"}}}
+		result, err := New().ValidateParsed(parser.ParseResult{
+			Version: "3.1.0", OASVersion: parser.OASVersion310,
+			Document: &parser.OAS3Document{
+				OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+				Info: &parser.Info{Title: "t", Version: "1"},
+				Components: &parser.Components{Callbacks: map[string]*parser.Callback{
+					"a": {"https://h": {Query: &parser.Operation{
+						Responses: ok(), Callbacks: map[string]*parser.Callback{"c": {"https://h": shared}},
+					}}},
+					"b": {"https://h": shared},
+				}},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"components.callbacks.a.https://h.query", "components.callbacks.b.https://h.parameters[0]",
+		}, issuePaths(result.Errors))
+	}
+}
+
+// A path item that is only reached where it is ignored is walked once.
+func TestPathItemSharedByIgnoredCallbacks(t *testing.T) {
+	shared := &parser.PathItem{Parameters: []*parser.Parameter{{
+		Name: "q", In: "query", Schema: &parser.Schema{Discriminator: &parser.Discriminator{PropertyName: "p", StringForm: true}},
+	}}}
+	result, err := New().ValidateParsed(parser.ParseResult{
+		Version: "3.1.0", OASVersion: parser.OASVersion310,
+		Document: &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+			Info: &parser.Info{Title: "t", Version: "1"},
+			Components: &parser.Components{Callbacks: map[string]*parser.Callback{
+				"a": {"https://h": {Query: &parser.Operation{
+					Responses: &parser.Responses{Codes: map[string]*parser.Response{"200": {Description: "ok"}}},
+					Callbacks: map[string]*parser.Callback{"c": {"https://h": shared}, "d": {"https://h": shared}},
+				}}},
+			}},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"components.callbacks.a.https://h.query",
+		"components.callbacks.a.https://h.query.callbacks.c.https://h.parameters[0].schema",
+	}, issuePaths(result.Errors))
+}
+
+// What a Validator found ignored in one document does not carry into the next.
+func TestValidatorForgetsWhatWasIgnored(t *testing.T) {
+	const header = "\ninfo: {title: t, version: \"1\"}\n"
+	const counted = "openapi: 3.0.3" + header + `
+paths: {/a: {post: {summary: s, requestBody: {content: {a/b: {schema: {$ref: '#/components/schemas/A', type: "null"}}}}, responses: {"200": {}}}}}
+components: {schemas: {A: {type: object}}}
+`
+	want := validateSpec(t, counted)
+	require.Equal(t, []string{
+		"paths./a.post.requestBody.content.a/b.schema", "paths./a.post.responses.200",
+	}, issuePaths(want.Errors))
+
+	for name, spec := range map[string]string{
+		"components.pathItems at 3.0":  "openapi: 3.0.3" + header + "paths: {}\ncomponents: {pathItems: {P: {parameters: [{name: q, in: query}]}}}\n",
+		"webhooks at 3.0":              "openapi: 3.0.3" + header + "paths: {}\nwebhooks: {w: {parameters: [{name: q, in: query}]}}\n",
+		"components.mediaTypes at 3.1": "openapi: 3.1.0" + header + "components: {mediaTypes: {M: {itemSchema: {type: strang}}}}\n",
+		"OAS 2.0 response schema":      "swagger: \"2.0\"" + header + "paths: {}\nresponses: {R: {description: ok, schema: {type: object}}}\n",
+		"callback body":                callbackBody("3.0.3", "get", `{content: {a/b: {schema: {type: strang}}}}`),
+		"callback body that counts":    callbackBody("3.0.3", "post", `{content: {a/b: {schema: {type: string}}}}`),
+		"callback query at 3.1": "openapi: 3.1.0" + header + `components: {callbacks: {c: {https://h: {
+  query: {responses: {"200": {description: ok}}}, additionalOperations: {PURGE: {responses: {"200": {description: ok}}}}}}}}
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := New()
+			for i, document := range []string{spec, counted} {
+				parsed, err := parser.New().ParseBytes([]byte(document))
+				require.NoError(t, err)
+				result, err := v.ValidateParsed(*parsed)
+				require.NoError(t, err)
+				if i == 1 {
+					assert.Equal(t, want.Errors, result.Errors)
+				}
+			}
+		})
+	}
 }
