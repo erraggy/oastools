@@ -783,6 +783,10 @@ func TestVersionGatesTreatUnrecognizedVersionsAsInScope(t *testing.T) {
 		assert.True(t, emptyServerEnumApplies(unrecognized))
 	})
 
+	t.Run("an encoding applies outside a request body", func(t *testing.T) {
+		assert.True(t, (&Validator{oasVersion: unrecognized}).encodesAnyContent())
+	})
+
 	t.Run("allowReserved on a parameter uses the newest table", func(t *testing.T) {
 		// The permitted set widened in 3.2, so "in scope" means the 3.2 table
 		// rather than 3.1's narrower one.

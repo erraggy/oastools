@@ -21,16 +21,10 @@ func headerIgnoreRulesApply(version parser.OASVersion) bool {
 	return !version.IsValid() || version >= parser.OASVersion300
 }
 
-// isIgnoredHeaderParam reports whether param is a header parameter that SHALL be
-// ignored.
-func (v *Validator) isIgnoredHeaderParam(param *parser.Parameter) bool {
-	return param.In == parser.ParamInHeader && headerIgnoreRulesApply(v.oasVersion) && httputil.IsIgnoredHeaderParam(param.Name)
-}
-
-// isIgnoredHeaderField reports whether an entry of this name in a Response
-// Object's or an Encoding Object's headers map SHALL be ignored.
-func (v *Validator) isIgnoredHeaderField(name string) bool {
-	return headerIgnoreRulesApply(v.oasVersion) && httputil.IsIgnoredHeaderField(name)
+// isIgnoredHeaderParam reports whether an OAS 3.x parameter is a header parameter
+// that SHALL be ignored.
+func isIgnoredHeaderParam(param *parser.Parameter) bool {
+	return param.In == parser.ParamInHeader && httputil.IsIgnoredHeaderParam(param.Name)
 }
 
 // reportIgnoredHeaderParam warns that a header parameter named Accept,

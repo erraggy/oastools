@@ -272,7 +272,7 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 	if param == nil {
 		return
 	}
-	defer v.leaveIgnored(v.enterIgnored(v.isReference(param.Ref, path) || v.isIgnoredHeaderParam(param)))
+	defer v.leaveIgnored(v.enterIgnored(v.isReference(param.Ref, path) || isIgnoredHeaderParam(param)))
 	// Hooked here rather than at each call site so these rules inherit the
 	// structural reachability this traversal exists to provide: a parameter is
 	// a parameter wherever it occurs.
@@ -302,7 +302,7 @@ func (v *Validator) validateHeaderMapSchemas(headers map[string]*parser.Header, 
 	for name, header := range headers {
 		headerPath := path + ".headers." + name
 		v.validateHeaderName(name, headerPath, "headers", result)
-		outer := v.enterIgnored(v.isIgnoredHeaderField(name))
+		outer := v.enterIgnored(httputil.IsIgnoredHeaderField(name))
 		v.validateHeaderSchemas(header, headerPath, result)
 		v.leaveIgnored(outer)
 	}
