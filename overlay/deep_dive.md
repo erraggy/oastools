@@ -89,7 +89,7 @@ Given a typed parser document, each number of it has one of these types in `Appl
 | Whole number between -2^53 and 2^53 the parser holds as a `float64` | `int`, or `int64` where `int` is too short for it |
 | Any other number, and negative zero | `float64` |
 
-So YAML output spells `maximum: 1000000` and `example: 1000000.0`, which the parser holds as a `float64`, `1000000` and not `1e+06`. A larger one stays the `float64` it is, since the digits JSON writes for a `float64` can be those of another integer: 1234567890123456800 for 1234567890123456768.
+So YAML output spells `maximum: 1000000` and `example: 1000000.0`, which the parser holds as a `float64`, `1000000` and not `1e+06`. A larger one stays the `float64` it is, since the digits JSON writes for a `float64` can be those of another integer: 1234567890123456800 for 1234567890123456768. In a document built in Go, an integer with such digits that a type declared outside the `parser` package holds is a `float64` too.
 
 A number in an update is read as the parser reads a YAML one: an integer from -2^63 to below 2^64, written with no fraction and no exponent, keeps every digit, and any other number is a `float64`:
 
@@ -101,7 +101,7 @@ actions:
       maximum: 1000000.0          # written 1e+06 in YAML output
 ```
 
-A filter compares an integer exactly, and a `float64` with the one nearest to the number the filter names. The parser holds an integer of a JSON document as a `float64` in an extension and in a value such as `example`, `default` or `enum`, so a filter there finds the number the document writes, and with it any other integer that has the same nearest `float64`:
+A filter compares an integer exactly, and a `float64` with the one nearest to the number the filter names. The parser holds a `maximum`, `minimum` or `multipleOf` as a `float64`, and in a JSON document also an integer in an extension or in a value such as `example`, `default` or `enum`, so a filter there finds the number the document writes, and with it any other integer that has the same nearest `float64`:
 
 ```json
 "x-tenants": [

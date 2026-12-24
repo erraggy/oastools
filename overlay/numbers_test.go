@@ -409,6 +409,108 @@ func TestOverlayReadsLargeFloatsOfADocumentBuiltInGo(t *testing.T) {
 	assert.Equal(t, []float64{float}, floats)
 }
 
+// price and amount are types a caller may put into a document.
+type (
+	price struct {
+		Limit float64 `json:"limit"`
+	}
+	amount float64
+)
+
+// A number held by a type declared outside the parser package stays a float64
+// where JSON writes the same digits for a float64, so the filter of a second
+// overlay finds it.
+func TestOverlayKeepsALargeFloatOfACallerTypeAFloat(t *testing.T) {
+	const float = float64(1234567890123456789)
+	type embedded struct{ Limit float64 }
+	tests := []struct {
+		name   string
+		value  any
+		filter string
+		want   any
+	}{
+		{"a struct", price{float}, "$.info[?(@.limit == 1234567890123456789)]", map[string]any{"limit": float}},
+		{"a pointer to a struct", &price{float}, "$.info[?(@.limit == 1234567890123456789)]", map[string]any{"limit": float}},
+		{"a float", map[string]any{"limit": amount(float)}, "$.info[?(@.limit == 1234567890123456789)]", map[string]any{"limit": float}},
+		{
+			"an anonymous struct with an unexported field",
+			struct {
+				Limit float64
+				inner int
+			}{float, 1},
+			"$.info[?(@.Limit == 1234567890123456789)]", map[string]any{"Limit": float},
+		},
+		{
+			"an anonymous struct embedding an unexported one",
+			struct{ embedded }{embedded{float}},
+			"$.info[?(@.Limit == 1234567890123456789)]", map[string]any{"Limit": float},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: &parser.OAS3Document{
+				OpenAPI: "3.0.3",
+				Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-value": tt.value}},
+				Paths:   parser.Paths{},
+			}}, describeInfo())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, requireMember(t, requireMember(t, applied.Document, "info"), "x-value"))
+
+			second := describeInfo()
+			second.Actions = []Action{{Target: tt.filter, Remove: true}}
+			filtered, err := NewApplier().ApplyParsed(applied.ToParseResult(), second)
+			require.NoError(t, err)
+			assert.NotContains(t, requireMember(t, filtered.Document, "info"), "x-value")
+		})
+	}
+}
+
+// Every Go integer type of a document built in Go is read as the integer it is.
+func TestOverlayReadsLargeIntegersOfADocumentBuiltInGo(t *testing.T) {
+	const integer = 1234567890123456800
+	integers := []int64{integer, -integer, 1 << 53, -1 << 53}
+	unsigned := uint64(12345678901234567000)
+	array := [1]int64{integer}
+	applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info: &parser.Info{Title: "t", Version: "1", Extra: map[string]any{
+			"x-shared": []any{integers[:1], integers, &integers[0], &unsigned, &unsigned, &array, &array[0]},
+		}},
+		Paths: parser.Paths{},
+	}}, describeInfo())
+	require.NoError(t, err)
+	info := requireMember(t, applied.Document, "info")
+	want := []any{numberOfSize(integer), numberOfSize(-integer), numberOfSize(1 << 53), numberOfSize(-1 << 53)}
+	assert.Equal(t, []any{want[:1], want, want[0], unsigned, unsigned, want[:1], want[0]}, requireMember(t, info, "x-shared"))
+	assert.Equal(t, []int64{integer, -integer, 1 << 53, -1 << 53}, integers, "the document given is changed")
+	assert.Equal(t, uint64(12345678901234567000), unsigned, "the document given is changed")
+}
+
+// shrinking writes a shorter list each time it is written.
+type shrinking struct{ writes int }
+
+func (s *shrinking) MarshalJSON() ([]byte, error) {
+	s.writes++
+	if s.writes > 1 {
+		return []byte("[]"), nil
+	}
+	return []byte("[1234567890123456800]"), nil
+}
+
+// A type that writes something else the second time does not end the call.
+func TestOverlayOnAValueWrittenDifferentlyTheSecondTime(t *testing.T) {
+	value := &shrinking{}
+	applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-value": value}},
+		Paths:   parser.Paths{},
+	}}, describeInfo())
+	require.NoError(t, err)
+	assert.Equal(t, 2, value.writes)
+	assert.Equal(t, []any{float64(1234567890123456800)},
+		requireMember(t, requireMember(t, applied.Document, "info"), "x-value"))
+}
+
 // linked reaches itself by a field JSON leaves out.
 type linked struct {
 	Limit float64 `json:"limit"`
@@ -418,39 +520,99 @@ type linked struct {
 const unwrittenCycleEnv = "OASTOOLS_TEST_UNWRITTEN_CYCLE"
 
 // A value that reaches itself where JSON does not look is written, so it is
-// applied to as well. It runs in its own process, since passing the stack limit
-// ends the process.
+// applied to as well. Each case runs in its own process, since passing the stack
+// limit ends the process.
 func TestOverlayOnAnUnwrittenCycleEnds(t *testing.T) {
-	if os.Getenv(unwrittenCycleEnv) == "" {
-		self, err := os.Executable()
-		require.NoError(t, err)
-		cmd := exec.Command(self, "-test.run=^TestOverlayOnAnUnwrittenCycleEnds$", "-test.v", "-test.timeout=30s")
-		cmd.Env = append(os.Environ(), unwrittenCycleEnv+"=1")
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "%.2000s", out)
-		assert.Contains(t, string(out), "--- PASS: TestOverlayOnAnUnwrittenCycleEnds")
-		return
+	written := true
+	booleanForm := func(hold func(s *parser.Schema)) map[string]*parser.Schema {
+		s := &parser.Schema{BoolForm: &written}
+		hold(s)
+		return map[string]*parser.Schema{"A": s}
 	}
-	debug.SetMaxStack(1 << 20)
-	go func() {
-		for range time.Tick(10 * time.Millisecond) {
-			var stats runtime.MemStats
-			if runtime.ReadMemStats(&stats); stats.HeapAlloc > 256<<20 {
-				panic("the heap passed 256 MB")
+	openAPI := func(schemas map[string]*parser.Schema, extra map[string]any) any {
+		return &parser.OAS3Document{
+			OpenAPI:    "3.1.0",
+			Info:       &parser.Info{Title: "t", Version: "1", Extra: extra},
+			Paths:      parser.Paths{},
+			Components: &parser.Components{Schemas: schemas},
+		}
+	}
+	number := map[string]any{"x-n": float64(1234567890123456800)}
+	tests := []struct {
+		name     string
+		document func() any
+	}{
+		{"a type of another package", func() any {
+			loop := &linked{Limit: 1234567890123456800}
+			loop.Self = loop
+			return openAPI(nil, map[string]any{"x-linked": loop})
+		}},
+		{"a boolean schema by a pointer", func() any {
+			return openAPI(booleanForm(func(s *parser.Schema) { s.Not = s }), number)
+		}},
+		{"a boolean schema by a list", func() any {
+			return openAPI(booleanForm(func(s *parser.Schema) {
+				list := []any{nil}
+				list[0] = list
+				s.Enum = list
+			}), number)
+		}},
+		{"a boolean schema by a map", func() any {
+			return openAPI(booleanForm(func(s *parser.Schema) {
+				s.Properties = map[string]*parser.Schema{"self": s}
+			}), number)
+		}},
+		{"a discriminator written as a string", func() any {
+			loop := map[string]any{}
+			loop["self"] = loop
+			return &parser.OAS2Document{
+				Swagger: "2.0",
+				Info:    &parser.Info{Title: "t", Version: "1", Extra: number},
+				Paths:   parser.Paths{},
+				Definitions: map[string]*parser.Schema{
+					"A": {Discriminator: &parser.Discriminator{PropertyName: "k", StringForm: true, Extra: loop}},
+				},
+			}
+		}},
+		{"boolean schemas shared at every level", func() any {
+			shared := &parser.Schema{}
+			for range 60 {
+				shared = &parser.Schema{AllOf: []*parser.Schema{shared, shared}}
+			}
+			return openAPI(booleanForm(func(s *parser.Schema) { s.Not = shared }), number)
+		}},
+	}
+
+	if name := os.Getenv(unwrittenCycleEnv); name != "" {
+		debug.SetMaxStack(1 << 20)
+		go func() {
+			for range time.Tick(10 * time.Millisecond) {
+				var stats runtime.MemStats
+				if runtime.ReadMemStats(&stats); stats.HeapAlloc > 256<<20 {
+					panic("the heap passed 256 MB")
+				}
+			}
+		}()
+		for _, tt := range tests {
+			if tt.name == name {
+				_, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: tt.document()}, describeInfo())
+				require.NoError(t, err)
+				t.Log("applied: " + name)
 			}
 		}
-	}()
-
-	loop := &linked{Limit: 1234567890123456800}
-	loop.Self = loop
-	applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: &parser.OAS3Document{
-		OpenAPI: "3.0.3",
-		Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-linked": loop}},
-		Paths:   parser.Paths{},
-	}}, describeInfo())
-	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"limit": numberOfSize(1234567890123456800)},
-		requireMember(t, requireMember(t, applied.Document, "info"), "x-linked"))
+		return
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			self, err := os.Executable()
+			require.NoError(t, err)
+			cmd := exec.Command(self, "-test.run=^TestOverlayOnAnUnwrittenCycleEnds$", "-test.v", "-test.timeout=30s")
+			cmd.Env = append(os.Environ(), unwrittenCycleEnv+"="+tt.name)
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "%.2000s", out)
+			assert.Contains(t, string(out), "applied: "+tt.name)
+		})
+	}
 }
 
 // A document holding numbers no float64 can hold is refused, and the refusal

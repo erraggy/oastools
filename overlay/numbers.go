@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"strconv"
+	"unsafe"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -37,9 +38,9 @@ func typedDocToMap(doc any) (map[string]any, error) {
 	}
 
 	// A number left over is a float64 or an integer written with the same digits.
-	// Written again with every float replaced, the document has other digits where
-	// it holds a float and the same where it holds an integer.
-	data, err = json.Marshal(replaceFloats(reflect.ValueOf(doc)).Interface())
+	// Written again with every large integer replaced, the document has the
+	// replacement where it holds an integer.
+	data, err = json.Marshal(make(integerReplacer).replace(reflect.ValueOf(doc)).Interface())
 	if err != nil {
 		return nil, err
 	}
@@ -103,8 +104,9 @@ func readNumbers(v any) (complete, ok bool) {
 }
 
 // readAmbiguousNumbers replaces each json.Number readNumbers left in v. replaced
-// is the value at the same place in the document written with its floats replaced:
-// a number with the same digits there is an integer, and any other is a float64.
+// is the value at the same place in the document written with its large integers
+// replaced: a number that is integerReplacement there is an integer, and any other
+// is a float64.
 func readAmbiguousNumbers(v, replaced any) {
 	read := func(member, other any) any {
 		number, ok := member.(json.Number)
@@ -112,7 +114,7 @@ func readAmbiguousNumbers(v, replaced any) {
 			readAmbiguousNumbers(member, other)
 			return member
 		}
-		if other == member {
+		if other == json.Number(integerReplacement) {
 			integer, _ := numberValue(number.String())
 			return integer
 		}
@@ -179,60 +181,98 @@ func ambiguous(value any, digits string) bool {
 	return err == nil && math.Abs(f) >= exactFloatLimit && strconv.FormatFloat(f, 'f', -1, 64) == digits
 }
 
-// floatReplacement is written by JSON with a fraction, as no integer is.
-const floatReplacement = 0.5
+// integerReplacement is written for each large integer. It is not ambiguous, so a
+// number left over never has these digits itself.
+const integerReplacement = "1"
 
 // parserPackage is the import path of the types a parsed document is made of.
 var parserPackage = reflect.TypeFor[parser.Schema]().PkgPath()
 
-// replaceFloats returns v with floatReplacement for each float it holds, at any
-// depth. It changes nothing v holds. A value of a type declared outside the
-// parser package, which only a document built in Go can hold, is returned as it
-// is: it may write its own JSON, and may reach itself by a field JSON leaves out.
-func replaceFloats(v reflect.Value) reflect.Value {
-	if pkg := v.Type().PkgPath(); pkg != "" && pkg != parserPackage {
+// integerReplacer copies a document with integerReplacement for each integer whose
+// digits may be ambiguous. It holds the copy of each pointer, map and slice met so
+// far, so that each is copied once: a document may share one value among many
+// places, and may reach itself by a field its JSON leaves out.
+type integerReplacer map[reference]reflect.Value
+
+// reference identifies a pointer, map or slice. The type is part of it since a
+// struct and its first field have one address, and the length since a slice and
+// the start of it do.
+type reference struct {
+	typ     reflect.Type
+	address unsafe.Pointer
+	length  int
+}
+
+// replace returns v with every large integer it holds replaced, at any depth. It
+// changes nothing v holds. A value of a type declared outside the parser package,
+// or a pointer to one, is returned as it is, since it may write its own JSON: an
+// ambiguous number in it is read as a float64.
+func (r integerReplacer) replace(v reflect.Value) reflect.Value {
+	typ := v.Type()
+	if typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	if pkg := typ.PkgPath(); pkg != "" && pkg != parserPackage {
 		return v
 	}
+	var ref reference
 	switch v.Kind() {
 	case reflect.Interface, reflect.Pointer, reflect.Map, reflect.Slice:
 		// Most fields of a schema are nil, and copying one would allocate.
 		if v.IsNil() {
 			return v
 		}
+		if v.Kind() == reflect.Interface {
+			return r.replace(v.Elem())
+		}
+		ref = reference{typ: v.Type(), address: v.UnsafePointer()}
+		if v.Kind() == reflect.Slice {
+			ref.length = v.Len()
+		}
+		if out, met := r[ref]; met {
+			return out
+		}
 	}
 	switch v.Kind() {
-	case reflect.Float32, reflect.Float64:
-		return reflect.ValueOf(floatReplacement).Convert(v.Type())
-	case reflect.Interface:
-		return replaceFloats(v.Elem())
+	case reflect.Int, reflect.Int64:
+		if n := v.Int(); n <= -exactFloatLimit || n >= exactFloatLimit {
+			return reflect.ValueOf(1).Convert(v.Type())
+		}
+	case reflect.Uint, reflect.Uint64:
+		if v.Uint() >= exactFloatLimit {
+			return reflect.ValueOf(1).Convert(v.Type())
+		}
 	case reflect.Pointer:
 		out := reflect.New(v.Type().Elem())
-		out.Elem().Set(replaceFloats(v.Elem()))
+		r[ref] = out
+		out.Elem().Set(r.replace(v.Elem()))
 		return out
 	case reflect.Struct:
 		out := reflect.New(v.Type()).Elem()
-		out.Set(v)
 		for i := range v.NumField() {
 			if v.Type().Field(i).IsExported() {
-				out.Field(i).Set(replaceFloats(v.Field(i)))
+				out.Field(i).Set(r.replace(v.Field(i)))
 			}
 		}
 		return out
 	case reflect.Map:
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
+		r[ref] = out
 		for iter := v.MapRange(); iter.Next(); {
-			out.SetMapIndex(iter.Key(), replaceFloats(iter.Value()))
+			out.SetMapIndex(iter.Key(), r.replace(iter.Value()))
 		}
 		return out
-	case reflect.Slice, reflect.Array:
-		var out reflect.Value
-		if v.Kind() == reflect.Slice {
-			out = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		} else {
-			out = reflect.New(v.Type()).Elem()
-		}
+	case reflect.Slice:
+		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		r[ref] = out
 		for i := range v.Len() {
-			out.Index(i).Set(replaceFloats(v.Index(i)))
+			out.Index(i).Set(r.replace(v.Index(i)))
+		}
+		return out
+	case reflect.Array:
+		out := reflect.New(v.Type()).Elem()
+		for i := range v.Len() {
+			out.Index(i).Set(r.replace(v.Index(i)))
 		}
 		return out
 	}

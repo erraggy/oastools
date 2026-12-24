@@ -160,7 +160,9 @@
 // that the parser holds as a float64, such as `maximum: 1000000` or `example:
 // 1000000.0`, unless it is negative zero, and YAML output spells it 1000000 and
 // not 1e+06. Any other number of the document stays the float64 the parser holds.
-// A map[string]any document keeps the types it holds.
+// In a document built in Go, an integer of 2^53 or more held by a type declared
+// outside the parser package is a float64 when JSON writes a float64 with the same
+// digits. A map[string]any document keeps the types it holds.
 //
 // A number in an update is read as the parser reads a YAML one: an integer from
 // -2^63 to below 2^64, written with no fraction and no exponent, keeps every
@@ -168,10 +170,10 @@
 // is spelled 1e+06 in YAML output.
 //
 // A filter compares an integer exactly, and a float64 with the one nearest to the
-// number the filter names. The parser holds an integer of a JSON document as a
-// float64 in an extension and in a value such as example, default or enum, so a
-// filter there finds the number the document writes, and with it any other integer
-// that has the same nearest float64:
+// number the filter names. The parser holds a maximum, minimum or multipleOf as a
+// float64, and in a JSON document also an integer in an extension or in a value
+// such as example, default or enum, so a filter there finds the number the document
+// writes, and with it any other integer that has the same nearest float64:
 //
 //	"x-tenants": [
 //	  {"id": 9007199254740992},
