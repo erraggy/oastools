@@ -19,6 +19,9 @@ func (v *Validator) validateOAS3(doc *parser.OAS3Document, result *ValidationRes
 	// Validate required fields in info object
 	v.validateOAS3Info(doc, result, baseURL)
 
+	// Validate tags
+	v.validateTags(doc.Tags, result, baseURL)
+
 	// Validate the URI references the OpenAPI Object itself holds
 	v.validateOAS3RootURIs(doc, result, baseURL)
 
