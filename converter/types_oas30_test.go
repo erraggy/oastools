@@ -447,6 +447,27 @@ func TestTypesWrittenForOAS30(t *testing.T) {
 			issues: []string{"info||'nullable: true' dropped, since the schema admits null without it"},
 		},
 		{
+			name:   "nullable beside an allOf that refuses null",
+			source: `{nullable: true, allOf: [{type: string}]}`,
+			want:   `{allOf: [{type: string}]}`,
+			issues: []string{"warning||'nullable: true' dropped, where it had no effect"},
+		},
+		{
+			name:   "nullable beside a oneOf that refuses null",
+			source: `{nullable: true, oneOf: [{type: string}, {type: integer}]}`,
+			want:   `{oneOf: [{type: string}, {type: integer}]}`,
+			issues: []string{"warning||'nullable: true' dropped, where it had no effect"},
+		},
+		{
+			name:   "nullable beside an anyOf with a null member",
+			source: `{nullable: true, anyOf: [{type: string}, {type: "null"}]}`,
+			want:   `{type: string, nullable: true}`,
+			issues: []string{
+				"info||'anyOf' of a schema and null replaced by that schema with 'nullable: true'",
+				"info||'nullable: true' dropped, since the schema admits null without it",
+			},
+		},
+		{
 			name:   "an array with no items or null",
 			source: `{type: [array, "null"]}`,
 			want:   `{type: array, items: {}, nullable: true}`,
@@ -553,6 +574,51 @@ func TestNullMemberBesideASchemaOAS31Refuses(t *testing.T) {
 			require.Len(t, members, 2)
 			assert.False(t, members[0].Nullable)
 			assert.Equal(t, []any{nil}, members[1].Enum)
+		})
+	}
+}
+
+// OAS 3.0 has no const, so a null that one refuses in the source is not written
+// as admitted: a reader that passes over the const would accept it.
+func TestNullThatAConstRefusesForOAS30(t *testing.T) {
+	const (
+		draft04 = "$schema: 'http://json-schema.org/draft-04/schema#', "
+		unknown = "$schema: 'https://example.com/d', "
+		removed = "info||'null' in 'type' removed, with no 'nullable: true' written, since 'const' is not null and refuses null"
+		written = "info||'null' in 'type' replaced by 'nullable: true'"
+		member  = "info||Null member of '%s' removed, since 'const' is not null and refuses null"
+	)
+	tests := []struct {
+		name, body, want string
+		issues           []string
+	}{
+		{"one type", `{type: [string, "null"], const: a}`, `{type: string, const: a}`, []string{removed}},
+		{"several types", `{type: [string, integer, "null"], const: a}`, `{const: a, anyOf: [{type: string}, {type: integer}]}`,
+			[]string{"info||'type' list of string, integer replaced by an 'anyOf' of one schema for each, with no 'nullable: true' written, since 'const' is not null and refuses null"}},
+		{"several types without null", `{type: [string, integer], const: a}`, `{const: a, anyOf: [{type: string}, {type: integer}]}`,
+			[]string{"info||'type' list of string, integer replaced by an 'anyOf' of one schema for each"}},
+		{"beside an anyOf", `{const: a, anyOf: [{type: string}, {type: "null"}]}`, `{const: a, anyOf: [{type: string}]}`,
+			[]string{fmt.Sprintf(member, "anyOf")}},
+		{"beside a oneOf of a $ref", `{const: a, oneOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}`, `{const: a, oneOf: [{$ref: '#/components/schemas/Owner'}]}`,
+			[]string{fmt.Sprintf(member, "oneOf")}},
+		{"beside an anyOf of null alone", `{const: a, anyOf: [{type: "null"}]}`, `{const: a, anyOf: [{enum: [null]}]}`,
+			[]string{"info|.anyOf[0]|'type' of null replaced by 'enum: [null]'"}},
+		{"on a member of a oneOf, which null then matches once", `{oneOf: [{type: [string, "null"], const: a}, {type: "null"}]}`,
+			`{oneOf: [{type: string, const: a}, {enum: [null]}]}`,
+			[]string{strings.Replace(removed, "||", "|.oneOf[0]|", 1), "info|.oneOf[1]|'type' of null replaced by 'enum: [null]'"}},
+		{"a dialect without const", `{` + draft04 + `type: [string, "null"], const: a}`, `{` + draft04 + `type: string, nullable: true, const: a}`, []string{written}},
+		{"a dialect that is not known", `{` + unknown + `type: [string, "null"], const: a}`, `{` + unknown + `type: string, nullable: true, const: a}`, []string{written}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want, err := parser.ParseWithOptions(parser.WithBytes([]byte(typesSpec("3.0.3", tt.want))))
+			require.NoError(t, err)
+			result := convertSpecText(t, typesSpec("3.1.0", tt.body), "3.0.3")
+			requireValidOutput(t, result)
+			wantDoc, _ := want.OAS3Document()
+			gotDoc, _ := result.Document.(*parser.OAS3Document)
+			assert.Equal(t, documentText(t, wantDoc.Components.Schemas["S"]), documentText(t, gotDoc.Components.Schemas["S"]))
+			assert.ElementsMatch(t, tt.issues, issuesBelow(result, "components.schemas.S"))
 		})
 	}
 }
@@ -906,6 +972,7 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 		{"nested", `{properties: {p: {type: [string, array], unevaluatedItems: false}}}`, []string{".properties.p"}},
 		{"the array in an allOf", `{unevaluatedItems: false, allOf: [{type: [string, array]}]}`, []string{""}},
 		{"the array in a oneOf", `{unevaluatedItems: false, oneOf: [{type: [string, array]}]}`, []string{""}},
+		{"the array in an if", `{unevaluatedItems: false, if: {type: [string, array]}}`, []string{""}},
 		{"the array in a then", `{unevaluatedItems: false, if: {minItems: 1}, then: {type: [string, array]}}`, []string{""}},
 		{"the array in an else", `{unevaluatedItems: false, if: {type: string}, else: {type: [array, "null"]}}`, []string{""}},
 		{"the array in a dependentSchemas", `{unevaluatedItems: false, dependentSchemas: {a: {type: [string, array]}}}`, []string{""}},
@@ -947,6 +1014,8 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 		})
 	}
 
+	assert.False(t, unevaluatedItemsApply(&parser.Schema{UnevaluatedItems: (*parser.Schema)(nil)}), "a nil schema, which Go code can write")
+
 	// OAS 3.0 has no unevaluatedItems, so in a 3.0 source it refused nothing.
 	result := convertSpecText(t, typesSpec("3.0.0", `{type: [string, array], unevaluatedItems: false}`), "3.0.3")
 	assert.NotContains(t, issueText(result), "unevaluatedItems")
@@ -962,7 +1031,7 @@ func TestLongTypeListForOAS30(t *testing.T) {
 	}
 	c, result := New(), &ConversionResult{TargetVersion: "3.0.3", TargetOASVersion: parser.OASVersion303}
 	s := &parser.Schema{Type: names}
-	c.typeForOAS30(s, nil, result, "S")
+	c.typeForOAS30(s, false, nil, result, "S")
 	require.Len(t, s.AnyOf, distinct)
 	for i, branch := range s.AnyOf {
 		require.Equal(t, names[i], branch.Type)
@@ -1195,6 +1264,19 @@ func TestOneOfWithNullWrittenForOAS2(t *testing.T) {
 			`{"oneOf":[{"allOf":[{"$ref":"#/definitions/Maybe"}]},{"type":"null"}]}`, []string{unsure}},
 		{"beside a longer anyOf that admits null", "3.1.0", `{oneOf: [{type: string}, {type: "null"}], anyOf: [{minLength: 2}, {type: integer}, {type: "null"}]}`,
 			`{"allOf":[{"type":"string"}],"anyOf":[{"minLength":2},{"type":"integer"},{"type":"null"}],"x-nullable":true}`, []string{written}},
+		{"a component admitting null, beside a type refusing it", "3.1.0", `{type: object, oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
+			`{"type":"object","oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`, nil},
+		{"a component admitting null, beside an enum refusing it", "3.1.0", `{enum: [a], oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
+			`{"enum":["a"],"oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`, nil},
+		{"a component admitting null, beside a const refusing it", "3.1.0", `{const: a, oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
+			`{"const":"a","oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`, nil},
+		{"a component admitting null, beside a type refusing it at 3.0", "3.0.3", `{type: object, oneOf: [{allOf: [{$ref: '#/components/schemas/Maybe'}]}, {enum: [null]}]}`,
+			`{"type":"object","oneOf":[{"allOf":[{"$ref":"#/definitions/Maybe"}]},{"enum":[null]}]}`, nil},
+		{"a component admitting null, beside an allOf", "3.1.0", `{allOf: [{minLength: 1}], oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
+			`{"allOf":[{"minLength":1}],"oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`, []string{kept}},
+		{"a component admitting null, in a dialect that is not known", "3.1.0", `{$schema: 'https://example.com/d', oneOf: [{$ref: '#/components/schemas/Maybe'}, {type: "null"}]}`,
+			`{"$schema":"https://example.com/d","oneOf":[{"$ref":"#/definitions/Maybe"},{"type":"null"}]}`,
+			[]string{"warning||Keywords for null left as written: the converter does not know the dialect 'https://example.com/d', so it cannot tell whether null is admitted"}},
 		{"beside an allOf", "3.1.0", `{allOf: [{minLength: 1}], oneOf: [{type: string}, {type: "null"}]}`,
 			`{"allOf":[{"minLength":1}],"oneOf":[{"type":"string"},{"type":"null"}]}`, []string{kept}},
 	}
@@ -1233,6 +1315,11 @@ func TestNamedNullMemberReportedForOAS2(t *testing.T) {
 					assert.Contains(t, issue.Context, "to let the '"+keyword+"' become 'x-nullable'")
 				}
 			}
+
+			// Beside a type that refuses null the null member admits nothing.
+			result, _ = convertMovedRef(t, typesSpec("3.1.0", `{type: string, `+keyword+`: [{minLength: 1}, {type: "null"}]}
+    Use: {type: object, properties: {p: {$ref: '#/components/schemas/S/`+keyword+`/1'}}}`), "2.0")
+			assert.Empty(t, issuesBelow(result, "components.schemas.S"))
 
 			// Whether the dialect admits null is not known, and is all that is said.
 			result, _ = convertMovedRef(t, typesSpec("3.1.0", `{$schema: 'https://example.com/d', `+keyword+`: [{type: string}, {type: "null"}]}

@@ -36,7 +36,8 @@ func holdsTypeForOAS30(s *parser.Schema, source parser.OASVersion) bool {
 //
 // Where the source is not OAS 3.0, which alone has nullable, it drops one from
 // each of them, since the output would give it a meaning. That is a warning, but
-// for a schema that admits null without it, which does so in the output too. In
+// for a schema whose own keywords, as [schemautil.ReadNull] reads them, admit null
+// without it, and do so in the output too. In
 // an OAS 2.0 source it leaves one beside a boolean x-nullable to nullFromExtension,
 // which reads the two together.
 func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) []placedSchema {
@@ -70,7 +71,7 @@ func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, resu
 // spellTypesForOAS30 writes the type of each schema of found, deepest last, as
 // OAS 3.0 can, so that it accepts what it accepted in the source, but for an
 // array that an unevaluatedItems of holders refused.
-func (c *Converter) spellTypesForOAS30(found []placedSchema, holders unevaluatedHolders, result *ConversionResult) {
+func (c *Converter) spellTypesForOAS30(found []placedSchema, held schemaSurvey, holders unevaluatedHolders, result *ConversionResult) {
 	fromOAS31 := c.isOAS31OrLater(result.SourceOASVersion)
 	// The members admitting only null, which the schema holding them spells.
 	nullMembers := make(map[*parser.Schema]bool)
@@ -89,13 +90,26 @@ func (c *Converter) spellTypesForOAS30(found []placedSchema, holders unevaluated
 		if nullMembers[p.schema] {
 			continue
 		}
+		constRefuses := c.constRefusesNull(p.schema, held, result)
 		if fromOAS31 {
-			c.nullMemberForOAS30(p.schema, "anyOf", holders, result, p.at)
-			c.nullMemberForOAS30(p.schema, "oneOf", holders, result, p.at)
+			c.nullMemberForOAS30(p.schema, "anyOf", constRefuses, holders, result, p.at)
+			c.nullMemberForOAS30(p.schema, "oneOf", constRefuses, holders, result, p.at)
 		}
-		c.typeForOAS30(p.schema, holders, result, p.at)
+		c.typeForOAS30(p.schema, constRefuses, holders, result, p.at)
 	}
 }
+
+// constRefusesNull reports whether s has a const that refuses null in the
+// source. In a dialect that is not known it may not, so there it reports false.
+func (c *Converter) constRefusesNull(s *parser.Schema, held schemaSurvey, result *ConversionResult) bool {
+	dialect := c.dialectOf(s, held)
+	return draftOf(dialect) != draftUnknown &&
+		schemautil.ConstRefusesNull(withoutUnreadKeywords(s, dialect), result.SourceOASVersion)
+}
+
+// sinceConstRefusesNull ends the message about a null that is removed with
+// nothing in its place, since OAS 3.0 has no const to refuse it with.
+const sinceConstRefusesNull = "since 'const' is not null and refuses null"
 
 // nullMemberForOAS30 removes from the anyOf or oneOf of s, whichever keyword
 // names, a member that admits only null, and has another member admit null in its
@@ -106,8 +120,10 @@ func (c *Converter) spellTypesForOAS30(found []placedSchema, holders unevaluated
 // that has a type and nothing else to refuse null, and where that is the only
 // member left s becomes that member, unless their keywords would then mean
 // something else. Where no member can take it, as beside a $ref, the null member
-// stays, spelled by [schemautil.NullOnly] as the builder spells it.
-func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, holders unevaluatedHolders, result *ConversionResult, at string) {
+// stays, spelled by [schemautil.NullOnly] as the builder spells it. Where
+// constRefuses says that a const of s refuses null, the null member is removed
+// from beside the others and nothing admits null in its place.
+func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at string) {
 	list := &s.AnyOf
 	if keyword == "oneOf" {
 		list = &s.OneOf
@@ -116,6 +132,13 @@ func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, holders
 	kept := slices.DeleteFunc(slices.Clone(members), schemautil.IsNullOnly)
 	nulls := len(members) - len(kept)
 	if nulls == 0 {
+		return
+	}
+	if constRefuses && len(kept) > 0 {
+		*list = kept
+		c.addInfoWithContext(result, at,
+			fmt.Sprintf("Null member of '%s' removed, %s", keyword, sinceConstRefusesNull),
+			fmt.Sprintf("OAS %s has no type of null, and no 'const'", result.TargetVersion))
 		return
 	}
 
@@ -138,7 +161,7 @@ func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, holders
 	if carrier < 0 {
 		for i, m := range members {
 			if schemautil.IsNullOnly(m) {
-				c.typeForOAS30(m, holders, result, fmt.Sprintf("%s.%s[%d]", at, keyword, i))
+				c.typeForOAS30(m, false, holders, result, fmt.Sprintf("%s.%s[%d]", at, keyword, i))
 			}
 		}
 		return
@@ -232,14 +255,15 @@ func becomeMember(s *parser.Schema, list *[]*parser.Schema, member *parser.Schem
 }
 
 // typeForOAS30 writes the type of s alone as OAS 3.0 can. A nullable already on s
-// is one that applies: typesForOAS30 has dropped any that said nothing.
+// is one that applies: typesForOAS30 has dropped any that said nothing. A null
+// that a const refuses, as constRefuses says, is removed with no nullable written.
 //
 // A list of several types becomes an anyOf of one schema for each. The other
 // keywords stay on s, where each still constrains the values it is defined for
 // and no others, but for those that describe an array: OAS 3.0 requires items
 // beside `type: array`, so they go with it. An array has one written where there is
 // none, whether in a list or alone in it.
-func (c *Converter) typeForOAS30(s *parser.Schema, holders unevaluatedHolders, result *ConversionResult, at string) {
+func (c *Converter) typeForOAS30(s *parser.Schema, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at string) {
 	if name, single := s.Type.(string); s.Type == nil || single && name != "null" {
 		return
 	}
@@ -259,7 +283,7 @@ func (c *Converter) typeForOAS30(s *parser.Schema, holders unevaluatedHolders, r
 		}
 	}
 	listsNull := slices.Contains(names, "null")
-	nullable := s.Nullable || listsNull
+	nullable := s.Nullable || listsNull && !constRefuses
 	takes := "OAS %s takes the name of one type in 'type'"
 	if listsNull {
 		takes = "OAS %s takes the name of one type in 'type', and has no type of null"
@@ -284,7 +308,10 @@ func (c *Converter) typeForOAS30(s *parser.Schema, holders unevaluatedHolders, r
 			c.giveItems(s, holders, result)
 		}
 		message := fmt.Sprintf("'type' list naming %s alone replaced by that name", stringutil.CutText(types[0]))
-		if listsNull {
+		switch {
+		case listsNull && constRefuses:
+			message = "'null' in 'type' removed, with no 'nullable: true' written, " + sinceConstRefusesNull
+		case listsNull:
 			message = "'null' in 'type' replaced by 'nullable: true'"
 		}
 		c.addInfoWithContext(result, at, message, context)
@@ -300,9 +327,12 @@ func (c *Converter) typeForOAS30(s *parser.Schema, holders unevaluatedHolders, r
 			}
 		}
 		message := fmt.Sprintf("'type' list of %s replaced by an 'anyOf' of one schema for each", stringutil.JoinCut(types))
-		if nullable {
+		switch {
+		case nullable:
 			branches[0].Nullable = true
 			message += ", with 'nullable: true' on the first"
+		case listsNull:
+			message += ", with no 'nullable: true' written, " + sinceConstRefusesNull
 		}
 		s.Type, s.Nullable = nil, false
 		if len(s.AnyOf) == 0 {

@@ -53,7 +53,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	pairs := readAndWriteOnlySchemas(converted, held, path)
 	c.keywordsFromOAS2Extensions(converted, held, result, path)
 	c.reportReadOnlyAndWriteOnly(pairs, result)
-	c.spellTypesForOAS30(types, nil, result)
+	c.spellTypesForOAS30(types, held, nil, result)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
 

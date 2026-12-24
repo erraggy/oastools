@@ -36,7 +36,7 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 		// After the wrap, since OAS 3.0 ignores the pair beside a $ref left there,
 		// and before the types, which move a schema.
 		c.reportReadOnlyAndWriteOnly(readAndWriteOnlySchemas(schema, held, path), result)
-		c.spellTypesForOAS30(types, holders, result)
+		c.spellTypesForOAS30(types, held, holders, result)
 		c.fixSchemaExclusiveMinMaxForOAS30(schema, result, path)
 		prefixItemsForOAS30(c, schema, holders, result, path)
 	}

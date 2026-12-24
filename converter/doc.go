@@ -105,12 +105,14 @@
 // goes on a member that has one, and the null member stays, as in d, where none
 // can take it. OAS 3.0 requires items beside a type of array, so an array written
 // this way gets an empty one where it had none, as in g. An unevaluatedItems then
-// has no element left to refuse, which is reported as a warning.
+// has no element left to refuse, which is reported as a warning. A null that a
+// const refuses in the source is removed with no nullable written, since OAS 3.0
+// has no const to refuse it with.
 //
 // A nullable in an OAS 3.1 or later source, where it says nothing, is dropped
 // first, with a warning, since OAS 3.0 has the keyword and whoever wrote it may
-// expect null to be accepted, or with info where the schema admits null without
-// it; going to OAS 2.0, which has no such keyword, it is dropped with info. A type
+// expect null to be accepted, or with info where the schema's own type, or an
+// anyOf with a null member, admits null without it; going to OAS 2.0, which has no such keyword, it is dropped with info. A type
 // list, a type of null and a nullable in an OAS 2.0 source, which takes type from
 // JSON Schema draft 4 and has no nullable, are treated the same way. A list that
 // is empty or holds anything but strings is left as written, with a warning.
