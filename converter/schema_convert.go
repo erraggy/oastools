@@ -27,6 +27,29 @@ const (
 	fieldExclusiveMinimum      = "exclusiveMinimum"
 )
 
+// fileToBinaryString rewrites an OAS 2.0 file, a type no OAS 3.x version defines,
+// as the binary string that describes a file there. Any other schema is left alone.
+func fileToBinaryString(schema *parser.Schema) {
+	if schema.Type == typeFile {
+		schema.Type = "string"
+		schema.Format = "binary"
+	}
+}
+
+// oas2ResponseSchema returns the schema of an OAS 2.0 response with a file spelled
+// as OAS 3.x does. OAS 2.0 allows that type at the root of a response schema and
+// in no other Schema Object. A file is rewritten on a shallow copy, so the source
+// document keeps what it holds, and a type beside a $ref, which OAS 2.0 ignores,
+// is left for dropIgnoredRefSiblings.
+func oas2ResponseSchema(schema *parser.Schema) *parser.Schema {
+	if schema.Type != typeFile || schema.Ref != "" {
+		return schema
+	}
+	file := *schema
+	fileToBinaryString(&file)
+	return &file
+}
+
 // convertOAS2SchemaToOAS3 converts an OAS 2.0 schema to OAS 3.x format
 func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion parser.OASVersion, result *ConversionResult, path string) *parser.Schema {
 	if schema == nil {
