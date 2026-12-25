@@ -278,7 +278,9 @@ func (d *Differ) direction() direction {
 	if d.at.component.kind != noComponent {
 		x = d.componentDirection()
 		if x == 0 {
-			x = d.at.component.kind.unused()
+			// Another such component can use this one under a `not`.
+			uses := d.documentUses()
+			x = d.at.component.kind.unused() | (uses[inSource].idle[d.at.component] | uses[inTarget].idle[d.at.component]).values()
 		}
 	}
 	if x == 0 {
@@ -453,9 +455,10 @@ func (at position) turned(x direction) direction {
 // turnedWays returns the ways the values at d.at travel in which accepting less there
 // makes the whole schema accept more: under a `not`, and where either can happen,
 // as under an `if`, in a oneOf entry that may share a value with another, or in a
-// contains that maxContains counts.
+// contains that maxContains counts. These can stand around d.at or around a use of the
+// component it is in.
 func (d *Differ) turnedWays() direction {
-	if d.Mode != ModeBreaking || !d.at.negated && !d.at.mixed && !d.at.underNot {
+	if d.Mode != ModeBreaking {
 		return 0
 	}
 	return d.direction() & (sentNegated | receivedNegated)

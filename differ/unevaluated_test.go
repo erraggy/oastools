@@ -260,8 +260,9 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 		{"additionalProperties around it", `{allOf: [` + base + `], additionalProperties: true, unevaluatedProperties: false}`, "", warning, info, true, false},
 		{"unevaluatedItems around it", `{allOf: [` + base + `], unevaluatedItems: false}`, "", warning, info, false, false},
 		{"a property", `{properties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info, false, false},
-		// The keyword is for the values of the schema that has the not.
-		{"a not", `{not: ` + base + `, unevaluatedProperties: false}`, "", warning, info, false, false},
+		// The keyword is for the values of the schema that has the not, which is not read
+		// for a change under the not.
+		{"a not", `{not: ` + base + `, unevaluatedProperties: false}`, "", careful, careful, false, false},
 		{"two components down", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,
 			`    Middle: {allOf: [` + base + `]}`, breaks, breaks, false, false},
 		{"a nearer keyword that takes it", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,

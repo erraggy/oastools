@@ -339,6 +339,62 @@ func TestDiffGradesByDirection(t *testing.T) {
 	}
 }
 
+// A property or a tuple position on one side only, in a component that is used where
+// accepting less makes the whole accept more, is graded as one written there is.
+func TestDiffOneSidedInComponentUnderTurningKeyword(t *testing.T) {
+	const component = `{$ref: "#/components/schemas/C"}`
+	const property, without = `{type: object, properties: {a: {}, b: {type: string}}}`, `{type: object, properties: {a: {}}}`
+	for _, tt := range []struct {
+		name, holder, with, without, path string
+		sent, received                    bool // whether taking away from C breaks a request, and adding to it a response
+	}{
+		{"not", `{not: ` + component + `}`, property, without, "properties.b", true, true},
+		{"if", `{if: ` + component + `, then: {required: [a]}}`, property, without, "properties.b", true, true},
+		{"oneOf entry that shares values", `{oneOf: [` + component + `, {type: object, required: [c]}]}`, property, without, "properties.b", true, true},
+		{"contains that maxContains counts", `{contains: ` + component + `, maxContains: 1}`, property, without, "properties.b", true, true},
+		{"position under a not", `{not: ` + component + `}`, `{prefixItems: [{}, {type: string}]}`, `{prefixItems: [{}]}`, "prefixItems[1]", true, true},
+		{"two nots", `{not: {not: ` + component + `}}`, property, without, "properties.b", false, false},
+		{"oneOf entry that shares none", `{oneOf: [` + component + `, {type: string}]}`, property, without, "properties.b", false, false},
+		{"allOf", `{allOf: [` + component + `]}`, property, without, "properties.b", false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			graded := func(from, to string, uses ...string) []string {
+				doc := func(schema string) string { return useDoc(tt.holder, uses...) + "    C: " + schema + "\n" }
+				return gradedSummaries(diffCaseSpecs(t, doc(from), doc(to)))
+			}
+			removed, added := map[bool]string{false: "warning", true: "error"}, map[bool]string{false: "info", true: "error"}
+			at := "document.components.schemas.C." + tt.path
+			assert.Equal(t, []string{removed[tt.sent] + " removed " + at}, graded(tt.with, tt.without, "sent"))
+			assert.Equal(t, []string{"warning removed " + at}, graded(tt.with, tt.without, "received"))
+			assert.Equal(t, []string{added[tt.received] + " added " + at}, graded(tt.without, tt.with, "received"))
+			assert.Equal(t, []string{"info added " + at}, graded(tt.without, tt.with, "sent"))
+			// Nothing uses S, so what it holds is graded for both ways.
+			assert.Equal(t, []string{removed[tt.sent] + " removed " + at}, graded(tt.with, tt.without))
+			assert.Equal(t, []string{added[tt.received] + " added " + at}, graded(tt.without, tt.with))
+		})
+	}
+}
+
+// A $ref changed alike under an if and in a component used by itself and under a not is
+// compared once, and is an error at both places.
+func TestDiffChangedRefUnderIfAndInComponentUnderNot(t *testing.T) {
+	doc := func(name string) string {
+		p := `{type: object, properties: {p: {$ref: "#/components/schemas/` + name + `"}}}`
+		return useDoc(`{properties: {a: {$ref: "#/components/schemas/A"}}, allOf: [{not: {$ref: "#/components/schemas/A"}}, {if: `+p+`, then: {required: [q]}}]}`, "sent") +
+			"    A: " + p + `
+    X: {type: object, properties: {a: {}, b: {type: string}}}
+    Y: {type: object, properties: {a: {}}}
+`
+	}
+	for range 50 {
+		require.Equal(t, []string{
+			"error modified document.components.schemas.A.properties.p.$ref",
+			"error removed document.components.schemas.A.properties.p.properties.b",
+			"error modified document.components.schemas.S.allOf[1].if.properties.p.$ref",
+		}, gradedSummaries(diffCaseSpecs(t, doc("X"), doc("Y"))))
+	}
+}
+
 // A maximum beside exclusiveMaximum: true (OAS 3.0) and that number as the
 // exclusiveMaximum (OAS 3.1) are one bound, so neither spelling is a bound removed.
 func TestDiffBoundRespelledAsExclusive(t *testing.T) {
