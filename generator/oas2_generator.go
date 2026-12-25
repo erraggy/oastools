@@ -358,7 +358,7 @@ func (cg *oas2CodeGenerator) writeStructFields(buf *bytes.Buffer, schema *parser
 		goType := cg.schemaToGoType(propSchema, isRequired(schema.Required, propName))
 
 		// Check for self-reference (recursive type) - needs pointer indirection
-		if isSelfReference(propSchema, typeName) &&
+		if (goType == typeName || isSelfReference(propSchema, typeName)) &&
 			!strings.HasPrefix(goType, "*") &&
 			!strings.HasPrefix(goType, "[]") {
 			goType = "*" + goType

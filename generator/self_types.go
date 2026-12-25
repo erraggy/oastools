@@ -163,7 +163,7 @@ func (b *baseCodeGenerator) fieldRefsHeldByValue(refs []string, typeName string,
 		if b.g.UsePointers && !isRequired(schema.Required, name) {
 			continue
 		}
-		if selfPointers && isSelfReference(property, typeName) {
+		if selfPointers && (b.resolveRef(property.Ref) == typeName || isSelfReference(property, typeName)) {
 			continue
 		}
 		refs = append(refs, property.Ref)

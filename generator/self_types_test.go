@@ -100,10 +100,6 @@ var selfTypeCases = []struct {
     a/b: {type: object, properties: {id: {type: integer}}}
     A/b: {$ref: '#/components/schemas/a~1b'}
 `, warnings: []string{`A/b: type AB refers to itself through the skipped schema "a/b": the generated package will not build; rename one of the two schemas`}},
-	{name: "required property, name escaped in its reference", schemas: `
-    a/b: {type: object, properties: {id: {type: integer}}}
-    A/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
-`, warnings: []string{`A/b: type AB refers to itself through the skipped schema "a/b": the generated package will not build; rename one of the two schemas`}},
 	{name: "chain through a type named by the end of a reference", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
     Low: {type: object, properties: {Mid: {type: object}}}
@@ -132,6 +128,17 @@ var selfTypeCases = []struct {
 	{name: "required property", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
     Pet: {type: object, required: [pet], properties: {pet: {$ref: '#/components/schemas/pet'}}}
+`},
+	{name: "required property, name escaped in its reference", schemas: `
+    a/b: {type: object, properties: {id: {type: integer}}}
+    A/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
+`},
+	{name: "required property, name escaped in its reference, no skipped schema", schemas: `
+    a/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
+    c~d: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/c~0d'}}}
+`},
+	{name: "optional property without pointers, name escaped in its reference", opts: []Option{WithPointers(false)}, schemas: `
+    a/b: {type: object, properties: {x: {$ref: '#/components/schemas/a~1b'}}}
 `},
 	{name: "optional property", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
@@ -273,6 +280,27 @@ func TestTypeReferringToItselfIsReported(t *testing.T) {
 				assert.Len(t, outcomesOf(t, spec, append([]Option{WithTypes(true)}, tt.opts...)...), 1, "outcomes of 50 runs")
 			})
 		}
+	}
+}
+
+// A required property whose type is the one that holds it is a pointer, also when
+// the name is written with ~0 or ~1 in its $ref. One of another type is not.
+func TestPropertyOfItsOwnTypeIsAPointer(t *testing.T) {
+	const schemas = `
+    a/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
+    other: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
+    c~d: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/c~0d'}}}
+    pet: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/pet'}}}
+`
+	want := map[string]string{"AB": "*AB", "CD": "*CD", "Other": "AB", "Pet": "*Pet"}
+	field := regexp.MustCompile(`type (\w+) struct \{\n\tX (\S+)`)
+	for version := range selfTypeVersions {
+		result := generateFromSpec(t, selfTypeSpec(version, schemas), WithTypes(true))
+		got := make(map[string]string)
+		for _, match := range field.FindAllStringSubmatch(string(result.GetFile("types.go").Content), -1) {
+			got[match[1]] = match[2]
+		}
+		assert.Equal(t, want, got, version)
 	}
 }
 

@@ -150,7 +150,7 @@ func (cg *oas3CodeGenerator) buildStructTypeDefinition(typeName, originalName st
 
 			// Check for self-reference (recursive type) - needs pointer indirection
 			// e.g., type UserGroup struct { Children UserGroup } is invalid, needs *UserGroup
-			if isSelfReference(propSchema, typeName) &&
+			if (field.Type == typeName || isSelfReference(propSchema, typeName)) &&
 				!strings.HasPrefix(field.Type, "*") &&
 				!strings.HasPrefix(field.Type, "[]") {
 				field.Type = "*" + field.Type
