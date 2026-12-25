@@ -279,6 +279,11 @@ type refPair struct {
 	ignored   bool
 	closed    [documents][leftoverKinds]direction
 	stated    [documents][leftoverKinds]bool
+	// whole is the outermost schema applied where each side stands, which can say
+	// something of a property by its name (see [Differ.namedBeside]). It is left out
+	// where it is the schema that holds the reference and says nothing of the kind,
+	// so that a reference written alone in many places is compared once.
+	whole [documents]*parser.Schema
 }
 
 // refChange is one place where a $ref was changed, added or removed.
@@ -386,6 +391,11 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	at := d.at
 	if d.Mode == ModeBreaking {
 		pair.direction, pair.ignored = d.direction(), d.at.ignored
+		for s, holder := range [documents]any{source, target} {
+			if whole := d.at.whole[s]; any(whole) != holder || len(whole.Required)+len(whole.PatternProperties) > 0 {
+				pair.whole[s] = whole
+			}
+		}
 		for s := range documents {
 			for kind := range leftoverKinds {
 				pair.closed[s][kind] = d.closedWays(s, kind)

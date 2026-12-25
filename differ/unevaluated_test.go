@@ -767,3 +767,36 @@ components:
 		})
 	}
 }
+
+// A $ref changed alike in two places is compared in each where the schemas around it
+// differ in what they say of a property by its name.
+func TestDiffChangedRefIsComparedWhereARequiredEntryStandsBeside(t *testing.T) {
+	doc := func(name string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a: {post: {requestBody: {content: {a/b: {schema: {allOf: [{$ref: "#/components/schemas/` + name + `"}]}}}}, responses: {"204": {description: ok}}}}
+  /b: {post: {requestBody: {content: {a/b: {schema: {allOf: [{$ref: "#/components/schemas/` + name + `"}, {required: [note]}]}}}}, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    Old: {type: object, properties: {a: {type: string}}}
+    New: {type: object, properties: {a: {type: string}, note: {type: string}}}
+`
+	}
+	source, target := parseCase(t, doc("Old")), parseCase(t, doc("New"))
+	d := New()
+	d.Mode = ModeBreaking
+	first, err := d.DiffParsed(source, target)
+	require.NoError(t, err)
+	const a, b = "document.paths./a.post.requestBody.content.a/b.schema.allOf[0]", "document.paths./b.post.requestBody.content.a/b.schema.allOf[0]"
+	assert.ElementsMatch(t, []string{
+		"info modified " + a + ".$ref", "info added " + a + ".properties.note",
+		"error modified " + b + ".$ref", "error added " + b + ".properties.note",
+	}, gradedSummaries(first))
+	for range 50 {
+		again, err := d.DiffParsed(source, target)
+		require.NoError(t, err)
+		require.Equal(t, first.Changes, again.Changes)
+	}
+}
