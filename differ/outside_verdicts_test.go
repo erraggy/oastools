@@ -25,9 +25,10 @@ type outsideCase struct {
 	NewDraft string `json:"new_draft"`
 	Old, New map[string]json.RawMessage
 	Values   []json.RawMessage
-	// Sentences and Grades are those of a "spec rule": what the specification says,
-	// by its version, and the grade that follows for a schema used in a request, in a
-	// response and in both. Note says why a use has no grade there.
+	// Sentences holds what the specification says of a "spec rule", by its version, and
+	// Grades the grade that follows for a schema used in a request, in a response and in
+	// both. Note says why a use has no grade there. A "verdict" states grades where no
+	// value shows one, since the two schemas accept alike what is sent that way.
 	Sentences, Grades map[string]string
 	Note              string
 }
@@ -155,9 +156,15 @@ func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
 							}
 						}
 					}
-					require.NotEmpty(t, breaks, "no value tells the two schemas apart, so the case checks nothing")
+					if len(c.Grades) == 0 {
+						require.NotEmpty(t, breaks, "no value tells the two schemas apart, so the case checks nothing")
+					}
 					for _, use := range maputil.SortedKeys(breaks) {
 						assert.Equal(t, "error", c.grade(t, from, to, use), "used in %s, where %s is judged differently", use, breaks[use])
+					}
+					for _, use := range maputil.SortedKeys(c.Grades) {
+						require.Contains(t, outsideUses, use)
+						assert.Equal(t, c.Grades[use], c.grade(t, from, to, use), "used in %s", use)
 					}
 				case "spec rule":
 					for _, version := range pair {

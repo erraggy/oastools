@@ -349,18 +349,37 @@ func (d *Differ) ruleSeverity(s side, entry *parser.Schema, change func(...*pars
 }
 
 // annotationSeverity returns what the readOnly and the writeOnly of a schema of one
-// document that comes or goes are graded by themselves: as either keyword changing is,
-// since the schema says it of the value it applies to (see [refDoc.annotated]).
+// document that comes or goes are graded by themselves: as either keyword changing is
+// (see [Differ.readOnlyGrade]), since the schema says it of the value it applies to (see
+// [refDoc.annotated]).
 func (d *Differ) annotationSeverity(s side, schema *parser.Schema) Severity {
 	says := func(test func(*parser.Schema) bool) bool {
 		said, _ := d.refsOf(s).annotated(schema, test, make(map[*parser.Schema]bool))
 		return said
 	}
-	if d.gradeWhere(readOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.ReadOnly }) ||
-		d.gradeWhere(writeOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.WriteOnly }) {
-		return SeverityError
+	severity := SeverityInfo
+	if d.gradeWhere(readOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.ReadOnly }) {
+		severity = d.readOnlyGrade(s)
 	}
-	return SeverityInfo
+	if severity != SeverityError && d.gradeWhere(writeOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.WriteOnly }) {
+		severity = SeverityError
+	}
+	return severity
+}
+
+// readOnlyGrade grades a readOnly that one document alone says of a value.
+//
+// One that comes can have a request refused for holding the value, at every version:
+// OAS 2.0 and 3.0 say that it should not be sent, and from OAS 3.1 a server may treat one
+// as an error. One that goes lets the value be sent. In OAS 2.0 and 3.0 its required entry
+// comes into effect for a request, which can then be refused for leaving it out. From OAS
+// 3.1 the entry held for a request before, so nothing accepted is refused. No response
+// changes.
+func (d *Differ) readOnlyGrade(s side) Severity {
+	if s == inSource && !d.sourceRefs.readOnlyUnsent {
+		return SeverityWarning
+	}
+	return d.gradeWhere(readOnlyBreaks)
 }
 
 // branchSeverity grades an if, a then or an else of one document coming or going, given

@@ -44,7 +44,8 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
 - Changed `const` or an existing `pattern`, or a `format` to one that does not take every value of the other
 - Added a `format` in a request, or removed one in a response
-- Changed `readOnly` in a request or `writeOnly` in a response
+- Added `readOnly` in a request, or removed it there from an OAS 2.0 or 3.0 document
+- Changed `writeOnly` in a response
 - Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`
 - Added or removed a `oneOf` alternative that can match a value another one matches
 - Changed `$id`, `$dynamicAnchor`, `$dynamicRef` or an existing `$anchor`
@@ -75,6 +76,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Removed an optional property from a schema that writes no `additionalProperties`, or from a request whose schema still accepts it
 - Added a `format` in a response, or removed one in a request
 - Removed a `$defs` entry
+- Added or removed `readOnly` in a response or `writeOnly` in a request, or removed `readOnly` in a request from an OAS 3.1 or later document
 - Changed an `operationId`
 - Added security schemes
 - Removed servers
@@ -147,7 +149,9 @@ properties:
 
 A shared component is graded by every place that uses it, through any number of `$ref`s. One used both ways, or by no operation, gets the stricter grade. A `writeOnly` property counts as part of requests only. In OAS 2.0 and 3.0 a `readOnly` one counts as part of responses only. From OAS 3.1 `readOnly` is an annotation, so a `required` entry added for such a property is breaking in a request.
 
-Changing the version alone can therefore break a client. From 3.1 a request may hold `id` here, and in 3.0 it should not, so lowering the version is an Error for every `readOnly` property in a request. Raising it is one for a `readOnly` property that is `required`, which a request could leave out before:
+Adding `readOnly` to a property of a request is an Error at every version, since a server may refuse the property from then on. Removing it is one in 2.0 and 3.0, where the `required` entry then holds for a request, and a Warning from 3.1, where the server accepts no less than before.
+
+Changing the version alone can also break a client. From 3.1 a request may hold `id` here, and in 3.0 it should not, so lowering the version is an Error for every `readOnly` property in a request. Raising it is one for a `readOnly` property that is `required`, which a request could leave out before:
 
 ```yaml
 openapi: 3.0.3   # was 3.1.0

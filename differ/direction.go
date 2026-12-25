@@ -45,7 +45,7 @@ const (
 	everyWay = eitherWay | sentNegated | receivedNegated
 
 	// readOnlyBreaks and writeOnlyBreaks are the ways in which readOnly, or writeOnly,
-	// coming or going can break a client.
+	// coming or going can break a client. See [Differ.readOnlyGrade].
 	readOnlyBreaks, writeOnlyBreaks = sent | sentNegated, received | receivedNegated
 
 	// upright is every direction outside a `not`, for the values and for each

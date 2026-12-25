@@ -116,6 +116,19 @@ func TestDiffReadOnlyByVersion(t *testing.T) {
 		{"readOnly on the schema a $ref names, which becomes required", `{type: object, properties: {id: {$ref: "REF/Id"}}}`,
 			`{type: object, required: [id], properties: {id: {$ref: "REF/Id"}}}`, `Id: {type: string, readOnly: true}`,
 			"added S.required[id]", grades{info, info, info}, grades{breaks, info, breaks}},
+		// A readOnly that comes can have a request refused for holding the property, at
+		// every version. One that goes can have one refused only where the required entry
+		// of a readOnly property holds for no request.
+		{"readOnly added", `{properties: {id: {type: string}}}`, `{properties: {id: {type: string, readOnly: true}}}`, "",
+			"modified S.properties.id.readOnly", grades{breaks, warning, breaks}, grades{breaks, warning, breaks}},
+		{"readOnly removed", `{properties: {id: {type: string, readOnly: true}}}`, `{properties: {id: {type: string}}}`, "",
+			"modified S.properties.id.readOnly", grades{breaks, warning, breaks}, grades{warning, warning, warning}},
+		{"readOnly added to a required property", `{required: [id], properties: {id: {type: string}}}`, `{required: [id], properties: {id: {type: string, readOnly: true}}}`, "",
+			"modified S.properties.id.readOnly", grades{breaks, warning, breaks}, grades{breaks, warning, breaks}},
+		{"readOnly removed from a required property", `{required: [id], properties: {id: {type: string, readOnly: true}}}`, `{required: [id], properties: {id: {type: string}}}`, "",
+			"modified S.properties.id.readOnly", grades{breaks, warning, breaks}, grades{warning, warning, warning}},
+		{"a readOnly allOf entry of a property removed", `{properties: {id: {allOf: [{type: string}, {readOnly: true}]}}}`, `{properties: {id: {allOf: [{type: string}]}}}`, "",
+			"removed S.properties.id.allOf[1]", grades{breaks, info, breaks}, grades{warning, info, warning}},
 		// Before OAS 3.1 a keyword beside a $ref is ignored, so the property is an
 		// ordinary one there.
 		{"readOnly beside a $ref, which becomes required", `{type: object, properties: {id: {$ref: "REF/Id", readOnly: true}}}`,
@@ -213,6 +226,76 @@ func TestDiffReadOnlyAcrossVersions(t *testing.T) {
 	}
 	assert.Equal(t, "error", grade("3.0.3", "3.1.0"))
 	assert.Equal(t, "info", grade("3.1.0", "3.0.3"))
+}
+
+// What becomes of a readOnly property is graded by the version of each document: the
+// source says what a client may do before, and the target what it may do after.
+func TestDiffReadOnlyBetweenEveryTwoVersions(t *testing.T) {
+	const plain, readOnly = `{type: object, properties: {id: {type: string}}}`, `{type: object, properties: {id: {type: string, readOnly: true}}}`
+	const required, gone = `{type: object, required: [id], properties: {id: {type: string, readOnly: true}}}`, `{type: object, required: [id], properties: {a: {}}}`
+	const requiredBesideA = `{type: object, required: [id], properties: {a: {}, id: {type: string, readOnly: true}}}`
+	// Where OAS 2.0 and 3.0 are the old versions, and 3.1 and later the new ones, the grades
+	// go from an old to an old one, from an old to a new, from a new to a new and from a
+	// new to an old.
+	for _, tt := range []struct {
+		name, source, target string
+		sent, received       [4]string
+	}{
+		{"readOnly added", plain, readOnly, [4]string{"error", "error", "error", "error"}, [4]string{"warning", "warning", "warning", "warning"}},
+		{"readOnly removed", readOnly, plain, [4]string{"error", "error", "warning", "warning"}, [4]string{"warning", "warning", "warning", "warning"}},
+		{"optional and unchanged", readOnly, readOnly, [4]string{"", "", "", "error"}, [4]string{}},
+		{"required and unchanged", required, required, [4]string{"", "error", "", "error"}, [4]string{}},
+		{"required and gone from properties", requiredBesideA, gone, [4]string{"error", "error", "warning", "warning"}, [4]string{"error", "error", "error", "error"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gravest := func(from, to, use string) string {
+				parsed := func(version, schema string) parser.ParseResult {
+					uses := map[string][]string{"sent": {"sent"}, "received": {"received"}, "both": {"sent", "received"}}[use]
+					if version != "unknown" {
+						return parseCase(t, versionDoc(version, schema, "", uses...))
+					}
+					result := parseCase(t, versionDoc("3.2.0", schema, "", uses...))
+					result.OASVersion = parser.Unknown
+					return result
+				}
+				d := New()
+				d.Mode = ModeBreaking
+				result, err := d.DiffParsed(parsed(from, tt.source), parsed(to, tt.target))
+				require.NoError(t, err)
+				worst := ""
+				for _, change := range result.Changes {
+					if !strings.HasPrefix(change.Path, "document.definitions.") && !strings.HasPrefix(change.Path, "document.components.") {
+						continue
+					}
+					if worst == "" || worst == "info" || worst == "warning" && change.Severity == SeverityError {
+						worst = change.Severity.String()
+					}
+				}
+				return worst
+			}
+			for _, from := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0", "unknown"} {
+				for _, to := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0", "unknown"} {
+					fromOld, toOld := from < "3.1", to < "3.1"
+					kind := 2
+					switch {
+					case fromOld && toOld:
+						kind = 0
+					case fromOld:
+						kind = 1
+					case toOld:
+						kind = 3
+					}
+					both := tt.sent[kind]
+					if tt.received[kind] == "error" || both == "" {
+						both = tt.received[kind]
+					}
+					for use, want := range map[string]string{"sent": tt.sent[kind], "received": tt.received[kind], "both": both} {
+						assert.Equal(t, want, gravest(from, to, use), "%s to %s, %s", from, to, use)
+					}
+				}
+			}
+		})
+	}
 }
 
 // A required entry both documents have for a readOnly property holds for a request in
@@ -623,8 +706,14 @@ func TestDiffReadOnlyOfOneSidedSchemaBehindRef(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			added := diffCaseSpecs(t, versionDoc("3.1.0", tt.without, plain, "received"), versionDoc("3.1.0", tt.with, `Id: {type: string, writeOnly: true}`, "received"))
 			assert.Contains(t, gradedSummaries(added), "error added document.components.schemas.S"+tt.path)
-			removed := diffCaseSpecs(t, versionDoc("3.1.0", tt.with, `Id: {type: string, readOnly: true}`, "sent"), versionDoc("3.1.0", tt.without, plain, "sent"))
-			assert.Contains(t, gradedSummaries(removed), "error removed document.components.schemas.S"+tt.path)
+			// Before OAS 3.1 one that goes puts a required entry into effect for a request.
+			for version, want := range map[string]string{"3.0.3": "error", "3.1.0": "warning"} {
+				if version == "3.0.3" && (tt.name == "dependentSchemas" || strings.Contains(tt.with, "if:")) {
+					continue // OAS 3.0 has neither
+				}
+				removed := diffCaseSpecs(t, versionDoc(version, tt.with, `Id: {type: string, readOnly: true}`, "sent"), versionDoc(version, tt.without, plain, "sent"))
+				assert.Contains(t, gradedSummaries(removed), want+" removed document.components.schemas.S"+tt.path, version)
+			}
 		})
 	}
 }

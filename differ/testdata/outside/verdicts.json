@@ -1,5 +1,5 @@
 {
-  "cases_sha256": "df46fd017b59c4fd4be2ccdda1ce0b456250c59f8d824359ac7076457dd16f06",
+  "cases_sha256": "583c764c3c78c7a8c99c1a0b8f5452bea03e7a63b89304e158a29592e996cbdc",
   "jsonschema": "4.26.0",
   "script_sha256": "63bf447cf917ce0250a715b189253c250f55a36117c0be3d9e3255ac462fb9b5",
   "verdicts": {
@@ -226,6 +226,48 @@
           "value": 6
         }
       ],
+      "readOnly removed from a required property": [
+        {
+          "new": false,
+          "old": false,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": {
+            "id": 5
+          }
+        }
+      ],
+      "readOnly removed from an optional property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": {
+            "id": 5
+          }
+        }
+      ],
       "two tuple positions added, the second otherwise than beside the schema": [
         {
           "new": false,
@@ -320,5 +362,5 @@
       ]
     }
   },
-  "verdicts_sha256": "34d7773f1c9b8ef6b9683913303b19effaeef4e4e40dd3ba1d175a1809a4e778"
+  "verdicts_sha256": "22a001112d59a25645b2f4489292c493f0a91e53f0dd675a369aec3508e04ec2"
 }

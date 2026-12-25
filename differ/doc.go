@@ -469,6 +469,10 @@ and should not hold any more is an ERROR, whether its schema or only the version
 	properties:
 	  id: {type: string, readOnly: true} # ERROR in a request
 
+A readOnly removed is an ERROR in a request where the source is OAS 2.0 or 3.0, since the
+required entry holds for a request from then on. Where the source is 3.1 or later the
+server accepts no less than before, so it is a WARNING.
+
 The readOnly can stand in any schema applied to the same object, and one that a $ref
 not followed may hold counts too. Under not, a schema that accepts more makes the
 whole accept less, and is graded so. An unevaluatedProperties or unevaluatedItems is read for what the schemas it stands

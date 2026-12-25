@@ -404,16 +404,17 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 			d.grade(requiredEffect(source.Nullable), SeverityError, SeverityWarning), source.Nullable, target.Nullable, "nullable changed")
 	}
 
-	// In OAS 2.0 and 3.0 a readOnly property should not be sent, and its required
-	// entry holds only for what is received. So either change can refuse a request,
-	// for holding the property or for leaving it out, and neither changes a response.
-	// From OAS 3.1 a server may still refuse a request that holds one, so the grade is
-	// the same. With writeOnly it is the other way round.
 	if source.ReadOnly != target.ReadOnly {
+		in := inTarget
+		if source.ReadOnly {
+			in = inSource
+		}
 		d.addChange(result, path+".readOnly", ChangeTypeModified, CategorySchema,
-			d.gradeWhere(readOnlyBreaks), source.ReadOnly, target.ReadOnly, "readOnly changed")
+			d.readOnlyGrade(in), source.ReadOnly, target.ReadOnly, "readOnly changed")
 	}
 
+	// In OAS 2.0 and 3.0 a writeOnly property should not be received, and at every version
+	// its required entry holds only for what is sent.
 	if source.WriteOnly != target.WriteOnly {
 		d.addChange(result, path+".writeOnly", ChangeTypeModified, CategorySchema,
 			d.gradeWhere(writeOnlyBreaks), source.WriteOnly, target.WriteOnly, "writeOnly changed")

@@ -600,11 +600,11 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `allOf` entry added | ERROR | INFO | ERROR |
 | `allOf` entry removed | INFO | ERROR | ERROR |
 | `allOf` entry that asks nothing (`{description: d}`) added or removed | INFO | INFO | INFO |
-| `allOf` entry that is `readOnly` added or removed | ERROR | as above | ERROR |
+| `allOf` entry that is `readOnly` added or removed | [as `readOnly` itself](#readonly-and-writeonly) | as above | the graver of the two |
 | `allOf` entry that is `writeOnly` added or removed | as above | ERROR | ERROR |
-| First `anyOf` or `oneOf` entries added, or last ones removed, for one that is `readOnly` | ERROR | as below | ERROR |
+| First `anyOf` or `oneOf` entries added, or last ones removed, for one that is `readOnly` | as for `allOf`, or as below if that is graver | as below | the graver of the two |
 | The same for one that is `writeOnly` | as below | ERROR | ERROR |
-| `then`, `else` or `dependentSchemas` entry that is `readOnly` or `writeOnly` added or removed | as for `allOf` | as for `allOf` | ERROR |
+| `then`, `else` or `dependentSchemas` entry that is `readOnly` or `writeOnly` added or removed | as for `allOf` | as for `allOf` | as for `allOf` |
 | `anyOf` entry removed, or the first ones added | ERROR | INFO | ERROR |
 | `anyOf` entry added, or the last ones removed | INFO | ERROR | ERROR |
 | `oneOf` entry removed that shares no value with another, or the first ones added | ERROR | WARNING | ERROR |
@@ -620,7 +620,8 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | The schema of a request body added | ERROR | WARNING | by its place |
 | The schema of a response body, a parameter or a header added | ERROR | INFO | by its place |
 | The schema of a body, a parameter or a header removed | WARNING | ERROR | by its place |
-| `readOnly` changed | ERROR | WARNING | ERROR |
+| `readOnly` added, and removed from an OAS 2.0 or 3.0 document | ERROR | WARNING | ERROR |
+| `readOnly` removed from an OAS 3.1 or later document | WARNING | WARNING | WARNING |
 | `writeOnly` changed | WARNING | ERROR | ERROR |
 | Version lowered from 3.1 or later to 3.0 or 2.0, for each `readOnly` property | ERROR | not reported | ERROR |
 | `deprecated` set | WARNING | WARNING | WARNING |
@@ -644,12 +645,23 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 
 Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on by itself: an annotation, a definition nothing applies, a constraint that asks nothing new, one whose break is a change of its own, or a property defined where the schema [said nothing of the names it left out](#properties-and-elements-defined-on-one-side-only).
 
-In OAS 2.0 and 3.0 `readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response, at every version. From OAS 3.1 `readOnly` is an annotation: a request can hold the property and a `required` entry asks for it there too, so the property is graded as any other is. A server may still refuse a request that holds it, so a changed `readOnly` keeps its grade. Each document goes by its own version. With this schema in a request, adding `required: [id]` is INFO in 3.0 and an ERROR from 3.1, where `{}` was accepted and is refused:
+#### readOnly and writeOnly
+
+In OAS 2.0 and 3.0 `readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response, at every version. From OAS 3.1 `readOnly` is an annotation: a request can hold the property and a `required` entry asks for it there too, so the property is graded as any other is. With this schema in a request, adding `required: [id]` is INFO in 3.0 and an ERROR from 3.1, where `{}` was accepted and is refused:
 
 ```yaml
 type: object
 properties:
   id: {type: string, readOnly: true}
+```
+
+`readOnly` added to a property is an ERROR in a request at every version: 3.1 says that a server MAY treat a `readOnly` field as an error, so a client that sends it can be refused. `readOnly` removed is an ERROR in 2.0 and 3.0, where the `required` entry holds for a request from then on. From 3.1 the entry held before too, and the server accepts all it did, so removing it is a WARNING. Each document goes by its own version: a removal by that of the source, and an addition by that of the target.
+
+```yaml
+type: object
+required: [id]
+properties:
+  id: {type: string, readOnly: true}   # readOnly removed: ERROR in 3.0, WARNING in 3.1
 ```
 
 An entry of the property's `allOf`, `anyOf` or `oneOf` can say `readOnly` or `writeOnly` too, itself, by its `$ref` or by an entry of its own. In 3.0 the request `{}` is accepted here, and refused once the `anyOf` is removed, so both the `anyOf` entry and `required[id]` are an ERROR in a request:

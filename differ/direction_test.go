@@ -122,24 +122,24 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"allOf entry that asks nothing added", `{allOf: [{type: string}]}`, `{allOf: [{type: string}, {description: d}]}`, "added .allOf[1]", info, info, info},
 		{"allOf entry that asks nothing removed", `{allOf: [{type: string}, {description: d}]}`, `{allOf: [{type: string}]}`, "removed .allOf[1]", info, info, info},
 		{"allOf entry that is readOnly added", `{allOf: [{type: string}]}`, `{allOf: [{type: string}, {readOnly: true}]}`, "added .allOf[1]", breaks, info, breaks},
-		{"allOf entry that is readOnly removed", `{allOf: [{type: string}, {readOnly: true}]}`, `{allOf: [{type: string}]}`, "removed .allOf[1]", breaks, info, breaks},
+		{"allOf entry that is readOnly removed", `{allOf: [{type: string}, {readOnly: true}]}`, `{allOf: [{type: string}]}`, "removed .allOf[1]", warning, info, warning},
 		{"allOf entry that is writeOnly added", `{allOf: [{type: string}]}`, `{allOf: [{type: string}, {writeOnly: true}]}`, "added .allOf[1]", info, breaks, breaks},
 		{"allOf entry that is writeOnly removed", `{allOf: [{type: string}, {writeOnly: true}]}`, `{allOf: [{type: string}]}`, "removed .allOf[1]", info, breaks, breaks},
 		// An entry says so of the value through its own entries and its $ref too.
-		{"allOf entry that holds a readOnly one removed", `{allOf: [{type: string}, {allOf: [{type: string, readOnly: true}]}]}`, `{allOf: [{type: string}]}`, "removed .allOf[1]", breaks, breaks, breaks},
+		{"allOf entry that holds a readOnly one removed", `{allOf: [{type: string}, {allOf: [{type: string, readOnly: true}]}]}`, `{allOf: [{type: string}]}`, "removed .allOf[1]", warning, breaks, breaks},
 		{"allOf entry that holds a writeOnly one added", `{allOf: [{type: string}]}`, `{allOf: [{type: string}, {anyOf: [{type: string, writeOnly: true}]}]}`, "added .allOf[1]", breaks, breaks, breaks},
-		{"anyOf of a readOnly entry removed", `{title: t, anyOf: [{type: string, readOnly: true}]}`, `{title: t}`, "removed .anyOf[0]", breaks, breaks, breaks},
+		{"anyOf of a readOnly entry removed", `{title: t, anyOf: [{type: string, readOnly: true}]}`, `{title: t}`, "removed .anyOf[0]", warning, breaks, breaks},
 		{"anyOf of a writeOnly entry added", `{title: t}`, `{title: t, anyOf: [{type: string, writeOnly: true}]}`, "added .anyOf[0]", breaks, breaks, breaks},
-		{"oneOf of a readOnly entry removed", `{title: t, oneOf: [{type: string, readOnly: true}]}`, `{title: t}`, "removed .oneOf[0]", breaks, breaks, breaks},
+		{"oneOf of a readOnly entry removed", `{title: t, oneOf: [{type: string, readOnly: true}]}`, `{title: t}`, "removed .oneOf[0]", warning, breaks, breaks},
 		{"oneOf of a writeOnly entry added", `{title: t}`, `{title: t, oneOf: [{type: string, writeOnly: true}]}`, "added .oneOf[0]", breaks, breaks, breaks},
 		{"anyOf entry that is writeOnly removed beside another", `{anyOf: [{type: string}, {type: boolean, writeOnly: true}]}`, `{anyOf: [{type: string}]}`, "removed .anyOf[1]", breaks, info, breaks},
 		{"then that is writeOnly added", `{if: {type: string}}`, `{if: {type: string}, then: {writeOnly: true}}`, "added .then", warning, breaks, breaks},
-		{"else that is readOnly removed", `{if: {type: string}, else: {readOnly: true}}`, `{if: {type: string}}`, "removed .else", breaks, warning, breaks},
+		{"else that is readOnly removed", `{if: {type: string}, else: {readOnly: true}}`, `{if: {type: string}}`, "removed .else", warning, warning, warning},
 		{"if added to a then that is writeOnly", `{then: {writeOnly: true}}`, `{if: {type: string}, then: {writeOnly: true}}`, "added .if", warning, breaks, breaks},
-		{"if removed from an else that is readOnly", `{if: {type: string}, else: {readOnly: true}}`, `{else: {readOnly: true}}`, "removed .if", breaks, warning, breaks},
+		{"if removed from an else that is readOnly", `{if: {type: string}, else: {readOnly: true}}`, `{else: {readOnly: true}}`, "removed .if", warning, warning, warning},
 		{"then that is writeOnly without an if added", `{title: t}`, `{title: t, then: {writeOnly: true}}`, "added .then", warning, warning, warning},
 		{"blank property that is readOnly now", `{properties: {a: }}`, `{properties: {a: {readOnly: true}}}`, "added .properties.a", breaks, info, breaks},
-		{"readOnly property left blank", `{properties: {a: {readOnly: true}}}`, `{properties: {a: }}`, "removed .properties.a", breaks, info, breaks},
+		{"readOnly property left blank", `{properties: {a: {readOnly: true}}}`, `{properties: {a: }}`, "removed .properties.a", warning, info, warning},
 		{"blank property that is writeOnly now", `{properties: {a: }}`, `{properties: {a: {writeOnly: true}}}`, "added .properties.a", info, breaks, breaks},
 		{"writeOnly property left blank", `{properties: {a: {writeOnly: true}}}`, `{properties: {a: }}`, "removed .properties.a", info, breaks, breaks},
 		{"property that an entry says is writeOnly defined where it was required", `{required: [b], properties: {a: {}}}`, `{required: [b], properties: {a: {}, b: {allOf: [{type: string, writeOnly: true}]}}}`,
@@ -244,9 +244,10 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"property accepts something", `{properties: {a: false}}`, `{properties: {a: true}}`, "modified .properties.a", info, breaks, breaks},
 
 		{"readOnly set", `{readOnly: false}`, `{readOnly: true}`, "modified .readOnly", breaks, warning, breaks},
-		{"readOnly unset", `{readOnly: true}`, `{readOnly: false}`, "modified .readOnly", breaks, warning, breaks},
+		{"readOnly unset", `{readOnly: true}`, `{readOnly: false}`, "modified .readOnly", warning, warning, warning},
 		{"writeOnly set", `{writeOnly: false}`, `{writeOnly: true}`, "modified .writeOnly", warning, breaks, breaks},
 		{"readOnly set under a not", `{not: {readOnly: false}}`, `{not: {readOnly: true}}`, "modified .not.readOnly", breaks, warning, breaks},
+		{"readOnly unset under a not", `{not: {readOnly: true}}`, `{not: {readOnly: false}}`, "modified .not.readOnly", warning, warning, warning},
 		{"writeOnly set under a not", `{not: {writeOnly: false}}`, `{not: {writeOnly: true}}`, "modified .not.writeOnly", warning, breaks, breaks},
 		{"writeOnly unset", `{writeOnly: true}`, `{writeOnly: false}`, "modified .writeOnly", warning, breaks, breaks},
 
@@ -463,12 +464,10 @@ func TestDiffComponentUnderNotInOneDocument(t *testing.T) {
 // An entry of an allOf that comes or goes is read in the document that has it, where
 // alone the component it names can be found.
 func TestDiffReadOnlyEntryNamingOneSidedComponent(t *testing.T) {
-	for _, tt := range []struct {
-		keyword, use string
-	}{{"readOnly", "sent"}, {"writeOnly", "received"}} {
+	for _, tt := range []struct{ keyword, use, removed string }{{"readOnly", "sent", "warning"}, {"writeOnly", "received", "error"}} {
 		with := versionDoc("3.1.0", `{allOf: [{type: string}, {$ref: "REF/R"}]}`, "R: {"+tt.keyword+": true}", tt.use)
 		without := versionDoc("3.1.0", `{allOf: [{type: string}]}`, "", tt.use)
-		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, with, without)), "error removed document.components.schemas.S.allOf[1]", tt.keyword)
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, with, without)), tt.removed+" removed document.components.schemas.S.allOf[1]", tt.keyword)
 		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, without, with)), "error added document.components.schemas.S.allOf[1]", tt.keyword)
 	}
 }
@@ -1398,12 +1397,12 @@ func TestDiffDirectionIsRestored(t *testing.T) {
 		sentOnly(`{not: {enum: [a]}, contains: {type: string}}`, `{not: {enum: [a, b]}}`))
 
 	// A property hidden in one document alone is used both ways across the two.
-	for _, pair := range [][2]string{
-		{`{properties: {a: {readOnly: true, enum: [a, b]}}}`, `{properties: {a: {enum: [a]}}}`},
-		{`{properties: {a: {enum: [a, b]}}}`, `{properties: {a: {readOnly: true, enum: [a]}}}`},
+	for _, tt := range []struct{ source, target, readOnly string }{
+		{`{properties: {a: {readOnly: true, enum: [a, b]}}}`, `{properties: {a: {enum: [a]}}}`, "warning"},
+		{`{properties: {a: {enum: [a, b]}}}`, `{properties: {a: {readOnly: true, enum: [a]}}}`, "error"},
 	} {
-		assert.ElementsMatch(t, []string{"error modified" + at + ".properties.a.readOnly", "error removed" + at + ".properties.a.enum"},
-			sentOnly(pair[0], pair[1]))
+		assert.ElementsMatch(t, []string{tt.readOnly + " modified" + at + ".properties.a.readOnly", "error removed" + at + ".properties.a.enum"},
+			sentOnly(tt.source, tt.target))
 	}
 }
 
