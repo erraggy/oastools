@@ -463,7 +463,8 @@ func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, pr
 // property schema refuses. A patternProperties entry that may match the name says
 // what was accepted, and otherwise [Differ.leftoverTook] does. A required entry for
 // the name counts as a keyword written for it, in the schema or in one applied to the
-// same value beside or around it.
+// same value beside or around it, and so does a patternProperties entry there: see
+// [Differ.namedBeside].
 func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.Schema, name string, e effect) impact {
 	takesAll := true
 	for pattern, rule := range schema.PatternProperties {
@@ -482,18 +483,127 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 	}
 	rest := d.leftover(s, properties, schema)
 	// A required entry for the name says that the property is part of the schema.
-	rest.unstated = rest.unstated && !isPropertyRequired(name, schema.Required) && !d.requiredBeside(s, name)
+	rest.unstated = rest.unstated && !isPropertyRequired(name, schema.Required) && !d.namedBeside(s, name, property)
 	return d.leftoverTook(property, rest, s, func(other *parser.Schema, evaluates bool) bool {
 		return mayNameProperty(other, name, evaluates)
 	}, e)
 }
 
-// requiredBeside reports whether a schema of one document that applies to the value
-// at d.at, in place around or beside the one there, lists a name as required.
-func (d *Differ) requiredBeside(s side, name string) bool {
-	whole := d.at.whole[s]
-	return whole != nil && appliesOthers(whole) &&
-		d.refsOf(s).anyInPlace(whole, func(other *parser.Schema) bool { return isPropertyRequired(name, other.Required) })
+// namedBeside reports whether a schema of one document that applies to the value at
+// d.at, in place around or beside the one there, says that a property of the given
+// name is part of what it describes: it lists the name as required, or holds a
+// patternProperties entry that may match it and is not known to accept only what the
+// property schema does. Such a schema stands around or beside the one at d.at, or
+// around or beside a use of the component d.at is at the root of: see
+// [Differ.anyBeside].
+func (d *Differ) namedBeside(s side, name string, property *parser.Schema) bool {
+	if d.Mode != ModeBreaking {
+		return false
+	}
+	return d.anyBeside(s, func(other *parser.Schema) bool {
+		if isPropertyRequired(name, other.Required) {
+			return true
+		}
+		for pattern, rule := range other.PatternProperties {
+			if matches, known := plainPatternMatches(pattern, name); (matches || !known) && !coversAll(property, rule) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// anyBeside reports whether test holds for a schema of one document that applies to
+// the value at d.at:
+//
+//   - the outermost schema there and what it applies in place, where a reference that
+//     cannot be followed counts as one for which test holds
+//   - for the value a component schema applies to, the same for each use of the
+//     component, and of each component the use is in turn the root of
+//   - the uses, as an instance, of a schema whose values can be of this component by
+//     a discriminator, and those of another name for that schema
+//   - the use of any place inside the component by a reference, since which place it
+//     leads to is not worked out
+//   - a schema with a reference that is not followed, which may lead here, though not
+//     what that reference names
+func (d *Differ) anyBeside(s side, test func(*parser.Schema) bool) bool {
+	doc := d.refsOf(s)
+	seen := make(map[*parser.Schema]bool)
+	if whole := d.at.whole[s]; whole != nil && appliesOthers(whole) && doc.anyUnseen(whole, test, seen) {
+		return true
+	}
+	beside := &d.documentUses()[s].beside
+	if len(beside.loose) > 0 {
+		written := make(map[*parser.Schema]bool)
+		for whole := range beside.loose {
+			if doc.anyWritten(whole, test, written) {
+				return true
+			}
+		}
+	}
+	if d.at.component.kind != schemaComponent {
+		return false
+	}
+
+	// todo holds the components whose uses are still to be read, and whether only
+	// those as an instance are.
+	type use struct {
+		key          componentKey
+		instanceOnly bool
+	}
+	todo := []use{{componentKey{insideSchema, d.at.component.name}, false}}
+	if d.at.rooted {
+		todo = append(todo, use{d.at.component, false})
+	}
+	done := make(map[use]bool)
+	for len(todo) > 0 {
+		next := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if done[next] || done[use{next.key, false}] {
+			continue
+		}
+		done[next] = true
+		for at := range beside.places[next.key] {
+			if next.instanceOnly && !at.instance {
+				continue
+			}
+			if doc.anyUnseen(at.whole, test, seen) {
+				return true
+			}
+			if name, ok := doc.rootName(at.whole); ok {
+				todo = append(todo, use{componentKey{schemaComponent, name}, false})
+			}
+		}
+		for holder := range beside.heldBy[next.key] {
+			todo = append(todo, use{componentKey{schemaComponent, holder}, true})
+		}
+	}
+	return false
+}
+
+// anyWritten is [refDoc.anyUnseen] without the references that cannot be followed:
+// it reports only what the schemas at hand write.
+func (r *refDoc) anyWritten(schema *parser.Schema, test func(*parser.Schema) bool, seen map[*parser.Schema]bool) bool {
+	if schema == nil || seen[schema] {
+		return false
+	}
+	seen[schema] = true
+	if test(schema) {
+		return true
+	}
+	if schema.Ref != "" {
+		if target, ok := r.schemaAt(schema.Ref); ok && r.anyWritten(target, test, seen) {
+			return true
+		}
+	}
+	found := false
+	eachSubschema(schema, func(child *parser.Schema, under keyword) {
+		switch under {
+		case inAllOf, inAlternative, inOneOf, inIf:
+			found = found || r.anyWritten(child, test, seen)
+		}
+	})
+	return found
 }
 
 // mayNameProperty reports whether the keywords of one schema say something about a

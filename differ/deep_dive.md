@@ -680,7 +680,7 @@ properties:
 
 Removing `note` from this one is a WARNING, or an ERROR in a response that listed it in `required`.
 
-The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. A use of a schema with a `discriminator`, or of another name for it, is a use of each of its subtypes here, since it can hold one. So does a `required` entry for the name, except around a use of the component. Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
+The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. A use of a schema with a `discriminator`, or of another name for it, is a use of each of its subtypes here, since it can hold one. So does a `required` entry for the name, and a `patternProperties` entry that may match the name unless it is written like the property's own schema: each says that the property is part of what the object describes. Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
 
 ```yaml
 allOf:
@@ -688,6 +688,15 @@ allOf:
     properties:
       note: {type: string}   # added: ERROR in a request
   - additionalProperties: {type: integer}
+```
+
+Here the request body says the same of `note` beside its use of `Base`, so adding `note: {type: string}` to `Base` is an ERROR, and so it is with `required: [note]` in place of the pattern:
+
+```yaml
+allOf:
+  - $ref: "#/components/schemas/Base"   # gains note: {type: string}
+patternProperties:
+  "^n": {type: integer}
 ```
 
 Whatever this does not settle is graded as breaking. Here removing `size` from a request is an ERROR, though every `size` is still accepted:
@@ -851,6 +860,8 @@ allOf:
       note: {type: string}   # added
   - additionalProperties: false
 ```
+
+What is written beside one use of a component counts for every use of it. With `required: [note]` beside a response's use of `Base`, adding `note` to `Base` is an ERROR in a request that uses `Base` too, though that request said nothing of `note`.
 
 Of an `unevaluatedProperties` around the uses of a component, only that it refuses something is read. Adding `size` to `Base` is an ERROR in a request here, though it was refused before:
 

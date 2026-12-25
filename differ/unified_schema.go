@@ -12,7 +12,7 @@ import (
 func (d *Differ) diffSchemasUnified(source, target map[string]*parser.Schema, path string, result *DiffResult) {
 	// Find removed schemas
 	for name, sourceSchema := range source {
-		d.at = position{component: componentKey{schemaComponent, name}}
+		d.at = position{component: componentKey{schemaComponent, name}, rooted: true}
 		targetSchema, exists := target[name]
 		if !exists {
 			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategorySchema,
@@ -44,10 +44,10 @@ func (d *Differ) diffSchemaUnified(source, target *parser.Schema, path string, r
 // compared, such as a property, or of the same value under a `not`. What is around
 // them says nothing about what they leave over.
 func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	scopes, whole := d.at.scopes, d.at.whole
-	d.at.scopes, d.at.whole = ownPlace, [documents]*parser.Schema{}
+	scopes, whole, rooted := d.at.scopes, d.at.whole, d.at.rooted
+	d.at.scopes, d.at.whole, d.at.rooted = ownPlace, [documents]*parser.Schema{}, false
 	d.diffSchemaInPlaceUnified(source, target, path, visited, result)
-	d.at.scopes, d.at.whole = scopes, whole
+	d.at.scopes, d.at.whole, d.at.rooted = scopes, whole, rooted
 }
 
 // diffSchemaInPlaceUnified performs recursive schema comparison with cycle

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -53,6 +54,22 @@ type refDoc struct {
 	shapes map[*parser.Schema]*shape
 	// marks holds what [refDoc.leftoverMarks] worked out.
 	marks map[*parser.Schema]direction
+	// roots holds the name of each component schema, by its address.
+	roots map[*parser.Schema]string
+}
+
+// rootName returns the name of the component a schema is, if it is one.
+func (r *refDoc) rootName(schema *parser.Schema) (string, bool) {
+	if r.roots == nil {
+		r.roots = make(map[*parser.Schema]string, len(r.schemas))
+		for _, name := range maputil.SortedKeys(r.schemas) {
+			if root := r.schemas[name]; root != nil {
+				r.roots[root] = name
+			}
+		}
+	}
+	name, ok := r.roots[schema]
+	return name, ok
 }
 
 func newRefDoc(pr parser.ParseResult) refDoc {

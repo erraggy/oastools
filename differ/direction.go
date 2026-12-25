@@ -1,6 +1,7 @@
 package differ
 
 import (
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -196,6 +197,9 @@ type position struct {
 	// direction of the place in the document.
 	component componentKey
 	fixed     direction
+	// rooted says that the value compared is the one the component schema applies
+	// to, and not one inside it, so that each use of the component applies to it.
+	rooted bool
 
 	// The steps taken from there, which apply in this order.
 	reversed bool
@@ -538,6 +542,90 @@ type useWalk struct {
 	instances  map[string]direction
 	extensions map[string][]string
 	inherits   map[string]bool
+	// whole is the outermost schema applied to the value being read, and beside
+	// holds what was found applied to one value with each component schema.
+	whole  *parser.Schema
+	beside besideUses
+}
+
+// besideUses holds, for a document, which schemas apply to the same value as each of
+// its component schemas, so that what they say of a property can be read where the
+// component is compared.
+type besideUses struct {
+	// places holds, for a component schema or for the schemas inside one, the uses
+	// found: the outermost schema applied to a value that the component, or a place
+	// inside it, is applied to as well.
+	places map[componentKey]map[place]bool
+	// heldBy holds, for a schema, the components whose values can be one of it by a
+	// discriminator: where one of those is used as an instance, this one may be.
+	heldBy map[componentKey]map[string]bool
+	// loose holds the outermost schemas that apply a reference which is not followed,
+	// and so may lead to any schema.
+	loose map[*parser.Schema]bool
+}
+
+// place is one use of a component schema: whole is the outermost schema applied to
+// the value, and instance says that the value is an instance of the component there
+// (see [useWalk.schema]).
+type place struct {
+	whole    *parser.Schema
+	instance bool
+}
+
+// placed records a use of a component schema, or of a place inside one, by the
+// schema being read.
+func (w *useWalk) placed(key componentKey, instance bool) {
+	if w.whole == nil {
+		return
+	}
+	if w.beside.places == nil {
+		w.beside.places = make(map[componentKey]map[place]bool)
+	}
+	if w.beside.places[key] == nil {
+		w.beside.places[key] = make(map[place]bool)
+	}
+	w.beside.places[key][place{w.whole, instance}] = true
+}
+
+// holds records that a value of the named component can be one of the schema at key.
+func (w *useWalk) holds(name string, key componentKey) {
+	if w.beside.heldBy == nil {
+		w.beside.heldBy = make(map[componentKey]map[string]bool)
+	}
+	if w.beside.heldBy[key] == nil {
+		w.beside.heldBy[key] = make(map[string]bool)
+	}
+	w.beside.heldBy[key][name] = true
+}
+
+// add takes over what another walk of the same document found.
+func (b *besideUses) add(other besideUses) {
+	if b.places == nil {
+		b.places, b.heldBy, b.loose = other.places, other.heldBy, other.loose
+		return
+	}
+	for key, places := range other.places {
+		if b.places[key] == nil {
+			b.places[key] = places
+			continue
+		}
+		maps.Copy(b.places[key], places)
+	}
+	for key, names := range other.heldBy {
+		if b.heldBy == nil {
+			b.heldBy = make(map[componentKey]map[string]bool)
+		}
+		if b.heldBy[key] == nil {
+			b.heldBy[key] = names
+			continue
+		}
+		maps.Copy(b.heldBy[key], names)
+	}
+	if b.loose == nil {
+		b.loose = other.loose
+		return
+	}
+	maps.Copy(b.loose, other.loose)
 }
 
 // schemaRead is one of the two ways [useWalk.schema] reads a schema.
@@ -557,6 +645,7 @@ type componentUse struct {
 type documentUses struct {
 	reached, idle map[componentKey]direction
 	anywhere      direction
+	beside        besideUses
 }
 
 func newUseWalk(doc *refDoc) *useWalk {
@@ -567,6 +656,7 @@ func newUseWalk(doc *refDoc) *useWalk {
 func usesOf(doc *refDoc) documentUses {
 	operations := walkOperations(doc)
 	uses := documentUses{reached: operations.uses, anywhere: operations.anywhere}
+	// A walk of its own, so that what it reaches is not taken for what operations do.
 	w := newUseWalk(doc)
 	for name := range doc.schemas {
 		if key := (componentKey{schemaComponent, name}); uses.reached[key] == 0 {
@@ -575,6 +665,8 @@ func usesOf(doc *refDoc) documentUses {
 	}
 	w.follow()
 	uses.idle = w.uses
+	uses.beside = operations.beside
+	uses.beside.add(w.beside)
 	return uses
 }
 
@@ -915,19 +1007,37 @@ func (w *useWalk) encoding(encoding *parser.Encoding, in direction) {
 // Only a component has a name for a discriminator to give, so an allOf anywhere
 // else holds instances of its entries.
 func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
+	around := w.whole
+	w.whole = schema
+	w.applied(schema, in, instance)
+	w.whole = around
+}
+
+// applied is [useWalk.schema] for a schema applied to the value w.whole is the
+// outermost schema of.
+func (w *useWalk) applied(schema *parser.Schema, in direction, instance bool) {
 	if schema == nil {
 		return
 	}
 	in = w.stating(schema, in)
 	inPlace := in.inPlace(schema)
 	for _, ref := range [...]string{schema.Ref, schema.DynamicRef} {
-		if ref != "" && !w.reachSchema(ref, inPlace, instance) {
-			// This reference may be the one that made the mark.
-			w.reachNamed(ref, inPlace&^maybeStatedMarks)
+		if ref == "" {
+			continue
 		}
+		if key, ok := w.reachSchema(ref, inPlace, instance); ok {
+			w.placed(key, instance)
+			continue
+		}
+		if w.beside.loose == nil {
+			w.beside.loose = make(map[*parser.Schema]bool)
+		}
+		w.beside.loose[w.whole] = true
+		// This reference may be the one that made the mark.
+		w.reachNamed(ref, inPlace&^maybeStatedMarks)
 	}
 	if instance && schema.Discriminator != nil {
-		w.mapping(schema.Discriminator, in.said())
+		w.mapping(schema.Discriminator, in.said(), "")
 	}
 
 	read := schemaRead{schema, instance}
@@ -941,20 +1051,20 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 		case inProperties:
 			w.schema(child, in.values()&^w.doc.unusedWays(child), true)
 		case inAllOf:
-			w.schema(child, inPlace, instance)
+			w.applied(child, inPlace, instance)
 		case inAlternative:
-			w.schema(child, inPlace, true)
+			w.applied(child, inPlace, true)
 		case inOneOf:
 			// Where two entries match, accepting more refuses more.
 			if w.sharesValues(schema)[child] {
-				w.schema(child, inPlace|inPlace.negated(), true)
+				w.applied(child, inPlace|inPlace.negated(), true)
 			} else {
-				w.schema(child, inPlace, true)
+				w.applied(child, inPlace, true)
 			}
 		case inNot:
 			w.schema(child, in.values().negated(), true)
 		case inIf:
-			w.schema(child, inPlace|inPlace.negated(), true)
+			w.applied(child, inPlace|inPlace.negated(), true)
 		case inContains:
 			if schema.MaxContains != nil {
 				w.schema(child, in.values()|in.values().negated(), true)
@@ -979,11 +1089,12 @@ func (w *useWalk) stating(schema *parser.Schema, in direction) direction {
 }
 
 // reachSchema records a use of the component schema a reference names, or of the one
-// holding the place it names. It reports false for a reference to neither.
-func (w *useWalk) reachSchema(ref string, in direction, instance bool) bool {
+// holding the place it names. It returns the key of what the reference names, a
+// component or the schemas inside one, and reports false for a reference to neither.
+func (w *useWalk) reachSchema(ref string, in direction, instance bool) (componentKey, bool) {
 	name, ok := componentNamed(w.doc.schemas, ref, w.doc.schemaPrefix)
 	if !ok {
-		return false
+		return componentKey{}, false
 	}
 	if instance {
 		w.instance(name, in)
@@ -992,8 +1103,9 @@ func (w *useWalk) reachSchema(ref string, in direction, instance bool) bool {
 	}
 	if _, _, whole := pathutil.LookupComponent(w.doc.schemas, ref, w.doc.schemaPrefix); !whole {
 		w.reach(componentKey{insideSchema, name}, in)
+		return componentKey{insideSchema, name}, true
 	}
-	return true
+	return componentKey{schemaComponent, name}, true
 }
 
 // sharesValues returns the entries of a schema's oneOf that may accept a value
@@ -1037,18 +1149,20 @@ func (w *useWalk) discriminated(name string, in direction) {
 	if !w.addsProperty(name) {
 		eachPart(schema, func(part *parser.Schema) {
 			if target, ok := componentNamed(w.doc.schemas, part.Ref, w.doc.schemaPrefix); ok {
+				w.holds(name, componentKey{schemaComponent, target})
 				w.discriminated(target, in)
 			}
 		})
 	}
 	discriminators := discriminatorsOf(schema)
 	for _, discriminator := range discriminators {
-		w.mapping(discriminator, in)
+		w.mapping(discriminator, in, name)
 	}
 	if len(discriminators) == 0 && !w.inheritsDiscriminator(name) {
 		return
 	}
 	for _, extension := range w.extensionsOf(name) {
+		w.holds(name, componentKey{schemaComponent, extension})
 		w.reach(componentKey{schemaComponent, extension}, in)
 		w.discriminated(extension, in)
 	}
@@ -1196,13 +1310,23 @@ func (w *useWalk) definedProperties(name string, into, seen map[string]bool) {
 
 // mapping records the schemas a discriminator names outright, each by its
 // component name or by a reference. A value with none of the marks of a reference is
-// the name of a component the document does not have.
-func (w *useWalk) mapping(discriminator *parser.Discriminator, in direction) {
+// the name of a component the document does not have. holder is the component whose
+// discriminator it is, or empty for one of the schema being read.
+func (w *useWalk) mapping(discriminator *parser.Discriminator, in direction, holder string) {
 	named := func(value string) {
+		key := componentKey{schemaComponent, value}
 		if _, ok := w.doc.schemas[value]; ok {
 			w.instance(value, in)
-		} else if !w.reachSchema(value, in, true) && strings.ContainsAny(value, "#/.:") {
-			w.reachNamed(value, in)
+		} else if key, ok = w.reachSchema(value, in, true); !ok {
+			if strings.ContainsAny(value, "#/.:") {
+				w.reachNamed(value, in)
+			}
+			return
+		}
+		if holder == "" {
+			w.placed(key, true)
+		} else {
+			w.holds(holder, key)
 		}
 	}
 	for _, value := range discriminator.Mapping {

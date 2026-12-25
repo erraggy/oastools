@@ -163,6 +163,11 @@ func TestDiffOneSidedBesideKeywordForOthers(t *testing.T) {
 		{"a required entry beside", `{allOf: [ENTRY, {required: [b]}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"a required entry for another name", `{allOf: [ENTRY], required: [a]}`, "S.allOf[0].properties.b", warning, warning, info, info},
 		{"around a value of its own", `{properties: {p: {allOf: [ENTRY]}}, additionalProperties: true}`, "S.properties.p.allOf[0].properties.b", warning, warning, info, info},
+		{"a pattern around that takes other values", `{allOf: [ENTRY], patternProperties: {"^b": {type: integer}}}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"a pattern beside that takes other values", `{allOf: [ENTRY, {patternProperties: {"^b": {type: integer}}}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"a pattern beside that asks the same", `{allOf: [ENTRY, {patternProperties: {"^b": {type: string}}}]}`, "S.allOf[0].properties.b", warning, warning, info, info},
+		{"a pattern beside for other names", `{allOf: [ENTRY, {patternProperties: {"^x": {type: integer}}}]}`, "S.allOf[0].properties.b", warning, warning, info, info},
+		{"a pattern beside whose match is not worked out", `{allOf: [ENTRY, {patternProperties: {"[b]": {type: integer}}}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		// The property was refused before and after, which is not worked out.
 		{"additionalProperties: false beside", `{allOf: [ENTRY, {additionalProperties: false}]}`, "S.allOf[0].properties.b", warning, careful, info, careful},
 		// Every value was accepted before and after.
@@ -646,5 +651,119 @@ components:
 				assert.Equal(t, tt.removed, grade(response, with, without, "removed"), "removed, received")
 			})
 		}
+	}
+}
+
+// A required entry for the name, or a patternProperties entry that may match it,
+// says that the property is part of what a schema describes. It counts where it is
+// written around or beside a use of the component that gains or loses the property,
+// as it does around or beside the schema itself.
+func TestDiffOneSidedNamedBesideUses(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	const with, without = `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`
+	const base, middle = `{$ref: "#/components/schemas/Base"}`, `{$ref: "#/components/schemas/Middle"}`
+	for _, tt := range []struct {
+		name   string
+		holder string // S, which operations use
+		more   string
+		// said says that a schema applied with Base says something of the property.
+		said bool
+		// bothWays says that S holds a reference that is not followed, so that Base
+		// counts as sent and received wherever S is used.
+		bothWays bool
+	}{
+		{"nothing said", `{allOf: [` + base + `]}`, "", false, false},
+		{"a required entry beside the use", `{allOf: [` + base + `, {required: [b]}]}`, "", true, false},
+		{"a required entry around the use", `{allOf: [` + base + `], required: [b]}`, "", true, false},
+		{"a required entry in a component between", `{allOf: [` + middle + `]}`, `    Middle: {allOf: [` + base + `], required: [b]}`, true, false},
+		{"a required entry beside a use two components out", `{allOf: [` + middle + `, {required: [b]}]}`, `    Middle: {allOf: [` + base + `]}`, true, false},
+		{"a required entry in another anyOf entry", `{anyOf: [` + base + `, {required: [b]}]}`, "", true, false},
+		{"a required entry for another name", `{allOf: [` + base + `, {required: [a]}]}`, "", false, false},
+		{"a required entry around a property that holds it", `{properties: {p: ` + base + `}, required: [b]}`, "", false, false},
+		{"a required entry in a component that does not use it", `{allOf: [` + base + `]}`, `    Middle: {required: [b]}`, false, false},
+		{"a pattern beside the use that takes other values", `{allOf: [` + base + `], patternProperties: {"^b": {type: integer}}}`, "", true, false},
+		{"a pattern in the entry beside the use", `{allOf: [` + base + `, {patternProperties: {"^b": {type: integer}}}]}`, "", true, false},
+		{"a pattern in a component between", `{allOf: [` + middle + `]}`, `    Middle: {allOf: [` + base + `], patternProperties: {b: {type: integer}}}`, true, false},
+		{"a pattern whose match is not worked out", `{allOf: [` + base + `], patternProperties: {"[b]": {type: integer}}}`, "", true, false},
+		{"a pattern that asks the same", `{allOf: [` + base + `], patternProperties: {"^b": {type: string}}}`, "", false, false},
+		{"a pattern for other names", `{allOf: [` + base + `], patternProperties: {"^x": {type: integer}}}`, "", false, false},
+		{"a required entry beside a schema whose discriminator names it", `{allOf: [` + middle + `, {required: [b]}]}`,
+			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, true, false},
+		{"a required entry at a place whose discriminator names it", `{properties: {p: {discriminator: {propertyName: k, mapping: {k: Base}}, required: [b]}}}`, "", true, false},
+		{"a required entry beside the schema it extends", `{allOf: [` + middle + `, {required: [b]}]}`,
+			`    Middle: {discriminator: {propertyName: k}}
+    Sub: {allOf: [` + middle + `, ` + base + `]}`, true, false},
+		{"a required entry beside a place inside it", `{allOf: [{$ref: "#/components/schemas/Base/properties/a"}, {required: [b]}], properties: {own: {}}}`, "", true, false},
+		// The reference may lead to Base, so what is written beside it counts.
+		{"a required entry beside a reference that is not followed", `{allOf: [{$ref: "other.yaml#/X"}, {required: [b]}]}`, "", true, true},
+		// Nothing uses User, so Base counts as sent and received.
+		{"a required entry beside its use by a component nothing uses", `{type: object}`, `    User: {allOf: [` + base + `, {required: [b]}]}`, true, true},
+		{"a reference that is not followed alone", `{properties: {p: {allOf: [{$ref: "other.yaml#/X"}]}}}`, `    User: {allOf: [` + base + `]}`, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := func(schema, use string) string {
+				spec := useDoc(tt.holder, use) + "    Base: " + schema + "\n"
+				if tt.more != "" {
+					spec += tt.more + "\n"
+				}
+				return spec
+			}
+			// A value could travel under the name, and only a string can now, or the
+			// reverse where the property is removed.
+			taken, refused := warning, info
+			if tt.said {
+				taken, refused = breaks, breaks
+			}
+			removedSent, addedReceived := warning, info
+			if tt.bothWays {
+				removedSent, addedReceived = taken, refused
+			}
+			oneSidedCase{with: with, without: without, path: "Base.properties.b", removedSent: removedSent, removedReceived: taken,
+				addedReceived: addedReceived, addedSent: refused}.check(t, doc)
+		})
+	}
+}
+
+// What is said beside a use of a component is said of the value the component
+// applies to, and not of a value inside it.
+func TestDiffOneSidedNamedBesideUsesOfAnotherValue(t *testing.T) {
+	doc := func(inner string) string {
+		return useDoc(`{allOf: [{$ref: "#/components/schemas/Base"}, {required: [b]}]}`, "sent") + `    Base: {properties: {p: {properties: ` + inner + `}}}
+`
+	}
+	result := diffCaseSpecs(t, doc(`{a: {}}`), doc(`{a: {}, b: {type: string}}`))
+	assert.Equal(t, []string{"info added document.components.schemas.Base.properties.p.properties.b"}, gradedSummaries(result))
+}
+
+// A use of a schema with a discriminator says something of a subtype's property only
+// where a value there can be of the subtype: not where another subtype includes it.
+func TestDiffOneSidedNamedBesideUsesOfParent(t *testing.T) {
+	const pet = `{$ref: "#/components/schemas/Pet"}`
+	doc := func(use, cat string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /pets: {post: {requestBody: {content: {a/b: {schema: ` + use + `}}}, responses: {"204": {description: ok}}}}
+  /dogs: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/Dog"}}}}, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    Pet: {type: object, required: [petType], properties: {petType: {type: string}}, discriminator: {propertyName: petType}}
+    Cat: {allOf: [` + pet + `, {type: object, properties: ` + cat + `}]}
+    Dog: {allOf: [` + pet + `, {type: object, required: [note], properties: {bark: {type: boolean}}}]}
+    Wrap: {allOf: [` + pet + `], required: [note]}
+`
+	}
+	for _, tt := range []struct{ name, use, want string }{
+		// Dog requires the name, and no value of Dog is a Cat.
+		{"the parent", pet, "info"},
+		{"a required entry beside the parent", `{allOf: [` + pet + `, {required: [note]}]}`, "error"},
+		{"a required entry in another name for the parent", `{$ref: "#/components/schemas/Wrap"}`, "error"},
+		{"a required entry in another subtype", `{$ref: "#/components/schemas/Dog"}`, "info"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result := diffCaseSpecs(t, doc(tt.use, `{mood: {type: string}}`), doc(tt.use, `{mood: {type: string}, note: {type: string}}`))
+			assert.Equal(t, []string{tt.want + " added document.components.schemas.Cat.allOf[1].properties.note"}, gradedSummaries(result))
+		})
 	}
 }
