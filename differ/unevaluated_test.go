@@ -58,6 +58,8 @@ func TestDiffUnevaluatedAroundInlineSchemas(t *testing.T) {
 		{"else that goes with its if", `{if: {required: [a]}, else: {maxLength: 3}}`, `{title: t}`, "S.else", warning, breaks, warning, breaks},
 		{"if with a then that names a property", `{if: {required: [a]}, then: {properties: {a: {}}}, unevaluatedProperties: false}`,
 			`{title: t, unevaluatedProperties: false}`, "S.if", breaks, breaks, breaks, breaks},
+		{"if with an else that names a property", `{if: {required: [a]}, else: {properties: {a: {}}}, unevaluatedProperties: false}`,
+			`{else: {properties: {a: {}}}, unevaluatedProperties: false}`, "S.if", breaks, breaks, breaks, breaks},
 		{"if that names a property", `{if: {properties: {a: {}}}, then: {required: [a]}, unevaluatedProperties: false}`,
 			`{title: t, unevaluatedProperties: false}`, "S.if", breaks, breaks, breaks, breaks},
 		{"property of a dependentSchemas entry", `{dependentSchemas: {a: {properties: {b: {type: string}}}}, unevaluatedProperties: false}`,
@@ -203,6 +205,10 @@ func TestDiffUnevaluatedInsideComponents(t *testing.T) {
 	oneSidedCase{with: `{properties: {a: {}, b: {}}}`, without: `{properties: {a: {}}}`, path: "Base.properties.b",
 		removedSent: breaks, removedReceived: breaks, addedReceived: breaks, addedSent: breaks}.check(t, func(schema, use string) string {
 		return useDoc(`{if: {$ref: "#/components/schemas/Base"}, then: {}, unevaluatedProperties: false}`, use) + `    Base: ` + schema + "\n"
+	})
+	oneSidedCase{with: `{prefixItems: [{}, {}]}`, without: `{prefixItems: [{}]}`, path: "Base.prefixItems[1]",
+		removedSent: breaks, removedReceived: breaks, addedReceived: breaks, addedSent: breaks}.check(t, func(schema, use string) string {
+		return useDoc(`{if: {$ref: "#/components/schemas/Base"}, then: {}, unevaluatedItems: false}`, use) + `    Base: ` + schema + "\n"
 	})
 
 	// What an entry names is read in the document that has the entry.

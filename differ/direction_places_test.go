@@ -335,6 +335,27 @@ components:
 	}
 }
 
+// A reference to a place that is not looked up can lead to a readOnly property of a
+// component nothing uses, and uses it by itself.
+func TestDiffReferredInsideUnusedComponent(t *testing.T) {
+	doc := func(enum string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {a/b: {schema: {$ref: "#/paths/~1a/post/responses/200/content/a~1b/schema"}}}}
+      responses: {"200": {description: ok, content: {a/b: {schema: {type: object}}}}}
+components:
+  schemas:
+    S: {properties: {p: {readOnly: true, enum: ` + enum + `}}}
+`
+	}
+	assert.Equal(t, []string{"error removed document.components.schemas.S.properties.p.enum"},
+		gradedSummaries(diffCaseSpecs(t, doc(`[a, b]`), doc(`[a]`))))
+}
+
 // A reference into a schema says nothing about a response of the same name.
 func TestDiffReferredInsideOneKind(t *testing.T) {
 	doc := func(enum string) string {
