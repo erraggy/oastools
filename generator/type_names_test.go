@@ -96,6 +96,47 @@ definitions:
 			"warning definitions.OrderItem: duplicate type name OrderItem - skipping",
 			"warning definitions.order_item: duplicate type name OrderItem - skipping",
 		}},
+	{"escaped in a reference, 3.0", `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      tags: [A]
+      operationId: getA
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/order~0item'}}}}}
+  /b:
+    get:
+      tags: [B]
+      operationId: getB
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/order~1item'}}}}}
+components:
+  schemas:
+    order~item: {type: object, properties: {fromTilde: {type: string}}}
+    order/item: {type: object, properties: {fromSlash: {type: string}}}
+    Order-Item: {type: object, properties: {fromHyphen: {type: integer}}}
+`, map[string]string{"OrderItem": "FromHyphen"},
+		[]string{
+			"warning components.schemas.order/item: duplicate type name OrderItem - skipping",
+			"warning components.schemas.order~item: duplicate type name OrderItem - skipping",
+		}},
+	{"escaped in a reference, 2.0", `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get: {tags: [A], operationId: getA, responses: {"200": {description: ok, schema: {$ref: '#/definitions/order~0item'}}}}
+  /b:
+    get: {tags: [B], operationId: getB, responses: {"200": {description: ok, schema: {$ref: '#/definitions/order~1item'}}}}
+definitions:
+  order~item: {type: object, properties: {fromTilde: {type: string}}}
+  order/item: {type: object, properties: {fromSlash: {type: string}}}
+  Order-Item: {type: object, properties: {fromHyphen: {type: integer}}}
+`, map[string]string{"OrderItem": "FromHyphen"},
+		[]string{
+			"warning definitions.order/item: duplicate type name OrderItem - skipping",
+			"warning definitions.order~item: duplicate type name OrderItem - skipping",
+		}},
 }
 
 // typeNameSplits are the flags that put all types in one file, and those that

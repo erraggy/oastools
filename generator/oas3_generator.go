@@ -199,6 +199,7 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		}
 		// Check for duplicate type names (e.g., "user_profile" and "UserProfile" both become "UserProfile")
 		typeName := toTypeName(name)
+		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 		if cg.generatedTypes[typeName] {
 			cg.addIssue(fmt.Sprintf("components.schemas.%s", name),
 				fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
@@ -208,7 +209,6 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		cg.generatedTypes[typeName] = true
 
 		schemas = append(schemas, schemaEntry{name: name, schema: schema})
-		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 	}
 	cg.reportSelfTypes(schemas, skipped, "components.schemas", pathutil.SchemaRef, false)
 

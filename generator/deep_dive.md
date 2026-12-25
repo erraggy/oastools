@@ -406,6 +406,8 @@ components:
 
 Rename one of the schemas to have both.
 
+A percent-encoded `$ref` is the exception, for a schema that has its type too: `#/definitions/order%20item` is typed as `Order20item`, which nothing declares, and the package does not build.
+
 When the schema that has the type is an alias of a skipped one, or holds it by value, the type refers to itself and the package does not build, which a second warning says:
 
 ```yaml

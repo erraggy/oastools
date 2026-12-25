@@ -96,11 +96,20 @@ var selfTypeCases = []struct {
     pet: {type: object, properties: {id: {type: integer}}}
     Pet: {allOf: [{type: object, required: [pet], properties: {pet: {$ref: '#/components/schemas/pet'}}}]}
 `, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
-	{name: "type named by the end of a reference", schemas: `
+	{name: "name escaped in a reference", schemas: `
     a/b: {type: object, properties: {id: {type: integer}}}
-    A/b: {allOf: [{$ref: '#/components/schemas/a~1b'}]}
-    A1b: {allOf: [{$ref: '#/components/schemas/A~1b'}]}
-`, warnings: []string{`A1b: type A1b refers to itself through the skipped schema "a/b": the generated package will not build; rename one of the two schemas`}},
+    A/b: {$ref: '#/components/schemas/a~1b'}
+`, warnings: []string{`A/b: type AB refers to itself through the skipped schema "a/b": the generated package will not build; rename one of the two schemas`}},
+	{name: "required property, name escaped in its reference", schemas: `
+    a/b: {type: object, properties: {id: {type: integer}}}
+    A/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
+`, warnings: []string{`A/b: type AB refers to itself through the skipped schema "a/b": the generated package will not build; rename one of the two schemas`}},
+	{name: "chain through a type named by the end of a reference", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Low: {type: object, properties: {Mid: {type: object}}}
+    Mid: {allOf: [{$ref: '#/components/schemas/pet'}]}
+    Pet: {allOf: [{$ref: '#/components/schemas/Low/properties/Mid'}]}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
 
 	{name: "no reference", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
