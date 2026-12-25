@@ -217,10 +217,11 @@ func TestDiffUnevaluatedAroundPlaces(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// The schema writes nothing for the properties it does not name, so the
-			// other two grades follow the keyword around it as well.
+			// other two grades follow the keyword around it as well. Where that keyword
+			// refuses the property, they are changes that break nobody.
 			taken, refused := warning, info
 			if tt.removed == breaks {
-				taken, refused = breaks, breaks
+				taken, refused = careful, careful
 			}
 			oneSidedCase{with: with, without: without, path: "Holder.properties.p.allOf[0].properties.b", removedSent: tt.removed, removedReceived: taken,
 				addedReceived: tt.added, addedSent: refused}.check(t, func(schema, use string) string {

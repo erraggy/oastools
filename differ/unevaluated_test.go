@@ -19,6 +19,22 @@ type oneSidedCase struct {
 	removedSent, removedReceived, addedReceived, addedSent string
 }
 
+// careful is the grade wanted where the differ reports an error because it cannot
+// rule a break out, though no client breaks: the cases the deep dive lists as what
+// the grade does not see. Such a cell is held to a grade that is not below error,
+// so that it neither asks for the error nor lets the change go unreported.
+const careful = "not below error"
+
+// assertGrade compares a grade with the one wanted.
+func assertGrade(t *testing.T, want, got string, msgAndArgs ...any) {
+	t.Helper()
+	if want != careful {
+		assert.Equal(t, want, got, msgAndArgs...)
+		return
+	}
+	assert.Contains(t, []string{SeverityError.String(), SeverityCritical.String()}, got, msgAndArgs...)
+}
+
 func (tt oneSidedCase) check(t *testing.T, doc func(schema, use string) string) {
 	t.Helper()
 	grade := func(source, target, use, how string) string {
@@ -29,10 +45,10 @@ func (tt oneSidedCase) check(t *testing.T, doc func(schema, use string) string) 
 		}
 		return "nothing"
 	}
-	assert.Equal(t, tt.removedSent, grade(tt.with, tt.without, "sent", "removed"), "removed, sent")
-	assert.Equal(t, tt.removedReceived, grade(tt.with, tt.without, "received", "removed"), "removed, received")
-	assert.Equal(t, tt.addedReceived, grade(tt.without, tt.with, "received", "added"), "added, received")
-	assert.Equal(t, tt.addedSent, grade(tt.without, tt.with, "sent", "added"), "added, sent")
+	assertGrade(t, tt.removedSent, grade(tt.with, tt.without, "sent", "removed"), "removed, sent")
+	assertGrade(t, tt.removedReceived, grade(tt.with, tt.without, "received", "removed"), "removed, received")
+	assertGrade(t, tt.addedReceived, grade(tt.without, tt.with, "received", "added"), "added, received")
+	assertGrade(t, tt.addedSent, grade(tt.without, tt.with, "sent", "added"), "added, sent")
 }
 
 // What a schema applied in place names is not left to an unevaluated keyword
@@ -172,10 +188,13 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 				return spec
 			}
 			// Base writes nothing for the properties it does not name, so the other
-			// two grades follow the keyword around its uses as well.
+			// two grades follow the keyword around its uses as well. Where that
+			// keyword refuses the property, no longer receiving it and being let to
+			// send it break nobody, and only that the keyword refuses something is
+			// read.
 			taken, refused := warning, info
 			if tt.removed == breaks {
-				taken, refused = breaks, breaks
+				taken, refused = careful, careful
 			}
 			oneSidedCase{with: with, without: without, path: "Base.properties.b", removedSent: tt.removed, removedReceived: taken,
 				addedReceived: tt.added, addedSent: refused}.check(t, doc)
@@ -187,10 +206,12 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 // only its uses have.
 func TestDiffUnevaluatedInsideComponents(t *testing.T) {
 	const info, warning, breaks = "info", "warning", "error"
+	// The keyword around the use refuses b with and without the entry or the
+	// property, so the careful cells are changes that take nothing from anyone.
 	for _, tt := range []oneSidedCase{
-		{"allOf entry", `{allOf: [{title: t}, {properties: {b: {}}}]}`, `{allOf: [{title: t}]}`, "Base.allOf[1]", breaks, breaks, breaks, breaks},
+		{"allOf entry", `{allOf: [{title: t}, {properties: {b: {}}}]}`, `{allOf: [{title: t}]}`, "Base.allOf[1]", breaks, careful, breaks, careful},
 		{"allOf entry that names nothing", `{allOf: [{title: t}, {required: [b]}]}`, `{allOf: [{title: t}]}`, "Base.allOf[1]", info, breaks, info, breaks},
-		{"property that is false", `{properties: {a: {}, b: false}}`, `{properties: {a: {}}}`, "Base.properties.b", warning, breaks, info, breaks},
+		{"property that is false", `{properties: {a: {}, b: false}}`, `{properties: {a: {}}}`, "Base.properties.b", warning, careful, info, careful},
 		{"property where additionalProperties leaves none over", `{allOf: [{properties: {b: {type: string}}}], additionalProperties: true}`, `{allOf: [{title: t}], additionalProperties: true}`,
 			"Base.allOf[0].properties.b", warning, warning, info, info},
 		{"additionalProperties", `{additionalProperties: true}`, `{title: t}`, "Base.additionalProperties", breaks, warning, breaks, info},
