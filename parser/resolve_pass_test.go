@@ -231,9 +231,8 @@ func limitWarning(result *ParseResult) string {
 func requireMatchesOracle(t *testing.T, baseDir string, source Option) {
 	t.Helper()
 	written, err := ParseWithOptions(source)
-	if err != nil || written.Data == nil {
-		t.Skipf("not an OpenAPI document: %v", err)
-	}
+	require.NoError(t, err)
+	require.NotNil(t, written.Data)
 	asWritten, err := json.Marshal(written.Data)
 	require.NoError(t, err)
 
@@ -290,6 +289,9 @@ func requireMatchesOracle(t *testing.T, baseDir string, source Option) {
 // and to a document JSON and YAML can write, which a Go pointer cycle would make
 // them loop on.
 func TestResolveMatchesOracle_Fixtures(t *testing.T) {
+	// Files that hold only what other fixtures refer to. None is a document, so
+	// each must be refused when parsed alone.
+	fragments := []string{"common-schemas.yaml"}
 	var files []string
 	for _, pattern := range []string{"*.yaml", "*.json"} {
 		matches, err := filepath.Glob(filepath.Join("..", "testdata", pattern))
@@ -297,11 +299,19 @@ func TestResolveMatchesOracle_Fixtures(t *testing.T) {
 		files = append(files, matches...)
 	}
 	require.NotEmpty(t, files)
+	var seen []string
 	for _, file := range files {
 		t.Run(filepath.Base(file), func(t *testing.T) {
+			if slices.Contains(fragments, filepath.Base(file)) {
+				seen = append(seen, filepath.Base(file))
+				_, err := ParseWithOptions(WithFilePath(file))
+				require.Error(t, err, "a fragment that parses alone is a document: take it off the list")
+				return
+			}
 			requireMatchesOracle(t, filepath.Dir(file), WithFilePath(file))
 		})
 	}
+	assert.ElementsMatch(t, fragments, seen, "every listed fragment is a fixture")
 }
 
 // referenceGraph returns a small document whose schemas refer to one another at
