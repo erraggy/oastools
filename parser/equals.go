@@ -10,6 +10,8 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+
+	"github.com/erraggy/oastools/internal/equalutil"
 )
 
 // equalsLogger is used for warnings in equality comparison functions.
@@ -23,15 +25,15 @@ func equalStringSlice(a, b []string) bool {
 }
 
 // equalAnySlice compares two []any slices for equality.
-// Uses reflect.DeepEqual for element comparison. Nil and empty slices are considered equal.
+// Elements are compared as JSON values. Nil and empty slices are considered equal.
 func equalAnySlice(a, b []any) bool {
-	return slices.EqualFunc(a, b, reflect.DeepEqual)
+	return slices.EqualFunc(a, b, equalutil.JSONEqual)
 }
 
 // equalMapStringAny compares two map[string]any maps for equality.
-// Uses reflect.DeepEqual for value comparison. Nil and empty maps are considered equal.
+// Values are compared as JSON values. Nil and empty maps are considered equal.
 func equalMapStringAny(a, b map[string]any) bool {
-	return maps.EqualFunc(a, b, reflect.DeepEqual)
+	return maps.EqualFunc(a, b, equalutil.JSONEqual)
 }
 
 // equalMapStringBool compares two map[string]bool maps for equality.
@@ -119,139 +121,15 @@ func equalSchemaOrBool(a, b any) bool {
 	}
 }
 
-// equalBoolOrNumber handles ExclusiveMinimum/ExclusiveMaximum:
-// - bool (OAS 2.0, 3.0)
-// - float64/int (OAS 3.1+ JSON Schema Draft 2020-12)
-func equalBoolOrNumber(a, b any) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-
-	switch ta := a.(type) {
-	case bool:
-		tb, ok := b.(bool)
-		if !ok {
-			return false
-		}
-		return ta == tb
-	case float64:
-		tb, ok := b.(float64)
-		if !ok {
-			return false
-		}
-		return ta == tb
-	case int:
-		tb, ok := b.(int)
-		if !ok {
-			return false
-		}
-		return ta == tb
-	case int64:
-		tb, ok := b.(int64)
-		if !ok {
-			return false
-		}
-		return ta == tb
-	default:
-		// Unknown type, fall back to reflect.DeepEqual
-		return reflect.DeepEqual(a, b)
-	}
-}
-
-// equalJSONValue compares arbitrary JSON-compatible values recursively.
-// Handles Default, Example, Const, and other fields that can hold
-// arbitrary JSON values.
+// equalJSONValue compares a field that holds any JSON value, such as Default,
+// Example and Const, or a bool or a number, as ExclusiveMinimum does. A field
+// left out (nil) equals only another left out. Nil and empty slices and maps are
+// considered equal at any depth.
 func equalJSONValue(a, b any) bool {
-	if a == nil && b == nil {
-		return true
-	}
 	if a == nil || b == nil {
-		return false
+		return a == nil && b == nil
 	}
-
-	switch ta := a.(type) {
-	case string:
-		tb, ok := b.(string)
-		return ok && ta == tb
-	case bool:
-		tb, ok := b.(bool)
-		return ok && ta == tb
-	case float64:
-		tb, ok := b.(float64)
-		return ok && ta == tb
-	case int:
-		tb, ok := b.(int)
-		return ok && ta == tb
-	case int64:
-		tb, ok := b.(int64)
-		return ok && ta == tb
-	case float32:
-		tb, ok := b.(float32)
-		return ok && ta == tb
-	case int32:
-		tb, ok := b.(int32)
-		return ok && ta == tb
-	case int16:
-		tb, ok := b.(int16)
-		return ok && ta == tb
-	case int8:
-		tb, ok := b.(int8)
-		return ok && ta == tb
-	case uint:
-		tb, ok := b.(uint)
-		return ok && ta == tb
-	case uint64:
-		tb, ok := b.(uint64)
-		return ok && ta == tb
-	case uint32:
-		tb, ok := b.(uint32)
-		return ok && ta == tb
-	case uint16:
-		tb, ok := b.(uint16)
-		return ok && ta == tb
-	case uint8:
-		tb, ok := b.(uint8)
-		return ok && ta == tb
-	case []any:
-		tb, ok := b.([]any)
-		if !ok {
-			return false
-		}
-		if len(ta) != len(tb) {
-			return false
-		}
-		for i := range ta {
-			if !equalJSONValue(ta[i], tb[i]) {
-				return false
-			}
-		}
-		return true
-	case map[string]any:
-		tb, ok := b.(map[string]any)
-		if !ok {
-			return false
-		}
-		if len(ta) != len(tb) {
-			return false
-		}
-		for k, va := range ta {
-			vb, exists := tb[k]
-			if !exists {
-				return false
-			}
-			if !equalJSONValue(va, vb) {
-				return false
-			}
-		}
-		return true
-	default:
-		// Unknown type - could be custom types in extensions
-		// Fall back to reflect.DeepEqual
-		return reflect.DeepEqual(a, b)
-	}
+	return equalutil.JSONEqualNilAsEmpty(a, b)
 }
 
 // =============================================================================
@@ -264,7 +142,10 @@ func equalJSONValue(a, b any) bool {
 //
 // Equality is determined by:
 //   - Version and OASVersion match
-//   - Document contents are structurally equal
+//   - Document contents are structurally equal, with a number equal to the same
+//     number whether it was read from YAML or from JSON (an integer above 2^53 in
+//     a value such as default or an extension is rounded when read from JSON, and
+//     compares as rounded)
 //
 // Fields explicitly NOT compared (runtime metadata):
 //   - SourcePath, SourceFormat (how it was loaded)

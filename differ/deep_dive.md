@@ -492,7 +492,7 @@ Schema comparison covers:
 
 **Boolean schemas:** rewriting `true` as the empty schema `{}` or back reports nothing. A property or other named schema becoming `false`, which accepts nothing, is an ERROR. In `additionalProperties`, `additionalItems`, `unevaluatedProperties` and `unevaluatedItems`, replacing a schema with `false` is still a WARNING ([#682](https://github.com/erraggy/oastools/issues/682)).
 
-**Fixed values:** `const` is an `enum` of one value, so rewriting one as the other reports nothing. A `const` of `null` is not read.
+**Fixed values:** `const` is an `enum` of one value, so rewriting one as the other reports nothing. A `const` of `null` is not read. Values are compared as JSON values: `1` equals `1.0`, and `1` to `"1"` is a value removed and another added. A message writes a number in full (`0.0000001`, not `1e-7`). Where both sides are an `enum`, a number or a bool is put in quotes when no string of that `enum` reads the same: `enum value "1" removed` for `[1, 2]` to `[2]`, and `enum value 1 removed`, `enum value "1" added` for `[1]` to `["1"]`.
 
 **Subschemas by name:** a `patternProperties` entry added or removed is a WARNING. A `$defs` entry added is INFO and one removed WARNING.
 

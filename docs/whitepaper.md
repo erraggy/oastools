@@ -348,7 +348,7 @@ for path, item := range doc.Paths {
 
 - **`DocumentAccessor`** (`result.AsAccessor()`) reads the fields OAS 2.0 and 3.x share without a type switch: `GetInfo`, `GetPaths`, `GetTags`, `GetSecurity`, `GetExternalDocs`, `GetSchemas`, `GetSecuritySchemes`, `GetParameters`, `GetResponses`, `GetVersion`, `GetVersionString` and `SchemaRefPrefix` (`#/definitions/` or `#/components/schemas/`). The maps it returns are the document's own.
 - **`DeepCopy()`** is generated for every parser type and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, every `Extra` key, and a map key written with no value. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
-- **`Equals()`** on `OAS2Document`, `OAS3Document`, `Schema` and `ParseResult` compares structure. `ParseResult.Equals` ignores load metadata (path, format, timing, errors); `DocumentEquals` ignores the version too.
+- **`Equals()`** on `OAS2Document`, `OAS3Document`, `Schema` and `ParseResult` compares structure, reading a number alike from YAML and from JSON (up to 2^53: a JSON parse rounds a larger integer in a value such as `default` or an extension, [#612](https://github.com/erraggy/oastools/issues/612)). `ParseResult.Equals` ignores load metadata (path, format, timing, errors); `DocumentEquals` ignores the version too.
 - **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling.
 
 The parse options, besides the inputs (`WithFilePath`, `WithBytes`, `WithReader`) and the limits above, are `WithResolveRefs`, `WithResolveHTTPRefs`, `WithBaseDir`, `WithHTTPClient`, `WithInsecureSkipVerify`, `WithUserAgent`, `WithSourceMap`, `WithPreserveOrder`, `WithSourceName`, `WithValidateStructure` and `WithLogger`. Parsing from bytes with a base directory:
@@ -589,6 +589,8 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 ```
 
 Info fields the target lacks (`info.summary`, `license.identifier` below 3.1) are removed from the output with a Warning. A source without `paths` gains an empty one when the target is 3.0. Validate the result against the target version before using it.
+
+**Operations with no responses.** OAS 2.0 and 3.0 require `responses` on an operation, and OAS 3.1 made it optional. Converting from 3.1 or later to 3.0 or 2.0 gives each operation without it a `default` response described as `No response is documented`, with a Warning at the operation's path. That says more than the source did: `default` covers every status code, and in OAS 2.0 a response with no `schema` says that no content is returned. A conversion back to 3.1 does not remove it, and by way of 2.0 it can gain the media types of other operations. A Responses Object with no response in it is invalid in every version: under `paths` and `webhooks` it stops the conversion as a parse error, and elsewhere it is given the `default` response too. An operation under an `x-` key of a Callback Object is part of an extension, and gains no response.
 
 **Keys the source version does not define.** A key the parser has no field for is carried, unless the object it becomes has a field of that name (a root `securityDefinitions` in a 3.x source going to 2.0). Then it is left out with a Warning.
 
