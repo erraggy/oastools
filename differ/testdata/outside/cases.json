@@ -135,7 +135,104 @@
         "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
         "3.0.4": "This means that it MAY be sent as part of a response but SHOULD NOT be sent as part of the request."
       },
-      "grades": {"response": "info", "both": "info"}
+      "grades": {"response": "info", "both": "info"},
+      "note": "Used in a request alone, Id counts as used by nothing, since the request does not hold the property. Such a component is graded for both ways: an error, which breaks nobody here."
+    },
+    {
+      "name": "a property removed from a component used under not",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"not": {"$ref": "REF/C"}}, "C": {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "string"}}}},
+      "new": {"S": {"not": {"$ref": "REF/C"}}, "C": {"type": "object", "properties": {"a": {"type": "string"}}}},
+      "values": [{"b": 5}, {"b": 5, "c": 1}]
+    },
+    {
+      "name": "a property added to a component used under not",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"not": {"$ref": "REF/C"}}, "C": {"type": "object", "properties": {"a": {"type": "string"}}}},
+      "new": {"S": {"not": {"$ref": "REF/C"}}, "C": {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "string"}}}},
+      "values": [{"b": 5}, {"b": 5, "c": 1}]
+    },
+    {
+      "name": "a property removed from a component used as a oneOf entry that shares values",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"oneOf": [{"$ref": "REF/C"}, {"type": "object", "required": ["c"]}]}, "C": {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "string"}}}},
+      "new": {"S": {"oneOf": [{"$ref": "REF/C"}, {"type": "object", "required": ["c"]}]}, "C": {"type": "object", "properties": {"a": {"type": "string"}}}},
+      "values": [{"b": 5, "c": 1}]
+    },
+    {
+      "name": "a property added to a component used as a oneOf entry that shares values",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"oneOf": [{"$ref": "REF/C"}, {"type": "object", "required": ["c"]}]}, "C": {"type": "object", "properties": {"a": {"type": "string"}}}},
+      "new": {"S": {"oneOf": [{"$ref": "REF/C"}, {"type": "object", "required": ["c"]}]}, "C": {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "string"}}}},
+      "values": [{"b": 5, "c": 1}]
+    },
+    {
+      "name": "two tuple positions added, the second otherwise than beside the schema",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"allOf": [{"prefixItems": [{"type": "string"}]}, {"prefixItems": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "new": {"S": {"allOf": [{"prefixItems": [{"type": "string"}, {"type": "string"}, {"type": "string"}]}, {"prefixItems": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "values": [["a", "b", 5], ["a", "b"]]
+    },
+    {
+      "name": "two tuple positions removed, the second otherwise than beside the schema",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"allOf": [{"prefixItems": [{"type": "string"}, {"type": "string"}, {"type": "string"}]}, {"prefixItems": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "new": {"S": {"allOf": [{"prefixItems": [{"type": "string"}]}, {"prefixItems": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "values": [["a", "b", 5], ["a", "b"]]
+    },
+    {
+      "name": "two tuple positions added, the second otherwise than beside the schema",
+      "kind": "verdict",
+      "draft": "draft4",
+      "old": {"S": {"allOf": [{"items": [{"type": "string"}]}, {"items": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "new": {"S": {"allOf": [{"items": [{"type": "string"}, {"type": "string"}, {"type": "string"}]}, {"items": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "values": [["a", "b", 5], ["a", "b"]]
+    },
+    {
+      "name": "two tuple positions removed, the second otherwise than beside the schema",
+      "kind": "verdict",
+      "draft": "draft4",
+      "old": {"S": {"allOf": [{"items": [{"type": "string"}, {"type": "string"}, {"type": "string"}]}, {"items": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "new": {"S": {"allOf": [{"items": [{"type": "string"}]}, {"items": [{"type": "string"}, {"type": "string"}, {"type": "integer"}]}]}},
+      "values": [["a", "b", 5], ["a", "b"]]
+    },
+    {
+      "name": "a property removed from a component used under an if",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"if": {"$ref": "REF/C"}, "then": {"required": ["q"]}}, "C": {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "string"}}}},
+      "new": {"S": {"if": {"$ref": "REF/C"}, "then": {"required": ["q"]}}, "C": {"type": "object", "properties": {"a": {"type": "string"}}}},
+      "values": [{"b": 5}]
+    },
+    {
+      "name": "a property added that a propertyNames lists behind a $ref",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"allOf": [{"$ref": "REF/Base"}, {"propertyNames": {"$ref": "REF/Names"}}]}, "Names": {"enum": ["a", "note"]}, "Base": {"properties": {"a": {}}}},
+      "new": {"S": {"allOf": [{"$ref": "REF/Base"}, {"propertyNames": {"$ref": "REF/Names"}}]}, "Names": {"enum": ["a", "note"]}, "Base": {"properties": {"a": {}, "note": {"type": "string"}}}},
+      "values": [{"note": 5}, {"note": "x"}]
+    },
+    {
+      "name": "a maximum replaced by that number as the exclusive one",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"maximum": 5}},
+      "new": {"S": {"exclusiveMaximum": 5}},
+      "values": [5, 4]
+    },
+    {
+      "name": "an exclusive minimum replaced by that number as the minimum",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"exclusiveMinimum": 5}},
+      "new": {"S": {"minimum": 5}},
+      "values": [5, 6]
     }
   ]
 }

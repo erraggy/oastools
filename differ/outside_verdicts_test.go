@@ -24,8 +24,9 @@ type outsideCase struct {
 	Values            []json.RawMessage
 	// Sentences and Grades are those of a "spec rule": what the specification says,
 	// by its version, and the grade that follows for a schema used in a request, in a
-	// response and in both.
+	// response and in both. Note says why a use has no grade there.
 	Sentences, Grades map[string]string
+	Note              string
 }
 
 // outsideVerdict says whether the two schemas of a case accept a value.
@@ -59,12 +60,16 @@ func (c outsideCase) doc(t *testing.T, version string, schemas map[string]json.R
 	return versionDoc(version, compact("S"), more.String(), outsideUses[use]...)
 }
 
-// grade returns the grade of the one change the differ reports for the case.
+// grade returns the gravest grade of the changes the differ reports for the case.
 func (c outsideCase) grade(t *testing.T, version, use string) string {
 	t.Helper()
 	result := diffCaseSpecs(t, c.doc(t, version, c.Old, use), c.doc(t, version, c.New, use))
-	require.Len(t, result.Changes, 1)
-	return result.Changes[0].Severity.String()
+	require.NotEmpty(t, result.Changes)
+	gravest := SeverityInfo
+	for _, change := range result.Changes {
+		gravest = graver(gravest, change.Severity)
+	}
+	return gravest.String()
 }
 
 // The grades are held to the verdicts of a JSON Schema validator that is not part of
@@ -74,7 +79,11 @@ func (c outsideCase) grade(t *testing.T, version, use string) string {
 // that way. Where OpenAPI gives a keyword a meaning JSON Schema does not, a case
 // states the grade that follows from the specification.
 func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
-	const casesPath, verdictsPath = "testdata/outside/cases.json", "testdata/outside/verdicts.json"
+	const casesPath, verdictsPath, scriptPath = "testdata/outside/cases.json", "testdata/outside/verdicts.json", "../scripts/outside-verdicts.py"
+	digest := func(data []byte) string {
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
 	decode := func(path string, into any) []byte {
 		raw, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -85,14 +94,25 @@ func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
 	}
 	var table struct{ Cases []outsideCase }
 	var recorded struct {
-		CasesSHA256 string `json:"cases_sha256"`
-		JSONSchema  string `json:"jsonschema"`
-		Verdicts    map[string]map[string][]outsideVerdict
+		CasesSHA256    string `json:"cases_sha256"`
+		ScriptSHA256   string `json:"script_sha256"`
+		VerdictsSHA256 string `json:"verdicts_sha256"`
+		JSONSchema     string `json:"jsonschema"`
+		Verdicts       json.RawMessage
 	}
-	digest := sha256.Sum256(decode(casesPath, &table))
+	cases := decode(casesPath, &table)
 	decode(verdictsPath, &recorded)
-	require.Equal(t, hex.EncodeToString(digest[:]), recorded.CasesSHA256,
-		"%s has changed since %s was recorded: run make outside-record", casesPath, verdictsPath)
+	script, err := os.ReadFile(scriptPath)
+	require.NoError(t, err)
+	const again = "%s has changed since %s was recorded: run make outside-record"
+	require.Equal(t, digest(cases), recorded.CasesSHA256, again, casesPath, verdictsPath)
+	require.Equal(t, digest(script), recorded.ScriptSHA256, again, scriptPath, verdictsPath)
+	require.Contains(t, string(script), `JSONSCHEMA_VERSION = "`+recorded.JSONSchema+`"`, again, scriptPath, verdictsPath)
+	var written bytes.Buffer
+	require.NoError(t, json.Compact(&written, recorded.Verdicts))
+	require.Equal(t, digest(written.Bytes()), recorded.VerdictsSHA256, "%s is not as it was recorded: run make outside-record", verdictsPath)
+	var judged map[string]map[string][]outsideVerdict
+	require.NoError(t, json.Unmarshal(recorded.Verdicts, &judged))
 	require.NotEmpty(t, table.Cases)
 
 	for _, c := range table.Cases {
@@ -102,10 +122,11 @@ func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
 			t.Run(c.Kind+" "+c.Name+" at "+version, func(t *testing.T) {
 				switch c.Kind {
 				case "verdict":
-					verdicts := recorded.Verdicts[c.Draft][c.Name]
+					verdicts := judged[c.Draft][c.Name]
 					require.Len(t, verdicts, len(c.Values))
 					breaks := make(map[string]string) // by use, the first value that shows it
-					for _, v := range verdicts {
+					for i, v := range verdicts {
+						require.JSONEq(t, string(c.Values[i]), string(v.Value))
 						if v.Old == v.New {
 							continue
 						}
@@ -130,6 +151,9 @@ func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
 					}
 					require.True(t, stated, "no sentence of the specification at %s", version)
 					require.NotEmpty(t, c.Grades)
+					if len(c.Grades) < len(outsideUses) {
+						require.NotEmpty(t, c.Note, "a use has no grade and the case does not say why")
+					}
 					for _, use := range maputil.SortedKeys(c.Grades) {
 						require.Contains(t, outsideUses, use)
 						assert.Equal(t, c.Grades[use], c.grade(t, version, use), "used in %s", use)

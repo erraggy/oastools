@@ -1,8 +1,100 @@
 {
-  "cases_sha256": "bd2171d24b88d59fb8152831a31beeaac1bc07b81ce2711ed8590a3be9c9b858",
+  "cases_sha256": "e8a684f7fb5b93e0128d1b7e8a876457c727d7687dd25ef122334c4ad7098431",
   "jsonschema": "4.26.0",
+  "script_sha256": "63bf447cf917ce0250a715b189253c250f55a36117c0be3d9e3255ac462fb9b5",
   "verdicts": {
     "2020-12": {
+      "a maximum replaced by that number as the exclusive one": [
+        {
+          "new": false,
+          "old": true,
+          "value": 5
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": 4
+        }
+      ],
+      "a property added that a propertyNames lists behind a $ref": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "note": 5
+          }
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "note": "x"
+          }
+        }
+      ],
+      "a property added to a component used as a oneOf entry that shares values": [
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
+      "a property added to a component used under not": [
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": 5
+          }
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
+      "a property removed from a component used as a oneOf entry that shares values": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
+      "a property removed from a component used under an if": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5
+          }
+        }
+      ],
+      "a property removed from a component used under not": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5
+          }
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
       "a property that is readOnly by the schema its $ref names becomes required": [
         {
           "new": false,
@@ -121,6 +213,56 @@
             "id": "b"
           }
         }
+      ],
+      "an exclusive minimum replaced by that number as the minimum": [
+        {
+          "new": true,
+          "old": false,
+          "value": 5
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": 6
+        }
+      ],
+      "two tuple positions added, the second otherwise than beside the schema": [
+        {
+          "new": false,
+          "old": true,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "two tuple positions removed, the second otherwise than beside the schema": [
+        {
+          "new": true,
+          "old": false,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
       ]
     },
     "draft4": {
@@ -137,7 +279,46 @@
             "id": "b"
           }
         }
+      ],
+      "two tuple positions added, the second otherwise than beside the schema": [
+        {
+          "new": false,
+          "old": true,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "two tuple positions removed, the second otherwise than beside the schema": [
+        {
+          "new": true,
+          "old": false,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
       ]
     }
-  }
+  },
+  "verdicts_sha256": "34d7773f1c9b8ef6b9683913303b19effaeef4e4e40dd3ba1d175a1809a4e778"
 }

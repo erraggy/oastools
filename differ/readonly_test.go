@@ -299,6 +299,9 @@ func TestDiffReadOnlyValuesBehindRef(t *testing.T) {
 				}
 				assertDirection(t, received, used("received"))
 				if tt.unsent && (version == "2.0" || version == "3.0.3") {
+					// A request alone does not hold the property, so Id counts as used by
+					// nothing there.
+					assertDirection(t, eitherWay, used("sent"))
 					assertDirection(t, received, used("sent", "received"))
 					return
 				}

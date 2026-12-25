@@ -9,7 +9,8 @@ Each case holds an old and a new set of schemas by name. The schema judged is S,
 REF stands for the start of a reference to another. For every "verdict" case and
 value, VERDICTS says whether the old S accepts the value and whether the new one does.
 A "spec rule" case gets no verdict: OpenAPI gives a keyword there a meaning that JSON
-Schema does not. VERDICTS also carries the SHA-256 digest of CASES.
+Schema does not. VERDICTS also carries the SHA-256 digests of CASES, of this script and
+of the verdicts themselves, as JSON without white space.
 """
 
 import argparse
@@ -72,7 +73,11 @@ def record(cases_path):
     recorded = {
         "cases_sha256": hashlib.sha256(raw).hexdigest(),
         "jsonschema": JSONSCHEMA_VERSION,
+        "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "verdicts": verdicts,
+        "verdicts_sha256": hashlib.sha256(
+            json.dumps(verdicts, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
     }
     return json.dumps(recorded, indent=2, sort_keys=True) + "\n"
 

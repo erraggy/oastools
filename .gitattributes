@@ -1,7 +1,8 @@
 # The corpus documents, their records and the manifest, and the outside verdicts
-# with their cases, are compared byte for byte with checksums and with test
-# output, so no checkout converts their line endings.
+# with their cases and the script that records them, are compared byte for byte
+# with checksums and with test output, so no checkout converts their line endings.
 testdata/corpus/vendored/** -text
 testdata/corpus/records/*.txt -text
 internal/corpustest/sources.json -text
 differ/testdata/outside/*.json -text
+scripts/outside-verdicts.py -text

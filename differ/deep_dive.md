@@ -800,7 +800,7 @@ Known:                 # petType is Pet's: any Pet, a Cat too
     - properties: {petType: {enum: [Cat, Dog]}}
 ```
 
-A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
+A schema only an unused component refers to counts as used by nothing. So does one that only a `readOnly` property of a request holds before OAS 3.1, since no request holds it: removing a value from the `enum` of such a component is an ERROR, though the same `enum` written in the property is INFO. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
 
 Three keywords change the direction of what is under them:
 
