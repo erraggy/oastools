@@ -232,3 +232,21 @@ func TestDiffResponseCodeTakenOverIsDeterministic(t *testing.T) {
 		require.Equal(t, first.Changes, again.Changes)
 	}
 }
+
+// Each document goes by its own version: a Content-Type header describes something
+// in OAS 2.0 and nothing in OAS 3.
+func TestHeadersReplacedAcrossVersions(t *testing.T) {
+	contentType := map[string]*parser.Header{"Content-Type": {Required: true, Type: "string"}}
+	d := New()
+	d.Mode = ModeBreaking
+
+	d.sourceVersion, d.targetVersion = parser.OASVersion20, parser.OASVersion303
+	assert.Equal(t, unknown, d.headersReplaced(contentType, contentType), "the header of the 2.0 entry is lost")
+	assert.Equal(t, unknown, d.headersReplaced(contentType, nil))
+	assert.Zero(t, d.headersReplaced(nil, contentType))
+
+	d.sourceVersion, d.targetVersion = parser.OASVersion303, parser.OASVersion20
+	assert.Equal(t, narrowed, d.headersReplaced(contentType, contentType), "the header of the 2.0 entry is new and required")
+	assert.Equal(t, narrowed, d.headersReplaced(nil, contentType))
+	assert.Zero(t, d.headersReplaced(contentType, nil))
+}

@@ -159,6 +159,9 @@ func TestDiffOneSidedBesideKeywordForOthers(t *testing.T) {
 		{"in the allOf entry beside", `{allOf: [ENTRY, {additionalProperties: {type: integer}}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"in a component the entry beside names", `{allOf: [ENTRY, {$ref: "#/components/schemas/Counts"}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"in an allOf entry of the schema", `{properties: {a: {}, b: {type: string}}, allOf: [{additionalProperties: {type: integer}}]}`, "S.properties.b", warning, breaks, info, breaks},
+		{"in a oneOf entry of the schema", `{properties: {a: {}, b: {type: string}}, oneOf: [{additionalProperties: {type: integer}}]}`, "S.properties.b", warning, breaks, info, breaks},
+		// An if without a then or an else asks nothing, which is not worked out.
+		{"in the if of the schema", `{properties: {a: {}, b: {type: string}}, if: {additionalProperties: {type: integer}}}`, "S.properties.b", warning, careful, info, careful},
 		{"a required entry around", `{allOf: [ENTRY], required: [b]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"a required entry beside", `{allOf: [ENTRY, {required: [b]}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"a required entry for another name", `{allOf: [ENTRY], required: [a]}`, "S.allOf[0].properties.b", warning, warning, info, info},
@@ -198,6 +201,9 @@ func TestDiffOneSidedBesideKeywordForOthers(t *testing.T) {
 		{"none written", `{allOf: [ENTRY]}`, warning, warning, info, info},
 		{"unevaluatedItems: true around", `{allOf: [ENTRY], unevaluatedItems: true}`, warning, breaks, info, breaks},
 		{"items in the entry beside", `{allOf: [ENTRY, {items: {type: integer}}]}`, warning, breaks, info, breaks},
+		// A reference that is not followed may write the keyword.
+		{"a reference beside that is not followed", `{allOf: [ENTRY, {$ref: "other.yaml#/X"}]}`, warning, careful, info, careful},
+		{"a $dynamicRef beside", `{allOf: [ENTRY, {$dynamicRef: "#x"}]}`, warning, careful, info, careful},
 	} {
 		t.Run("tuple position, "+tt.name, func(t *testing.T) {
 			oneSidedCase{with: in(tt.schema, `{prefixItems: [{}, {type: string}]}`), without: in(tt.schema, `{prefixItems: [{}]}`), path: "S.allOf[0].prefixItems[1]",
@@ -773,11 +779,13 @@ components:
 func TestDiffChangedRefIsComparedWhereARequiredEntryStandsBeside(t *testing.T) {
 	doc := func(name string) string {
 		return `
-openapi: 3.0.3
+openapi: 3.1.0
 info: {title: T, version: "1"}
 paths:
   /a: {post: {requestBody: {content: {a/b: {schema: {allOf: [{$ref: "#/components/schemas/` + name + `"}]}}}}, responses: {"204": {description: ok}}}}
   /b: {post: {requestBody: {content: {a/b: {schema: {allOf: [{$ref: "#/components/schemas/` + name + `"}, {required: [note]}]}}}}, responses: {"204": {description: ok}}}}
+  /c: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/` + name + `"}}}}, responses: {"204": {description: ok}}}}
+  /d: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/` + name + `", required: [note]}}}}, responses: {"204": {description: ok}}}}
 components:
   schemas:
     Old: {type: object, properties: {a: {type: string}}}
@@ -790,13 +798,76 @@ components:
 	first, err := d.DiffParsed(source, target)
 	require.NoError(t, err)
 	const a, b = "document.paths./a.post.requestBody.content.a/b.schema.allOf[0]", "document.paths./b.post.requestBody.content.a/b.schema.allOf[0]"
+	// The entry beside the $ref itself applies from OAS 3.1.
+	const c, e = "document.paths./c.post.requestBody.content.a/b.schema", "document.paths./d.post.requestBody.content.a/b.schema"
 	assert.ElementsMatch(t, []string{
 		"info modified " + a + ".$ref", "info added " + a + ".properties.note",
 		"error modified " + b + ".$ref", "error added " + b + ".properties.note",
+		"info modified " + c + ".$ref", "info added " + c + ".properties.note",
+		"error modified " + e + ".$ref", "error added " + e + ".properties.note",
 	}, gradedSummaries(first))
 	for range 50 {
 		again, err := d.DiffParsed(source, target)
 		require.NoError(t, err)
 		require.Equal(t, first.Changes, again.Changes)
 	}
+}
+
+// A component no operation reaches is graded by how the components that use it are
+// used, with the keyword one of them writes beside its use.
+func TestDiffKeywordForOthersBesideUseByUnusedComponent(t *testing.T) {
+	doc := func(beside, properties string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {get: {responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    Base: {type: object, properties: ` + properties + `}
+    User: {allOf: [{$ref: "#/components/schemas/Base"}` + beside + `]}
+`
+	}
+	const with, without = `{a: {type: string}, note: {type: string}}`, `{a: {type: string}}`
+	const at = " document.components.schemas.Base.properties.note"
+	for beside, want := range map[string][2]string{``: {"info", "warning"}, `, {additionalProperties: {type: integer}}`: {"error", "error"}} {
+		assert.Equal(t, []string{want[0] + " added" + at}, gradedSummaries(diffCaseSpecs(t, doc(beside, without), doc(beside, with))), beside)
+		assert.Equal(t, []string{want[1] + " removed" + at}, gradedSummaries(diffCaseSpecs(t, doc(beside, with), doc(beside, without))), beside)
+	}
+}
+
+// A $ref changed alike in two components is compared for each where only one of
+// them is used beside a keyword for other properties.
+func TestDiffChangedRefIsComparedWhereAKeywordForOthersStandsBeside(t *testing.T) {
+	doc := func(name string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /plain: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/Plain"}}}}, responses: {"204": {description: ok}}}}
+  /said: {post: {requestBody: {content: {a/b: {schema: {allOf: [{$ref: "#/components/schemas/Said"}, {additionalProperties: true}]}}}}, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    Plain: {$ref: "#/components/schemas/` + name + `"}
+    Said: {$ref: "#/components/schemas/` + name + `"}
+    Old: {type: object, properties: {a: {type: string}}}
+    New: {type: object, properties: {a: {type: string}, note: {type: string}}}
+`
+	}
+	graded := gradedSummaries(diffCaseSpecs(t, doc("Old"), doc("New")))
+	assert.Contains(t, graded, "info added document.components.schemas.Plain.properties.note")
+	assert.Contains(t, graded, "error added document.components.schemas.Said.properties.note")
+}
+
+// What a schema writes for other properties is the same for each property it gains,
+// whichever is graded first.
+func TestDiffKeywordForOthersHoldsForEachProperty(t *testing.T) {
+	doc := func(properties string) string {
+		return useDoc(`{allOf: [{properties: `+properties+`}], additionalProperties: true}`, "sent")
+	}
+	result := diffCaseSpecs(t, doc(`{a: {}}`), doc(`{a: {}, b: {type: string}, c: {type: string}}`))
+	assert.ElementsMatch(t, []string{
+		"error added document.components.schemas.S.allOf[0].properties.b",
+		"error added document.components.schemas.S.allOf[0].properties.c",
+	}, gradedSummaries(result))
 }

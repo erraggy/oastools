@@ -1,6 +1,7 @@
 package differ
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -704,6 +705,10 @@ info: {title: T, version: "1"}
 			[]string{"info modified document.paths./a.post.parameters[accept:header].required"}},
 		{"a value removed from Authorization", oas3, "paths", parameter, `{name: Authorization, in: header, schema: {enum: [a, b]}}`, `{name: Authorization, in: header, schema: {enum: [a]}}`,
 			[]string{"info removed document.paths./a.post.parameters[Authorization:header].schema.enum"}},
+		{"the schema of Accept made readOnly", oas3, "paths", parameter, `{name: Accept, in: header, schema: {type: string}}`, `{name: Accept, in: header, schema: {type: string, readOnly: true}}`,
+			[]string{"warning modified document.paths./a.post.parameters[Accept:header].schema.readOnly"}},
+		{"the schema of another header made readOnly", oas3, "paths", parameter, `{name: X-Opt, in: header, schema: {type: string}}`, `{name: X-Opt, in: header, schema: {type: string, readOnly: true}}`,
+			[]string{"error modified document.paths./a.post.parameters[X-Opt:header].schema.readOnly"}},
 		{"another required header added", oas3, "paths", parameter, ``, `{name: X-Opt, in: header, required: true, schema: {type: string}}`,
 			[]string{"error added document.paths./a.post.parameters[X-Opt:header]"}},
 		{"another header made required", oas3, "paths", parameter, `{name: X-Opt, in: header, schema: {type: string}}`, `{name: X-Opt, in: header, required: true, schema: {type: string}}`,
@@ -758,5 +763,40 @@ components:
 			result := diffCaseSpecs(t, reusable(name, "false"), reusable(name, "true"))
 			assert.Equal(t, []string{want + " modified document.components.parameters.P.required"}, gradedSummaries(result))
 		})
+	}
+}
+
+// A $ref changed alike in an ignored header and in another one is compared for each,
+// and a keyword around the reference in the ignored one refuses nothing a client sent.
+func TestDiffIgnoredHeaderBehindChangedRef(t *testing.T) {
+	doc := func(name, accept string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters:
+        - {name: Accept, in: header, schema: ` + strings.Replace(accept, "NAME", name, 1) + `}
+        - {name: X-Opt, in: header, schema: {$ref: "#/components/schemas/` + name + `"}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Old: {properties: {a: {enum: [a, b]}, b: {type: string}}}
+    New: {properties: {a: {enum: [a]}}}
+`
+	}
+	const at = "document.paths./a.post.parameters["
+	for _, accept := range []string{`{$ref: "#/components/schemas/NAME"}`, `{allOf: [{$ref: "#/components/schemas/NAME"}], unevaluatedProperties: false}`} {
+		graded := gradedSummaries(diffCaseSpecs(t, doc("Old", accept), doc("New", accept)))
+		assert.Contains(t, graded, "error removed "+at+"X-Opt:header].schema.properties.a.enum", accept)
+		ignored := 0
+		for _, summary := range graded {
+			if strings.Contains(summary, at+"Accept:header]") {
+				ignored++
+				assert.NotContains(t, summary, "error", accept)
+			}
+		}
+		assert.NotZero(t, ignored, accept)
 	}
 }

@@ -970,6 +970,7 @@ func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
 		{"a component that limits a property of the base", wrap, fields, extends, `{allOf: [` + base + `, {properties: {n: {maxLength: 10}}}]}`, eitherWay},
 		{"a component that lists the discriminator's values", wrap, fields, extends, `{allOf: [` + base + `], properties: {k: {enum: [Sub, Other]}}}`, eitherWay},
 		{"a component that limits a property of the base's base", wrap, own, belowMid, `{allOf: [` + mid + `, {properties: {m: {maxLength: 10}}}]}`, eitherWay},
+		{"a component that limits a property the base's base has", wrap, fields, belowMid, `{allOf: [` + mid + `, {properties: {n: {maxLength: 10}}}]}`, eitherWay},
 		{"a component whose second $ref repeats a property of the base", wrap, fields, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Repeats"}]}`, eitherWay},
 		{"a subtype that limits a property of the base too", wrap, fields, extends, `{allOf: [` + base + `, {properties: {n: {maxLength: 10}, bark: {type: boolean}}}]}`, received},
 		{"a subtype of a base with properties", wrap, fields, extends, `{allOf: [` + base + `, {properties: {bark: {type: boolean}}}]}`, received},
@@ -979,6 +980,7 @@ func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
 		{"a subtype by patternProperties", wrap, own, extends, `{allOf: [` + base + `, {patternProperties: {"^x-": {type: string}}}]}`, received},
 		{"a subtype by a schema for additionalProperties", wrap, own, extends, `{allOf: [` + base + `], additionalProperties: {type: string}}`, received},
 		{"a subtype whose property a second $ref defines", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Fields"}]}`, received},
+		{"a subtype whose second $ref holds patternProperties", wrap, own, extends, `{allOf: [{$ref: "#/components/schemas/Patterned"}, ` + base + `]}`, received},
 		{"a subtype whose property a third defines", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/FieldsAgain"}]}`, received},
 		{"a subtype of a wrapper", wrap, own, extends, `{allOf: [{$ref: "#/components/schemas/Wrapped"}, {properties: {bark: {type: boolean}}}]}`, received},
 		{"a base without a discriminator", `{allOf: [` + base + `]}`, `{type: object}`, extends, `{}`, received},
@@ -1007,6 +1009,7 @@ components:
     Named: {title: t}
     NamedAgain: {allOf: [{$ref: "#/components/schemas/Named"}], required: [k]}
     Fields: {properties: {bark: {type: boolean}}}
+    Patterned: {patternProperties: {"^x-": {type: string}}}
     FieldsAgain: {allOf: [{$ref: "#/components/schemas/Fields"}]}
     S: ` + schema + "\n"
 			}
@@ -1049,6 +1052,38 @@ components:
     Pet: {type: object, discriminator: {propertyName: k}}
     Cat: {allOf: [{$ref: "#/components/schemas/Pet"}, {properties: {s: {$ref: "#/components/schemas/S"}}}]}
     Dog: {$ref: "#/components/schemas/Pet", properties: {bark: {type: boolean}}}
+    S: ` + schema + "\n"
+			})
+		})
+	}
+}
+
+// A property written beside a $ref inside the extended schema is one that schema
+// defines from OAS 3.1, so a limit on it makes a subtype only before that.
+func TestDiffDirectionThroughLimitOnPropertyBesideRef(t *testing.T) {
+	for _, tt := range []struct {
+		version string
+		want    direction
+	}{
+		{"3.0.3", received},
+		{"3.1.0", eitherWay},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			assertDirection(t, tt.want, func(schema string) string {
+				return `
+openapi: ` + tt.version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/Known"}}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Cat"}}}}}
+components:
+  schemas:
+    Root: {type: object}
+    Pet: {discriminator: {propertyName: k}, allOf: [{$ref: "#/components/schemas/Root", properties: {n: {type: string}}}]}
+    Cat: {allOf: [{$ref: "#/components/schemas/Pet"}, {properties: {s: {$ref: "#/components/schemas/S"}}}]}
+    Known: {allOf: [{$ref: "#/components/schemas/Pet"}, {properties: {n: {maxLength: 3}}}]}
     S: ` + schema + "\n"
 			})
 		})
