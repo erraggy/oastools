@@ -165,12 +165,10 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	// Find removed headers
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
-			severity := SeverityWarning
-			if headerRequired(d.sourceRefs.headers, entry.value) {
-				severity = d.grade(widened, SeverityError, SeverityWarning)
-			}
+			// An optional one too: a client that read it no longer finds it, and
+			// one that sent it in answer to a webhook is no longer heard.
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				severity, entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
+				d.grade(unknown, SeverityError, SeverityWarning), entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
 		}
 	}
 

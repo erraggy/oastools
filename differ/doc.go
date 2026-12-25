@@ -40,10 +40,10 @@ Changes are categorized by the part of the specification that changed:
 In ModeBreaking, changes are assigned severity levels:
 
   - SeverityCritical: Critical breaking changes, such as a removed endpoint
-  - SeverityError: Breaking changes, such as a removed operation, a new required parameter or a new enum
-    value in a response
-  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or a removed
-    optional parameter
+  - SeverityError: Breaking changes, such as a removed operation, a removed parameter, a new required
+    parameter or a new enum value in a response
+  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or an added
+    error response
   - SeverityInfo: Non-breaking changes, such as an added endpoint or optional parameter
 
 # Example (Simple Diff)
@@ -278,10 +278,12 @@ Common breaking changes detected in ModeBreaking:
 
   - Removed endpoints (SeverityCritical)
   - Removed operations (SeverityError)
-  - Removed required parameters (SeverityError)
+  - Removed parameters, required or optional: a client that sent one gets another
+    result (SeverityError)
   - Added required parameters or request bodies (SeverityError)
   - Changed parameter types, except an OAS 2.0 parameter widening from integer to number (SeverityError)
-  - Removed required request bodies (SeverityError)
+  - Removed request bodies, required or optional (SeverityError)
+  - Removed response headers, required or optional (SeverityError)
   - Made optional parameters required (SeverityError)
   - Schemas that accept less in a request, such as a removed enum value (SeverityError)
   - Schemas that accept more in a response, such as an added enum value (SeverityError)

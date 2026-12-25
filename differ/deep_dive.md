@@ -62,8 +62,8 @@ In `ModeBreaking`, each change receives a severity level indicating its impact o
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | `SeverityCritical` | Breaking - immediate client failure | Removed endpoint |
-| `SeverityError` | Breaking - client code changes required | Removed operation, required parameter or required request body, newly required parameter or request body, `string` to `integer`, a schema that accepts less in a request or more in a response |
-| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed optional parameter or optional request body, removed reusable definition other than a schema or security scheme, maximum raised in a request |
+| `SeverityError` | Breaking - client code changes required | Removed operation, parameter, request body or response header (optional ones too), newly required parameter or request body, `string` to `integer`, a schema that accepts less in a request or more in a response |
+| `SeverityWarning` | Potentially problematic | Deprecated operations, added error responses, removed reusable definition other than a schema or security scheme, maximum raised in a request |
 | `SeverityInfo` | Non-breaking | Optional additions, a new enum value in a request, a new `required` entry in a response |
 
 Whether a schema change is breaking depends on whether a client sends or receives the value: see [How a Schema Change Is Graded](#how-a-schema-change-is-graded).
@@ -687,7 +687,7 @@ Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` o
 
 In a webhook or a callback the API makes the request and the client answers it, so the two are the other way round. A callback of a webhook is turned round twice.
 
-The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. A response code removed from a webhook is an ERROR for that reason too, an error code as well.
+The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A parameter, a request body or a response header that is removed is an ERROR, optional or required, in `paths` and in a webhook: a client that sent it gets another result, since it is no longer read, and one that read it no longer finds it. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. A response code removed from a webhook is an ERROR for that reason too, an error code as well.
 
 A status code that a document stops listing is covered from then on by its range (`4XX`) or by `default`, and one it starts to list was covered by them before. Where the two do not say the same of the answer, the change is an ERROR for a client that relied on the first. The message names the entry. A media type and the range that covers it (`*/*`) are read the same way. Here a client was told that a 404 is a string:
 

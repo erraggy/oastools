@@ -24,7 +24,7 @@ paths:
         required: true
         content:
           application/xml: {schema: {type: string}}
-      responses: {"200": {description: ok}}
+      responses: {"200": {description: ok, headers: {X-Page: {schema: {type: integer}}}}}
     post:
       parameters:
         - {name: opt, in: query, schema: {type: string}}
@@ -104,7 +104,7 @@ paths:
 `,
 			new:     ``,
 			message: `parameter "opt" in query removed`,
-			want:    SeverityWarning,
+			want:    SeverityError,
 		},
 		{
 			name: "removed request body",
@@ -115,7 +115,14 @@ paths:
 `,
 			new:     ``,
 			message: "request body removed",
-			want:    SeverityWarning,
+			want:    SeverityError,
+		},
+		{
+			name:    "removed optional response header",
+			old:     `, headers: {X-Page: {schema: {type: integer}}}`,
+			new:     ``,
+			message: `response header "X-Page" removed`,
+			want:    SeverityError,
 		},
 		{
 			name: "removed request media type",

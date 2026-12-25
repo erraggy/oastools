@@ -115,7 +115,7 @@ type OperationRules struct {
 // making it, so that for example a parameter becoming required is SeverityInfo.
 type ParameterRules struct {
 	// Removed configures the rule for when a parameter is removed.
-	// Default: SeverityError (required) / SeverityWarning (optional)
+	// Default: SeverityError, for an optional one too
 	// A reusable parameter definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
@@ -153,7 +153,7 @@ type ParameterRules struct {
 // those outside webhooks and callbacks, as for [ParameterRules].
 type RequestBodyRules struct {
 	// Removed configures the rule for when a request body is removed.
-	// Default: SeverityError (required) / SeverityWarning (optional)
+	// Default: SeverityError, for an optional one too
 	// A reusable request body definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
@@ -205,7 +205,7 @@ type ResponseRules struct {
 	MediaTypeAdded *BreakingChangeRule
 
 	// HeaderRemoved configures the rule for when a header is removed.
-	// Default: SeverityWarning, or SeverityError for a required header
+	// Default: SeverityError, for an optional header too
 	HeaderRemoved *BreakingChangeRule
 
 	// HeaderAdded configures the rule for when a header is added.

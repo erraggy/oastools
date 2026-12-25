@@ -1068,8 +1068,8 @@ Summary:
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | CRITICAL | API consumers WILL break | Removed endpoints |
-| ERROR | API consumers MAY break | Removed operations, new required parameters, a schema that accepts less in a request or more in a response |
-| WARNING | Consumers SHOULD be aware | Deprecated operations, removed optional parameters, a maximum raised in a request |
+| ERROR | API consumers MAY break | Removed operations, removed parameters (optional ones too), new required parameters, a schema that accepts less in a request or more in a response |
+| WARNING | Consumers SHOULD be aware | Deprecated operations, added error responses, a maximum raised in a request |
 | INFO | Non-breaking changes | Added endpoints or optional parameters, description changes |
 
 A schema change is graded by whether clients send or receive the value: a new enum value is INFO in a request and ERROR in a response. See [Requests and Responses](breaking-changes.md#requests-and-responses).

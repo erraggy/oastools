@@ -823,8 +823,8 @@ The differ package compares two OpenAPI documents and lists what changed. In bre
 | Severity | Examples |
 |----------|----------|
 | Critical | An endpoint removed |
-| Error | An operation, success response, required parameter or component schema removed; a required parameter or request body added; `string` changed to `integer`; a request schema that accepts less (an enum value removed, a maximum lowered, an entry added to `required`); a response schema that accepts more (an enum value added, a maximum raised) |
-| Warning | An operation deprecated; an error response added; an optional parameter removed; a maximum raised in a request, or lowered in a response |
+| Error | An operation, success response, parameter (optional or required) or component schema removed; a required parameter or request body added; `string` changed to `integer`; a request schema that accepts less (an enum value removed, a maximum lowered, an entry added to `required`); a response schema that accepts more (an enum value added, a maximum raised) |
+| Warning | An operation deprecated; an error response added; a maximum raised in a request, or lowered in a response |
 | Info | An endpoint, operation or optional parameter added; an enum value added in a request, or removed in a response; a documentation or extension change |
 
 Whether a schema change is an Error depends on whether a client sends the value or receives it. A shared component is graded by every place that uses it. The deep dive lists [every rule](packages/differ.md#how-a-schema-change-is-graded).

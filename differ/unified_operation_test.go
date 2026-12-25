@@ -258,7 +258,7 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 			target:        nil,
 			mode:          ModeBreaking,
 			expectedCount: 1,
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityError,
 			checkPath:     "test.requestBody",
 		},
 		{

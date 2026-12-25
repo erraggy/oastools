@@ -27,16 +27,17 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 **Examples:**
 
 - Removed operations (removing `GET`, `POST`, `DELETE`, etc. from an existing path)
-- Removed required request parameters, including moving one to another location (`query` → `header`)
+- Removed request parameters, optional ones too, including moving one to another location (`query` → `header`)
 - Removed success response codes (`200`, `201`, etc.) or the default response, or any response code of a webhook
 - Added or removed a response code that `default` or a range such as `4XX` describes in another way
 - Added a media type to a body that a range such as `*/*` described in another way
-- Removed a required request body
+- Removed a request body, an optional one too
 - Added required parameters or request bodies
 - Made an existing optional parameter or request body required
 - Changed types to unrelated ones (`string` → `integer`, single value → array)
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
-- Removed a property from a response, or a required response header
+- Removed a property from a response
+- Removed a response header, an optional one too
 - Added a property to a request whose schema was open, so that a client could send anything under its name (a `readOnly` property too)
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
@@ -64,9 +65,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 **Examples:**
 
 - Deprecated operations
-- Removed optional parameters
-- Removed an optional request body
-- Removed error response codes of an operation in `paths`, optional response headers or links
+- Removed error response codes of an operation in `paths`, or response links
 - Removed a reusable parameter, request body, response, header, link, path item or media type definition
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`
@@ -81,7 +80,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 
 **Impact:** Consumers may notice a difference in behavior or receive deprecation warnings.
 
-**Action Required:** Check whether consumers rely on each change (a removed optional parameter can still break one), document in release notes
+**Action Required:** Check whether consumers rely on each change (a removed error response code can still break one), document in release notes
 
 ---
 
@@ -177,7 +176,7 @@ Based on the severity of changes detected by the differ:
 | Severity Level | Version Change | Example | Reason |
 |---------------|----------------|---------|--------|
 | **Critical** or **Error** | MAJOR | `1.0.0 → 2.0.0` | Breaking change |
-| **Warning** | MAJOR if it breaks the public API, otherwise MINOR | `1.0.0 → 2.0.0` or `1.1.0` | Deprecations, removals of optional elements, relaxed constraints |
+| **Warning** | MAJOR if it breaks the public API, otherwise MINOR | `1.0.0 → 2.0.0` or `1.1.0` | Deprecations, removed error response codes, relaxed constraints |
 | **Info** | MINOR for additions, PATCH for documentation only | `1.0.0 → 1.1.0` or `1.0.1` | Backward-compatible changes |
 
 **Mixed Changes:**

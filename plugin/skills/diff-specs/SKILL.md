@@ -48,7 +48,7 @@ Results are paginated (default limit: 100). There are more changes while `offset
 
 1. **Breaking (critical/error)** -- the changes `breaking_only: true` returns, such as:
    - Removed endpoints or operations
-   - Removed required parameters, required request bodies or success responses
+   - Removed parameters, request bodies or response headers (optional ones too), or success responses
    - Added required parameters
    - In what clients send: enum values removed, new `required` entries, a lowered maximum, a property added to an object without `additionalProperties: false` (it breaks only a client that already sent something else under that name)
    - In what clients receive: enum values added, `required` entries removed, a raised maximum, a property removed

@@ -92,12 +92,10 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 	// Find removed parameters
 	for key, sourceParam := range sourceMap {
 		if _, exists := targetMap[key]; !exists {
-			severity := SeverityWarning
-			if d.Mode == ModeBreaking && sourceParam.Required {
-				severity = SeverityError
-			}
+			// An optional one too: a client that sent it gets another result, and
+			// one that read it in a webhook request no longer finds it.
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), ChangeTypeRemoved, CategoryParameter,
-				severity, sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
+				d.grade(unknown, SeverityError, SeverityWarning), sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
 		}
 	}
 
@@ -164,12 +162,9 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 	}
 
 	if target == nil {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && requestBodyRequired(d.sourceRefs.requestBodies, source) {
-			severity = SeverityError
-		}
+		// An optional one too: what a client sent in it is no longer read.
 		d.addChange(result, path, ChangeTypeRemoved, CategoryRequestBody,
-			severity, source, nil, "request body removed")
+			d.grade(unknown, SeverityError, SeverityWarning), source, nil, "request body removed")
 		return
 	}
 

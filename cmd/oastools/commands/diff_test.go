@@ -65,11 +65,11 @@ func TestSetupDiffFlags_UsageSeverities(t *testing.T) {
 	fs.Usage()
 
 	assert.Contains(t, out.String(), `    - Critical: Removed endpoints
-    - Error:    Removed operations, success responses or required parameters,
+    - Error:    Removed operations, success responses or parameters,
                 added required parameters, a schema that accepts less in a
                 request or more in a response
-    - Warning:  Deprecated operations, added error responses, removed optional
-                parameters, a maximum raised in a request
+    - Warning:  Deprecated operations, added error responses, a maximum
+                raised in a request
     - Info:     Added endpoints, operations or optional parameters
 `)
 }
