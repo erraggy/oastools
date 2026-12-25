@@ -723,7 +723,8 @@ components:
     Out: {discriminator: {propertyName: k, defaultMapping: S}}`, received},
 		{"the mapping of a base is not what one subtype can be", `
     In: ` + s + `
-    Out: {allOf: [{discriminator: {propertyName: k, mapping: {s: S}}}]}`, sent},
+    Out: {allOf: [{$ref: "#/components/schemas/Base"}, {required: [k]}]}
+    Base: {discriminator: {propertyName: k, mapping: {s: S}}}`, sent},
 		{"an extension of an alias without a discriminator", `
     In: {$ref: "#/components/schemas/Sub"}
     Out: {$ref: "#/components/schemas/Alias"}
@@ -740,6 +741,10 @@ components:
     In: {type: object}
     Out: {discriminator: {propertyName: k}}
     Middle: {allOf: [{$ref: "#/components/schemas/Out"}, {properties: {s: ` + s + `}}]}`, received},
+		{"a subtype beside a $ref", `
+    In: {$ref: "#/components/schemas/Middle"}
+    Out: {discriminator: {propertyName: k}}
+    Middle: {$ref: "#/components/schemas/Out", properties: {s: ` + s + `}}`, eitherWay},
 		{"a subtype of a subtype", `
     In: {type: object}
     Out: {$ref: "#/components/schemas/Base"}
@@ -750,7 +755,7 @@ components:
     In: {$ref: "#/components/schemas/Other"}
     Out: {$ref: "#/components/schemas/Base"}
     Base: {discriminator: {propertyName: k}}
-    Other: {allOf: [{$ref: "#/components/schemas/Base"}]}
+    Other: {allOf: [{$ref: "#/components/schemas/Base"}, {required: [k]}]}
     Sub: {allOf: [{$ref: "#/components/schemas/Base"}, {properties: {s: ` + s + `}}]}`, received},
 		{"an allOf without a discriminator above", `
     In: {$ref: "#/components/schemas/Base"}
@@ -778,6 +783,56 @@ components:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assertDirection(t, tt.want, func(schema string) string { return ops + tt.schemas[1:] + "\n    S: " + schema + "\n" })
+		})
+	}
+}
+
+// A schema whose allOf names a base with a discriminator takes the subtypes of the
+// base, unless it is a subtype itself. S belongs to Sub, which responses use.
+func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
+	const base, sub = `{$ref: "#/components/schemas/Base"}`, `{$ref: "#/components/schemas/Sub"}`
+	const extends, own = `{allOf: [` + base + `, {properties: {s: {$ref: "#/components/schemas/S"}}}]}`, `{type: object, discriminator: {propertyName: k}}`
+	const wrap = `{$ref: "#/components/schemas/Wrap"}`
+	for _, tt := range []struct {
+		name                string
+		in, base, sub, wrap string
+		want                direction
+	}{
+		{"the base", base, own, extends, `{}`, eitherWay},
+		{"an allOf in place", `{allOf: [` + base + `], nullable: true, description: d}`, own, extends, `{}`, eitherWay},
+		{"an allOf in place with more", `{allOf: [` + base + `, {required: [k]}]}`, own, extends, `{}`, eitherWay},
+		{"an allOf of a property", `{properties: {p: {allOf: [` + base + `]}}}`, own, extends, `{}`, eitherWay},
+		{"an allOf in an allOf", `{items: {allOf: [{allOf: [` + base + `]}]}}`, own, extends, `{}`, eitherWay},
+		{"a component that adds nothing", wrap, own, extends, `{type: object, nullable: true, description: d, allOf: [` + base + `]}`, eitherWay},
+		{"the same, with the annotation in the allOf", wrap, own, extends, `{allOf: [{description: d}, ` + base + `, {nullable: true}]}`, eitherWay},
+		{"the same, one allOf down", wrap, own, extends, `{allOf: [{allOf: [` + base + `]}]}`, eitherWay},
+		{"the same, over the base spelled another way", wrap, own, `{allOf: [` + wrap + `, {properties: {s: {$ref: "#/components/schemas/S"}}}]}`, base, eitherWay},
+		{"a subtype", wrap, own, extends, `{allOf: [` + base + `, {required: [k]}]}`, received},
+		{"a subtype with its own keywords", wrap, own, extends, `{allOf: [` + base + `], required: [k]}`, received},
+		{"a subtype of two", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Named"}]}`, received},
+		{"a base without a discriminator", `{allOf: [` + base + `]}`, `{type: object}`, extends, `{}`, received},
+		{"a base with its discriminator in an allOf", base, `{allOf: [{title: t}, ` + own + `]}`, extends, `{}`, eitherWay},
+		{"a base with its mapping in an allOf", base, `{allOf: [{discriminator: {propertyName: k, mapping: {s: Sub}}}]}`, `{properties: {s: {$ref: "#/components/schemas/S"}}}`, `{}`, eitherWay},
+		{"a subtype that names the base one allOf down", base, own, `{allOf: [` + extends + `]}`, `{}`, eitherWay},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assertDirection(t, tt.want, func(schema string) string {
+				return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: ` + tt.in + `}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: ` + sub + `}}}}
+components:
+  schemas:
+    Base: ` + tt.base + `
+    Sub: ` + tt.sub + `
+    Wrap: ` + tt.wrap + `
+    Named: {title: t}
+    S: ` + schema + "\n"
+			})
 		})
 	}
 }
@@ -1229,27 +1284,31 @@ func TestComponentUsesOfCyclicObjects(t *testing.T) {
 	}, componentUses(&doc))
 }
 
-// One schema object can stand both under an allOf and as a schema of its own, and
-// its discriminator is followed for the second whichever is read first.
+// One schema object can stand both in the allOf of a component and as a schema of its
+// own, and a discriminator is followed for the second whichever is read first.
 func TestComponentUsesOfSharedObject(t *testing.T) {
-	shared := &parser.Schema{Discriminator: &parser.Discriminator{PropertyName: "k", Mapping: map[string]string{"s": "S"}}}
-	root := &parser.Schema{Properties: map[string]*parser.Schema{"part": {AllOf: []*parser.Schema{shared}}, "whole": shared}}
+	ref := func(name string) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/" + name} }
+	shared := &parser.Schema{AllOf: []*parser.Schema{ref("Base")}, Required: []string{"k"}}
+	root := &parser.Schema{Properties: map[string]*parser.Schema{"part": ref("Part"), "whole": ref("Whole")}}
 	item := &parser.PathItem{Post: &parser.Operation{
 		RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"application/json": {Schema: root}}}}}
-	doc := refDoc{paths: parser.Paths{"/a": item}, schemas: map[string]*parser.Schema{"S": {Type: "string"}},
-		schemaPrefix: "#/components/schemas/"}
+	doc := refDoc{paths: parser.Paths{"/a": item}, schemaPrefix: "#/components/schemas/", schemas: map[string]*parser.Schema{
+		"S": {Type: "string"}, "Part": {AllOf: []*parser.Schema{shared}}, "Whole": {Items: shared},
+		"Base": {Discriminator: &parser.Discriminator{PropertyName: "k", Mapping: map[string]string{"s": "S"}}}}}
 	for range 50 {
-		require.Equal(t, map[componentKey]direction{{schemaComponent, "S"}: sent}, componentUses(&doc))
+		require.Equal(t, sent, componentUses(&doc)[componentKey{schemaComponent, "S"}])
 	}
+	delete(root.Properties, "whole")
+	require.Zero(t, componentUses(&doc)[componentKey{schemaComponent, "S"}])
 }
 
 // An alias is followed for its extensions when what it extends has a
 // discriminator, though it was already read as a schema without one.
 func TestComponentUsesOfExtendedAlias(t *testing.T) {
 	ref := func(name string) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/" + name} }
-	w := &useWalk{doc: &refDoc{schemaPrefix: "#/components/schemas/", schemas: map[string]*parser.Schema{
+	w := newUseWalk(&refDoc{schemaPrefix: "#/components/schemas/", schemas: map[string]*parser.Schema{
 		"Alias": ref("Plain"), "Plain": {Type: "object"}, "Sub": {AllOf: []*parser.Schema{ref("Alias")}},
-	}}, uses: make(map[componentKey]direction), seen: make(map[any]direction)}
+	}})
 	w.discriminated("Alias", sent, false)
 	assert.NotContains(t, w.uses, componentKey{schemaComponent, "Sub"})
 	w.discriminated("Alias", sent, true)

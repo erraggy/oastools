@@ -398,13 +398,20 @@ type useWalk struct {
 	shared map[*parser.Schema]map[*parser.Schema]bool
 	// pending holds the directions a component was newly reached in.
 	pending []componentUse
-	// seen holds the directions each schema and path item was read in, by its
-	// address. A document built in Go can hold a cycle.
+	// seen and read hold the directions each path item, encoding and schema was read
+	// in, by its address. A document built in Go can hold a cycle.
 	seen map[any]direction
+	read map[schemaRead]direction
 	// instances holds the directions a component schema's discriminator was
 	// followed in, and extensions the components whose allOf names each one.
 	instances  map[instanceKey]direction
 	extensions map[string][]string
+}
+
+// schemaRead is one of the two ways [useWalk.schema] reads a schema.
+type schemaRead struct {
+	schema   *parser.Schema
+	instance bool
 }
 
 // instanceKey names a component schema, and says whether a schema it extends has a
@@ -427,10 +434,15 @@ type documentUses struct {
 	anywhere      direction
 }
 
+func newUseWalk(doc *refDoc) *useWalk {
+	return &useWalk{doc: doc, uses: make(map[componentKey]direction), seen: make(map[any]direction), read: make(map[schemaRead]direction),
+		instances: make(map[instanceKey]direction)}
+}
+
 func usesOf(doc *refDoc) documentUses {
 	operations := walkOperations(doc)
 	uses := documentUses{reached: operations.uses, anywhere: operations.anywhere}
-	w := &useWalk{doc: doc, uses: make(map[componentKey]direction), seen: make(map[any]direction)}
+	w := newUseWalk(doc)
 	for name := range doc.schemas {
 		if key := (componentKey{schemaComponent, name}); uses.reached[key] == 0 {
 			w.reach(key, eitherWay)
@@ -444,7 +456,7 @@ func usesOf(doc *refDoc) documentUses {
 // walkOperations finds the direction of each component the operations of a document
 // reach.
 func walkOperations(doc *refDoc) *useWalk {
-	w := &useWalk{doc: doc, uses: make(map[componentKey]direction), seen: make(map[any]direction)}
+	w := newUseWalk(doc)
 	for _, item := range doc.paths {
 		w.pathItem(item, sent)
 	}
@@ -777,8 +789,10 @@ func (w *useWalk) encoding(encoding *parser.Encoding, in direction) {
 }
 
 // schema reads a schema whose values travel in the given directions. instance
-// says that a value there is an instance of this schema and not only of one that
-// includes it by allOf, so that its discriminator can name another schema.
+// says that a value there is an instance of this schema and not only of a component
+// that includes it by allOf, so that its discriminator can name another schema.
+// Only a component has a name for a discriminator to give, so an allOf anywhere
+// else holds instances of its entries.
 func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 	if schema == nil {
 		return
@@ -797,18 +811,18 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 		w.mapping(schema.Discriminator, in.values())
 	}
 
-	// What is above depends on instance, and what is below does not.
-	if in &^= w.seen[schema]; in == 0 {
+	read := schemaRead{schema, instance}
+	if in &^= w.read[read]; in == 0 {
 		return
 	}
-	w.seen[schema] |= in
+	w.read[read] |= in
 	inPlace = in.inPlace(schema)
 	eachSubschema(schema, func(child *parser.Schema, under keyword) {
 		switch under {
 		case inProperties:
 			w.schema(child, in.values()&^w.doc.unusedWays(child), true)
 		case inAllOf:
-			w.schema(child, inPlace, false)
+			w.schema(child, inPlace, instance)
 		case inAlternative:
 			w.schema(child, inPlace, true)
 		case inOneOf:
@@ -881,33 +895,82 @@ func (w *useWalk) instance(name string, in direction) {
 }
 
 func (w *useWalk) discriminated(name string, in direction, inherited bool) {
-	schema := w.doc.schemas[name]
-	if schema == nil || (!inherited && schema.Discriminator == nil && schema.Ref == "") {
-		return
-	}
 	key := instanceKey{name, inherited}
 	if in &^= w.instances[key]; in == 0 {
 		return
 	}
-	if w.instances == nil {
-		w.instances = make(map[instanceKey]direction)
-	}
 	w.instances[key] |= in
 
-	if schema.Ref != "" {
-		if target, ok := componentNamed(w.doc.schemas, schema.Ref, w.doc.schemaPrefix); ok {
-			w.discriminated(target, in, inherited)
+	schema := w.doc.schemas[name]
+	var discriminators []*parser.Discriminator
+	eachPart(schema, func(part *parser.Schema) {
+		if part.Discriminator != nil {
+			discriminators = append(discriminators, part.Discriminator)
 		}
+	})
+	stands, _ := standsFor(schema, 0)
+	if target, ok := componentNamed(w.doc.schemas, stands, w.doc.schemaPrefix); ok {
+		w.discriminated(target, in, inherited)
 	}
-	if schema.Discriminator != nil {
-		w.mapping(schema.Discriminator, in)
-	} else if !inherited {
+	for _, discriminator := range discriminators {
+		w.mapping(discriminator, in)
+	}
+	if len(discriminators) == 0 && !inherited {
 		return
 	}
 	for _, extension := range w.extensionsOf(name) {
 		w.reach(componentKey{schemaComponent, extension}, in)
 		w.discriminated(extension, in, true)
 	}
+}
+
+// eachPart calls visit for a schema and for the entries written in its allOf.
+func eachPart(schema *parser.Schema, visit func(part *parser.Schema)) {
+	if schema == nil {
+		return
+	}
+	if len(schema.AllOf) == 0 {
+		visit(schema)
+		return
+	}
+	seen := make(map[*parser.Schema]bool)
+	var read func(part *parser.Schema)
+	read = func(part *parser.Schema) {
+		if part == nil || seen[part] {
+			return
+		}
+		seen[part] = true
+		visit(part)
+		for _, entry := range part.AllOf {
+			read(entry)
+		}
+	}
+	read(schema)
+}
+
+// standsFor returns the $ref of the one schema that another is written to stand for,
+// by a $ref of its own or by an allOf that adds nothing to one but a description, a
+// type or null. alone is false for a schema that asks for something itself.
+func standsFor(schema *parser.Schema, depth int) (ref string, alone bool) {
+	if schema == nil {
+		return "", true
+	}
+	if schema.Ref != "" {
+		return schema.Ref, true
+	}
+	rest := *schema
+	rest.AllOf, rest.Type, rest.Nullable = nil, nil, false
+	if depth > maxRefDepth || constrainsBesideRef(&rest) {
+		return "", false
+	}
+	for _, entry := range schema.AllOf {
+		entryRef, entryAlone := standsFor(entry, depth+1)
+		if !entryAlone || ref != "" && entryRef != "" {
+			return "", false
+		}
+		ref += entryRef
+	}
+	return ref, true
 }
 
 // mapping records the schemas a discriminator names outright, each by its
@@ -926,19 +989,24 @@ func (w *useWalk) mapping(discriminator *parser.Discriminator, in direction) {
 	named(discriminator.DefaultMapping)
 }
 
-// extensionsOf returns the component schemas whose allOf names the given one.
+// extensionsOf returns the component schemas that name the given one in their allOf
+// or by a $ref, which can have more beside it from OAS 3.1, by its own name or by
+// that of a component that refers to it.
 func (w *useWalk) extensionsOf(name string) []string {
 	if w.extensions == nil {
 		w.extensions = make(map[string][]string)
 		for extension, schema := range w.doc.schemas {
-			if schema == nil {
-				continue
-			}
-			for _, part := range schema.AllOf {
-				if base, ok := componentNamed(w.doc.schemas, refOf(part), w.doc.schemaPrefix); ok {
+			eachPart(schema, func(part *parser.Schema) {
+				ref := part.Ref
+				for hops := 0; ref != "" && hops <= maxRefDepth; hops++ {
+					base, ok := componentNamed(w.doc.schemas, ref, w.doc.schemaPrefix)
+					if !ok {
+						return
+					}
 					w.extensions[base] = append(w.extensions[base], extension)
+					ref = refOf(w.doc.schemas[base])
 				}
-			}
+			})
 		}
 	}
 	return w.extensions[name]

@@ -338,8 +338,12 @@ func TestUsesInsideCyclicComponents(t *testing.T) {
 	}
 	loop := &parser.Schema{Not: &parser.Schema{Ref: "#/components/schemas/S"}}
 	loop.Items = loop
-	item := &parser.PathItem{Get: &parser.Operation{Parameters: []*parser.Parameter{{Name: "p", In: "query", Schema: &parser.Schema{Ref: "#/components/schemas/H/not"}}}}}
-	doc := refDoc{paths: parser.Paths{"/a": item}, schemas: map[string]*parser.Schema{"H": loop, "S": {Type: "string"}}, schemaPrefix: "#/components/schemas/"}
+	loop.AllOf = []*parser.Schema{loop, {AllOf: []*parser.Schema{loop}}}
+	turning := &parser.Schema{}
+	turning.AllOf = []*parser.Schema{turning}
+	item := &parser.PathItem{Get: &parser.Operation{Parameters: []*parser.Parameter{{Name: "p", In: "query", Schema: &parser.Schema{Ref: "#/components/schemas/H/not"}},
+		{Name: "t", In: "query", Schema: &parser.Schema{Ref: "#/components/schemas/T"}}}}}
+	doc := refDoc{paths: parser.Paths{"/a": item}, schemas: map[string]*parser.Schema{"H": loop, "T": turning, "S": {Type: "string"}}, schemaPrefix: "#/components/schemas/"}
 	assert.Equal(t, sent|sentNegated, componentUses(&doc)[componentKey{schemaComponent, "S"}])
 }
 
