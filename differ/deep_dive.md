@@ -726,7 +726,7 @@ responses:
     content: {application/json: {schema: {type: object}}}
 ```
 
-Two such entries are compared by their media types, their headers (one the later entry lacks counts as removed, and one it alone has counts where it is required) and the schemas of both, where a schema has to accept anything or to be written like the other. Whatever that leaves open is an ERROR.
+Two such entries are compared by their media types, their headers (one the later entry lacks counts as removed, one it alone has counts where it is required, and a `Content-Type` entry of an OAS 3 document counts for nothing in either) and the schemas of both, where a schema has to accept anything or to be written like the other. Whatever that leaves open is an ERROR.
 
 The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
 

@@ -69,6 +69,8 @@ func TestDiffResponseCodeTakenOver(t *testing.T) {
 		{"a required header default has", "404", `{description: d}`, `{description: d, headers: {H: {$ref: "#/components/headers/H"}}}`, "default", warning, breaks, breaks, breaks},
 		{"an optional header the code has", "404", `{description: d, headers: {H: {schema: {type: string}}}}`, `{description: d}`, "default", breaks, warning, breaks, warning},
 		{"a Content-Type header the code has", "404", `{description: d, headers: {Content-Type: {schema: {type: string}}}}`, `{description: d}`, "default", warning, warning, breaks, warning},
+		{"a required Content-Type header the code has", "404", `{description: d, headers: {Content-Type: {required: true}}}`, `{description: d}`, "default", warning, warning, breaks, warning},
+		{"a Content-Type header of another schema", "404", `{description: d, headers: {Content-Type: {schema: {type: string}}}}`, `{description: d, headers: {content-type: {schema: {type: integer}}}}`, "default", warning, warning, breaks, warning},
 		{"a header required by the code alone", "404", `{description: d, headers: {h: {required: true}}}`, `{description: d, headers: {H: {}}}`, "default", breaks, warning, breaks, breaks},
 		{"a header of another schema", "404", `{description: d, headers: {H: {schema: {type: string}}}}`, `{description: d, headers: {H: {schema: {type: integer}}}}`, "default", breaks, breaks, breaks, breaks},
 		{"a header of other content", "404", `{description: d, headers: {H: {content: {a/b: {schema: {type: string}}}}}}`, `{description: d, headers: {H: {content: {a/b: {schema: {type: integer}}}}}}`, "default", breaks, breaks, breaks, breaks},
@@ -115,6 +117,12 @@ func TestDiffResponseCodeTakenOverMessages(t *testing.T) {
 	assert.Equal(t, `response code 404 added; "default" covered it before, and may have said something else of it`, message(without, with))
 	assert.Equal(t, `response code 404 removed`, message(alike, without))
 	assert.Equal(t, `response code 404 added`, message(without, alike))
+
+	// A header OAS 3 says is ignored makes no difference between the two.
+	plain := coveringDoc("paths", `{default: {description: d}}`, `{}`)
+	ignored := coveringDoc("paths", `{default: {description: d}, "404": {description: l, headers: {Content-Type: {required: true}}}}`, `{}`)
+	assert.Equal(t, `response code 404 added`, message(plain, ignored))
+	assert.Equal(t, `response code 404 removed`, message(ignored, plain))
 }
 
 // A component is graded where it is declared, whatever name led to it.
@@ -147,7 +155,9 @@ paths:
 `
 	}
 	for listed, want := range map[string]string{`{description: l, schema: {type: string}}`: "warning", `{description: l, schema: {type: integer}}`: "error",
-		`{description: l, schema: {type: string}, headers: {H: {type: string}}}`: "error"} {
+		`{description: l, schema: {type: string}, headers: {H: {type: string}}}`: "error",
+		// OAS 2.0 does not say that a Content-Type header is ignored.
+		`{description: l, schema: {type: string}, headers: {Content-Type: {type: string}}}`: "error"} {
 		assert.Equal(t, []string{want + " removed document.paths./a.get.responses[404]"}, gradedSummaries(diffCaseSpecs(t, doc(`, "404": `+listed), doc(""))))
 	}
 	header := func(kind string) string {
