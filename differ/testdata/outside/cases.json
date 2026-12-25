@@ -1,0 +1,141 @@
+{
+  "cases": [
+    {
+      "name": "a readOnly property becomes required",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "values": [{}, {"id": "a"}]
+    },
+    {
+      "name": "an enum value removed from a readOnly property",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a", "b"]}}}},
+      "new": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a"]}}}},
+      "values": [{}, {"id": "b"}]
+    },
+    {
+      "name": "an enum value added to a readOnly property",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a"]}}}},
+      "new": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a", "b"]}}}},
+      "values": [{}, {"id": "b"}]
+    },
+    {
+      "name": "a required readOnly property leaves properties and stays required",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "required": ["b"], "properties": {"b": {"type": "integer", "readOnly": true}}}},
+      "new": {"S": {"type": "object", "required": ["b"], "properties": {}}},
+      "values": [{}, {"b": 1}, {"b": "x"}]
+    },
+    {
+      "name": "a property that is readOnly by the schema its $ref names becomes required",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true}},
+      "values": [{}, {"id": "a"}]
+    },
+    {
+      "name": "an enum value removed from the readOnly schema a property's $ref names",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true, "enum": ["a", "b"]}},
+      "new": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true, "enum": ["a"]}},
+      "values": [{}, {"id": "b"}]
+    },
+    {
+      "name": "a property with readOnly beside its $ref becomes required",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id", "readOnly": true}}}, "Id": {"type": "string"}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"$ref": "REF/Id", "readOnly": true}}}, "Id": {"type": "string"}},
+      "values": [{}, {"id": "a"}]
+    },
+    {
+      "name": "an enum value removed behind a $ref with readOnly beside it",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id", "readOnly": true}}}, "Id": {"type": "string", "enum": ["a", "b"]}},
+      "new": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id", "readOnly": true}}}, "Id": {"type": "string", "enum": ["a"]}},
+      "values": [{}, {"id": "b"}]
+    },
+    {
+      "name": "an enum value added to a readOnly property",
+      "kind": "verdict",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a"]}}}},
+      "new": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a", "b"]}}}},
+      "values": [{}, {"id": "b"}]
+    },
+    {
+      "name": "a readOnly property becomes required",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "values": [{}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "If the property is marked as `readOnly` being `true` and is in the `required` list, the `required` will take effect on the response only."
+      },
+      "grades": {"request": "info", "response": "info", "both": "info"}
+    },
+    {
+      "name": "an enum value removed from a readOnly property",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a", "b"]}}}},
+      "new": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true, "enum": ["a"]}}}},
+      "values": [{"id": "b"}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "This means that it MAY be sent as part of a response but SHOULD NOT be sent as part of the request."
+      },
+      "grades": {"request": "info", "response": "info", "both": "info"}
+    },
+    {
+      "name": "a required readOnly property leaves properties and stays required",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "required": ["b"], "properties": {"b": {"type": "integer", "readOnly": true}}}},
+      "new": {"S": {"type": "object", "required": ["b"], "properties": {}}},
+      "values": [{}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "If the property is marked as `readOnly` being `true` and is in the `required` list, the `required` will take effect on the response only."
+      },
+      "grades": {"request": "error", "response": "error", "both": "error"}
+    },
+    {
+      "name": "a property that is readOnly by the schema its $ref names becomes required",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true}},
+      "values": [{}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "If the property is marked as `readOnly` being `true` and is in the `required` list, the `required` will take effect on the response only."
+      },
+      "grades": {"request": "info", "response": "info", "both": "info"}
+    },
+    {
+      "name": "an enum value removed from the readOnly schema a property's $ref names",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true, "enum": ["a", "b"]}},
+      "new": {"S": {"type": "object", "properties": {"id": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "readOnly": true, "enum": ["a"]}},
+      "values": [{"id": "b"}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "This means that it MAY be sent as part of a response but SHOULD NOT be sent as part of the request."
+      },
+      "grades": {"response": "info", "both": "info"}
+    }
+  ]
+}

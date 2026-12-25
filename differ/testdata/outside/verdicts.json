@@ -1,0 +1,143 @@
+{
+  "cases_sha256": "bd2171d24b88d59fb8152831a31beeaac1bc07b81ce2711ed8590a3be9c9b858",
+  "jsonschema": "4.26.0",
+  "verdicts": {
+    "2020-12": {
+      "a property that is readOnly by the schema its $ref names becomes required": [
+        {
+          "new": false,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        }
+      ],
+      "a property with readOnly beside its $ref becomes required": [
+        {
+          "new": false,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        }
+      ],
+      "a readOnly property becomes required": [
+        {
+          "new": false,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        }
+      ],
+      "a required readOnly property leaves properties and stays required": [
+        {
+          "new": false,
+          "old": false,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "b": 1
+          }
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": "x"
+          }
+        }
+      ],
+      "an enum value added to a readOnly property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "an enum value removed behind a $ref with readOnly beside it": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "an enum value removed from a readOnly property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "an enum value removed from the readOnly schema a property's $ref names": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "id": "b"
+          }
+        }
+      ]
+    },
+    "draft4": {
+      "an enum value added to a readOnly property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "id": "b"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,143 @@
+package differ
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/internal/maputil"
+)
+
+// outsideCase is a pair of schemas in testdata/outside/cases.json. Old and New hold
+// schemas by name: S is the one compared, and REF stands for the start of a reference
+// to another.
+type outsideCase struct {
+	Name, Kind, Draft string
+	Old, New          map[string]json.RawMessage
+	Values            []json.RawMessage
+	// Sentences and Grades are those of a "spec rule": what the specification says,
+	// by its version, and the grade that follows for a schema used in a request, in a
+	// response and in both.
+	Sentences, Grades map[string]string
+}
+
+// outsideVerdict says whether the two schemas of a case accept a value.
+type outsideVerdict struct {
+	Value    json.RawMessage
+	Old, New bool
+}
+
+// outsideVersions are the OAS versions whose schemas are read by the rules of a draft.
+var outsideVersions = map[string][]string{
+	"draft4":  {"2.0", "3.0.3"},
+	"2020-12": {"3.1.0", "3.2.0"},
+}
+
+var outsideUses = map[string][]string{"request": {"sent"}, "response": {"received"}, "both": {"sent", "received"}}
+
+// doc is a document of the given version whose schemas are the given ones.
+func (c outsideCase) doc(t *testing.T, version string, schemas map[string]json.RawMessage, use string) string {
+	t.Helper()
+	compact := func(name string) string {
+		var line bytes.Buffer
+		require.NoError(t, json.Compact(&line, schemas[name]))
+		return line.String()
+	}
+	var more strings.Builder
+	for _, name := range maputil.SortedKeys(schemas) {
+		if name != "S" {
+			more.WriteString(name + ": " + compact(name) + "\n")
+		}
+	}
+	return versionDoc(version, compact("S"), more.String(), outsideUses[use]...)
+}
+
+// grade returns the grade of the one change the differ reports for the case.
+func (c outsideCase) grade(t *testing.T, version, use string) string {
+	t.Helper()
+	result := diffCaseSpecs(t, c.doc(t, version, c.Old, use), c.doc(t, version, c.New, use))
+	require.Len(t, result.Changes, 1)
+	return result.Changes[0].Severity.String()
+}
+
+// The grades are held to the verdicts of a JSON Schema validator that is not part of
+// this module, recorded by `make outside-record`. A value only the old schema accepts
+// is one a client may send and have refused, and a value only the new one accepts is
+// one it may receive and not expect, so either is an error where the schema is used
+// that way. Where OpenAPI gives a keyword a meaning JSON Schema does not, a case
+// states the grade that follows from the specification.
+func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
+	const casesPath, verdictsPath = "testdata/outside/cases.json", "testdata/outside/verdicts.json"
+	decode := func(path string, into any) []byte {
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		require.NoError(t, decoder.Decode(into), path)
+		return raw
+	}
+	var table struct{ Cases []outsideCase }
+	var recorded struct {
+		CasesSHA256 string `json:"cases_sha256"`
+		JSONSchema  string `json:"jsonschema"`
+		Verdicts    map[string]map[string][]outsideVerdict
+	}
+	digest := sha256.Sum256(decode(casesPath, &table))
+	decode(verdictsPath, &recorded)
+	require.Equal(t, hex.EncodeToString(digest[:]), recorded.CasesSHA256,
+		"%s has changed since %s was recorded: run make outside-record", casesPath, verdictsPath)
+	require.NotEmpty(t, table.Cases)
+
+	for _, c := range table.Cases {
+		versions := outsideVersions[c.Draft]
+		require.NotEmpty(t, versions, "%s: no OAS version uses the draft %q", c.Name, c.Draft)
+		for _, version := range versions {
+			t.Run(c.Kind+" "+c.Name+" at "+version, func(t *testing.T) {
+				switch c.Kind {
+				case "verdict":
+					verdicts := recorded.Verdicts[c.Draft][c.Name]
+					require.Len(t, verdicts, len(c.Values))
+					breaks := make(map[string]string) // by use, the first value that shows it
+					for _, v := range verdicts {
+						if v.Old == v.New {
+							continue
+						}
+						use := "request"
+						if v.New {
+							use = "response"
+						}
+						for _, use := range []string{use, "both"} {
+							if breaks[use] == "" {
+								breaks[use] = string(v.Value)
+							}
+						}
+					}
+					require.NotEmpty(t, breaks, "no value tells the two schemas apart, so the case checks nothing")
+					for _, use := range maputil.SortedKeys(breaks) {
+						assert.Equal(t, "error", c.grade(t, version, use), "used in %s, where %s is judged differently", use, breaks[use])
+					}
+				case "spec rule":
+					stated := false
+					for in, sentence := range c.Sentences {
+						stated = stated || strings.HasPrefix(in, version[:len("3.0")]) && sentence != ""
+					}
+					require.True(t, stated, "no sentence of the specification at %s", version)
+					require.NotEmpty(t, c.Grades)
+					for _, use := range maputil.SortedKeys(c.Grades) {
+						require.Contains(t, outsideUses, use)
+						assert.Equal(t, c.Grades[use], c.grade(t, version, use), "used in %s", use)
+					}
+				default:
+					require.Fail(t, "unknown kind of case", c.Kind)
+				}
+			})
+		}
+	}
+}

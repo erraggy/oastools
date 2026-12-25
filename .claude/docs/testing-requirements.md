@@ -37,6 +37,18 @@ its own tests changing. Use `make test` when comparing against what CI reports,
 and the per-package command above when you want to know what one package's tests
 cover on their own.
 
+## Outside Verdicts
+
+`differ/testdata/outside/cases.json` holds schema pairs with values, and `verdicts.json` beside it what the Python `jsonschema` package says of them. `TestDiffAgreesWithOutsideVerdicts` holds the differ's grades to those verdicts, so an answer does not rest on oastools alone. A case where OpenAPI gives a keyword a meaning of its own is of the kind `spec rule`: it carries the sentence of the specification and the grades that follow, and gets no verdict.
+
+`go test` needs no Python. After a change to `cases.json`, record the verdicts again and review the diff:
+
+```bash
+python3 -m venv ~/.venvs/outside && ~/.venvs/outside/bin/python -m pip install jsonschema==4.26.0
+make outside-record OUTSIDE_PYTHON=$HOME/.venvs/outside/bin/python
+make outside-check OUTSIDE_PYTHON=$HOME/.venvs/outside/bin/python  # fails when the committed file differs
+```
+
 ## Known Test Stability Issues
 
 **TestCircularReferenceDetection** (`parser/resolver_test.go`): If this test hangs, check `parser/resolver.go` for:
