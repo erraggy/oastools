@@ -363,6 +363,27 @@ func TestDiffGradesByDirection(t *testing.T) {
 	}
 }
 
+// A bound beside the number of another one, or not beside exclusive...: true, is another
+// bound: 5 is within a maximum of 5 and not within an exclusiveMaximum of 5.
+func TestDiffBoundReplacedByAnotherExclusiveOne(t *testing.T) {
+	for _, tt := range []struct{ name, from, source, to, target, want string }{
+		{"maximum to an exclusive one", "3.1.0", `{maximum: 5}`, "3.1.0", `{exclusiveMaximum: 5}`, "removed .maximum"},
+		{"exclusive minimum to one", "3.1.0", `{exclusiveMinimum: 5}`, "3.1.0", `{minimum: 5}`, "added .minimum"},
+		{"minimum to an exclusive one", "3.1.0", `{minimum: 5}`, "3.1.0", `{exclusiveMinimum: 5}`, "removed .minimum"},
+		{"exclusiveMaximum: false", "3.0.3", `{maximum: 5, exclusiveMaximum: false}`, "3.1.0", `{exclusiveMaximum: 5}`, "removed .maximum"},
+		{"another number", "3.0.3", `{maximum: 5, exclusiveMaximum: true}`, "3.1.0", `{exclusiveMaximum: 3}`, "removed .maximum"},
+		{"another number, back", "3.1.0", `{exclusiveMinimum: 3}`, "3.0.3", `{minimum: 5, exclusiveMinimum: true}`, "added .minimum"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, use := range []string{"sent", "received"} {
+				how, path, _ := strings.Cut(tt.want, " ")
+				assert.Equal(t, []string{"error " + how + " document.components.schemas.S" + path},
+					gradedSummaries(diffCaseSpecs(t, versionDoc(tt.from, tt.source, "", use), versionDoc(tt.to, tt.target, "", use))), use)
+			}
+		})
+	}
+}
+
 // A property or a tuple position on one side only, in a component that is used where
 // accepting less makes the whole accept more, is graded as one written there is.
 func TestDiffOneSidedInComponentUnderTurningKeyword(t *testing.T) {

@@ -887,6 +887,64 @@ components:
 	}
 }
 
+// A $ref changed alike in two components is compared for each where a use of one stands,
+// in either document, beside a keyword that names a property or a position, and once
+// where nothing beside a use does.
+func TestDiffChangedRefIsComparedByWhatStandsBesideAUseOfItsComponent(t *testing.T) {
+	const object, note = `{type: object, properties: {a: {type: string}}}`, `{type: object, properties: {a: {type: string}, note: {type: string}}}`
+	const one, two = `[{type: string}]`, `[{type: string}, {type: string}]`
+	for _, tt := range []struct {
+		name, version    string
+		beside           string
+		short, long, end string
+		named            bool
+	}{
+		{"required", "3.1.0", `{required: [note]}`, object, note, ".properties.note", true},
+		{"properties", "3.1.0", `{properties: {note: {type: integer}}}`, object, note, ".properties.note", true},
+		{"patternProperties", "3.1.0", `{patternProperties: {"^note$": {type: integer}}}`, object, note, ".properties.note", true},
+		{"dependentRequired", "3.1.0", `{dependentRequired: {note: [a]}}`, object, note, ".properties.note", true},
+		{"dependentSchemas", "3.1.0", `{dependentSchemas: {note: {type: object}}}`, object, note, ".properties.note", true},
+		{"propertyNames", "3.1.0", `{propertyNames: {enum: [a, note]}}`, object, note, ".properties.note", true},
+		{"prefixItems", "3.1.0", `{prefixItems: [{type: string}, {type: integer}]}`, `{prefixItems: ` + one + `}`, `{prefixItems: ` + two + `}`, ".prefixItems[1]", true},
+		{"items of OAS 2.0", "2.0", `{items: [{type: string}, {type: integer}]}`, `{items: ` + one + `}`, `{items: ` + two + `}`, ".items[1]", true},
+		{"no name", "3.1.0", `{type: object}`, object, note, ".properties.note", false},
+		{"no name in OAS 2.0", "2.0", `{maxProperties: 9}`, object, note, ".properties.note", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := func(name, beside, use string) string {
+				return versionDoc(tt.version, `{properties: {plain: {$ref: "REF/C1"}, said: {allOf: [{$ref: "REF/C2"}, `+beside+`]}}}`,
+					`C1: {$ref: "REF/`+name+`"}
+C2: {$ref: "REF/`+name+`"}
+Short: `+tt.short+`
+Long: `+tt.long, use)
+			}
+			want := func(how, harmless string) []string {
+				at := schemasPath(tt.version)
+				summaries := []string{harmless + " modified " + at + "C1.$ref", harmless + " " + how + " " + at + "C1" + tt.end}
+				if !tt.named {
+					return append(summaries, harmless+" modified "+at+"C2.$ref")
+				}
+				return append(summaries, "error modified "+at+"C2.$ref", "error "+how+" "+at+"C2"+tt.end)
+			}
+			// Of the changes, those at the two components.
+			graded := func(source, target string) []string {
+				return slices.DeleteFunc(gradedSummaries(diffCaseSpecs(t, source, target)), func(summary string) bool {
+					return strings.Contains(summary, schemasPath(tt.version)+"S.")
+				})
+			}
+			// What an addition is compared with stands in the source, and what a removal is
+			// in the target.
+			const nothing = `{title: t}`
+			for _, besideTarget := range []string{tt.beside, nothing} {
+				assert.Equal(t, want("added", "info"), graded(doc("Short", tt.beside, "sent"), doc("Long", besideTarget, "sent")))
+			}
+			for _, besideSource := range []string{tt.beside, nothing} {
+				assert.Equal(t, want("removed", "warning"), graded(doc("Long", besideSource, "received"), doc("Short", tt.beside, "received")))
+			}
+		})
+	}
+}
+
 // An if applies its schema to the value the schema around it describes, so what
 // stands around the if is said of a component the if uses.
 func TestDiffOneSidedNamedAroundAnIf(t *testing.T) {
