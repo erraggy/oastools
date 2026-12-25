@@ -233,7 +233,9 @@ func TestDiffGradesByDirection(t *testing.T) {
 			"added .properties.b", info, info, info},
 		{"required writeOnly property removed under a not", `{not: {required: [b], properties: {a: {}, b: {writeOnly: true}}}}`, `{not: {required: [b], properties: {a: {}}}}`,
 			"removed .not.properties.b", breaks, breaks, breaks},
-		{"writeOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, info, info},
+		// No response holds a writeOnly property, so the schema under the not takes
+		// fewer of them, and the whole lets through more.
+		{"writeOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, breaks, breaks},
 		{"writeOnly property added under a not, beside additionalProperties: true", `{not: {additionalProperties: true, properties: {a: {}}}}`,
 			`{not: {additionalProperties: true, properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, breaks, breaks},
 		{"property removed that a pattern asks the same of", `{properties: {a: {}, b: {type: integer}}, patternProperties: {b: {type: integer}}}`,
@@ -267,6 +269,34 @@ func TestDiffGradesByDirection(t *testing.T) {
 			"added .not.properties.a.enum", breaks, info, breaks},
 		{"enum value removed from a writeOnly property under not", `{not: {properties: {a: {writeOnly: true, enum: [a, b]}}}}`, `{not: {properties: {a: {writeOnly: true, enum: [a]}}}}`,
 			"removed .not.properties.a.enum", info, info, info},
+
+		// Where a schema that accepts less makes the whole accept more, a property
+		// defined beside nothing written for the others lets through what the whole
+		// refused, and one removed refuses what it took.
+		{"property added under a not", `{not: {type: object}}`, `{not: {type: object, properties: {b: {type: string}}}}`,
+			"added .not.properties.b", info, breaks, breaks},
+		{"property removed under a not", `{not: {type: object, properties: {b: {type: string}}}}`, `{not: {type: object}}`,
+			"removed .not.properties.b", breaks, warning, breaks},
+		{"property added under two nots", `{not: {not: {type: object}}}`, `{not: {not: {type: object, properties: {b: {type: string}}}}}`,
+			"added .not.not.properties.b", info, info, info},
+		{"property added under an if", `{if: {type: object}, then: {required: [a]}}`, `{if: {type: object, properties: {b: {type: string}}}, then: {required: [a]}}`,
+			"added .if.properties.b", info, breaks, breaks},
+		{"property removed under an if", `{if: {type: object, properties: {b: {type: string}}}, then: {required: [a]}}`, `{if: {type: object}, then: {required: [a]}}`,
+			"removed .if.properties.b", breaks, warning, breaks},
+		{"property added to a oneOf entry that shares values", `{oneOf: [{type: object, required: [a]}, {type: object}]}`,
+			`{oneOf: [{type: object, required: [a]}, {type: object, properties: {b: {type: string}}}]}`, "added .oneOf[1].properties.b", info, breaks, breaks},
+		{"property removed from a oneOf entry that shares values", `{oneOf: [{type: object, required: [a]}, {type: object, properties: {b: {type: string}}}]}`,
+			`{oneOf: [{type: object, required: [a]}, {type: object}]}`, "removed .oneOf[1].properties.b", breaks, warning, breaks},
+		{"property added to a oneOf entry that shares none", `{oneOf: [{type: string}, {type: object}]}`,
+			`{oneOf: [{type: string}, {type: object, properties: {b: {type: string}}}]}`, "added .oneOf[1].properties.b", info, info, info},
+		{"property added under a contains that maxContains counts", `{contains: {type: object}, maxContains: 1}`,
+			`{contains: {type: object, properties: {b: {type: string}}}, maxContains: 1}`, "added .contains.properties.b", info, breaks, breaks},
+		{"property removed under a contains that maxContains counts", `{contains: {type: object, properties: {b: {type: string}}}, maxContains: 1}`,
+			`{contains: {type: object}, maxContains: 1}`, "removed .contains.properties.b", breaks, warning, breaks},
+		{"tuple position added under a not", `{not: {prefixItems: [{}]}}`, `{not: {prefixItems: [{}, {type: string}]}}`,
+			"added .not.prefixItems[1]", info, breaks, breaks},
+		{"tuple position removed under a not", `{not: {prefixItems: [{}, {type: string}]}}`, `{not: {prefixItems: [{}]}}`,
+			"removed .not.prefixItems[1]", breaks, warning, breaks},
 
 		{"additionalProperties that accept anything added", `{type: object}`, `{type: object, additionalProperties: {description: any}}`,
 			"added .additionalProperties", info, info, info},

@@ -450,6 +450,17 @@ func (at position) turned(x direction) direction {
 	return x
 }
 
+// turnedWays returns the ways the values at d.at travel in which accepting less there
+// makes the whole schema accept more: under a `not`, and where either can happen,
+// as under an `if`, in a oneOf entry that may share a value with another, or in a
+// contains that maxContains counts.
+func (d *Differ) turnedWays() direction {
+	if d.Mode != ModeBreaking || !d.at.negated && !d.at.mixed && !d.at.underNot {
+		return 0
+	}
+	return d.direction() & (sentNegated | receivedNegated)
+}
+
 // referred returns the direction here of the values that travel in x where a
 // reference leads to this very place or to one around it. Which of the `not`s
 // passed stand inside that place is not known.

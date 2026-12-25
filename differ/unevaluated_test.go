@@ -96,8 +96,10 @@ func TestDiffUnevaluatedAroundInlineSchemas(t *testing.T) {
 			`{allOf: [{title: t}], unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, warning, info, info},
 		{"property of a property's own object", `{properties: {p: {allOf: [{properties: {b: {type: string}}}]}}, unevaluatedProperties: false}`,
 			`{properties: {p: {allOf: [{title: t}]}}, unevaluatedProperties: false}`, "S.properties.p.allOf[0].properties.b", warning, warning, info, info},
+		// The keyword around the not refuses every object with the property, which is
+		// not read for a change under the not.
 		{"property under a not", `{not: {properties: {b: {type: string}}}, unevaluatedProperties: false}`,
-			`{not: {title: t}, unevaluatedProperties: false}`, "S.not.properties.b", warning, warning, info, info},
+			`{not: {title: t}, unevaluatedProperties: false}`, "S.not.properties.b", careful, warning, careful, info},
 
 		{"allOf entry that names a property", `{allOf: [{title: t}, {properties: {b: {}}}], unevaluatedProperties: false}`,
 			`{allOf: [{title: t}], unevaluatedProperties: false}`, "S.allOf[1]", breaks, breaks, breaks, breaks},

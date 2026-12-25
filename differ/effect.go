@@ -270,15 +270,22 @@ func (d *Differ) takesLeftover(value any, rest leftover, s side, mayName func(sc
 // Where no schema applied to the value writes a keyword for them, the author has not
 // said that values nothing names are part of what the document describes, so a
 // client that relied on one relied on nothing it states. The change then has an
-// effect only in the ways an unevaluated keyword around the schema governs them.
-// Where one does, in the schema, around it or beside it, and what it asks is not at
-// hand, the value is taken to have been accepted.
+// effect only in the ways an unevaluated keyword around the schema governs them, and
+// in those where a schema that accepts less makes the whole accept more (see
+// [Differ.turnedWays]): there the whole lets through, or refuses, a value whatever
+// it holds under other names. Where a keyword is written, in the schema, around it
+// or beside it, and what it asks is not at hand, the value is taken to have been
+// accepted.
 func (d *Differ) leftoverTook(value any, rest leftover, s side, mayName func(schema *parser.Schema, evaluates bool) bool, e effect) impact {
 	switch {
 	case accepted(value) == acceptedAll:
 		return impact{}
 	case rest.unstated:
-		return impact{closed: rest.closed, inClosed: e}
+		change := impact{closed: rest.closed, inClosed: e}
+		if d.turnedWays().breaks(e) {
+			change.effect = e
+		}
+		return change
 	case d.takesLeftover(value, rest, s, mayName):
 		return impact{}
 	}

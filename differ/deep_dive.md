@@ -688,6 +688,15 @@ properties:
 
 Removing `note` from this one is a WARNING, or an ERROR in a response that listed it in `required`.
 
+That holds where a schema that accepts less makes the whole accept less. Under a `not` it is the reverse, and under an `if`, in a `oneOf` entry that may share a value with another and in a `contains` that `maxContains` counts it can be: the whole then lets through a value it refused, whatever the value holds under other names. So there a property defined is an ERROR in a response and one removed an ERROR in a request. Here no object could arrive before, and `{note: 5}` can now:
+
+```yaml
+not:
+  type: object
+  properties:
+    note: {type: string}   # added: ERROR in a response
+```
+
 The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. A use of a schema with a `discriminator`, or of another name for it, is a use of each of its subtypes here, since it can hold one. So does anything else there that names the property, since it says that the property is part of what the object describes:
 
 - a `required` entry for the name
@@ -825,7 +834,7 @@ A value has to match one entry of `oneOf` and no other, so an entry that shares 
 - their `enum` or `const` values do
 - both take only objects, and one requires a property that the other does not allow, or allows only values this list tells apart. The property can be a `kind` with a `const` of its own in each. A `writeOnly` one does not count, nor a `readOnly` one before OAS 3.1, since it can be left out one way
 
-Entries under `allOf` and behind a `$ref` count as part of the schema. Among entries that may overlap, one added or removed is an ERROR in a request and in a response, and so is any change inside one. A request with `3` was accepted here, and matches both entries now:
+Entries under `allOf` and behind a `$ref` count as part of the schema. Among entries that may overlap, one added or removed is an ERROR in a request and in a response, and so is any change inside one, but for a [property defined or removed where nothing is written for the others](#properties-and-elements-defined-on-one-side-only), which is an ERROR one way only. A request with `3` was accepted here, and matches both entries now:
 
 ```yaml
 oneOf:
@@ -849,7 +858,7 @@ unevaluatedProperties: false
 
 A component is graded where it is declared, with what stands around the places that use it. It is an ERROR when any use breaks. The keyword counts only in the direction it is used in, so one around a response does not make a removal an ERROR for requests. An entry of `allOf` or of another list that is added or removed counts as naming whatever its `properties`, `patternProperties`, `items` and the like may name.
 
-Under `contains`, a schema that accepts more can make the array refuse more when there is a `maxContains`, because that counts the matches. Every change inside is then an ERROR in both directions.
+Under `contains`, a schema that accepts more can make the array refuse more when there is a `maxContains`, because that counts the matches. Every change inside is then an ERROR in both directions, with the same exception as in a `oneOf` entry.
 
 #### What the grade does not see
 
@@ -883,6 +892,15 @@ allOf:
   - $ref: "#/components/schemas/Base"   # gains note: {type: string}
   - properties:
       note: {type: string, maxLength: 5}
+```
+
+An `unevaluatedProperties` around a `not` is not read for a property defined or removed under the `not`. Adding `note` is an ERROR in a response here, though the keyword refuses every object that holds a `note`:
+
+```yaml
+not:
+  properties:
+    note: {type: string}   # added
+unevaluatedProperties: false
 ```
 
 What is written beside one use of a component counts for every use of it. With `required: [note]` beside a response's use of `Base`, adding `note` to `Base` is an ERROR in a request that uses `Base` too, though that request said nothing of `note`.
