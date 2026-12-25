@@ -1068,7 +1068,7 @@ Summary:
 | Severity | Impact | Examples |
 |----------|--------|----------|
 | CRITICAL | API consumers WILL break | Removed endpoints |
-| ERROR | API consumers MAY break | Removed operations, removed parameters (optional ones too), new required parameters, a schema that accepts less in a request or more in a response |
+| ERROR | API consumers MAY break | Removed operations, removed parameters (optional ones too, except a header OAS 3 says is ignored), new required parameters, a schema that accepts less in a request or more in a response |
 | WARNING | Consumers SHOULD be aware | Deprecated operations, added error responses, a maximum raised in a request |
 | INFO | Non-breaking changes | Added endpoints or optional parameters, description changes |
 
