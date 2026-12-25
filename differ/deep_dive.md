@@ -743,7 +743,14 @@ Dog:                   # a property of its own: a subtype beside Cat
 
 Removing `sleepy` from `mood` is an ERROR where a request body is `Pet` or `Wrap`, since a client may send a cat there, and INFO where the only request body is `Dog`. In the other direction, a value added to `mood` is an ERROR where a response is `Pet` or `Wrap` and requests alone hold `Cat`.
 
-A component defines a property of its own where `properties`, `patternProperties` or an `additionalProperties` schema that refuses something is written in it or in an entry of its `allOf`, at any depth, or in a component one of those names by `$ref` that neither has a `discriminator` nor extends a schema with one (a set of fields kept under a name). Any other keyword (`required`, `minProperties`, `additionalProperties: true`, a `description`) leaves it another name for what it includes.
+A component's own keywords are those written in it or in an entry of its `allOf`, at any depth, and those of a component one of them names by `$ref` that neither has a `discriminator` nor extends a schema with one (a set of fields kept under a name). It defines a property of its own where they hold `patternProperties`, an `additionalProperties` schema that refuses something, or under `properties` a name that the schema it extends does not define, nor anything that schema includes. Any other keyword (`required`, `minProperties`, `additionalProperties: true`, a `description`) leaves it another name for what it includes, and so does a limit on a property the extended schema has:
+
+```yaml
+Known:                 # petType is Pet's: any Pet, a Cat too
+  allOf:
+    - $ref: "#/components/schemas/Pet"
+    - properties: {petType: {enum: [Cat, Dog]}}
+```
 
 A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
 

@@ -967,6 +967,11 @@ func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
 		{"a component that says additionalProperties: {}", wrap, own, extends, `{allOf: [` + base + `], additionalProperties: {}}`, eitherWay},
 		{"a component that adds nothing to a base with properties", wrap, fields, extends, `{allOf: [` + base + `], minProperties: 1}`, eitherWay},
 		{"a wrapper of a subtype, for what extends that", wrap, own, belowMid, `{allOf: [` + mid + `], minProperties: 1}`, eitherWay},
+		{"a component that limits a property of the base", wrap, fields, extends, `{allOf: [` + base + `, {properties: {n: {maxLength: 10}}}]}`, eitherWay},
+		{"a component that lists the discriminator's values", wrap, fields, extends, `{allOf: [` + base + `], properties: {k: {enum: [Sub, Other]}}}`, eitherWay},
+		{"a component that limits a property of the base's base", wrap, own, belowMid, `{allOf: [` + mid + `, {properties: {m: {maxLength: 10}}}]}`, eitherWay},
+		{"a component whose second $ref repeats a property of the base", wrap, fields, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Repeats"}]}`, eitherWay},
+		{"a subtype that limits a property of the base too", wrap, fields, extends, `{allOf: [` + base + `, {properties: {n: {maxLength: 10}, bark: {type: boolean}}}]}`, received},
 		{"a subtype of a base with properties", wrap, fields, extends, `{allOf: [` + base + `, {properties: {bark: {type: boolean}}}]}`, received},
 		{"a subtype", wrap, own, extends, `{allOf: [` + base + `, {type: object, properties: {bark: {type: boolean}}}]}`, received},
 		{"a subtype with its property beside the allOf", wrap, own, extends, `{allOf: [` + base + `], properties: {bark: {type: boolean}}}`, received},
@@ -998,6 +1003,7 @@ components:
     Wrap: ` + tt.wrap + `
     Wrapped: {allOf: [` + base + `], minProperties: 1}
     Mid: {allOf: [` + base + `, {properties: {m: {type: string}}}]}
+    Repeats: {properties: {n: {minLength: 1}}}
     Named: {title: t}
     NamedAgain: {allOf: [{$ref: "#/components/schemas/Named"}], required: [k]}
     Fields: {properties: {bark: {type: boolean}}}
@@ -1067,7 +1073,8 @@ func TestDiffDirectionThroughMiddleOfHierarchy(t *testing.T) {
 		{"through another name", "Pet", "Cat", animal, of("Alias"), of("Other"), `    Alias: {$ref: "#/components/schemas/Animal"}
     Other: {$ref: "#/components/schemas/Pet"}`, eitherWay},
 		{"what stands beside it", "Pet", "Cat", animal, of("Animal"), of("Animal"), "", received},
-		{"what it extends", "Dog", "Cat", animal, of("Animal"), of("Pet"), "    Dog: " + of("Pet"), received},
+		{"what it extends", "Dog", "Cat", animal, of("Animal"), of("Pet"), "    Dog: " + strings.Replace(of("Pet"), "p:", "bark:", 1), received},
+		{"what it extends, limiting a property of that", "Dog", "Cat", animal, of("Animal"), of("Pet"), "    Dog: " + of("Pet"), eitherWay},
 		{"without a discriminator", "Pet", "Cat", `{type: object}`, of("Animal"), of("Pet"), "", received},
 		{"in place", "Holder", "Cat", animal, of("Animal"), of("Pet"), "    Holder: {items: " + of("Pet") + "}", eitherWay},
 	} {

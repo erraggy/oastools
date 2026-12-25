@@ -898,7 +898,7 @@ func (w *useWalk) discriminated(name string, in direction) {
 	w.instances[name] |= in
 
 	schema := w.doc.schemas[name]
-	if !w.addsProperty(name, make(map[string]bool)) {
+	if !w.addsProperty(name) {
 		eachPart(schema, func(part *parser.Schema) {
 			if target, ok := componentNamed(w.doc.schemas, part.Ref, w.doc.schemaPrefix); ok {
 				w.discriminated(target, in)
@@ -981,36 +981,81 @@ func eachPart(schema *parser.Schema, visit func(part *parser.Schema)) {
 // addsProperty reports whether a component schema defines a property that the
 // schemas it includes do not. One that does is a subtype of a schema with a
 // discriminator, and one that does not is another name for that schema, whatever
-// else it asks (a required entry, minProperties, a description).
+// else it asks (a required entry, minProperties, a limit on a property that
+// schema has).
 //
-// It does where properties, patternProperties or a schema for additionalProperties
-// that refuses something is written in the component or in an entry of its allOf, at
-// any depth, or in a component one of those names as a whole by a $ref, unless that
-// component has a discriminator or extends a schema with one: that is the schema
-// extended. Keywords beside a $ref count where they apply, from OAS 3.1.
-func (w *useWalk) addsProperty(name string, seen map[string]bool) bool {
+// Its own keywords are those written in the component or in an entry of its allOf,
+// at any depth, and those of a component one of them names as a whole by a $ref,
+// unless that component has a discriminator or extends a schema with one: that is
+// the schema extended. Keywords beside a $ref count where they apply, from OAS 3.1.
+// It defines a property where its own keywords hold patternProperties, a schema for
+// additionalProperties that refuses something, or under properties a name that no
+// schema it extends defines, nor any schema that one includes.
+func (w *useWalk) addsProperty(name string) bool {
+	own, extended := make(map[string]bool), make(map[string]bool)
+	if w.ownProperties(name, own, extended, make(map[string]bool), make(map[string]bool)) {
+		return true
+	}
+	for property := range own {
+		if !extended[property] {
+			return true
+		}
+	}
+	return false
+}
+
+// ownProperties collects the names a component's own keywords define under
+// properties, and those the schemas it extends define. It reports whether its own
+// keywords define a property without a name: see [useWalk.addsProperty].
+func (w *useWalk) ownProperties(name string, own, extended, seen, seenExtended map[string]bool) bool {
 	if seen[name] {
 		return false
 	}
 	seen[name] = true
-	adds := false
+	unnamed := false
 	eachPart(w.doc.schemas[name], func(part *parser.Schema) {
-		if adds {
-			return
-		}
 		if part.Ref == "" || w.doc.besideSchemaRef {
 			rest, isSchema := part.AdditionalProperties.(*parser.Schema)
-			adds = len(part.Properties) > 0 || len(part.PatternProperties) > 0 || isSchema && accepted(rest) != acceptedAll
+			unnamed = unnamed || len(part.PatternProperties) > 0 || isSchema && accepted(rest) != acceptedAll
+			for property := range part.Properties {
+				own[property] = true
+			}
 		}
-		if adds || part.Ref == "" {
+		if part.Ref == "" {
 			return
 		}
 		other, target, ok := pathutil.LookupComponent(w.doc.schemas, part.Ref, w.doc.schemaPrefix)
-		if ok && len(discriminatorsOf(target)) == 0 && !w.inheritsDiscriminator(other) {
-			adds = w.addsProperty(other, seen)
+		switch {
+		case !ok:
+		case len(discriminatorsOf(target)) == 0 && !w.inheritsDiscriminator(other):
+			unnamed = w.ownProperties(other, own, extended, seen, seenExtended) || unnamed
+		default:
+			w.definedProperties(other, extended, seenExtended)
 		}
 	})
-	return adds
+	return unnamed
+}
+
+// definedProperties collects the names a component schema defines under properties,
+// with those of every component it includes.
+func (w *useWalk) definedProperties(name string, into, seen map[string]bool) {
+	if seen[name] {
+		return
+	}
+	seen[name] = true
+	eachPart(w.doc.schemas[name], func(part *parser.Schema) {
+		if part.Ref == "" || w.doc.besideSchemaRef {
+			for property := range part.Properties {
+				into[property] = true
+			}
+		}
+		if part.Ref == "" {
+			return
+		}
+		if other, _, ok := pathutil.LookupComponent(w.doc.schemas, part.Ref, w.doc.schemaPrefix); ok {
+			w.definedProperties(other, into, seen)
+		}
+	})
 }
 
 // mapping records the schemas a discriminator names outright, each by its
