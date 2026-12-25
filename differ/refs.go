@@ -532,3 +532,104 @@ func raisePairs(pairs map[refPair]*pairResult, places []refChange) {
 		}
 	}
 }
+
+// schemaAt returns the schema a $ref names: a component, or a schema written inside
+// one under a keyword that holds schemas. It reports false for any other reference,
+// and for one that leads to no schema. An entry written with no value is nil.
+func (r *refDoc) schemaAt(ref string) (*parser.Schema, bool) {
+	if _, target, ok := pathutil.LookupComponent(r.schemas, ref, r.schemaPrefix); ok {
+		return target, true
+	}
+	rest, ok := pathutil.CutRefPrefix(ref, r.schemaPrefix)
+	if !ok {
+		return nil, false
+	}
+	tokens := strings.Split(rest, "/")
+	_, at, ok := pathutil.LookupComponent(r.schemas, r.schemaPrefix+tokens[0], r.schemaPrefix)
+	for tokens = tokens[1:]; ok && len(tokens) > 0; {
+		if at == nil {
+			return nil, false
+		}
+		at, tokens, ok = schemaUnder(at, tokens)
+	}
+	return at, ok
+}
+
+// schemaUnder takes one step of a JSON Pointer from a schema: the keyword tokens
+// begins with, and the name or index after it where the keyword holds several
+// schemas. It returns the schema there with the tokens left.
+func schemaUnder(schema *parser.Schema, tokens []string) (*parser.Schema, []string, bool) {
+	keyword, rest := tokens[0], tokens[1:]
+	named := func(schemas map[string]*parser.Schema) (*parser.Schema, []string, bool) {
+		if len(rest) == 0 {
+			return nil, nil, false
+		}
+		for _, name := range pathutil.TokenSpellings(rest[0]) {
+			if found, ok := schemas[name]; ok {
+				return found, rest[1:], true
+			}
+		}
+		return nil, nil, false
+	}
+	listed := func(schemas []*parser.Schema) (*parser.Schema, []string, bool) {
+		if len(rest) == 0 {
+			return nil, nil, false
+		}
+		if i, ok := pathutil.ArrayIndex(rest[0]); ok && i < len(schemas) {
+			return schemas[i], rest[1:], true
+		}
+		return nil, nil, false
+	}
+	orBool := func(value any) (*parser.Schema, []string, bool) {
+		switch v := value.(type) {
+		case *parser.Schema:
+			return v, rest, true
+		case []*parser.Schema:
+			return listed(v)
+		}
+		return nil, nil, false
+	}
+	switch keyword {
+	case "properties":
+		return named(schema.Properties)
+	case "patternProperties":
+		return named(schema.PatternProperties)
+	case "dependentSchemas":
+		return named(schema.DependentSchemas)
+	case "$defs":
+		return named(schema.Defs)
+	case "allOf":
+		return listed(schema.AllOf)
+	case "anyOf":
+		return listed(schema.AnyOf)
+	case "oneOf":
+		return listed(schema.OneOf)
+	case "prefixItems":
+		return listed(schema.PrefixItems)
+	case "items":
+		return orBool(schema.Items)
+	case "additionalItems":
+		return orBool(schema.AdditionalItems)
+	case "additionalProperties":
+		return orBool(schema.AdditionalProperties)
+	case "unevaluatedItems":
+		return orBool(schema.UnevaluatedItems)
+	case "unevaluatedProperties":
+		return orBool(schema.UnevaluatedProperties)
+	case "not":
+		return schema.Not, rest, schema.Not != nil
+	case "if":
+		return schema.If, rest, schema.If != nil
+	case "then":
+		return schema.Then, rest, schema.Then != nil
+	case "else":
+		return schema.Else, rest, schema.Else != nil
+	case "contains":
+		return schema.Contains, rest, schema.Contains != nil
+	case "propertyNames":
+		return schema.PropertyNames, rest, schema.PropertyNames != nil
+	case "contentSchema":
+		return schema.ContentSchema, rest, schema.ContentSchema != nil
+	}
+	return nil, nil, false
+}

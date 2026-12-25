@@ -448,9 +448,9 @@ components:
 	doc := newRefDoc(parsed)
 	want := usesOf(&doc)
 	assert.Equal(t, received|sent, want.anywhere)
-	// The keyword beside the $ref is one for other properties. What the place it names
-	// writes is not read.
-	assert.Equal(t, sent|sent<<properties.shift()|properties.stated()|maybeStatedMarks, want.reached[componentKey{insideSchema, "A"}])
+	// The keyword beside the $ref is one for other properties, and the place it names
+	// writes none.
+	assert.Equal(t, sent|sent<<properties.shift()|properties.stated(), want.reached[componentKey{insideSchema, "A"}])
 	for range 50 {
 		assert.Equal(t, want, usesOf(&doc))
 	}

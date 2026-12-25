@@ -389,7 +389,7 @@ func (r *refDoc) leftoverMarksUnseen(schema *parser.Schema, seen map[*parser.Sch
 		marks |= maybeStatedMarks
 	}
 	if schema.Ref != "" {
-		if _, target, ok := pathutil.LookupComponent(r.schemas, schema.Ref, r.schemaPrefix); ok {
+		if target, ok := r.schemaAt(schema.Ref); ok {
 			marks |= r.leftoverMarksUnseen(target, seen)
 		} else {
 			marks |= maybeStatedMarks

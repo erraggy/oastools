@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -401,8 +400,8 @@ func (d *Differ) branchImpact(without side, condition, branch *parser.Schema) im
 
 // anyInPlace reports whether test holds for a schema or for one it applies to the
 // same value: those of allOf, anyOf, oneOf, if, then, else and dependentSchemas,
-// and what a $ref names. A reference that cannot be followed counts as one for
-// which it does.
+// and what a $ref names (see [refDoc.schemaAt]). A reference that cannot be followed
+// counts as one for which it does.
 func (r *refDoc) anyInPlace(schema *parser.Schema, test func(*parser.Schema) bool) bool {
 	return r.anyUnseen(schema, test, make(map[*parser.Schema]bool))
 }
@@ -416,7 +415,7 @@ func (r *refDoc) anyUnseen(schema *parser.Schema, test func(*parser.Schema) bool
 		return true
 	}
 	if schema.Ref != "" {
-		_, target, ok := pathutil.LookupComponent(r.schemas, schema.Ref, r.schemaPrefix)
+		target, ok := r.schemaAt(schema.Ref)
 		if !ok || r.anyUnseen(target, test, seen) {
 			return true
 		}

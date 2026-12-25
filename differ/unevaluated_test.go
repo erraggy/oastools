@@ -531,3 +531,61 @@ func TestSchemaNames(t *testing.T) {
 	assert.True(t, doc.names(&parser.Schema{Contains: loop}, items))
 	assert.False(t, doc.names(&parser.Schema{Contains: loop}, properties))
 }
+
+// A $ref to a schema inside a component is followed to what that schema writes for
+// the properties it does not name, as one to a whole component is.
+func TestDiffOneSidedBehindReferenceIntoComponent(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	doc := func(version, use, inner string) string {
+		operation := `post: {requestBody: {content: {a/b: {schema: ` + use + `}}}, responses: {"204": {description: ok}}}`
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /sent: {` + operation + `}
+  /received: {get: {responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "#/components/schemas/Other"}}}}}}}
+components:
+  schemas:
+    Other: {type: object}
+    H:
+      type: object
+      properties:
+        inner: ` + inner + `
+`
+	}
+	const with, without = `{a: {type: string}, note: {type: string}}`, `{a: {type: string}}`
+	for _, tt := range []struct {
+		name, use, inner, path string
+		added, removed         string
+		from31                 bool
+	}{
+		{"nothing written", `{$ref: "#/components/schemas/H/properties/inner"}`, `{type: object, properties: PROPERTIES}`, "", info, warning, false},
+		{"an entry of its allOf", `{$ref: "#/components/schemas/H/properties/inner/allOf/0"}`, `{allOf: [{type: object, properties: PROPERTIES}]}`, ".allOf[0]", info, warning, false},
+		{"the place writes the keyword", `{$ref: "#/components/schemas/H/properties/inner"}`, `{additionalProperties: true, properties: PROPERTIES}`, "", breaks, warning, false},
+		{"an entry beside the properties does", `{$ref: "#/components/schemas/H/properties/inner"}`, `{allOf: [{additionalProperties: true}], properties: PROPERTIES}`, "", breaks, warning, false},
+		{"the keyword beside the $ref", `{$ref: "#/components/schemas/H/properties/inner", additionalProperties: true}`, `{type: object, properties: PROPERTIES}`, "", breaks, warning, true},
+		// Where the reference leads is not worked out, so a keyword may be written there.
+		{"a place that is not read", `{allOf: [{$ref: "#/components/schemas/H/properties/inner"}, {$ref: "#/components/schemas/H/x-kept/inner"}]}`,
+			`{type: object, properties: PROPERTIES}`, "", careful, warning, false},
+	} {
+		for _, version := range []string{"3.0.3", "3.1.0"} {
+			if tt.from31 && version == "3.0.3" {
+				continue
+			}
+			t.Run(tt.name+" at "+version, func(t *testing.T) {
+				grade := func(before, after, how string) string {
+					source := doc(version, tt.use, strings.Replace(tt.inner, "PROPERTIES", before, 1))
+					target := doc(version, tt.use, strings.Replace(tt.inner, "PROPERTIES", after, 1))
+					for _, summary := range gradedSummaries(diffCaseSpecs(t, source, target)) {
+						if got, ok := strings.CutSuffix(summary, " "+how+" document.components.schemas.H.properties.inner"+tt.path+".properties.note"); ok {
+							return got
+						}
+					}
+					return "nothing"
+				}
+				assertGrade(t, tt.added, grade(without, with, "added"), "added")
+				assertGrade(t, tt.removed, grade(with, without, "removed"), "removed")
+			})
+		}
+	}
+}
