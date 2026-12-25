@@ -461,10 +461,17 @@ it, through any number of $refs. One used both ways, or not at all, gets the
 stricter grade. A writeOnly property counts as only sent, and in OAS 2.0 and 3.0 a
 readOnly one as only received. From OAS 3.1 readOnly is an annotation, so such a
 property counts as sent too and its required entry holds for a request, also where
-only the version of the document changed. The readOnly can stand in any schema applied
-to the same object, and one that a $ref not followed may hold counts too. Under not,
-a schema that accepts more makes the whole accept less, and is graded so. An
-unevaluatedProperties or unevaluatedItems is read for what the schemas it stands
+only the version of the document changed. A readOnly property that a request could hold
+and should not hold any more is an ERROR, whether its schema or only the version changed:
+
+	openapi: 3.0.3 # was 3.1.0
+	...
+	properties:
+	  id: {type: string, readOnly: true} # ERROR in a request
+
+The readOnly can stand in any schema applied to the same object, and one that a $ref
+not followed may hold counts too. Under not, a schema that accepts more makes the
+whole accept less, and is graded so. An unevaluatedProperties or unevaluatedItems is read for what the schemas it stands
 around leave to it, and the entries of oneOf for whether they can share a value.
 The deep dive lists every rule.
 

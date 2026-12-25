@@ -20,8 +20,11 @@ import (
 // to another.
 type outsideCase struct {
 	Name, Kind, Draft string
-	Old, New          map[string]json.RawMessage
-	Values            []json.RawMessage
+	// NewDraft is the draft of the new document where that is not Draft. JSON Schema says
+	// nothing of a document changing its version, so only a "spec rule" has one.
+	NewDraft string `json:"new_draft"`
+	Old, New map[string]json.RawMessage
+	Values   []json.RawMessage
 	// Sentences and Grades are those of a "spec rule": what the specification says,
 	// by its version, and the grade that follows for a schema used in a request, in a
 	// response and in both. Note says why a use has no grade there.
@@ -61,9 +64,9 @@ func (c outsideCase) doc(t *testing.T, version string, schemas map[string]json.R
 }
 
 // grade returns the gravest grade of the changes the differ reports for the case.
-func (c outsideCase) grade(t *testing.T, version, use string) string {
+func (c outsideCase) grade(t *testing.T, from, to, use string) string {
 	t.Helper()
-	result := diffCaseSpecs(t, c.doc(t, version, c.Old, use), c.doc(t, version, c.New, use))
+	result := diffCaseSpecs(t, c.doc(t, from, c.Old, use), c.doc(t, to, c.New, use))
 	require.NotEmpty(t, result.Changes)
 	gravest := SeverityInfo
 	for _, change := range result.Changes {
@@ -116,10 +119,22 @@ func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
 	require.NotEmpty(t, table.Cases)
 
 	for _, c := range table.Cases {
-		versions := outsideVersions[c.Draft]
-		require.NotEmpty(t, versions, "%s: no OAS version uses the draft %q", c.Name, c.Draft)
-		for _, version := range versions {
-			t.Run(c.Kind+" "+c.Name+" at "+version, func(t *testing.T) {
+		require.NotEmpty(t, outsideVersions[c.Draft], "%s: no OAS version uses the draft %q", c.Name, c.Draft)
+		var pairs [][2]string
+		for _, from := range outsideVersions[c.Draft] {
+			if c.NewDraft == "" {
+				pairs = append(pairs, [2]string{from, from})
+				continue
+			}
+			require.Equal(t, "spec rule", c.Kind, c.Name)
+			require.NotEmpty(t, outsideVersions[c.NewDraft], "%s: no OAS version uses the draft %q", c.Name, c.NewDraft)
+			for _, to := range outsideVersions[c.NewDraft] {
+				pairs = append(pairs, [2]string{from, to})
+			}
+		}
+		for _, pair := range pairs {
+			from, to := pair[0], pair[1]
+			t.Run(c.Kind+" "+c.Name+" from "+from+" to "+to, func(t *testing.T) {
 				switch c.Kind {
 				case "verdict":
 					verdicts := judged[c.Draft][c.Name]
@@ -142,21 +157,23 @@ func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
 					}
 					require.NotEmpty(t, breaks, "no value tells the two schemas apart, so the case checks nothing")
 					for _, use := range maputil.SortedKeys(breaks) {
-						assert.Equal(t, "error", c.grade(t, version, use), "used in %s, where %s is judged differently", use, breaks[use])
+						assert.Equal(t, "error", c.grade(t, from, to, use), "used in %s, where %s is judged differently", use, breaks[use])
 					}
 				case "spec rule":
-					stated := false
-					for in, sentence := range c.Sentences {
-						stated = stated || strings.HasPrefix(in, version[:len("3.0")]) && sentence != ""
+					for _, version := range pair {
+						stated := false
+						for in, sentence := range c.Sentences {
+							stated = stated || strings.HasPrefix(in, version[:len("3.0")]) && sentence != ""
+						}
+						require.True(t, stated, "no sentence of the specification at %s", version)
 					}
-					require.True(t, stated, "no sentence of the specification at %s", version)
 					require.NotEmpty(t, c.Grades)
 					if len(c.Grades) < len(outsideUses) {
 						require.NotEmpty(t, c.Note, "a use has no grade and the case does not say why")
 					}
 					for _, use := range maputil.SortedKeys(c.Grades) {
 						require.Contains(t, outsideUses, use)
-						assert.Equal(t, c.Grades[use], c.grade(t, version, use), "used in %s", use)
+						assert.Equal(t, c.Grades[use], c.grade(t, from, to, use), "used in %s", use)
 					}
 				default:
 					require.Fail(t, "unknown kind of case", c.Kind)

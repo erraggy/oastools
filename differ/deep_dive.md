@@ -622,6 +622,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | The schema of a body, a parameter or a header removed | WARNING | ERROR | by its place |
 | `readOnly` changed | ERROR | WARNING | ERROR |
 | `writeOnly` changed | WARNING | ERROR | ERROR |
+| Version lowered from 3.1 or later to 3.0 or 2.0, for each `readOnly` property | ERROR | not reported | ERROR |
 | `deprecated` set | WARNING | WARNING | WARNING |
 | `if` added beside a `then` or `else`, or one of those added beside an `if` | ERROR | WARNING | ERROR |
 | The same removed | WARNING | ERROR | ERROR |
@@ -837,7 +838,7 @@ components:
           enum: [open, closed, archived]   # archived is new
 ```
 
-Each document goes by its own version, so raising one from 3.0 to 3.1 puts the `required` entry of a `readOnly` property into effect for requests. The request `{}` was accepted here and is refused now, so the entry is an ERROR in a request though neither document changed it. Lowering the version is an INFO:
+Each document goes by its own version, so raising one from 3.0 to 3.1 puts the `required` entry of a `readOnly` property into effect for requests. The request `{}` was accepted here and is refused now, so the entry is an ERROR in a request though neither document changed it:
 
 ```yaml
 openapi: 3.1.0   # was 3.0.3
@@ -877,6 +878,22 @@ parameters:
     in: query
     schema: {$ref: "#/components/schemas/Order/properties/status"}
 ```
+
+Lowering the version tells a client the reverse: 3.1 calls `readOnly` an annotation, 3.0 says that such a property SHOULD NOT be sent in a request, and 2.0 that it MUST NOT. So every `readOnly` property of a schema used in a request is an ERROR, optional or required, as one that becomes `readOnly` within one version is. Nothing is reported for a schema that is only received. The request `{id: a}` was fine here, and should not be sent now:
+
+```yaml
+openapi: 3.0.3   # was 3.1.0
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        id: {type: string, readOnly: true}   # ERROR in a request
+```
+
+The change is reported at the property, `document.components.schemas.Order.properties.id`. The `required` entry of such a property asks nothing of a request any more, which is an INFO of its own. A `$ref` that is not followed, on the property or beside the schema that defines it, may say `readOnly`, so the property is an ERROR then too, with a message that says it is not known.
+
+From 3.1 to 2.0 this holds for the schemas under `components`, which are compared with `definitions`. A schema written in a request body itself is not compared, since 2.0 has a body parameter in its place, and the body removed and the parameter added are reported instead.
 
 #### Entries of oneOf
 

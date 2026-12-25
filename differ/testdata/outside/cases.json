@@ -260,6 +260,40 @@
       "old": {"S": {"exclusiveMinimum": 5}},
       "new": {"S": {"minimum": 5}},
       "values": [5, 6]
+    },
+    {
+      "name": "the version of an optional readOnly property is lowered",
+      "kind": "spec rule",
+      "draft": "2020-12",
+      "new_draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "new": {"S": {"type": "object", "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "values": [{"id": "a"}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "This means that it MAY be sent as part of a response but SHOULD NOT be sent as part of the request.",
+        "3.1.2": "The `readOnly` and `writeOnly` keywords are annotations, as JSON Schema is not aware of how the data it is validating is being used.",
+        "3.2.0": "The `readOnly` and `writeOnly` keywords are annotations, as JSON Schema is not aware of how the data it is validating is being used."
+      },
+      "grades": {"request": "error", "both": "error"},
+      "note": "Nothing is reported for the property in a response, which could hold it before and still can."
+    },
+    {
+      "name": "the version of a required readOnly property is lowered",
+      "kind": "spec rule",
+      "draft": "2020-12",
+      "new_draft": "draft4",
+      "old": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "values": [{"id": "a"}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "This means that it MAY be sent as part of a response but SHOULD NOT be sent as part of the request.",
+        "3.1.2": "The `readOnly` and `writeOnly` keywords are annotations, as JSON Schema is not aware of how the data it is validating is being used.",
+        "3.2.0": "The `readOnly` and `writeOnly` keywords are annotations, as JSON Schema is not aware of how the data it is validating is being used."
+      },
+      "grades": {"request": "error", "both": "error"},
+      "note": "Nothing is reported for the property in a response, which held it before and still does."
     }
   ]
 }

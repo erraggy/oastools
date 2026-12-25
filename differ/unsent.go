@@ -1,6 +1,7 @@
 package differ
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
@@ -56,9 +57,7 @@ func (u *unsentEntries) of(schema *parser.Schema, name string, maxPairs int) uns
 	if !u.names[name] && !u.unfollowed {
 		return isSent
 	}
-	if u.pairs == nil {
-		u.pairs = readApplied(u.uses, maxPairs)
-	}
+	u.readPairs(maxPairs)
 	switch known := u.pairs.found[requiredEntry{schema, name}]; {
 	case known == isUnsent:
 		return known
@@ -69,6 +68,22 @@ func (u *unsentEntries) of(schema *parser.Schema, name string, maxPairs int) uns
 	default:
 		return known
 	}
+}
+
+func (u *unsentEntries) readPairs(maxPairs int) {
+	if u.pairs == nil {
+		u.pairs = readApplied(u.uses, maxPairs)
+	}
+}
+
+// besideUnfollowed reports whether a schema is, or may be, applied together with a
+// reference that is not followed, which may say of any property that it is readOnly.
+func (u *unsentEntries) besideUnfollowed(schema *parser.Schema) bool {
+	if !u.unfollowed {
+		return false
+	}
+	u.readPairs(maxAppliedPairs)
+	return u.pairs.stopped || u.pairs.beside[schema]
 }
 
 // readOnlyProperty reports whether the schema of a property says that the property is
@@ -455,4 +470,36 @@ func elementAt(schema *parser.Schema, position int) *parser.Schema {
 	}
 	rest, _ := ownRest(schema, items).(*parser.Schema)
 	return rest
+}
+
+// diffUnsentPropertyUnified reports a property that both documents define and call
+// readOnly where the version goes from OAS 3.1 or later to 3.0 or 2.0. A request could
+// hold it, and should not hold it any more. That is what adding the keyword within one
+// version does, so it is graded alike. A readOnly that one document alone says is
+// reported where it is written. holder is the schema of the target that defines the
+// property.
+func (d *Differ) diffUnsentPropertyUnified(name string, source, target, holder *parser.Schema, path string, result *DiffResult) {
+	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent || !d.targetRefs.readOnlyUnsent || d.direction()&readOnlyBreaks == 0 {
+		return
+	}
+	is := d.targetRefs.readOnlyProperty(target)
+	if is != isSent {
+		said, known := d.sourceRefs.annotated(source, func(s *parser.Schema) bool { return s.ReadOnly }, make(map[*parser.Schema]bool))
+		if !said && known {
+			return
+		}
+	} else if !d.targetRefs.unsentRequired().besideUnfollowed(holder) {
+		return
+	} else {
+		is = mayBeUnsent
+	}
+	severity := SeverityError
+	if d.at.ignored {
+		severity = SeverityInfo
+	}
+	message := fmt.Sprintf("property %q should not be sent in a request now: before OAS 3.1 a readOnly property is no part of one", name)
+	if is == mayBeUnsent {
+		message = fmt.Sprintf("property %q may be one that should not be sent in a request now: before OAS 3.1 a readOnly property is no part of one, and whether this one is readOnly is not worked out", name)
+	}
+	d.addChange(result, path, ChangeTypeModified, CategorySchema, severity, source, target, message)
 }

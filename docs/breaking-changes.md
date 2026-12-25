@@ -45,6 +45,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Changed `const` or an existing `pattern`, or a `format` to one that does not take every value of the other
 - Added a `format` in a request, or removed one in a response
 - Changed `readOnly` in a request or `writeOnly` in a response
+- Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`
 - Added or removed a `oneOf` alternative that can match a value another one matches
 - Changed `$id`, `$dynamicAnchor`, `$dynamicRef` or an existing `$anchor`
 - Changed a `$ref` that cannot be followed, such as one into another document
@@ -145,6 +146,18 @@ properties:
 ```
 
 A shared component is graded by every place that uses it, through any number of `$ref`s. One used both ways, or by no operation, gets the stricter grade. A `writeOnly` property counts as part of requests only. In OAS 2.0 and 3.0 a `readOnly` one counts as part of responses only. From OAS 3.1 `readOnly` is an annotation, so a `required` entry added for such a property is breaking in a request.
+
+Changing the version alone can therefore break a client. From 3.1 a request may hold `id` here, and in 3.0 it should not, so lowering the version is an Error for every `readOnly` property in a request. Raising it is one for a `readOnly` property that is `required`, which a request could leave out before:
+
+```yaml
+openapi: 3.0.3   # was 3.1.0
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        id: {type: string, readOnly: true}
+```
 
 The differ's deep dive lists [every rule](packages/differ.md#how-a-schema-change-is-graded).
 

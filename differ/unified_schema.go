@@ -516,6 +516,8 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 			d.addChange(result, propPath, ChangeTypeRemoved, CategorySchema,
 				graver(severity, d.propertyRemovedSeverity(name, source, target)), sourceSchema, nil, fmt.Sprintf("property %q removed", name))
 		} else {
+			d.at.hidden = at.hidden
+			d.diffUnsentPropertyUnified(name, sourceSchema, targetSchema, target, propPath, result)
 			// Property exists in both - recursive comparison
 			d.at.hidden = at.hidden | hidden&d.targetRefs.unusedWays(targetSchema)
 			d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, propPath, visited, result)
