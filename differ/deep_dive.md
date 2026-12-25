@@ -680,7 +680,7 @@ properties:
 
 Removing `note` from this one is a WARNING, or an ERROR in a response that listed it in `required`.
 
-The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. So does a `required` entry for the name, except around a use of the component. Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
+The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. A use of a schema with a `discriminator`, or of another name for it, is a use of each of its subtypes here, since it can hold one. So does a `required` entry for the name, except around a use of the component. Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
 
 ```yaml
 allOf:

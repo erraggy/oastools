@@ -70,6 +70,11 @@ func (k leftoverKind) maybeStated() direction { return 1 << (14 + k) }
 // maybeStatedMarks is the mark of every kind.
 const maybeStatedMarks = direction(1<<14 | 1<<15)
 
+// said returns the ways the values travel with the marks of both sorts, for each
+// kind: what a place tells the schemas a discriminator there can name. An unevaluated
+// keyword around the place does not see what such a schema names.
+func (x direction) said() direction { return x & (everyWay | 0xF<<12) }
+
 // values returns the ways the values travel.
 func (x direction) values() direction { return x & everyWay }
 
@@ -922,7 +927,7 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 		}
 	}
 	if instance && schema.Discriminator != nil {
-		w.mapping(schema.Discriminator, in.values())
+		w.mapping(schema.Discriminator, in.said())
 	}
 
 	read := schemaRead{schema, instance}
@@ -1015,10 +1020,11 @@ func (w *useWalk) sharesValues(schema *parser.Schema) map[*parser.Schema]bool {
 // the discriminator names: a mapping entry, or a component that includes this one
 // by allOf. A component that includes others and defines no property of its own
 // (see [useWalk.addsProperty]) is another name for those, so its values can be
-// whatever theirs can.
+// whatever theirs can. A keyword for leftovers written around or beside the place
+// is written for such a value too, so its marks go along.
 func (w *useWalk) instance(name string, in direction) {
 	w.reach(componentKey{schemaComponent, name}, in)
-	w.discriminated(name, in.values())
+	w.discriminated(name, in.said())
 }
 
 func (w *useWalk) discriminated(name string, in direction) {

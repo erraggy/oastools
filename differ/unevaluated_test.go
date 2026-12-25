@@ -217,36 +217,41 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 		// stated says that a schema around the use writes a keyword that lets other
 		// properties through.
 		stated bool
+		// unread says that a keyword is written there of which only that is read,
+		// where the property was refused before and after.
+		unread bool
 	}{
-		{"anyOf", `{anyOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks, false},
-		{"an else", `{if: {}, else: ` + base + `, unevaluatedProperties: false}`, "", breaks, breaks, false},
-		{"dependentSchemas", `{dependentSchemas: {a: ` + base + `}, unevaluatedProperties: false}`, "", breaks, breaks, false},
-		{"patternProperties", `{patternProperties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info, false},
-		{"a property of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {properties: {p: ` + base + `}}`, warning, info, false},
-		{"items of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {items: ` + base + `}`, warning, info, false},
-		{"a schema a discriminator names", `{properties: {p: {discriminator: {propertyName: k, mapping: {k: Base}}, unevaluatedProperties: false}}}`, "", warning, info, false},
+		{"anyOf", `{anyOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks, false, false},
+		{"an else", `{if: {}, else: ` + base + `, unevaluatedProperties: false}`, "", breaks, breaks, false, false},
+		{"dependentSchemas", `{dependentSchemas: {a: ` + base + `}, unevaluatedProperties: false}`, "", breaks, breaks, false, false},
+		{"patternProperties", `{patternProperties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info, false, false},
+		{"a property of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {properties: {p: ` + base + `}}`, warning, info, false, false},
+		{"items of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {items: ` + base + `}`, warning, info, false, false},
+		// The keyword is written at a place that can hold Base, and refused the property
+		// before and after: it does not see what a schema the discriminator names defines.
+		{"a schema a discriminator names", `{properties: {p: {discriminator: {propertyName: k, mapping: {k: Base}}, unevaluatedProperties: false}}}`, "", warning, info, false, true},
 		{"a schema the discriminator of a closed component names", `{properties: {p: {$ref: "#/components/schemas/Middle", unevaluatedProperties: false}}}`,
-			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, warning, info, false},
-		{"a sibling of the $ref in place", `{properties: {p: {$ref: "#/components/schemas/Base", unevaluatedProperties: false}}}`, "", breaks, breaks, false},
-		{"allOf", `{allOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks, false},
-		{"open", `{allOf: [` + base + `]}`, "", warning, info, false},
-		{"unevaluatedProperties: true around it", `{allOf: [` + base + `], unevaluatedProperties: true}`, "", warning, info, true},
-		{"additionalProperties in the entry beside it", `{allOf: [` + base + `, {additionalProperties: {type: integer}}]}`, "", warning, info, true},
+			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, warning, info, false, true},
+		{"a sibling of the $ref in place", `{properties: {p: {$ref: "#/components/schemas/Base", unevaluatedProperties: false}}}`, "", breaks, breaks, false, false},
+		{"allOf", `{allOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks, false, false},
+		{"open", `{allOf: [` + base + `]}`, "", warning, info, false, false},
+		{"unevaluatedProperties: true around it", `{allOf: [` + base + `], unevaluatedProperties: true}`, "", warning, info, true, false},
+		{"additionalProperties in the entry beside it", `{allOf: [` + base + `, {additionalProperties: {type: integer}}]}`, "", warning, info, true, false},
 		{"additionalProperties beside it, two components down", `{allOf: [{$ref: "#/components/schemas/Middle"}, {additionalProperties: true}]}`,
-			`    Middle: {allOf: [` + base + `]}`, warning, info, true},
-		{"additionalProperties around a property that holds it", `{properties: {p: ` + base + `}, additionalProperties: true}`, "", warning, info, false},
-		{"a sibling of the $ref", `{$ref: "#/components/schemas/Base", unevaluatedProperties: false}`, "", breaks, breaks, false},
-		{"additionalProperties around it", `{allOf: [` + base + `], additionalProperties: true, unevaluatedProperties: false}`, "", warning, info, true},
-		{"unevaluatedItems around it", `{allOf: [` + base + `], unevaluatedItems: false}`, "", warning, info, false},
-		{"a property", `{properties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info, false},
+			`    Middle: {allOf: [` + base + `]}`, warning, info, true, false},
+		{"additionalProperties around a property that holds it", `{properties: {p: ` + base + `}, additionalProperties: true}`, "", warning, info, false, false},
+		{"a sibling of the $ref", `{$ref: "#/components/schemas/Base", unevaluatedProperties: false}`, "", breaks, breaks, false, false},
+		{"additionalProperties around it", `{allOf: [` + base + `], additionalProperties: true, unevaluatedProperties: false}`, "", warning, info, true, false},
+		{"unevaluatedItems around it", `{allOf: [` + base + `], unevaluatedItems: false}`, "", warning, info, false, false},
+		{"a property", `{properties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info, false, false},
 		// The keyword is for the values of the schema that has the not.
-		{"a not", `{not: ` + base + `, unevaluatedProperties: false}`, "", warning, info, false},
+		{"a not", `{not: ` + base + `, unevaluatedProperties: false}`, "", warning, info, false, false},
 		{"two components down", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,
-			`    Middle: {allOf: [` + base + `]}`, breaks, breaks, false},
+			`    Middle: {allOf: [` + base + `]}`, breaks, breaks, false, false},
 		{"a nearer keyword that takes it", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,
-			`    Middle: {allOf: [` + base + `], unevaluatedProperties: true}`, warning, info, true},
-		{"one use of two", `{anyOf: [` + base + `, {allOf: [` + base + `], unevaluatedProperties: false}]}`, "", breaks, breaks, false},
-		{"a use in $defs", `{$ref: "#/components/schemas/S/$defs/D", unevaluatedProperties: false, $defs: {D: {allOf: [` + base + `]}}}`, "", breaks, breaks, false},
+			`    Middle: {allOf: [` + base + `], unevaluatedProperties: true}`, warning, info, true, false},
+		{"one use of two", `{anyOf: [` + base + `, {allOf: [` + base + `], unevaluatedProperties: false}]}`, "", breaks, breaks, false, false},
+		{"a use in $defs", `{$ref: "#/components/schemas/S/$defs/D", unevaluatedProperties: false, $defs: {D: {allOf: [` + base + `]}}}`, "", breaks, breaks, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			doc := func(schema, use string) string {
@@ -263,7 +268,7 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 			// read.
 			taken, refused := warning, info
 			switch {
-			case tt.removed == breaks:
+			case tt.removed == breaks, tt.unread:
 				taken, refused = careful, careful
 			case tt.stated:
 				// Any value could travel under the name, and only a string can now.
@@ -585,6 +590,60 @@ components:
 				}
 				assertGrade(t, tt.added, grade(without, with, "added"), "added")
 				assertGrade(t, tt.removed, grade(with, without, "removed"), "removed")
+			})
+		}
+	}
+}
+
+// A place that holds a schema with a discriminator, or a component that is another
+// name for it, holds every subtype, so a keyword for other properties written around
+// or beside that place is one written for the subtype's values too.
+func TestDiffKeywordForOthersReachesSubtypes(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	const pet = `{$ref: "#/components/schemas/Pet"}`
+	doc := func(version, operation, wrap, cat string) string {
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /pets: {` + operation + `}
+components:
+  schemas:
+    Pet: {type: object, required: [petType], properties: {petType: {type: string}}, discriminator: {propertyName: petType}}
+    Cat: {allOf: [` + pet + `, {type: object, properties: ` + cat + `}]}
+    Dog: {allOf: [` + pet + `, {type: object, properties: {bark: {type: boolean}}, additionalProperties: true}]}
+    Wrap: ` + wrap + `
+`
+	}
+	const with, without = `{mood: {type: string}, note: {type: string}}`, `{mood: {type: string}}`
+	for _, tt := range []struct {
+		name, use, wrap string
+		// adding the property where it is sent, removing it where it is received
+		added, removed string
+	}{
+		{"the parent alone", pet, `{}`, info, warning},
+		{"the keyword beside the parent", `{allOf: [` + pet + `, {additionalProperties: true}]}`, `{}`, breaks, breaks},
+		{"the keyword in another name for the parent", `{$ref: "#/components/schemas/Wrap"}`, `{allOf: [` + pet + `], additionalProperties: true}`, breaks, breaks},
+		{"the keyword beside another name for the parent", `{allOf: [{$ref: "#/components/schemas/Wrap"}, {additionalProperties: true}]}`, `{allOf: [` + pet + `], minProperties: 1}`, breaks, breaks},
+		{"another name for the parent without it", `{$ref: "#/components/schemas/Wrap"}`, `{allOf: [` + pet + `], minProperties: 1}`, info, warning},
+		{"the keyword in another subtype", `{$ref: "#/components/schemas/Dog"}`, `{}`, info, warning},
+		{"the keyword around a property that holds the parent", `{properties: {p: ` + pet + `}, additionalProperties: true}`, `{}`, info, warning},
+	} {
+		for _, version := range []string{"3.0.3", "3.1.0"} {
+			t.Run(tt.name+" at "+version, func(t *testing.T) {
+				grade := func(operation, before, after, how string) string {
+					source, target := doc(version, operation, tt.wrap, before), doc(version, operation, tt.wrap, after)
+					for _, summary := range gradedSummaries(diffCaseSpecs(t, source, target)) {
+						if got, ok := strings.CutSuffix(summary, " "+how+" document.components.schemas.Cat.allOf[1].properties.note"); ok {
+							return got
+						}
+					}
+					return "nothing"
+				}
+				request := `post: {requestBody: {content: {a/b: {schema: ` + tt.use + `}}}, responses: {"204": {description: ok}}}`
+				response := `get: {responses: {"200": {description: ok, content: {a/b: {schema: ` + tt.use + `}}}}}`
+				assert.Equal(t, tt.added, grade(request, without, with, "added"), "added, sent")
+				assert.Equal(t, tt.removed, grade(response, with, without, "removed"), "removed, received")
 			})
 		}
 	}
