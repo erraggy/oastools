@@ -259,6 +259,30 @@ func TestDiffReadOnlyRequiredInBothAcrossVersions(t *testing.T) {
 	}
 }
 
+// A header OAS 3 says is ignored refuses no request, whatever its schema requires.
+func TestDiffReadOnlyRequiredInBothInHeader(t *testing.T) {
+	for name, want := range map[string]string{"Accept": "info", "X-Filter": "error"} {
+		doc := func(version string) string {
+			return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: ` + name + `, in: header, schema: {type: object, required: [id], properties: {id: {type: string, readOnly: true}}}}]
+      responses: {"204": {description: ok}}
+`
+		}
+		var graded []string
+		for _, change := range diffCaseSpecs(t, doc("3.0.3"), doc("3.1.0")).Changes {
+			if strings.HasSuffix(change.Path, ".required[id]") {
+				graded = append(graded, change.Severity.String())
+			}
+		}
+		assert.Equal(t, []string{want}, graded, name)
+	}
+}
+
 // A required entry whose property one document defines and the other does not is graded
 // with that property, once.
 func TestDiffReadOnlyRequiredInBothOfOneSidedProperty(t *testing.T) {
