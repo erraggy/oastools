@@ -203,8 +203,12 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 	// Find removed media types
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
+			change := narrowed
+			if covering, ok := coveringMediaType(targetFolded, key); ok {
+				change |= d.mediaTypeReplaced(entry.value, covering)
+			}
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryRequestBody,
-				d.grade(narrowed, SeverityError, SeverityInfo), entry.value, nil, fmt.Sprintf("request body media type %q removed", entry.name))
+				d.grade(change, SeverityError, SeverityInfo), entry.value, nil, fmt.Sprintf("request body media type %q removed", entry.name))
 		}
 	}
 
@@ -212,8 +216,12 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 	for key, targetEntry := range targetFolded {
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
+			change := widened
+			if covering, ok := coveringMediaType(sourceFolded, key); ok {
+				change |= d.mediaTypeReplaced(covering, targetEntry.value)
+			}
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryRequestBody,
-				d.grade(widened, SeverityError, SeverityInfo), nil, targetEntry.value, fmt.Sprintf("request body media type %q added", targetEntry.name))
+				d.grade(change, SeverityError, SeverityInfo), nil, targetEntry.value, fmt.Sprintf("request body media type %q added", targetEntry.name))
 			continue
 		}
 

@@ -286,6 +286,8 @@ Common breaking changes detected in ModeBreaking:
   - Schemas that accept less in a request, such as a removed enum value (SeverityError)
   - Schemas that accept more in a response, such as an added enum value (SeverityError)
   - Removed success response codes, or any response code of a webhook (SeverityError)
+  - Listed response codes that the default response or a range such as 4XX described
+    in another way, or stopped listing them (SeverityError)
   - Removed schemas (SeverityError)
   - Removed security schemes or changed scheme types (SeverityError)
 
@@ -342,7 +344,7 @@ Common non-breaking changes in ModeBreaking:
   - Added optional parameters (SeverityInfo)
   - Made required parameters optional (SeverityInfo)
   - Added enum values in a request, removed ones in a response (SeverityInfo)
-  - Added success response codes (SeverityInfo)
+  - Added success response codes that no default response or range covered (SeverityInfo)
   - Documentation updates (SeverityInfo)
 
 # Version Compatibility

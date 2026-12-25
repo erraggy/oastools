@@ -115,13 +115,10 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 
 	// Type changed
 	if source.Type != target.Type {
-		// Without a type on one side, that side has a schema or content instead.
-		change := unknown
-		if source.Type != "" && target.Type != "" {
-			change = typeEffect(source.Type, target.Type)
-		}
+		// The empty name of a side without a type, which has a schema or content
+		// instead, relates to no other.
 		d.addChange(result, path+".type", ChangeTypeModified, CategoryResponse,
-			d.grade(change, SeverityError, SeverityWarning), source.Type, target.Type, fmt.Sprintf("type changed from %q to %q", source.Type, target.Type))
+			d.grade(typeEffect(source.Type, target.Type), SeverityError, SeverityWarning), source.Type, target.Type, fmt.Sprintf("type changed from %q to %q", source.Type, target.Type))
 	}
 
 	// Style changed (simple mode only)
@@ -249,8 +246,12 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 	for key, targetEntry := range targetFolded {
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
+			var change effect
+			if covering, ok := coveringMediaType(sourceFolded, key); ok {
+				change = d.mediaTypeReplaced(covering, targetEntry.value)
+			}
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
-				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("response media type %q added", targetEntry.name))
+				d.grade(change, SeverityError, SeverityInfo), nil, targetEntry.value, fmt.Sprintf("response media type %q added", targetEntry.name))
 			continue
 		}
 
@@ -340,13 +341,21 @@ func (d *Differ) diffResponsesUnified(source, target *parser.Responses, path str
 		targetResp, exists := target.Codes[code]
 		if !exists {
 			// A client that answers a webhook can no longer send it. One that receives
-			// it gets nothing it was not told of, but may wait for a success code.
-			severity := d.grade(narrowed, SeverityError, SeverityWarning)
+			// it may wait for a success code, or get what the range or the default that
+			// covers it now says of it. Without one, nothing is said of it any more.
+			change, message := narrowed, fmt.Sprintf("response code %s removed", code)
+			if key, covering := coveringResponse(target, code); covering != nil {
+				if taken := d.responseReplaced(sourceResp, covering); taken != 0 {
+					change |= taken
+					message += fmt.Sprintf("; %q covers it now, and may say something else of it", key)
+				}
+			}
+			severity := d.grade(change, SeverityError, SeverityWarning)
 			if d.Mode == ModeBreaking && isSuccessCode(code) {
 				severity = SeverityError
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, code), ChangeTypeRemoved, CategoryResponse,
-				severity, sourceResp, nil, fmt.Sprintf("response code %s removed", code))
+				severity, sourceResp, nil, message)
 			continue
 		}
 
@@ -358,12 +367,19 @@ func (d *Differ) diffResponsesUnified(source, target *parser.Responses, path str
 	for code, targetResp := range target.Codes {
 		if _, exists := source.Codes[code]; !exists {
 			// New error codes might indicate new failure modes
-			severity := SeverityInfo
+			harmless := SeverityInfo
 			if d.Mode == ModeBreaking && isErrorCode(code) {
-				severity = SeverityWarning
+				harmless = SeverityWarning
+			}
+			var change effect
+			message := fmt.Sprintf("response code %s added", code)
+			if key, covering := coveringResponse(source, code); covering != nil {
+				if change = d.responseReplaced(covering, targetResp); change != 0 {
+					message += fmt.Sprintf("; %q covered it before, and may have said something else of it", key)
+				}
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, code), ChangeTypeAdded, CategoryResponse,
-				severity, nil, targetResp, fmt.Sprintf("response code %s added", code))
+				d.grade(change, SeverityError, harmless), nil, targetResp, message)
 		}
 	}
 }

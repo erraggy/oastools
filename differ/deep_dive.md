@@ -686,7 +686,23 @@ Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` o
 
 In a webhook or a callback the API makes the request and the client answers it, so the two are the other way round. A callback of a webhook is turned round twice.
 
-The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. A response code removed from a webhook is an ERROR for that reason too, an error code as well. The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
+The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. A response code removed from a webhook is an ERROR for that reason too, an error code as well.
+
+A status code that a document stops listing is covered from then on by its range (`4XX`) or by `default`, and one it starts to list was covered by them before. Where the two do not say the same of the answer, the change is an ERROR for a client that relied on the first. The message names the entry. A media type and the range that covers it (`*/*`) are read the same way. Here a client was told that a 404 is a string:
+
+```yaml
+responses:
+  default:
+    description: any other answer
+    content: {application/json: {schema: {type: string}}}
+  "404":   # added
+    description: not found
+    content: {application/json: {schema: {type: object}}}
+```
+
+Two such entries are compared by their media types, their required headers and the schemas of both, where a schema has to accept anything or to be written like the other. Whatever that leaves open is an ERROR.
+
+The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
 
 A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. An `allOf` that names a discriminated schema can hold any of these too, as in `allOf: [{$ref: "#/components/schemas/Pet"}]` with a `description`, a `type` or `nullable` beside it. A component that adds any other keyword to `Pet` is one of them itself, so it can hold only what extends it in turn. A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
 

@@ -29,6 +29,8 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Removed operations (removing `GET`, `POST`, `DELETE`, etc. from an existing path)
 - Removed required request parameters, including moving one to another location (`query` → `header`)
 - Removed success response codes (`200`, `201`, etc.) or the default response, or any response code of a webhook
+- Added or removed a response code that `default` or a range such as `4XX` describes in another way
+- Added a media type to a body that a range such as `*/*` described in another way
 - Removed a required request body
 - Added required parameters or request bodies
 - Made an existing optional parameter or request body required
@@ -95,7 +97,7 @@ Changes classified as **Info** are backward compatible and generally improve the
 - Removed a field from a schema's `required` list in a request, or added one in a response
 - Added new endpoints
 - Added new operations to existing paths
-- Added new success response codes (e.g., adding `201` when `200` already exists)
+- Added new success response codes that no `default` or range covered (e.g., adding `201` when `200` already exists)
 - Added new content types, response schemas or response headers
 - Added a reusable parameter, request body, response, header, link, path item or media type definition
 - Added enum values or removed `const` in a request, or the reverse in a response
