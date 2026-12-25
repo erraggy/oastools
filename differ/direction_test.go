@@ -974,6 +974,10 @@ components:
 	assert.Len(t, result.Changes, 4)
 }
 
+// componentUses returns the direction of each component a document's operations
+// reach.
+func componentUses(doc *refDoc) map[componentKey]direction { return walkOperations(doc).uses }
+
 func parseCase(t *testing.T, spec string) parser.ParseResult {
 	t.Helper()
 	parsed, err := parser.New().ParseBytes([]byte(spec))

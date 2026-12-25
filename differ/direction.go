@@ -2,6 +2,7 @@ package differ
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -199,12 +200,14 @@ type scopeKind uint8
 const (
 	// fromComponent is the root of a component: whatever stands around its uses.
 	fromComponent scopeKind = iota
+	// ownScope is that of a value of its own, such as a property's. Only a
+	// reference to that very place puts anything around it.
+	ownScope
 	openScope
 	closedScope
 )
 
-// ownPlace are the scopes of a value of its own, such as a property's.
-var ownPlace = [documents][leftoverKinds]scope{{{kind: openScope}, {kind: openScope}}, {{kind: openScope}, {kind: openScope}}}
+var ownPlace = [documents][leftoverKinds]scope{{{kind: ownScope}, {kind: ownScope}}, {{kind: ownScope}, {kind: ownScope}}}
 
 // within enters a schema of one document.
 func (p *position) within(schema *parser.Schema, s side) {
@@ -237,32 +240,44 @@ func (d *Differ) direction() direction {
 	if x == 0 {
 		x = eitherWay
 	}
-	return d.at.steps(x)
+	uses := d.documentUses()
+	return d.at.steps(x) | d.at.referred((uses[inSource].anywhere | uses[inTarget].anywhere).values())
+}
+
+func (d *Differ) documentUses() *[documents]documentUses {
+	if d.uses == nil {
+		d.uses = &[documents]documentUses{usesOf(&d.sourceRefs), usesOf(&d.targetRefs)}
+	}
+	return d.uses
 }
 
 // componentDirection returns the ways the operations of either document use the
 // component d.at is in.
 func (d *Differ) componentDirection() direction {
-	if d.uses == nil {
-		d.uses = &[documents]documentUses{usesOf(&d.sourceRefs), usesOf(&d.targetRefs)}
-	}
-	return (d.uses[inSource].reached[d.at.component] | d.uses[inTarget].reached[d.at.component]).values()
+	uses := d.documentUses()
+	return (uses[inSource].reached[d.at.component] | uses[inTarget].reached[d.at.component]).values()
 }
 
 // closedWays returns the ways in which a keyword of one document that is known
 // only to refuse something governs the leftovers at d.at.
 func (d *Differ) closedWays(s side, kind leftoverKind) direction {
-	switch at := d.at.scopes[s][kind]; {
-	case d.Mode != ModeBreaking || at.kind == openScope:
+	at := d.at.scopes[s][kind].kind
+	switch {
+	case d.Mode != ModeBreaking || at == openScope:
 		return 0
-	case at.kind == closedScope:
+	case at == closedScope:
 		return d.direction()
-	case d.at.component.kind == noComponent:
-		return 0
-	case d.componentDirection() == 0:
-		return d.at.steps(d.uses[s].idle[d.at.component].closed(kind))
 	}
-	return d.at.steps(d.uses[s].reached[d.at.component].closed(kind))
+	uses := &d.documentUses()[s]
+	var x direction
+	if at == fromComponent {
+		if d.componentDirection() != 0 {
+			x = uses.reached[d.at.component]
+		} else {
+			x = uses.idle[d.at.component]
+		}
+	}
+	return d.at.steps(x.closed(kind)) | d.at.referred(uses.anywhere.closed(kind))
 }
 
 // steps applies to x the steps taken from the start of p.
@@ -270,7 +285,11 @@ func (at position) steps(x direction) direction {
 	if at.reversed {
 		x = x.reversed()
 	}
-	x &^= at.hidden
+	return at.turned(x &^ at.hidden)
+}
+
+// turned applies the steps that say what a change does to the whole.
+func (at position) turned(x direction) direction {
 	if at.negated {
 		x = x.negated()
 	}
@@ -279,6 +298,10 @@ func (at position) steps(x direction) direction {
 	}
 	return x
 }
+
+// referred returns the direction here of the values that travel in x where a
+// reference leads to this very place or to one around it.
+func (at position) referred(x direction) direction { return x | at.turned(x) }
 
 // grade returns the severity of a change with the given effect where the
 // comparison stands: breaking if it breaks a client there, and harmless if not.
@@ -321,6 +344,10 @@ func graver(a, b Severity) Severity {
 type useWalk struct {
 	doc  *refDoc
 	uses map[componentKey]direction
+	// anywhere holds the directions of the references to a place that is not a
+	// component, and is graded without them. It holds for every place.
+	anywhere direction
+	anchors  map[string]bool // those written inside component schemas
 	// pending holds the directions a component was newly reached in.
 	pending []componentUse
 	// seen holds the directions each schema and path item was read in, by its
@@ -346,13 +373,15 @@ type componentUse struct {
 
 // documentUses holds the ways a document uses its components: those its
 // operations reach, and for the schemas none of them does the ways other such
-// schemas use them.
+// schemas use them. anywhere is that of [useWalk].
 type documentUses struct {
 	reached, idle map[componentKey]direction
+	anywhere      direction
 }
 
 func usesOf(doc *refDoc) documentUses {
-	uses := documentUses{reached: componentUses(doc)}
+	operations := walkOperations(doc)
+	uses := documentUses{reached: operations.uses, anywhere: operations.anywhere}
 	w := &useWalk{doc: doc, uses: make(map[componentKey]direction), seen: make(map[any]direction)}
 	for name := range doc.schemas {
 		if key := (componentKey{schemaComponent, name}); uses.reached[key] == 0 {
@@ -364,9 +393,9 @@ func usesOf(doc *refDoc) documentUses {
 	return uses
 }
 
-// componentUses returns the direction of each component the operations of a
-// document reach.
-func componentUses(doc *refDoc) map[componentKey]direction {
+// walkOperations finds the direction of each component the operations of a document
+// reach.
+func walkOperations(doc *refDoc) *useWalk {
 	w := &useWalk{doc: doc, uses: make(map[componentKey]direction), seen: make(map[any]direction)}
 	for _, item := range doc.paths {
 		w.pathItem(item, sent)
@@ -375,7 +404,7 @@ func componentUses(doc *refDoc) map[componentKey]direction {
 		w.pathItem(item, received)
 	}
 	w.follow()
-	return w.uses
+	return w
 }
 
 // follow reads the components reached, and those they lead to.
@@ -430,7 +459,101 @@ func reachRef[T any](w *useWalk, components map[string]T, ref, prefix string, ki
 	}
 	if name, ok := componentNamed(components, ref, prefix); ok {
 		w.reach(componentKey{kind, name}, in)
+		return
 	}
+	if in &^= placedDirection(ref); in == 0 {
+		return
+	}
+	if kind == pathItemComponent || kind == callbackComponent {
+		in |= in.reversed() // the responses in it
+	}
+	w.reachPlace(ref, prefix, in)
+}
+
+// reachPlace records a use of a place that a pointer leads to and that is no
+// component of the kind the prefix is for. One that names a component the document
+// does not have leads nowhere.
+func (w *useWalk) reachPlace(ref, prefix string, in direction) {
+	if _, pointer := pathutil.CutRefPrefix(ref, "#/"); !pointer && ref != "#" {
+		return
+	}
+	if _, missing := pathutil.CutRefPrefix(ref, prefix); !missing {
+		w.anywhere |= in
+	}
+}
+
+// placedDirection returns the direction a pointer into paths or webhooks leads to,
+// which what stands there is graded by. It is 0 for any other reference, and for a
+// place inside a schema that can have a direction of its own.
+func placedDirection(ref string) direction {
+	rest, ok := pathutil.CutRefPrefix(ref, "#/")
+	if !ok {
+		return 0
+	}
+	if !strings.Contains(rest, "/") {
+		// A pointer can be written with its slashes percent-encoded.
+		if decoded, err := url.PathUnescape(rest); err == nil {
+			rest = decoded
+		}
+	}
+	tokens := strings.Split(rest, "/")
+	in := sent
+	switch tokens[0] {
+	case "paths":
+	case "webhooks":
+		in = received
+	default:
+		return 0
+	}
+	for i := 2; i < len(tokens); i++ {
+		switch tokens[i] {
+		case "callbacks":
+			in = in.reversed()
+			i += 2 // its name and its expression
+		case "responses":
+			in = in.reversed()
+		case "schema", "itemSchema":
+			if slices.ContainsFunc(tokens[i+1:], func(token string) bool {
+				return token == "properties" || token == "not" || token == "if"
+			}) {
+				return 0
+			}
+			return in
+		}
+	}
+	return in
+}
+
+// reachNamed records a use of a schema by a name of its own: an anchor, a dynamic
+// one, or an $id. It may be in any component schema that holds one, and an anchor
+// that none has is somewhere else. What the schema leaves over is not followed
+// further, so it counts for every place.
+func (w *useWalk) reachNamed(ref string, in direction) {
+	w.reach(componentKey{kind: namedSchemas}, in)
+	w.anywhere |= in &^ everyWay
+	if anchor, ok := strings.CutPrefix(ref, "#"); ok && anchor != "" && !strings.ContainsAny(anchor, "/%") && !w.hasAnchor(anchor) {
+		w.anywhere |= in
+	}
+}
+
+func (w *useWalk) hasAnchor(anchor string) bool {
+	if w.anchors == nil {
+		w.anchors = make(map[string]bool)
+		seen := make(map[*parser.Schema]bool)
+		for _, schema := range w.doc.schemas {
+			collectAnchors(schema, w.anchors, seen)
+		}
+	}
+	return w.anchors[anchor]
+}
+
+func collectAnchors(schema *parser.Schema, anchors map[string]bool, seen map[*parser.Schema]bool) {
+	if schema == nil || seen[schema] {
+		return
+	}
+	seen[schema] = true
+	anchors[schema.Anchor], anchors[schema.DynamicAnchor] = true, true
+	eachSubschema(schema, func(child *parser.Schema, _ keyword) { collectAnchors(child, anchors, seen) })
 }
 
 // componentNamed returns the component a $ref names, or the one holding the place
@@ -497,8 +620,11 @@ func (w *useWalk) pathItem(item *parser.PathItem, in direction) {
 
 func (w *useWalk) callback(callback *parser.Callback, ref *parser.Reference, in direction) {
 	if ref != nil {
-		reachRef(w, w.doc.callbacks, ref.Ref, pathutil.RefPrefixCallbacks, callbackComponent, in)
-		reachRef(w, w.doc.callbackRefs, ref.Ref, pathutil.RefPrefixCallbacks, callbackComponent, in)
+		if _, ok := componentNamed(w.doc.callbackRefs, ref.Ref, pathutil.RefPrefixCallbacks); ok {
+			reachRef(w, w.doc.callbackRefs, ref.Ref, pathutil.RefPrefixCallbacks, callbackComponent, in)
+		} else {
+			reachRef(w, w.doc.callbacks, ref.Ref, pathutil.RefPrefixCallbacks, callbackComponent, in)
+		}
 	}
 	if callback != nil {
 		for _, item := range *callback {
@@ -597,15 +723,20 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 		name, ok := componentNamed(w.doc.schemas, schema.Ref, w.doc.schemaPrefix)
 		switch {
 		case !ok:
-			w.reach(componentKey{kind: namedSchemas}, inPlace)
+			w.reachNamed(schema.Ref, inPlace)
+			w.reachPlace(schema.Ref, w.doc.schemaPrefix, inPlace&^placedDirection(schema.Ref))
 		case instance:
 			w.instance(name, inPlace)
 		default:
 			w.reach(componentKey{schemaComponent, name}, inPlace)
 		}
+		if _, _, whole := pathutil.LookupComponent(w.doc.schemas, schema.Ref, w.doc.schemaPrefix); ok && !whole {
+			// What is around the place inside it is not what is around the component.
+			w.anywhere |= inPlace &^ everyWay
+		}
 	}
 	if schema.DynamicRef != "" {
-		w.reach(componentKey{kind: namedSchemas}, inPlace)
+		w.reachNamed(schema.DynamicRef, inPlace)
 	}
 	if instance && schema.Discriminator != nil {
 		w.mapping(schema.Discriminator, in.values())
