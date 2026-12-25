@@ -496,7 +496,7 @@ Schema comparison covers:
 
 **Fixed values:** `const` is an `enum` of one value, so rewriting one as the other reports nothing. A `const` of `null` is not read. Values are compared as JSON values: `1` equals `1.0`, and `1` to `"1"` is a value removed and another added. A message writes a number in full (`0.0000001`, not `1e-7`). Where both sides are an `enum`, a number or a bool is put in quotes when no string of that `enum` reads the same: `enum value "1" removed` for `[1, 2]` to `[2]`, and `enum value 1 removed`, `enum value "1" added` for `[1]` to `["1"]`.
 
-**Subschemas by name:** a `patternProperties` entry added or removed is a WARNING. A `$defs` entry added is INFO and one removed WARNING.
+**Subschemas by name:** a `patternProperties` entry added or removed is graded by [the direction it is used in](#how-a-schema-change-is-graded). A `$defs` entry added is INFO and one removed WARNING.
 
 **Identifiers:** `$id`, `$anchor`, `$dynamicAnchor` and `$dynamicRef` are compared as strings. What a changed one reaches is not followed, so it is an ERROR, except an `$anchor` that was added, which nothing referred to: a WARNING.
 
@@ -593,6 +593,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | The same keywords accept more | WARNING, or INFO for `false` that becomes `true` and for a removed `false` of the two `additional` ones | ERROR | ERROR |
 | `items` accepts less, or was added | ERROR | WARNING | ERROR |
 | `items` accepts more, or was removed | WARNING | ERROR | ERROR |
+| `items` that accepts anything added or removed | WARNING | WARNING | WARNING |
 | `allOf` entry added | ERROR | INFO | ERROR |
 | `allOf` entry removed | INFO | ERROR | ERROR |
 | `anyOf` entry removed, or the first ones added | ERROR | INFO | ERROR |
@@ -614,10 +615,11 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `if` added beside a `then` or `else`, or one of those added beside an `if` | ERROR | WARNING | ERROR |
 | The same removed | WARNING | ERROR | ERROR |
 | `if` without either, or either without an `if`, which ask nothing | WARNING | WARNING | WARNING |
-| `patternProperties` entry added, where nothing refused such a name | ERROR | WARNING | ERROR |
-| `patternProperties` entry removed, where nothing refuses such a name | WARNING | ERROR | ERROR |
+| `patternProperties` entry added that asks more, where nothing refused such a name | ERROR | WARNING | ERROR |
+| `patternProperties` entry removed that asked more, where nothing refuses such a name | WARNING | ERROR | ERROR |
 | `patternProperties` entry added where `additionalProperties: false` refused every such name | WARNING | ERROR | ERROR |
 | `patternProperties` entry removed where it refuses every such name now | ERROR | WARNING | ERROR |
+| `patternProperties` entry added or removed that accepts anything, or asks the same as `additionalProperties`, where nothing refuses such a name | WARNING | WARNING | WARNING |
 | `patternProperties` entry added or removed otherwise | ERROR | ERROR | ERROR |
 | `contentEncoding`, `contentMediaType` or `contentSchema` added | ERROR | INFO | ERROR |
 | The same removed | WARNING | ERROR | ERROR |

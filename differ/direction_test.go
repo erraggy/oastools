@@ -227,6 +227,16 @@ func TestDiffGradesByDirection(t *testing.T) {
 			"removed .properties.b", breaks, warning, breaks},
 		{"readOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {readOnly: true}}}}`, "added .not.properties.b", info, info, info},
 		{"writeOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, breaks, breaks},
+		{"property removed that a pattern asks the same of", `{properties: {a: {}, b: {type: integer}}, patternProperties: {b: {type: integer}}}`,
+			`{properties: {a: {}}, patternProperties: {b: {type: integer}}}`, "removed .properties.b", warning, warning, warning},
+		{"pattern that accepts anything added", `{title: t}`, `{title: t, patternProperties: {^x: {}}}`, "added .patternProperties.^x", warning, warning, warning},
+		{"pattern that accepts anything removed", `{title: t, patternProperties: {^x: {}}}`, `{title: t}`, "removed .patternProperties.^x", warning, warning, warning},
+		{"pattern added that additionalProperties asks the same of", `{additionalProperties: {type: string}}`, `{additionalProperties: {type: string}, patternProperties: {^x: {type: string}}}`,
+			"added .patternProperties.^x", warning, warning, warning},
+		{"pattern removed that additionalProperties asks the same of", `{additionalProperties: {type: string}, patternProperties: {^x: {type: string}}}`, `{additionalProperties: {type: string}}`,
+			"removed .patternProperties.^x", warning, warning, warning},
+		{"items that accept anything added", `{title: t}`, `{title: t, items: true}`, "added .items", warning, warning, warning},
+		{"items that accept anything removed", `{title: t, items: true}`, `{title: t}`, "removed .items", warning, warning, warning},
 		{"readOnly property added inside a readOnly one", `{properties: {p: {readOnly: true, properties: {a: {}}}}}`, `{properties: {p: {readOnly: true, properties: {a: {}, b: {readOnly: true}}}}}`,
 			"added .properties.p.properties.b", info, info, info},
 		{"writeOnly property removed inside a writeOnly one", `{properties: {p: {writeOnly: true, properties: {a: {}, b: {writeOnly: true}}}}}`, `{properties: {p: {writeOnly: true, properties: {a: {}}}}}`,
@@ -564,7 +574,11 @@ func TestDiffDirectionOfEachPosition(t *testing.T) {
 	callback := func(op string) string {
 		return path(`{` + okResponse + `, callbacks: {c: {"{$request.body#/url}": {post: ` + op + `}}}}`)
 	}
-	component := func(more string) string { return "\ncomponents:\n  " + more }
+	component := func(more string) string {
+		return `
+components:
+  ` + more
+	}
 
 	tests := []struct {
 		name string
@@ -622,11 +636,16 @@ func TestDiffDirectionOfEachPosition(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			doc := func(schema string) string {
-				head := "openapi: 3.2.0\ninfo: {title: T, version: \"1\"}\n" + tt.use
+				head := `
+openapi: 3.2.0
+info: {title: T, version: "1"}
+` + tt.use
 				if !strings.Contains(tt.use, "\ncomponents:\n") {
 					head += "\ncomponents:"
 				}
-				return head + "\n  schemas:\n    S: " + schema + "\n"
+				return head + `
+  schemas:
+    S: ` + schema + "\n"
 			}
 			assertDirection(t, tt.want, doc)
 		})
@@ -1514,4 +1533,19 @@ paths:
 	assert.Equal(t, []string{"info added document.paths./a.get.parameters[q:query].schema.enum"},
 		grade(&BreakingRulesConfig{Parameter: &ParameterRules{Added: ignore}}))
 	assert.Empty(t, grade(&BreakingRulesConfig{Schema: &SchemaRules{Added: ignore}}))
+}
+
+// A property that accepts anything breaks nothing, but the required entry added with
+// it does where it is sent.
+func TestDiffAddedPropertyThatIsRequired(t *testing.T) {
+	for use, want := range map[string][]string{"sent": {"warning", "error"}, "received": {"info", "info"}, "": {"warning", "error"}} {
+		assert.Equal(t, []string{want[0] + " added document.components.schemas.S.properties.n", want[1] + " added document.components.schemas.S.required[n]"},
+			gradedSummaries(diffCaseSpecs(t, useDoc(`{type: object}`, use), useDoc(`{type: object, properties: {n: {}}, required: [n]}`, use))), use)
+	}
+}
+
+// A document built in Go can hold a type that names none.
+func TestTypeEffectOfUnreadableType(t *testing.T) {
+	assert.Equal(t, unknown, typeEffect(5, "string"))
+	assert.Equal(t, unknown, typeEffect("string", 5))
 }

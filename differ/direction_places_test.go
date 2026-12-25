@@ -50,7 +50,7 @@ components:
 		{"an entry of a response schema in a response", `  /b: {get: {responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "` + place + `/allOf/0"}}}}}}}`, "", received},
 		{"a response in a response", `  /b: {get: {responses: {"200": {$ref: "#/paths/~1get/get/responses/200"}}}}`, "", received},
 		{"a path item in a path", `  /b: {$ref: "#/paths/~1get"}`, "", received},
-		{"a path item in a webhook", "webhooks: {w: {$ref: \"#/paths/~1get\"}}", "", eitherWay},
+		{"a path item in a webhook", `webhooks: {w: {$ref: "#/paths/~1get"}}`, "", eitherWay},
 		{"a response of a path in a webhook", `webhooks: {w: {post: {responses: {"200": {$ref: "#/paths/~1get/get/responses/200"}}}}}`, "", eitherWay},
 		{"a request schema in a request", post(`{$ref: "#/paths/~1put/put/requestBody/content/a~1b/schema"}`) + `
   /put: {put: {requestBody: {content: {a/b: {schema: {type: object}}}}, responses: {"204": {description: ok}}}}`, "", received},
@@ -59,8 +59,10 @@ components:
 		{"a component that is not there", post(`{$ref: "#/components/schemas/Gone"}`), "", received},
 		{"another document", post(`{$ref: "other.yaml#/paths/~1get"}`), "", received},
 		{"an anchor in no component", post(`{$ref: "#here"}`), "", eitherWay},
-		{"an anchor in a component", post(`{$ref: "#here"}`), "\n    Named: {items: {$anchor: here}}", received},
-		{"a dynamic anchor in a component", post(`{$dynamicRef: "#here"}`), "\n    Named: {items: {$dynamicAnchor: here}}", received},
+		{"an anchor in a component", post(`{$ref: "#here"}`), `
+    Named: {items: {$anchor: here}}`, received},
+		{"a dynamic anchor in a component", post(`{$dynamicRef: "#here"}`), `
+    Named: {items: {$dynamicAnchor: here}}`, received},
 		{"a dynamic anchor in no component", post(`{$dynamicRef: "#here"}`), "", eitherWay},
 	} {
 		t.Run(tt.name, func(t *testing.T) { assertDirection(t, tt.want, doc(tt.use, tt.more)) })
@@ -134,6 +136,7 @@ func TestPlacedDirection(t *testing.T) {
 		"#/paths/~1a/post/callbacks/responses/{$url}/post/requestBody":      received,
 		"#/paths/~1a/get/responses/200/content/a~1b/schema/items/0":         received,
 		"#/paths/~1a/get/responses/200/content/a~1b/itemSchema":             received,
+		"#/paths/~1a/get/responses/200/content/a~1b/itemSchema/not":         0,
 		"#%2Fpaths%2F~1a%2Fget%2Fresponses%2F200":                           received,
 		"#/paths/~1a/get/responses/200/content/a~1b/schema/not":             0,
 		"#/paths/~1a/get/responses/200/content/a~1b/schema/properties/p":    0,
@@ -164,7 +167,8 @@ func TestDiffUnevaluatedAroundPlaces(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			oneSidedCase{with: with, without: without, path: "Holder.properties.p.allOf[0].properties.b", removedSent: tt.removed, removedReceived: breaks,
 				addedReceived: tt.added, addedSent: breaks}.check(t, func(schema, use string) string {
-				return useDoc(`{`+tt.ref+`, unevaluatedProperties: false}`, use) + "    Holder: {properties: {p: {$anchor: here, $dynamicAnchor: here, allOf: [" + schema + "]}}}\n"
+				return useDoc(`{`+tt.ref+`, unevaluatedProperties: false}`, use) + `    Holder: {properties: {p: {$anchor: here, $dynamicAnchor: here, allOf: [` + schema + `]}}}
+`
 			})
 		})
 	}

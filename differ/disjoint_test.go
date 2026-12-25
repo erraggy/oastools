@@ -12,7 +12,12 @@ import (
 // schemasOf parses component schemas written as a YAML mapping.
 func schemasOf(t *testing.T, version, schemas string) *refDoc {
 	t.Helper()
-	parsed, err := parser.New().ParseBytes([]byte("openapi: " + version + "\ninfo: {title: T, version: \"1\"}\npaths: {}\ncomponents:\n  schemas: " + schemas))
+	parsed, err := parser.New().ParseBytes([]byte(`
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas: ` + schemas))
 	require.NoError(t, err)
 	doc := newRefDoc(*parsed)
 	return &doc
@@ -119,7 +124,11 @@ func TestOverlapsIsBounded(t *testing.T) {
 		}
 		return out
 	}
-	doc := &refDoc{}
+	loop := &parser.Schema{Type: "object", Required: []string{"n"}}
+	loop.Properties = map[string]*parser.Schema{"n": loop}
+	doc, work := &refDoc{}, maxEntryWork
+	assert.False(t, doc.disjoint(loop, loop, 0, &work))
+	assert.Greater(t, work, maxEntryWork/2, "a schema that contains itself is not read until the work is used up")
 	assert.False(t, doc.overlaps(entries(2, 200), 1))
 	assert.True(t, doc.overlaps(entries(2, 300), 1), "many values")
 	assert.False(t, doc.overlaps(entries(600, 1), 599))

@@ -285,7 +285,7 @@ Common breaking changes detected in ModeBreaking:
   - Made optional parameters required (SeverityError)
   - Schemas that accept less in a request, such as a removed enum value (SeverityError)
   - Schemas that accept more in a response, such as an added enum value (SeverityError)
-  - Removed success response codes (SeverityError)
+  - Removed success response codes, or any response code of a webhook (SeverityError)
   - Removed schemas (SeverityError)
   - Removed security schemes or changed scheme types (SeverityError)
 

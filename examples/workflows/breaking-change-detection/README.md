@@ -121,7 +121,7 @@ Recommendations:
 | Change | Category | Severity |
 |--------|----------|----------|
 | Error response code removed | response | WARNING |
-| `sku` property added and required (`Product` is only in responses, so clients receive more than before) | schema | INFO |
+| `sku` property added and required (`Product` is only in responses, and it could already hold anything under that name) | schema | INFO |
 | New endpoint added | endpoint | INFO |
 | New schema added | schema | INFO |
 | API version and description changed | info | INFO |

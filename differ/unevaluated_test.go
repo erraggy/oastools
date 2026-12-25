@@ -48,6 +48,18 @@ func TestDiffUnevaluatedAroundInlineSchemas(t *testing.T) {
 			`{if: {required: [a]}, then: {properties: {a: {}}}, unevaluatedProperties: false}`, "S.then.properties.b", breaks, warning, breaks, info},
 		{"property of an if", `{if: {properties: {a: {}, b: {type: string}}}, unevaluatedProperties: false}`,
 			`{if: {properties: {a: {}}}, unevaluatedProperties: false}`, "S.if.properties.b", breaks, breaks, breaks, breaks},
+		{"property of an if that accepts anything", `{if: {properties: {a: {}, b: {}}}, unevaluatedProperties: false}`,
+			`{if: {properties: {a: {}}}, unevaluatedProperties: false}`, "S.if.properties.b", breaks, breaks, breaks, breaks},
+		{"property of an else", `{if: {required: [a]}, else: {properties: {a: {}, b: {type: string}}}, unevaluatedProperties: false}`,
+			`{if: {required: [a]}, else: {properties: {a: {}}}, unevaluatedProperties: false}`, "S.else.properties.b", breaks, warning, breaks, info},
+		{"property of a $defs entry", `{$defs: {D: {properties: {a: {}, b: {type: string}}}}, unevaluatedProperties: false}`,
+			`{$defs: {D: {properties: {a: {}}}}, unevaluatedProperties: false}`, "S.$defs.D.properties.b", breaks, warning, breaks, info},
+		{"then that goes with its if", `{if: {required: [a]}, then: {maxLength: 3}}`, `{title: t}`, "S.then", warning, breaks, warning, breaks},
+		{"else that goes with its if", `{if: {required: [a]}, else: {maxLength: 3}}`, `{title: t}`, "S.else", warning, breaks, warning, breaks},
+		{"if with a then that names a property", `{if: {required: [a]}, then: {properties: {a: {}}}, unevaluatedProperties: false}`,
+			`{title: t, unevaluatedProperties: false}`, "S.if", breaks, breaks, breaks, breaks},
+		{"if that names a property", `{if: {properties: {a: {}}}, then: {required: [a]}, unevaluatedProperties: false}`,
+			`{title: t, unevaluatedProperties: false}`, "S.if", breaks, breaks, breaks, breaks},
 		{"property of a dependentSchemas entry", `{dependentSchemas: {a: {properties: {b: {type: string}}}}, unevaluatedProperties: false}`,
 			`{dependentSchemas: {a: {properties: {}}}, unevaluatedProperties: false}`, "S.dependentSchemas.a.properties.b", breaks, warning, breaks, info},
 		{"property two entries down", `{allOf: [{allOf: [{properties: {b: {type: string}}}]}], unevaluatedProperties: false}`,
@@ -182,19 +194,20 @@ func TestDiffUnevaluatedInsideComponents(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.check(t, func(schema, use string) string {
-				return useDoc(`{allOf: [{$ref: "#/components/schemas/Base"}], unevaluatedProperties: false}`, use) + "    Base: " + schema + "\n"
+				return useDoc(`{allOf: [{$ref: "#/components/schemas/Base"}], unevaluatedProperties: false}`, use) + `    Base: ` + schema + "\n"
 			})
 		})
 	}
 
 	// Under an if the effect can be either, for what is left over too.
-	oneSidedCase{with: `{properties: {a: {}, b: {type: string}}}`, without: `{properties: {a: {}}}`, path: "Base.properties.b",
+	oneSidedCase{with: `{properties: {a: {}, b: {}}}`, without: `{properties: {a: {}}}`, path: "Base.properties.b",
 		removedSent: breaks, removedReceived: breaks, addedReceived: breaks, addedSent: breaks}.check(t, func(schema, use string) string {
-		return useDoc(`{if: {$ref: "#/components/schemas/Base"}, then: {}, unevaluatedProperties: false}`, use) + "    Base: " + schema + "\n"
+		return useDoc(`{if: {$ref: "#/components/schemas/Base"}, then: {}, unevaluatedProperties: false}`, use) + `    Base: ` + schema + "\n"
 	})
 
 	// What an entry names is read in the document that has the entry.
-	entry := useDoc(`{allOf: [{title: t}, {$ref: "#/components/schemas/New"}], unevaluatedProperties: false}`, "sent") + "    New: {required: [a]}\n"
+	entry := useDoc(`{allOf: [{title: t}, {$ref: "#/components/schemas/New"}], unevaluatedProperties: false}`, "sent") + `    New: {required: [a]}
+`
 	without := useDoc(`{allOf: [{title: t}], unevaluatedProperties: false}`, "sent")
 	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, entry, without)), "info removed document.components.schemas.S.allOf[1]")
 	entry, without = strings.ReplaceAll(entry, "/send", "/receive"), strings.ReplaceAll(without, "/send", "/receive")
@@ -250,6 +263,43 @@ components:
 	assert.Contains(t, at(doc(with, "false", "true"), doc(without, "true", "true")), "warning"+removed)
 	assert.Contains(t, at(doc(without, "true", "false"), doc(with, "true", "true")), "error"+added)
 	assert.Contains(t, at(doc(without, "true", "true"), doc(with, "true", "false")), "info"+added)
+}
+
+// A keyword of a component that is used by the operations of neither document counts,
+// and one of a component that only the other document uses does not.
+func TestDiffUnevaluatedInOneDocument(t *testing.T) {
+	doc := func(use, base string) string {
+		return useDoc(`{$ref: "#/components/schemas/Base"}`, use) + `    Base: ` + base + `
+    Closed: {allOf: [{$ref: "#/components/schemas/Base"}], unevaluatedProperties: false}
+`
+	}
+	const with, without = `{properties: {a: {}, b: {}}}`, `{properties: {a: {}}}`
+	for use, want := range map[string]string{"sent": "warning", "": "error"} {
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(use, with), doc("", without))),
+			want+" removed document.components.schemas.Base.properties.b", use)
+	}
+}
+
+// Where a schema leaves nothing over, a keyword around a reference to it refuses
+// nothing.
+func TestDiffUnevaluatedAroundOpenPlace(t *testing.T) {
+	doc := func(entry, rest string) string {
+		return useDoc(`{$ref: "#/components/schemas/Holder/properties/p", unevaluatedProperties: false}`, "sent") +
+			`    Holder: {properties: {p: {allOf: [` + entry + `]` + rest + `}}}
+`
+	}
+	const with, without = `{properties: {a: {}, b: {}}}`, `{properties: {a: {}}}`
+	for rest, want := range map[string]string{`, additionalProperties: true`: "warning", ``: "error"} {
+		assert.Equal(t, []string{want + " removed document.components.schemas.Holder.properties.p.allOf[0].properties.b"},
+			gradedSummaries(diffCaseSpecs(t, doc(with, rest), doc(without, rest))), rest)
+	}
+}
+
+// A property that accepted anything is not missed where an allOf entry still names it.
+func TestDiffUnevaluatedNamedTwice(t *testing.T) {
+	const entry = `allOf: [{properties: {b: {}}}], unevaluatedProperties: false}`
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, useDoc(`{properties: {b: {}}, `+entry, "received"), useDoc(`{`+entry, "received"))),
+		"warning removed document.components.schemas.S.properties.b")
 }
 
 // Components no operation uses can still be closed by each other.
