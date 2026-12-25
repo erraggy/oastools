@@ -835,6 +835,25 @@ components:
         id: {type: string, readOnly: true}
 ```
 
+The `readOnly` can stand in any schema that applies to the same object, such as the base of an `allOf`, though not in another entry of one `anyOf` or `oneOf`. The entry here is an ERROR for the same reason. Within 2.0 and 3.0 it is one too where `Base` stops defining `id`, since the request then has to hold it:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+components:
+  schemas:
+    Base:
+      properties:
+        id: {type: string, readOnly: true}
+    Order:
+      allOf:
+        - $ref: "#/components/schemas/Base"
+        - required: [id]
+          properties:
+            id: {type: string}
+```
+
+Were `Base` in another file, its `$ref` would not be followed and could name a schema that says `readOnly`, so raising the version is an ERROR for each entry beside it, with a message that says the entry may hold only now. Such a `$ref` counts for the object it is applied to, and not for the objects inside that one.
+
 A `$ref` can also lead to a schema inside a component. It uses that schema by itself, so the `readOnly` beside it, or a `not` around it, takes nothing away. With this parameter `status` is sent in 3.0 too, and a value removed from it is an ERROR. Which schema inside `Order` is meant is not worked out, so the parameter counts for all of them:
 
 ```yaml

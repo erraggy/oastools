@@ -60,6 +60,8 @@ type refDoc struct {
 	marks map[*parser.Schema]direction
 	// roots holds the name of each component schema, by its address.
 	roots map[*parser.Schema]string
+	// unsent holds what [refDoc.unsentRequired] found.
+	unsent *unsentEntries
 }
 
 // rootName returns the name of the component a schema is, if it is one.

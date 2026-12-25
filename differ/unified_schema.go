@@ -317,49 +317,79 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	}
 	d.at = at
 
-	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent {
-		return
-	}
-	ways := d.direction() & readOnlyBreaks
-	if ways == 0 {
+	if d.Mode != ModeBreaking || !d.sourceRefs.readOnlyUnsent && !d.targetRefs.readOnlyUnsent {
 		return
 	}
 	for req := range sourceRequired {
-		_, inSourceProperties := source.Properties[req]
-		_, inTargetProperties := target.Properties[req]
-		if !targetRequired[req] || inSourceProperties != inTargetProperties {
-			continue // a property on one side only is graded with the entry it takes effect for
-		}
-		was, is := !d.requiredUnsent(inSource, source, req), !d.requiredUnsent(inTarget, target, req)
-		if was == is {
+		if !targetRequired[req] {
 			continue
 		}
-		message := "required field %q holds for a request now: from OAS 3.1 a readOnly property can be sent"
-		if was {
-			message = "required field %q no longer holds for a request: before OAS 3.1 a readOnly property is not sent"
+		message, required, changed := d.requiredInEffectUnified(source, target, req)
+		if !changed {
+			continue
+		}
+		ways := d.direction() & readOnlyBreaks
+		if ways == 0 {
+			return
 		}
 		severity := SeverityInfo
-		if !d.at.ignored && ways.breaks(requiredEffect(is)) {
+		if !d.at.ignored && ways.breaks(requiredEffect(required)) {
 			severity = SeverityError
 		}
-		d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeModified, CategorySchema, severity, req, req, fmt.Sprintf(message, req))
+		d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeModified, CategorySchema, severity, req, req, message)
 	}
 }
 
-// requiredUnsent reports whether a required entry of a schema holds for nothing that is
-// sent, because the property it names is readOnly and the version of the document says
-// such a property is not sent. A property the schema does not define can be defined by
-// one that applies to the same object: see [Differ.anyBeside].
-func (d *Differ) requiredUnsent(s side, schema *parser.Schema, name string) bool {
-	doc := d.refsOf(s)
-	unsent := func(property *parser.Schema) bool { return doc.unusedWays(property)&sent != 0 }
-	switch property, defined := schema.Properties[name]; {
-	case !doc.readOnlyUnsent:
-		return false
-	case defined:
-		return unsent(property)
+// requiredInEffectUnified compares what a required entry both schemas have asks of what is
+// sent. It reports whether the entry holds there in one document alone, whether that is
+// the target, and what to say of it.
+func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name string) (message string, required, changed bool) {
+	was, is := d.requiredUnsent(inSource, source, name), d.requiredUnsent(inTarget, target, name)
+	if (was == isSent) == (is == isSent) {
+		return "", false, false
 	}
-	return d.anyBesideNaming(s, &name, func(other *parser.Schema) bool { return unsent(other.Properties[name]) })
+	before, inSourceProperties := source.Properties[name]
+	after, inTargetProperties := target.Properties[name]
+	switch oneVersion := d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent; {
+	case !inTargetProperties && d.sourceRefs.unusedWays(before)&sent != 0, !inSourceProperties && d.targetRefs.unusedWays(after)&sent != 0:
+		return "", false, false // graded with the property, which one side alone defines
+	case oneVersion && max(was, is) == mayBeUnsent:
+		return "", false, false // graded with the reference that comes or goes
+	case oneVersion && inSourceProperties && inTargetProperties && d.sourceRefs.readOnlyProperty(before) != d.targetRefs.readOnlyProperty(after):
+		return "", false, false // graded where the property changes
+	case oneVersion && is == isSent:
+		return fmt.Sprintf("required field %q holds for a request now: the property is no longer readOnly", name), true, true
+	case oneVersion:
+		return fmt.Sprintf("required field %q no longer holds for a request: the property is readOnly now", name), false, true
+	case was == isUnsent:
+		return fmt.Sprintf("required field %q holds for a request now: from OAS 3.1 a readOnly property can be sent", name), true, true
+	case was == mayBeUnsent:
+		return fmt.Sprintf("required field %q may hold for a request only now: from OAS 3.1 a readOnly property can be sent, and whether this one is readOnly is not worked out", name), true, true
+	case is == isUnsent:
+		return fmt.Sprintf("required field %q no longer holds for a request: before OAS 3.1 a readOnly property is not sent", name), false, true
+	}
+	return fmt.Sprintf("required field %q may no longer hold for a request: before OAS 3.1 a readOnly property is not sent, and whether this one is readOnly is not worked out", name), false, true
+}
+
+// requiredUnsent says whether a required entry of a schema holds for nothing that is
+// sent, because the property it names is readOnly and the version of the document says
+// such a property is not sent. The schema can say so, and so can another that applies to
+// the same object: see [refDoc.unsentRequired]. One of another document may lead back to
+// the component d.at is in, so what is written beside a reference to it counts where the
+// schema does not define the property.
+func (d *Differ) requiredUnsent(s side, schema *parser.Schema, name string) unsentness {
+	doc := d.refsOf(s)
+	known := doc.unsentRequired().of(schema, name, maxAppliedPairs)
+	if _, defined := schema.Properties[name]; known != isSent || defined || !doc.readOnlyUnsent || d.refsOf(s.other()).readOnlyUnsent || d.at.component.kind != schemaComponent {
+		return known
+	}
+	written := make(map[*parser.Schema]bool)
+	for whole := range d.documentUses()[s].beside.loose {
+		if doc.anyWritten(whole, func(other *parser.Schema) bool { return doc.readOnlyProperty(other.Properties[name]) != isSent }, written) {
+			return mayBeUnsent
+		}
+	}
+	return isSent
 }
 
 // diffSchemaOASFieldsUnified compares OAS-specific schema fields

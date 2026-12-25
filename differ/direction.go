@@ -565,6 +565,9 @@ type useWalk struct {
 	// holds what was found applied to one value with each component schema.
 	whole  *parser.Schema
 	beside besideUses
+	// outermost collects, where it is not nil, the schemas that stand in no other, and
+	// whether a value there is an instance of the schema (see [useWalk.schema]).
+	outermost map[*parser.Schema]bool
 }
 
 // besideUses holds, for a document, which schemas apply to the same value as each of
@@ -1049,6 +1052,9 @@ func (w *useWalk) encoding(encoding *parser.Encoding, in direction) {
 // else holds instances of its entries.
 func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 	around := w.whole
+	if around == nil && schema != nil && w.outermost != nil {
+		w.outermost[schema] = w.outermost[schema] || instance
+	}
 	w.whole = schema
 	w.applied(schema, in, instance)
 	w.whole = around
