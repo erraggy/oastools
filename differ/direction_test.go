@@ -792,7 +792,7 @@ components:
     Out: {discriminator: {propertyName: k, defaultMapping: S}}`, received},
 		{"the mapping of a base is not what one subtype can be", `
     In: ` + s + `
-    Out: {allOf: [{$ref: "#/components/schemas/Base"}, {required: [k]}]}
+    Out: {allOf: [{$ref: "#/components/schemas/Base"}, {properties: {p: {type: string}}}]}
     Base: {discriminator: {propertyName: k, mapping: {s: S}}}`, sent},
 		{"an extension of an alias without a discriminator", `
     In: {$ref: "#/components/schemas/Sub"}
@@ -824,7 +824,7 @@ components:
     In: {$ref: "#/components/schemas/Other"}
     Out: {$ref: "#/components/schemas/Base"}
     Base: {discriminator: {propertyName: k}}
-    Other: {allOf: [{$ref: "#/components/schemas/Base"}, {required: [k]}]}
+    Other: {allOf: [{$ref: "#/components/schemas/Base"}, {properties: {p: {type: string}}}]}
     Sub: {allOf: [{$ref: "#/components/schemas/Base"}, {properties: {s: ` + s + `}}]}`, received},
 		{"an allOf without a discriminator above", `
     In: {$ref: "#/components/schemas/Base"}
@@ -857,7 +857,8 @@ components:
 }
 
 // A schema whose allOf names a base with a discriminator takes the subtypes of the
-// base, unless it is a subtype itself. S belongs to Sub, which responses use.
+// base, unless it is a subtype itself: one that defines a property of its own. S
+// belongs to Sub. Requests hold the schema and responses Sub, and then the reverse.
 func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
 	const base, sub = `{$ref: "#/components/schemas/Base"}`, `{$ref: "#/components/schemas/Sub"}`
 	const extends, own = `{allOf: [` + base + `, {properties: {s: {$ref: "#/components/schemas/S"}}}]}`, `{type: object, discriminator: {propertyName: k}}`
@@ -876,32 +877,58 @@ func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
 		{"the same, with the annotation in the allOf", wrap, own, extends, `{allOf: [{description: d}, ` + base + `, {nullable: true}]}`, eitherWay},
 		{"the same, one allOf down", wrap, own, extends, `{allOf: [{allOf: [` + base + `]}]}`, eitherWay},
 		{"the same, over the base spelled another way", wrap, own, `{allOf: [` + wrap + `, {properties: {s: {$ref: "#/components/schemas/S"}}}]}`, base, eitherWay},
-		{"a subtype", wrap, own, extends, `{allOf: [` + base + `, {required: [k]}]}`, received},
-		{"a subtype with its own keywords", wrap, own, extends, `{allOf: [` + base + `], required: [k]}`, received},
-		{"a subtype of two", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Named"}]}`, received},
+		{"a component that asks more of the base's properties", wrap, own, extends, `{allOf: [` + base + `, {required: [k]}]}`, eitherWay},
+		{"the same, beside the allOf", wrap, own, extends, `{allOf: [` + base + `], required: [k]}`, eitherWay},
+		{"a component that limits the number of properties", wrap, own, extends, `{allOf: [` + base + `], minProperties: 1}`, eitherWay},
+		{"a component that says additionalProperties: true", wrap, own, extends, `{allOf: [` + base + `], additionalProperties: true}`, eitherWay},
+		{"a component with a second $ref that defines no property", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Named"}]}`, eitherWay},
+		{"the same, through a third", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/NamedAgain"}]}`, eitherWay},
+		{"a wrapper of a wrapper", wrap, own, extends, `{allOf: [{$ref: "#/components/schemas/Wrapped"}], maxProperties: 9}`, eitherWay},
+		{"a subtype", wrap, own, extends, `{allOf: [` + base + `, {type: object, properties: {bark: {type: boolean}}}]}`, received},
+		{"a subtype with its property beside the allOf", wrap, own, extends, `{allOf: [` + base + `], properties: {bark: {type: boolean}}}`, received},
+		{"a subtype with its property one allOf down", wrap, own, extends, `{allOf: [` + base + `, {allOf: [{properties: {bark: {type: boolean}}}]}]}`, received},
+		{"a subtype by patternProperties", wrap, own, extends, `{allOf: [` + base + `, {patternProperties: {"^x-": {type: string}}}]}`, received},
+		{"a subtype by a schema for additionalProperties", wrap, own, extends, `{allOf: [` + base + `], additionalProperties: {type: string}}`, received},
+		{"a subtype whose property a second $ref defines", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Fields"}]}`, received},
+		{"a subtype whose property a third defines", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/FieldsAgain"}]}`, received},
+		{"a subtype of a wrapper", wrap, own, extends, `{allOf: [{$ref: "#/components/schemas/Wrapped"}, {properties: {bark: {type: boolean}}}]}`, received},
 		{"a base without a discriminator", `{allOf: [` + base + `]}`, `{type: object}`, extends, `{}`, received},
 		{"a base with its discriminator in an allOf", base, `{allOf: [{title: t}, ` + own + `]}`, extends, `{}`, eitherWay},
 		{"a base with its mapping in an allOf", base, `{allOf: [{discriminator: {propertyName: k, mapping: {s: Sub}}}]}`, `{properties: {s: {$ref: "#/components/schemas/S"}}}`, `{}`, eitherWay},
 		{"a subtype that names the base one allOf down", base, own, `{allOf: [` + extends + `]}`, `{}`, eitherWay},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			assertDirection(t, tt.want, func(schema string) string {
+		doc := func(request, response string) func(schema string) string {
+			return func(schema string) string {
 				return `
 openapi: 3.0.3
 info: {title: T, version: "1"}
 paths:
   /a:
     post:
-      requestBody: {content: {application/json: {schema: ` + tt.in + `}}}
-      responses: {"200": {description: ok, content: {application/json: {schema: ` + sub + `}}}}
+      requestBody: {content: {application/json: {schema: ` + request + `}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: ` + response + `}}}}
 components:
   schemas:
     Base: ` + tt.base + `
     Sub: ` + tt.sub + `
     Wrap: ` + tt.wrap + `
+    Wrapped: {allOf: [` + base + `], minProperties: 1}
     Named: {title: t}
+    NamedAgain: {allOf: [{$ref: "#/components/schemas/Named"}], required: [k]}
+    Fields: {properties: {bark: {type: boolean}}}
+    FieldsAgain: {allOf: [{$ref: "#/components/schemas/Fields"}]}
     S: ` + schema + "\n"
-			})
+			}
+		}
+		t.Run(tt.name, func(t *testing.T) {
+			assertDirection(t, tt.want, doc(tt.in, sub))
+		})
+		t.Run(tt.name+", received", func(t *testing.T) {
+			want := tt.want
+			if want == received {
+				want = sent
+			}
+			assertDirection(t, want, doc(sub, tt.in))
 		})
 	}
 }
@@ -1409,7 +1436,7 @@ func TestComponentUsesOfCyclicObjects(t *testing.T) {
 // own, and a discriminator is followed for the second whichever is read first.
 func TestComponentUsesOfSharedObject(t *testing.T) {
 	ref := func(name string) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/" + name} }
-	shared := &parser.Schema{AllOf: []*parser.Schema{ref("Base")}, Required: []string{"k"}}
+	shared := &parser.Schema{AllOf: []*parser.Schema{ref("Base")}, Properties: map[string]*parser.Schema{"p": {Type: "string"}}}
 	root := &parser.Schema{Properties: map[string]*parser.Schema{"part": ref("Part"), "whole": ref("Whole")}}
 	item := &parser.PathItem{Post: &parser.Operation{
 		RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"application/json": {Schema: root}}}}}

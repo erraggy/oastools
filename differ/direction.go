@@ -878,7 +878,9 @@ func (w *useWalk) sharesValues(schema *parser.Schema) map[*parser.Schema]bool {
 // instance records that values of a component schema travel in the given
 // directions. Where it has a discriminator, such a value can be one of a schema
 // the discriminator names: a mapping entry, or a component that includes this one
-// by allOf.
+// by allOf. A component that includes others and defines no property of its own
+// (see [useWalk.addsProperty]) is another name for those, so its values can be
+// whatever theirs can.
 func (w *useWalk) instance(name string, in direction) {
 	w.reach(componentKey{schemaComponent, name}, in)
 	w.discriminated(name, in.values())
@@ -891,9 +893,12 @@ func (w *useWalk) discriminated(name string, in direction) {
 	w.instances[name] |= in
 
 	schema := w.doc.schemas[name]
-	stands, _ := standsFor(schema, 0)
-	if target, ok := componentNamed(w.doc.schemas, stands, w.doc.schemaPrefix); ok {
-		w.discriminated(target, in)
+	if !w.addsProperty(name, make(map[string]bool)) {
+		eachPart(schema, func(part *parser.Schema) {
+			if target, ok := componentNamed(w.doc.schemas, part.Ref, w.doc.schemaPrefix); ok {
+				w.discriminated(target, in)
+			}
+		})
 	}
 	discriminators := discriminatorsOf(schema)
 	for _, discriminator := range discriminators {
@@ -968,29 +973,39 @@ func eachPart(schema *parser.Schema, visit func(part *parser.Schema)) {
 	read(schema)
 }
 
-// standsFor returns the $ref of the one schema that another is written to stand for,
-// by a $ref of its own or by an allOf that adds nothing to one but a description, a
-// type or null. alone is false for a schema that asks for something itself.
-func standsFor(schema *parser.Schema, depth int) (ref string, alone bool) {
-	if schema == nil {
-		return "", true
+// addsProperty reports whether a component schema defines a property that the
+// schemas it includes do not. One that does is a subtype of a schema with a
+// discriminator, and one that does not is another name for that schema, whatever
+// else it asks (a required entry, minProperties, a description).
+//
+// It does where properties, patternProperties or a schema for additionalProperties
+// that refuses something is written in the component or in an entry of its allOf, at
+// any depth, or in a component one of those names as a whole by a $ref, unless that
+// component has a discriminator or extends a schema with one: that is the schema
+// extended. Keywords beside a $ref count where they apply, from OAS 3.1.
+func (w *useWalk) addsProperty(name string, seen map[string]bool) bool {
+	if seen[name] {
+		return false
 	}
-	if schema.Ref != "" {
-		return schema.Ref, true
-	}
-	rest := *schema
-	rest.AllOf, rest.Type, rest.Nullable = nil, nil, false
-	if depth > maxRefDepth || constrainsBesideRef(&rest) {
-		return "", false
-	}
-	for _, entry := range schema.AllOf {
-		entryRef, entryAlone := standsFor(entry, depth+1)
-		if !entryAlone || ref != "" && entryRef != "" {
-			return "", false
+	seen[name] = true
+	adds := false
+	eachPart(w.doc.schemas[name], func(part *parser.Schema) {
+		if adds {
+			return
 		}
-		ref += entryRef
-	}
-	return ref, true
+		if part.Ref == "" || w.doc.besideSchemaRef {
+			rest, isSchema := part.AdditionalProperties.(*parser.Schema)
+			adds = len(part.Properties) > 0 || len(part.PatternProperties) > 0 || isSchema && accepted(rest) != acceptedAll
+		}
+		if adds || part.Ref == "" {
+			return
+		}
+		other, target, ok := pathutil.LookupComponent(w.doc.schemas, part.Ref, w.doc.schemaPrefix)
+		if ok && len(discriminatorsOf(target)) == 0 && !w.inheritsDiscriminator(other) {
+			adds = w.addsProperty(other, seen)
+		}
+	})
+	return adds
 }
 
 // mapping records the schemas a discriminator names outright, each by its

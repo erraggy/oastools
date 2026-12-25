@@ -705,7 +705,32 @@ Two such entries are compared by their media types, their required headers and t
 
 The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
 
-A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. An `allOf` that names a discriminated schema can hold any of these too, as in `allOf: [{$ref: "#/components/schemas/Pet"}]` with a `description`, a `type` or `nullable` beside it. A component that adds any other keyword to `Pet` is one of them itself, so it can hold only what extends it in turn. A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
+A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. An `allOf` written in place that names a discriminated schema can hold any of these too. So can a component that includes the discriminated schema and defines no property of its own, since it is another name for that schema. A component that defines a property is one subtype, so it can hold only what extends it in turn:
+
+```yaml
+Pet:
+  type: object
+  required: [petType]
+  properties: {petType: {type: string}}
+  discriminator: {propertyName: petType}
+Cat:                   # returned by GET /cats
+  allOf:
+    - $ref: "#/components/schemas/Pet"
+    - properties: {mood: {enum: [calm, wild, sleepy]}}
+Wrap:                  # no property of its own: any Pet, a Cat too
+  allOf: [{$ref: "#/components/schemas/Pet"}]
+  minProperties: 1
+Dog:                   # a property of its own: a subtype beside Cat
+  allOf:
+    - $ref: "#/components/schemas/Pet"
+    - properties: {bark: {type: boolean}}
+```
+
+Removing `sleepy` from `mood` is an ERROR where a request body is `Pet` or `Wrap`, since a client may send a cat there, and INFO where the only request body is `Dog`. In the other direction, a value added to `mood` is an ERROR where a response is `Pet` or `Wrap` and requests alone hold `Cat`.
+
+A component defines a property of its own where `properties`, `patternProperties` or an `additionalProperties` schema that refuses something is written in it or in an entry of its `allOf`, at any depth, or in a component one of those names by `$ref` that neither has a `discriminator` nor extends a schema with one (a set of fields kept under a name). Any other keyword (`required`, `minProperties`, `additionalProperties: true`, a `description`) leaves it another name for what it includes.
+
+A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
 
 Three keywords change the direction of what is under them:
 
