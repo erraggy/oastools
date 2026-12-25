@@ -1,9 +1,12 @@
 package differ
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -886,6 +889,24 @@ func TestDiffOneSidedNamedBesideUsesOfAnotherValue(t *testing.T) {
 	assert.Equal(t, []string{"info added document.components.schemas.Base.properties.p.properties.b"}, gradedSummaries(result))
 }
 
+// A property added to a component and one added to a value inside it, in one
+// comparison, are each asked of their own place.
+func TestDiffOneSidedNamedBesideUsesAtTwoDepths(t *testing.T) {
+	doc := func(properties string) string {
+		return useDoc(`{allOf: [{$ref: "#/components/schemas/Base"}, {required: [b]}]}`, "sent") + `    Base: {properties: {a0: {properties: ` + properties + `}, a: {}, z: {properties: ` + properties + `}` + strings.TrimPrefix(properties, "{a: {}") + `}
+`
+	}
+	const at = "document.components.schemas.Base.properties."
+	source, target := parseCase(t, doc(`{a: {}}`)), parseCase(t, doc(`{a: {}, b: {type: string}}`))
+	d := New()
+	d.Mode = ModeBreaking
+	for range 50 {
+		result, err := d.DiffParsed(source, target)
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{"info added " + at + "a0.properties.b", "error added " + at + "b", "info added " + at + "z.properties.b"}, gradedSummaries(result))
+	}
+}
+
 // A use of a schema with a discriminator says something of a subtype's property only
 // where a value there can be of the subtype: not where another subtype includes it.
 func TestDiffOneSidedNamedBesideUsesOfParent(t *testing.T) {
@@ -1106,4 +1127,56 @@ func TestDiffKeywordForOthersHoldsForEachProperty(t *testing.T) {
 		"error added document.components.schemas.S.allOf[0].properties.b",
 		"error added document.components.schemas.S.allOf[0].properties.c",
 	}, gradedSummaries(result))
+}
+
+// The index of the names the schemas beside a use write finds every schema
+// namesProperty holds for.
+func TestUsesSchemasNamingFindsWhatNamesProperty(t *testing.T) {
+	texts := []string{
+		`{required: [b]}`, `{required: [a, b, b]}`, `{properties: {b: {type: string}}}`, `{properties: {a: {}}}`,
+		`{patternProperties: {"^b": {type: string}}}`, `{patternProperties: {"[b-c]": {type: string}}}`, `{patternProperties: {"^a$": {}}}`,
+		`{dependentRequired: {b: [a]}}`, `{dependentRequired: {a: [c, b]}}`, `{dependentSchemas: {b: {}}}`,
+		`{propertyNames: {enum: [a, b]}}`, `{propertyNames: {const: b}}`, `{propertyNames: {const: a}}`, `{title: t}`,
+		`{required: [b], properties: {b: {type: string}}, dependentSchemas: {b: {}}}`,
+	}
+	spec := `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+`
+	for i, text := range texts {
+		spec += fmt.Sprintf("    S%d: %s\n", i, text)
+	}
+	parsed := parseCase(t, spec)
+	document, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	var schemas []*parser.Schema
+	for _, name := range maputil.SortedKeys(document.Components.Schemas) {
+		schemas = append(schemas, document.Components.Schemas[name])
+	}
+	require.Len(t, schemas, len(texts))
+	for _, name := range []string{"a", "b", "c", "d"} {
+		test := func(schema *parser.Schema) bool { return namesProperty(schema, name, &parser.Schema{Type: "integer"}) }
+		var want, got []*parser.Schema
+		for _, schema := range schemas {
+			if test(schema) {
+				want = append(want, schema)
+			}
+		}
+		uses := &usesSchemas{schemas: schemas}
+		for _, schema := range uses.naming(name) {
+			if test(schema) {
+				got = append(got, schema)
+			}
+		}
+		for _, schema := range uses.anyName {
+			if test(schema) && !slices.Contains(got, schema) {
+				got = append(got, schema)
+			}
+		}
+		assert.ElementsMatch(t, want, got, name)
+		assert.NotEmpty(t, want, name+" is named by no schema, so the case checks nothing")
+	}
 }

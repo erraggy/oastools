@@ -505,7 +505,7 @@ func (d *Differ) namedBeside(s side, name string, property *parser.Schema) bool 
 	if d.Mode != ModeBreaking {
 		return false
 	}
-	return d.anyBeside(s, func(other *parser.Schema) bool { return namesProperty(other, name, property) })
+	return d.anyBesideNaming(s, &name, func(other *parser.Schema) bool { return namesProperty(other, name, property) })
 }
 
 // namesProperty reports whether the keywords of one schema say that a property of the
@@ -591,6 +591,12 @@ func namesPosition(schema *parser.Schema, position int, element *parser.Schema) 
 //   - a schema with a reference that is not followed, which may lead here, though not
 //     what that reference names
 func (d *Differ) anyBeside(s side, test func(*parser.Schema) bool) bool {
+	return d.anyBesideNaming(s, nil, test)
+}
+
+// anyBesideNaming is [Differ.anyBeside] for a test that holds only for a schema
+// [namesProperty] may hold for with the given name, where one is given.
+func (d *Differ) anyBesideNaming(s side, name *string, test func(*parser.Schema) bool) bool {
 	doc := d.refsOf(s)
 	seen := make(map[*parser.Schema]bool)
 	if whole := d.at.whole[s]; whole != nil && appliesOthers(whole) && doc.anyUnseen(whole, test, seen) {
@@ -605,7 +611,7 @@ func (d *Differ) anyBeside(s side, test func(*parser.Schema) bool) bool {
 			}
 		}
 	}
-	return d.anyBesideUses(s, test, seen)
+	return d.anyBesideUses(s, name, test, false)
 }
 
 // usesNameProperties reports whether a schema of one document that applies with a use
@@ -616,20 +622,87 @@ func (d *Differ) usesNameProperties(s side) bool {
 	if d.at.component.kind != schemaComponent {
 		return false
 	}
-	seen := make(map[*parser.Schema]bool)
-	if root := d.refsOf(s).schemas[d.at.component.name]; root != nil {
-		seen[root] = true
-	}
-	return d.anyBesideUses(s, namesAProperty, seen)
+	return d.anyBesideUses(s, nil, namesAProperty, true)
 }
 
 // anyBesideUses is [Differ.anyBeside] for the schemas applied with a use of the
-// component d.at is in. seen holds the schemas read already.
-func (d *Differ) anyBesideUses(s side, test func(*parser.Schema) bool, seen map[*parser.Schema]bool) bool {
+// component d.at is in. withoutOwn leaves out the component itself and what only it
+// leads to, and name is as in [Differ.anyBesideNaming].
+func (d *Differ) anyBesideUses(s side, name *string, test func(*parser.Schema) bool, withoutOwn bool) bool {
 	if d.at.component.kind != schemaComponent {
 		return false
 	}
+	beside := &d.documentUses()[s].beside
+	key := usesRead{d.at.component.name, d.at.rooted, withoutOwn}
+	read, ok := beside.read[key]
+	if !ok {
+		read = d.readBesideUses(s, withoutOwn)
+		if beside.read == nil {
+			beside.read = make(map[usesRead]*usesSchemas)
+		}
+		beside.read[key] = read
+	}
+	if read.any {
+		return true
+	}
+	if name == nil {
+		return slices.ContainsFunc(read.schemas, test)
+	}
+	return slices.ContainsFunc(read.naming(*name), test) || slices.ContainsFunc(read.anyName, test)
+}
+
+// naming returns the schemas that write the given property name in a keyword
+// [namesProperty] reads. Those of anyName may name it by a pattern too.
+func (u *usesSchemas) naming(name string) []*parser.Schema {
+	if u.named == nil {
+		u.named = make(map[string][]*parser.Schema)
+		for _, schema := range u.schemas {
+			if len(schema.PatternProperties) > 0 || schema.PropertyNames != nil {
+				u.anyName = append(u.anyName, schema)
+			}
+			eachNameWritten(schema, func(written string) {
+				if held := u.named[written]; len(held) == 0 || held[len(held)-1] != schema {
+					u.named[written] = append(held, schema)
+				}
+			})
+		}
+	}
+	return u.named[name]
+}
+
+// eachNameWritten calls yield with each property name a schema writes in required,
+// properties, dependentRequired or dependentSchemas.
+func eachNameWritten(schema *parser.Schema, yield func(string)) {
+	for _, name := range schema.Required {
+		yield(name)
+	}
+	for name := range schema.Properties {
+		yield(name)
+	}
+	for name, names := range schema.DependentRequired {
+		yield(name)
+		for _, other := range names {
+			yield(other)
+		}
+	}
+	for name := range schema.DependentSchemas {
+		yield(name)
+	}
+}
+
+// readBesideUses collects the schemas [Differ.anyBesideUses] asks about, once for a
+// component: a comparison asks for each property that one side alone defines.
+func (d *Differ) readBesideUses(s side, withoutOwn bool) *usesSchemas {
 	doc, beside := d.refsOf(s), &d.documentUses()[s].beside
+	read := &usesSchemas{}
+	seen := make(map[*parser.Schema]bool)
+	if root := doc.schemas[d.at.component.name]; withoutOwn && root != nil {
+		seen[root] = true
+	}
+	collect := func(schema *parser.Schema) bool {
+		read.schemas = append(read.schemas, schema)
+		return false
+	}
 
 	// todo holds the components whose uses are still to be read, and whether only
 	// those as an instance are.
@@ -653,8 +726,9 @@ func (d *Differ) anyBesideUses(s side, test func(*parser.Schema) bool, seen map[
 			if next.instanceOnly && !at.instance {
 				continue
 			}
-			if doc.anyUnseen(at.whole, test, seen) {
-				return true
+			if doc.anyUnseen(at.whole, collect, seen) {
+				read.any = true
+				return read
 			}
 			if name, ok := doc.rootName(at.whole); ok {
 				todo = append(todo, use{componentKey{schemaComponent, name}, false})
@@ -664,7 +738,7 @@ func (d *Differ) anyBesideUses(s side, test func(*parser.Schema) bool, seen map[
 			todo = append(todo, use{componentKey{schemaComponent, holder}, true})
 		}
 	}
-	return false
+	return read
 }
 
 // anyWritten is [refDoc.anyUnseen] without the references that cannot be followed:

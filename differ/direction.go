@@ -573,6 +573,28 @@ type besideUses struct {
 	// loose holds the outermost schemas that apply a reference which is not followed,
 	// and so may lead to any schema.
 	loose map[*parser.Schema]bool
+	// read holds what was collected for the uses of a component the comparison
+	// asked about.
+	read map[usesRead]*usesSchemas
+}
+
+// usesRead names one reading of the uses of a component schema: of the places
+// inside it alone or of the component as well, and with or without the component's
+// own schemas.
+type usesRead struct {
+	component  string
+	rooted     bool
+	withoutOwn bool
+}
+
+// usesSchemas holds the schemas applied with the uses of a component. any is set
+// where one of them has a reference that cannot be followed, which may say anything.
+// named and anyName index them for [usesSchemas.naming], once one is asked for.
+type usesSchemas struct {
+	schemas []*parser.Schema
+	any     bool
+	named   map[string][]*parser.Schema
+	anyName []*parser.Schema
 }
 
 // place is one use of a component schema: whole is the outermost schema applied to
