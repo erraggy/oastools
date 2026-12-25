@@ -133,7 +133,7 @@ type ParameterRules struct {
 	TypeChanged *BreakingChangeRule
 
 	// FormatChanged configures the rule for format changes.
-	// Default: SeverityWarning
+	// Default: SeverityError, or SeverityWarning for one removed or widened (int32 to int64)
 	FormatChanged *BreakingChangeRule
 
 	// StyleChanged configures the rule for style changes.
@@ -197,7 +197,7 @@ type ResponseRules struct {
 	DescriptionModified *BreakingChangeRule
 
 	// MediaTypeRemoved configures the rule for when a media type is removed.
-	// Default: SeverityWarning
+	// Default: SeverityError
 	MediaTypeRemoved *BreakingChangeRule
 
 	// MediaTypeAdded configures the rule for when a media type is added.
@@ -235,7 +235,8 @@ type SchemaRules struct {
 	TypeChanged *BreakingChangeRule
 
 	// FormatChanged configures the rule for format changes.
-	// Default: SeverityWarning
+	// Default: SeverityError, or SeverityWarning for one removed or widened (int32 to int64) in a request
+	// and for one added or narrowed in a response
 	FormatChanged *BreakingChangeRule
 
 	// RequiredAdded configures the rule for when an entry is added to a schema's required list.
@@ -282,7 +283,7 @@ type SchemaRules struct {
 	MinLengthIncreased *BreakingChangeRule
 
 	// PatternChanged configures the rule for when pattern is changed.
-	// Default: SeverityWarning, or SeverityError for one added in a request or removed in a response
+	// Default: SeverityError, or SeverityWarning for one added in a response or removed in a request
 	PatternChanged *BreakingChangeRule
 
 	// NullableRemoved configures the rule for when nullable is removed.

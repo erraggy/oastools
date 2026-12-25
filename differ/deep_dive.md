@@ -498,7 +498,7 @@ Schema comparison covers:
 
 **Subschemas by name:** a `patternProperties` entry added or removed is a WARNING. A `$defs` entry added is INFO and one removed WARNING.
 
-**Identifiers:** `$id`, `$anchor`, `$dynamicAnchor` and `$dynamicRef` are compared as strings. A changed one is a WARNING, and what it reaches is not followed.
+**Identifiers:** `$id`, `$anchor`, `$dynamicAnchor` and `$dynamicRef` are compared as strings. What a changed one reaches is not followed, so it is an ERROR, except an `$anchor` that was added, which nothing referred to: a WARNING.
 
 The exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)), `minContains`, `maxContains`, `dependentRequired` and `discriminator` are not compared.
 
@@ -511,13 +511,13 @@ A `$ref` is a way of writing, so it is not reported for its own sake. Moving a d
 | A component changes | once, where it is declared |
 | A `$ref` is pointed at a different component, or swapped with a definition written in place, and the two differ | the differences once for each [direction](#which-way-a-schema-is-used), at one of those places, and a `<place>.$ref` change at every place with the gravest severity found |
 | The same, and the two are alike | nothing at the place |
-| A `$ref` that cannot be followed changes (another document, a pointer into a component, an anchor, an undefined name) | a WARNING at `<place>.$ref` |
+| A `$ref` that cannot be followed changes (another document, a pointer into a component, an anchor, an undefined name) | an ERROR at `<place>.$ref`, or a WARNING for a link |
 
 Where both sides are references, what is written beside each is compared as written, apart from the targets. From OAS 3.1 a constraint beside a schema's `$ref` applies along with its target, so a `$ref` with one cannot be compared with a schema written in place: that change says so and is an ERROR. A description beside a schema's `$ref` is carried over to its target.
 
 The order of `allOf`, `anyOf` and `oneOf` means nothing, so entries naming one component are compared with each other wherever they stand, and the rest in the order they come.
 
-Within one version, a parameter declared under one name in both documents is compared only where it is declared, not again at each operation that takes it. Pairs are followed 32 deep, and past about 100,000 additions no further pair is started, so a small document cannot make an unbounded report.
+Within one version, a parameter declared under one name in both documents is compared only where it is declared, not again at each operation that takes it. Pairs are followed 32 deep, and past about 100,000 additions no further pair is started, so a small document cannot make an unbounded report. A place past either bound gets an ERROR that says it was not compared.
 
 A Media Type `$ref` is followed only in a document read as YAML: the parser does not keep one read from JSON.
 
@@ -582,7 +582,11 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `multipleOf` changed otherwise (2 to 3) | ERROR | ERROR | ERROR |
 | `pattern` added | ERROR | WARNING | ERROR |
 | `pattern` removed | WARNING | ERROR | ERROR |
-| `pattern` or `format` changed | WARNING | WARNING | WARNING |
+| `pattern` changed | ERROR | ERROR | ERROR |
+| `format` added, or narrowed (`int64` to `int32`, `double` to `float`) | ERROR | WARNING | ERROR |
+| `format` removed, or widened, the reverse | WARNING | ERROR | ERROR |
+| `format` changed otherwise | ERROR | ERROR | ERROR |
+| `format: password` added or removed, which asks nothing | WARNING | WARNING | WARNING |
 | `additionalProperties`, `additionalItems`, `unevaluatedProperties` or `unevaluatedItems` accepts less | ERROR | INFO | ERROR |
 | The same keywords accept more | WARNING, or INFO for `false` that becomes `true` and for a removed `false` of the two `additional` ones | ERROR | ERROR |
 | `items` accepts less, or was added | ERROR | WARNING | ERROR |
@@ -591,8 +595,9 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `allOf` entry removed | INFO | ERROR | ERROR |
 | `anyOf` entry removed, or the first ones added | ERROR | INFO | ERROR |
 | `anyOf` entry added, or the last ones removed | INFO | ERROR | ERROR |
-| `oneOf` entry removed, or the first ones added | ERROR | WARNING | ERROR |
-| `oneOf` entry added, or the last ones removed | WARNING | ERROR | ERROR |
+| `oneOf` entry removed that shares no value with another, or the first ones added | ERROR | WARNING | ERROR |
+| `oneOf` entry added that shares no value with another, or the last ones removed | WARNING | ERROR | ERROR |
+| `oneOf` entry added or removed that [may share one](#entries-of-oneof) | ERROR | ERROR | ERROR |
 | `not`, `propertyNames` or a `dependentSchemas` entry added | ERROR | WARNING | ERROR |
 | `not`, `propertyNames` or a `dependentSchemas` entry removed | WARNING | ERROR | ERROR |
 | `contains` added | ERROR | INFO | ERROR |
@@ -601,9 +606,20 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `false` replaced by another schema | INFO | ERROR | ERROR |
 | The schema of a request or response body added | ERROR | INFO | by its place |
 | The schema of a request or response body removed | WARNING | ERROR | by its place |
-| `readOnly` or `writeOnly` changed, `deprecated` set | WARNING | WARNING | WARNING |
-| `if`, `then` or `else` added or removed | WARNING | WARNING | WARNING |
-| `patternProperties` entry added or removed | WARNING | WARNING | WARNING |
+| `readOnly` changed | ERROR | WARNING | ERROR |
+| `writeOnly` changed | WARNING | ERROR | ERROR |
+| `deprecated` set | WARNING | WARNING | WARNING |
+| `if` added beside a `then` or `else`, or one of those added beside an `if` | ERROR | WARNING | ERROR |
+| The same removed | WARNING | ERROR | ERROR |
+| `if` without either, or either without an `if`, which ask nothing | WARNING | WARNING | WARNING |
+| `patternProperties` entry added, where nothing refused such a name | ERROR | WARNING | ERROR |
+| `patternProperties` entry removed, where nothing refuses such a name | WARNING | ERROR | ERROR |
+| `patternProperties` entry added where `additionalProperties: false` refused every such name | WARNING | ERROR | ERROR |
+| `patternProperties` entry removed where it refuses every such name now | ERROR | WARNING | ERROR |
+| `patternProperties` entry added or removed otherwise | ERROR | ERROR | ERROR |
+| `contentEncoding`, `contentMediaType` or `contentSchema` added | ERROR | INFO | ERROR |
+| The same removed | WARNING | ERROR | ERROR |
+| `contentEncoding` or `contentMediaType` changed | ERROR | ERROR | ERROR |
 | `prefixItems` entry or OAS 2.0 tuple element added | INFO | INFO | INFO |
 | The same where the source refused it, or may have | INFO | ERROR | ERROR |
 | `prefixItems` entry or OAS 2.0 tuple element removed | WARNING | WARNING | WARNING |
@@ -613,7 +629,9 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | Component schema removed | ERROR | ERROR | ERROR |
 | Component schema added, `title` or `description` changed, `deprecated` unset | INFO | INFO | INFO |
 
-A rule with one grade in every column is one where the differ does not work out whether the schema accepts more or less.
+Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on: an annotation, a definition nothing applies by itself, or a property or element [taken to be free before](#properties-and-elements-defined-on-one-side-only).
+
+`readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response.
 
 #### Properties and elements defined on one side only
 
@@ -623,6 +641,7 @@ A property removed from `properties` can still be sent, and one added could have
 - `additionalProperties: false` refuses it, and so does `unevaluatedProperties: false` where there is no `additionalProperties`
 - a schema there lets it through when it is written like the property's own, annotations such as `description` aside
 - a `patternProperties` entry counts unless its pattern does not match the name. A match is worked out for a pattern of letters, digits, `_` and `-` with or without `^` and `$`. An entry both documents have with one schema was asked of the value already
+- where none of these stands beside it, an [`unevaluatedProperties` around the schema](#keywords-around-a-schema) decides
 
 Whatever this does not settle is graded as refused. Here removing `size` from a request is an ERROR, though every `size` is still accepted:
 
@@ -648,7 +667,7 @@ Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` o
 
 In a webhook or a callback the API makes the request and the client answers it, so the two are the other way round. A callback of a webhook is turned round twice.
 
-The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is a WARNING, and an ERROR where the client sends the response.
+The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
 
 A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
 
@@ -672,11 +691,15 @@ components:
           enum: [open, closed, archived]   # archived is new
 ```
 
-#### What the grade does not see
+#### Entries of oneOf
 
-Each change is graded by itself, with the rest of the schema taken as given.
+A value has to match one entry of `oneOf` and no other, so an entry that shares a value with another one can refuse it. An entry is graded as in the table where it is known to share none with the others. Two entries are known to where:
 
-The entries of `oneOf` are taken to exclude each other. Here the added entry overlaps the first, so `3` is refused where it was accepted, which a request sees as a WARNING:
+- their types differ (`string` and `integer`)
+- their `enum` or `const` values do
+- both take only objects, and one requires a property that the other does not allow, or allows only values this list tells apart. The property can be a `kind` with a `const` of its own in each
+
+Entries under `allOf` and behind a `$ref` count as part of the schema. Among entries that may overlap, one added or removed is an ERROR in a request and in a response, and so is any change inside one. A request with `3` was accepted here, and matches both entries now:
 
 ```yaml
 oneOf:
@@ -684,15 +707,11 @@ oneOf:
   - type: number   # added
 ```
 
-A change inside an entry is graded on the same assumption. `1.5` matched only the second entry here and now matches both, so it is refused, which a request sees as a WARNING:
+A `discriminator` is not read for this. Cards and banks that only their names tell apart may overlap. So may the entries of a very large `oneOf` or `enum`, since the work of telling them apart is bounded.
 
-```yaml
-oneOf:
-  - type: number   # was integer
-  - {}
-```
+#### Keywords around a schema
 
-The other schemas that apply to the same value are not read for whether an object or an array is closed. Removing `size` here is a WARNING in a request, though `unevaluatedProperties` now refuses it:
+An `unevaluatedProperties` or `unevaluatedItems` governs what no schema applied to the same value names, however deep it stands in `allOf`, `anyOf`, `oneOf`, `if`, `then`, `else` or `dependentSchemas`, or behind a `$ref`. Removing `size` here is an ERROR in a request, since `unevaluatedProperties` now refuses it:
 
 ```yaml
 allOf:
@@ -702,13 +721,23 @@ allOf:
 unevaluatedProperties: false
 ```
 
-The reverse holds too: were `size` also defined beside the `allOf`, removing only that definition would be an ERROR, though the `allOf` still lets it through. An `allOf`, `anyOf` or `oneOf` entry added or removed is graded without regard to an `unevaluatedProperties` or `unevaluatedItems` beside it.
+A component is graded where it is declared, with what stands around the places that use it. It is an ERROR when any use breaks. The keyword counts only in the direction it is used in, so one around a response does not make a removal an ERROR for requests. An entry of `allOf` or of another list that is added or removed counts as naming whatever its `properties`, `patternProperties`, `items` and the like may name.
 
-Under `contains`, a schema that accepts more can make the array refuse more, because `maxContains` counts the matches. `[a, b]` is refused here once `b` is added, which a request sees as INFO:
+Under `contains`, a schema that accepts more can make the array refuse more when there is a `maxContains`, because that counts the matches. Every change inside is then an ERROR in both directions.
+
+#### What the grade does not see
+
+Each change is graded by itself, with the rest of the schema taken as given. Where that leaves open whether a client breaks, the grade is ERROR, so an ERROR can be one that breaks nobody.
+
+A sibling that names a property too is not read. Removing `size` from `properties` is an ERROR in a request here, though the `allOf` still lets it through:
 
 ```yaml
-contains: {enum: [a, b]}   # b is new
-maxContains: 1
+properties:
+  size: {type: string}   # removed
+allOf:
+  - properties:
+      size: {type: string}
+unevaluatedProperties: false
 ```
 
 A bound that is removed is not reported at all, in a response either, where a client can now receive a longer value:
@@ -718,7 +747,7 @@ type: string
 maxLength: 5   # removed
 ```
 
-A schema reached by a pointer to somewhere other than `components.schemas` is not counted as used that way. `Pet` is graded as used in responses only:
+A schema also counts as used by a `$ref` to a place outside `components`, in `paths` or `webhooks`. Such a place is not looked up, so its direction counts for every component. Here a change to `Order`, which only responses use, is graded for both directions:
 
 ```yaml
 paths:
@@ -736,6 +765,14 @@ paths:
           application/json:
             schema:
               $ref: "#/paths/~1pets/get/responses/200/content/application~1json/schema"
+  /orders:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Order"}
 ```
 
 A document parsed with `ResolveRefs` has no `$ref` left to follow, so its components count as used by nothing. The places that used them are graded by their own direction.

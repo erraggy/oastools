@@ -38,9 +38,14 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
-- Changed `const`
+- Changed `const` or an existing `pattern`, or a `format` to one that does not take every value of the other
+- Added a `format` in a request, or removed one in a response
+- Changed `readOnly` in a request or `writeOnly` in a response
+- Added or removed a `oneOf` alternative that can match a value another one matches
+- Changed `$id`, `$dynamicAnchor`, `$dynamicRef` or an existing `$anchor`
+- Changed a `$ref` that cannot be followed, such as one into another document
 - Removed a response schema
-- Removed a request body content type
+- Removed a content type from a request body or a response
 - Removed schemas or security schemes, or changed a security scheme's type
 
 **Impact:** Consumers may receive validation errors, type errors, or unexpected behavior.
@@ -58,17 +63,15 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Deprecated operations
 - Removed optional parameters or optional properties
 - Removed an optional request body
-- Removed error response codes, response content types, optional response headers or links
+- Removed error response codes, optional response headers or links
 - Removed a reusable parameter, request body, response, header, link, path item or media type definition
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`
 - Relaxed constraints or added `nullable` in a request (a maximum raised, a minimum lowered)
 - Tightened constraints or removed `nullable` in a response
 - Removed a property from a request whose schema still accepts it
-- Changed formats or an existing pattern
-- Added a `patternProperties` entry, or removed one or a `$defs` entry
-- Changed `$id`, `$anchor`, `$dynamicAnchor` or `$dynamicRef`
-- Changed a `$ref` that cannot be followed, such as one into another document
+- Added a `format` in a response, or removed one in a request
+- Removed a `$defs` entry
 - Changed an `operationId`
 - Added security schemes
 - Removed servers
@@ -118,8 +121,9 @@ Whether a schema change breaks a client depends on which way the values travel. 
 | Maximum lowered, minimum raised, bound added | Error | Warning |
 | `nullable` added, `integer` → `number` | Warning | Error |
 | `nullable` removed, `number` → `integer` | Error | Warning |
-| `oneOf` alternative added | Warning | Error |
-| `oneOf` alternative removed | Error | Warning |
+| `oneOf` alternative added that no value of another matches | Warning | Error |
+| `oneOf` alternative removed that no value of another matches | Error | Warning |
+| `pattern` changed, or another change that is not worked out | Error | Error |
 
 Parameters and request bodies are requests, and response bodies and headers are responses. In a webhook or a callback the API makes the request, so there the two are swapped, for required parameters and bodies as well.
 

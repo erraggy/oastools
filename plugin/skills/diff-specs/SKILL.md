@@ -53,6 +53,7 @@ Results are paginated (default limit: 100). There are more changes while `offset
    - In what clients send: enum values removed, new `required` entries, a lowered maximum
    - In what clients receive: enum values added, `required` entries removed, a raised maximum
    - Unrelated schema type changes, such as `string` to `integer`
+   - Schema changes the diff cannot rank, such as a changed `pattern`: check whether the new one accepts what the old one did
    - Removed security schemes or changed scheme types
 
 2. **Everything else** -- the changes in the full result that are not in the breaking list. To split them into Warning and Info, run `oastools diff --breaking --format json <old> <new>` on the command line and read each change's `Severity` (`0` error, `1` warning, `2` info, `3` critical).

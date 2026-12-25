@@ -320,10 +320,10 @@ reported is the difference between what stands at a place in each document.
     the order they come.
   - Only a $ref to a component of the same document is followed. Another document,
     a pointer into a component, an anchor and a name nothing defines are compared
-    as strings: a changed one is a WARNING.
+    as strings: a changed one is an ERROR, or a WARNING for a link.
   - Pairs are followed 32 deep. Once comparing them has added about 100,000
     changes and places, no further pair is started, though one already started is
-    compared in full. A place past either bound gets a WARNING saying it was not
+    compared in full. A place past either bound gets an ERROR saying it was not
     compared.
   - Between OAS 2.0 and 3.x, the schemas both documents declare under one name
     are compared, and one declared on a single side is not reported. Shared
@@ -409,8 +409,8 @@ Subschemas by name:
   - patternProperties, $defs
 
 Identifiers:
-  - $id, $anchor, $dynamicAnchor and $dynamicRef, as strings (a changed one is a
-    WARNING, and what it reaches is not followed)
+  - $id, $anchor, $dynamicAnchor and $dynamicRef, as strings (what a changed one
+    reaches is not followed, so it is an ERROR unless it is a new $anchor)
 
 Numeric constraints:
   - multipleOf (a changed value), maximum, minimum
@@ -438,14 +438,16 @@ two are the other way round.
     ERROR in a response, and INFO or WARNING in a request
   - An enum value or a type removed, a limit tightened, a required entry added:
     ERROR in a request, and INFO or WARNING in a response
-  - A changed format or pattern: WARNING, since which accepts more is not known
+  - A changed pattern, and any other change where it is not worked out which side
+    accepts more: ERROR
 
 A reusable schema is graded by every use the operations of both documents make of
 it, through any number of $refs. One used both ways, or not at all, gets the
 stricter grade. A readOnly property counts as only received and a writeOnly one
 as only sent. Under not, a schema that accepts more makes the whole accept less,
-and is graded so. The entries of oneOf are taken to exclude each other. The deep
-dive lists every rule.
+and is graded so. An unevaluatedProperties or unevaluatedItems is read for what
+the schemas it stands around leave to it, and the entries of oneOf for whether
+they can share a value. The deep dive lists every rule.
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are
 compared separately to avoid cyclic comparison issues.
