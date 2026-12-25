@@ -711,6 +711,10 @@ func TestDiffOneSidedNamedBesideUses(t *testing.T) {
 		{"a dependentSchemas entry for another name", `{allOf: [` + base + `], dependentSchemas: {a: {maxProperties: 3}}}`, "", false, false},
 		{"a propertyNames enum that lists the name", `{allOf: [` + base + `], propertyNames: {enum: [a, b]}}`, "", true, false},
 		{"a propertyNames const of the name", `{allOf: [` + base + `, {propertyNames: {const: b}}]}`, "", true, false},
+		{"a propertyNames whose $ref names an enum that lists the name", `{allOf: [` + base + `], propertyNames: {$ref: "#/components/schemas/Names"}}`, `    Names: {enum: [a, b]}`, true, false},
+		{"a propertyNames whose $ref names an enum of other names", `{allOf: [` + base + `], propertyNames: {$ref: "#/components/schemas/Names"}}`, `    Names: {enum: [a, c]}`, false, false},
+		{"a propertyNames whose anyOf leads to the name", `{allOf: [` + base + `], propertyNames: {anyOf: [{const: a}, {$ref: "#/components/schemas/Names"}]}}`, `    Names: {const: b}`, true, false},
+		{"a propertyNames whose not lists the name", `{allOf: [` + base + `], propertyNames: {not: {enum: [b]}}}`, "", false, false},
 		{"a propertyNames enum of other names", `{allOf: [` + base + `], propertyNames: {enum: [a, c]}}`, "", false, false},
 		{"a required entry beside a schema whose discriminator names it", `{allOf: [` + middle + `, {required: [b]}]}`,
 			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, true, false},
@@ -1187,10 +1191,11 @@ func TestDiffKeywordForOthersHoldsForEachProperty(t *testing.T) {
 // namesProperty holds for.
 func TestUsesSchemasNamingFindsWhatNamesProperty(t *testing.T) {
 	texts := []string{
-		`{required: [b]}`, `{required: [a, b, b]}`, `{properties: {b: {type: string}}}`, `{properties: {a: {}}}`,
+		`{required: [b], not: {enum: [b, d]}}`, `{required: [a, b, b]}`, `{properties: {b: {type: string}}}`, `{properties: {a: {}}}`,
 		`{patternProperties: {"^b": {type: string}}}`, `{patternProperties: {"[b-c]": {type: string}}}`, `{patternProperties: {"^a$": {}}}`,
 		`{dependentRequired: {b: [a]}}`, `{dependentRequired: {a: [c, b]}}`, `{dependentSchemas: {b: {}}}`,
 		`{propertyNames: {enum: [a, b]}}`, `{propertyNames: {const: b}}`, `{propertyNames: {const: a}}`, `{title: t}`,
+		`{propertyNames: {$ref: "#/components/schemas/S0/not"}}`, `{propertyNames: {anyOf: [{const: c}, {enum: [b]}]}}`,
 		`{required: [b], properties: {b: {type: string}}, dependentSchemas: {b: {}}}`,
 	}
 	spec := `
@@ -1206,13 +1211,16 @@ components:
 	parsed := parseCase(t, spec)
 	document, ok := parsed.OAS3Document()
 	require.True(t, ok)
+	refs := newRefDoc(parsed)
 	schemas := make([]*parser.Schema, 0, len(texts))
 	for _, name := range maputil.SortedKeys(document.Components.Schemas) {
 		schemas = append(schemas, document.Components.Schemas[name])
 	}
 	require.Len(t, schemas, len(texts))
 	for _, name := range []string{"a", "b", "c", "d"} {
-		test := func(schema *parser.Schema) bool { return namesProperty(schema, name, &parser.Schema{Type: "integer"}) }
+		test := func(schema *parser.Schema) bool {
+			return refs.namesProperty(schema, name, &parser.Schema{Type: "integer"})
+		}
 		var want, got []*parser.Schema
 		for _, schema := range schemas {
 			if test(schema) {

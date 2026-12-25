@@ -488,7 +488,7 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 		return impact{effect: e}
 	}
 	rest := d.leftover(s, properties, schema)
-	rest.unstated = rest.unstated && !namesProperty(schema, name, property) && !d.namedBeside(s, name, property)
+	rest.unstated = rest.unstated && !d.refsOf(s).namesProperty(schema, name, property) && !d.namedBeside(s, name, property)
 	return d.leftoverTook(property, rest, s, func(other *parser.Schema, evaluates bool) bool {
 		return mayNameProperty(other, name, evaluates)
 	}, e)
@@ -496,14 +496,15 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 
 // namedBeside reports whether a schema of one document that applies to the value at
 // d.at, in place around or beside the one there, says that a property of the given
-// name is part of what it describes: see [namesProperty]. Such a schema stands around
+// name is part of what it describes: see [refDoc.namesProperty]. Such a schema stands around
 // or beside the one at d.at, or around or beside a use of the component d.at is at
 // the root of: see [Differ.anyBeside].
 func (d *Differ) namedBeside(s side, name string, property *parser.Schema) bool {
 	if d.Mode != ModeBreaking {
 		return false
 	}
-	return d.anyBesideNaming(s, &name, func(other *parser.Schema) bool { return namesProperty(other, name, property) })
+	doc := d.refsOf(s)
+	return d.anyBesideNaming(s, &name, func(other *parser.Schema) bool { return doc.namesProperty(other, name, property) })
 }
 
 // namesProperty reports whether the keywords of one schema say that a property of the
@@ -517,8 +518,9 @@ func (d *Differ) namedBeside(s side, name string, property *parser.Schema) bool 
 //     accept only what the property schema does
 //   - dependentRequired holds the name, as a key or in a list
 //   - dependentSchemas holds an entry for the name
-//   - propertyNames holds the name in its enum, or as its const
-func namesProperty(schema *parser.Schema, name string, property *parser.Schema) bool {
+//   - propertyNames holds the name in its enum, or as its const, in the schema written
+//     there or in one that schema applies to the name (see [refDoc.anyInPlace])
+func (r *refDoc) namesProperty(schema *parser.Schema, name string, property *parser.Schema) bool {
 	if isPropertyRequired(name, schema.Required) {
 		return true
 	}
@@ -538,13 +540,12 @@ func namesProperty(schema *parser.Schema, name string, property *parser.Schema) 
 	if _, depends := schema.DependentSchemas[name]; depends {
 		return true
 	}
-	if names := schema.PropertyNames; names != nil {
+	return r.anyInPlace(schema.PropertyNames, func(names *parser.Schema) bool {
 		return containsValue(names.Enum, name) || names.Const != nil && equalutil.JSONEqual(names.Const, name)
-	}
-	return false
+	})
 }
 
-// namesAProperty reports whether a schema holds any of the keywords [namesProperty]
+// namesAProperty reports whether a schema holds any of the keywords [refDoc.namesProperty]
 // and [namesPosition] read, whatever the name or the position.
 func namesAProperty(schema *parser.Schema) bool {
 	_, tuple := schemautil.SchemaTuple(schema.Items)
@@ -593,7 +594,7 @@ func (d *Differ) anyBeside(s side, test func(*parser.Schema) bool) bool {
 }
 
 // anyBesideNaming is [Differ.anyBeside] for a test that holds only for a schema
-// [namesProperty] may hold for with the given name, where one is given.
+// [refDoc.namesProperty] may hold for with the given name, where one is given.
 func (d *Differ) anyBesideNaming(s side, name *string, test func(*parser.Schema) bool) bool {
 	doc := d.refsOf(s)
 	seen := make(map[*parser.Schema]bool)
@@ -650,7 +651,7 @@ func (d *Differ) anyBesideUses(s side, name *string, test func(*parser.Schema) b
 }
 
 // naming returns the schemas that write the given property name in a keyword
-// [namesProperty] reads. Those of anyName may name it by a pattern too.
+// [refDoc.namesProperty] reads. Those of anyName may name it by a pattern too.
 func (u *usesSchemas) naming(name string) []*parser.Schema {
 	if u.named == nil {
 		u.named = make(map[string][]*parser.Schema)

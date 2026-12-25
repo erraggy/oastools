@@ -702,7 +702,7 @@ The keyword counts wherever it applies to the same object: in the schema that ho
 - a `required` entry for the name
 - a `properties` entry for the name, or a `patternProperties` entry that may match it, unless it is written like the property's own schema
 - the name in `dependentRequired`, as a key or in a list, or as a key of `dependentSchemas`
-- the name in the `enum` of `propertyNames`, or as its `const`
+- the name in the `enum` of `propertyNames`, or as its `const`, written there or in a schema it leads to by `$ref`, `allOf` and the like
 
 Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
 
