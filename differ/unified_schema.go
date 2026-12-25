@@ -356,13 +356,18 @@ func (d *Differ) diffEnumUnified(source, target []any, path string, result *Diff
 
 // diffSchemaPropertiesUnified compares the properties of two schemas. In the ways a
 // readOnly or writeOnly property is not used, its schema is as good as one that
-// accepts nothing.
+// accepts nothing and its required entry holds for nothing. An entry both documents
+// have therefore takes effect where such a property is removed, and loses it where
+// one is defined.
 func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	if len(source.Properties) == 0 && len(target.Properties) == 0 {
 		return
 	}
 	at := d.at
 	defer func() { d.at = at }()
+	requiredByBoth := func(name string) bool {
+		return isPropertyRequired(name, source.Required) && isPropertyRequired(name, target.Required)
+	}
 
 	for name, sourceSchema := range source.Properties {
 		propPath := fmt.Sprintf("%s.properties.%s", path, name)
@@ -371,7 +376,11 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 			severity := SeverityWarning
 			if hidden != 0 {
 				d.at.hidden = at.hidden | everyWay&^hidden
-				severity = d.gradeImpact(d.propertyRemoved(name, parser.NewBoolSchema(false), source, target), SeverityWarning)
+				change := d.propertyRemoved(name, parser.NewBoolSchema(false), source, target)
+				if requiredByBoth(name) {
+					change.effect |= narrowed
+				}
+				severity = d.gradeImpact(change, SeverityWarning)
 			}
 			d.at.hidden = at.hidden | hidden
 			d.addChange(result, propPath, ChangeTypeRemoved, CategorySchema,
@@ -388,7 +397,11 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 			severity, hidden := SeverityInfo, d.targetRefs.unusedWays(targetSchema)
 			if hidden != 0 {
 				d.at.hidden = at.hidden | everyWay&^hidden
-				severity = d.gradeImpact(d.propertyAdded(name, parser.NewBoolSchema(false), source, target), SeverityInfo)
+				change := d.propertyAdded(name, parser.NewBoolSchema(false), source, target)
+				if requiredByBoth(name) {
+					change.effect |= widened
+				}
+				severity = d.gradeImpact(change, SeverityInfo)
 			}
 			d.at.hidden = at.hidden | hidden
 			d.addChange(result, fmt.Sprintf("%s.properties.%s", path, name), ChangeTypeAdded, CategorySchema,

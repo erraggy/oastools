@@ -225,6 +225,22 @@ func TestDiffGradesByDirection(t *testing.T) {
 			"added .properties.b", info, breaks, breaks},
 		{"writeOnly property removed from a closed object", `{additionalProperties: false, properties: {a: {}, b: {writeOnly: true}}}`, `{additionalProperties: false, properties: {a: {}}}`,
 			"removed .properties.b", breaks, warning, breaks},
+		// The required entry of a hidden property holds for nothing, so removing the
+		// property puts it into effect and defining one takes it out of effect.
+		{"required readOnly property removed", `{required: [b], properties: {a: {}, b: {readOnly: true}}}`, `{required: [b], properties: {a: {}}}`,
+			"removed .properties.b", breaks, breaks, breaks},
+		{"readOnly property removed that was not required", `{required: [a], properties: {a: {}, b: {readOnly: true}}}`, `{required: [a], properties: {a: {}}}`,
+			"removed .properties.b", warning, warning, warning},
+		{"writeOnly property defined that was required", `{required: [b], properties: {a: {}}}`, `{required: [b], properties: {a: {}, b: {writeOnly: true}}}`,
+			"added .properties.b", info, breaks, breaks},
+		{"writeOnly property defined that was not required", `{required: [a], properties: {a: {}}}`, `{required: [a], properties: {a: {}, b: {writeOnly: true}}}`,
+			"added .properties.b", info, info, info},
+		{"readOnly property defined that was required of a closed object", `{required: [b], additionalProperties: false, properties: {a: {}}}`,
+			`{required: [b], additionalProperties: false, properties: {a: {}, b: {readOnly: true}}}`, "added .properties.b", info, breaks, breaks},
+		{"readOnly property defined that was required under a not", `{not: {required: [b], properties: {a: {}}}}`, `{not: {required: [b], properties: {a: {}, b: {readOnly: true}}}}`,
+			"added .not.properties.b", breaks, info, breaks},
+		{"required writeOnly property removed under a not", `{not: {required: [b], properties: {a: {}, b: {writeOnly: true}}}}`, `{not: {required: [b], properties: {a: {}}}}`,
+			"removed .not.properties.b", breaks, breaks, breaks},
 		{"readOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {readOnly: true}}}}`, "added .not.properties.b", info, info, info},
 		{"writeOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, breaks, breaks},
 		{"property removed that a pattern asks the same of", `{properties: {a: {}, b: {type: integer}}, patternProperties: {b: {type: integer}}}`,
@@ -1541,6 +1557,24 @@ func TestDiffAddedPropertyThatIsRequired(t *testing.T) {
 	for use, want := range map[string][]string{"sent": {"warning", "error"}, "received": {"info", "info"}, "": {"warning", "error"}} {
 		assert.Equal(t, []string{want[0] + " added document.components.schemas.S.properties.n", want[1] + " added document.components.schemas.S.required[n]"},
 			gradedSummaries(diffCaseSpecs(t, useDoc(`{type: object}`, use), useDoc(`{type: object, properties: {n: {}}, required: [n]}`, use))), use)
+	}
+}
+
+// A property that leaves or enters together with its required entry is graded apart
+// from the entry, which is a change of its own.
+func TestDiffHiddenPropertyWithItsRequiredEntry(t *testing.T) {
+	const plain, required = `{properties: {a: {}}}`, `{required: [b], properties: {a: {}}}`
+	const at = " document.components.schemas.S"
+	for _, tt := range []struct {
+		source, target, use string
+		want                []string
+	}{
+		{`{required: [b], properties: {a: {}, b: {readOnly: true}}}`, plain, "sent", []string{"warning removed" + at + ".properties.b", "info removed" + at + ".required[b]"}},
+		{`{properties: {a: {}, b: {readOnly: true}}}`, required, "sent", []string{"warning removed" + at + ".properties.b", "error added" + at + ".required[b]"}},
+		{plain, `{required: [b], properties: {a: {}, b: {writeOnly: true}}}`, "received", []string{"info added" + at + ".properties.b", "info added" + at + ".required[b]"}},
+		{required, `{properties: {a: {}, b: {writeOnly: true}}}`, "received", []string{"info added" + at + ".properties.b", "error removed" + at + ".required[b]"}},
+	} {
+		assert.Equal(t, tt.want, gradedSummaries(diffCaseSpecs(t, useDoc(tt.source, tt.use), useDoc(tt.target, tt.use))))
 	}
 }
 

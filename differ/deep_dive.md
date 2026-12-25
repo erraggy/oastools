@@ -634,6 +634,15 @@ Where the differ does not work out whether a schema accepts more or less, the ch
 
 `readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response. Defining a `readOnly` property in an open object is an ERROR in a request for the same reason: a client could send anything under that name, and is told not to now. Removing a `writeOnly` one from an open object is an ERROR in a response, where anything can arrive under a name that was not sent before.
 
+A name that stays in `required` while its `readOnly` property leaves `properties` is asked for in a request from then on, so this is an ERROR in a request. Defining a `writeOnly` property under a name that `required` already lists is an ERROR in a response for the reverse reason: a client can miss a field it was promised.
+
+```yaml
+type: object
+required: [id]
+properties:
+  id: {type: string, readOnly: true}   # removed
+```
+
 #### Properties and elements defined on one side only
 
 A property that leaves `properties` can still be sent, and one that enters it could have been received before, holding whatever the rest of the schema asks of a name it does not define. So its schema is compared with that rest, read from the target for a removal and from the source for an addition:
