@@ -45,7 +45,7 @@ func (b *baseCodeGenerator) reportSelfTypes(kept []schemaEntry, skipped []string
 		for i, ref := range refs {
 			name, ok := skippedRefs[ref]
 			target := targets[holder][i]
-			if !ok || target != toTypeName(name) || cycles[target] != cycles[holder] {
+			if !ok || cycles[target] != cycles[holder] {
 				continue
 			}
 			if through[target] == nil {
