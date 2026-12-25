@@ -339,8 +339,9 @@ func (d *Differ) diffResponsesUnified(source, target *parser.Responses, path str
 	for code, sourceResp := range source.Codes {
 		targetResp, exists := target.Codes[code]
 		if !exists {
-			// Severity depends on whether this is a success code
-			severity := SeverityWarning
+			// A client that answers a webhook can no longer send it. One that receives
+			// it gets nothing it was not told of, but may wait for a success code.
+			severity := d.grade(narrowed, SeverityError, SeverityWarning)
 			if d.Mode == ModeBreaking && isSuccessCode(code) {
 				severity = SeverityError
 			}

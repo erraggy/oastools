@@ -449,7 +449,7 @@ func (d *Differ) takesUndefined(property *parser.Schema, s side, schema *parser.
 		takesAll = takesAll && takes
 	}
 	if !takesAll {
-		return accepted(property) == acceptedAll
+		return false
 	}
 	return d.takesLeftover(property, d.leftover(s, properties, schema), s, func(other *parser.Schema, evaluates bool) bool {
 		return mayNameProperty(other, name, evaluates)

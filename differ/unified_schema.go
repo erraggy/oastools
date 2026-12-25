@@ -354,7 +354,9 @@ func (d *Differ) diffEnumUnified(source, target []any, path string, result *Diff
 	}
 }
 
-// diffSchemaPropertiesUnified compares the properties of two schemas
+// diffSchemaPropertiesUnified compares the properties of two schemas. In the ways a
+// readOnly or writeOnly property is not used, its schema is as good as one that
+// accepts nothing.
 func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	if len(source.Properties) == 0 && len(target.Properties) == 0 {
 		return
@@ -366,9 +368,14 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 		propPath := fmt.Sprintf("%s.properties.%s", path, name)
 		hidden := d.sourceRefs.unusedWays(sourceSchema)
 		if targetSchema, exists := target.Properties[name]; !exists {
+			severity := SeverityWarning
+			if hidden != 0 {
+				d.at.hidden = at.hidden | everyWay&^hidden
+				severity = d.gradeImpact(d.propertyRemoved(name, parser.NewBoolSchema(false), source, target), SeverityWarning)
+			}
 			d.at.hidden = at.hidden | hidden
 			d.addChange(result, propPath, ChangeTypeRemoved, CategorySchema,
-				d.propertyRemovedSeverity(name, source, target), sourceSchema, nil, fmt.Sprintf("property %q removed", name))
+				graver(severity, d.propertyRemovedSeverity(name, source, target)), sourceSchema, nil, fmt.Sprintf("property %q removed", name))
 		} else {
 			// Property exists in both - recursive comparison
 			d.at.hidden = at.hidden | hidden&d.targetRefs.unusedWays(targetSchema)
@@ -378,9 +385,14 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 
 	for name, targetSchema := range target.Properties {
 		if _, exists := source.Properties[name]; !exists {
-			d.at.hidden = at.hidden | d.targetRefs.unusedWays(targetSchema)
+			severity, hidden := SeverityInfo, d.targetRefs.unusedWays(targetSchema)
+			if hidden != 0 {
+				d.at.hidden = at.hidden | everyWay&^hidden
+				severity = d.gradeImpact(d.propertyAdded(name, parser.NewBoolSchema(false), source, target), SeverityInfo)
+			}
+			d.at.hidden = at.hidden | hidden
 			d.addChange(result, fmt.Sprintf("%s.properties.%s", path, name), ChangeTypeAdded, CategorySchema,
-				d.propertyAddedSeverity(name, source, target), nil, targetSchema, fmt.Sprintf("property %q added", name))
+				graver(severity, d.propertyAddedSeverity(name, source, target)), nil, targetSchema, fmt.Sprintf("property %q added", name))
 		}
 	}
 }
@@ -394,11 +406,16 @@ func (d *Differ) propertyRemovedSeverity(name string, source, target *parser.Sch
 	if isPropertyRequired(name, source.Required) {
 		severity = d.grade(widened, SeverityError, SeverityWarning)
 	}
-	change := d.undefinedRefuses(inTarget, target, name, source.Properties[name], source, narrowed)
-	if !d.takesUndefined(source.Properties[name], inTarget, target, name) {
+	return graver(severity, d.gradeImpact(d.propertyRemoved(name, source.Properties[name], source, target), SeverityWarning))
+}
+
+// propertyRemoved returns the impact of removing a property with the given schema.
+func (d *Differ) propertyRemoved(name string, property, source, target *parser.Schema) impact {
+	change := d.undefinedRefuses(inTarget, target, name, property, source, narrowed)
+	if !d.takesUndefined(property, inTarget, target, name) {
 		change.effect |= widened
 	}
-	return graver(severity, d.gradeImpact(change, SeverityWarning))
+	return change
 }
 
 // propertyAddedSeverity grades the definition of a property. A client that receives
@@ -411,11 +428,16 @@ func (d *Differ) propertyAddedSeverity(name string, source, target *parser.Schem
 	if isPropertyRequired(name, target.Required) && !isPropertyRequired(name, source.Required) {
 		severity = d.grade(narrowed, SeverityWarning, SeverityInfo)
 	}
-	change := d.undefinedRefuses(inSource, source, name, target.Properties[name], target, widened)
-	if !d.takesUndefined(target.Properties[name], inSource, source, name) {
+	return graver(severity, d.gradeImpact(d.propertyAdded(name, target.Properties[name], source, target), SeverityInfo))
+}
+
+// propertyAdded returns the impact of adding a property with the given schema.
+func (d *Differ) propertyAdded(name string, property, source, target *parser.Schema) impact {
+	change := d.undefinedRefuses(inSource, source, name, property, target, widened)
+	if !d.takesUndefined(property, inSource, source, name) {
 		change.effect |= narrowed
 	}
-	return graver(severity, d.gradeImpact(change, SeverityInfo))
+	return change
 }
 
 // diffSchemaTupleUnified compares two OAS 2.0 tuple-form values element by

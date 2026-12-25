@@ -28,14 +28,14 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 
 - Removed operations (removing `GET`, `POST`, `DELETE`, etc. from an existing path)
 - Removed required request parameters, including moving one to another location (`query` → `header`)
-- Removed success response codes (`200`, `201`, etc.) or the default response
+- Removed success response codes (`200`, `201`, etc.) or the default response, or any response code of a webhook
 - Removed a required request body
 - Added required parameters or request bodies
 - Made an existing optional parameter or request body required
 - Changed types to unrelated ones (`string` → `integer`, single value → array)
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
 - Removed a property from a response, or a required response header
-- Added a property to a request whose schema was open, so that a client could send anything under its name
+- Added a property to a request whose schema was open, so that a client could send anything under its name (a `readOnly` property too)
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
@@ -64,7 +64,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Deprecated operations
 - Removed optional parameters
 - Removed an optional request body
-- Removed error response codes, optional response headers or links
+- Removed error response codes of an operation in `paths`, optional response headers or links
 - Removed a reusable parameter, request body, response, header, link, path item or media type definition
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`

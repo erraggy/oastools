@@ -630,7 +630,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 
 Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on: an annotation or a definition nothing applies by itself.
 
-`readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response.
+`readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response. Defining a `readOnly` property in an open object is an ERROR in a request for the same reason: a client could send anything under that name, and is told not to now. Removing a `writeOnly` one from an open object is an ERROR in a response, where anything can arrive under a name that was not sent before.
 
 #### Properties and elements defined on one side only
 
@@ -675,7 +675,7 @@ Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` o
 
 In a webhook or a callback the API makes the request and the client answers it, so the two are the other way round. A callback of a webhook is turned round twice.
 
-The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
+The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. A response code removed from a webhook is an ERROR for that reason too, an error code as well. The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
 
 A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. An `allOf` that names a discriminated schema can hold any of these too, as in `allOf: [{$ref: "#/components/schemas/Pet"}]` with a `description` beside it, except in a component that adds a keyword of its own to `Pet`: that is one of them itself. A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
 
@@ -714,7 +714,7 @@ A value has to match one entry of `oneOf` and no other, so an entry that shares 
 
 - their types differ (`string` and `integer`)
 - their `enum` or `const` values do
-- both take only objects, and one requires a property that the other does not allow, or allows only values this list tells apart. The property can be a `kind` with a `const` of its own in each
+- both take only objects, and one requires a property that the other does not allow, or allows only values this list tells apart. The property can be a `kind` with a `const` of its own in each. A `readOnly` or `writeOnly` one does not count, since it can be left out one way
 
 Entries under `allOf` and behind a `$ref` count as part of the schema. Among entries that may overlap, one added or removed is an ERROR in a request and in a response, and so is any change inside one. A request with `3` was accepted here, and matches both entries now:
 

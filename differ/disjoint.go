@@ -106,6 +106,9 @@ func (r *refDoc) shapeOf(schema *parser.Schema) *shape {
 	}
 	s := &shape{types: anyType}
 	r.addPart(s, schema, make(map[*parser.Schema]bool))
+	if len(s.required) > 0 {
+		s.required = r.alwaysRequired(schema, s.required)
+	}
 	if r.shapes == nil {
 		r.shapes = make(map[*parser.Schema]*shape)
 	}
@@ -149,14 +152,25 @@ func (r *refDoc) addPart(s *shape, schema *parser.Schema, seen map[*parser.Schem
 	}
 	s.types &= types
 
-	for _, name := range schema.Required {
-		if r.unusedWays(schema.Properties[name]) == 0 {
-			s.required = append(s.required, name)
-		}
-	}
+	s.required = append(s.required, schema.Required...)
 	for _, entry := range schema.AllOf {
 		r.addPart(s, entry, seen)
 	}
+}
+
+// alwaysRequired returns the required names of a schema but for those of a property
+// that it, or a schema applied with it, says is readOnly or writeOnly.
+func (r *refDoc) alwaysRequired(schema *parser.Schema, names []string) []string {
+	left := make(map[string]bool)
+	if r.anyInPlace(schema, func(part *parser.Schema) bool {
+		for name, property := range part.Properties {
+			left[name] = left[name] || r.unusedWays(property) != 0
+		}
+		return false
+	}) {
+		return nil // a reference that is not followed may say so of any
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return left[name] })
 }
 
 // disjoint reports whether two schemas are known to accept no value both do: their

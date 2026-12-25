@@ -54,6 +54,12 @@ func TestDisjoint(t *testing.T) {
 		{"one that only one requires", `{type: object, required: [k], properties: {k: {const: a}}}`, `{type: object, properties: {k: {const: b}}}`, true},
 		{"one that neither requires", `{type: object, properties: {k: {const: a}}}`, `{type: object, properties: {k: {const: b}}}`, false},
 		{"one that can be left out of requests", `{type: object, required: [k], properties: {k: {readOnly: true, const: a}}}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that an allOf entry says can be left out of requests", `{type: object, required: [k], allOf: [{properties: {k: {readOnly: true, const: a}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that only the first allOf entry says can be", `{type: object, required: [k], allOf: [{properties: {k: {readOnly: true}}}, {properties: {k: {const: a}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that a schema beside a $ref says can be", `{$ref: "#/components/schemas/ReadOnly", type: object, required: [k]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that an anyOf entry says can be", `{type: object, required: [k], properties: {k: {const: a}}, anyOf: [{properties: {k: {readOnly: true}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one beside another that can be", `{type: object, required: [k, o], properties: {k: {const: a}, o: {readOnly: true}}}`, `{type: object, properties: {k: {const: b}}}`, true},
+		{"one that a schema that is not there may say so of", `{type: object, required: [k], properties: {k: {const: a}}, anyOf: [{$ref: "#/components/schemas/Gone"}]}`, `{type: object, properties: {k: {const: b}}}`, false},
 		{"one only objects have to have", `{required: [k], properties: {k: {const: a}}}`, `{properties: {k: {const: b}}}`, false},
 		{"one that one side has no type for", `{required: [k], properties: {k: {const: a}}}`, `{type: object, properties: {k: {const: b}}}`, true},
 		{"one with overlapping values", `{type: object, required: [k], properties: {k: {type: string}}}`, `{type: object, required: [k], properties: {k: {const: b}}}`, false},
@@ -79,6 +85,7 @@ func TestDisjoint(t *testing.T) {
     B: `+tt.b+`
     Text: {type: string}
     Any: {title: t}
+    ReadOnly: {properties: {k: {readOnly: true, const: a}}}
     LoopA: {type: object, required: [n], properties: {n: {$ref: "#/components/schemas/LoopA"}}, allOf: [{$ref: "#/components/schemas/LoopA"}]}
     LoopB: {type: object, required: [n], properties: {n: {$ref: "#/components/schemas/LoopB"}}}
 `)
