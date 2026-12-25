@@ -115,7 +115,13 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	d.diffSchemaAdditionalPropertiesUnified(source, target, path, visited, result)
 	d.diffSchemaAdditionalItemsUnified(source, target, path, visited, result)
 	d.diffSchemaMapUnified(source.PatternProperties, target.PatternProperties, path,
-		"patternProperties", "patternProperty", always(SeverityWarning), always(SeverityWarning), d.diffSchemaRecursiveUnified, visited, result)
+		"patternProperties", "patternProperty",
+		func(pattern string, entry *parser.Schema) Severity {
+			return d.gradeImpact(d.patternImpact(inTarget, target, pattern, entry).opposite(), SeverityWarning)
+		},
+		func(pattern string, entry *parser.Schema) Severity {
+			return d.gradeImpact(d.patternImpact(inSource, source, pattern, entry), SeverityWarning)
+		}, d.diffSchemaRecursiveUnified, visited, result)
 	// A $defs entry constrains nothing until something refers to it, so it is
 	// graded as a reusable parameter or response is.
 	d.diffSchemaMapUnified(source.Defs, target.Defs, path,
@@ -174,7 +180,7 @@ func (d *Differ) diffSchemaTypeUnified(source, target *parser.Schema, path strin
 
 	if source.Format != target.Format {
 		d.addChange(result, path+".format", ChangeTypeModified, CategorySchema,
-			SeverityWarning, source.Format, target.Format, "schema format changed")
+			d.grade(formatEffect(source.Format, target.Format), SeverityError, SeverityWarning), source.Format, target.Format, "schema format changed")
 	}
 }
 
@@ -213,16 +219,8 @@ func (d *Differ) diffSchemaStringConstraintsUnified(source, target *parser.Schem
 
 	// Pattern
 	if source.Pattern != target.Pattern {
-		// Whether one pattern matches more than another is not worked out.
-		var change effect
-		switch {
-		case source.Pattern == "":
-			change = narrowed
-		case target.Pattern == "":
-			change = widened
-		}
 		d.addChange(result, path+".pattern", ChangeTypeModified, CategorySchema,
-			d.grade(change, SeverityError, SeverityWarning), source.Pattern, target.Pattern, "pattern constraint changed")
+			d.grade(replacedEffect(source.Pattern, target.Pattern), SeverityError, SeverityWarning), source.Pattern, target.Pattern, "pattern constraint changed")
 	}
 }
 
@@ -287,17 +285,18 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 			d.grade(requiredEffect(source.Nullable), SeverityError, SeverityWarning), source.Nullable, target.Nullable, "nullable changed")
 	}
 
-	// ReadOnly and WriteOnly decide which messages carry the property. The
-	// specification only advises leaving it out of the other, so what a change
-	// refuses or lets through is not known.
+	// A readOnly property should not be sent, and its required entry holds only for
+	// what is received. So either change can refuse a request, for holding the
+	// property or for leaving it out, and neither changes a response. With writeOnly
+	// it is the other way round.
 	if source.ReadOnly != target.ReadOnly {
 		d.addChange(result, path+".readOnly", ChangeTypeModified, CategorySchema,
-			SeverityWarning, source.ReadOnly, target.ReadOnly, "readOnly changed")
+			d.gradeWhere(sent|sentNegated), source.ReadOnly, target.ReadOnly, "readOnly changed")
 	}
 
 	if source.WriteOnly != target.WriteOnly {
 		d.addChange(result, path+".writeOnly", ChangeTypeModified, CategorySchema,
-			SeverityWarning, source.WriteOnly, target.WriteOnly, "writeOnly changed")
+			d.gradeWhere(received|receivedNegated), source.WriteOnly, target.WriteOnly, "writeOnly changed")
 	}
 
 	// Deprecated
@@ -465,12 +464,12 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	}
 	if sourceType == schemaOrBoolUnknown {
 		d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-			SeverityWarning, source, nil, "items holds an unrecognized value in source")
+			d.grade(unknown, SeverityError, SeverityWarning), source, nil, "items holds an unrecognized value in source")
 		return
 	}
 	if targetType == schemaOrBoolUnknown {
 		d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-			SeverityWarning, nil, target, "items holds an unrecognized value in target")
+			d.grade(unknown, SeverityError, SeverityWarning), nil, target, "items holds an unrecognized value in target")
 		return
 	}
 
@@ -547,12 +546,12 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKi
 	}
 	if sourceType == schemaOrBoolUnknown {
 		d.addChange(result, addPropsPath, ChangeTypeModified, CategorySchema,
-			SeverityWarning, source, nil, fmt.Sprintf("%s holds an unrecognized value in source", fieldName))
+			d.grade(unknown, SeverityError, SeverityWarning), source, nil, fmt.Sprintf("%s holds an unrecognized value in source", fieldName))
 		return
 	}
 	if targetType == schemaOrBoolUnknown {
 		d.addChange(result, addPropsPath, ChangeTypeModified, CategorySchema,
-			SeverityWarning, nil, target, fmt.Sprintf("%s holds an unrecognized value in target", fieldName))
+			d.grade(unknown, SeverityError, SeverityWarning), nil, target, fmt.Sprintf("%s holds an unrecognized value in target", fieldName))
 		return
 	}
 

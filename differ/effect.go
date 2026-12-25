@@ -21,6 +21,49 @@ func requiredEffect(required bool) effect {
 	return widened
 }
 
+// formatEffect returns the effect of a changed `format`. Of the formats the
+// specification defines, int64 and double take every value of int32 and float, and
+// password asks nothing. How any other two relate is not known.
+func formatEffect(before, after string) effect {
+	asks := func(format string) string {
+		if format == "password" {
+			return ""
+		}
+		return format
+	}
+	before, after = asks(before), asks(after)
+	wider := func(format string) string {
+		switch format {
+		case "int32":
+			return "int64"
+		case "float":
+			return "double"
+		}
+		return ""
+	}
+	switch {
+	case before == after:
+		return 0
+	case before == "" || wider(after) == before:
+		return narrowed
+	case after == "" || wider(before) == after:
+		return widened
+	}
+	return unknown
+}
+
+// replacedEffect returns the effect of replacing the value of a keyword that
+// limits a value whenever it is written, and that no two values are compared for.
+func replacedEffect(before, after string) effect {
+	switch {
+	case before == "":
+		return narrowed
+	case after == "":
+		return widened
+	}
+	return unknown
+}
+
 // limitEffect returns the effect of a limit moving. An upper limit accepts less
 // when it is lowered, and a lower one when it is raised.
 func limitEffect[T int | float64](before, after T, upper bool) effect {
@@ -45,7 +88,7 @@ func multipleOfEffect(before, after float64) effect {
 	case divides(after, before):
 		return widened
 	}
-	return narrowed | widened
+	return unknown
 }
 
 // typeEffect returns the effect of a changed `type`. No type allows every one,
@@ -55,7 +98,7 @@ func typeEffect(before, after any) effect {
 	was, wasNamed := schemautil.TypeNames(before)
 	is, isNamed := schemautil.TypeNames(after)
 	if !wasNamed && before != nil || !isNamed && after != nil {
-		return narrowed | widened
+		return unknown
 	}
 	allows := func(types, others []string) bool {
 		if len(types) == 0 || len(others) == 0 {
@@ -71,7 +114,7 @@ func typeEffect(before, after any) effect {
 	case addsNone && !keepsAll:
 		return narrowed
 	}
-	return narrowed | widened
+	return unknown
 }
 
 // acceptedEffect returns the effect of replacing one value of a schema-or-bool
@@ -85,9 +128,19 @@ func acceptedEffect(before, after any) effect {
 	case is > was:
 		return widened
 	case was == acceptedSome:
-		return narrowed | widened
+		return unknown
 	}
 	return 0
+}
+
+// schemaBesideEffect returns the effect of a parameter or header gaining or losing
+// its schema. The side without one can describe its values by content, which a schema
+// is not compared with.
+func schemaBesideEffect(before, after *parser.Schema, content bool) effect {
+	if content {
+		return unknown
+	}
+	return acceptedEffect(before, after)
 }
 
 const (
@@ -136,6 +189,9 @@ func coversAll(general, other any) bool {
 // names. rule is nil where that is nothing.
 type leftover struct {
 	rule any
+	// by is the schema whose unevaluated keyword the rule is, if it is one. It does
+	// not apply to what a schema around or beside this one names.
+	by *parser.Schema
 	// closed holds the ways in which a keyword governs them that is known only to
 	// refuse something.
 	closed direction
@@ -167,7 +223,7 @@ func (d *Differ) leftover(s side, kind leftoverKind, schema *parser.Schema) left
 // document, on the schema at d.at or around it, asks of what is left over there.
 func (d *Differ) unevaluated(s side, kind leftoverKind) leftover {
 	if by := d.at.scopes[s][kind].by; by != nil {
-		return leftover{rule: unevaluated(by, kind)}
+		return leftover{rule: unevaluated(by, kind), by: by}
 	}
 	return leftover{closed: d.closedWays(s, kind)}
 }
@@ -183,6 +239,20 @@ func (l leftover) refuses(value any, e effect) impact {
 		return impact{}
 	}
 	return impact{closed: l.closed, inClosed: e}
+}
+
+// takesLeftover reports whether a schema is known to accept whatever one document
+// accepted among leftovers of a kind, given what those are asked.
+func (d *Differ) takesLeftover(value any, rest leftover, s side, kind leftoverKind) bool {
+	if accepted(value) == acceptedAll {
+		return true
+	}
+	if !coversAll(value, rest.rule) {
+		return false
+	}
+	return rest.by == nil || !d.refsOf(s).anyInPlace(rest.by, func(schema *parser.Schema) bool {
+		return mayName(schema, kind, schema == rest.by)
+	})
 }
 
 // takeover returns the impact of replacing one value of a keyword that governs
@@ -218,20 +288,17 @@ func (d *Differ) entryImpact(without side, change effect, entries []*parser.Sche
 	if d.Mode != ModeBreaking {
 		return out
 	}
-	doc := &d.targetRefs
-	if without == inTarget {
-		doc = &d.sourceRefs
-	}
+	doc := d.refsOf(without.other())
 	for kind := range leftoverKinds {
 		if !slices.ContainsFunc(entries, func(entry *parser.Schema) bool { return doc.names(entry, kind) }) {
 			continue
 		}
 		rest := d.unevaluated(without, kind)
 		if rest.rule != nil {
-			out.effect = narrowed | widened
+			out.effect = unknown
 		}
 		out.closed |= rest.closed
-		out.inClosed = narrowed | widened
+		out.inClosed = unknown
 	}
 	return out
 }
@@ -240,15 +307,63 @@ func (d *Differ) entryImpact(without side, change effect, entries []*parser.Sche
 // element, by its name or place, so that an unevaluated keyword around the schema
 // does not apply to it.
 func (r *refDoc) names(schema *parser.Schema, kind leftoverKind) bool {
-	return r.anyInPlace(schema, func(s *parser.Schema) bool {
-		if ownRest(s, kind) != nil || unevaluated(s, kind) != nil {
-			return true
+	return r.anyInPlace(schema, func(s *parser.Schema) bool { return mayName(s, kind, false) })
+}
+
+// mayName reports whether the keywords of one schema say something about a
+// property or an element. evaluates says to leave out its unevaluated keyword.
+func mayName(s *parser.Schema, kind leftoverKind, evaluates bool) bool {
+	if ownRest(s, kind) != nil || !evaluates && unevaluated(s, kind) != nil {
+		return true
+	}
+	if kind == items {
+		return s.Items != nil || len(s.PrefixItems) > 0 || s.Contains != nil
+	}
+	return len(s.Properties) > 0 || len(s.PatternProperties) > 0
+}
+
+// patternImpact returns the impact of adding an entry to the patternProperties of
+// a schema of one document. A name it matches is no longer left over, and one that
+// properties or another pattern names has to satisfy the entry too.
+func (d *Differ) patternImpact(s side, schema *parser.Schema, pattern string, entry *parser.Schema) impact {
+	rest := d.leftover(s, properties, schema)
+	change := rest.refuses(entry, widened)
+	takes := d.takesLeftover(entry, rest, s, properties)
+	for name, property := range schema.Properties {
+		if matches, known := plainPatternMatches(pattern, name); matches || !known {
+			takes = takes && coversAll(entry, property)
 		}
-		if kind == items {
-			return s.Items != nil || len(s.PrefixItems) > 0 || s.Contains != nil
-		}
-		return len(s.Properties) > 0 || len(s.PatternProperties) > 0
-	})
+	}
+	for _, rule := range schema.PatternProperties {
+		takes = takes && coversAll(entry, rule)
+	}
+	if !takes {
+		change.effect |= narrowed
+	}
+	return change
+}
+
+// conditionImpact returns the impact of adding an if, with the then and else
+// beside it. Without either it asks nothing of a value.
+func (d *Differ) conditionImpact(without side, condition, then, otherwise *parser.Schema) impact {
+	change := d.entryImpact(without, narrowed, []*parser.Schema{condition, then, otherwise})
+	if accepted(then) == acceptedAll && accepted(otherwise) == acceptedAll {
+		change.effect &^= narrowed
+	}
+	return change
+}
+
+// branchImpact returns the impact of adding a then or an else, which without an if
+// has no effect.
+func (d *Differ) branchImpact(without side, condition, branch *parser.Schema) impact {
+	if condition == nil {
+		return impact{}
+	}
+	change := d.entryImpact(without, narrowed, []*parser.Schema{branch})
+	if accepted(branch) == acceptedAll {
+		change.effect &^= narrowed
+	}
+	return change
 }
 
 // anyInPlace reports whether test holds for a schema or for one it applies to the

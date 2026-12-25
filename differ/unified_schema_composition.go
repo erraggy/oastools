@@ -35,14 +35,14 @@ func (d *Differ) diffSchemaOneOfUnified(source, target []*parser.Schema, path st
 		func(i int) Severity {
 			change := d.alternativeRemoved(source[i], target)
 			if d.Mode == ModeBreaking && len(target) > 0 && d.sourceRefs.overlaps(source, i) {
-				change.effect = narrowed | widened
+				change.effect = unknown
 			}
 			return d.gradeImpact(change, SeverityWarning)
 		},
 		func(i int) Severity {
 			change := d.alternativeAdded(source, target[i])
 			if d.Mode == ModeBreaking && len(source) > 0 && d.targetRefs.overlaps(target, i) {
-				change.effect = narrowed | widened
+				change.effect = unknown
 			}
 			return d.gradeImpact(change, SeverityWarning)
 		},
@@ -220,19 +220,17 @@ func (d *Differ) diffSchemaNotUnified(source, target *parser.Schema, path string
 	d.at = at
 }
 
-// diffSchemaConditionalUnified compares conditional schemas (if/then/else). What
-// adding or removing one does depends on the others, so it is not graded by the
-// direction.
+// diffSchemaConditionalUnified compares conditional schemas (if/then/else).
 func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, targetIf, targetThen, targetElse *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	// Compare if condition
 	if sourceIf != nil || targetIf != nil {
 		ifPath := path + ".if"
 		if sourceIf == nil {
 			d.addChange(result, ifPath, ChangeTypeAdded, CategorySchema,
-				SeverityWarning, nil, targetIf, "conditional if schema added")
+				d.gradeImpact(d.conditionImpact(inSource, targetIf, targetThen, targetElse), SeverityWarning), nil, targetIf, "conditional if schema added")
 		} else if targetIf == nil {
 			d.addChange(result, ifPath, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, sourceIf, nil, "conditional if schema removed")
+				d.gradeImpact(d.conditionImpact(inTarget, sourceIf, sourceThen, sourceElse).opposite(), SeverityWarning), sourceIf, nil, "conditional if schema removed")
 		} else {
 			at := d.at
 			d.at.mixed = true
@@ -246,10 +244,10 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 		thenPath := path + ".then"
 		if sourceThen == nil {
 			d.addChange(result, thenPath, ChangeTypeAdded, CategorySchema,
-				SeverityWarning, nil, targetThen, "conditional then schema added")
+				d.gradeImpact(d.branchImpact(inSource, targetIf, targetThen), SeverityWarning), nil, targetThen, "conditional then schema added")
 		} else if targetThen == nil {
 			d.addChange(result, thenPath, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, sourceThen, nil, "conditional then schema removed")
+				d.gradeImpact(d.branchImpact(inTarget, sourceIf, sourceThen).opposite(), SeverityWarning), sourceThen, nil, "conditional then schema removed")
 		} else {
 			d.diffSchemaInPlaceUnified(sourceThen, targetThen, thenPath, visited, result)
 		}
@@ -260,10 +258,10 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 		elsePath := path + ".else"
 		if sourceElse == nil {
 			d.addChange(result, elsePath, ChangeTypeAdded, CategorySchema,
-				SeverityWarning, nil, targetElse, "conditional else schema added")
+				d.gradeImpact(d.branchImpact(inSource, targetIf, targetElse), SeverityWarning), nil, targetElse, "conditional else schema added")
 		} else if targetElse == nil {
 			d.addChange(result, elsePath, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, sourceElse, nil, "conditional else schema removed")
+				d.gradeImpact(d.branchImpact(inTarget, sourceIf, sourceElse).opposite(), SeverityWarning), sourceElse, nil, "conditional else schema removed")
 		} else {
 			d.diffSchemaInPlaceUnified(sourceElse, targetElse, elsePath, visited, result)
 		}
@@ -296,12 +294,12 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, kind leftoverK
 	}
 	if sourceType == schemaOrBoolUnknown {
 		d.addChange(result, fieldPath, ChangeTypeModified, CategorySchema,
-			SeverityWarning, source, nil, fmt.Sprintf("%s holds an unrecognized value in source", fieldName))
+			d.grade(unknown, SeverityError, SeverityWarning), source, nil, fmt.Sprintf("%s holds an unrecognized value in source", fieldName))
 		return
 	}
 	if targetType == schemaOrBoolUnknown {
 		d.addChange(result, fieldPath, ChangeTypeModified, CategorySchema,
-			SeverityWarning, nil, target, fmt.Sprintf("%s holds an unrecognized value in target", fieldName))
+			d.grade(unknown, SeverityError, SeverityWarning), nil, target, fmt.Sprintf("%s holds an unrecognized value in target", fieldName))
 		return
 	}
 
@@ -350,19 +348,21 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, kind leftoverK
 	}
 }
 
-// diffSchemaContentFieldsUnified compares content keywords (JSON Schema 2020-12)
+// diffSchemaContentFieldsUnified compares content keywords (JSON Schema 2020-12).
+// They say what a string holds: a validator need not check it, and a client still
+// decodes it as they say.
 func (d *Differ) diffSchemaContentFieldsUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	// ContentEncoding
 	if source.ContentEncoding != target.ContentEncoding {
 		if source.ContentEncoding == "" {
 			d.addChange(result, path+".contentEncoding", ChangeTypeAdded, CategorySchema,
-				SeverityInfo, nil, target.ContentEncoding, "contentEncoding added")
+				d.grade(narrowed, SeverityError, SeverityInfo), nil, target.ContentEncoding, "contentEncoding added")
 		} else if target.ContentEncoding == "" {
 			d.addChange(result, path+".contentEncoding", ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, source.ContentEncoding, nil, "contentEncoding removed")
+				d.grade(widened, SeverityError, SeverityWarning), source.ContentEncoding, nil, "contentEncoding removed")
 		} else {
 			d.addChange(result, path+".contentEncoding", ChangeTypeModified, CategorySchema,
-				SeverityWarning, source.ContentEncoding, target.ContentEncoding,
+				d.grade(unknown, SeverityError, SeverityWarning), source.ContentEncoding, target.ContentEncoding,
 				fmt.Sprintf("contentEncoding changed from %q to %q", source.ContentEncoding, target.ContentEncoding))
 		}
 	}
@@ -371,13 +371,13 @@ func (d *Differ) diffSchemaContentFieldsUnified(source, target *parser.Schema, p
 	if source.ContentMediaType != target.ContentMediaType {
 		if source.ContentMediaType == "" {
 			d.addChange(result, path+".contentMediaType", ChangeTypeAdded, CategorySchema,
-				SeverityInfo, nil, target.ContentMediaType, "contentMediaType added")
+				d.grade(narrowed, SeverityError, SeverityInfo), nil, target.ContentMediaType, "contentMediaType added")
 		} else if target.ContentMediaType == "" {
 			d.addChange(result, path+".contentMediaType", ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, source.ContentMediaType, nil, "contentMediaType removed")
+				d.grade(widened, SeverityError, SeverityWarning), source.ContentMediaType, nil, "contentMediaType removed")
 		} else {
 			d.addChange(result, path+".contentMediaType", ChangeTypeModified, CategorySchema,
-				SeverityWarning, source.ContentMediaType, target.ContentMediaType,
+				d.grade(unknown, SeverityError, SeverityWarning), source.ContentMediaType, target.ContentMediaType,
 				fmt.Sprintf("contentMediaType changed from %q to %q", source.ContentMediaType, target.ContentMediaType))
 		}
 	}
@@ -387,10 +387,10 @@ func (d *Differ) diffSchemaContentFieldsUnified(source, target *parser.Schema, p
 		contentSchemaPath := path + ".contentSchema"
 		if source.ContentSchema == nil {
 			d.addChange(result, contentSchemaPath, ChangeTypeAdded, CategorySchema,
-				SeverityInfo, nil, target.ContentSchema, "contentSchema added")
+				d.grade(acceptedEffect(nil, target.ContentSchema), SeverityError, SeverityInfo), nil, target.ContentSchema, "contentSchema added")
 		} else if target.ContentSchema == nil {
 			d.addChange(result, contentSchemaPath, ChangeTypeRemoved, CategorySchema,
-				SeverityWarning, source.ContentSchema, nil, "contentSchema removed")
+				d.grade(acceptedEffect(source.ContentSchema, nil), SeverityError, SeverityWarning), source.ContentSchema, nil, "contentSchema removed")
 		} else {
 			d.diffSchemaRecursiveUnified(source.ContentSchema, target.ContentSchema, contentSchemaPath, visited, result)
 		}
@@ -491,10 +491,10 @@ func (d *Differ) diffSchemaPropertyNamesUnified(source, target *parser.Schema, p
 func (d *Differ) diffSchemaDependentSchemasUnified(source, target map[string]*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	d.diffSchemaMapUnified(source, target, path,
 		"dependentSchemas", "dependentSchema",
-		func(entry *parser.Schema) Severity {
+		func(_ string, entry *parser.Schema) Severity {
 			return d.gradeImpact(d.entryRemoved(entry), SeverityWarning)
 		},
-		func(entry *parser.Schema) Severity {
+		func(_ string, entry *parser.Schema) Severity {
 			return d.gradeImpact(d.entryAdded(entry), SeverityWarning)
 		}, d.diffSchemaInPlaceUnified, visited, result)
 }

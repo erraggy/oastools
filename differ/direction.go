@@ -119,7 +119,13 @@ type effect uint8
 const (
 	narrowed effect = 1 << iota
 	widened
+
+	// unknown is the effect of a change that is not worked out: it may be either.
+	unknown = narrowed | widened
 )
+
+// opposite returns the effect of undoing a change.
+func (e effect) opposite() effect { return e&narrowed<<1 | e&widened>>1 }
 
 // componentKind names a map of reusable definitions.
 type componentKind uint8
@@ -186,6 +192,8 @@ const (
 	inTarget
 	documents
 )
+
+func (s side) other() side { return inTarget - s }
 
 // scope says what governs the properties or the elements that no schema applied
 // to a value names.
@@ -312,12 +320,26 @@ func (d *Differ) grade(e effect, breaking, harmless Severity) Severity {
 	return breaking
 }
 
+// gradeWhere returns the severity of a change that breaks a client wherever the
+// values travel in one of the given ways.
+func (d *Differ) gradeWhere(breaking direction) Severity {
+	if d.Mode == ModeBreaking && d.direction()&breaking != 0 {
+		return SeverityError
+	}
+	return SeverityWarning
+}
+
 // impact is the effect of a change, and what more it does in the ways an
 // unevaluated keyword that is not at hand governs what is left over.
 type impact struct {
 	effect   effect
 	closed   direction
 	inClosed effect
+}
+
+// opposite returns the impact of undoing a change.
+func (i impact) opposite() impact {
+	return impact{effect: i.effect.opposite(), closed: i.closed, inClosed: i.inClosed.opposite()}
 }
 
 // gradeImpact is [Differ.grade] for an impact.

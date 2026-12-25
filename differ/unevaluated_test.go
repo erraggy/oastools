@@ -205,10 +205,11 @@ func TestDiffUnevaluatedUnasked(t *testing.T) {
 	d.sourceRefs, d.targetRefs = refDoc{schemas: schemas}, refDoc{schemas: schemas}
 	result := &DiffResult{}
 	d.diffSchemasUnified(map[string]*parser.Schema{"S": {
+		ReadOnly:   true,
 		Properties: map[string]*parser.Schema{"a": {Type: "string"}},
 		AllOf:      []*parser.Schema{{Properties: map[string]*parser.Schema{"a": {}}}},
 	}}, map[string]*parser.Schema{"S": {}}, "s", result)
-	assert.Len(t, result.Changes, 2)
+	assert.Len(t, result.Changes, 3)
 	assert.Nil(t, d.uses)
 }
 

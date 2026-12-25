@@ -105,7 +105,7 @@ components:
 		{"patternProperties changed", `{patternProperties: {"^x": {type: string}}}`, `{patternProperties: {"^x": {type: integer}}}`,
 			[]string{"error modified" + at + ".patternProperties.^x.type"}},
 		{"patternProperties added", `{type: object}`, `{type: object, patternProperties: {"^x": {type: string}}}`,
-			[]string{"warning added" + at + ".patternProperties.^x"}},
+			[]string{"error added" + at + ".patternProperties.^x"}},
 		{"patternProperties removed", `{type: object, patternProperties: {"^x": {type: string}}}`, `{type: object}`,
 			[]string{"warning removed" + at + ".patternProperties.^x"}},
 
@@ -117,13 +117,13 @@ components:
 			[]string{"warning removed" + at + ".$defs.C"}},
 
 		{"$id changed", `{$id: "https://example.com/a"}`, `{$id: "https://example.com/b"}`,
-			[]string{"warning modified" + at + ".$id"}},
+			[]string{"error modified" + at + ".$id"}},
 		{"$anchor added", `{type: object}`, `{type: object, $anchor: a}`,
 			[]string{"warning modified" + at + ".$anchor"}},
 		{"$dynamicAnchor removed", `{$dynamicAnchor: a}`, `{type: object}`,
-			[]string{"warning modified" + at + ".$dynamicAnchor", "error modified" + at + ".type"}},
+			[]string{"error modified" + at + ".$dynamicAnchor", "error modified" + at + ".type"}},
 		{"$dynamicRef changed", `{$dynamicRef: "#a"}`, `{$dynamicRef: "#b"}`,
-			[]string{"warning modified" + at + ".$dynamicRef"}},
+			[]string{"error modified" + at + ".$dynamicRef"}},
 	}
 
 	for _, tt := range tests {

@@ -82,6 +82,8 @@ type refKind[T any] struct {
 	source, target             map[string]*T
 	sourcePrefix, targetPrefix string
 	ref                        func(*T) string
+	// describes reports that the kind says something about what is sent or received.
+	describes bool
 	// sourceApplies and targetApplies report that an object writes beside its
 	// $ref something that applies with what it names. Nil, nothing there does.
 	sourceApplies, targetApplies func(*T) bool
@@ -90,11 +92,19 @@ type refKind[T any] struct {
 	annotate func(target *T, layers []*T) *T
 }
 
+// refsOf returns what the references of one document can name.
+func (d *Differ) refsOf(s side) *refDoc {
+	if s == inSource {
+		return &d.sourceRefs
+	}
+	return &d.targetRefs
+}
+
 func (d *Differ) schemaRefs() refKind[parser.Schema] {
 	kind := refKind[parser.Schema]{label: "schema", category: CategorySchema,
 		source: d.sourceRefs.schemas, target: d.targetRefs.schemas,
 		sourcePrefix: d.sourceRefs.schemaPrefix, targetPrefix: d.targetRefs.schemaPrefix,
-		ref: schemaRef, annotate: annotatedSchema}
+		ref: schemaRef, describes: true, annotate: annotatedSchema}
 	if d.sourceRefs.besideSchemaRef {
 		kind.sourceApplies = constrainsBesideRef
 	}
@@ -156,21 +166,21 @@ func (d *Differ) responseRefs() refKind[parser.Response] {
 	return refKind[parser.Response]{label: "response", category: CategoryResponse,
 		source: d.sourceRefs.responses, target: d.targetRefs.responses,
 		sourcePrefix: d.sourceRefs.responsePrefix, targetPrefix: d.targetRefs.responsePrefix,
-		ref: func(r *parser.Response) string { return r.Ref }}
+		ref: func(r *parser.Response) string { return r.Ref }, describes: true}
 }
 
 func (d *Differ) requestBodyRefs() refKind[parser.RequestBody] {
 	return refKind[parser.RequestBody]{label: "request body", category: CategoryRequestBody,
 		source: d.sourceRefs.requestBodies, target: d.targetRefs.requestBodies,
 		sourcePrefix: pathutil.RefPrefixRequestBodies, targetPrefix: pathutil.RefPrefixRequestBodies,
-		ref: func(b *parser.RequestBody) string { return b.Ref }}
+		ref: func(b *parser.RequestBody) string { return b.Ref }, describes: true}
 }
 
 func (d *Differ) headerRefs() refKind[parser.Header] {
 	return refKind[parser.Header]{label: "header", category: CategoryResponse,
 		source: d.sourceRefs.headers, target: d.targetRefs.headers,
 		sourcePrefix: pathutil.RefPrefixHeaders, targetPrefix: pathutil.RefPrefixHeaders,
-		ref: headerRef}
+		ref: headerRef, describes: true}
 }
 
 func headerRef(h *parser.Header) string { return h.Ref }
@@ -187,7 +197,7 @@ func (d *Differ) pathItemRefs() refKind[parser.PathItem] {
 	return refKind[parser.PathItem]{label: "path item", category: CategoryEndpoint,
 		source: d.sourceRefs.pathItems, target: d.targetRefs.pathItems,
 		sourcePrefix: pathutil.RefPrefixPathItems, targetPrefix: pathutil.RefPrefixPathItems,
-		ref: func(p *parser.PathItem) string { return p.Ref }, sourceApplies: besidePathItemRef, targetApplies: besidePathItemRef}
+		ref: func(p *parser.PathItem) string { return p.Ref }, describes: true, sourceApplies: besidePathItemRef, targetApplies: besidePathItemRef}
 }
 
 // besidePathItemRef reports whether a Path Item writes beside its $ref anything
@@ -202,7 +212,7 @@ func (d *Differ) mediaTypeRefs(label string, category ChangeCategory) refKind[pa
 	return refKind[parser.MediaType]{label: label, category: category,
 		source: d.sourceRefs.mediaTypes, target: d.targetRefs.mediaTypes,
 		sourcePrefix: pathutil.RefPrefixMediaTypes, targetPrefix: pathutil.RefPrefixMediaTypes,
-		ref: mediaTypeRef}
+		ref: mediaTypeRef, describes: true}
 }
 
 // mediaTypeRef reads the $ref of a Media Type Object. The parser's type has no
@@ -310,7 +320,11 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	}
 	switch {
 	case !beforeOK || !afterOK:
-		notCompared(SeverityWarning, "only a $ref to a "+kind.label+" this document defines is followed")
+		severity := SeverityWarning
+		if kind.describes {
+			severity = d.grade(unknown, SeverityError, SeverityWarning)
+		}
+		notCompared(severity, "only a $ref to a "+kind.label+" this document defines is followed")
 		return both
 	case both && sameDirectComponent(kind, from, to):
 		return true
@@ -452,7 +466,7 @@ func (d *Differ) diffRefChanges(result *DiffResult) {
 			pairs[site.pair] = found
 			if depth >= maxRefDepth || len(result.Changes)-first+inside+len(d.refChanges) > maxRefChanges {
 				found.skipped = true
-				found.raise(SeverityWarning)
+				found.raise(SeverityError)
 				continue
 			}
 			start := len(result.Changes)

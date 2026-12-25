@@ -32,7 +32,7 @@ func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path str
 	// Format changed
 	if source.Format != target.Format {
 		d.addChange(result, path+".format", ChangeTypeModified, CategoryParameter,
-			SeverityWarning, source.Format, target.Format, fmt.Sprintf("format changed from %q to %q", source.Format, target.Format))
+			d.grade(formatEffect(source.Format, target.Format), SeverityError, SeverityWarning), source.Format, target.Format, fmt.Sprintf("format changed from %q to %q", source.Format, target.Format))
 	}
 
 	// Schema comparison (OAS 3.x)
@@ -41,10 +41,10 @@ func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path str
 			d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 		} else if source.Schema == nil {
 			d.addChange(result, path+".schema", ChangeTypeAdded, CategoryParameter,
-				SeverityInfo, nil, target.Schema, "parameter schema added")
+				d.grade(schemaBesideEffect(nil, target.Schema, source.Content != nil), SeverityError, SeverityInfo), nil, target.Schema, "parameter schema added")
 		} else {
 			d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryParameter,
-				SeverityWarning, source.Schema, nil, "parameter schema removed")
+				d.grade(schemaBesideEffect(source.Schema, nil, target.Content != nil), SeverityError, SeverityWarning), source.Schema, nil, "parameter schema removed")
 		}
 	}
 

@@ -221,7 +221,7 @@ func enumText(value any, texts map[string]bool) string {
 // diffSchemaMapUnified compares a keyword that maps names to schemas. label names
 // an entry in messages, removed and added grade one present on a single side, and
 // compare is given the entries both have.
-func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added func(entry *parser.Schema) Severity,
+func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added func(name string, entry *parser.Schema) Severity,
 	compare func(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult), visited *schemaVisited, result *DiffResult) {
 	// Most schemas write none of these, so the path is built only when needed.
 	if len(source) == 0 && len(target) == 0 {
@@ -235,23 +235,24 @@ func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, 
 			continue
 		}
 		d.addChange(result, path+"."+name, ChangeTypeRemoved, CategorySchema,
-			removed(sourceSchema), sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
+			removed(name, sourceSchema), sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
 	}
 	for name, targetSchema := range target {
 		if _, ok := source[name]; !ok {
 			d.addChange(result, path+"."+name, ChangeTypeAdded, CategorySchema,
-				added(targetSchema), nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
+				added(name, targetSchema), nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
 		}
 	}
 }
 
 // always is a grade that does not depend on the entry.
-func always(severity Severity) func(*parser.Schema) Severity {
-	return func(*parser.Schema) Severity { return severity }
+func always(severity Severity) func(string, *parser.Schema) Severity {
+	return func(string, *parser.Schema) Severity { return severity }
 }
 
 // diffSchemaIdentifiersUnified compares the keywords that name a schema, or
-// refer to one by such a name. What a changed one reaches is not followed.
+// refer to one by such a name. What a changed one reaches is not followed, so
+// what it does is not known, except that nothing referred to a new $anchor.
 func (d *Differ) diffSchemaIdentifiersUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	for _, keyword := range [...]struct{ name, before, after string }{
 		{"$id", source.ID, target.ID},
@@ -260,8 +261,12 @@ func (d *Differ) diffSchemaIdentifiersUnified(source, target *parser.Schema, pat
 		{"$dynamicRef", source.DynamicRef, target.DynamicRef},
 	} {
 		if keyword.before != keyword.after {
+			severity := SeverityWarning
+			if keyword.name != "$anchor" || keyword.before != "" {
+				severity = d.grade(unknown, SeverityError, SeverityWarning)
+			}
 			d.addChange(result, path+"."+keyword.name, ChangeTypeModified, CategorySchema,
-				SeverityWarning, keyword.before, keyword.after,
+				severity, keyword.before, keyword.after,
 				fmt.Sprintf("%s changed from %q to %q", keyword.name, keyword.before, keyword.after))
 		}
 	}

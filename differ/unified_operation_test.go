@@ -119,7 +119,7 @@ func TestDiffParameterUnified(t *testing.T) {
 			},
 			mode:          ModeBreaking,
 			expectedCount: 1,
-			checkSeverity: SeverityInfo,
+			checkSeverity: SeverityError,
 			checkPath:     "test.param.schema",
 		},
 		{

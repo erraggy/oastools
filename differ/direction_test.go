@@ -55,7 +55,13 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"null removed from type", `{type: [string, "null"]}`, `{type: string}`, "modified .type", breaks, warning, breaks},
 		{"type added", `{}`, `{type: string}`, "modified .type", breaks, warning, breaks},
 		{"type removed", `{type: string}`, `{}`, "modified .type", warning, breaks, breaks},
-		{"format changed", `{format: date}`, `{format: uuid}`, "modified .format", warning, warning, warning},
+		{"format changed", `{format: date}`, `{format: uuid}`, "modified .format", breaks, breaks, breaks},
+		{"format added", `{type: string}`, `{type: string, format: uuid}`, "modified .format", breaks, warning, breaks},
+		{"format removed", `{type: string, format: uuid}`, `{type: string}`, "modified .format", warning, breaks, breaks},
+		{"format widened", `{format: int32}`, `{format: int64}`, "modified .format", warning, breaks, breaks},
+		{"format narrowed", `{format: double}`, `{format: float}`, "modified .format", breaks, warning, breaks},
+		{"format that asks nothing added", `{type: string}`, `{type: string, format: password}`, "modified .format", warning, warning, warning},
+		{"format for one that asks nothing", `{format: uuid}`, `{format: password}`, "modified .format", warning, breaks, breaks},
 
 		{"nullable added", `{nullable: false}`, `{nullable: true}`, "modified .nullable", warning, breaks, breaks},
 		{"nullable removed", `{nullable: true}`, `{nullable: false}`, "modified .nullable", breaks, warning, breaks},
@@ -102,7 +108,7 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"multipleOf changed", `{multipleOf: 2}`, `{multipleOf: 3}`, "modified .multipleOf", breaks, breaks, breaks},
 		{"pattern added", `{type: string}`, `{type: string, pattern: a}`, "modified .pattern", breaks, warning, breaks},
 		{"pattern removed", `{type: string, pattern: a}`, `{type: string}`, "modified .pattern", warning, breaks, breaks},
-		{"pattern changed", `{pattern: a}`, `{pattern: b}`, "modified .pattern", warning, warning, warning},
+		{"pattern changed", `{pattern: a}`, `{pattern: b}`, "modified .pattern", breaks, breaks, breaks},
 
 		{"additionalProperties closed", `{type: object}`, `{type: object, additionalProperties: false}`, "added .additionalProperties", breaks, info, breaks},
 		{"additionalProperties opened", `{type: object, additionalProperties: false}`, `{type: object}`, "removed .additionalProperties", info, breaks, breaks},
@@ -131,7 +137,8 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"contains removed", `{type: array, contains: {type: string}}`, `{type: array}`, "removed .contains", warning, breaks, breaks},
 		{"propertyNames added", `{type: object}`, `{type: object, propertyNames: {maxLength: 3}}`, "added .propertyNames", breaks, warning, breaks},
 		{"propertyNames removed", `{type: object, propertyNames: {maxLength: 3}}`, `{type: object}`, "removed .propertyNames", warning, breaks, breaks},
-		{"patternProperties added", `{type: object}`, `{type: object, patternProperties: {a: {type: string}}}`, "added .patternProperties.a", warning, warning, warning},
+		{"patternProperties added", `{type: object}`, `{type: object, patternProperties: {a: {type: string}}}`, "added .patternProperties.a", breaks, warning, breaks},
+		{"patternProperties removed", `{type: object, patternProperties: {a: {type: string}}}`, `{type: object}`, "removed .patternProperties.a", warning, breaks, breaks},
 		{"dependentSchemas added", `{type: object}`, `{type: object, dependentSchemas: {a: {type: object}}}`, "added .dependentSchemas.a", breaks, warning, breaks},
 		{"dependentSchemas removed", `{type: object, dependentSchemas: {a: {type: object}}}`, `{type: object}`, "removed .dependentSchemas.a", warning, breaks, breaks},
 
@@ -152,13 +159,40 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"enum value added under two nots", `{not: {not: {enum: [a]}}}`, `{not: {not: {enum: [a, b]}}}`, "added .not.not.enum", info, breaks, breaks},
 		{"enum value added under if", `{if: {enum: [a]}, then: {maxLength: 1}}`, `{if: {enum: [a, b]}, then: {maxLength: 1}}`, "added .if.enum", breaks, breaks, breaks},
 		{"enum value added under then", `{if: {type: string}, then: {enum: [a]}}`, `{if: {type: string}, then: {enum: [a, b]}}`, "added .then.enum", info, breaks, breaks},
-		{"then removed", `{if: {type: string}, then: {enum: [a]}}`, `{if: {type: string}}`, "removed .then", warning, warning, warning},
+		{"then removed", `{if: {type: string}, then: {enum: [a]}}`, `{if: {type: string}}`, "removed .then", warning, breaks, breaks},
+		{"then added", `{if: {type: string}}`, `{if: {type: string}, then: {enum: [a]}}`, "added .then", breaks, warning, breaks},
+		{"then that accepts anything added", `{if: {type: string}}`, `{if: {type: string}, then: {title: t}}`, "added .then", warning, warning, warning},
+		{"then without an if added", `{title: t}`, `{title: t, then: {enum: [a]}}`, "added .then", warning, warning, warning},
+		{"else added", `{if: {type: string}}`, `{if: {type: string}, else: {enum: [1]}}`, "added .else", breaks, warning, breaks},
+		{"else removed", `{if: {type: string}, else: {enum: [1]}}`, `{if: {type: string}}`, "removed .else", warning, breaks, breaks},
+		{"else without an if removed", `{title: t, else: {enum: [1]}}`, `{title: t}`, "removed .else", warning, warning, warning},
+		{"if added to a then", `{then: {enum: [a]}}`, `{if: {type: string}, then: {enum: [a]}}`, "added .if", breaks, warning, breaks},
+		{"if removed from an else", `{if: {type: string}, else: {enum: [1]}}`, `{else: {enum: [1]}}`, "removed .if", warning, breaks, breaks},
+		{"if without branches added", `{title: t}`, `{title: t, if: {type: string}}`, "added .if", warning, warning, warning},
 
 		{"property accepts nothing", `{properties: {a: true}}`, `{properties: {a: false}}`, "modified .properties.a", breaks, info, breaks},
 		{"property accepts something", `{properties: {a: false}}`, `{properties: {a: true}}`, "modified .properties.a", info, breaks, breaks},
 
-		{"readOnly set", `{readOnly: false}`, `{readOnly: true}`, "modified .readOnly", warning, warning, warning},
-		{"writeOnly unset", `{writeOnly: true}`, `{writeOnly: false}`, "modified .writeOnly", warning, warning, warning},
+		{"readOnly set", `{readOnly: false}`, `{readOnly: true}`, "modified .readOnly", breaks, warning, breaks},
+		{"readOnly unset", `{readOnly: true}`, `{readOnly: false}`, "modified .readOnly", breaks, warning, breaks},
+		{"writeOnly set", `{writeOnly: false}`, `{writeOnly: true}`, "modified .writeOnly", warning, breaks, breaks},
+		{"readOnly set under a not", `{not: {readOnly: false}}`, `{not: {readOnly: true}}`, "modified .not.readOnly", breaks, warning, breaks},
+		{"writeOnly set under a not", `{not: {writeOnly: false}}`, `{not: {writeOnly: true}}`, "modified .not.writeOnly", warning, breaks, breaks},
+		{"writeOnly unset", `{writeOnly: true}`, `{writeOnly: false}`, "modified .writeOnly", warning, breaks, breaks},
+
+		{"$id changed", `{$id: "https://example.com/a"}`, `{$id: "https://example.com/b"}`, "modified .$id", breaks, breaks, breaks},
+		{"$anchor added", `{title: t}`, `{title: t, $anchor: a}`, "modified .$anchor", warning, warning, warning},
+		{"$anchor removed", `{title: t, $anchor: a}`, `{title: t}`, "modified .$anchor", breaks, breaks, breaks},
+		{"$dynamicAnchor added", `{title: t}`, `{title: t, $dynamicAnchor: a}`, "modified .$dynamicAnchor", breaks, breaks, breaks},
+
+		{"contentEncoding added", `{type: string}`, `{type: string, contentEncoding: base64}`, "added .contentEncoding", breaks, info, breaks},
+		{"contentEncoding removed", `{type: string, contentEncoding: base64}`, `{type: string}`, "removed .contentEncoding", warning, breaks, breaks},
+		{"contentEncoding changed", `{contentEncoding: base64}`, `{contentEncoding: base32}`, "modified .contentEncoding", breaks, breaks, breaks},
+		{"contentMediaType added", `{type: string}`, `{type: string, contentMediaType: a/b}`, "added .contentMediaType", breaks, info, breaks},
+		{"contentMediaType removed", `{type: string, contentMediaType: a/b}`, `{type: string}`, "removed .contentMediaType", warning, breaks, breaks},
+		{"contentMediaType changed", `{contentMediaType: a/b}`, `{contentMediaType: a/c}`, "modified .contentMediaType", breaks, breaks, breaks},
+		{"contentSchema added", `{type: string}`, `{type: string, contentSchema: {type: object}}`, "added .contentSchema", breaks, info, breaks},
+		{"contentSchema removed", `{type: string, contentSchema: {type: object}}`, `{type: string}`, "removed .contentSchema", warning, breaks, breaks},
 		{"deprecated set", `{deprecated: false}`, `{deprecated: true}`, "modified .deprecated", warning, warning, warning},
 		{"description changed", `{description: a}`, `{description: b}`, "modified .description", info, info, info},
 
@@ -756,7 +790,7 @@ func TestDiffDirectionIsRestored(t *testing.T) {
 		{`{properties: {a: {readOnly: true, enum: [a, b]}}}`, `{properties: {a: {enum: [a]}}}`},
 		{`{properties: {a: {enum: [a, b]}}}`, `{properties: {a: {readOnly: true, enum: [a]}}}`},
 	} {
-		assert.ElementsMatch(t, []string{"warning modified" + at + ".properties.a.readOnly", "error removed" + at + ".properties.a.enum"},
+		assert.ElementsMatch(t, []string{"error modified" + at + ".properties.a.readOnly", "error removed" + at + ".properties.a.enum"},
 			sentOnly(pair[0], pair[1]))
 	}
 }
@@ -867,9 +901,17 @@ paths:
 		"warning modified document.paths./a.post.responses[200].headers.H.type",
 	}, gradedSummaries(diffCaseSpecs(t, wider, inline)))
 
+	// Formats are graded as a schema's are.
+	formats := func(before, after string) []string {
+		return gradedSummaries(diffCaseSpecs(t, strings.Replace(inline, "in: formData,", "in: formData, format: "+before+",", 1),
+			strings.Replace(inline, "in: formData,", "in: formData, format: "+after+",", 1)))
+	}
+	assert.Equal(t, []string{"warning modified document.paths./a.post.parameters[f:formData].format"}, formats("int32", "int64"))
+	assert.Equal(t, []string{"error modified document.paths./a.post.parameters[f:formData].format"}, formats("int64", "int32"))
+
 	// A header has to have a type, so one without says nothing about its values.
 	untyped := strings.Replace(inline, "H: {type: integer}", "H: {description: h}", 1)
-	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, inline, untyped)), "warning modified document.paths./a.post.responses[200].headers.H.type")
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, inline, untyped)), "error modified document.paths./a.post.responses[200].headers.H.type")
 }
 
 // What an operation asks for and answers with, for a path and for a webhook,
@@ -918,9 +960,18 @@ components:
 		{"shared required header removed", [3]string{`[]`, "", `, headers: {H: {$ref: "#/components/headers/Shared"}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "error", "warning"},
 		{"optional header removed", [3]string{`[]`, "", `, headers: {H: {}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "warning", "warning"},
 		{"required header added", [3]string{`[]`}, [3]string{`[]`, "", `, headers: {H: {required: true}}`}, "added .responses[200].headers.H", "info", "error"},
-		{"response media type removed", [3]string{`[]`, "", `, content: {a/b: {}}`}, [3]string{`[]`}, "removed .responses[200].content.a/b", "warning", "error"},
+		{"response media type removed", [3]string{`[]`, "", `, content: {a/b: {}}`}, [3]string{`[]`}, "removed .responses[200].content.a/b", "error", "error"},
 		{"response schema removed", [3]string{`[]`, "", `, content: {a/b: {schema: {type: string}}}`}, [3]string{`[]`, "", `, content: {a/b: {}}`}, "removed .responses[200].content.a/b.schema", "error", "warning"},
 		{"response schema added", [3]string{`[]`, "", `, content: {a/b: {}}`}, [3]string{`[]`, "", `, content: {a/b: {schema: {type: string}}}`}, "added .responses[200].content.a/b.schema", "info", "error"},
+
+		{"header schema added", [3]string{`[]`, "", `, headers: {H: {}}`}, [3]string{`[]`, "", `, headers: {H: {schema: {type: string}}}`}, "added .responses[200].headers.H.schema", "info", "error"},
+		{"header schema removed", [3]string{`[]`, "", `, headers: {H: {schema: {type: string}}}`}, [3]string{`[]`, "", `, headers: {H: {}}`}, "removed .responses[200].headers.H.schema", "error", "warning"},
+		{"header schema replaced by content", [3]string{`[]`, "", `, headers: {H: {schema: {type: string}}}`}, [3]string{`[]`, "", `, headers: {H: {content: {a/b: {}}}}`}, "removed .responses[200].headers.H.schema", "error", "error"},
+		{"header content replaced by a schema", [3]string{`[]`, "", `, headers: {H: {content: {a/b: {}}}}`}, [3]string{`[]`, "", `, headers: {H: {schema: {type: string}}}`}, "added .responses[200].headers.H.schema", "error", "error"},
+		{"parameter schema added", [3]string{`[{name: q, in: query}]`}, [3]string{`[{name: q, in: query, schema: {type: string}}]`}, "added .parameters[q:query].schema", "error", "info"},
+		{"parameter schema removed", [3]string{`[{name: q, in: query, schema: {type: string}}]`}, [3]string{`[{name: q, in: query}]`}, "removed .parameters[q:query].schema", "warning", "error"},
+		{"parameter schema replaced by content", [3]string{`[{name: q, in: query, schema: {type: string}}]`}, [3]string{`[{name: q, in: query, content: {a/b: {}}}]`}, "removed .parameters[q:query].schema", "error", "error"},
+		{"parameter content replaced by a schema", [3]string{`[{name: q, in: query, content: {a/b: {}}}]`}, [3]string{`[{name: q, in: query, schema: {type: string}}]`}, "added .parameters[q:query].schema", "error", "error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1139,6 +1190,159 @@ func TestComponentUsesOfExtendedAlias(t *testing.T) {
 	assert.NotContains(t, w.uses, componentKey{schemaComponent, "Sub"})
 	w.discriminated("Alias", sent, true)
 	assert.Contains(t, w.uses, componentKey{schemaComponent, "Sub"})
+}
+
+// An entry of patternProperties takes the names it matches from what governs the
+// others, and adds to what properties and the other patterns ask of theirs.
+func TestDiffPatternProperties(t *testing.T) {
+	const warning, breaks = "warning", "error"
+	for _, tt := range []oneSidedCase{
+		{"open", `{patternProperties: {"^x-": {type: string}}}`, `{title: t}`, "", warning, breaks, warning, breaks},
+		{"that accepts anything, open", `{patternProperties: {"^x-": {}}}`, `{title: t}`, "", warning, warning, warning, warning},
+		{"closed", `{patternProperties: {"^x-": {type: string}}, additionalProperties: false}`, `{additionalProperties: false}`, "", breaks, warning, breaks, warning},
+		{"that accepts nothing, closed", `{patternProperties: {"^x-": false}, additionalProperties: false}`, `{additionalProperties: false}`, "", warning, warning, warning, warning},
+		{"over a schema alike", `{patternProperties: {"^x-": {type: string}}, additionalProperties: {type: string}}`, `{additionalProperties: {type: string}}`, "", warning, warning, warning, warning},
+		{"over another schema", `{patternProperties: {"^x-": {type: string}}, additionalProperties: {type: integer}}`, `{additionalProperties: {type: integer}}`, "", breaks, breaks, breaks, breaks},
+		{"closed, a property it does not match", `{properties: {a: {}}, patternProperties: {"^x-": {type: string}}, additionalProperties: false}`,
+			`{properties: {a: {}}, additionalProperties: false}`, "", breaks, warning, breaks, warning},
+		{"closed, a property it matches", `{properties: {x-a: {}}, patternProperties: {"^x-": {type: string}}, additionalProperties: false}`,
+			`{properties: {x-a: {}}, additionalProperties: false}`, "", breaks, breaks, breaks, breaks},
+		{"closed, a property it matches alike", `{properties: {x-a: {type: string}}, patternProperties: {"^x-": {type: string}}, additionalProperties: false}`,
+			`{properties: {x-a: {type: string}}, additionalProperties: false}`, "", breaks, warning, breaks, warning},
+		{"closed, a property it may match", `{properties: {a: {}}, patternProperties: {"[b]": {type: string}}, additionalProperties: false}`,
+			`{properties: {a: {}}, additionalProperties: false}`, "[b]", breaks, breaks, breaks, breaks},
+		{"closed, beside another pattern", `{patternProperties: {"^x-": {type: string}, b: {type: integer}}, additionalProperties: false}`,
+			`{patternProperties: {b: {type: integer}}, additionalProperties: false}`, "", breaks, breaks, breaks, breaks},
+		{"closed, beside another pattern alike", `{patternProperties: {"^x-": {type: string}, b: {type: string}}, additionalProperties: false}`,
+			`{patternProperties: {b: {type: string}}, additionalProperties: false}`, "", breaks, warning, breaks, warning},
+		{"unevaluatedProperties false", `{patternProperties: {"^x-": {type: string}}, unevaluatedProperties: false}`, `{unevaluatedProperties: false}`, "", breaks, warning, breaks, warning},
+		{"unevaluatedProperties false, an allOf entry may name it", `{patternProperties: {"^x-": {type: string}}, allOf: [{properties: {x-a: {}}}], unevaluatedProperties: false}`,
+			`{allOf: [{properties: {x-a: {}}}], unevaluatedProperties: false}`, "", breaks, breaks, breaks, breaks},
+		{"unevaluatedProperties false, an allOf entry has its own", `{patternProperties: {"^x-": {type: string}}, allOf: [{unevaluatedProperties: {type: integer}}], unevaluatedProperties: false}`,
+			`{allOf: [{unevaluatedProperties: {type: integer}}], unevaluatedProperties: false}`, "", breaks, breaks, breaks, breaks},
+		{"unevaluatedProperties false, an allOf entry names nothing", `{patternProperties: {"^x-": {type: string}}, allOf: [{required: [x-a]}], unevaluatedProperties: false}`,
+			`{allOf: [{required: [x-a]}], unevaluatedProperties: false}`, "", breaks, warning, breaks, warning},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pattern := tt.path
+			if pattern == "" {
+				pattern = "^x-"
+			}
+			tt.path = "S.patternProperties." + pattern
+			tt.check(t, func(schema, use string) string { return useDoc(schema, use) })
+		})
+	}
+
+	oneSidedCase{with: `{patternProperties: {"^x-": {}}}`, without: `{title: t}`, path: "Base.patternProperties.^x-",
+		removedSent: breaks, removedReceived: warning, addedReceived: breaks, addedSent: warning}.check(t, func(schema, use string) string {
+		return useDoc(`{allOf: [{$ref: "#/components/schemas/Base"}], unevaluatedProperties: false}`, use) + "    Base: " + schema + "\n"
+	})
+
+	// Which names it can match is asked of every property and pattern, in any order.
+	const doc = `{properties: {a: {}, b: {}, c: {type: string}, x-d: {}}, additionalProperties: false`
+	source, target := parseCase(t, useDoc(doc+`}`, "sent")), parseCase(t, useDoc(doc+`, patternProperties: {"^x-": {type: string}}}`, "sent"))
+	d := New()
+	d.Mode = ModeBreaking
+	for range 50 {
+		result, err := d.DiffParsed(source, target)
+		require.NoError(t, err)
+		require.Equal(t, []string{"error added document.components.schemas.S.patternProperties.^x-"}, gradedSummaries(result))
+	}
+}
+
+// A field built in Go with something that is no schema cannot be compared.
+func TestDiffUnrecognizedValuesBreak(t *testing.T) {
+	d := New()
+	d.Mode = ModeBreaking
+	odd, plain := 5, &parser.Schema{Type: "string"}
+	for _, pair := range [][2]any{{odd, plain}, {plain, odd}} {
+		result := &DiffResult{}
+		d.diffSchemaUnified(
+			&parser.Schema{Items: pair[0], AdditionalProperties: pair[0], AdditionalItems: pair[0], UnevaluatedItems: pair[0], UnevaluatedProperties: pair[0]},
+			&parser.Schema{Items: pair[1], AdditionalProperties: pair[1], AdditionalItems: pair[1], UnevaluatedItems: pair[1], UnevaluatedProperties: pair[1]},
+			"s", result)
+		assert.Len(t, result.Changes, 5)
+		for _, change := range result.Changes {
+			assert.Equal(t, SeverityError, change.Severity, change.Path)
+		}
+	}
+}
+
+// A reference that is not followed can lead to anything.
+func TestDiffUnreadableRefs(t *testing.T) {
+	doc := func(file string) string {
+		return strings.ReplaceAll(`
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /item: {$ref: "FILE#/i"}
+  /a:
+    post:
+      requestBody: {$ref: "FILE#/b"}
+      responses:
+        "200": {$ref: "FILE#/r"}
+        "201": {description: ok, headers: {H: {$ref: "FILE#/h"}}, content: {a/b: {$ref: "FILE#/m"}}}
+`, "FILE", file)
+	}
+	assert.ElementsMatch(t, []string{
+		"error modified document.paths./item.$ref",
+		"error modified document.paths./a.post.requestBody.$ref",
+		"error modified document.paths./a.post.responses[200].$ref",
+		"error modified document.paths./a.post.responses[201].headers.H.$ref",
+		"error modified document.paths./a.post.responses[201].content.a/b.$ref",
+	}, gradedSummaries(diffCaseSpecs(t, doc("a.yaml"), doc("b.yaml"))))
+}
+
+// A Link says nothing about what is sent or received.
+func TestDiffUnreadableLinkRef(t *testing.T) {
+	doc := func(ref string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {get: {responses: {"200": {description: ok, links: {l: {$ref: "` + ref + `"}}}}}}
+`
+	}
+	assert.Equal(t, []string{"warning modified document.paths./a.get.responses[200].links.l.$ref"},
+		gradedSummaries(diffCaseSpecs(t, doc("a.yaml#/l"), doc("b.yaml#/l"))))
+}
+
+// In a webhook the client receives the request body and sends the response.
+func TestDiffKeywordsInWebhooks(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	doc := func(body, response string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+webhooks:
+  w:
+    post:
+      requestBody: {content: {a/b: {schema: ` + body + `}}}
+      responses: {"200": {description: ok, content: {a/b: {schema: ` + response + `}}}}
+`
+	}
+	for _, tt := range []struct{ name, source, target, change, body, response string }{
+		{"pattern changed", `{pattern: a}`, `{pattern: b}`, "modified .pattern", breaks, breaks},
+		{"format added", `{type: string}`, `{type: string, format: uuid}`, "modified .format", warning, breaks},
+		{"patternProperties added", `{type: object}`, `{type: object, patternProperties: {a: {type: string}}}`, "added .patternProperties.a", warning, breaks},
+		{"then removed", `{if: {type: string}, then: {enum: [a]}}`, `{if: {type: string}}`, "removed .then", breaks, warning},
+		{"readOnly set", `{readOnly: false}`, `{readOnly: true}`, "modified .readOnly", warning, breaks},
+		{"writeOnly set", `{writeOnly: false}`, `{writeOnly: true}`, "modified .writeOnly", breaks, warning},
+		{"contentEncoding added", `{type: string}`, `{type: string, contentEncoding: base64}`, "added .contentEncoding", info, breaks},
+		{"oneOf entry added", `{oneOf: [{type: string}]}`, `{oneOf: [{type: string}, {type: integer}]}`, "added .oneOf[1]", breaks, warning},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			how, path, _ := strings.Cut(tt.change, " ")
+			for in, want := range map[string]string{"requestBody": tt.body, "responses[200]": tt.response} {
+				schemas := [2][2]string{{tt.source, `{}`}, {tt.target, `{}`}}
+				if in != "requestBody" {
+					schemas = [2][2]string{{`{}`, tt.source}, {`{}`, tt.target}}
+				}
+				assert.Equal(t, []string{want + " " + how + " document.webhooks.w.post." + in + ".content.a/b.schema" + path},
+					gradedSummaries(diffCaseSpecs(t, doc(schemas[0][0], schemas[0][1]), doc(schemas[1][0], schemas[1][1]))))
+			}
+		})
+	}
 }
 
 // Enum changes follow the rules of the schema group, a parameter's enum included.

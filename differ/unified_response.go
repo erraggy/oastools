@@ -115,13 +115,13 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 
 	// Type changed
 	if source.Type != target.Type {
-		severity := SeverityWarning
 		// Without a type on one side, that side has a schema or content instead.
+		change := unknown
 		if source.Type != "" && target.Type != "" {
-			severity = d.grade(typeEffect(source.Type, target.Type), SeverityError, SeverityWarning)
+			change = typeEffect(source.Type, target.Type)
 		}
 		d.addChange(result, path+".type", ChangeTypeModified, CategoryResponse,
-			severity, source.Type, target.Type, fmt.Sprintf("type changed from %q to %q", source.Type, target.Type))
+			d.grade(change, SeverityError, SeverityWarning), source.Type, target.Type, fmt.Sprintf("type changed from %q to %q", source.Type, target.Type))
 	}
 
 	// Style changed (simple mode only)
@@ -136,10 +136,10 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	case source.Schema == nil && target.Schema != nil:
 		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryResponse,
-			SeverityInfo, nil, target.Schema, "header schema added")
+			d.grade(schemaBesideEffect(nil, target.Schema, source.Content != nil), SeverityError, SeverityInfo), nil, target.Schema, "header schema added")
 	case source.Schema != nil:
 		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryResponse,
-			SeverityWarning, source.Schema, nil, "header schema removed")
+			d.grade(schemaBesideEffect(source.Schema, nil, target.Content != nil), SeverityError, SeverityWarning), source.Schema, nil, "header schema removed")
 	}
 
 	// Compare Header extensions
@@ -238,9 +238,10 @@ func (d *Differ) diffResponseContentUnified(source, target map[string]*parser.Me
 	// Find removed media types
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
-			// What answers a webhook is sent by the client, which can no longer send this.
+			// A client that asks for it by an Accept header is refused, and one that
+			// answers a webhook can no longer send it.
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				d.grade(narrowed, SeverityError, SeverityWarning), entry.value, nil, fmt.Sprintf("response media type %q removed", entry.name))
+				d.grade(unknown, SeverityError, SeverityWarning), entry.value, nil, fmt.Sprintf("response media type %q removed", entry.name))
 		}
 	}
 

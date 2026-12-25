@@ -256,7 +256,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			checkSeverity: SeverityError,
 		},
 		{
-			name: "pattern changed - warning",
+			name: "pattern changed - error",
 			source: &parser.Schema{
 				Pattern: "^[a-z]+$",
 			},
@@ -266,7 +266,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.pattern",
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityError,
 		},
 		{
 			name: "pattern removed",
@@ -734,7 +734,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.readOnly",
-			checkSeverity: SeverityWarning,
+			checkSeverity: SeverityError,
 		},
 		{
 			name: "writeOnly changed",

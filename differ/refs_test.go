@@ -77,22 +77,22 @@ func TestDiffSchemaRefs(t *testing.T) {
 		{"alias written out", "3.1.0", ref("Alias"), `{type: string}`, nil},
 
 		{"external changed", "3.1.0", `{$ref: "a.yaml#/A"}`, `{$ref: "b.yaml#/B"}`,
-			[]string{"warning modified " + refSite + ".$ref"}},
+			[]string{"error modified " + refSite + ".$ref"}},
 		{"external unchanged", "3.1.0", `{$ref: "a.yaml#/A"}`, `{$ref: "a.yaml#/A"}`, nil},
 		{"dangling", "3.1.0", ref("Str"), ref("Gone"),
-			[]string{"warning modified " + refSite + ".$ref"}},
+			[]string{"error modified " + refSite + ".$ref"}},
 		{"deeper than a component", "3.1.0", ref("Str"), ref("Base/properties/a"),
-			[]string{"warning modified " + refSite + ".$ref"}},
+			[]string{"error modified " + refSite + ".$ref"}},
 		{"anchor", "3.1.0", ref("Str"), `{$ref: "#str"}`,
-			[]string{"warning modified " + refSite + ".$ref"}},
+			[]string{"error modified " + refSite + ".$ref"}},
 		{"alias loop", "3.1.0", ref("Str"), ref("LoopA"),
-			[]string{"warning modified " + refSite + ".$ref"}},
+			[]string{"error modified " + refSite + ".$ref"}},
 		{"a component written with no value", "3.1.0", ref("Str"), ref("Null"),
-			[]string{"warning modified " + refSite + ".$ref"}},
+			[]string{"error modified " + refSite + ".$ref"}},
 		{"inline replaced by an external ref", "3.1.0", `{type: string, maxLength: 5}`, `{$ref: "a.yaml#/A"}`,
-			[]string{"warning added " + refSite + ".$ref"}},
+			[]string{"error added " + refSite + ".$ref"}},
 		{"keywords beside external refs are compared", "3.1.0", `{$ref: "a.yaml#/A"}`, `{$ref: "b.yaml#/B", maxLength: 5}`,
-			[]string{"warning modified " + refSite + ".$ref", "warning added " + refSite + ".maxLength"}},
+			[]string{"error modified " + refSite + ".$ref", "warning added " + refSite + ".maxLength"}},
 		{"alias loop unchanged", "3.1.0", ref("LoopA"), ref("LoopA"), nil},
 
 		// From 3.1 the keywords beside a schema's $ref apply along with it. An
@@ -552,7 +552,7 @@ components:
     Blank:
 `
 	}
-	assert.Equal(t, []string{"warning modified document.paths./a.get.responses[200].$ref"},
+	assert.Equal(t, []string{"error modified document.paths./a.get.responses[200].$ref"},
 		gradedSummaries(diffCaseSpecs(t, doc("A"), doc("Blank"))))
 }
 
@@ -616,7 +616,10 @@ func TestDiffRefDepthIsBounded(t *testing.T) {
 	var stopped bool
 	for _, change := range result.Changes {
 		assert.Less(t, len(change.Path), 600)
-		stopped = stopped || strings.Contains(change.Message, "not compared")
+		if strings.Contains(change.Message, "not compared") {
+			stopped = true
+			assert.Equal(t, SeverityError, change.Severity)
+		}
 	}
 	assert.True(t, stopped, "the report says where it stopped")
 	assert.True(t, result.HasBreakingChanges)
@@ -652,14 +655,14 @@ func TestDiffRefChainIsBounded(t *testing.T) {
 		return b.String()
 	}
 	source, target := doc(ref("Str")), doc(ref("R0"))
-	assert.Equal(t, []string{"warning modified " + refSite + ".$ref"},
+	assert.Equal(t, []string{"error modified " + refSite + ".$ref"},
 		gradedSummaries(diffCaseSpecs(t, source, target)))
 
 	// A chain with an end is not read past the bound either.
 	end := func(doc string) string {
 		return strings.Replace(doc, `R39: {$ref: "#/components/schemas/R0", description: d39}`, `R39: {type: string}`, 1)
 	}
-	assert.Equal(t, []string{"warning modified " + refSite + ".$ref"},
+	assert.Equal(t, []string{"error modified " + refSite + ".$ref"},
 		gradedSummaries(diffCaseSpecs(t, end(source), end(target))))
 	assert.Less(t, testing.AllocsPerRun(1, func() { diffCaseSpecs(t, source, target) }), 50_000.0)
 }
