@@ -472,34 +472,79 @@ func elementAt(schema *parser.Schema, position int) *parser.Schema {
 	return rest
 }
 
-// diffUnsentPropertyUnified reports a property that both documents define and call
-// readOnly where the version goes from OAS 3.1 or later to 3.0 or 2.0. A request could
-// hold it, and should not hold it any more. That is what adding the keyword within one
-// version does, so it is graded alike. A readOnly that one document alone says is
-// reported where it is written. holder is the schema of the target that defines the
-// property.
-func (d *Differ) diffUnsentPropertyUnified(name string, source, target, holder *parser.Schema, path string, result *DiffResult) {
-	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent || !d.targetRefs.readOnlyUnsent || d.direction()&readOnlyBreaks == 0 {
+// saysReadOnly reports whether a schema says that a value is readOnly: see
+// [refDoc.annotated].
+func (r *refDoc) saysReadOnly(schema *parser.Schema) (said, known bool) {
+	return r.annotated(schema, func(s *parser.Schema) bool { return s.ReadOnly }, make(map[*parser.Schema]bool))
+}
+
+// diffReadOnlyByVersionUnified reports a property that both documents define alike, and
+// that a request could hold before and may be refused for now, because the version says
+// another thing of its readOnly. That is what adding the keyword within one version does,
+// so it is graded alike. A readOnly that one document alone writes is reported where it is
+// written. holder is the schema of the target that defines the property.
+func (d *Differ) diffReadOnlyByVersionUnified(name string, source, target, holder *parser.Schema, path string, result *DiffResult) {
+	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent || d.direction()&readOnlyBreaks == 0 {
 		return
 	}
-	is := d.targetRefs.readOnlyProperty(target)
-	if is != isSent {
-		said, known := d.sourceRefs.annotated(source, func(s *parser.Schema) bool { return s.ReadOnly }, make(map[*parser.Schema]bool))
-		if !said && known {
-			return
-		}
-	} else if !d.targetRefs.unsentRequired().besideUnfollowed(holder) {
+	message := ""
+	if d.targetRefs.readOnlyUnsent {
+		message = d.unsentByVersion(source, target, holder)
+	} else if d.appliesByVersion(source, target) {
+		message = "property %q may be refused in a request now: from OAS 3.1 a readOnly beside a $ref applies"
+	}
+	if message == "" {
 		return
-	} else {
-		is = mayBeUnsent
 	}
 	severity := SeverityError
 	if d.at.ignored {
 		severity = SeverityInfo
 	}
-	message := fmt.Sprintf("property %q should not be sent in a request now: before OAS 3.1 a readOnly property is no part of one", name)
-	if is == mayBeUnsent {
-		message = fmt.Sprintf("property %q may be one that should not be sent in a request now: before OAS 3.1 a readOnly property is no part of one, and whether this one is readOnly is not worked out", name)
+	d.addChange(result, path, ChangeTypeModified, CategorySchema, severity, source, target, fmt.Sprintf(message, name))
+}
+
+// unsentByVersion returns what to say of a property that is readOnly in both documents,
+// where the version goes from OAS 3.1 or later to 3.0 or 2.0, and nothing of another.
+func (d *Differ) unsentByVersion(source, target, holder *parser.Schema) string {
+	switch is := d.targetRefs.readOnlyProperty(target); {
+	case is != isSent:
+		if said, known := d.sourceRefs.saysReadOnly(source); !said && known {
+			return ""
+		}
+		if is == isUnsent {
+			return "property %q should not be sent in a request now: before OAS 3.1 a readOnly property is no part of one"
+		}
+	case !d.targetRefs.unsentRequired().besideUnfollowed(holder):
+		return ""
 	}
-	d.addChange(result, path, ChangeTypeModified, CategorySchema, severity, source, target, message)
+	return "property %q may be one that should not be sent in a request now: before OAS 3.1 a readOnly property is no part of one, and whether this one is readOnly is not worked out"
+}
+
+// appliesByVersion reports whether a readOnly that the source writes beside a $ref, where
+// OAS 2.0 and 3.0 ignore it, applies in the target.
+func (d *Differ) appliesByVersion(source, target *parser.Schema) bool {
+	if said, _ := d.targetRefs.saysReadOnly(target); !said {
+		return false
+	}
+	if said, _ := d.sourceRefs.saysReadOnly(source); said {
+		return false
+	}
+	asTheTarget := refDoc{schemas: d.sourceRefs.schemas, schemaPrefix: d.sourceRefs.schemaPrefix, besideSchemaRef: true}
+	said, _ := asTheTarget.saysReadOnly(source)
+	return said
+}
+
+// readOnlyRuleGrade grades a schema of the target for properties or elements that no name
+// is given for, where the source let one stand. From OAS 3.1 a request can be refused for
+// what such a schema calls readOnly. OAS 2.0 and 3.0 give readOnly a meaning in properties
+// alone.
+func (d *Differ) readOnlyRuleGrade(severity Severity, source, target any) Severity {
+	schema, isSchema := target.(*parser.Schema)
+	if !isSchema || d.targetRefs.readOnlyUnsent || accepted(source) == acceptedNone || d.gradeWhere(readOnlyBreaks) != SeverityError {
+		return severity
+	}
+	if said, _ := d.targetRefs.saysReadOnly(schema); !said {
+		return severity
+	}
+	return SeverityError
 }

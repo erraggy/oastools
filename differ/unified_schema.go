@@ -120,7 +120,11 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 			return d.gradeImpact(d.patternImpact(inTarget, target, pattern, entry).opposite(), SeverityWarning)
 		},
 		func(pattern string, entry *parser.Schema) Severity {
-			return d.gradeImpact(d.patternImpact(inSource, source, pattern, entry), SeverityWarning)
+			severity := d.gradeImpact(d.patternImpact(inSource, source, pattern, entry), SeverityWarning)
+			if d.patternImpact(inSource, source, pattern, parser.NewBoolSchema(false)).effect&narrowed == 0 {
+				return severity // nothing could stand under a name it matches
+			}
+			return d.readOnlyRuleGrade(severity, nil, entry)
 		}, d.diffSchemaRecursiveUnified, visited, result)
 	// A $defs entry constrains nothing until something refers to it, so it is
 	// graded as a reusable parameter or response is.
@@ -518,7 +522,7 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 				graver(severity, d.propertyRemovedSeverity(name, source, target)), sourceSchema, nil, fmt.Sprintf("property %q removed", name))
 		} else {
 			d.at.hidden = at.hidden
-			d.diffUnsentPropertyUnified(name, sourceSchema, targetSchema, target, propPath, result)
+			d.diffReadOnlyByVersionUnified(name, sourceSchema, targetSchema, target, propPath, result)
 			// Property exists in both - recursive comparison
 			d.at.hidden = at.hidden | hidden&d.targetRefs.unusedWays(targetSchema)
 			d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, propPath, visited, result)
@@ -535,6 +539,12 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 					change.effect |= widened
 				}
 				severity = d.gradeImpact(change, SeverityInfo)
+			}
+			// A server may refuse a readOnly property at every version, and its required
+			// entry can hold all the same.
+			if said, _ := d.targetRefs.saysReadOnly(targetSchema); said {
+				d.at.hidden = at.hidden | everyWay&^readOnlyBreaks
+				severity = graver(severity, d.gradeImpact(d.propertyAdded(name, parser.NewBoolSchema(false), source, target), SeverityInfo))
 			}
 			d.at.hidden = at.hidden | hidden
 			d.addChange(result, fmt.Sprintf("%s.properties.%s", path, name), ChangeTypeAdded, CategorySchema,
@@ -649,7 +659,7 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	// Items added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeAdded, CategorySchema,
-			d.gradeImpact(change(), SeverityWarning), nil, target, "items schema added")
+			d.readOnlyRuleGrade(d.gradeImpact(change(), SeverityWarning), source, target), nil, target, "items schema added")
 		return
 	}
 
@@ -666,7 +676,7 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 			return
 		}
 		d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-			d.gradeImpact(change(), SeverityWarning), source, target, shapeChangeMessage("items", sourceType, targetType))
+			d.readOnlyRuleGrade(d.gradeImpact(change(), SeverityWarning), source, target), source, target, shapeChangeMessage("items", sourceType, targetType))
 		return
 	}
 
@@ -731,7 +741,7 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKi
 	// Constraint added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, addPropsPath, ChangeTypeAdded, CategorySchema,
-			d.additionalSeverity(change(), SeverityInfo), nil, target, fmt.Sprintf("%s constraint added", fieldName))
+			d.readOnlyRuleGrade(d.additionalSeverity(change(), SeverityInfo), source, target), nil, target, fmt.Sprintf("%s constraint added", fieldName))
 		return
 	}
 
@@ -752,7 +762,7 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKi
 			return
 		}
 		d.addChange(result, addPropsPath, ChangeTypeModified, CategorySchema,
-			d.additionalSeverity(change(), SeverityWarning), source, target, shapeChangeMessage(fieldName, sourceType, targetType))
+			d.readOnlyRuleGrade(d.additionalSeverity(change(), SeverityWarning), source, target), source, target, shapeChangeMessage(fieldName, sourceType, targetType))
 		return
 	}
 

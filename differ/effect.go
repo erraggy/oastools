@@ -914,9 +914,22 @@ func (d *Differ) elementRemoved(rest leftover, first int, elements ...*parser.Sc
 }
 
 // elementAdded grades the addition of tuple positions, the first of them the given
-// one, given what the source asked of the elements that stand there.
+// one, given what the source asked of the elements that stand there. From OAS 3.1 a
+// request can be refused for an element the target calls readOnly.
 func (d *Differ) elementAdded(rest leftover, first int, elements ...*parser.Schema) Severity {
-	return d.elementSeverity(widened, SeverityInfo, rest, inSource, first, elements)
+	severity := d.elementSeverity(widened, SeverityInfo, rest, inSource, first, elements)
+	if d.targetRefs.readOnlyUnsent {
+		return severity
+	}
+	hidden := d.at.hidden
+	defer func() { d.at.hidden = hidden }()
+	d.at.hidden |= everyWay &^ readOnlyBreaks
+	for i, element := range elements {
+		if said, _ := d.targetRefs.saysReadOnly(element); said {
+			severity = graver(severity, d.elementSeverity(widened, SeverityInfo, rest, inSource, first+i, []*parser.Schema{parser.NewBoolSchema(false)}))
+		}
+	}
+	return severity
 }
 
 // elementSeverity grades a change with the given effect where the document without

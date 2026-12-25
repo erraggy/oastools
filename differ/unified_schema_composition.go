@@ -322,7 +322,7 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, kind leftoverK
 	// Added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, fieldPath, ChangeTypeAdded, CategorySchema,
-			d.additionalSeverity(change(), SeverityInfo), nil, target, fmt.Sprintf("%s constraint added", fieldName))
+			d.readOnlyRuleGrade(d.additionalSeverity(change(), SeverityInfo), source, target), nil, target, fmt.Sprintf("%s constraint added", fieldName))
 		return
 	}
 
@@ -339,7 +339,7 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, kind leftoverK
 			return
 		}
 		d.addChange(result, fieldPath, ChangeTypeModified, CategorySchema,
-			d.additionalSeverity(change(), SeverityWarning), source, target, shapeChangeMessage(fieldName, sourceType, targetType))
+			d.readOnlyRuleGrade(d.additionalSeverity(change(), SeverityWarning), source, target), source, target, shapeChangeMessage(fieldName, sourceType, targetType))
 		return
 	}
 

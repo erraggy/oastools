@@ -38,7 +38,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
 - Removed a required property from a response
 - Removed a response header, an optional one too (a `Content-Type` entry, which OAS 3 says is ignored, is a warning, and no other change written in one is breaking, though one in a component it names by `$ref` is graded as it is for any other use)
-- Added a property to a request whose schema says `additionalProperties: true`, so that a client was told it could send anything under its name (a `readOnly` property too, in OAS 2.0 and 3.0), or removed one from such a schema in a response
+- Added a property to a request whose schema says `additionalProperties: true`, so that a client was told it could send anything under its name (a `readOnly` property too), or removed one from such a schema in a response
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared

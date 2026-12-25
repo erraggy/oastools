@@ -144,7 +144,12 @@ func TestDiffReadOnlyByVersion(t *testing.T) {
 			"added S.properties.b", grades{info, info, info}, grades{info, info, info}},
 		{"a readOnly property added beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}}}`,
 			`{additionalProperties: true, properties: {a: {}, b: {readOnly: true}}}`, "",
-			"added S.properties.b", grades{breaks, info, breaks}, grades{info, info, info}},
+			"added S.properties.b", grades{breaks, info, breaks}, grades{breaks, info, breaks}},
+		{"a property that an entry says is readOnly added beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}}}`,
+			`{additionalProperties: true, properties: {a: {}, b: {allOf: [{readOnly: true}]}}}`, "",
+			"added S.properties.b", grades{breaks, info, breaks}, grades{breaks, info, breaks}},
+		{"a readOnly property defined that was required", `{required: [b], properties: {a: {}}}`, `{required: [b], properties: {a: {}, b: {readOnly: true}}}`, "",
+			"added S.properties.b", grades{breaks, info, breaks}, grades{breaks, info, breaks}},
 		{"a readOnly property removed", `{properties: {a: {}, b: {readOnly: true}}}`, `{properties: {a: {}}}`, "",
 			"removed S.properties.b", grades{warning, warning, warning}, grades{warning, warning, warning}},
 		{"a readOnly property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`,
@@ -453,6 +458,82 @@ func TestDiffReadOnlyPropertyWhereTheVersionIsLowered(t *testing.T) {
 			assert.Empty(t, reported("3.2.0", "3.1.0", "sent"))
 			assert.Empty(t, reported("3.0.3", "3.0.3", "sent"))
 		})
+	}
+}
+
+// OAS 2.0 and 3.0 ignore a readOnly beside a $ref, and from OAS 3.1 it applies. So raising
+// the version makes the property readOnly, and lowering it makes the property an ordinary
+// one, which refuses nothing.
+func TestDiffReadOnlyBesideRefWhereTheVersionIsRaised(t *testing.T) {
+	for _, tt := range []struct{ name, schema, more, want string }{
+		{"beside the $ref of the property", `{properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string}`, "error"},
+		{"beside the $ref of an entry of the property", `{properties: {id: {allOf: [{$ref: "REF/Id", readOnly: true}]}}}`, `Id: {type: string}`, "error"},
+		{"beside a $ref that is not followed", `{properties: {id: {$ref: "other.yaml#/Id", readOnly: true}}}`, "", "error"},
+		{"on the schema it names too", `{properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string, readOnly: true}`, ""},
+		{"on the schema it names alone", `{properties: {id: {$ref: "REF/Id"}}}`, `Id: {type: string, readOnly: true}`, ""},
+	} {
+		graded := func(from, to string, uses ...string) []string {
+			var found []string
+			for _, change := range diffCaseSpecs(t, versionDoc(from, tt.schema, tt.more, uses...), versionDoc(to, tt.schema, tt.more, uses...)).Changes {
+				if strings.Contains(change.Message, "from OAS 3.1") {
+					assert.Equal(t, schemasPath(from)+"S.properties.id", change.Path)
+					assert.Equal(t, `property "id" may be refused in a request now: from OAS 3.1 a readOnly beside a $ref applies`, change.Message)
+					found = append(found, change.Severity.String())
+				}
+			}
+			return found
+		}
+		for _, older := range []string{"2.0", "3.0.3"} {
+			for _, newer := range []string{"3.1.0", "3.2.0"} {
+				for _, uses := range [][]string{{"sent"}, {"sent", "received"}} {
+					assert.Equal(t, tt.want, strings.Join(graded(older, newer, uses...), " "), "%s, %s to %s, used %v", tt.name, older, newer, uses)
+				}
+				assert.Empty(t, graded(older, newer, "received"), tt.name)
+				assert.Empty(t, graded(newer, older, "sent"), tt.name)
+			}
+		}
+	}
+}
+
+// A schema for the properties or the elements that no name is given for can call them
+// readOnly from OAS 3.1, and a request that held one can be refused for it then. OAS 2.0
+// and 3.0 give readOnly a meaning in properties alone.
+func TestDiffReadOnlyRuleAdded(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	for _, tt := range []struct {
+		name, source, target, change string
+		// sent and received are the grades from OAS 3.1, and older the one in a request before.
+		sent, received, older string
+	}{
+		{"additionalProperties", `{type: object}`, `{type: object, additionalProperties: {readOnly: true}}`, "added .additionalProperties", breaks, info, info},
+		{"additionalProperties for true", `{additionalProperties: true}`, `{additionalProperties: {readOnly: true}}`, "modified .additionalProperties", breaks, warning, warning},
+		{"additionalProperties for false", `{additionalProperties: false}`, `{additionalProperties: {readOnly: true}}`, "modified .additionalProperties", warning, breaks, warning},
+		{"unevaluatedProperties", `{type: object}`, `{type: object, unevaluatedProperties: {readOnly: true}}`, "added .unevaluatedProperties", breaks, info, ""},
+		{"unevaluatedProperties for true", `{unevaluatedProperties: true}`, `{unevaluatedProperties: {readOnly: true}}`, "modified .unevaluatedProperties", breaks, warning, ""},
+		{"items", `{type: array}`, `{type: array, items: {readOnly: true}}`, "added .items", breaks, warning, warning},
+		{"items for true", `{items: true}`, `{items: {readOnly: true}}`, "modified .items", breaks, warning, ""},
+		{"patternProperties", `{type: object}`, `{type: object, patternProperties: {"^b": {readOnly: true}}}`, "added .patternProperties.^b", breaks, warning, ""},
+		{"patternProperties where such a name was refused", `{additionalProperties: false}`, `{additionalProperties: false, patternProperties: {"^b": {readOnly: true}}}`, "added .patternProperties.^b", warning, breaks, ""},
+		{"prefixItems", `{type: array}`, `{type: array, prefixItems: [{readOnly: true}]}`, "added .prefixItems", info, info, ""},
+		{"prefixItems beside items: true", `{items: true}`, `{items: true, prefixItems: [{readOnly: true}]}`, "added .prefixItems", breaks, info, ""},
+		{"a prefixItems entry beside items: true", `{items: true, prefixItems: [{}]}`, `{items: true, prefixItems: [{}, {readOnly: true}]}`, "added .prefixItems[1]", breaks, info, ""},
+		{"a prefixItems entry beside items: false", `{items: false, prefixItems: [{}]}`, `{items: false, prefixItems: [{}, {readOnly: true}]}`, "added .prefixItems[1]", info, breaks, ""},
+	} {
+		grade := func(version, use string) string {
+			how, path, _ := strings.Cut(tt.change, " ")
+			summaries := gradedSummaries(diffCaseSpecs(t, versionDoc(version, tt.source, "", use), versionDoc(version, tt.target, "", use)))
+			require.Len(t, summaries, 1, tt.name)
+			got, ok := strings.CutSuffix(summaries[0], " "+how+" "+schemasPath(version)+"S"+path)
+			require.True(t, ok, summaries[0])
+			return got
+		}
+		for _, version := range []string{"3.1.0", "3.2.0"} {
+			assert.Equal(t, tt.sent, grade(version, "sent"), "%s at %s", tt.name, version)
+			assert.Equal(t, tt.received, grade(version, "received"), "%s at %s in a response", tt.name, version)
+		}
+		if tt.older != "" {
+			assert.Equal(t, tt.older, grade("3.0.3", "sent"), "%s at 3.0.3", tt.name)
+		}
 	}
 }
 

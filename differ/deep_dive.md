@@ -567,6 +567,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `required` entry removed | INFO | ERROR | ERROR |
 | Property added to an object that writes nothing for the properties it does not name | INFO | INFO | INFO |
 | Property added beside `additionalProperties: true`, or another keyword that took what the property refuses | ERROR | INFO | ERROR |
+| `readOnly` property added beside such a keyword, whatever else it says | ERROR | as any other | ERROR |
 | Property added where the source refused it | INFO | ERROR | ERROR |
 | Property added where the source asked the same of it, or that accepts anything | INFO | INFO | INFO |
 | Property added otherwise | ERROR | ERROR | ERROR |
@@ -676,7 +677,7 @@ properties:
       - {type: string, readOnly: true}   # removed
 ```
 
-In 2.0 and 3.0, defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request for the same reason as a changed `readOnly`: a client was told it could send anything under that name, and is told not to now. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
+Defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request at every version, for the same reason as an added `readOnly`: a client was told it could send anything under that name, and can be refused for it now. From 3.1 that holds for a `readOnly` in a new `additionalProperties`, `patternProperties`, `unevaluatedProperties`, `items` or `prefixItems` too; 2.0 and 3.0 give the keyword a meaning in `properties` alone. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
 
 In 2.0 and 3.0 a name that stays in `required` while its `readOnly` property leaves `properties` is asked for in a request from then on, so this is an ERROR in a request. Defining a `writeOnly` property under a name that `required` already lists is an ERROR in a response for the reverse reason: a client can miss a field it was promised.
 
@@ -687,7 +688,7 @@ properties:
   id: {type: string, readOnly: true}   # removed
 ```
 
-From 3.1 the request had to hold `id` before too, and the schema that says what it may be is gone, so every request accepted before is accepted now: a WARNING. In a response both are an ERROR at every version, since anything can arrive under a name a client was told about.
+From 3.1 the request had to hold `id` before too, and the schema that says what it may be is gone. Every request accepted before is accepted now, unless something else in the schema refuses `id`, so this is a WARNING. In a response it is an ERROR at every version, since anything can arrive under a name a client was told about.
 
 #### Properties and elements defined on one side only
 
@@ -907,7 +908,19 @@ components:
 
 The change is reported at the property, `document.components.schemas.Order.properties.id`. The `required` entry of such a property asks nothing of a request any more, which is an INFO of its own. A `$ref` that is not followed, on the property or beside the schema that defines it, may say `readOnly`, so the property is an ERROR then too, with a message that says it is not known.
 
-From 3.1 to 2.0 this holds for the schemas under `components`, which are compared with `definitions`. A schema written in a request body itself is not compared, since 2.0 has a body parameter in its place, and the body removed and the parameter added are reported instead.
+A `readOnly` beside a `$ref` is the reverse. Before 3.1 it is ignored, so `id` is an ordinary property there, and raising the version is what makes it `readOnly`: an ERROR in a request, where lowering it is none:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id", readOnly: true}   # ERROR in a request
+```
+
+From 3.1 to 2.0 the lowered version is reported for the schemas under `components`, which are compared with `definitions`. A schema written in a request body itself is not compared, since 2.0 has a body parameter in its place, and the body removed and the parameter added are reported instead.
 
 #### Entries of oneOf
 
