@@ -460,10 +460,11 @@ A reusable schema is graded by every use the operations of both documents make o
 it, through any number of $refs. One used both ways, or not at all, gets the
 stricter grade. A writeOnly property counts as only sent, and in OAS 2.0 and 3.0 a
 readOnly one as only received. From OAS 3.1 readOnly is an annotation, so such a
-property counts as sent too and its required entry holds for a request. Under not, a schema that accepts more makes the whole accept less,
-and is graded so. An unevaluatedProperties or unevaluatedItems is read for what
-the schemas it stands around leave to it, and the entries of oneOf for whether
-they can share a value. The deep dive lists every rule.
+property counts as sent too and its required entry holds for a request. Under not,
+a schema that accepts more makes the whole accept less, and is graded so. An
+unevaluatedProperties or unevaluatedItems is read for what the schemas it stands
+around leave to it, and the entries of oneOf for whether they can share a value.
+The deep dive lists every rule.
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are
 compared separately to avoid cyclic comparison issues.

@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
 )
 
 // versionDoc is a document of the given OAS version whose schema S is the given one,
@@ -118,6 +121,9 @@ func TestDiffReadOnlyByVersion(t *testing.T) {
 		{"readOnly beside a $ref, which becomes required", `{type: object, properties: {id: {$ref: "REF/Id", readOnly: true}}}`,
 			`{type: object, required: [id], properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string}`,
 			"added S.required[id]", grades{breaks, info, breaks}, grades{breaks, info, breaks}},
+		{"readOnly and an enum beside a $ref, which loses a value", `{type: object, properties: {id: {$ref: "REF/Id", readOnly: true, enum: [a, b]}}}`,
+			`{type: object, properties: {id: {$ref: "REF/Id", readOnly: true, enum: [a]}}}`, `Id: {type: string}`,
+			"removed S.properties.id.enum", grades{breaks, info, breaks}, grades{breaks, info, breaks}},
 
 		// Under that name an open object takes, or can hold, anything before the
 		// property is defined and after it is removed.
@@ -212,5 +218,66 @@ func TestDiffReadOnlyComponentByVersion(t *testing.T) {
 			return versionDoc(version, `{type: object, properties: {id: {$ref: "REF/Id"}}}`, `Id: {readOnly: true, allOf: [{$ref: "REF/Kind"}]}
 Kind: `+schema, "sent", "received")
 		})
+	}
+}
+
+// The values of a property are graded the same way where a $ref leads to them, with
+// readOnly on the schema the $ref names or beside the $ref, which OAS 2.0 and 3.0
+// ignore there.
+func TestDiffReadOnlyValuesBehindRef(t *testing.T) {
+	for _, tt := range []struct {
+		name, holder, id string
+		// unsent reports that OAS 2.0 and 3.0 read the property as readOnly.
+		unsent bool
+	}{
+		{"on the schema it names", `{type: object, properties: {id: {$ref: "REF/Id"}}}`, `{type: string, readOnly: true, `, true},
+		{"beside it", `{type: object, properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `{type: string, `, false},
+	} {
+		for _, version := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+			t.Run(tt.name+" at "+version, func(t *testing.T) {
+				used := func(uses ...string) func(string) string {
+					return func(enum string) string {
+						return versionDoc(version, tt.holder, "Id: "+tt.id+strings.TrimPrefix(enum, "{"), uses...)
+					}
+				}
+				assertDirection(t, received, used("received"))
+				if tt.unsent && (version == "2.0" || version == "3.0.3") {
+					assertDirection(t, received, used("sent", "received"))
+					return
+				}
+				assertDirection(t, sent, used("sent"))
+				assertDirection(t, eitherWay, used("sent", "received"))
+			})
+		}
+	}
+}
+
+// A document built in Go may name no version, and is read as OAS 3.1 or later.
+func TestDiffReadOnlyOfUnknownVersion(t *testing.T) {
+	doc := func(use string, required []string, enum ...any) parser.ParseResult {
+		content := map[string]*parser.MediaType{"application/json": {Schema: &parser.Schema{Type: "object", Required: required,
+			Properties: map[string]*parser.Schema{"id": {Type: "string", ReadOnly: true, Enum: enum}}}}}
+		response := &parser.Response{Description: "ok"}
+		operation := &parser.Operation{Responses: &parser.Responses{Codes: map[string]*parser.Response{"200": response}}}
+		if use == "sent" {
+			operation.RequestBody = &parser.RequestBody{Content: content}
+		} else {
+			response.Content = content
+		}
+		return parser.ParseResult{Document: &parser.OAS3Document{Paths: parser.Paths{"/s": {Post: operation}}}}
+	}
+	for use, want := range map[string]Severity{"sent": SeverityError, "received": SeverityInfo} {
+		source := doc(use, nil, "a", "b")
+		require.Equal(t, parser.Unknown, source.OASVersion)
+		for change, target := range map[string]parser.ParseResult{
+			"required added": doc(use, []string{"id"}, "a", "b"), "enum value removed": doc(use, nil, "a"),
+		} {
+			d := New()
+			d.Mode = ModeBreaking
+			result, err := d.DiffParsed(source, target)
+			require.NoError(t, err)
+			require.Len(t, result.Changes, 1, "%s, %s", use, change)
+			assert.Equal(t, want, result.Changes[0].Severity, "%s, %s", use, change)
+		}
 	}
 }
