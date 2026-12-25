@@ -248,14 +248,13 @@ type SchemaRules struct {
 	RequiredRemoved *BreakingChangeRule
 
 	// PropertyRemoved configures the rule for when a property is removed.
-	// Default: SeverityWarning, or SeverityError for a required one in a response
-	// and for one a request can no longer hold (additionalProperties: false)
+	// Default: SeverityError in a response, unless the rest of the schema asks as much of it.
+	// SeverityWarning in a request, or SeverityError for one it can no longer hold (additionalProperties: false)
 	PropertyRemoved *BreakingChangeRule
 
 	// PropertyAdded configures the rule for when a property is added.
-	// Default: SeverityInfo, or SeverityWarning for one newly required in a request.
-	// SeverityError for one a response could not hold (additionalProperties: false)
-	// and for one a request already had to hold
+	// Default: SeverityError in a request, unless what the schema asked of it before was as strict.
+	// SeverityInfo in a response, or SeverityError for one it could not hold (additionalProperties: false)
 	PropertyAdded *BreakingChangeRule
 
 	// EnumValueRemoved configures the rule for when an enum value is removed.

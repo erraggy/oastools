@@ -386,32 +386,36 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 }
 
 // propertyRemovedSeverity grades the removal of a property. A client that receives
-// it loses what it was promised if the property was required, and one that sends it
-// is refused unless what the target asks of a property it does not define lets the
-// value through.
+// it loses what it was promised if the property was required, and can get another
+// value unless what the target asks of a property it does not define is as strict.
+// One that sends it is refused unless that lets the value through.
 func (d *Differ) propertyRemovedSeverity(name string, source, target *parser.Schema) Severity {
 	severity := SeverityWarning
 	if isPropertyRequired(name, source.Required) {
 		severity = d.grade(widened, SeverityError, SeverityWarning)
 	}
-	refused := d.undefinedRefuses(inTarget, target, name, source.Properties[name], source, narrowed)
-	return graver(severity, d.gradeImpact(refused, SeverityWarning))
+	change := d.undefinedRefuses(inTarget, target, name, source.Properties[name], source, narrowed)
+	if !d.takesUndefined(source.Properties[name], inTarget, target, name) {
+		change.effect |= widened
+	}
+	return graver(severity, d.gradeImpact(change, SeverityWarning))
 }
 
 // propertyAddedSeverity grades the definition of a property. A client that receives
 // it can get a value it could not before unless the source, which did not define it,
-// let the value through. A new entry in the required list is a change of its own.
+// let the value through. One that sent something under that name already is refused
+// unless the definition accepts all the source did. A new entry in the required
+// list is a change of its own.
 func (d *Differ) propertyAddedSeverity(name string, source, target *parser.Schema) Severity {
 	severity := SeverityInfo
-	switch {
-	case isPropertyRequired(name, source.Required):
-		// It was sent already, holding anything.
-		severity = d.grade(acceptedEffect(nil, target.Properties[name]), SeverityError, SeverityInfo)
-	case isPropertyRequired(name, target.Required):
+	if isPropertyRequired(name, target.Required) && !isPropertyRequired(name, source.Required) {
 		severity = d.grade(narrowed, SeverityWarning, SeverityInfo)
 	}
-	refused := d.undefinedRefuses(inSource, source, name, target.Properties[name], target, widened)
-	return graver(severity, d.gradeImpact(refused, SeverityInfo))
+	change := d.undefinedRefuses(inSource, source, name, target.Properties[name], target, widened)
+	if !d.takesUndefined(target.Properties[name], inSource, source, name) {
+		change.effect |= narrowed
+	}
+	return graver(severity, d.gradeImpact(change, SeverityInfo))
 }
 
 // diffSchemaTupleUnified compares two OAS 2.0 tuple-form values element by

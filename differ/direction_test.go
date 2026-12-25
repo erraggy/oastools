@@ -69,12 +69,12 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"required added", `{required: [a]}`, `{required: [a, b]}`, "added .required[b]", breaks, info, breaks},
 		{"required removed", `{required: [a, b]}`, `{required: [a]}`, "removed .required[b]", info, breaks, breaks},
 
-		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, info, info},
+		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", breaks, info, breaks},
 		{"property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`, `{additionalProperties: false, properties: {a: {}, b: {type: string}}}`,
 			"added .properties.b", info, breaks, breaks},
 		{"property defined that was required", `{required: [b], properties: {a: {}}}`, `{required: [b], properties: {a: {}, b: {type: string}}}`,
 			"added .properties.b", breaks, info, breaks},
-		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning, warning},
+		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, breaks, breaks},
 		{"required property removed", `{required: [b], properties: {a: {}, b: {type: string}}}`, `{required: [b], properties: {a: {}}}`,
 			"removed .properties.b", warning, breaks, breaks},
 		{"property removed from a closed object", `{additionalProperties: false, properties: {a: {}, b: {type: string}}}`, `{additionalProperties: false, properties: {a: {}}}`,
@@ -132,7 +132,7 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"items removed", `{type: array, items: {type: string}}`, `{type: array}`, "removed .items", warning, breaks, breaks},
 		{"items schema to false", `{items: {type: string}}`, `{items: false}`, "modified .items", breaks, warning, breaks},
 		{"items false to true", `{items: false}`, `{items: true}`, "modified .items", warning, breaks, breaks},
-		{"prefixItems entry added", `{prefixItems: [{}]}`, `{prefixItems: [{}, {type: string}]}`, "added .prefixItems[1]", info, info, info},
+		{"prefixItems entry added", `{prefixItems: [{}]}`, `{prefixItems: [{}, {type: string}]}`, "added .prefixItems[1]", breaks, info, breaks},
 		{"contains added", `{type: array}`, `{type: array, contains: {type: string}}`, "added .contains", breaks, info, breaks},
 		{"contains removed", `{type: array, contains: {type: string}}`, `{type: array}`, "removed .contains", warning, breaks, breaks},
 		{"propertyNames added", `{type: object}`, `{type: object, propertyNames: {maxLength: 3}}`, "added .propertyNames", breaks, warning, breaks},
@@ -236,7 +236,7 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"additionalProperties constrained by reference", `{type: object}`, `{type: object, additionalProperties: {$ref: "#/components/schemas/S"}}`,
 			"added .additionalProperties", breaks, info, breaks},
 		{"property added beside patternProperties", `{additionalProperties: false, patternProperties: {b: {}}, properties: {a: {}}}`,
-			`{additionalProperties: false, patternProperties: {b: {}}, properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, info, info},
+			`{additionalProperties: false, patternProperties: {b: {}}, properties: {a: {}, b: {type: string}}}`, "added .properties.b", breaks, info, breaks},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,66 +270,100 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 		path          string
 		// removing it where it is sent, and adding it where it is received
 		removed, added string
+		// removing it where it is received and adding it where it is sent, which
+		// break where the schema without it takes values the definition refuses
+		loose bool
 	}{
-		{"nothing beside it", `{properties: {a: {}, b: {type: integer}}}`, `{properties: {a: {}}}`, ".properties.b", warning, info},
+		{"nothing beside it", `{properties: {a: {}, b: {type: integer}}}`, `{properties: {a: {}}}`, ".properties.b", warning, info, true},
 		{"unevaluatedProperties false", `{properties: {a: {}, b: {type: integer}}, unevaluatedProperties: false}`,
-			`{properties: {a: {}}, unevaluatedProperties: false}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, unevaluatedProperties: false}`, ".properties.b", breaks, breaks, false},
 		{"unevaluatedProperties false, defines nothing", `{properties: {b: {type: integer}}, unevaluatedProperties: false}`,
-			`{unevaluatedProperties: false}`, ".properties.b", breaks, breaks},
+			`{unevaluatedProperties: false}`, ".properties.b", breaks, breaks, false},
 		{"unevaluatedProperties false after additionalProperties true", `{properties: {a: {}, b: {type: integer}}, additionalProperties: true, unevaluatedProperties: false}`,
-			`{properties: {a: {}}, additionalProperties: true, unevaluatedProperties: false}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, additionalProperties: true, unevaluatedProperties: false}`, ".properties.b", warning, info, true},
 		{"additionalProperties false", `{properties: {a: {}, b: {type: integer}}, additionalProperties: false}`,
-			`{properties: {a: {}}, additionalProperties: false}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, additionalProperties: false}`, ".properties.b", breaks, breaks, false},
 		{"a property that accepts nothing", `{properties: {a: {}, b: false}, additionalProperties: false}`,
-			`{properties: {a: {}}, additionalProperties: false}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, additionalProperties: false}`, ".properties.b", warning, info, false},
 		{"additionalProperties of another type", `{properties: {a: {}, b: {type: integer}}, additionalProperties: {type: string}}`,
-			`{properties: {a: {}}, additionalProperties: {type: string}}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, additionalProperties: {type: string}}`, ".properties.b", breaks, breaks, true},
 		{"additionalProperties alike but for a description", `{properties: {a: {}, b: {type: integer, description: d}}, additionalProperties: {type: integer}}`,
-			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", warning, info, false},
 		{"additionalProperties naming the same component", `{properties: {a: {}, b: {$ref: "#/components/schemas/S"}}, additionalProperties: {$ref: "#/components/schemas/S"}}`,
-			`{properties: {a: {}}, additionalProperties: {$ref: "#/components/schemas/S"}}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, additionalProperties: {$ref: "#/components/schemas/S"}}`, ".properties.b", warning, info, false},
 		{"additionalProperties alike but for an empty enum", `{properties: {a: {}, b: {type: integer}}, additionalProperties: {type: integer, enum: []}}`,
-			`{properties: {a: {}}, additionalProperties: {type: integer, enum: []}}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, additionalProperties: {type: integer, enum: []}}`, ".properties.b", breaks, breaks, true},
 		{"additionalProperties alike but for an extension", `{properties: {a: {}, b: {type: integer, x-nullable: true}}, additionalProperties: {type: integer}}`,
-			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", breaks, breaks, true},
 		{"a property of any type beside an additionalProperties schema", `{properties: {a: {}, b: {}}, additionalProperties: {type: integer}}`,
-			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", breaks, breaks, false},
 
 		{"a blank property beside an additionalProperties schema", `{properties: {a: {}, b: }, additionalProperties: {type: integer}}`,
-			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", breaks, breaks, false},
 
 		{"a pattern that does not match, closed", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"^x-": {}}, additionalProperties: false}`,
-			`{properties: {a: {}}, patternProperties: {"^x-": {}}, additionalProperties: false}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, patternProperties: {"^x-": {}}, additionalProperties: false}`, ".properties.b", breaks, breaks, false},
 		{"a pattern that does not match, open", `{properties: {a: {}, b: {type: integer}}}`,
-			`{properties: {a: {}}, patternProperties: {"^x-": {type: string}}}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, patternProperties: {"^x-": {type: string}}}`, ".properties.b", warning, info, true},
 		{"a pattern that matches and refuses", `{properties: {a: {}, b: {type: integer}}}`,
-			`{properties: {a: {}}, patternProperties: {"^b$": {type: string}}}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, patternProperties: {"^b$": {type: string}}}`, ".properties.b", breaks, breaks, true},
 		{"a pattern that matches and takes it, closed", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"b$": {type: integer}}, additionalProperties: false}`,
-			`{properties: {a: {}}, patternProperties: {"b$": {type: integer}}, additionalProperties: false}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, patternProperties: {"b$": {type: integer}}, additionalProperties: false}`, ".properties.b", warning, info, false},
 		{"a pattern that matches and was asked already", `{properties: {a: {}, b: {type: integer}}, patternProperties: {b: {maximum: 5}}, additionalProperties: false}`,
-			`{properties: {a: {}}, patternProperties: {b: {maximum: 5}}, additionalProperties: false}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, patternProperties: {b: {maximum: 5}}, additionalProperties: false}`, ".properties.b", warning, info, true},
 		{"a pattern that matches and was asked less already", `{properties: {a: {}, b: {type: integer}}, patternProperties: {b: {maxLength: 5}}, additionalProperties: false}`,
-			`{properties: {a: {}}, patternProperties: {b: {maxLength: 3}}, additionalProperties: false}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, patternProperties: {b: {maxLength: 3}}, additionalProperties: false}`, ".properties.b", breaks, breaks, true},
 		{"a pattern that is not worked out, closed", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"^[ab]$": {}}, additionalProperties: false}`,
-			`{properties: {a: {}}, patternProperties: {"^[ab]$": {}}, additionalProperties: false}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, patternProperties: {"^[ab]$": {}}, additionalProperties: false}`, ".properties.b", breaks, breaks, true},
 		{"a pattern that is not worked out and takes anything, open", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"^[ab]$": {}}}`,
-			`{properties: {a: {}}, patternProperties: {"^[ab]$": {}}}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, patternProperties: {"^[ab]$": {}}}`, ".properties.b", warning, info, true},
 		{"a pattern that is not worked out and was asked already, open", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"^[ab]$": {maximum: 5}}}`,
-			`{properties: {a: {}}, patternProperties: {"^[ab]$": {maximum: 5}}}`, ".properties.b", warning, info},
+			`{properties: {a: {}}, patternProperties: {"^[ab]$": {maximum: 5}}}`, ".properties.b", warning, info, true},
 		{"a pattern that is not worked out, open", `{properties: {a: {}, b: {type: integer}}}`,
-			`{properties: {a: {}}, patternProperties: {"^[ab]$": {maximum: 5}}}`, ".properties.b", breaks, breaks},
+			`{properties: {a: {}}, patternProperties: {"^[ab]$": {maximum: 5}}}`, ".properties.b", breaks, breaks, true},
 
-		{"an open array", `{prefixItems: [{}, {type: integer}]}`, `{prefixItems: [{}]}`, ".prefixItems[1]", warning, info},
-		{"items false", `{prefixItems: [{}, {type: integer}], items: false}`, `{prefixItems: [{}], items: false}`, ".prefixItems[1]", breaks, breaks},
-		{"items of another type", `{prefixItems: [{}, {type: integer}], items: {type: string}}`, `{prefixItems: [{}], items: {type: string}}`, ".prefixItems[1]", breaks, breaks},
-		{"items alike", `{prefixItems: [{}, {type: integer}], items: {type: integer}}`, `{prefixItems: [{}], items: {type: integer}}`, ".prefixItems[1]", warning, info},
-		{"items true before unevaluatedItems false", `{prefixItems: [{}, {type: integer}], items: true, unevaluatedItems: false}`, `{prefixItems: [{}], items: true, unevaluatedItems: false}`, ".prefixItems[1]", warning, info},
-		{"unevaluatedItems false", `{prefixItems: [{}, {type: integer}], unevaluatedItems: false}`, `{prefixItems: [{}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks},
-		{"additionalItems false without a tuple before it", `{prefixItems: [{}, {type: integer}], additionalItems: false}`, `{prefixItems: [{}], additionalItems: false}`, ".prefixItems[1]", warning, info},
-		{"every position, items false", `{prefixItems: [{type: integer}], items: false}`, `{items: false}`, ".prefixItems", breaks, breaks},
-		{"every position, open", `{prefixItems: [{type: integer}]}`, `{title: t}`, ".prefixItems", warning, info},
-		{"an open tuple", `{items: [{}, {type: integer}]}`, `{items: [{}]}`, ".items[1]", warning, info},
-		{"additionalItems false", `{items: [{}, {type: integer}], additionalItems: false}`, `{items: [{}], additionalItems: false}`, ".items[1]", breaks, breaks},
+		{"an open array", `{prefixItems: [{}, {type: integer}]}`, `{prefixItems: [{}]}`, ".prefixItems[1]", warning, info, true},
+		{"items false", `{prefixItems: [{}, {type: integer}], items: false}`, `{prefixItems: [{}], items: false}`, ".prefixItems[1]", breaks, breaks, false},
+		{"items of another type", `{prefixItems: [{}, {type: integer}], items: {type: string}}`, `{prefixItems: [{}], items: {type: string}}`, ".prefixItems[1]", breaks, breaks, true},
+		{"items alike", `{prefixItems: [{}, {type: integer}], items: {type: integer}}`, `{prefixItems: [{}], items: {type: integer}}`, ".prefixItems[1]", warning, info, false},
+		{"items true before unevaluatedItems false", `{prefixItems: [{}, {type: integer}], items: true, unevaluatedItems: false}`, `{prefixItems: [{}], items: true, unevaluatedItems: false}`, ".prefixItems[1]", warning, info, true},
+		{"unevaluatedItems false", `{prefixItems: [{}, {type: integer}], unevaluatedItems: false}`, `{prefixItems: [{}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, false},
+		{"additionalItems false without a tuple before it", `{prefixItems: [{}, {type: integer}], additionalItems: false}`, `{prefixItems: [{}], additionalItems: false}`, ".prefixItems[1]", warning, info, true},
+		{"every position, items false", `{prefixItems: [{type: integer}], items: false}`, `{items: false}`, ".prefixItems", breaks, breaks, false},
+		{"every position, open", `{prefixItems: [{type: integer}]}`, `{title: t}`, ".prefixItems", warning, info, true},
+		{"an open tuple", `{items: [{}, {type: integer}]}`, `{items: [{}]}`, ".items[1]", warning, info, true},
+		{"additionalItems false", `{items: [{}, {type: integer}], additionalItems: false}`, `{items: [{}], additionalItems: false}`, ".items[1]", breaks, breaks, false},
+		{"additionalProperties alike", `{properties: {a: {}, b: {type: integer}}, additionalProperties: {type: integer}}`,
+			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", warning, info, false},
+		{"a property that accepts anything", `{properties: {a: {}, b: {}}}`, `{properties: {a: {}}}`, ".properties.b", warning, info, false},
+		{"a property that accepts anything where a pattern is not worked out", `{properties: {a: {}, b: {}}}`,
+			`{properties: {a: {}}, patternProperties: {"^[ab]$": {maximum: 5}}}`, ".properties.b", breaks, breaks, false},
+		{"unevaluatedProperties false, an allOf entry names it", `{properties: {b: {type: integer}}, allOf: [{properties: {b: {}}}], unevaluatedProperties: false}`,
+			`{allOf: [{properties: {b: {}}}], unevaluatedProperties: false}`, ".properties.b", breaks, breaks, true},
+		{"unevaluatedProperties false, an allOf entry may name it", `{properties: {b: {type: integer}}, allOf: [{patternProperties: {"[b]": {}}}], unevaluatedProperties: false}`,
+			`{allOf: [{patternProperties: {"[b]": {}}}], unevaluatedProperties: false}`, ".properties.b", breaks, breaks, true},
+		{"unevaluatedProperties false, a pattern of an allOf entry names it", `{properties: {b: {type: integer}}, allOf: [{patternProperties: {b: {}}}], unevaluatedProperties: false}`,
+			`{allOf: [{patternProperties: {b: {}}}], unevaluatedProperties: false}`, ".properties.b", breaks, breaks, true},
+		{"unevaluatedProperties false, an allOf entry names others", `{properties: {b: {type: integer}}, allOf: [{properties: {c: {}}, patternProperties: {"^x-": {}}}], unevaluatedProperties: false}`,
+			`{allOf: [{properties: {c: {}}, patternProperties: {"^x-": {}}}], unevaluatedProperties: false}`, ".properties.b", breaks, breaks, false},
+		{"unevaluatedProperties false, an allOf entry has additionalProperties", `{properties: {b: {type: integer}}, allOf: [{additionalProperties: {type: string}}], unevaluatedProperties: false}`,
+			`{allOf: [{additionalProperties: {type: string}}], unevaluatedProperties: false}`, ".properties.b", breaks, breaks, true},
+		{"unevaluatedProperties false, an allOf entry has its own", `{properties: {b: {type: integer}}, allOf: [{unevaluatedProperties: {type: string}}], unevaluatedProperties: false}`,
+			`{allOf: [{unevaluatedProperties: {type: string}}], unevaluatedProperties: false}`, ".properties.b", breaks, breaks, true},
+		{"a pattern that is not worked out and asks the same, open", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"^[ab]$": {type: integer}}}`,
+			`{properties: {a: {}}, patternProperties: {"^[ab]$": {type: integer}}}`, ".properties.b", warning, info, true},
+		{"unevaluatedItems false, the older tuple names it", `{prefixItems: [{}, {type: integer}], items: [{}, {}, {}], unevaluatedItems: false}`,
+			`{prefixItems: [{}], items: [{}, {}, {}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, true},
+		{"unevaluatedItems false, an allOf entry names it", `{prefixItems: [{}, {type: integer}], allOf: [{prefixItems: [{}, {}]}], unevaluatedItems: false}`,
+			`{prefixItems: [{}], allOf: [{prefixItems: [{}, {}]}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, true},
+		{"unevaluatedItems false, an allOf entry names the one before it", `{prefixItems: [{}, {type: integer}], allOf: [{prefixItems: [{}]}], unevaluatedItems: false}`,
+			`{prefixItems: [{}], allOf: [{prefixItems: [{}]}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, false},
+		{"unevaluatedItems false, a contains of an allOf entry may name it", `{prefixItems: [{}, {type: integer}], allOf: [{contains: {type: string}}], unevaluatedItems: false}`,
+			`{prefixItems: [{}], allOf: [{contains: {type: string}}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, true},
+		{"unevaluatedItems false, an allOf entry has its own", `{prefixItems: [{}, {type: integer}], allOf: [{unevaluatedItems: {type: string}}], unevaluatedItems: false}`,
+			`{prefixItems: [{}], allOf: [{unevaluatedItems: {type: string}}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, true},
+		{"unevaluatedItems false, an allOf entry has items", `{prefixItems: [{}, {type: integer}], allOf: [{items: {type: string}}], unevaluatedItems: false}`,
+			`{prefixItems: [{}], allOf: [{items: {type: string}}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -342,11 +376,41 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 				return "nothing"
 			}
 			assert.Equal(t, tt.removed, grade(tt.with, tt.without, "sent", "removed"), "removed, sent")
-			assert.Equal(t, warning, grade(tt.with, tt.without, "received", "removed"), "removed, received")
+			loosened, refused := warning, info
+			if tt.loose {
+				loosened, refused = breaks, breaks
+			}
+			assert.Equal(t, loosened, grade(tt.with, tt.without, "received", "removed"), "removed, received")
 			assert.Equal(t, tt.added, grade(tt.without, tt.with, "received", "added"), "added, received")
-			assert.Equal(t, info, grade(tt.without, tt.with, "sent", "added"), "added, sent")
+			assert.Equal(t, refused, grade(tt.without, tt.with, "sent", "added"), "added, sent")
 		})
 	}
+}
+
+// Every pattern that may match is asked, in any order.
+func TestDiffAddedPropertyIsDeterministic(t *testing.T) {
+	const rest = `patternProperties: {"^[ab]$": {type: string}, "^[bc]$": {type: integer}, "^[bd]$": {type: integer}}, additionalProperties: {type: integer}}`
+	source, target := parseCase(t, useDoc(`{properties: {a: {}}, `+rest, "sent")), parseCase(t, useDoc(`{properties: {a: {}, b: {type: integer}}, `+rest, "sent"))
+	d := New()
+	d.Mode = ModeBreaking
+	for range 50 {
+		result, err := d.DiffParsed(source, target)
+		require.NoError(t, err)
+		require.Equal(t, []string{"error added document.components.schemas.S.properties.b"}, gradedSummaries(result))
+	}
+}
+
+// What names a position beside the tuple is read in the document without it.
+func TestDiffTuplePositionReadsItsDocument(t *testing.T) {
+	const at = "document.components.schemas.S.prefixItems[1]"
+	doc := func(tuple, entry, use string) string {
+		return useDoc(`{prefixItems: `+tuple+`, allOf: [{$ref: "#/components/schemas/Entry"}], unevaluatedItems: false}`, use) + "    Entry: " + entry + "\n"
+	}
+	const long, short, names, none = `[{}, {type: integer}]`, `[{}]`, `{prefixItems: [{}, {}]}`, `{title: t}`
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(long, none, "received"), doc(short, names, "received"))), "error removed "+at)
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(long, names, "received"), doc(short, none, "received"))), "warning removed "+at)
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(short, names, "sent"), doc(long, none, "sent"))), "error added "+at)
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(short, none, "sent"), doc(long, names, "sent"))), "info added "+at)
 }
 
 func TestPlainPatternMatches(t *testing.T) {
@@ -1330,6 +1394,8 @@ webhooks:
 		{"writeOnly set", `{writeOnly: false}`, `{writeOnly: true}`, "modified .writeOnly", breaks, warning},
 		{"contentEncoding added", `{type: string}`, `{type: string, contentEncoding: base64}`, "added .contentEncoding", info, breaks},
 		{"oneOf entry added", `{oneOf: [{type: string}]}`, `{oneOf: [{type: string}, {type: integer}]}`, "added .oneOf[1]", breaks, warning},
+		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, breaks},
+		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", breaks, warning},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			how, path, _ := strings.Cut(tt.change, " ")

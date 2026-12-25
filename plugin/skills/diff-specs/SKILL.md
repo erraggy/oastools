@@ -50,8 +50,8 @@ Results are paginated (default limit: 100). There are more changes while `offset
    - Removed endpoints or operations
    - Removed required parameters, required request bodies or success responses
    - Added required parameters
-   - In what clients send: enum values removed, new `required` entries, a lowered maximum
-   - In what clients receive: enum values added, `required` entries removed, a raised maximum
+   - In what clients send: enum values removed, new `required` entries, a lowered maximum, a property added to an object without `additionalProperties: false` (it breaks only a client that already sent something else under that name)
+   - In what clients receive: enum values added, `required` entries removed, a raised maximum, a property removed
    - Unrelated schema type changes, such as `string` to `integer`
    - Schema changes the diff cannot rank, such as a changed `pattern`: check whether the new one accepts what the old one did
    - Removed security schemes or changed scheme types

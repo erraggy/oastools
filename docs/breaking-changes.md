@@ -34,7 +34,8 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Made an existing optional parameter or request body required
 - Changed types to unrelated ones (`string` → `integer`, single value → array)
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
-- Removed a required property from a response, or a required response header
+- Removed a property from a response, or a required response header
+- Added a property to a request whose schema was open, so that a client could send anything under its name
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
@@ -61,7 +62,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 **Examples:**
 
 - Deprecated operations
-- Removed optional parameters or optional properties
+- Removed optional parameters
 - Removed an optional request body
 - Removed error response codes, optional response headers or links
 - Removed a reusable parameter, request body, response, header, link, path item or media type definition
@@ -78,7 +79,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 
 **Impact:** Consumers may notice a difference in behavior or receive deprecation warnings.
 
-**Action Required:** Check whether consumers rely on each change (a removed optional property or parameter can still break one), document in release notes
+**Action Required:** Check whether consumers rely on each change (a removed optional parameter can still break one), document in release notes
 
 ---
 
@@ -88,7 +89,8 @@ Changes classified as **Info** are backward compatible and generally improve the
 
 **Examples:**
 
-- Added new optional parameters, request bodies or properties
+- Added new optional parameters or request bodies
+- Added a property to a response whose schema was open, or to a request whose schema refused it before
 - Made a required parameter or request body optional
 - Removed a field from a schema's `required` list in a request, or added one in a response
 - Added new endpoints
@@ -115,6 +117,8 @@ Whether a schema change breaks a client depends on which way the values travel. 
 |---|---|---|
 | Enum value added | Info | Error |
 | Enum value removed | Error | Info |
+| Optional property added to an open object | Error | Info |
+| Optional property removed from an open object | Warning | Error |
 | Field added to `required` | Error | Info |
 | Field removed from `required` | Info | Error |
 | Maximum raised, minimum lowered | Warning | Error |

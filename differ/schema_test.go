@@ -87,21 +87,21 @@ func TestDiffSchemaPropertiesRequired(t *testing.T) {
 			sourceRequired:  []string{},
 			targetRequired:  []string{},
 			removedProp:     "name",
-			expectedRemoved: SeverityWarning,
+			expectedRemoved: SeverityError,
 		},
 		{
 			name:           "added required property",
 			sourceRequired: []string{},
 			targetRequired: []string{"email"},
 			addedProp:      "email",
-			expectedAdded:  SeverityWarning,
+			expectedAdded:  SeverityError,
 		},
 		{
 			name:           "added optional property",
 			sourceRequired: []string{},
 			targetRequired: []string{},
 			addedProp:      "email",
-			expectedAdded:  SeverityInfo,
+			expectedAdded:  SeverityError,
 		},
 	}
 

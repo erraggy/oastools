@@ -53,21 +53,21 @@ func TestDiffUnevaluatedAroundInlineSchemas(t *testing.T) {
 		{"property two entries down", `{allOf: [{allOf: [{properties: {b: {type: string}}}]}], unevaluatedProperties: false}`,
 			`{allOf: [{allOf: [{title: t}]}], unevaluatedProperties: false}`, "S.allOf[0].allOf[0].properties.b", breaks, warning, breaks, info},
 		{"property a pattern beside it names", `{allOf: [{properties: {b: {type: string}}, patternProperties: {b: {}}}], unevaluatedProperties: false}`,
-			`{allOf: [{patternProperties: {b: {}}}], unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, warning, info, info},
+			`{allOf: [{patternProperties: {b: {}}}], unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"property left to what takes it", `{allOf: [{properties: {b: {type: string}}}], unevaluatedProperties: {type: string}}`,
 			`{allOf: [{title: t}], unevaluatedProperties: {type: string}}`, "S.allOf[0].properties.b", warning, warning, info, info},
 		{"property left to what does not take it", `{allOf: [{properties: {b: {type: string}}}], unevaluatedProperties: {type: integer}}`,
-			`{allOf: [{title: t}], unevaluatedProperties: {type: integer}}`, "S.allOf[0].properties.b", breaks, warning, breaks, info},
+			`{allOf: [{title: t}], unevaluatedProperties: {type: integer}}`, "S.allOf[0].properties.b", breaks, breaks, breaks, breaks},
 		{"property that additionalProperties around it names", `{allOf: [{properties: {b: {type: string}}}], additionalProperties: true, unevaluatedProperties: false}`,
-			`{allOf: [{title: t}], additionalProperties: true, unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, warning, info, info},
+			`{allOf: [{title: t}], additionalProperties: true, unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"property that a nearer unevaluatedProperties takes", `{allOf: [{allOf: [{properties: {b: {type: string}}}], unevaluatedProperties: true}], unevaluatedProperties: false}`,
-			`{allOf: [{allOf: [{title: t}], unevaluatedProperties: true}], unevaluatedProperties: false}`, "S.allOf[0].allOf[0].properties.b", warning, warning, info, info},
+			`{allOf: [{allOf: [{title: t}], unevaluatedProperties: true}], unevaluatedProperties: false}`, "S.allOf[0].allOf[0].properties.b", warning, breaks, info, breaks},
 		{"property that is false", `{allOf: [{properties: {b: false}}], unevaluatedProperties: false}`,
 			`{allOf: [{title: t}], unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, warning, info, info},
 		{"property of a property's own object", `{properties: {p: {allOf: [{properties: {b: {type: string}}}]}}, unevaluatedProperties: false}`,
-			`{properties: {p: {allOf: [{title: t}]}}, unevaluatedProperties: false}`, "S.properties.p.allOf[0].properties.b", warning, warning, info, info},
+			`{properties: {p: {allOf: [{title: t}]}}, unevaluatedProperties: false}`, "S.properties.p.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"property under a not", `{not: {properties: {b: {type: string}}}, unevaluatedProperties: false}`,
-			`{not: {title: t}, unevaluatedProperties: false}`, "S.not.properties.b", warning, warning, info, info},
+			`{not: {title: t}, unevaluatedProperties: false}`, "S.not.properties.b", breaks, warning, breaks, info},
 
 		{"allOf entry that names a property", `{allOf: [{title: t}, {properties: {b: {}}}], unevaluatedProperties: false}`,
 			`{allOf: [{title: t}], unevaluatedProperties: false}`, "S.allOf[1]", breaks, breaks, breaks, breaks},
@@ -140,7 +140,6 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 		{"additionalProperties around it", `{allOf: [` + base + `], additionalProperties: true, unevaluatedProperties: false}`, "", warning, info},
 		{"unevaluatedItems around it", `{allOf: [` + base + `], unevaluatedItems: false}`, "", warning, info},
 		{"a property", `{properties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info},
-		{"a not", `{not: ` + base + `, unevaluatedProperties: false}`, "", warning, info},
 		{"two components down", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,
 			`    Middle: {allOf: [` + base + `]}`, breaks, breaks},
 		{"a nearer keyword that takes it", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,
@@ -156,10 +155,17 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 				}
 				return spec
 			}
-			oneSidedCase{with: with, without: without, path: "Base.properties.b", removedSent: tt.removed, removedReceived: warning,
-				addedReceived: tt.added, addedSent: info}.check(t, doc)
+			oneSidedCase{with: with, without: without, path: "Base.properties.b", removedSent: tt.removed, removedReceived: breaks,
+				addedReceived: tt.added, addedSent: breaks}.check(t, doc)
 		})
 	}
+
+	// Under a not, taking more is refusing more, and the keyword is for the values of
+	// the schema that has the not.
+	oneSidedCase{with: with, without: without, path: "Base.properties.b", removedSent: breaks, removedReceived: warning,
+		addedReceived: breaks, addedSent: info}.check(t, func(schema, use string) string {
+		return useDoc(`{not: `+base+`, unevaluatedProperties: false}`, use) + "    Base: " + schema + "\n"
+	})
 }
 
 // What a component does with its own schemas, and to them, under a keyword that
@@ -169,9 +175,9 @@ func TestDiffUnevaluatedInsideComponents(t *testing.T) {
 	for _, tt := range []oneSidedCase{
 		{"allOf entry", `{allOf: [{title: t}, {properties: {b: {}}}]}`, `{allOf: [{title: t}]}`, "Base.allOf[1]", breaks, breaks, breaks, breaks},
 		{"allOf entry that names nothing", `{allOf: [{title: t}, {required: [b]}]}`, `{allOf: [{title: t}]}`, "Base.allOf[1]", info, breaks, info, breaks},
-		{"property that is false", `{properties: {a: {}, b: false}}`, `{properties: {a: {}}}`, "Base.properties.b", warning, warning, info, info},
+		{"property that is false", `{properties: {a: {}, b: false}}`, `{properties: {a: {}}}`, "Base.properties.b", warning, breaks, info, breaks},
 		{"property where additionalProperties leaves none over", `{allOf: [{properties: {b: {type: string}}}], additionalProperties: true}`, `{allOf: [{title: t}], additionalProperties: true}`,
-			"Base.allOf[0].properties.b", warning, warning, info, info},
+			"Base.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"additionalProperties", `{additionalProperties: true}`, `{title: t}`, "Base.additionalProperties", breaks, warning, breaks, info},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -231,7 +237,7 @@ components:
     Out: {allOf: [{$ref: "#/components/schemas/Base"}], unevaluatedProperties: ` + receivedRest + `}
     Base: ` + base + "\n"
 	}
-	const with, without = `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`
+	const with, without = `{properties: {a: {}, b: {}}}`, `{properties: {a: {}}}`
 	at := func(source, target string) []string { return gradedSummaries(diffCaseSpecs(t, source, target)) }
 	const removed, added = " removed document.components.schemas.Base.properties.b", " added document.components.schemas.Base.properties.b"
 
@@ -258,7 +264,7 @@ components:
     Closed: {allOf: [{$ref: "#/components/schemas/Base"}], unevaluatedProperties: ` + rest + `}
     Base: ` + base + "\n"
 	}
-	const with, without = `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`
+	const with, without = `{properties: {a: {}, b: {}}}`, `{properties: {a: {}}}`
 	for rest, want := range map[string]string{"false": "error", "true": "warning"} {
 		assert.Equal(t, []string{want + " removed document.components.schemas.Base.properties.b"},
 			gradedSummaries(diffCaseSpecs(t, doc(with, rest), doc(without, rest))), rest)

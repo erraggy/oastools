@@ -152,8 +152,8 @@ func TestDiffUnevaluatedAroundPlaces(t *testing.T) {
 		{"the component around it", `$ref: "#/components/schemas/Holder"`, warning, info},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			oneSidedCase{with: with, without: without, path: "Holder.properties.p.allOf[0].properties.b", removedSent: tt.removed, removedReceived: warning,
-				addedReceived: tt.added, addedSent: info}.check(t, func(schema, use string) string {
+			oneSidedCase{with: with, without: without, path: "Holder.properties.p.allOf[0].properties.b", removedSent: tt.removed, removedReceived: breaks,
+				addedReceived: tt.added, addedSent: breaks}.check(t, func(schema, use string) string {
 				return useDoc(`{`+tt.ref+`, unevaluatedProperties: false}`, use) + "    Holder: {properties: {p: {$anchor: here, $dynamicAnchor: here, allOf: [" + schema + "]}}}\n"
 			})
 		})

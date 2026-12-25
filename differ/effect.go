@@ -192,6 +192,8 @@ type leftover struct {
 	// by is the schema whose unevaluated keyword the rule is, if it is one. It does
 	// not apply to what a schema around or beside this one names.
 	by *parser.Schema
+	// from is the first position they can have, for elements.
+	from int
 	// closed holds the ways in which a keyword governs them that is known only to
 	// refuse something.
 	closed direction
@@ -242,8 +244,10 @@ func (l leftover) refuses(value any, e effect) impact {
 }
 
 // takesLeftover reports whether a schema is known to accept whatever one document
-// accepted among leftovers of a kind, given what those are asked.
-func (d *Differ) takesLeftover(value any, rest leftover, s side, kind leftoverKind) bool {
+// accepted among leftovers, given what those are asked. mayName says whether a
+// schema may name what is asked about, and evaluates that its own unevaluated
+// keyword is what the leftovers are asked.
+func (d *Differ) takesLeftover(value any, rest leftover, s side, mayName func(schema *parser.Schema, evaluates bool) bool) bool {
 	if accepted(value) == acceptedAll {
 		return true
 	}
@@ -251,7 +255,7 @@ func (d *Differ) takesLeftover(value any, rest leftover, s side, kind leftoverKi
 		return false
 	}
 	return rest.by == nil || !d.refsOf(s).anyInPlace(rest.by, func(schema *parser.Schema) bool {
-		return mayName(schema, kind, schema == rest.by)
+		return mayName(schema, schema == rest.by)
 	})
 }
 
@@ -307,19 +311,22 @@ func (d *Differ) entryImpact(without side, change effect, entries []*parser.Sche
 // element, by its name or place, so that an unevaluated keyword around the schema
 // does not apply to it.
 func (r *refDoc) names(schema *parser.Schema, kind leftoverKind) bool {
-	return r.anyInPlace(schema, func(s *parser.Schema) bool { return mayName(s, kind, false) })
+	return r.anyInPlace(schema, func(s *parser.Schema) bool { return mayNameAny(kind)(s, false) })
 }
 
-// mayName reports whether the keywords of one schema say something about a
-// property or an element. evaluates says to leave out its unevaluated keyword.
-func mayName(s *parser.Schema, kind leftoverKind, evaluates bool) bool {
-	if ownRest(s, kind) != nil || !evaluates && unevaluated(s, kind) != nil {
-		return true
+// mayNameAny returns a function that reports whether the keywords of one schema say
+// something about a property or an element. evaluates says to leave out its
+// unevaluated keyword.
+func mayNameAny(kind leftoverKind) func(schema *parser.Schema, evaluates bool) bool {
+	return func(s *parser.Schema, evaluates bool) bool {
+		if ownRest(s, kind) != nil || !evaluates && unevaluated(s, kind) != nil {
+			return true
+		}
+		if kind == items {
+			return s.Items != nil || len(s.PrefixItems) > 0 || s.Contains != nil
+		}
+		return len(s.Properties) > 0 || len(s.PatternProperties) > 0
 	}
-	if kind == items {
-		return s.Items != nil || len(s.PrefixItems) > 0 || s.Contains != nil
-	}
-	return len(s.Properties) > 0 || len(s.PatternProperties) > 0
 }
 
 // patternImpact returns the impact of adding an entry to the patternProperties of
@@ -328,7 +335,7 @@ func mayName(s *parser.Schema, kind leftoverKind, evaluates bool) bool {
 func (d *Differ) patternImpact(s side, schema *parser.Schema, pattern string, entry *parser.Schema) impact {
 	rest := d.leftover(s, properties, schema)
 	change := rest.refuses(entry, widened)
-	takes := d.takesLeftover(entry, rest, s, properties)
+	takes := d.takesLeftover(entry, rest, s, mayNameAny(properties))
 	for name, property := range schema.Properties {
 		if matches, known := plainPatternMatches(pattern, name); matches || !known {
 			takes = takes && coversAll(entry, property)
@@ -404,6 +411,9 @@ func (r *refDoc) anyUnseen(schema *parser.Schema, test func(*parser.Schema) bool
 // and then, unless one of them matches, in additionalProperties or an
 // unevaluatedProperties. An entry of patternProperties the defining schema holds
 // too was asked of the value already.
+//
+// The reverse of e breaks where the property schema refuses a value that was
+// accepted there: see [Differ.takesUndefined].
 func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, property, defining *parser.Schema, e effect) impact {
 	matched := false
 	for pattern, rule := range schema.PatternProperties {
@@ -421,6 +431,46 @@ func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, pr
 		return impact{}
 	}
 	return d.leftover(s, properties, schema).refuses(property, e)
+}
+
+// takesUndefined reports that a schema is known to accept under a name whatever one
+// that leaves the name out of its properties does.
+func (d *Differ) takesUndefined(property *parser.Schema, s side, schema *parser.Schema, name string) bool {
+	takesAll := true
+	for pattern, rule := range schema.PatternProperties {
+		matches, known := plainPatternMatches(pattern, name)
+		if known && !matches {
+			continue
+		}
+		takes := coversAll(property, rule)
+		if matches && takes {
+			return true
+		}
+		takesAll = takesAll && takes
+	}
+	if !takesAll {
+		return accepted(property) == acceptedAll
+	}
+	return d.takesLeftover(property, d.leftover(s, properties, schema), s, func(other *parser.Schema, evaluates bool) bool {
+		return mayNameProperty(other, name, evaluates)
+	})
+}
+
+// mayNameProperty reports whether the keywords of one schema say something about a
+// property of the given name. evaluates says to leave out unevaluatedProperties.
+func mayNameProperty(schema *parser.Schema, name string, evaluates bool) bool {
+	if schema.AdditionalProperties != nil || !evaluates && schema.UnevaluatedProperties != nil {
+		return true
+	}
+	if _, defined := schema.Properties[name]; defined {
+		return true
+	}
+	for pattern := range schema.PatternProperties {
+		if matches, known := plainPatternMatches(pattern, name); matches || !known {
+			return true
+		}
+	}
+	return false
 }
 
 // plainPatternMatches reports whether a pattern of letters, digits, "_" and "-",
@@ -448,7 +498,31 @@ func plainPatternMatches(pattern, name string) (matches, known bool) {
 // elementsAfter returns a function for what one document asks of the elements after
 // the tuple of a schema at d.at. Only a changed length has to know.
 func (d *Differ) elementsAfter(s side, schema *parser.Schema) func() leftover {
-	return func() leftover { return d.leftover(s, items, schema) }
+	return func() leftover {
+		rest := d.leftover(s, items, schema)
+		prefix, tuple := tupleLengths(schema)
+		if prefix == 0 || tuple == 0 {
+			rest.from = max(prefix, tuple)
+		}
+		return rest
+	}
+}
+
+func tupleLengths(schema *parser.Schema) (prefix, tuple int) {
+	positions, _ := schemautil.SchemaTuple(schema.Items)
+	return len(schema.PrefixItems), len(positions)
+}
+
+// mayNameElementFrom returns a function that reports whether the keywords of one
+// schema say something about an element at a position or after it. evaluates says to
+// leave out unevaluatedItems.
+func mayNameElementFrom(from int) func(schema *parser.Schema, evaluates bool) bool {
+	return func(schema *parser.Schema, evaluates bool) bool {
+		if schema.Contains != nil || !evaluates && schema.UnevaluatedItems != nil || ownRest(schema, items) != nil {
+			return true
+		}
+		return max(tupleLengths(schema)) > from
+	}
 }
 
 func nothingAsked() leftover { return leftover{} }
@@ -456,19 +530,26 @@ func nothingAsked() leftover { return leftover{} }
 // elementRemoved grades the removal of tuple positions, given what the target asks
 // of the elements that stood there.
 func (d *Differ) elementRemoved(rest leftover, elements ...*parser.Schema) Severity {
-	return d.elementSeverity(narrowed, SeverityWarning, rest, elements)
+	return d.elementSeverity(narrowed, SeverityWarning, rest, inTarget, elements)
 }
 
 // elementAdded grades the addition of tuple positions, given what the source asked
 // of the elements that stand there.
 func (d *Differ) elementAdded(rest leftover, elements ...*parser.Schema) Severity {
-	return d.elementSeverity(widened, SeverityInfo, rest, elements)
+	return d.elementSeverity(widened, SeverityInfo, rest, inSource, elements)
 }
 
-func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, elements []*parser.Schema) Severity {
+// elementSeverity grades a change with the given effect where the document without
+// the elements refuses a value they accept, and with the opposite one where it
+// accepts a value they refuse.
+func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, without side, elements []*parser.Schema) Severity {
 	severity := harmless
 	for _, element := range elements {
-		severity = graver(severity, d.gradeImpact(rest.refuses(element, change), harmless))
+		what := rest.refuses(element, change)
+		if !d.takesLeftover(element, rest, without, mayNameElementFrom(rest.from)) {
+			what.effect |= change.opposite()
+		}
+		severity = graver(severity, d.gradeImpact(what, harmless))
 	}
 	return severity
 }

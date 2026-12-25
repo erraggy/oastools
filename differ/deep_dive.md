@@ -565,13 +565,15 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `nullable` added | WARNING | ERROR | ERROR |
 | `required` entry added | ERROR | INFO | ERROR |
 | `required` entry removed | INFO | ERROR | ERROR |
-| Optional property added | INFO | INFO | INFO |
-| Property added with its new `required` entry (the entry is a change of its own) | WARNING | INFO | WARNING |
-| Property defined that `required` already named | ERROR | INFO | ERROR |
-| Property added where the source refused it, or may have | as above | ERROR | ERROR |
-| Optional property removed | WARNING | WARNING | WARNING |
-| Required property removed | WARNING | ERROR | ERROR |
-| Property removed where the target refuses it, or may | ERROR | as above | ERROR |
+| Property added to an open object | ERROR | INFO | ERROR |
+| Property added where the source refused it | INFO | ERROR | ERROR |
+| Property added where the source asked the same of it, or that accepts anything | INFO | INFO | INFO |
+| Property added otherwise | ERROR | ERROR | ERROR |
+| The INFO of a property added together with its `required` entry (the entry is a change of its own) | WARNING | INFO | WARNING |
+| Property removed from an object that is open without it | WARNING | ERROR | ERROR |
+| Property removed where the target refuses it | ERROR | WARNING, or ERROR if it was required | ERROR |
+| Property removed where the target asks the same of it, or that accepted anything | WARNING | WARNING, or ERROR if it was required | WARNING, or ERROR if it was required |
+| Property removed otherwise | ERROR | ERROR | ERROR |
 | `enum` value removed, or a whole `enum` or a `const` added | ERROR | INFO | ERROR |
 | `enum` value added, or a whole `enum` or a `const` removed | INFO | ERROR | ERROR |
 | `const` changed | ERROR | ERROR | ERROR |
@@ -620,30 +622,38 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `contentEncoding`, `contentMediaType` or `contentSchema` added | ERROR | INFO | ERROR |
 | The same removed | WARNING | ERROR | ERROR |
 | `contentEncoding` or `contentMediaType` changed | ERROR | ERROR | ERROR |
-| `prefixItems` entry or OAS 2.0 tuple element added | INFO | INFO | INFO |
-| The same where the source refused it, or may have | INFO | ERROR | ERROR |
-| `prefixItems` entry or OAS 2.0 tuple element removed | WARNING | WARNING | WARNING |
-| The same where the target refuses it, or may | ERROR | WARNING | ERROR |
+| `prefixItems` entry or OAS 2.0 tuple element added or removed | as a property, by what the other side asks at its position | | |
 | `$defs` entry added | INFO | INFO | INFO |
 | `$defs` entry removed | WARNING | WARNING | WARNING |
 | Component schema removed | ERROR | ERROR | ERROR |
 | Component schema added, `title` or `description` changed, `deprecated` unset | INFO | INFO | INFO |
 
-Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on: an annotation, a definition nothing applies by itself, or a property or element [taken to be free before](#properties-and-elements-defined-on-one-side-only).
+Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on: an annotation or a definition nothing applies by itself.
 
 `readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response.
 
 #### Properties and elements defined on one side only
 
-A property removed from `properties` can still be sent, and one added could have been received before, as far as the rest of the schema lets it through. For a removal that rest is read from the target, and for an addition from the source:
+A property that leaves `properties` can still be sent, and one that enters it could have been received before, holding whatever the rest of the schema asks of a name it does not define. So its schema is compared with that rest, read from the target for a removal and from the source for an addition:
 
 - an object with no `additionalProperties`, `unevaluatedProperties` or `patternProperties`, or with `true` or `{}` there, lets anything through
 - `additionalProperties: false` refuses it, and so does `unevaluatedProperties: false` where there is no `additionalProperties`
-- a schema there lets it through when it is written like the property's own, annotations such as `description` aside
+- a schema there asks the same when it is written like the property's own, annotations such as `description` aside
 - a `patternProperties` entry counts unless its pattern does not match the name. A match is worked out for a pattern of letters, digits, `_` and `-` with or without `^` and `$`. An entry both documents have with one schema was asked of the value already
 - where none of these stands beside it, an [`unevaluatedProperties` around the schema](#keywords-around-a-schema) decides
 
-Whatever this does not settle is graded as refused. Here removing `size` from a request is an ERROR, though every `size` is still accepted:
+So an optional property added to a request is an ERROR where the object was open: `note` was not defined here, so a client could send `note: 5`, which is refused now. It is INFO where nothing could be sent under that name, as with `additionalProperties: false`, and where the new schema accepts anything:
+
+```yaml
+type: object
+properties:
+  size: {type: string}
+  note: {type: string}   # added
+```
+
+Removing `note` again is an ERROR in a response, since anything can arrive under that name.
+
+Whatever this does not settle is graded as breaking. Here removing `size` from a request is an ERROR, though every `size` is still accepted:
 
 ```yaml
 type: object
@@ -651,8 +661,6 @@ properties:
   size: {type: string, maxLength: 5}   # removed
 additionalProperties: {type: string}
 ```
-
-The other two cases follow the grade of an open object, whatever the rest says. A property added to a request is INFO, though a client may have sent something else under that name, and one removed from a response is a WARNING unless it was required, though anything can now arrive under it.
 
 A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`.
 
@@ -738,6 +746,19 @@ allOf:
   - properties:
       size: {type: string}
 unevaluatedProperties: false
+```
+
+Of an `unevaluatedProperties` around the uses of a component, only that it refuses something is read. Adding `size` to `Base` is an ERROR in a request here, though it was refused before:
+
+```yaml
+components:
+  schemas:
+    Order:   # what the request holds
+      allOf: [{$ref: "#/components/schemas/Base"}]
+      unevaluatedProperties: false
+    Base:
+      properties:
+        size: {type: string}   # added
 ```
 
 A bound that is removed is not reported at all, in a response either, where a client can now receive a longer value:
