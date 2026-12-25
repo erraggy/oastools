@@ -1152,7 +1152,7 @@ components:
 	parsed := parseCase(t, spec)
 	document, ok := parsed.OAS3Document()
 	require.True(t, ok)
-	var schemas []*parser.Schema
+	schemas := make([]*parser.Schema, 0, len(texts))
 	for _, name := range maputil.SortedKeys(document.Components.Schemas) {
 		schemas = append(schemas, document.Components.Schemas[name])
 	}
