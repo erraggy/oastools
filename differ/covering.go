@@ -59,14 +59,17 @@ func (d *Differ) responseReplaced(before, after *parser.Response) effect {
 	})
 }
 
+// headersReplaced takes a header that the entry of the target lacks as one removed:
+// a client that read it no longer finds it, and one that sent it is no longer heard.
+// A Content-Type entry, which OAS 3 says is ignored, described nothing.
 func (d *Differ) headersReplaced(before, after map[string]*parser.Header) effect {
 	source, target := foldMap(before, httputil.HeaderKey), foldMap(after, httputil.HeaderKey)
 	var change effect
 	for key, entry := range source {
 		if other, exists := target[key]; exists {
 			change |= replaced(d.headerRefs(), entry.value, other.value, d.headerReplaced)
-		} else if headerRequired(d.sourceRefs.headers, entry.value) {
-			change |= widened
+		} else if d.sourceVersion == parser.OASVersion20 || !httputil.IsIgnoredHeaderField(entry.name) {
+			change |= unknown
 		}
 	}
 	for key, entry := range target {

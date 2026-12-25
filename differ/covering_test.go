@@ -66,8 +66,9 @@ func TestDiffResponseCodeTakenOver(t *testing.T) {
 		{"one place in another document", "404", `{$ref: "o.yaml#/r"}`, `{$ref: "o.yaml#/r"}`, "default", warning, warning, breaks, warning},
 
 		{"a required header the code has", "404", `{description: d, headers: {H: {required: true}}}`, `{description: d}`, "default", breaks, warning, breaks, breaks},
-		{"a required header default has", "404", `{description: d}`, `{description: d, headers: {H: {$ref: "#/components/headers/H"}}}`, "default", warning, breaks, breaks, warning},
-		{"an optional header the code has", "404", `{description: d, headers: {H: {schema: {type: string}}}}`, `{description: d}`, "default", warning, warning, breaks, warning},
+		{"a required header default has", "404", `{description: d}`, `{description: d, headers: {H: {$ref: "#/components/headers/H"}}}`, "default", warning, breaks, breaks, breaks},
+		{"an optional header the code has", "404", `{description: d, headers: {H: {schema: {type: string}}}}`, `{description: d}`, "default", breaks, warning, breaks, warning},
+		{"a Content-Type header the code has", "404", `{description: d, headers: {Content-Type: {schema: {type: string}}}}`, `{description: d}`, "default", warning, warning, breaks, warning},
 		{"a header required by the code alone", "404", `{description: d, headers: {h: {required: true}}}`, `{description: d, headers: {H: {}}}`, "default", breaks, warning, breaks, breaks},
 		{"a header of another schema", "404", `{description: d, headers: {H: {schema: {type: string}}}}`, `{description: d, headers: {H: {schema: {type: integer}}}}`, "default", breaks, breaks, breaks, breaks},
 		{"a header of other content", "404", `{description: d, headers: {H: {content: {a/b: {schema: {type: string}}}}}}`, `{description: d, headers: {H: {content: {a/b: {schema: {type: integer}}}}}}`, "default", breaks, breaks, breaks, breaks},
@@ -146,7 +147,7 @@ paths:
 `
 	}
 	for listed, want := range map[string]string{`{description: l, schema: {type: string}}`: "warning", `{description: l, schema: {type: integer}}`: "error",
-		`{description: l, schema: {type: string}, headers: {H: {type: string}}}`: "warning"} {
+		`{description: l, schema: {type: string}, headers: {H: {type: string}}}`: "error"} {
 		assert.Equal(t, []string{want + " removed document.paths./a.get.responses[404]"}, gradedSummaries(diffCaseSpecs(t, doc(`, "404": `+listed), doc(""))))
 	}
 	header := func(kind string) string {
