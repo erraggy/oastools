@@ -30,7 +30,8 @@
       "draft": "2020-12",
       "old": {"S": {"type": "object", "required": ["b"], "properties": {"b": {"type": "integer", "readOnly": true}}}},
       "new": {"S": {"type": "object", "required": ["b"], "properties": {}}},
-      "values": [{}, {"b": 1}, {"b": "x"}]
+      "values": [{}, {"b": 1}, {"b": "x"}],
+      "grades": {"request": "warning", "response": "error", "both": "error"}
     },
     {
       "name": "a property that is readOnly by the schema its $ref names becomes required",
@@ -317,6 +318,23 @@
         "3.2.0": "defines the expectations of these keywords, including that a resource (described as the \"owning authority\") MAY either ignore a `readOnly` field or treat it as an error."
       },
       "grades": {"request": "error", "response": "warning", "both": "error"}
+    },
+    {
+      "name": "the version of a required readOnly property is raised",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "new_draft": "2020-12",
+      "old": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "values": [{}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "If the property is marked as `readOnly` being `true` and is in the `required` list, the `required` will take effect on the response only.",
+        "3.1.2": "Note that the behavior of `readOnly` in particular differs from that specified by version 3.0 of this specification.",
+        "3.2.0": "Note that the behavior of `readOnly` in particular differs from that specified by version 3.0 of this specification."
+      },
+      "grades": {"request": "error", "both": "error"},
+      "note": "Nothing is reported for the entry in a response, where it holds before and after."
     },
     {
       "name": "the version of an optional readOnly property is lowered",

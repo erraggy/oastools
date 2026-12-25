@@ -687,6 +687,8 @@ properties:
   id: {type: string, readOnly: true}   # removed
 ```
 
+From 3.1 the request had to hold `id` before too, and the schema that says what it may be is gone, so every request accepted before is accepted now: a WARNING. In a response both are an ERROR at every version, since anything can arrive under a name a client was told about.
+
 #### Properties and elements defined on one side only
 
 A property that leaves `properties` can still be sent, and one that enters it could have been received before, holding whatever the rest of the schema asks of a name it does not define. So its schema is compared with that rest, read from the target for a removal and from the source for an addition:
