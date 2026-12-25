@@ -110,6 +110,10 @@ var selfTypeCases = []struct {
     Mid: {allOf: [{$ref: '#/components/schemas/pet'}]}
     Pet: {allOf: [{$ref: '#/components/schemas/Low/properties/Mid'}]}
 `, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "allOf member with no value", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [null, {$ref: '#/components/schemas/pet'}]}
+`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
 
 	{name: "no reference", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
@@ -166,6 +170,22 @@ var selfTypeCases = []struct {
 	{name: "allOf beside an array type", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
     Pet: {type: array, items: {type: string}, allOf: [{$ref: '#/components/schemas/pet'}]}
+`},
+	{name: "allOf beside a string type", schemas: `
+    pet: {type: string}
+    Pet: {type: string, allOf: [{$ref: '#/components/schemas/pet'}]}
+`},
+	{name: "allOf beside an integer type", schemas: `
+    pet: {type: integer}
+    Pet: {type: integer, allOf: [{$ref: '#/components/schemas/pet'}]}
+`},
+	{name: "allOf beside a number type", schemas: `
+    pet: {type: number}
+    Pet: {type: number, allOf: [{$ref: '#/components/schemas/pet'}]}
+`},
+	{name: "allOf beside a boolean type", schemas: `
+    pet: {type: boolean}
+    Pet: {type: boolean, allOf: [{$ref: '#/components/schemas/pet'}]}
 `},
 	{name: "array of one schema for each position", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
