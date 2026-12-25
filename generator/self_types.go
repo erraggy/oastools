@@ -14,7 +14,13 @@ import (
 
 // reportSelfTypes warns about each kept schema whose type is an alias of itself,
 // or a struct holding itself by value, because a $ref to a skipped schema is
-// typed as the one kept. Go refuses such a type.
+// typed as one that is kept. Go refuses such a type.
+//
+// A $ref counts as one to a skipped schema only when it is written as refTo
+// gives it. resolveRef types a $ref it does not know by its last segment, so a
+// type can also refer to itself through a place inside a schema, a
+// percent-encoded pointer or another document, and nothing is reported for
+// those. Nor is a schema written with no value among the skipped ones.
 //
 // kept holds the schemas a type is generated for, in name order, and skipped the
 // names of those left out for a type name already taken. path is where the

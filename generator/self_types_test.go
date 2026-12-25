@@ -24,6 +24,8 @@ var selfTypeCases = []struct {
 	warnings []string
 	// buildsAt20 is set where OAS 2.0 generates a pointer that 3.x does not.
 	buildsAt20 bool
+	// runs is set where 50 runs are compared though there is no warning.
+	runs bool
 }{
 	{name: "alias", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
@@ -172,6 +174,16 @@ var selfTypeCases = []struct {
     pet: {type: object, properties: {id: {type: integer}}}
     Pet: {allOf: [{allOf: [{$ref: '#/components/schemas/pet'}]}]}
 `},
+	{name: "property with no value", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {type: object, properties: {a: null}}
+`},
+	{name: "schema held by two types", runs: true, schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    A1: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{$ref: '#/components/schemas/A1'}]}
+    X: {allOf: [{$ref: '#/components/schemas/A1'}, {$ref: '#/components/schemas/pet'}]}
+`},
 }
 
 // selfTypeVersions gives the head of a document of each version, and the start
@@ -226,7 +238,7 @@ func TestTypeReferringToItselfIsReported(t *testing.T) {
 				spec := selfTypeSpec(version, tt.schemas)
 				result := generateFromSpec(t, spec, append([]Option{WithTypes(true)}, tt.opts...)...)
 				assert.Equal(t, want, selfTypeWarnings(result))
-				if len(tt.warnings) == 0 || version == "3.1" {
+				if len(tt.warnings) == 0 && !tt.runs || version == "3.1" {
 					return // 3.0 and 3.1 have one generator
 				}
 				assert.Len(t, outcomesOf(t, spec, append([]Option{WithTypes(true)}, tt.opts...)...), 1, "outcomes of 50 runs")
@@ -235,8 +247,8 @@ func TestTypeReferringToItselfIsReported(t *testing.T) {
 	}
 }
 
-// The warning is given where go build refuses a type for referring to itself,
-// and nowhere else.
+// Of selfTypeCases, the warning is given for those go build refuses because a
+// type refers to itself, and for no other.
 func TestTypeReferringToItselfDoesNotBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping compile check in short mode")
