@@ -421,7 +421,7 @@ Identifiers:
     reaches is not followed, so it is an ERROR unless it is a new $anchor)
 
 Numeric constraints:
-  - multipleOf (a changed value), maximum, minimum
+  - multipleOf, maximum, minimum
 
 String constraints:
   - maxLength, minLength, pattern

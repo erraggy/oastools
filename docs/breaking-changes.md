@@ -69,8 +69,8 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Removed a reusable parameter, request body, response, header, link, path item or media type definition
 - Added error response codes
 - Changed an OAS 2.0 parameter from `integer` to `number`
-- Relaxed constraints or added `nullable` in a request (a maximum raised, a minimum lowered)
-- Tightened constraints or removed `nullable` in a response
+- Relaxed or removed constraints or added `nullable` in a request (a maximum raised, a minimum lowered, a `maxLength` removed)
+- Tightened or added constraints or removed `nullable` in a response
 - Removed an optional property from a schema that writes no `additionalProperties`, or from a request whose schema still accepts it
 - Added a `format` in a response, or removed one in a request
 - Removed a `$defs` entry

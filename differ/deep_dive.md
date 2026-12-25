@@ -482,7 +482,7 @@ Schema comparison covers:
 
 **Type Information:** type, format
 
-**Numeric Constraints:** multipleOf (a changed value), maximum, minimum
+**Numeric Constraints:** multipleOf, maximum, minimum
 
 **String Constraints:** maxLength, minLength, pattern
 
@@ -500,7 +500,7 @@ Schema comparison covers:
 
 **Identifiers:** `$id`, `$anchor`, `$dynamicAnchor` and `$dynamicRef` are compared as strings. What a changed one reaches is not followed, so it is an ERROR, except an `$anchor` that was added, which nothing referred to: a WARNING.
 
-The exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)), `minContains`, `maxContains`, `dependentRequired` and `discriminator` are not compared.
+The exclusive bounds ([#675](https://github.com/erraggy/oastools/issues/675)), `minContains`, `maxContains`, `dependentRequired` and `discriminator` are not compared. A `maximum` or `minimum` that one document writes where the other writes a numeric `exclusiveMaximum` or `exclusiveMinimum` is therefore an ERROR in a request and in a response, unless it is the same bound in the spelling of OAS 3.0 (`maximum: 5` beside `exclusiveMaximum: true`) and of 3.1 (`exclusiveMaximum: 5`).
 
 ### References
 
@@ -580,9 +580,9 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `enum` value added, or a whole `enum` or a `const` removed | INFO | ERROR | ERROR |
 | `const` changed | ERROR | ERROR | ERROR |
 | A `minimum`, `maximum`, length or count bound added or tightened, `uniqueItems` set | ERROR | WARNING | ERROR |
-| Such a bound relaxed, `uniqueItems` unset | WARNING | ERROR | ERROR |
-| `multipleOf` changed to a multiple of itself (2 to 4) | ERROR | WARNING | ERROR |
-| `multipleOf` changed to a divisor of itself (4 to 2) | WARNING | ERROR | ERROR |
+| Such a bound relaxed or removed, `uniqueItems` unset | WARNING | ERROR | ERROR |
+| `multipleOf` added, or changed to a multiple of itself (2 to 4) | ERROR | WARNING | ERROR |
+| `multipleOf` removed, or changed to a divisor of itself (4 to 2) | WARNING | ERROR | ERROR |
 | `multipleOf` changed otherwise (2 to 3) | ERROR | ERROR | ERROR |
 | `pattern` added | ERROR | WARNING | ERROR |
 | `pattern` removed | WARNING | ERROR | ERROR |
@@ -916,13 +916,6 @@ components:
     Base:
       properties:
         size: {type: string}   # added
-```
-
-A bound that is removed is not reported at all, in a response either, where a client can now receive a longer value:
-
-```yaml
-type: string
-maxLength: 5   # removed
 ```
 
 A `$ref` that is not followed can lead to any schema, so its direction, and an `unevaluatedProperties` or `unevaluatedItems` around it, count for every schema of the document. That is a `$ref` to another document, which can refer back to this one, to this document by its own URI, or to a place outside `components`. For one to a whole path item or callback, both directions count. An `$anchor` or a full `$id` that a component holds is looked up. Here a change to `Order`, which only responses use, is graded for both directions:

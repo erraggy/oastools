@@ -186,22 +186,60 @@ func (d *Differ) diffSchemaTypeUnified(source, target *parser.Schema, path strin
 
 // diffSchemaNumericConstraintsUnified compares numeric validation constraints
 func (d *Differ) diffSchemaNumericConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
-	// MultipleOf
-	if source.MultipleOf != nil && target.MultipleOf != nil && *source.MultipleOf != *target.MultipleOf {
+	switch {
+	case source.MultipleOf == nil && target.MultipleOf == nil:
+	case source.MultipleOf == nil:
+		d.addChange(result, path+".multipleOf", ChangeTypeAdded, CategorySchema,
+			d.grade(narrowed, SeverityError, SeverityWarning), nil, *target.MultipleOf, "multipleOf constraint added")
+	case target.MultipleOf == nil:
+		d.addChange(result, path+".multipleOf", ChangeTypeRemoved, CategorySchema,
+			d.grade(widened, SeverityError, SeverityWarning), *source.MultipleOf, nil, "multipleOf constraint removed")
+	case *source.MultipleOf != *target.MultipleOf:
 		d.addChange(result, path+".multipleOf", ChangeTypeModified, CategorySchema,
 			d.grade(multipleOfEffect(*source.MultipleOf, *target.MultipleOf), SeverityError, SeverityWarning),
 			*source.MultipleOf, *target.MultipleOf, "multipleOf constraint changed")
 	}
 
-	diffLimitUnified(d, source.Maximum, target.Maximum, true, path, "maximum", result)
-	diffLimitUnified(d, source.Minimum, target.Minimum, false, path, "minimum", result)
+	d.diffBoundUnified(source.Maximum, target.Maximum, source.ExclusiveMaximum, target.ExclusiveMaximum, true, path, "maximum", result)
+	d.diffBoundUnified(source.Minimum, target.Minimum, source.ExclusiveMinimum, target.ExclusiveMinimum, false, path, "minimum", result)
 }
 
-// diffLimitUnified compares a limit on a number, a length or a count. A limit that
-// is removed is not reported.
+// diffBoundUnified compares a maximum or a minimum. The exclusive bounds are not
+// compared (#675), so where one document writes the keyword and the other writes its
+// exclusive bound as a number (OAS 3.1), which side accepts more is not worked out,
+// unless the keyword stands beside `exclusive...: true` with that same number: that is
+// one bound in the spellings of two versions.
+func (d *Differ) diffBoundUnified(source, target *float64, sourceExclusive, targetExclusive any, upper bool, path, keyword string, result *DiffResult) {
+	if (source == nil) == (target == nil) {
+		diffLimitUnified(d, source, target, upper, path, keyword, result)
+		return
+	}
+	written, beside, instead, change := source, sourceExclusive, targetExclusive, ChangeTypeRemoved
+	if source == nil {
+		written, beside, instead, change = target, targetExclusive, sourceExclusive, ChangeTypeAdded
+	}
+	order, isNumber := equalutil.CompareNumbers(instead, *written)
+	switch {
+	case !isNumber:
+		diffLimitUnified(d, source, target, upper, path, keyword, result)
+	case order == 0 && beside == true:
+	case change == ChangeTypeRemoved:
+		d.addChange(result, path+"."+keyword, change, CategorySchema,
+			d.grade(unknown, SeverityError, SeverityWarning), *written, nil, keyword+" constraint removed")
+	default:
+		d.addChange(result, path+"."+keyword, change, CategorySchema,
+			d.grade(unknown, SeverityError, SeverityWarning), nil, *written, keyword+" constraint added")
+	}
+}
+
+// diffLimitUnified compares a limit on a number, a length or a count. One that is
+// removed lets through what it refused, as one that is relaxed does.
 func diffLimitUnified[T int | float64](d *Differ, source, target *T, upper bool, path, keyword string, result *DiffResult) {
 	switch {
+	case source == nil && target == nil:
 	case target == nil:
+		d.addChange(result, path+"."+keyword, ChangeTypeRemoved, CategorySchema,
+			d.grade(widened, SeverityError, SeverityWarning), *source, nil, keyword+" constraint removed")
 	case source == nil:
 		d.addChange(result, path+"."+keyword, ChangeTypeAdded, CategorySchema,
 			d.grade(narrowed, SeverityError, SeverityWarning), nil, *target, keyword+" constraint added")

@@ -111,6 +111,19 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"minProperties lowered", `{minProperties: 9}`, `{minProperties: 5}`, "modified .minProperties", warning, breaks, breaks},
 		{"uniqueItems set", `{type: array}`, `{type: array, uniqueItems: true}`, "modified .uniqueItems", breaks, warning, breaks},
 		{"uniqueItems unset", `{type: array, uniqueItems: true}`, `{type: array}`, "modified .uniqueItems", warning, breaks, breaks},
+		{"maxLength removed", `{type: string, maxLength: 5}`, `{type: string}`, "removed .maxLength", warning, breaks, breaks},
+		{"maximum removed", `{type: integer, maximum: 5}`, `{type: integer}`, "removed .maximum", warning, breaks, breaks},
+		{"minimum removed", `{type: integer, minimum: 5}`, `{type: integer}`, "removed .minimum", warning, breaks, breaks},
+		{"minLength removed", `{type: string, minLength: 5}`, `{type: string}`, "removed .minLength", warning, breaks, breaks},
+		{"maxItems removed", `{type: array, maxItems: 5}`, `{type: array}`, "removed .maxItems", warning, breaks, breaks},
+		{"minItems removed", `{type: array, minItems: 1}`, `{type: array}`, "removed .minItems", warning, breaks, breaks},
+		{"maxProperties removed", `{type: object, maxProperties: 5}`, `{type: object}`, "removed .maxProperties", warning, breaks, breaks},
+		{"minProperties removed", `{type: object, minProperties: 1}`, `{type: object}`, "removed .minProperties", warning, breaks, breaks},
+		{"maxLength removed under a not", `{not: {type: string, maxLength: 5}}`, `{not: {type: string}}`, "removed .not.maxLength", breaks, warning, breaks},
+		{"maximum replaced by an exclusive bound", `{type: integer, maximum: 5}`, `{type: integer, exclusiveMaximum: 9}`, "removed .maximum", breaks, breaks, breaks},
+		{"exclusive bound replaced by a minimum", `{type: integer, exclusiveMinimum: 1}`, `{type: integer, minimum: 5}`, "added .minimum", breaks, breaks, breaks},
+		{"multipleOf added", `{type: number}`, `{type: number, multipleOf: 2}`, "added .multipleOf", breaks, warning, breaks},
+		{"multipleOf removed", `{type: number, multipleOf: 2}`, `{type: number}`, "removed .multipleOf", warning, breaks, breaks},
 		{"multipleOf narrowed", `{multipleOf: 0.1}`, `{multipleOf: 0.3}`, "modified .multipleOf", breaks, warning, breaks},
 		{"multipleOf widened", `{multipleOf: 4}`, `{multipleOf: 2}`, "modified .multipleOf", warning, breaks, breaks},
 		{"multipleOf changed", `{multipleOf: 2}`, `{multipleOf: 3}`, "modified .multipleOf", breaks, breaks, breaks},
@@ -323,6 +336,25 @@ func TestDiffGradesByDirection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A maximum beside exclusiveMaximum: true (OAS 3.0) and that number as the
+// exclusiveMaximum (OAS 3.1) are one bound, so neither spelling is a bound removed.
+func TestDiffBoundRespelledAsExclusive(t *testing.T) {
+	for _, tt := range []struct{ older, newer string }{
+		{`{type: integer, maximum: 5, exclusiveMaximum: true}`, `{type: integer, exclusiveMaximum: 5}`},
+		{`{type: integer, minimum: 1, exclusiveMinimum: true}`, `{type: integer, exclusiveMinimum: 1.0}`},
+	} {
+		doc := func(version, schema string) string {
+			return strings.Replace(useDoc(schema, "sent", "received"), "openapi: 3.1.0", "openapi: "+version, 1)
+		}
+		for _, summary := range gradedSummaries(diffCaseSpecs(t, doc("3.0.3", tt.older), doc("3.1.0", tt.newer))) {
+			assert.NotContains(t, summary, "imum", tt.older)
+		}
+		for _, summary := range gradedSummaries(diffCaseSpecs(t, doc("3.1.0", tt.newer), doc("3.0.3", tt.older))) {
+			assert.NotContains(t, summary, "imum", tt.newer)
+		}
 	}
 }
 
