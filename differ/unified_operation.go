@@ -93,9 +93,14 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 	for key, sourceParam := range sourceMap {
 		if _, exists := targetMap[key]; !exists {
 			// An optional one too: a client that sent it gets another result, and
-			// one that read it in a webhook request no longer finds it.
+			// one that read it in a webhook request no longer finds it. A header
+			// that OAS 3 says is ignored as a parameter was never either.
+			severity := d.grade(unknown, SeverityError, SeverityWarning)
+			if d.sourceVersion != parser.OASVersion20 && sourceParam.In == parser.ParamInHeader && httputil.IsIgnoredHeaderParam(sourceParam.Name) {
+				severity = SeverityWarning
+			}
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), ChangeTypeRemoved, CategoryParameter,
-				d.grade(unknown, SeverityError, SeverityWarning), sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
+				severity, sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
 		}
 	}
 

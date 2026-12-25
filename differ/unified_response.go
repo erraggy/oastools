@@ -166,9 +166,14 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
 			// An optional one too: a client that read it no longer finds it, and
-			// one that sent it in answer to a webhook is no longer heard.
+			// one that sent it in answer to a webhook is no longer heard. A
+			// Content-Type entry, which OAS 3 says is ignored, described nothing.
+			severity := d.grade(unknown, SeverityError, SeverityWarning)
+			if d.sourceVersion != parser.OASVersion20 && httputil.IsIgnoredHeaderField(entry.name) {
+				severity = SeverityWarning
+			}
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
-				d.grade(unknown, SeverityError, SeverityWarning), entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
+				severity, entry.value, nil, fmt.Sprintf("response header %q removed", entry.name))
 		}
 	}
 

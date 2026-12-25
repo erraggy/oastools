@@ -618,3 +618,58 @@ func TestDiffParametersUnified(t *testing.T) {
 		})
 	}
 }
+
+// OAS 3 says that a header parameter named Accept, Content-Type or Authorization,
+// and a response header named Content-Type, SHALL be ignored, so removing one takes
+// nothing from a client. OAS 2.0 has no such rule.
+func TestDiffIgnoredHeaderRemoved(t *testing.T) {
+	oas3 := func(parameters, headers string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [` + parameters + `]
+      responses:
+        "200":
+          description: ok
+          headers: {` + headers + `}
+`
+	}
+	oas2 := func(parameters, headers string) string {
+		return `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [` + parameters + `]
+      responses:
+        "200":
+          description: ok
+          headers: {` + headers + `}
+`
+	}
+	for _, tt := range []struct {
+		name                string
+		doc                 func(parameters, headers string) string
+		parameters, headers string
+		want                string
+	}{
+		{"Accept", oas3, `{name: Accept, in: header, schema: {type: string}}`, "", "warning removed document.paths./a.get.parameters[Accept:header]"},
+		{"Content-Type in another case", oas3, `{name: content-type, in: header, schema: {type: string}}`, "", "warning removed document.paths./a.get.parameters[content-type:header]"},
+		{"Authorization", oas3, `{name: Authorization, in: header, schema: {type: string}}`, "", "warning removed document.paths./a.get.parameters[Authorization:header]"},
+		{"another header", oas3, `{name: X-Opt, in: header, schema: {type: string}}`, "", "error removed document.paths./a.get.parameters[X-Opt:header]"},
+		{"a query parameter named Accept", oas3, `{name: Accept, in: query, schema: {type: string}}`, "", "error removed document.paths./a.get.parameters[Accept:query]"},
+		{"Accept in OAS 2.0", oas2, `{name: Accept, in: header, type: string}`, "", "error removed document.paths./a.get.parameters[Accept:header]"},
+		{"a Content-Type response header", oas3, "", `Content-Type: {schema: {type: string}}`, "warning removed document.paths./a.get.responses[200].headers.Content-Type"},
+		{"an Accept response header", oas3, "", `Accept: {schema: {type: string}}`, "error removed document.paths./a.get.responses[200].headers.Accept"},
+		{"a Content-Type response header in OAS 2.0", oas2, "", `Content-Type: {type: string}`, "error removed document.paths./a.get.responses[200].headers.Content-Type"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result := diffCaseSpecs(t, tt.doc(tt.parameters, tt.headers), tt.doc("", ""))
+			assert.Equal(t, []string{tt.want}, gradedSummaries(result))
+		})
+	}
+}
