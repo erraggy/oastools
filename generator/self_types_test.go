@@ -92,10 +92,11 @@ var selfTypeCases = []struct {
     Mid: {type: object, properties: {pet: {$ref: '#/components/schemas/pet'}}}
     Pet: {type: object, properties: {mid: {$ref: '#/components/schemas/Mid'}}}
 `, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
-	{name: "required property of an allOf member", buildsAt20: true, schemas: `
-    pet: {type: object, properties: {id: {type: integer}}}
-    Pet: {allOf: [{type: object, required: [pet], properties: {pet: {$ref: '#/components/schemas/pet'}}}]}
-`, warnings: []string{`Pet: type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas`}},
+	{name: "required property of an allOf member, type named by the end of its reference", buildsAt20: true, schemas: `
+    a1b: {type: object, properties: {id: {type: integer}}}
+    a/b: {$ref: '#/components/schemas/a1b'}
+    A1b: {allOf: [{type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}]}
+`, warnings: []string{`A1b: type A1b refers to itself through the skipped schema "a1b": the generated package will not build; rename one of the two schemas`}},
 	{name: "name escaped in a reference", schemas: `
     a/b: {type: object, properties: {id: {type: integer}}}
     A/b: {$ref: '#/components/schemas/a~1b'}
@@ -139,6 +140,19 @@ var selfTypeCases = []struct {
 `},
 	{name: "optional property without pointers, name escaped in its reference", opts: []Option{WithPointers(false)}, schemas: `
     a/b: {type: object, properties: {x: {$ref: '#/components/schemas/a~1b'}}}
+`},
+	{name: "required property of an allOf member", schemas: `
+    pet: {type: object, properties: {id: {type: integer}}}
+    Pet: {allOf: [{type: object, required: [pet], properties: {pet: {$ref: '#/components/schemas/pet'}}}]}
+`},
+	{name: "required property of an allOf member, no skipped schema", schemas: `
+    pet: {allOf: [{type: object, required: [x], properties: {x: {$ref: '#/components/schemas/pet'}}}]}
+    a/b: {allOf: [{type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}]}
+`},
+	{name: "optional property of an allOf member without pointers", opts: []Option{WithPointers(false)}, schemas: `
+    a/b: {type: object, properties: {id: {type: integer}}}
+    A/b: {allOf: [{type: object, properties: {x: {$ref: '#/components/schemas/a~1b'}}}]}
+    pet: {allOf: [{type: object, properties: {x: {$ref: '#/components/schemas/pet'}}}]}
 `},
 	{name: "optional property", schemas: `
     pet: {type: object, properties: {id: {type: integer}}}
@@ -283,24 +297,51 @@ func TestTypeReferringToItselfIsReported(t *testing.T) {
 	}
 }
 
-// A required property whose type is the one that holds it is a pointer, also when
-// the name is written with ~0 or ~1 in its $ref. One of another type is not.
+// A property whose type is the one that holds it is a pointer, required or not,
+// also in an allOf member and when the name is written with ~0 or ~1 in its $ref.
+// One of another type is a pointer only when it is optional.
 func TestPropertyOfItsOwnTypeIsAPointer(t *testing.T) {
-	const schemas = `
+	const required = `
     a/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
     other: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
     c~d: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/c~0d'}}}
     pet: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/pet'}}}
 `
-	want := map[string]string{"AB": "*AB", "CD": "*CD", "Other": "AB", "Pet": "*Pet"}
+	const requiredInAllOf = `
+    a/b: {allOf: [{type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}]}
+    other: {allOf: [{type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}]}
+    c~d: {allOf: [{type: object, required: [x], properties: {x: {$ref: '#/components/schemas/c~0d'}}}]}
+    pet: {allOf: [{type: object, required: [x], properties: {x: {$ref: '#/components/schemas/pet'}}}]}
+`
+	const optionalInAllOf = `
+    a/b: {allOf: [{type: object, properties: {x: {$ref: '#/components/schemas/a~1b'}}}]}
+    other: {allOf: [{type: object, properties: {x: {$ref: '#/components/schemas/a~1b'}}}]}
+    c~d: {allOf: [{type: object, properties: {x: {$ref: '#/components/schemas/c~0d'}}}]}
+    pet: {allOf: [{type: object, properties: {x: {$ref: '#/components/schemas/pet'}}}]}
+`
+	tests := []struct {
+		name     string
+		schemas  string
+		pointers bool
+		other    string
+	}{
+		{name: "required", schemas: required, pointers: true, other: "AB"},
+		{name: "required, in an allOf member", schemas: requiredInAllOf, pointers: true, other: "AB"},
+		{name: "optional, in an allOf member", schemas: optionalInAllOf, pointers: true, other: "*AB"},
+		{name: "optional, in an allOf member, without pointers", schemas: optionalInAllOf, pointers: false, other: "AB"},
+	}
 	field := regexp.MustCompile(`type (\w+) struct \{\n\tX (\S+)`)
-	for version := range selfTypeVersions {
-		result := generateFromSpec(t, selfTypeSpec(version, schemas), WithTypes(true))
-		got := make(map[string]string)
-		for _, match := range field.FindAllStringSubmatch(string(result.GetFile("types.go").Content), -1) {
-			got[match[1]] = match[2]
+	for _, tt := range tests {
+		for version := range selfTypeVersions {
+			t.Run(tt.name+", "+version, func(t *testing.T) {
+				result := generateFromSpec(t, selfTypeSpec(version, tt.schemas), WithTypes(true), WithPointers(tt.pointers))
+				got := make(map[string]string)
+				for _, match := range field.FindAllStringSubmatch(string(result.GetFile("types.go").Content), -1) {
+					got[match[1]] = match[2]
+				}
+				assert.Equal(t, map[string]string{"AB": "*AB", "CD": "*CD", "Other": tt.other, "Pet": "*Pet"}, got)
+			})
 		}
-		assert.Equal(t, want, got, version)
 	}
 }
 

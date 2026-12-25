@@ -418,6 +418,14 @@ components:
     # type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas
 ```
 
+A property typed as the struct that holds it does not cause this. It is a pointer, required or not, also in an `allOf` member:
+
+```yaml
+components:
+  schemas:
+    pet: {allOf: [{type: object, required: [parent], properties: {parent: {$ref: '#/components/schemas/pet'}}}]}   # Parent *Pet
+```
+
 Of three or more such schemas that refer to each other in turn, the message names only those that a generated type refers to. Another one can take the place of the schema you rename, so run `generate` again after renaming.
 
 The second warning is left out for a reference that is typed as `Pet` only because it ends in `pet`. The package does not build with any of these either:

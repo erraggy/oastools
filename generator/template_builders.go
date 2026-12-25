@@ -410,6 +410,10 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName string, schema *p
 					continue
 				}
 				field := cg.buildFieldData(propName, propSchema, isRequired(subSchema.Required, propName))
+				// Go refuses a struct with a field of its own type
+				if field.Type == typeName {
+					field.Type = "*" + field.Type
+				}
 				allOfData.Fields = append(allOfData.Fields, field)
 			}
 		}

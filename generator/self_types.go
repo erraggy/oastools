@@ -25,9 +25,10 @@ import (
 // kept holds the schemas a type is generated for, in name order, and skipped the
 // names of those left out for a type name already taken. path is where the
 // document holds them, and refTo gives the $ref to a schema by name.
-// allOfSelfPointers says whether a field of an allOf member that refers to the
-// type itself is a pointer, as it is for OAS 2.0.
-func (b *baseCodeGenerator) reportSelfTypes(kept []schemaEntry, skipped []string, path string, refTo func(string) string, allOfSelfPointers bool) {
+// allOfLastSegment says whether a field of an allOf member is a pointer when only
+// the last segment of its $ref comes to the name of the type that holds it, as it
+// is for OAS 2.0. A field of the type itself is a pointer in every version.
+func (b *baseCodeGenerator) reportSelfTypes(kept []schemaEntry, skipped []string, path string, refTo func(string) string, allOfLastSegment bool) {
 	if len(skipped) == 0 {
 		return
 	}
@@ -39,7 +40,7 @@ func (b *baseCodeGenerator) reportSelfTypes(kept []schemaEntry, skipped []string
 	targets := make(map[string][]string, len(kept))
 	for _, entry := range kept {
 		typeName := toTypeName(entry.name)
-		held[typeName] = b.refsHeldByValue(typeName, entry.schema, allOfSelfPointers)
+		held[typeName] = b.refsHeldByValue(typeName, entry.schema, allOfLastSegment)
 		for _, ref := range held[typeName] {
 			targets[typeName] = append(targets[typeName], b.resolveRef(ref))
 		}
@@ -127,7 +128,7 @@ func selfTypeMessage(typeName string, through []string) string {
 // refsHeldByValue returns the $refs whose types the type generated for schema is
 // an alias of, embeds, or has a field of. A pointer, a slice or a map of a type
 // does not hold it.
-func (b *baseCodeGenerator) refsHeldByValue(typeName string, schema *parser.Schema, allOfSelfPointers bool) []string {
+func (b *baseCodeGenerator) refsHeldByValue(typeName string, schema *parser.Schema, allOfLastSegment bool) []string {
 	if schema == nil {
 		return nil
 	}
@@ -146,15 +147,15 @@ func (b *baseCodeGenerator) refsHeldByValue(typeName string, schema *parser.Sche
 			refs = append(refs, member.Ref)
 			continue
 		}
-		refs = b.fieldRefsHeldByValue(refs, typeName, member, allOfSelfPointers)
+		refs = b.fieldRefsHeldByValue(refs, typeName, member, allOfLastSegment)
 	}
 	return refs
 }
 
 // fieldRefsHeldByValue appends to refs the $ref of each property of schema whose
-// field is not a pointer. selfPointers says whether a field that refers to
-// typeName itself is one.
-func (b *baseCodeGenerator) fieldRefsHeldByValue(refs []string, typeName string, schema *parser.Schema, selfPointers bool) []string {
+// field is not a pointer. A field of typeName itself is one, and lastSegment says
+// whether a field is one when only the last segment of its $ref comes to typeName.
+func (b *baseCodeGenerator) fieldRefsHeldByValue(refs []string, typeName string, schema *parser.Schema, lastSegment bool) []string {
 	for _, name := range maputil.SortedKeys(schema.Properties) {
 		property := schema.Properties[name]
 		if property == nil || property.Ref == "" {
@@ -163,7 +164,7 @@ func (b *baseCodeGenerator) fieldRefsHeldByValue(refs []string, typeName string,
 		if b.g.UsePointers && !isRequired(schema.Required, name) {
 			continue
 		}
-		if selfPointers && (b.resolveRef(property.Ref) == typeName || isSelfReference(property, typeName)) {
+		if b.resolveRef(property.Ref) == typeName || lastSegment && isSelfReference(property, typeName) {
 			continue
 		}
 		refs = append(refs, property.Ref)
