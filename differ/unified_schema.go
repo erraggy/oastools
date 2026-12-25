@@ -422,8 +422,9 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 
 // propertyRemovedSeverity grades the removal of a property. A client that receives
 // it loses what it was promised if the property was required, and can get another
-// value unless what the target asks of a property it does not define is as strict.
-// One that sends it is refused unless that lets the value through.
+// value where the target writes a keyword for the properties it does not define
+// that is not as strict (see [Differ.leftoverTook]). One that sends it is refused
+// unless what the target asks of such a property lets the value through.
 func (d *Differ) propertyRemovedSeverity(name string, source, target *parser.Schema) Severity {
 	severity := SeverityWarning
 	if isPropertyRequired(name, source.Required) {
@@ -434,18 +435,16 @@ func (d *Differ) propertyRemovedSeverity(name string, source, target *parser.Sch
 
 // propertyRemoved returns the impact of removing a property with the given schema.
 func (d *Differ) propertyRemoved(name string, property, source, target *parser.Schema) impact {
-	change := d.undefinedRefuses(inTarget, target, name, property, source, narrowed)
-	if !d.takesUndefined(property, inTarget, target, name) {
-		change.effect |= widened
-	}
-	return change
+	return d.undefinedRefuses(inTarget, target, name, property, source, narrowed).
+		with(d.undefinedTook(property, inTarget, target, name, widened))
 }
 
 // propertyAddedSeverity grades the definition of a property. A client that receives
 // it can get a value it could not before unless the source, which did not define it,
 // let the value through. One that sent something under that name already is refused
-// unless the definition accepts all the source did. A new entry in the required
-// list is a change of its own.
+// where the source wrote a keyword for the properties it did not define and the
+// definition does not accept all that this took (see [Differ.leftoverTook]). A new
+// entry in the required list is a change of its own.
 func (d *Differ) propertyAddedSeverity(name string, source, target *parser.Schema) Severity {
 	severity := SeverityInfo
 	if isPropertyRequired(name, target.Required) && !isPropertyRequired(name, source.Required) {
@@ -456,11 +455,8 @@ func (d *Differ) propertyAddedSeverity(name string, source, target *parser.Schem
 
 // propertyAdded returns the impact of adding a property with the given schema.
 func (d *Differ) propertyAdded(name string, property, source, target *parser.Schema) impact {
-	change := d.undefinedRefuses(inSource, source, name, property, target, widened)
-	if !d.takesUndefined(property, inSource, source, name) {
-		change.effect |= narrowed
-	}
-	return change
+	return d.undefinedRefuses(inSource, source, name, property, target, widened).
+		with(d.undefinedTook(property, inSource, source, name, narrowed))
 }
 
 // diffSchemaTupleUnified compares two OAS 2.0 tuple-form values element by

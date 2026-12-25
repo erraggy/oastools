@@ -442,9 +442,11 @@ two are the other way round.
     ERROR in a response, and INFO or WARNING in a request
   - An enum value or a type removed, a limit tightened, a required entry added:
     ERROR in a request, and INFO or WARNING in a response
-  - A property or a tuple position added: ERROR in a request unless what the
-    source asked of it is at least as strict, since a client may have sent anything
-    there. Removed: ERROR in a response unless what the target asks of it is
+  - A property or a tuple position added: ERROR in a request where the source
+    wrote a keyword for what it did not name (additionalProperties: true, items:
+    true) that took a value the definition refuses. Removed: ERROR in a response
+    where the target writes one that takes more. Where no such keyword is written
+    the author said nothing of other properties, and an addition is INFO
   - A changed pattern, and any other change where it is not worked out which side
     accepts more: ERROR
 

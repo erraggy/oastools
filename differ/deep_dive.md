@@ -565,12 +565,14 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `nullable` added | WARNING | ERROR | ERROR |
 | `required` entry added | ERROR | INFO | ERROR |
 | `required` entry removed | INFO | ERROR | ERROR |
-| Property added to an open object | ERROR | INFO | ERROR |
+| Property added to an object that writes nothing for the properties it does not name | INFO | INFO | INFO |
+| Property added beside `additionalProperties: true`, or another keyword that took what the property refuses | ERROR | INFO | ERROR |
 | Property added where the source refused it | INFO | ERROR | ERROR |
 | Property added where the source asked the same of it, or that accepts anything | INFO | INFO | INFO |
 | Property added otherwise | ERROR | ERROR | ERROR |
 | The INFO of a property added together with its `required` entry (the entry is a change of its own) | WARNING | INFO | WARNING |
-| Property removed from an object that is open without it | WARNING | ERROR | ERROR |
+| Property removed from an object that writes nothing for the properties it does not name | WARNING | WARNING, or ERROR if it was required | WARNING, or ERROR if it was required |
+| Property removed beside `additionalProperties: true`, or another keyword that takes what the property refused | WARNING | ERROR | ERROR |
 | Property removed where the target refuses it | ERROR | WARNING, or ERROR if it was required | ERROR |
 | Property removed where the target asks the same of it, or that accepted anything | WARNING | WARNING, or ERROR if it was required | WARNING, or ERROR if it was required |
 | Property removed otherwise | ERROR | ERROR | ERROR |
@@ -631,9 +633,9 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | Component schema removed | ERROR | ERROR | ERROR |
 | Component schema added, `title` or `description` changed, `deprecated` unset | INFO | INFO | INFO |
 
-Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on by itself: an annotation, a definition nothing applies, a constraint that asks nothing new, or one whose break is a change of its own.
+Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on by itself: an annotation, a definition nothing applies, a constraint that asks nothing new, one whose break is a change of its own, or a property defined where the schema [said nothing of the names it left out](#properties-and-elements-defined-on-one-side-only).
 
-`readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response. Defining a `readOnly` property in an open object is an ERROR in a request for the same reason: a client could send anything under that name, and is told not to now. Removing a `writeOnly` one from an open object is an ERROR in a response, where anything can arrive under a name that was not sent before.
+`readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response. Defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request for the same reason: a client was told it could send anything under that name, and is told not to now. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
 
 A name that stays in `required` while its `readOnly` property leaves `properties` is asked for in a request from then on, so this is an ERROR in a request. Defining a `writeOnly` property under a name that `required` already lists is an ERROR in a response for the reverse reason: a client can miss a field it was promised.
 
@@ -648,22 +650,35 @@ properties:
 
 A property that leaves `properties` can still be sent, and one that enters it could have been received before, holding whatever the rest of the schema asks of a name it does not define. So its schema is compared with that rest, read from the target for a removal and from the source for an addition:
 
-- an object with no `additionalProperties`, `unevaluatedProperties` or `patternProperties`, or with `true` or `{}` there, lets anything through
+- `additionalProperties: true` or `{}`, or `unevaluatedProperties: true` where there is no `additionalProperties`, lets anything through
 - `additionalProperties: false` refuses it, and so does `unevaluatedProperties: false` where there is no `additionalProperties`
 - a schema there asks the same when it is written like the property's own, annotations such as `description` aside
 - a `patternProperties` entry counts unless its pattern does not match the name. A match is worked out for a pattern of letters, digits, `_` and `-` with or without `^` and `$`. An entry both documents have with one schema was asked of the value already
 - where none of these stands beside it, an [`unevaluatedProperties` around the schema](#keywords-around-a-schema) decides
+- a name the schema lists in `required` is one it describes, whatever else it writes
 
-So an optional property added to a request is an ERROR where the object was open: `note` was not defined here, so a client could send `note: 5`, which is refused now. It is INFO where nothing could be sent under that name, as with `additionalProperties: false`, and where the new schema accepts anything:
+So an optional property added to a request is an ERROR where the object said that other properties are welcome: a client could send `note: 5`, which is refused now. Removing `note` again is an ERROR in a response, since anything can arrive under that name.
 
 ```yaml
 type: object
+additionalProperties: true
 properties:
   size: {type: string}
   note: {type: string}   # added
 ```
 
-Removing `note` again is an ERROR in a response, since anything can arrive under that name.
+It is INFO where nothing could be sent under that name, as with `additionalProperties: false`, and where the new schema accepts anything.
+
+It is also INFO where the schema that holds `properties` writes none of these keywords, and no `unevaluatedProperties` governs it. JSON Schema lets any property through there, but the author did not say that properties the schema does not name are part of what it describes, so a client that sent `note: 5` relied on nothing the document states. This is the usual way to add a field, and the same edit without the `additionalProperties` line is INFO in a request and in a response:
+
+```yaml
+type: object
+properties:
+  size: {type: string}
+  note: {type: string}   # added: INFO
+```
+
+Removing `note` from this one is a WARNING, or an ERROR in a response that listed it in `required`. The keyword has to be written in the schema that holds `properties` itself: one on a schema around it, or in an `allOf` entry beside it, is not read for this.
 
 Whatever this does not settle is graded as breaking. Here removing `size` from a request is an ERROR, though every `size` is still accepted:
 
@@ -674,7 +689,7 @@ properties:
 additionalProperties: {type: string}
 ```
 
-A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`.
+A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`. A position added where none of them is written is INFO, and one added beside `items: true` is an ERROR in a request.
 
 Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` or `unevaluatedItems` beside it governs the same values. Adding `additionalProperties: {type: string}` beside `unevaluatedProperties: false` therefore lets strings in, and is an ERROR in a response.
 

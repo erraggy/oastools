@@ -36,8 +36,8 @@ Comparing:
       Total Changes: 12
 
 [2/3] Change Summary:
-      Breaking (Error+Critical): 5
-      Warnings: 1
+      Breaking (Error+Critical): 4
+      Warnings: 2
       Info: 6
 
 [3/3] Detailed Changes:
@@ -65,7 +65,7 @@ Comparing:
              at document.paths./products/{productId}.get.responses[404]
 
       schema:
-        [ERROR] property "inStock" removed
+        [WARNING] property "inStock" removed
              at document.components.schemas.Product.properties.inStock
         [INFO] property "sku" added
              at document.components.schemas.Product.properties.sku
@@ -79,7 +79,7 @@ Comparing:
              at document.paths./products/{productId}.get.parameters[productId:path].schema.type
 
 ---
-BREAKING CHANGES DETECTED: 5
+BREAKING CHANGES DETECTED: 4
 
 Recommendations:
   - Consider incrementing major version
@@ -114,12 +114,12 @@ Recommendations:
 | Parameter made required | parameter | ERROR |
 | Parameter type changed | schema | ERROR |
 | Maximum reduced | schema | ERROR |
-| Property removed (`Product` is only in responses and open, so clients can receive anything as `inStock`) | schema | ERROR |
 
 ### Other Changes in v2
 
 | Change | Category | Severity |
 |--------|----------|----------|
+| Optional property removed (`Product` writes no `additionalProperties`, so it says nothing of what may stand under `inStock` now) | schema | WARNING |
 | Error response code removed | response | WARNING |
 | `sku` property added and required (`Product` is only in responses, and it could already hold anything under that name) | schema | INFO |
 | New endpoint added | endpoint | INFO |

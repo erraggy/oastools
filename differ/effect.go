@@ -197,6 +197,9 @@ type leftover struct {
 	// closed holds the ways in which a keyword governs them that is known only to
 	// refuse something.
 	closed direction
+	// unstated says that the schema that leaves them over writes no keyword for
+	// them, and that none around it is at hand.
+	unstated bool
 }
 
 // ownRest returns the keyword of a schema that governs the properties, or the
@@ -218,7 +221,9 @@ func (d *Differ) leftover(s side, kind leftoverKind, schema *parser.Schema) left
 	if rule := ownRest(schema, kind); rule != nil {
 		return leftover{rule: rule}
 	}
-	return d.unevaluated(s, kind)
+	rest := d.unevaluated(s, kind)
+	rest.unstated = rest.rule == nil && unevaluated(schema, kind) == nil
+	return rest
 }
 
 // unevaluated returns what an unevaluatedProperties or unevaluatedItems of one
@@ -257,6 +262,25 @@ func (d *Differ) takesLeftover(value any, rest leftover, s side, mayName func(sc
 	return rest.by == nil || !d.refsOf(s).anyInPlace(rest.by, func(schema *parser.Schema) bool {
 		return mayName(schema, schema == rest.by)
 	})
+}
+
+// leftoverTook returns the impact of a change with effect e that breaks where one
+// document accepted among leftovers a value the given schema refuses.
+//
+// Where the schema that leaves them over writes no keyword for them, its author has
+// not said that values nothing names are part of what it describes, so a client
+// that relied on one relied on nothing the document states. The change then has an
+// effect only in the ways an unevaluated keyword around the schema governs them.
+func (d *Differ) leftoverTook(value any, rest leftover, s side, mayName func(schema *parser.Schema, evaluates bool) bool, e effect) impact {
+	switch {
+	case accepted(value) == acceptedAll:
+		return impact{}
+	case rest.unstated:
+		return impact{closed: rest.closed, inClosed: e}
+	case d.takesLeftover(value, rest, s, mayName):
+		return impact{}
+	}
+	return impact{effect: e}
 }
 
 // takeover returns the impact of replacing one value of a keyword that governs
@@ -413,7 +437,7 @@ func (r *refDoc) anyUnseen(schema *parser.Schema, test func(*parser.Schema) bool
 // too was asked of the value already.
 //
 // The reverse of e breaks where the property schema refuses a value that was
-// accepted there: see [Differ.takesUndefined].
+// accepted there: see [Differ.undefinedTook].
 func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, property, defining *parser.Schema, e effect) impact {
 	matched := false
 	for pattern, rule := range schema.PatternProperties {
@@ -433,9 +457,12 @@ func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, pr
 	return d.leftover(s, properties, schema).refuses(property, e)
 }
 
-// takesUndefined reports that a schema is known to accept under a name whatever one
-// that leaves the name out of its properties does.
-func (d *Differ) takesUndefined(property *parser.Schema, s side, schema *parser.Schema, name string) bool {
+// undefinedTook returns the impact of a change with effect e that breaks where a
+// schema whose properties leave out a name accepted under it a value the given
+// property schema refuses. A patternProperties entry that may match the name says
+// what was accepted, and otherwise [Differ.leftoverTook] does. A required entry for
+// the name counts as a keyword written for it.
+func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.Schema, name string, e effect) impact {
 	takesAll := true
 	for pattern, rule := range schema.PatternProperties {
 		matches, known := plainPatternMatches(pattern, name)
@@ -444,16 +471,19 @@ func (d *Differ) takesUndefined(property *parser.Schema, s side, schema *parser.
 		}
 		takes := coversAll(property, rule)
 		if matches && takes {
-			return true
+			return impact{}
 		}
 		takesAll = takesAll && takes
 	}
 	if !takesAll {
-		return false
+		return impact{effect: e}
 	}
-	return d.takesLeftover(property, d.leftover(s, properties, schema), s, func(other *parser.Schema, evaluates bool) bool {
+	rest := d.leftover(s, properties, schema)
+	// A required entry for the name says that the property is part of the schema.
+	rest.unstated = rest.unstated && !isPropertyRequired(name, schema.Required)
+	return d.leftoverTook(property, rest, s, func(other *parser.Schema, evaluates bool) bool {
 		return mayNameProperty(other, name, evaluates)
-	})
+	}, e)
 }
 
 // mayNameProperty reports whether the keywords of one schema say something about a
@@ -541,14 +571,12 @@ func (d *Differ) elementAdded(rest leftover, elements ...*parser.Schema) Severit
 
 // elementSeverity grades a change with the given effect where the document without
 // the elements refuses a value they accept, and with the opposite one where it
-// accepts a value they refuse.
+// accepts a value they refuse, by a keyword it writes for the elements after its
+// tuple (see [Differ.leftoverTook]).
 func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, without side, elements []*parser.Schema) Severity {
 	severity := harmless
 	for _, element := range elements {
-		what := rest.refuses(element, change)
-		if !d.takesLeftover(element, rest, without, mayNameElementFrom(rest.from)) {
-			what.effect |= change.opposite()
-		}
+		what := rest.refuses(element, change).with(d.leftoverTook(element, rest, without, mayNameElementFrom(rest.from), change.opposite()))
 		severity = graver(severity, d.gradeImpact(what, harmless))
 	}
 	return severity

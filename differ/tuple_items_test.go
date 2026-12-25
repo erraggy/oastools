@@ -82,7 +82,7 @@ func TestDiffSchemaTupleForm(t *testing.T) {
 			target:          []*parser.Schema{{Type: "string"}, {Type: "integer"}},
 			wantPath:        "test.schema.items[1]",
 			wantType:        ChangeTypeAdded,
-			wantSeverity:    SeverityError,
+			wantSeverity:    SeverityInfo,
 			wantChangeCount: 1,
 		},
 		{
@@ -92,7 +92,7 @@ func TestDiffSchemaTupleForm(t *testing.T) {
 			target:          []*parser.Schema{{Type: "string"}},
 			wantPath:        "test.schema.items[1]",
 			wantType:        ChangeTypeRemoved,
-			wantSeverity:    SeverityError,
+			wantSeverity:    SeverityWarning,
 			wantChangeCount: 1,
 		},
 		{

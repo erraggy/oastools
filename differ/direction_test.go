@@ -69,12 +69,16 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"required added", `{required: [a]}`, `{required: [a, b]}`, "added .required[b]", breaks, info, breaks},
 		{"required removed", `{required: [a, b]}`, `{required: [a]}`, "removed .required[b]", info, breaks, breaks},
 
-		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", breaks, info, breaks},
+		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, info, info},
+		{"optional property added beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}}}`, `{additionalProperties: true, properties: {a: {}, b: {type: string}}}`,
+			"added .properties.b", breaks, info, breaks},
 		{"property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`, `{additionalProperties: false, properties: {a: {}, b: {type: string}}}`,
 			"added .properties.b", info, breaks, breaks},
 		{"property defined that was required", `{required: [b], properties: {a: {}}}`, `{required: [b], properties: {a: {}, b: {type: string}}}`,
 			"added .properties.b", breaks, info, breaks},
-		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, breaks, breaks},
+		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning, warning},
+		{"optional property removed beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}, b: {type: string}}}`, `{additionalProperties: true, properties: {a: {}}}`,
+			"removed .properties.b", warning, breaks, breaks},
 		{"required property removed", `{required: [b], properties: {a: {}, b: {type: string}}}`, `{required: [b], properties: {a: {}}}`,
 			"removed .properties.b", warning, breaks, breaks},
 		{"property removed from a closed object", `{additionalProperties: false, properties: {a: {}, b: {type: string}}}`, `{additionalProperties: false, properties: {a: {}}}`,
@@ -136,7 +140,8 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"items removed", `{type: array, items: {type: string}}`, `{type: array}`, "removed .items", warning, breaks, breaks},
 		{"items schema to false", `{items: {type: string}}`, `{items: false}`, "modified .items", breaks, warning, breaks},
 		{"items false to true", `{items: false}`, `{items: true}`, "modified .items", warning, breaks, breaks},
-		{"prefixItems entry added", `{prefixItems: [{}]}`, `{prefixItems: [{}, {type: string}]}`, "added .prefixItems[1]", breaks, info, breaks},
+		{"prefixItems entry added", `{prefixItems: [{}]}`, `{prefixItems: [{}, {type: string}]}`, "added .prefixItems[1]", info, info, info},
+		{"prefixItems entry added beside items: true", `{prefixItems: [{}], items: true}`, `{prefixItems: [{}, {type: string}], items: true}`, "added .prefixItems[1]", breaks, info, breaks},
 		{"contains added", `{type: array}`, `{type: array, contains: {type: string}}`, "added .contains", breaks, info, breaks},
 		{"contains removed", `{type: array, contains: {type: string}}`, `{type: array}`, "removed .contains", warning, breaks, breaks},
 		{"propertyNames added", `{type: object}`, `{type: object, propertyNames: {maxLength: 3}}`, "added .propertyNames", breaks, warning, breaks},
@@ -221,10 +226,14 @@ func TestDiffGradesByDirection(t *testing.T) {
 			"added .properties.b", info, info, info},
 		// Under that name an open object takes, or can hold, anything before a readOnly
 		// or writeOnly property is defined and after it is removed.
-		{"readOnly property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {readOnly: true}}}`, "added .properties.b", breaks, info, breaks},
+		{"readOnly property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {readOnly: true}}}`, "added .properties.b", info, info, info},
+		{"readOnly property added beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}}}`, `{additionalProperties: true, properties: {a: {}, b: {readOnly: true}}}`,
+			"added .properties.b", breaks, info, breaks},
 		{"readOnly property removed", `{properties: {a: {}, b: {readOnly: true}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning, warning},
 		{"writeOnly property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {writeOnly: true}}}`, "added .properties.b", info, info, info},
-		{"writeOnly property removed", `{properties: {a: {}, b: {writeOnly: true}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, breaks, breaks},
+		{"writeOnly property removed", `{properties: {a: {}, b: {writeOnly: true}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning, warning},
+		{"writeOnly property removed beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}, b: {writeOnly: true}}}`, `{additionalProperties: true, properties: {a: {}}}`,
+			"removed .properties.b", warning, breaks, breaks},
 		{"readOnly property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`, `{additionalProperties: false, properties: {a: {}, b: {readOnly: true}}}`,
 			"added .properties.b", info, breaks, breaks},
 		{"writeOnly property removed from a closed object", `{additionalProperties: false, properties: {a: {}, b: {writeOnly: true}}}`, `{additionalProperties: false, properties: {a: {}}}`,
@@ -246,7 +255,9 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"required writeOnly property removed under a not", `{not: {required: [b], properties: {a: {}, b: {writeOnly: true}}}}`, `{not: {required: [b], properties: {a: {}}}}`,
 			"removed .not.properties.b", breaks, breaks, breaks},
 		{"readOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {readOnly: true}}}}`, "added .not.properties.b", info, info, info},
-		{"writeOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, breaks, breaks},
+		{"writeOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, info, info},
+		{"writeOnly property added under a not, beside additionalProperties: true", `{not: {additionalProperties: true, properties: {a: {}}}}`,
+			`{not: {additionalProperties: true, properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, breaks, breaks},
 		{"property removed that a pattern asks the same of", `{properties: {a: {}, b: {type: integer}}, patternProperties: {b: {type: integer}}}`,
 			`{properties: {a: {}}, patternProperties: {b: {type: integer}}}`, "removed .properties.b", warning, warning, warning},
 		{"pattern that accepts anything added", `{title: t}`, `{title: t, patternProperties: {^x: {}}}`, "added .patternProperties.^x", warning, warning, warning},
@@ -329,10 +340,11 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 		// removing it where it is sent, and adding it where it is received
 		removed, added string
 		// removing it where it is received and adding it where it is sent, which
-		// break where the schema without it takes values the definition refuses
+		// break where the schema without it takes values the definition refuses by
+		// a keyword it writes for what it does not name
 		loose bool
 	}{
-		{"nothing beside it", `{properties: {a: {}, b: {type: integer}}}`, `{properties: {a: {}}}`, ".properties.b", warning, info, true},
+		{"nothing beside it", `{properties: {a: {}, b: {type: integer}}}`, `{properties: {a: {}}}`, ".properties.b", warning, info, false},
 		{"unevaluatedProperties false", `{properties: {a: {}, b: {type: integer}}, unevaluatedProperties: false}`,
 			`{properties: {a: {}}, unevaluatedProperties: false}`, ".properties.b", breaks, breaks, false},
 		{"unevaluatedProperties false, defines nothing", `{properties: {b: {type: integer}}, unevaluatedProperties: false}`,
@@ -362,7 +374,7 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 		{"a pattern that does not match, closed", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"^x-": {}}, additionalProperties: false}`,
 			`{properties: {a: {}}, patternProperties: {"^x-": {}}, additionalProperties: false}`, ".properties.b", breaks, breaks, false},
 		{"a pattern that does not match, open", `{properties: {a: {}, b: {type: integer}}}`,
-			`{properties: {a: {}}, patternProperties: {"^x-": {type: string}}}`, ".properties.b", warning, info, true},
+			`{properties: {a: {}}, patternProperties: {"^x-": {type: string}}}`, ".properties.b", warning, info, false},
 		{"a pattern that matches and refuses", `{properties: {a: {}, b: {type: integer}}}`,
 			`{properties: {a: {}}, patternProperties: {"^b$": {type: string}}}`, ".properties.b", breaks, breaks, true},
 		{"a pattern that matches and takes it, closed", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"b$": {type: integer}}, additionalProperties: false}`,
@@ -380,16 +392,16 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 		{"a pattern that is not worked out, open", `{properties: {a: {}, b: {type: integer}}}`,
 			`{properties: {a: {}}, patternProperties: {"^[ab]$": {maximum: 5}}}`, ".properties.b", breaks, breaks, true},
 
-		{"an open array", `{prefixItems: [{}, {type: integer}]}`, `{prefixItems: [{}]}`, ".prefixItems[1]", warning, info, true},
+		{"an open array", `{prefixItems: [{}, {type: integer}]}`, `{prefixItems: [{}]}`, ".prefixItems[1]", warning, info, false},
 		{"items false", `{prefixItems: [{}, {type: integer}], items: false}`, `{prefixItems: [{}], items: false}`, ".prefixItems[1]", breaks, breaks, false},
 		{"items of another type", `{prefixItems: [{}, {type: integer}], items: {type: string}}`, `{prefixItems: [{}], items: {type: string}}`, ".prefixItems[1]", breaks, breaks, true},
 		{"items alike", `{prefixItems: [{}, {type: integer}], items: {type: integer}}`, `{prefixItems: [{}], items: {type: integer}}`, ".prefixItems[1]", warning, info, false},
 		{"items true before unevaluatedItems false", `{prefixItems: [{}, {type: integer}], items: true, unevaluatedItems: false}`, `{prefixItems: [{}], items: true, unevaluatedItems: false}`, ".prefixItems[1]", warning, info, true},
 		{"unevaluatedItems false", `{prefixItems: [{}, {type: integer}], unevaluatedItems: false}`, `{prefixItems: [{}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, false},
-		{"additionalItems false without a tuple before it", `{prefixItems: [{}, {type: integer}], additionalItems: false}`, `{prefixItems: [{}], additionalItems: false}`, ".prefixItems[1]", warning, info, true},
+		{"additionalItems false without a tuple before it", `{prefixItems: [{}, {type: integer}], additionalItems: false}`, `{prefixItems: [{}], additionalItems: false}`, ".prefixItems[1]", warning, info, false},
 		{"every position, items false", `{prefixItems: [{type: integer}], items: false}`, `{items: false}`, ".prefixItems", breaks, breaks, false},
-		{"every position, open", `{prefixItems: [{type: integer}]}`, `{title: t}`, ".prefixItems", warning, info, true},
-		{"an open tuple", `{items: [{}, {type: integer}]}`, `{items: [{}]}`, ".items[1]", warning, info, true},
+		{"every position, open", `{prefixItems: [{type: integer}]}`, `{title: t}`, ".prefixItems", warning, info, false},
+		{"an open tuple", `{items: [{}, {type: integer}]}`, `{items: [{}]}`, ".items[1]", warning, info, false},
 		{"additionalItems false", `{items: [{}, {type: integer}], additionalItems: false}`, `{items: [{}], additionalItems: false}`, ".items[1]", breaks, breaks, false},
 		{"additionalProperties alike", `{properties: {a: {}, b: {type: integer}}, additionalProperties: {type: integer}}`,
 			`{properties: {a: {}}, additionalProperties: {type: integer}}`, ".properties.b", warning, info, false},
@@ -411,7 +423,7 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 		{"unevaluatedProperties false, an allOf entry has its own", `{properties: {b: {type: integer}}, allOf: [{unevaluatedProperties: {type: string}}], unevaluatedProperties: false}`,
 			`{allOf: [{unevaluatedProperties: {type: string}}], unevaluatedProperties: false}`, ".properties.b", breaks, breaks, true},
 		{"a pattern that is not worked out and asks the same, open", `{properties: {a: {}, b: {type: integer}}, patternProperties: {"^[ab]$": {type: integer}}}`,
-			`{properties: {a: {}}, patternProperties: {"^[ab]$": {type: integer}}}`, ".properties.b", warning, info, true},
+			`{properties: {a: {}}, patternProperties: {"^[ab]$": {type: integer}}}`, ".properties.b", warning, info, false},
 		{"unevaluatedItems false, the older tuple names it", `{prefixItems: [{}, {type: integer}], items: [{}, {}, {}], unevaluatedItems: false}`,
 			`{prefixItems: [{}], items: [{}, {}, {}], unevaluatedItems: false}`, ".prefixItems[1]", breaks, breaks, true},
 		{"unevaluatedItems false, an allOf entry names it", `{prefixItems: [{}, {type: integer}], allOf: [{prefixItems: [{}, {}]}], unevaluatedItems: false}`,
@@ -443,6 +455,64 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 			assert.Equal(t, loosened, grade(tt.with, tt.without, "received", "removed"), "removed, received")
 			assert.Equal(t, tt.added, grade(tt.without, tt.with, "received", "added"), "added, received")
 			assert.Equal(t, refused, grade(tt.without, tt.with, "sent", "added"), "added, sent")
+		})
+	}
+}
+
+// A property or a tuple position that one side alone defines narrows or widens what
+// the other side took under it only where that side writes a keyword for what it
+// does not name. Where it writes none, its author has not said that such values are
+// part of what the schema describes.
+func TestDiffPropertyOnOneSideByWhatIsWritten(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	const b, second = ".properties.b", ".prefixItems[1]"
+	for _, tt := range []struct {
+		name          string
+		with, without string
+		path          string
+		// adding it where it is sent and where it is received
+		addedSent, addedReceived string
+		// removing it where it is sent and where it is received
+		removedSent, removedReceived string
+	}{
+		{"nothing written", `{type: object, properties: {b: {type: string}}}`, `{type: object}`, b, info, info, warning, warning},
+		{"nothing written, beside another property", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, b, info, info, warning, warning},
+		{"nothing written, a readOnly property", `{properties: {a: {}, b: {type: string, readOnly: true}}}`, `{properties: {a: {}}}`, b, info, info, warning, warning},
+		{"nothing written, a property that accepts nothing", `{properties: {a: {}, b: false}}`, `{properties: {a: {}}}`, b, info, info, warning, warning},
+		{"additionalProperties true", `{type: object, additionalProperties: true, properties: {b: {type: string}}}`, `{type: object, additionalProperties: true}`, b,
+			breaks, info, warning, breaks},
+		{"additionalProperties true, a readOnly property", `{additionalProperties: true, properties: {b: {type: string, readOnly: true}}}`, `{additionalProperties: true}`, b,
+			breaks, info, warning, breaks},
+		{"additionalProperties {}", `{additionalProperties: {}, properties: {b: {type: string}}}`, `{additionalProperties: {}}`, b, breaks, info, warning, breaks},
+		{"an additionalProperties schema it satisfies", `{additionalProperties: {type: string}, properties: {b: {type: string}}}`, `{additionalProperties: {type: string}}`, b,
+			info, info, warning, warning},
+		{"an additionalProperties schema it does not satisfy", `{additionalProperties: {type: string}, properties: {b: {type: integer}}}`, `{additionalProperties: {type: string}}`, b,
+			breaks, breaks, breaks, breaks},
+		{"additionalProperties false", `{additionalProperties: false, properties: {b: {type: string}}}`, `{additionalProperties: false}`, b, info, breaks, breaks, warning},
+		{"unevaluatedProperties true", `{unevaluatedProperties: true, properties: {b: {type: string}}}`, `{unevaluatedProperties: true}`, b, breaks, info, warning, breaks},
+		{"unevaluatedProperties false", `{unevaluatedProperties: false, properties: {b: {type: string}}}`, `{unevaluatedProperties: false}`, b, info, breaks, breaks, warning},
+		{"a pattern that does not match the name", `{properties: {b: {type: string}}, patternProperties: {"^x-": {type: integer}}}`,
+			`{patternProperties: {"^x-": {type: integer}}}`, b, info, info, warning, warning},
+
+		{"no items", `{prefixItems: [{}, {type: string}]}`, `{prefixItems: [{}]}`, second, info, info, warning, warning},
+		{"items true", `{prefixItems: [{}, {type: string}], items: true}`, `{prefixItems: [{}], items: true}`, second, breaks, info, warning, breaks},
+		{"an items schema it satisfies", `{prefixItems: [{}, {type: string}], items: {type: string}}`, `{prefixItems: [{}], items: {type: string}}`, second,
+			info, info, warning, warning},
+		{"items false", `{prefixItems: [{}, {type: string}], items: false}`, `{prefixItems: [{}], items: false}`, second, info, breaks, breaks, warning},
+		{"unevaluatedItems true", `{prefixItems: [{}, {type: string}], unevaluatedItems: true}`, `{prefixItems: [{}], unevaluatedItems: true}`, second,
+			breaks, info, warning, breaks},
+		{"an older tuple, no additionalItems", `{items: [{}, {type: string}]}`, `{items: [{}]}`, ".items[1]", info, info, warning, warning},
+		{"an older tuple, additionalItems true", `{items: [{}, {type: string}], additionalItems: true}`, `{items: [{}], additionalItems: true}`, ".items[1]",
+			breaks, info, warning, breaks},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			const where = " document.components.schemas.S"
+			for use, want := range map[string][2]string{"sent": {tt.addedSent, tt.removedSent}, "received": {tt.addedReceived, tt.removedReceived}} {
+				assert.Equal(t, []string{want[0] + " added" + where + tt.path},
+					gradedSummaries(diffCaseSpecs(t, useDoc(tt.without, use), useDoc(tt.with, use))), "added, %s", use)
+				assert.Equal(t, []string{want[1] + " removed" + where + tt.path},
+					gradedSummaries(diffCaseSpecs(t, useDoc(tt.with, use), useDoc(tt.without, use))), "removed, %s", use)
+			}
 		})
 	}
 }
@@ -1588,8 +1658,12 @@ webhooks:
 		{"writeOnly set", `{writeOnly: false}`, `{writeOnly: true}`, "modified .writeOnly", breaks, warning},
 		{"contentEncoding added", `{type: string}`, `{type: string, contentEncoding: base64}`, "added .contentEncoding", info, breaks},
 		{"oneOf entry added", `{oneOf: [{type: string}]}`, `{oneOf: [{type: string}, {type: integer}]}`, "added .oneOf[1]", breaks, warning},
-		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, breaks},
-		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", breaks, warning},
+		{"optional property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {type: string}}}`, "added .properties.b", info, info},
+		{"optional property added beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}}}`, `{additionalProperties: true, properties: {a: {}, b: {type: string}}}`,
+			"added .properties.b", info, breaks},
+		{"optional property removed", `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning},
+		{"optional property removed beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}, b: {type: string}}}`, `{additionalProperties: true, properties: {a: {}}}`,
+			"removed .properties.b", breaks, warning},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			how, path, _ := strings.Cut(tt.change, " ")

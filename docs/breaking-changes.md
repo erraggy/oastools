@@ -36,9 +36,9 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Made an existing optional parameter or request body required
 - Changed types to unrelated ones (`string` → `integer`, single value → array)
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
-- Removed a property from a response
+- Removed a required property from a response
 - Removed a response header, an optional one too
-- Added a property to a request whose schema was open, so that a client could send anything under its name (a `readOnly` property too)
+- Added a property to a request whose schema says `additionalProperties: true`, so that a client was told it could send anything under its name (a `readOnly` property too), or removed one from such a schema in a response
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
@@ -71,7 +71,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Changed an OAS 2.0 parameter from `integer` to `number`
 - Relaxed constraints or added `nullable` in a request (a maximum raised, a minimum lowered)
 - Tightened constraints or removed `nullable` in a response
-- Removed a property from a request whose schema still accepts it
+- Removed an optional property from a schema that writes no `additionalProperties`, or from a request whose schema still accepts it
 - Added a `format` in a response, or removed one in a request
 - Removed a `$defs` entry
 - Changed an `operationId`
@@ -91,7 +91,8 @@ Changes classified as **Info** are backward compatible and generally improve the
 **Examples:**
 
 - Added new optional parameters or request bodies
-- Added a property to a response whose schema was open, or to a request whose schema refused it before
+- Added a property to a schema that writes no `additionalProperties`, in a request or a response
+- Added a property to a response whose schema says `additionalProperties: true`, or to a request whose schema refused it before
 - Made a required parameter or request body optional
 - Removed a field from a schema's `required` list in a request, or added one in a response
 - Added new endpoints
@@ -118,8 +119,10 @@ Whether a schema change breaks a client depends on which way the values travel. 
 |---|---|---|
 | Enum value added | Info | Error |
 | Enum value removed | Error | Info |
-| Optional property added to an open object | Error | Info |
-| Optional property removed from an open object | Warning | Error |
+| Optional property added, no `additionalProperties` written | Info | Info |
+| Optional property removed, no `additionalProperties` written | Warning | Warning |
+| Optional property added beside `additionalProperties: true` | Error | Info |
+| Optional property removed beside `additionalProperties: true` | Warning | Error |
 | Field added to `required` | Error | Info |
 | Field removed from `required` | Info | Error |
 | Maximum raised, minimum lowered | Warning | Error |
@@ -131,6 +134,15 @@ Whether a schema change breaks a client depends on which way the values travel. 
 | `pattern` changed, or another change that is not worked out | Error | Error |
 
 Parameters and request bodies are requests, and response bodies and headers are responses. In a webhook or a callback the API makes the request, so there the two are swapped, for required parameters and bodies as well.
+
+An object that writes no `additionalProperties` accepts any other property in JSON Schema, but its author has not said that such properties are part of the API. So adding `note` here is Info, though a client that already sent `note: 5` is refused now. With `additionalProperties: true` written beside it, the same edit is an Error in a request:
+
+```yaml
+type: object
+properties:
+  size: {type: string}
+  note: {type: string}   # added
+```
 
 A shared component is graded by every place that uses it, through any number of `$ref`s. One used both ways, or by no operation, gets the stricter grade. A `readOnly` property counts as part of responses only, and a `writeOnly` one as part of requests only.
 

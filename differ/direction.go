@@ -365,6 +365,11 @@ func (i impact) opposite() impact {
 	return impact{effect: i.effect.opposite(), closed: i.closed, inClosed: i.inClosed.opposite()}
 }
 
+// with returns the impact of two changes to what the same leftovers are asked.
+func (i impact) with(other impact) impact {
+	return impact{effect: i.effect | other.effect, closed: i.closed | other.closed, inClosed: i.inClosed | other.inClosed}
+}
+
 // gradeImpact is [Differ.grade] for an impact.
 func (d *Differ) gradeImpact(change impact, harmless Severity) Severity {
 	if change.closed.breaks(change.inClosed) {
