@@ -688,7 +688,14 @@ properties:
 
 Removing `note` from this one is a WARNING, or an ERROR in a response that listed it in `required`.
 
-The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. A use of a schema with a `discriminator`, or of another name for it, is a use of each of its subtypes here, since it can hold one. So does a `required` entry for the name, and a `patternProperties` entry that may match the name unless it is written like the property's own schema: each says that the property is part of what the object describes. Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
+The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. A use of a schema with a `discriminator`, or of another name for it, is a use of each of its subtypes here, since it can hold one. So does anything else there that names the property, since it says that the property is part of what the object describes:
+
+- a `required` entry for the name
+- a `properties` entry for the name, or a `patternProperties` entry that may match it, unless it is written like the property's own schema
+- the name in `dependentRequired`, as a key or in a list, or as a key of `dependentSchemas`
+- the name in the `enum` of `propertyNames`, or as its `const`
+
+Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
 
 ```yaml
 allOf:
@@ -698,7 +705,7 @@ allOf:
   - additionalProperties: {type: integer}
 ```
 
-Here the request body says the same of `note` beside its use of `Base`, so adding `note: {type: string}` to `Base` is an ERROR, and so it is with `required: [note]` in place of the pattern:
+Here the request body says the same of `note` beside its use of `Base`, so adding `note: {type: string}` to `Base` is an ERROR, and so it is with `required: [note]` or `properties: {note: {type: integer}}` in place of the pattern:
 
 ```yaml
 allOf:
@@ -716,7 +723,7 @@ properties:
 additionalProperties: {type: string}
 ```
 
-A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`. A position added where none of them is written is INFO, and one added beside `items: true` is an ERROR in a request.
+A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`. A position added where none of them is written is INFO, and one added beside `items: true` is an ERROR in a request. So is one added where a schema applied to the same array defines that position otherwise in its own `prefixItems` or tuple.
 
 Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` or `unevaluatedItems` beside it governs the same values. Adding `additionalProperties: {type: string}` beside `unevaluatedProperties: false` therefore lets strings in, and is an ERROR in a response.
 
@@ -867,6 +874,15 @@ allOf:
     properties:
       note: {type: string}   # added
   - additionalProperties: false
+```
+
+A schema beside the one compared that names the property is read only for whether it is written like the property's own schema. Adding `note: {type: string}` to `Base` is an ERROR in a request here, though every `note` accepted before is accepted now:
+
+```yaml
+allOf:
+  - $ref: "#/components/schemas/Base"   # gains note: {type: string}
+  - properties:
+      note: {type: string, maxLength: 5}
 ```
 
 What is written beside one use of a component counts for every use of it. With `required: [note]` beside a response's use of `Base`, adding `note` to `Base` is an ERROR in a request that uses `Base` too, though that request said nothing of `note`.

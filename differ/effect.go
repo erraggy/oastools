@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -482,8 +483,7 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 		return impact{effect: e}
 	}
 	rest := d.leftover(s, properties, schema)
-	// A required entry for the name says that the property is part of the schema.
-	rest.unstated = rest.unstated && !isPropertyRequired(name, schema.Required) && !d.namedBeside(s, name, property)
+	rest.unstated = rest.unstated && !namesProperty(schema, name, property) && !d.namedBeside(s, name, property)
 	return d.leftoverTook(property, rest, s, func(other *parser.Schema, evaluates bool) bool {
 		return mayNameProperty(other, name, evaluates)
 	}, e)
@@ -491,26 +491,83 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 
 // namedBeside reports whether a schema of one document that applies to the value at
 // d.at, in place around or beside the one there, says that a property of the given
-// name is part of what it describes: it lists the name as required, or holds a
-// patternProperties entry that may match it and is not known to accept only what the
-// property schema does. Such a schema stands around or beside the one at d.at, or
-// around or beside a use of the component d.at is at the root of: see
-// [Differ.anyBeside].
+// name is part of what it describes: see [namesProperty]. Such a schema stands around
+// or beside the one at d.at, or around or beside a use of the component d.at is at
+// the root of: see [Differ.anyBeside].
 func (d *Differ) namedBeside(s side, name string, property *parser.Schema) bool {
 	if d.Mode != ModeBreaking {
 		return false
 	}
-	return d.anyBeside(s, func(other *parser.Schema) bool {
-		if isPropertyRequired(name, other.Required) {
+	return d.anyBeside(s, func(other *parser.Schema) bool { return namesProperty(other, name, property) })
+}
+
+// namesProperty reports whether the keywords of one schema say that a property of the
+// given name is part of what it describes, where its own properties do not define
+// the name or define it otherwise than the given property schema:
+//
+//   - required lists the name
+//   - properties holds an entry for the name that is not known to accept only what
+//     the property schema does
+//   - patternProperties holds an entry that may match the name and is not known to
+//     accept only what the property schema does
+//   - dependentRequired holds the name, as a key or in a list
+//   - dependentSchemas holds an entry for the name
+//   - propertyNames holds the name in its enum, or as its const
+func namesProperty(schema *parser.Schema, name string, property *parser.Schema) bool {
+	if isPropertyRequired(name, schema.Required) {
+		return true
+	}
+	if entry, defined := schema.Properties[name]; defined && !coversAll(property, entry) {
+		return true
+	}
+	for pattern, rule := range schema.PatternProperties {
+		if matches, known := plainPatternMatches(pattern, name); (matches || !known) && !coversAll(property, rule) {
 			return true
 		}
-		for pattern, rule := range other.PatternProperties {
-			if matches, known := plainPatternMatches(pattern, name); (matches || !known) && !coversAll(property, rule) {
-				return true
-			}
+	}
+	for key, names := range schema.DependentRequired {
+		if key == name || slices.Contains(names, name) {
+			return true
 		}
+	}
+	if _, depends := schema.DependentSchemas[name]; depends {
+		return true
+	}
+	if names := schema.PropertyNames; names != nil {
+		return containsValue(names.Enum, name) || names.Const != nil && equalutil.JSONEqual(names.Const, name)
+	}
+	return false
+}
+
+// namesAProperty reports whether a schema holds any of the keywords [namesProperty]
+// and [namesPosition] read, whatever the name or the position.
+func namesAProperty(schema *parser.Schema) bool {
+	_, tuple := schemautil.SchemaTuple(schema.Items)
+	return len(schema.Required)+len(schema.Properties)+len(schema.PatternProperties)+len(schema.DependentRequired)+len(schema.DependentSchemas)+len(schema.PrefixItems) > 0 ||
+		schema.PropertyNames != nil || tuple
+}
+
+// positionNamedBeside is [Differ.namedBeside] for an element: it reports whether a
+// schema applied to the array at d.at defines the given position otherwise than the
+// given element schema.
+func (d *Differ) positionNamedBeside(s side, position int, element *parser.Schema) bool {
+	if d.Mode != ModeBreaking {
 		return false
-	})
+	}
+	return d.anyBeside(s, func(other *parser.Schema) bool { return namesPosition(other, position, element) })
+}
+
+// namesPosition reports whether prefixItems, or an OAS 2.0 tuple, of one schema holds
+// the given position with a schema that is not known to accept only what the given
+// element schema does.
+func namesPosition(schema *parser.Schema, position int, element *parser.Schema) bool {
+	tuple, _ := schemautil.SchemaTuple(schema.Items)
+	for _, positions := range [...][]*parser.Schema{schema.PrefixItems, tuple} {
+		if position < len(positions) && !coversAll(element, positions[position]) {
+			return true
+		}
+	}
+	return false
 }
 
 // anyBeside reports whether test holds for a schema of one document that applies to
@@ -545,12 +602,18 @@ func (d *Differ) anyBeside(s side, test func(*parser.Schema) bool) bool {
 }
 
 // usesNameProperties reports whether a schema of one document that applies with a use
-// of the component d.at is in names a property in a way [Differ.namedBeside] reads,
-// whatever the name.
+// of the component d.at is in names a property or a position in a way
+// [Differ.namedBeside] reads, whatever the name. The component itself and what only
+// it leads to are left out: they are the same for every place the component stands.
 func (d *Differ) usesNameProperties(s side) bool {
-	return d.anyBesideUses(s, func(other *parser.Schema) bool {
-		return len(other.Required)+len(other.PatternProperties) > 0
-	}, make(map[*parser.Schema]bool))
+	if d.at.component.kind != schemaComponent {
+		return false
+	}
+	seen := make(map[*parser.Schema]bool)
+	if root := d.refsOf(s).schemas[d.at.component.name]; root != nil {
+		seen[root] = true
+	}
+	return d.anyBesideUses(s, namesAProperty, seen)
 }
 
 // anyBesideUses is [Differ.anyBeside] for the schemas applied with a use of the
@@ -711,7 +774,9 @@ func (d *Differ) elementAdded(rest leftover, elements ...*parser.Schema) Severit
 // tuple (see [Differ.leftoverTook]).
 func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, without side, elements []*parser.Schema) Severity {
 	severity := harmless
-	for _, element := range elements {
+	for i, element := range elements {
+		rest := rest
+		rest.unstated = rest.unstated && !d.positionNamedBeside(without, rest.from+i, element)
 		what := rest.refuses(element, change).with(d.leftoverTook(element, rest, without, mayNameElementFrom(rest.from), change.opposite()))
 		severity = graver(severity, d.gradeImpact(what, harmless))
 	}

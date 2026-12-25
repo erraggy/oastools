@@ -693,6 +693,19 @@ func TestDiffOneSidedNamedBesideUses(t *testing.T) {
 		{"a pattern whose match is not worked out", `{allOf: [` + base + `], patternProperties: {"[b]": {type: integer}}}`, "", true, false},
 		{"a pattern that asks the same", `{allOf: [` + base + `], patternProperties: {"^b": {type: string}}}`, "", false, false},
 		{"a pattern for other names", `{allOf: [` + base + `], patternProperties: {"^x": {type: integer}}}`, "", false, false},
+		{"a properties entry beside the use that takes other values", `{allOf: [` + base + `, {properties: {b: {type: integer}}}]}`, "", true, false},
+		{"a properties entry around the use", `{allOf: [` + base + `], properties: {b: {type: integer}}}`, "", true, false},
+		{"a properties entry in a component between", `{allOf: [` + middle + `]}`, `    Middle: {allOf: [` + base + `, {properties: {b: {}}}]}`, true, false},
+		{"a properties entry that asks the same", `{allOf: [` + base + `, {properties: {b: {type: string}}}]}`, "", false, false},
+		{"a properties entry for another name", `{allOf: [` + base + `, {properties: {c: {type: integer}}}]}`, "", false, false},
+		{"a dependentRequired entry that lists the name", `{allOf: [` + base + `], dependentRequired: {a: [b]}}`, "", true, false},
+		{"a dependentRequired entry for the name", `{allOf: [` + base + `, {dependentRequired: {b: [a]}}]}`, "", true, false},
+		{"a dependentRequired entry of other names", `{allOf: [` + base + `], dependentRequired: {a: [c]}}`, "", false, false},
+		{"a dependentSchemas entry for the name", `{allOf: [` + base + `], dependentSchemas: {b: {required: [a]}}}`, "", true, false},
+		{"a dependentSchemas entry for another name", `{allOf: [` + base + `], dependentSchemas: {a: {maxProperties: 3}}}`, "", false, false},
+		{"a propertyNames enum that lists the name", `{allOf: [` + base + `], propertyNames: {enum: [a, b]}}`, "", true, false},
+		{"a propertyNames const of the name", `{allOf: [` + base + `, {propertyNames: {const: b}}]}`, "", true, false},
+		{"a propertyNames enum of other names", `{allOf: [` + base + `], propertyNames: {enum: [a, c]}}`, "", false, false},
 		{"a required entry beside a schema whose discriminator names it", `{allOf: [` + middle + `, {required: [b]}]}`,
 			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, true, false},
 		{"a required entry at a place whose discriminator names it", `{properties: {p: {discriminator: {propertyName: k, mapping: {k: Base}}, required: [b]}}}`, "", true, false},
@@ -726,6 +739,84 @@ func TestDiffOneSidedNamedBesideUses(t *testing.T) {
 			}
 			oneSidedCase{with: with, without: without, path: "Base.properties.b", removedSent: removedSent, removedReceived: taken,
 				addedReceived: addedReceived, addedSent: refused}.check(t, doc)
+		})
+	}
+}
+
+// The same holds in one schema, where no component is used: an entry beside the one
+// that gains or loses the property names it.
+func TestDiffOneSidedNamedBesideInOneSchema(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	for _, tt := range []struct {
+		name, beside   string
+		taken, refused string
+	}{
+		{"nothing said", `{type: object}`, warning, info},
+		{"a properties entry that takes other values", `{properties: {b: {type: integer}}}`, breaks, breaks},
+		{"a properties entry that asks the same", `{properties: {b: {type: string}}}`, warning, info},
+		{"a dependentRequired entry", `{dependentRequired: {a: [b]}}`, breaks, breaks},
+		{"a dependentSchemas entry", `{dependentSchemas: {b: {required: [a]}}}`, breaks, breaks},
+		{"a propertyNames enum", `{propertyNames: {enum: [a, b]}}`, breaks, breaks},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := func(schema, use string) string {
+				return useDoc(`{allOf: [`+schema+`, `+tt.beside+`]}`, use)
+			}
+			oneSidedCase{with: `{properties: {a: {}, b: {type: string}}}`, without: `{properties: {a: {}}}`, path: "S.allOf[0].properties.b",
+				removedSent: warning, removedReceived: tt.taken, addedReceived: info, addedSent: tt.refused}.check(t, doc)
+		})
+	}
+}
+
+// A tuple position that an entry beside the schema defines is one the document
+// describes: a value could stand there that the position added refuses.
+func TestDiffTuplePositionNamedBeside(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	for _, tt := range []struct {
+		name, beside   string
+		taken, refused string
+	}{
+		{"nothing said", `{type: array}`, warning, info},
+		{"a position that takes other values", `{prefixItems: [{}, {type: string}]}`, breaks, breaks},
+		{"a position that asks the same", `{prefixItems: [{}, {type: integer}]}`, warning, info},
+		{"a shorter tuple", `{prefixItems: [{}]}`, warning, info},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := func(schema, use string) string {
+				return useDoc(`{allOf: [`+schema+`, `+tt.beside+`]}`, use)
+			}
+			oneSidedCase{with: `{prefixItems: [{type: string}, {type: integer}]}`, without: `{prefixItems: [{type: string}]}`, path: "S.allOf[0].prefixItems[1]",
+				removedSent: warning, removedReceived: tt.taken, addedReceived: info, addedSent: tt.refused}.check(t, doc)
+		})
+	}
+}
+
+// A $ref changed alike in two components is compared for each where a use of one of
+// them stands beside an entry that defines a property, whichever comes first.
+func TestDiffChangedRefIsComparedWhereAUseOfItsComponentDefinesAProperty(t *testing.T) {
+	for _, said := range []string{"C1", "C2"} {
+		t.Run(said, func(t *testing.T) {
+			plain := map[string]string{"C1": "C2", "C2": "C1"}[said]
+			doc := func(name string) string {
+				return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /plain: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/` + plain + `"}}}}, responses: {"204": {description: ok}}}}
+  /said: {post: {requestBody: {content: {a/b: {schema: {allOf: [{$ref: "#/components/schemas/` + said + `"}, {properties: {note: {type: integer}}}]}}}}, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    C1: {$ref: "#/components/schemas/` + name + `"}
+    C2: {$ref: "#/components/schemas/` + name + `"}
+    Old: {type: object, properties: {a: {type: string}}}
+    New: {type: object, properties: {a: {type: string}, note: {type: string}}}
+`
+			}
+			const at = "document.components.schemas."
+			assert.ElementsMatch(t, []string{
+				"info modified " + at + plain + ".$ref", "info added " + at + plain + ".properties.note",
+				"error modified " + at + said + ".$ref", "error added " + at + said + ".properties.note",
+			}, gradedSummaries(diffCaseSpecs(t, doc("Old"), doc("New"))))
 		})
 	}
 }
