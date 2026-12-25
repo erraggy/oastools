@@ -84,6 +84,10 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"enum value removed", `{enum: [a, b]}`, `{enum: [a]}`, "removed .enum", breaks, info, breaks},
 		{"enum added", `{type: string}`, `{type: string, enum: [a]}`, "added .enum", breaks, info, breaks},
 		{"enum removed", `{type: string, enum: [a]}`, `{type: string}`, "removed .enum", info, breaks, breaks},
+		{"enum of no value added", `{type: string}`, `{type: string, enum: []}`, "added .enum", breaks, info, breaks},
+		{"enum of no value removed", `{type: string, enum: []}`, `{type: string}`, "removed .enum", info, breaks, breaks},
+		{"last enum value removed", `{enum: [a]}`, `{enum: []}`, "removed .enum", breaks, info, breaks},
+		{"first enum value added", `{enum: []}`, `{enum: [a]}`, "added .enum", info, breaks, breaks},
 		{"const added", `{type: string}`, `{type: string, const: a}`, "added .const", breaks, info, breaks},
 		{"const removed", `{type: string, const: a}`, `{type: string}`, "removed .const", info, breaks, breaks},
 		{"const changed", `{const: a}`, `{const: b}`, "modified .const", breaks, breaks, breaks},
@@ -1553,6 +1557,18 @@ webhooks:
 			}
 		})
 	}
+}
+
+// An enum of no value has none to name.
+func TestDiffEmptyEnumMessages(t *testing.T) {
+	message := func(source, target string) string {
+		result := diffCaseSpecs(t, useDoc(source), useDoc(target))
+		require.Len(t, result.Changes, 1)
+		return result.Changes[0].Message
+	}
+	assert.Equal(t, "enum that allows no value added", message(`{type: string}`, `{type: string, enum: []}`))
+	assert.Equal(t, "enum that allows no value removed", message(`{type: string, enum: []}`, `{type: string}`))
+	assert.Empty(t, diffCaseSpecs(t, useDoc(`{enum: []}`), useDoc(`{enum: []}`)).Changes)
 }
 
 // Enum changes follow the rules of the schema group, a parameter's enum included.

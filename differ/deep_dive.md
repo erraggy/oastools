@@ -494,7 +494,7 @@ Schema comparison covers:
 
 **Boolean schemas:** rewriting `true` as the empty schema `{}` or back reports nothing. `false` accepts nothing, so a schema that becomes `false` accepts less.
 
-**Fixed values:** `const` is an `enum` of one value, so rewriting one as the other reports nothing. A `const` of `null` is not read. Values are compared as JSON values: `1` equals `1.0`, and `1` to `"1"` is a value removed and another added. A message writes a number in full (`0.0000001`, not `1e-7`). Where both sides are an `enum`, a number or a bool is put in quotes when no string of that `enum` reads the same: `enum value "1" removed` for `[1, 2]` to `[2]`, and `enum value 1 removed`, `enum value "1" added` for `[1]` to `["1"]`.
+**Fixed values:** `const` is an `enum` of one value, so rewriting one as the other reports nothing. An `enum` of no value (`enum: []`) allows nothing, and is reported when it is added or removed. A `const` of `null` is not read. Values are compared as JSON values: `1` equals `1.0`, and `1` to `"1"` is a value removed and another added. A message writes a number in full (`0.0000001`, not `1e-7`). Where both sides are an `enum`, a number or a bool is put in quotes when no string of that `enum` reads the same: `enum value "1" removed` for `[1, 2]` to `[2]`, and `enum value 1 removed`, `enum value "1" added` for `[1]` to `["1"]`.
 
 **Subschemas by name:** a `patternProperties` entry added or removed is graded by [the direction it is used in](#how-a-schema-change-is-graded). A `$defs` entry added is INFO and one removed WARNING.
 

@@ -343,6 +343,16 @@ func (d *Differ) diffEnumUnified(source, target []any, path string, result *Diff
 		added = narrowed
 	}
 
+	// An empty enum allows no value, and has none to report.
+	switch {
+	case source == nil && len(target) == 0:
+		d.addChange(result, path, ChangeTypeAdded, CategorySchema,
+			d.grade(added, SeverityError, SeverityInfo), nil, target, "enum that allows no value added")
+	case target == nil && len(source) == 0:
+		d.addChange(result, path, ChangeTypeRemoved, CategorySchema,
+			d.grade(removed, SeverityError, SeverityInfo), source, nil, "enum that allows no value removed")
+	}
+
 	for _, value := range missingValues(source, &after) {
 		d.addChange(result, path, ChangeTypeRemoved, CategorySchema,
 			d.grade(removed, SeverityError, SeverityInfo), value, nil, fmt.Sprintf("enum value %s removed", enumText(value, texts)))
