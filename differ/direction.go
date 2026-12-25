@@ -389,10 +389,13 @@ func graver(a, b Severity) Severity {
 type useWalk struct {
 	doc  *refDoc
 	uses map[componentKey]direction
-	// anywhere holds the directions of the references to a place that is not a
-	// component, and is graded without them. It holds for every place.
+	// anywhere holds the directions of the references that are not followed: to a
+	// place that is not a component, or to another document, which can refer back to
+	// any place of this one. It holds for every place.
 	anywhere direction
-	anchors  map[string]bool // those written inside component schemas
+	// schemaNames holds each $id written inside a component schema, and each anchor
+	// after a "#".
+	schemaNames map[string]bool
 	// shared holds the oneOf entries that may accept a value another entry does,
 	// for each schema with a oneOf.
 	shared map[*parser.Schema]map[*parser.Schema]bool
@@ -404,21 +407,16 @@ type useWalk struct {
 	read map[schemaRead]direction
 	// instances holds the directions a component schema's discriminator was
 	// followed in, and extensions the components whose allOf names each one.
-	instances  map[instanceKey]direction
+	// inherits holds the components that extend one with a discriminator.
+	instances  map[string]direction
 	extensions map[string][]string
+	inherits   map[string]bool
 }
 
 // schemaRead is one of the two ways [useWalk.schema] reads a schema.
 type schemaRead struct {
 	schema   *parser.Schema
 	instance bool
-}
-
-// instanceKey names a component schema, and says whether a schema it extends has a
-// discriminator.
-type instanceKey struct {
-	name      string
-	inherited bool
 }
 
 type componentUse struct {
@@ -436,7 +434,7 @@ type documentUses struct {
 
 func newUseWalk(doc *refDoc) *useWalk {
 	return &useWalk{doc: doc, uses: make(map[componentKey]direction), seen: make(map[any]direction), read: make(map[schemaRead]direction),
-		instances: make(map[instanceKey]direction)}
+		instances: make(map[string]direction)}
 }
 
 func usesOf(doc *refDoc) documentUses {
@@ -547,13 +545,10 @@ func reachRef[T any](w *useWalk, components map[string]T, ref, prefix string, ki
 	w.reachPlace(ref, prefix, in)
 }
 
-// reachPlace records a use of a place that a pointer leads to and that is no
+// reachPlace records a use of a place that a reference leads to and that is no
 // component of the kind the prefix is for. One that names a component the document
 // does not have leads nowhere.
 func (w *useWalk) reachPlace(ref, prefix string, in direction) {
-	if _, pointer := pathutil.CutRefPrefix(ref, "#/"); !pointer && ref != "#" {
-		return
-	}
 	if _, missing := pathutil.CutRefPrefix(ref, prefix); !missing {
 		w.anywhere |= in
 	}
@@ -601,36 +596,35 @@ func placedDirection(ref string) direction {
 	return in
 }
 
-// reachNamed records a use of a schema by a name of its own: an anchor, a dynamic
-// one, or an $id. It may be in any component schema that holds one, and an anchor
-// that none has is somewhere else. What the schema leaves over is not followed
-// further, so it counts for every place.
+// reachNamed records a use of a schema by a reference that names no component. It
+// may be the name of a schema's own, an anchor or an $id, in any component schema
+// that holds one. A name that none has is of some other place.
 func (w *useWalk) reachNamed(ref string, in direction) {
 	w.reach(componentKey{kind: namedSchemas}, in)
-	w.anywhere |= in &^ everyWay
-	if anchor, ok := strings.CutPrefix(ref, "#"); ok && anchor != "" && !strings.ContainsAny(anchor, "/%") && !w.hasAnchor(anchor) {
-		w.anywhere |= in
+	if !w.namesSchema(ref) {
+		w.reachPlace(ref, w.doc.schemaPrefix, in&^placedDirection(ref))
 	}
 }
 
-func (w *useWalk) hasAnchor(anchor string) bool {
-	if w.anchors == nil {
-		w.anchors = make(map[string]bool)
+func (w *useWalk) namesSchema(ref string) bool {
+	if w.schemaNames == nil {
+		w.schemaNames = make(map[string]bool)
 		seen := make(map[*parser.Schema]bool)
 		for _, schema := range w.doc.schemas {
-			collectAnchors(schema, w.anchors, seen)
+			collectSchemaNames(schema, w.schemaNames, seen)
 		}
 	}
-	return w.anchors[anchor]
+	name := strings.TrimSuffix(ref, "#")
+	return name != "" && w.schemaNames[name]
 }
 
-func collectAnchors(schema *parser.Schema, anchors map[string]bool, seen map[*parser.Schema]bool) {
+func collectSchemaNames(schema *parser.Schema, names map[string]bool, seen map[*parser.Schema]bool) {
 	if schema == nil || seen[schema] {
 		return
 	}
 	seen[schema] = true
-	anchors[schema.Anchor], anchors[schema.DynamicAnchor] = true, true
-	eachSubschema(schema, func(child *parser.Schema, _ keyword) { collectAnchors(child, anchors, seen) })
+	names[schema.ID], names["#"+schema.Anchor], names["#"+schema.DynamicAnchor] = true, true, true
+	eachSubschema(schema, func(child *parser.Schema, _ keyword) { collectSchemaNames(child, names, seen) })
 }
 
 // componentNamed returns the component a $ref names, or the one holding the place
@@ -798,14 +792,10 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 		return
 	}
 	inPlace := in.inPlace(schema)
-	if schema.Ref != "" {
-		if !w.reachSchema(schema.Ref, inPlace, instance) {
-			w.reachNamed(schema.Ref, inPlace)
-			w.reachPlace(schema.Ref, w.doc.schemaPrefix, inPlace&^placedDirection(schema.Ref))
+	for _, ref := range [...]string{schema.Ref, schema.DynamicRef} {
+		if ref != "" && !w.reachSchema(ref, inPlace, instance) {
+			w.reachNamed(ref, inPlace)
 		}
-	}
-	if schema.DynamicRef != "" {
-		w.reachNamed(schema.DynamicRef, inPlace)
 	}
 	if instance && schema.Discriminator != nil {
 		w.mapping(schema.Discriminator, in.values())
@@ -891,37 +881,67 @@ func (w *useWalk) sharesValues(schema *parser.Schema) map[*parser.Schema]bool {
 // by allOf.
 func (w *useWalk) instance(name string, in direction) {
 	w.reach(componentKey{schemaComponent, name}, in)
-	w.discriminated(name, in.values(), false)
+	w.discriminated(name, in.values())
 }
 
-func (w *useWalk) discriminated(name string, in direction, inherited bool) {
-	key := instanceKey{name, inherited}
-	if in &^= w.instances[key]; in == 0 {
+func (w *useWalk) discriminated(name string, in direction) {
+	if in &^= w.instances[name]; in == 0 {
 		return
 	}
-	w.instances[key] |= in
+	w.instances[name] |= in
 
 	schema := w.doc.schemas[name]
-	var discriminators []*parser.Discriminator
-	eachPart(schema, func(part *parser.Schema) {
-		if part.Discriminator != nil {
-			discriminators = append(discriminators, part.Discriminator)
-		}
-	})
 	stands, _ := standsFor(schema, 0)
 	if target, ok := componentNamed(w.doc.schemas, stands, w.doc.schemaPrefix); ok {
-		w.discriminated(target, in, inherited)
+		w.discriminated(target, in)
 	}
+	discriminators := discriminatorsOf(schema)
 	for _, discriminator := range discriminators {
 		w.mapping(discriminator, in)
 	}
-	if len(discriminators) == 0 && !inherited {
+	if len(discriminators) == 0 && !w.inheritsDiscriminator(name) {
 		return
 	}
 	for _, extension := range w.extensionsOf(name) {
 		w.reach(componentKey{schemaComponent, extension}, in)
-		w.discriminated(extension, in, true)
+		w.discriminated(extension, in)
 	}
+}
+
+// discriminatorsOf returns those of a schema and of the entries written in its allOf.
+func discriminatorsOf(schema *parser.Schema) []*parser.Discriminator {
+	var found []*parser.Discriminator
+	eachPart(schema, func(part *parser.Schema) {
+		if part.Discriminator != nil {
+			found = append(found, part.Discriminator)
+		}
+	})
+	return found
+}
+
+// inheritsDiscriminator reports whether a component extends one with a
+// discriminator, however many others lie between.
+func (w *useWalk) inheritsDiscriminator(name string) bool {
+	if w.inherits == nil {
+		w.inherits = make(map[string]bool)
+		var bases []string
+		for base, schema := range w.doc.schemas {
+			if len(discriminatorsOf(schema)) > 0 {
+				bases = append(bases, base)
+			}
+		}
+		for len(bases) > 0 {
+			base := bases[len(bases)-1]
+			bases = bases[:len(bases)-1]
+			for _, extension := range w.extensionsOf(base) {
+				if !w.inherits[extension] {
+					w.inherits[extension] = true
+					bases = append(bases, extension)
+				}
+			}
+		}
+	}
+	return w.inherits[name]
 }
 
 // eachPart calls visit for a schema and for the entries written in its allOf.
@@ -974,13 +994,14 @@ func standsFor(schema *parser.Schema, depth int) (ref string, alone bool) {
 }
 
 // mapping records the schemas a discriminator names outright, each by its
-// component name or by a reference.
+// component name or by a reference. A value with none of the marks of a reference is
+// the name of a component the document does not have.
 func (w *useWalk) mapping(discriminator *parser.Discriminator, in direction) {
 	named := func(value string) {
 		if _, ok := w.doc.schemas[value]; ok {
 			w.instance(value, in)
-		} else {
-			w.reachSchema(value, in, true)
+		} else if !w.reachSchema(value, in, true) && strings.ContainsAny(value, "#/.:") {
+			w.reachNamed(value, in)
 		}
 	}
 	for _, value := range discriminator.Mapping {
@@ -990,21 +1011,14 @@ func (w *useWalk) mapping(discriminator *parser.Discriminator, in direction) {
 }
 
 // extensionsOf returns the component schemas that name the given one in their allOf
-// or by a $ref, which can have more beside it from OAS 3.1, by its own name or by
-// that of a component that refers to it.
+// or by a $ref, which can have more beside it from OAS 3.1.
 func (w *useWalk) extensionsOf(name string) []string {
 	if w.extensions == nil {
 		w.extensions = make(map[string][]string)
 		for extension, schema := range w.doc.schemas {
 			eachPart(schema, func(part *parser.Schema) {
-				ref := part.Ref
-				for hops := 0; ref != "" && hops <= maxRefDepth; hops++ {
-					base, ok := componentNamed(w.doc.schemas, ref, w.doc.schemaPrefix)
-					if !ok {
-						return
-					}
+				if base, ok := componentNamed(w.doc.schemas, part.Ref, w.doc.schemaPrefix); ok {
 					w.extensions[base] = append(w.extensions[base], extension)
-					ref = refOf(w.doc.schemas[base])
 				}
 			})
 		}

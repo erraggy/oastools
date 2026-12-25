@@ -890,6 +890,49 @@ components:
 	}
 }
 
+// What extends a schema in the middle of a hierarchy is a value of that schema, and
+// what stands beside it is not. S belongs to Cat.
+func TestDiffDirectionThroughMiddleOfHierarchy(t *testing.T) {
+	const animal = `{type: object, discriminator: {propertyName: k}}`
+	const extends = `{allOf: [{$ref: "#/components/schemas/BASE"}, {properties: {p: {}}}]}`
+	of := func(base string) string { return strings.Replace(extends, "BASE", base, 1) }
+	for _, tt := range []struct {
+		name, in, out          string
+		animal, pet, cat, more string
+		want                   direction
+	}{
+		{"the middle in a request", "Pet", "Cat", animal, of("Animal"), of("Pet"), "", eitherWay},
+		{"the middle in a response", "Cat", "Pet", animal, of("Animal"), of("Pet"), "", eitherWay},
+		{"the top in a request", "Animal", "Cat", animal, of("Animal"), of("Pet"), "", eitherWay},
+		{"one further down", "Pet", "Cat", animal, of("Animal"), of("Tabby"), "    Tabby: " + of("Pet"), eitherWay},
+		{"through another name", "Pet", "Cat", animal, of("Alias"), of("Other"), `    Alias: {$ref: "#/components/schemas/Animal"}
+    Other: {$ref: "#/components/schemas/Pet"}`, eitherWay},
+		{"what stands beside it", "Pet", "Cat", animal, of("Animal"), of("Animal"), "", received},
+		{"what it extends", "Dog", "Cat", animal, of("Animal"), of("Pet"), "    Dog: " + of("Pet"), received},
+		{"without a discriminator", "Pet", "Cat", `{type: object}`, of("Animal"), of("Pet"), "", received},
+		{"in place", "Holder", "Cat", animal, of("Animal"), of("Pet"), "    Holder: {items: " + of("Pet") + "}", eitherWay},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assertDirection(t, tt.want, func(schema string) string {
+				return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/` + tt.in + `"}}}}
+      responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "#/components/schemas/` + tt.out + `"}}}}}
+components:
+  schemas:
+    Animal: ` + tt.animal + `
+    Pet: ` + tt.pet + `
+    Cat: ` + strings.Replace(tt.cat, "{}", `{$ref: "#/components/schemas/S"}`, 1) + `
+    S: ` + schema + "\n" + tt.more + "\n"
+			})
+		})
+	}
+}
+
 // Before OAS 3.1 a readOnly beside a $ref is ignored, and one on the schema the
 // $ref names is read.
 func TestDiffReadOnlyBesideRef(t *testing.T) {
@@ -1355,19 +1398,6 @@ func TestComponentUsesOfSharedObject(t *testing.T) {
 	}
 	delete(root.Properties, "whole")
 	require.Zero(t, componentUses(&doc)[componentKey{schemaComponent, "S"}])
-}
-
-// An alias is followed for its extensions when what it extends has a
-// discriminator, though it was already read as a schema without one.
-func TestComponentUsesOfExtendedAlias(t *testing.T) {
-	ref := func(name string) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/" + name} }
-	w := newUseWalk(&refDoc{schemaPrefix: "#/components/schemas/", schemas: map[string]*parser.Schema{
-		"Alias": ref("Plain"), "Plain": {Type: "object"}, "Sub": {AllOf: []*parser.Schema{ref("Alias")}},
-	}})
-	w.discriminated("Alias", sent, false)
-	assert.NotContains(t, w.uses, componentKey{schemaComponent, "Sub"})
-	w.discriminated("Alias", sent, true)
-	assert.Contains(t, w.uses, componentKey{schemaComponent, "Sub"})
 }
 
 // An entry of patternProperties takes the names it matches from what governs the

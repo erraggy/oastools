@@ -57,7 +57,27 @@ components:
 		{"a callback of a webhook in a path", `  /post: {post: {callbacks: {c: {$ref: "#/webhooks/w/post/callbacks/c"}}, responses: {"204": {description: ok}}}}`, "", eitherWay},
 		{"the document", post(`{$ref: "#"}`), "", eitherWay},
 		{"a component that is not there", post(`{$ref: "#/components/schemas/Gone"}`), "", received},
-		{"another document", post(`{$ref: "other.yaml#/paths/~1get"}`), "", received},
+		{"another document", post(`{$ref: "other.yaml#/paths/~1get"}`), "", eitherWay},
+		{"another document in a response", `  /b: {get: {responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "other.yaml"}}}}}}}`, "", received},
+		{"a URI of the document", post(`{$ref: "https://example.com/api.yaml#/components/schemas/S"}`), "", eitherWay},
+		{"another document in a webhook response", `webhooks: {w: {post: {responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "other.yaml"}}}}}}}}`, "", eitherWay},
+		{"a request body in another document", `  /post: {post: {requestBody: {$ref: "other.yaml#/b"}, responses: {"204": {description: ok}}}}`, "", eitherWay},
+		{"a parameter in another document", `  /post: {post: {parameters: [{$ref: "other.yaml#/p"}], responses: {"204": {description: ok}}}}`, "", eitherWay},
+		{"a response in another document", `  /b: {get: {responses: {"200": {$ref: "other.yaml#/r"}}}}`, "", received},
+		{"a header in another document", `  /b: {get: {responses: {"200": {description: ok, headers: {H: {$ref: "other.yaml#/h"}}}}}}`, "", received},
+		{"a path item in another document", `  /b: {$ref: "other.yaml"}`, "", eitherWay},
+		{"a callback in another document", `  /post: {post: {callbacks: {c: {$ref: "other.yaml#/c"}}, responses: {"204": {description: ok}}}}`, "", eitherWay},
+		{"a mapping to another document", post(`{discriminator: {propertyName: k, mapping: {a: other.yaml}}}`), "", eitherWay},
+		{"a mapping by default to another document", post(`{discriminator: {propertyName: k, defaultMapping: "./other"}}`), "", eitherWay},
+		{"a mapping to a place", post(`{discriminator: {propertyName: k, mapping: {a: "` + place + `"}}}`), "", eitherWay},
+		{"a mapping to a name that is not there", post(`{discriminator: {propertyName: k, mapping: {a: Gone}}}`), "", received},
+		{"an $id of a component", post(`{$ref: "https://example.com/named"}`), `
+    Named: {$id: "https://example.com/named"}`, received},
+		{"an $id of a component, with an empty fragment", post(`{$ref: "https://example.com/named#"}`), `
+    Named: {$id: "https://example.com/named"}`, received},
+		{"a place inside an $id", post(`{$ref: "https://example.com/named#/items"}`), `
+    Named: {$id: "https://example.com/named"}`, eitherWay},
+		{"a pointer as a dynamic reference", post(`{$dynamicRef: "#/components/schemas/S"}`), "", eitherWay},
 		{"an anchor in no component", post(`{$ref: "#here"}`), "", eitherWay},
 		{"an anchor in a component", post(`{$ref: "#here"}`), `
     Named: {items: {$anchor: here}}`, received},
@@ -66,6 +86,37 @@ components:
 		{"a dynamic anchor in no component", post(`{$dynamicRef: "#here"}`), "", eitherWay},
 	} {
 		t.Run(tt.name, func(t *testing.T) { assertDirection(t, tt.want, doc(tt.use, tt.more)) })
+	}
+}
+
+// What stands around a reference counts for the component it leads to, and for every
+// one where it is not known which that is.
+func TestDiffUnevaluatedAroundUnfollowedRefs(t *testing.T) {
+	const with, without = `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`
+	for ref, want := range map[string]string{
+		`$ref: "#/components/schemas/Named"`: "warning",
+		`$ref: "#/components/schemas/Gone"`:  "warning",
+		`$ref: "#here"`:                      "warning",
+		`$dynamicRef: "#here"`:               "warning",
+		`$ref: "https://example.com/named"`:  "warning",
+		`$ref: "#gone"`:                      "error",
+		`$ref: "https://example.com/other"`:  "error",
+		`$ref: "#/paths/~1a"`:                "error",
+	} {
+		doc := func(schema string) string {
+			return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/S"}}}}, responses: {"204": {description: ok}}}}
+  /b: {post: {requestBody: {content: {a/b: {schema: {` + ref + `, unevaluatedProperties: false}}}}, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    Named: {$id: "https://example.com/named", $anchor: here, $dynamicAnchor: here}
+    S: ` + schema + "\n"
+		}
+		assert.Equal(t, []string{want + " removed document.components.schemas.S.properties.b"},
+			gradedSummaries(diffCaseSpecs(t, doc(with), doc(without))), ref)
 	}
 }
 

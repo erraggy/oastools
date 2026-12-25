@@ -688,7 +688,7 @@ In a webhook or a callback the API makes the request and the client answers it, 
 
 The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A required header that is removed is an ERROR in a response and a WARNING in what a client sends back to a webhook. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. A response code removed from a webhook is an ERROR for that reason too, an error code as well. The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
 
-A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. An `allOf` that names a discriminated schema can hold any of these too, as in `allOf: [{$ref: "#/components/schemas/Pet"}]` with a `description` beside it, except in a component that adds a keyword of its own to `Pet`: that is one of them itself. A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
+A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. An `allOf` that names a discriminated schema can hold any of these too, as in `allOf: [{$ref: "#/components/schemas/Pet"}]` with a `description`, a `type` or `nullable` beside it. A component that adds any other keyword to `Pet` is one of them itself, so it can hold only what extends it in turn. A schema only an unused component refers to counts as used by nothing. A reusable parameter, request body or path item no operation uses is graded as a request, and a reusable response as a response.
 
 Three keywords change the direction of what is under them:
 
@@ -788,7 +788,7 @@ type: string
 maxLength: 5   # removed
 ```
 
-A schema also counts as used by a `$ref` to a place outside `components`, in `paths` or `webhooks`. Such a place is not looked up, so its direction counts for every component. Here a change to `Order`, which only responses use, is graded for both directions:
+A `$ref` that is not followed can lead to any schema, so its direction, and an `unevaluatedProperties` or `unevaluatedItems` around it, count for every schema of the document. That is a `$ref` to another document, which can refer back to this one, to this document by its own URI, or to a place outside `components`. For one to a whole path item or callback, both directions count. An `$anchor` or a full `$id` that a component holds is looked up. Here a change to `Order`, which only responses use, is graded for both directions:
 
 ```yaml
 paths:
