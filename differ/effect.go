@@ -327,6 +327,32 @@ func (d *Differ) entryRemoved(entries ...*parser.Schema) impact {
 	return d.entryImpact(inTarget, widened, entries)
 }
 
+// ruleAdded grades the addition of a schema that by itself is one more a value has to
+// satisfy, as an entry of allOf is.
+func (d *Differ) ruleAdded(entry *parser.Schema, harmless Severity) Severity {
+	return d.ruleSeverity(inTarget, entry, d.entryAdded, harmless)
+}
+
+// ruleRemoved grades the removal of such a schema.
+func (d *Differ) ruleRemoved(entry *parser.Schema, harmless Severity) Severity {
+	return d.ruleSeverity(inSource, entry, d.entryRemoved, harmless)
+}
+
+// ruleSeverity grades a schema of one document coming or going. One that accepts
+// anything asks nothing, and one that is readOnly or writeOnly says so of the value it
+// applies to, which is graded as either keyword changing is.
+func (d *Differ) ruleSeverity(s side, entry *parser.Schema, change func(...*parser.Schema) impact, harmless Severity) Severity {
+	severity := harmless
+	if accepted(entry) != acceptedAll {
+		severity = d.gradeImpact(change(entry), harmless)
+	}
+	readOnly, writeOnly := d.refsOf(s).readOrWriteOnly(entry)
+	if readOnly && d.gradeWhere(readOnlyBreaks) == SeverityError || writeOnly && d.gradeWhere(writeOnlyBreaks) == SeverityError {
+		return SeverityError
+	}
+	return severity
+}
+
 func (d *Differ) entryImpact(without side, change effect, entries []*parser.Schema) impact {
 	out := impact{effect: change}
 	if d.Mode != ModeBreaking {

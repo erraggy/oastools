@@ -331,12 +331,12 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 	// the same. With writeOnly it is the other way round.
 	if source.ReadOnly != target.ReadOnly {
 		d.addChange(result, path+".readOnly", ChangeTypeModified, CategorySchema,
-			d.gradeWhere(sent|sentNegated), source.ReadOnly, target.ReadOnly, "readOnly changed")
+			d.gradeWhere(readOnlyBreaks), source.ReadOnly, target.ReadOnly, "readOnly changed")
 	}
 
 	if source.WriteOnly != target.WriteOnly {
 		d.addChange(result, path+".writeOnly", ChangeTypeModified, CategorySchema,
-			d.gradeWhere(received|receivedNegated), source.WriteOnly, target.WriteOnly, "writeOnly changed")
+			d.gradeWhere(writeOnlyBreaks), source.WriteOnly, target.WriteOnly, "writeOnly changed")
 	}
 
 	// Deprecated

@@ -11,8 +11,8 @@ import (
 func (d *Differ) diffSchemaAllOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	// Removing one relaxes validation, and adding one makes it stricter.
 	d.diffSchemaComposedUnified(source, target, path, "allOf",
-		func(i int) Severity { return d.gradeImpact(d.entryRemoved(source[i]), SeverityInfo) },
-		func(i int) Severity { return d.gradeImpact(d.entryAdded(target[i]), SeverityInfo) }, nil, visited, result)
+		func(i int) Severity { return d.ruleRemoved(source[i], SeverityInfo) },
+		func(i int) Severity { return d.ruleAdded(target[i], SeverityInfo) }, nil, visited, result)
 }
 
 // diffSchemaAnyOfUnified compares anyOf composition schemas
@@ -474,13 +474,13 @@ func (d *Differ) diffSchemaPropertyNamesUnified(source, target *parser.Schema, p
 
 	if source == nil {
 		d.addChange(result, propNamesPath, ChangeTypeAdded, CategorySchema,
-			d.grade(narrowed, SeverityError, SeverityWarning), nil, target, "propertyNames constraint added")
+			d.grade(acceptedEffect(nil, target), SeverityError, SeverityWarning), nil, target, "propertyNames constraint added")
 		return
 	}
 
 	if target == nil {
 		d.addChange(result, propNamesPath, ChangeTypeRemoved, CategorySchema,
-			d.grade(widened, SeverityError, SeverityWarning), source, nil, "propertyNames constraint removed")
+			d.grade(acceptedEffect(source, nil), SeverityError, SeverityWarning), source, nil, "propertyNames constraint removed")
 		return
 	}
 
@@ -492,9 +492,9 @@ func (d *Differ) diffSchemaDependentSchemasUnified(source, target map[string]*pa
 	d.diffSchemaMapUnified(source, target, path,
 		"dependentSchemas", "dependentSchema",
 		func(_ string, entry *parser.Schema) Severity {
-			return d.gradeImpact(d.entryRemoved(entry), SeverityWarning)
+			return d.ruleRemoved(entry, SeverityWarning)
 		},
 		func(_ string, entry *parser.Schema) Severity {
-			return d.gradeImpact(d.entryAdded(entry), SeverityWarning)
+			return d.ruleAdded(entry, SeverityWarning)
 		}, d.diffSchemaInPlaceUnified, visited, result)
 }

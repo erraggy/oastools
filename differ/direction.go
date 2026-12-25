@@ -43,6 +43,11 @@ const (
 	eitherWay = sent | received
 
 	everyWay = eitherWay | sentNegated | receivedNegated
+
+	// readOnlyBreaks and writeOnlyBreaks are the ways in which readOnly, or writeOnly,
+	// coming or going can break a client.
+	readOnlyBreaks, writeOnlyBreaks = sent | sentNegated, received | receivedNegated
+
 	// upright is every direction outside a `not`, for the values and for each
 	// kind of leftover.
 	upright = eitherWay * (1 | 1<<4 | 1<<8)
@@ -1468,10 +1473,24 @@ func eachSubschema(schema *parser.Schema, visit func(child *parser.Schema, under
 // unusedWays returns the directions a property is not used in: a writeOnly one is
 // only ever sent, and in OAS 2.0 and 3.0 a readOnly one only received. From OAS 3.1
 // readOnly is an annotation: a request may hold the property and a required entry
-// asks for it there, so it is used both ways. Either keyword can be written on the
-// schema a $ref names, and from OAS 3.1 beside the $ref too.
+// asks for it there, so it is used both ways.
 func (r *refDoc) unusedWays(property *parser.Schema) direction {
-	readOnly, writeOnly := false, false
+	switch readOnly, writeOnly := r.readOrWriteOnly(property); {
+	case readOnly && !writeOnly:
+		if !r.readOnlyUnsent {
+			return 0
+		}
+		return sent | sentNegated
+	case writeOnly && !readOnly:
+		return received | receivedNegated
+	}
+	return 0
+}
+
+// readOrWriteOnly reports whether a schema is readOnly and whether it is writeOnly.
+// Either keyword can be written on the schema a $ref names, and from OAS 3.1 beside the
+// $ref too.
+func (r *refDoc) readOrWriteOnly(property *parser.Schema) (readOnly, writeOnly bool) {
 	for hops := 0; property != nil && hops <= maxRefDepth; hops++ {
 		if property.Ref == "" || r.besideSchemaRef {
 			readOnly = readOnly || property.ReadOnly
@@ -1482,14 +1501,5 @@ func (r *refDoc) unusedWays(property *parser.Schema) direction {
 		}
 		_, property, _ = pathutil.LookupComponent(r.schemas, property.Ref, r.schemaPrefix)
 	}
-	switch {
-	case readOnly && !writeOnly:
-		if !r.readOnlyUnsent {
-			return 0
-		}
-		return sent | sentNegated
-	case writeOnly && !readOnly:
-		return received | receivedNegated
-	}
-	return 0
+	return readOnly, writeOnly
 }

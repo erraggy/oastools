@@ -599,6 +599,9 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `items` that accepts anything added or removed | WARNING | WARNING | WARNING |
 | `allOf` entry added | ERROR | INFO | ERROR |
 | `allOf` entry removed | INFO | ERROR | ERROR |
+| `allOf` entry that asks nothing (`{description: d}`) added or removed | INFO | INFO | INFO |
+| `allOf` entry that is `readOnly` added or removed | ERROR | as above | ERROR |
+| `allOf` entry that is `writeOnly` added or removed | as above | ERROR | ERROR |
 | `anyOf` entry removed, or the first ones added | ERROR | INFO | ERROR |
 | `anyOf` entry added, or the last ones removed | INFO | ERROR | ERROR |
 | `oneOf` entry removed that shares no value with another, or the first ones added | ERROR | WARNING | ERROR |
@@ -606,6 +609,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `oneOf` entry added or removed that [may share one](#entries-of-oneof) | ERROR | ERROR | ERROR |
 | `not`, `propertyNames` or a `dependentSchemas` entry added | ERROR | WARNING | ERROR |
 | `not`, `propertyNames` or a `dependentSchemas` entry removed | WARNING | ERROR | ERROR |
+| `propertyNames` or a `dependentSchemas` entry that asks nothing added or removed | WARNING | WARNING | WARNING |
 | `contains` added | ERROR | INFO | ERROR |
 | `contains` removed | WARNING | ERROR | ERROR |
 | A schema replaced by `false`, which accepts nothing | ERROR | INFO | ERROR |
