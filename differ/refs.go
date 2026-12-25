@@ -35,13 +35,17 @@ type refDoc struct {
 	// besideSchemaRef reports that the keywords beside a schema's $ref apply
 	// along with it (OAS 3.1+). Before that they are ignored.
 	besideSchemaRef bool
-	schemas         map[string]*parser.Schema
-	responses       map[string]*parser.Response
-	requestBodies   map[string]*parser.RequestBody
-	headers         map[string]*parser.Header
-	links           map[string]*parser.Link
-	pathItems       map[string]*parser.PathItem
-	mediaTypes      map[string]*parser.MediaType
+	// readOnlyUnsent reports that a readOnly property is no part of a request (OAS 2.0
+	// and 3.0). From OAS 3.1 readOnly is an annotation, so such a property is sent as
+	// any other is and its required entry holds for a request too.
+	readOnlyUnsent bool
+	schemas        map[string]*parser.Schema
+	responses      map[string]*parser.Response
+	requestBodies  map[string]*parser.RequestBody
+	headers        map[string]*parser.Header
+	links          map[string]*parser.Link
+	pathItems      map[string]*parser.PathItem
+	mediaTypes     map[string]*parser.MediaType
 	// The rest is read only to tell which ways a component is used.
 	parameters   map[string]*parser.Parameter
 	callbacks    map[string]*parser.Callback
@@ -74,12 +78,13 @@ func (r *refDoc) rootName(schema *parser.Schema) (string, bool) {
 
 func newRefDoc(pr parser.ParseResult) refDoc {
 	if doc, ok := pr.OAS2Document(); ok && doc != nil {
-		return refDoc{schemas: doc.Definitions, responses: doc.Responses, parameters: doc.Parameters, paths: doc.Paths,
+		return refDoc{schemas: doc.Definitions, responses: doc.Responses, parameters: doc.Parameters, paths: doc.Paths, readOnlyUnsent: true,
 			schemaPrefix: pathutil.RefPrefixDefinitions, responsePrefix: pathutil.RefPrefixResponses, parameterPrefix: pathutil.RefPrefixParameters}
 	}
 	// A document built in Go may name no version, and is read as the newest.
+	newest := pr.OASVersion == parser.Unknown || pr.OASVersion >= parser.OASVersion310
 	refs := refDoc{schemaPrefix: pathutil.RefPrefixSchemas, responsePrefix: pathutil.RefPrefixResponses3, parameterPrefix: pathutil.RefPrefixParameters3,
-		besideSchemaRef: pr.OASVersion == parser.Unknown || pr.OASVersion >= parser.OASVersion310}
+		besideSchemaRef: newest, readOnlyUnsent: !newest}
 	doc, ok := pr.OAS3Document()
 	if !ok || doc == nil {
 		return refs

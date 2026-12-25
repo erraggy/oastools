@@ -159,7 +159,8 @@ func (r *refDoc) addPart(s *shape, schema *parser.Schema, seen map[*parser.Schem
 }
 
 // alwaysRequired returns the required names of a schema but for those of a property
-// that it, or a schema applied with it, says is readOnly or writeOnly.
+// that it, or a schema applied with it, says is left out one way: a writeOnly one,
+// and before OAS 3.1 a readOnly one (see [refDoc.unusedWays]).
 func (r *refDoc) alwaysRequired(schema *parser.Schema, names []string) []string {
 	left := make(map[string]bool)
 	if r.anyInPlace(schema, func(part *parser.Schema) bool {

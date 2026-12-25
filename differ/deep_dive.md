@@ -635,9 +635,17 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 
 Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on by itself: an annotation, a definition nothing applies, a constraint that asks nothing new, one whose break is a change of its own, or a property defined where the schema [said nothing of the names it left out](#properties-and-elements-defined-on-one-side-only).
 
-`readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response. Defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request for the same reason: a client was told it could send anything under that name, and is told not to now. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
+In OAS 2.0 and 3.0 `readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response, at every version. From OAS 3.1 `readOnly` is an annotation: a request can hold the property and a `required` entry asks for it there too, so the property is graded as any other is. A server may still refuse a request that holds it, so a changed `readOnly` keeps its grade. Each document goes by its own version. With this schema in a request, adding `required: [id]` is INFO in 3.0 and an ERROR from 3.1, where `{}` was accepted and is refused:
 
-A name that stays in `required` while its `readOnly` property leaves `properties` is asked for in a request from then on, so this is an ERROR in a request. Defining a `writeOnly` property under a name that `required` already lists is an ERROR in a response for the reverse reason: a client can miss a field it was promised.
+```yaml
+type: object
+properties:
+  id: {type: string, readOnly: true}
+```
+
+In 2.0 and 3.0, defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request for the same reason as a changed `readOnly`: a client was told it could send anything under that name, and is told not to now. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
+
+In 2.0 and 3.0 a name that stays in `required` while its `readOnly` property leaves `properties` is asked for in a request from then on, so this is an ERROR in a request. Defining a `writeOnly` property under a name that `required` already lists is an ERROR in a response for the reverse reason: a client can miss a field it was promised.
 
 ```yaml
 type: object
@@ -777,9 +785,9 @@ Three keywords change the direction of what is under them:
 
 - Under `not`, a schema that accepts more makes the whole accept less, so the grades are swapped.
 - Under `if`, either can happen, so both count.
-- A `readOnly` property is only received and a `writeOnly` one only sent. A change that could break only the other direction gets the milder grade.
+- A `writeOnly` property is only sent, and in OAS 2.0 and 3.0 a `readOnly` one is only received. A change that could break only the other direction gets the milder grade. From OAS 3.1 a `readOnly` property is sent and received.
 
-For example, `status` is only ever received here, so the added value is an ERROR even though requests use `Order` as well, and a removed value would be INFO:
+For example, in a 3.0 document `status` is only ever received here, so the added value is an ERROR even though requests use `Order` as well, and a removed value would be INFO. In a 3.1 document the removed value is an ERROR too:
 
 ```yaml
 components:
@@ -793,7 +801,7 @@ components:
           enum: [open, closed, archived]   # archived is new
 ```
 
-A `$ref` can also lead to a schema inside a component. It uses that schema by itself, so the `readOnly` beside it, or a `not` around it, takes nothing away. With this parameter `status` is sent too, and a value removed from it is an ERROR. Which schema inside `Order` is meant is not worked out, so the parameter counts for all of them:
+A `$ref` can also lead to a schema inside a component. It uses that schema by itself, so the `readOnly` beside it, or a `not` around it, takes nothing away. With this parameter `status` is sent in 3.0 too, and a value removed from it is an ERROR. Which schema inside `Order` is meant is not worked out, so the parameter counts for all of them:
 
 ```yaml
 parameters:
@@ -808,7 +816,7 @@ A value has to match one entry of `oneOf` and no other, so an entry that shares 
 
 - their types differ (`string` and `integer`)
 - their `enum` or `const` values do
-- both take only objects, and one requires a property that the other does not allow, or allows only values this list tells apart. The property can be a `kind` with a `const` of its own in each. A `readOnly` or `writeOnly` one does not count, since it can be left out one way
+- both take only objects, and one requires a property that the other does not allow, or allows only values this list tells apart. The property can be a `kind` with a `const` of its own in each. A `writeOnly` one does not count, nor a `readOnly` one before OAS 3.1, since it can be left out one way
 
 Entries under `allOf` and behind a `$ref` count as part of the schema. Among entries that may overlap, one added or removed is an ERROR in a request and in a response, and so is any change inside one. A request with `3` was accepted here, and matches both entries now:
 

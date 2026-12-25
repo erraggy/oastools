@@ -38,7 +38,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
 - Removed a required property from a response
 - Removed a response header, an optional one too (a `Content-Type` entry, which OAS 3 says is ignored, is a warning, and no other change to one is breaking)
-- Added a property to a request whose schema says `additionalProperties: true`, so that a client was told it could send anything under its name (a `readOnly` property too), or removed one from such a schema in a response
+- Added a property to a request whose schema says `additionalProperties: true`, so that a client was told it could send anything under its name (a `readOnly` property too, in OAS 2.0 and 3.0), or removed one from such a schema in a response
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
@@ -144,7 +144,7 @@ properties:
   note: {type: string}   # added
 ```
 
-A shared component is graded by every place that uses it, through any number of `$ref`s. One used both ways, or by no operation, gets the stricter grade. A `readOnly` property counts as part of responses only, and a `writeOnly` one as part of requests only.
+A shared component is graded by every place that uses it, through any number of `$ref`s. One used both ways, or by no operation, gets the stricter grade. A `writeOnly` property counts as part of requests only. In OAS 2.0 and 3.0 a `readOnly` one counts as part of responses only. From OAS 3.1 `readOnly` is an annotation, so a `required` entry added for such a property is breaking in a request.
 
 The differ's deep dive lists [every rule](packages/differ.md#how-a-schema-change-is-graded).
 

@@ -144,13 +144,21 @@ paths:
 		{"in the target", wide, narrow, `{}`, place + `"}`, "error removed" + at + ".enum"},
 		{"in neither", wide, narrow, "", "", "info removed" + at + ".enum"},
 		{"around a not", `{not: ` + narrow + `}`, `{not: ` + wide + `}`, place + `"}`, place + `"}`, "error added" + at + ".not.enum"},
-		{"to a readOnly property", `{properties: {p: {readOnly: true, enum: [a, b]}}}`, `{properties: {p: {readOnly: true, enum: [a]}}}`, place + `/properties/p"}`, place + `/properties/p"}`,
-			"error removed" + at + ".properties.p.enum"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(tt.source, tt.before), doc(tt.target, tt.after))), tt.want)
 		})
 	}
+	// In OAS 3.0 a readOnly property is no part of a request, and a reference to it
+	// from one sends it all the same.
+	t.Run("to a readOnly property", func(t *testing.T) {
+		older := func(schema, ref string) string {
+			return strings.Replace(doc(schema, ref), "openapi: 3.1.0", "openapi: 3.0.3", 1)
+		}
+		const source, target = `{properties: {p: {readOnly: true, enum: [a, b]}}}`, `{properties: {p: {readOnly: true, enum: [a]}}}`
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, older(source, place+`/properties/p"}`), older(target, place+`/properties/p"}`))),
+			"error removed"+at+".properties.p.enum")
+	})
 }
 
 // A reference can lead to a schema under a not, where accepting more is harmless to
@@ -233,22 +241,22 @@ func TestDiffUnevaluatedAroundPlaces(t *testing.T) {
 }
 
 // A reference can lead to a place inside a component, which it uses as a schema of
-// its own: readOnly and a not around the place take nothing from that use.
+// its own: writeOnly and a not around the place take nothing from that use.
 func TestDiffDirectionInsideComponents(t *testing.T) {
 	const s = `{$ref: "#/components/schemas/S"}`
 	for _, tt := range []struct {
-		name, holder string // H, which responses use and the reference leads into
+		name, holder string // H, which requests use and the reference leads into
 		ref          string
 		want         direction
 	}{
-		{"a readOnly property", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#/components/schemas/H/properties/p"`, eitherWay},
-		{"the same, percent-encoded", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#%2Fcomponents%2Fschemas%2FH%2Fproperties%2Fp"`, eitherWay},
-		{"below a readOnly property", `{properties: {p: {readOnly: true, items: {items: ` + s + `}}}}`, `$ref: "#/components/schemas/H/properties/p/items"`, eitherWay},
-		{"a readOnly property of a readOnly one", `{properties: {p: {readOnly: true, properties: {q: {readOnly: true, allOf: [` + s + `]}}}}}`, `$ref: "#/components/schemas/H/properties/p/properties/q"`, eitherWay},
-		{"a mapping", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `discriminator: {propertyName: k, mapping: {k: "#/components/schemas/H/properties/p"}}`, eitherWay},
-		{"an anchor on a readOnly property", `{properties: {p: {$anchor: here, readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#here"`, eitherWay},
-		{"an anchor on the component", `{$anchor: here, properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#here"`, received},
-		{"the component", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#/components/schemas/H"`, received},
+		{"a writeOnly property", `{properties: {p: {writeOnly: true, allOf: [` + s + `]}}}`, `$ref: "#/components/schemas/H/properties/p"`, eitherWay},
+		{"the same, percent-encoded", `{properties: {p: {writeOnly: true, allOf: [` + s + `]}}}`, `$ref: "#%2Fcomponents%2Fschemas%2FH%2Fproperties%2Fp"`, eitherWay},
+		{"below a writeOnly property", `{properties: {p: {writeOnly: true, items: {items: ` + s + `}}}}`, `$ref: "#/components/schemas/H/properties/p/items"`, eitherWay},
+		{"a writeOnly property of a writeOnly one", `{properties: {p: {writeOnly: true, properties: {q: {writeOnly: true, allOf: [` + s + `]}}}}}`, `$ref: "#/components/schemas/H/properties/p/properties/q"`, eitherWay},
+		{"a mapping", `{properties: {p: {writeOnly: true, allOf: [` + s + `]}}}`, `discriminator: {propertyName: k, mapping: {k: "#/components/schemas/H/properties/p"}}`, eitherWay},
+		{"an anchor on a writeOnly property", `{properties: {p: {$anchor: here, writeOnly: true, allOf: [` + s + `]}}}`, `$ref: "#here"`, eitherWay},
+		{"an anchor on the component", `{$anchor: here, properties: {p: {writeOnly: true, allOf: [` + s + `]}}}`, `$ref: "#here"`, sent},
+		{"the component", `{properties: {p: {writeOnly: true, allOf: [` + s + `]}}}`, `$ref: "#/components/schemas/H"`, sent},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			assertDirection(t, tt.want, func(schema string) string {
@@ -256,13 +264,13 @@ func TestDiffDirectionInsideComponents(t *testing.T) {
 openapi: 3.1.0
 info: {title: T, version: "1"}
 paths:
-  /get:
-    get:
-      responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "#/components/schemas/H"}}}}}
   /post:
     post:
-      requestBody: {content: {a/b: {schema: {` + tt.ref + `}}}}
+      requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/H"}}}}
       responses: {"204": {description: ok}}
+  /get:
+    get:
+      responses: {"200": {description: ok, content: {a/b: {schema: {` + tt.ref + `}}}}}
 components:
   schemas:
     H: ` + tt.holder + `
@@ -300,16 +308,15 @@ func TestDiffReferredInsideComponents(t *testing.T) {
 		holder, whole, pointer, inside, path string
 		added, removed                       string
 	}{
-		{"a readOnly property in a request", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "received", "/properties/p", "sent", ".properties.p.allOf[0].enum", "error", "error"},
 		{"a writeOnly property in a response", `{properties: {p: {writeOnly: true, allOf: [ENUM]}}}`, "sent", "/properties/p", "received", ".properties.p.allOf[0].enum", "error", "error"},
-		{"a readOnly property in a response", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "received", "/properties/p", "received", ".properties.p.allOf[0].enum", "error", "info"},
-		{"a readOnly property of a component nothing else uses", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "", "/properties/p", "sent", ".properties.p.allOf[0].enum", "info", "error"},
-		{"a readOnly property, from a component nothing uses", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "", "/properties/p", "unused", ".properties.p.allOf[0].enum", "error", "error"},
+		{"a writeOnly property in a request", `{properties: {p: {writeOnly: true, allOf: [ENUM]}}}`, "sent", "/properties/p", "sent", ".properties.p.allOf[0].enum", "info", "error"},
+		{"a writeOnly property of a component nothing else uses", `{properties: {p: {writeOnly: true, allOf: [ENUM]}}}`, "", "/properties/p", "received", ".properties.p.allOf[0].enum", "error", "info"},
+		{"a writeOnly property, from a component nothing uses", `{properties: {p: {writeOnly: true, allOf: [ENUM]}}}`, "", "/properties/p", "unused", ".properties.p.allOf[0].enum", "error", "error"},
 		{"under a not", `{not: ENUM}`, "sent", "/not", "sent", ".not.enum", "error", "error"},
 		{"under a not, in a response", `{not: ENUM}`, "received", "/not", "received", ".not.enum", "error", "error"},
 		{"under two nots", `{not: {not: ENUM}}`, "sent", "/not", "sent", ".not.not.enum", "error", "error"},
-		{"an if of a readOnly property", `{properties: {p: {readOnly: true, if: ENUM, then: {maxLength: 1}}}}`, "sent", "/properties/p", "sent", ".properties.p.if.enum", "error", "error"},
-		{"in the component", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "received", "", "sent", ".properties.p.allOf[0].enum", "error", "info"},
+		{"an if of a writeOnly property", `{properties: {p: {writeOnly: true, if: ENUM, then: {maxLength: 1}}}}`, "received", "/properties/p", "received", ".properties.p.if.enum", "error", "error"},
+		{"in the component", `{properties: {p: {writeOnly: true, allOf: [ENUM]}}}`, "sent", "", "received", ".properties.p.allOf[0].enum", "info", "error"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			use := func(way, path, ref string) string {
@@ -343,11 +350,12 @@ components:
 }
 
 // A reference to a place that is not looked up can lead to a readOnly property of a
-// component nothing uses, and uses it by itself.
+// component nothing uses, and uses it by itself. In OAS 3.0 nothing else sends such a
+// property.
 func TestDiffReferredInsideUnusedComponent(t *testing.T) {
 	doc := func(enum string) string {
 		return `
-openapi: 3.1.0
+openapi: 3.0.3
 info: {title: T, version: "1"}
 paths:
   /a:

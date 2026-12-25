@@ -58,12 +58,14 @@ func TestDisjoint(t *testing.T) {
 		{"a property that tells them apart", `{type: object, required: [k], properties: {k: {const: a}}}`, `{type: object, required: [k], properties: {k: {const: b}}}`, true},
 		{"one that only one requires", `{type: object, required: [k], properties: {k: {const: a}}}`, `{type: object, properties: {k: {const: b}}}`, true},
 		{"one that neither requires", `{type: object, properties: {k: {const: a}}}`, `{type: object, properties: {k: {const: b}}}`, false},
-		{"one that can be left out of requests", `{type: object, required: [k], properties: {k: {readOnly: true, const: a}}}`, `{type: object, properties: {k: {const: b}}}`, false},
-		{"one that an allOf entry says can be left out of requests", `{type: object, required: [k], allOf: [{properties: {k: {readOnly: true, const: a}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
-		{"one that only the first allOf entry says can be", `{type: object, required: [k], allOf: [{properties: {k: {readOnly: true}}}, {properties: {k: {const: a}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
-		{"one that a schema beside a $ref says can be", `{$ref: "#/components/schemas/ReadOnly", type: object, required: [k]}`, `{type: object, properties: {k: {const: b}}}`, false},
-		{"one that an anyOf entry says can be", `{type: object, required: [k], properties: {k: {const: a}}, anyOf: [{properties: {k: {readOnly: true}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
-		{"one beside another that can be", `{type: object, required: [k, o], properties: {k: {const: a}, o: {readOnly: true}}}`, `{type: object, properties: {k: {const: b}}}`, true},
+		{"one that can be left out of responses", `{type: object, required: [k], properties: {k: {writeOnly: true, const: a}}}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that an allOf entry says can be left out of responses", `{type: object, required: [k], allOf: [{properties: {k: {writeOnly: true, const: a}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that only the first allOf entry says can be", `{type: object, required: [k], allOf: [{properties: {k: {writeOnly: true}}}, {properties: {k: {const: a}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that a schema beside a $ref says can be", `{$ref: "#/components/schemas/WriteOnly", type: object, required: [k]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one that an anyOf entry says can be", `{type: object, required: [k], properties: {k: {const: a}}, anyOf: [{properties: {k: {writeOnly: true}}}]}`, `{type: object, properties: {k: {const: b}}}`, false},
+		{"one beside another that can be", `{type: object, required: [k, o], properties: {k: {const: a}, o: {writeOnly: true}}}`, `{type: object, properties: {k: {const: b}}}`, true},
+		// From OAS 3.1 a readOnly property is required of a request as any other is.
+		{"one that is readOnly", `{type: object, required: [k], properties: {k: {readOnly: true, const: a}}}`, `{type: object, properties: {k: {const: b}}}`, true},
 		{"one that a schema that is not there may say so of", `{type: object, required: [k], properties: {k: {const: a}}, anyOf: [{$ref: "#/components/schemas/Gone"}]}`, `{type: object, properties: {k: {const: b}}}`, false},
 		{"one only objects have to have", `{required: [k], properties: {k: {const: a}}}`, `{properties: {k: {const: b}}}`, false},
 		{"one that one side has no type for", `{required: [k], properties: {k: {const: a}}}`, `{type: object, properties: {k: {const: b}}}`, true},
@@ -90,7 +92,7 @@ func TestDisjoint(t *testing.T) {
     B: `+tt.b+`
     Text: {type: string}
     Any: {title: t}
-    ReadOnly: {properties: {k: {readOnly: true, const: a}}}
+    WriteOnly: {properties: {k: {writeOnly: true, const: a}}}
     LoopA: {type: object, required: [n], properties: {n: {$ref: "#/components/schemas/LoopA"}}, allOf: [{$ref: "#/components/schemas/LoopA"}]}
     LoopB: {type: object, required: [n], properties: {n: {$ref: "#/components/schemas/LoopB"}}}
 `)
@@ -107,6 +109,14 @@ func TestDisjoint(t *testing.T) {
     Any: {title: t}
 `)
 	work := maxEntryWork
+	assert.False(t, doc.disjoint(doc.schemas["A"], doc.schemas["B"], 0, &work))
+
+	// Before OAS 3.1 a required readOnly property can be left out of a request.
+	doc = schemasOf(t, "3.0.3", `
+    A: {type: object, required: [k], properties: {k: {readOnly: true, const: a}}}
+    B: {type: object, properties: {k: {const: b}}}
+`)
+	work = maxEntryWork
 	assert.False(t, doc.disjoint(doc.schemas["A"], doc.schemas["B"], 0, &work))
 }
 

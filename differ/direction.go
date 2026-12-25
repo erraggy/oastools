@@ -1429,8 +1429,10 @@ func eachSubschema(schema *parser.Schema, visit func(child *parser.Schema, under
 	visit(schema.If, inIf)
 }
 
-// unusedWays returns the directions a property is not used in: a readOnly one is
-// only ever received, and a writeOnly one only sent. Either can be written on the
+// unusedWays returns the directions a property is not used in: a writeOnly one is
+// only ever sent, and in OAS 2.0 and 3.0 a readOnly one only received. From OAS 3.1
+// readOnly is an annotation: a request may hold the property and a required entry
+// asks for it there, so it is used both ways. Either keyword can be written on the
 // schema a $ref names, and from OAS 3.1 beside the $ref too.
 func (r *refDoc) unusedWays(property *parser.Schema) direction {
 	readOnly, writeOnly := false, false
@@ -1446,6 +1448,9 @@ func (r *refDoc) unusedWays(property *parser.Schema) direction {
 	}
 	switch {
 	case readOnly && !writeOnly:
+		if !r.readOnlyUnsent {
+			return 0
+		}
 		return sent | sentNegated
 	case writeOnly && !readOnly:
 		return received | receivedNegated

@@ -205,56 +205,34 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"deprecated set", `{deprecated: false}`, `{deprecated: true}`, "modified .deprecated", warning, warning, warning},
 		{"description changed", `{description: a}`, `{description: b}`, "modified .description", info, info, info},
 
-		// A readOnly property is only received and a writeOnly one only sent.
-		{"enum value added to a readOnly property", `{properties: {a: {readOnly: true, enum: [a]}}}`, `{properties: {a: {readOnly: true, enum: [a, b]}}}`,
-			"added .properties.a.enum", info, breaks, breaks},
-		{"enum value removed from a readOnly property", `{properties: {a: {readOnly: true, enum: [a, b]}}}`, `{properties: {a: {readOnly: true, enum: [a]}}}`,
-			"removed .properties.a.enum", info, info, info},
+		// A writeOnly property is only sent. TestDiffReadOnlyByVersion holds the rows
+		// for a readOnly one, which depend on the OAS version.
 		{"enum value added to a writeOnly property", `{properties: {a: {writeOnly: true, enum: [a]}}}`, `{properties: {a: {writeOnly: true, enum: [a, b]}}}`,
 			"added .properties.a.enum", info, info, info},
-		{"readOnly property required", `{properties: {a: {readOnly: true}}}`, `{required: [a], properties: {a: {readOnly: true}}}`,
-			"added .required[a]", info, info, info},
 		{"writeOnly property required", `{properties: {a: {writeOnly: true}}}`, `{required: [a], properties: {a: {writeOnly: true}}}`,
 			"added .required[a]", breaks, info, breaks},
-		{"readOnly property no longer required", `{required: [a], properties: {a: {readOnly: true}}}`, `{properties: {a: {readOnly: true}}}`,
-			"removed .required[a]", info, breaks, breaks},
 		{"writeOnly property no longer required", `{required: [a], properties: {a: {writeOnly: true}}}`, `{properties: {a: {writeOnly: true}}}`,
 			"removed .required[a]", info, info, info},
 		{"required writeOnly property removed", `{required: [b], properties: {a: {}, b: {writeOnly: true}}}`, `{required: [b], properties: {a: {}}}`,
 			"removed .properties.b", warning, breaks, breaks},
 		{"writeOnly property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`, `{additionalProperties: false, properties: {a: {}, b: {writeOnly: true}}}`,
 			"added .properties.b", info, info, info},
-		// Under that name an open object takes, or can hold, anything before a readOnly
-		// or writeOnly property is defined and after it is removed.
-		{"readOnly property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {readOnly: true}}}`, "added .properties.b", info, info, info},
-		{"readOnly property added beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}}}`, `{additionalProperties: true, properties: {a: {}, b: {readOnly: true}}}`,
-			"added .properties.b", breaks, info, breaks},
-		{"readOnly property removed", `{properties: {a: {}, b: {readOnly: true}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning, warning},
+		// Under that name an open object takes, or can hold, anything before a writeOnly
+		// property is defined and after it is removed.
 		{"writeOnly property added", `{properties: {a: {}}}`, `{properties: {a: {}, b: {writeOnly: true}}}`, "added .properties.b", info, info, info},
 		{"writeOnly property removed", `{properties: {a: {}, b: {writeOnly: true}}}`, `{properties: {a: {}}}`, "removed .properties.b", warning, warning, warning},
 		{"writeOnly property removed beside additionalProperties: true", `{additionalProperties: true, properties: {a: {}, b: {writeOnly: true}}}`, `{additionalProperties: true, properties: {a: {}}}`,
 			"removed .properties.b", warning, breaks, breaks},
-		{"readOnly property added to a closed object", `{additionalProperties: false, properties: {a: {}}}`, `{additionalProperties: false, properties: {a: {}, b: {readOnly: true}}}`,
-			"added .properties.b", info, breaks, breaks},
 		{"writeOnly property removed from a closed object", `{additionalProperties: false, properties: {a: {}, b: {writeOnly: true}}}`, `{additionalProperties: false, properties: {a: {}}}`,
 			"removed .properties.b", breaks, warning, breaks},
 		// The required entry of a hidden property holds for nothing, so removing the
 		// property puts it into effect and defining one takes it out of effect.
-		{"required readOnly property removed", `{required: [b], properties: {a: {}, b: {readOnly: true}}}`, `{required: [b], properties: {a: {}}}`,
-			"removed .properties.b", breaks, breaks, breaks},
-		{"readOnly property removed that was not required", `{required: [a], properties: {a: {}, b: {readOnly: true}}}`, `{required: [a], properties: {a: {}}}`,
-			"removed .properties.b", warning, warning, warning},
 		{"writeOnly property defined that was required", `{required: [b], properties: {a: {}}}`, `{required: [b], properties: {a: {}, b: {writeOnly: true}}}`,
 			"added .properties.b", info, breaks, breaks},
 		{"writeOnly property defined that was not required", `{required: [a], properties: {a: {}}}`, `{required: [a], properties: {a: {}, b: {writeOnly: true}}}`,
 			"added .properties.b", info, info, info},
-		{"readOnly property defined that was required of a closed object", `{required: [b], additionalProperties: false, properties: {a: {}}}`,
-			`{required: [b], additionalProperties: false, properties: {a: {}, b: {readOnly: true}}}`, "added .properties.b", info, breaks, breaks},
-		{"readOnly property defined that was required under a not", `{not: {required: [b], properties: {a: {}}}}`, `{not: {required: [b], properties: {a: {}, b: {readOnly: true}}}}`,
-			"added .not.properties.b", breaks, info, breaks},
 		{"required writeOnly property removed under a not", `{not: {required: [b], properties: {a: {}, b: {writeOnly: true}}}}`, `{not: {required: [b], properties: {a: {}}}}`,
 			"removed .not.properties.b", breaks, breaks, breaks},
-		{"readOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {readOnly: true}}}}`, "added .not.properties.b", info, info, info},
 		{"writeOnly property added under a not", `{not: {properties: {a: {}}}}`, `{not: {properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, info, info},
 		{"writeOnly property added under a not, beside additionalProperties: true", `{not: {additionalProperties: true, properties: {a: {}}}}`,
 			`{not: {additionalProperties: true, properties: {a: {}, b: {writeOnly: true}}}}`, "added .not.properties.b", info, breaks, breaks},
@@ -268,8 +246,6 @@ func TestDiffGradesByDirection(t *testing.T) {
 			"removed .patternProperties.^x", warning, warning, warning},
 		{"items that accept anything added", `{title: t}`, `{title: t, items: true}`, "added .items", warning, warning, warning},
 		{"items that accept anything removed", `{title: t, items: true}`, `{title: t}`, "removed .items", warning, warning, warning},
-		{"enum value removed inside a readOnly property", `{properties: {p: {readOnly: true, properties: {q: {enum: [a, b]}}}}}`, `{properties: {p: {readOnly: true, properties: {q: {enum: [a]}}}}}`,
-			"removed .properties.p.properties.q.enum", info, info, info},
 		{"enum value added inside a writeOnly property", `{properties: {p: {writeOnly: true, properties: {q: {enum: [a]}}}}}`, `{properties: {p: {writeOnly: true, properties: {q: {enum: [a, b]}}}}}`,
 			"added .properties.p.properties.q.enum", info, info, info},
 		{"blank property that accepts anything now", `{properties: {a: }}`, `{properties: {a: {}}}`, "added .properties.a", info, info, info},
@@ -278,12 +254,8 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"property that asks something left blank", `{properties: {a: {type: string}}}`, `{properties: {a: }}`, "removed .properties.a", info, breaks, breaks},
 		{"contentSchema that accepts anything added", `{type: string}`, `{type: string, contentSchema: {}}`, "added .contentSchema", info, info, info},
 		{"contentSchema that accepts anything removed", `{type: string, contentSchema: {}}`, `{type: string}`, "removed .contentSchema", warning, warning, warning},
-		{"readOnly property added inside a readOnly one", `{properties: {p: {readOnly: true, properties: {a: {}}}}}`, `{properties: {p: {readOnly: true, properties: {a: {}, b: {readOnly: true}}}}}`,
-			"added .properties.p.properties.b", info, info, info},
 		{"writeOnly property removed inside a writeOnly one", `{properties: {p: {writeOnly: true, properties: {a: {}, b: {writeOnly: true}}}}}`, `{properties: {p: {writeOnly: true, properties: {a: {}}}}}`,
 			"removed .properties.p.properties.b", warning, warning, warning},
-		{"writeOnly property removed inside a closed readOnly one", `{properties: {p: {readOnly: true, additionalProperties: false, properties: {a: {}, b: {writeOnly: true}}}}}`,
-			`{properties: {p: {readOnly: true, additionalProperties: false, properties: {a: {}}}}}`, "removed .properties.p.properties.b", warning, warning, warning},
 
 		{"required property that is both removed", `{required: [b], properties: {a: {}, b: {readOnly: true, writeOnly: true}}}`, `{required: [b], properties: {a: {}}}`,
 			"removed .properties.b", warning, breaks, breaks},
@@ -291,10 +263,6 @@ func TestDiffGradesByDirection(t *testing.T) {
 			"added .properties.a.enum", info, breaks, breaks},
 		{"enum value removed from a property that is both", `{properties: {a: {readOnly: true, writeOnly: true, enum: [a, b]}}}`, `{properties: {a: {readOnly: true, writeOnly: true, enum: [a]}}}`,
 			"removed .properties.a.enum", breaks, info, breaks},
-		{"enum value added to a readOnly property under not", `{not: {properties: {a: {readOnly: true, enum: [a]}}}}`, `{not: {properties: {a: {readOnly: true, enum: [a, b]}}}}`,
-			"added .not.properties.a.enum", info, info, info},
-		{"enum value removed from a readOnly property under not", `{not: {properties: {a: {readOnly: true, enum: [a, b]}}}}`, `{not: {properties: {a: {readOnly: true, enum: [a]}}}}`,
-			"removed .not.properties.a.enum", info, breaks, breaks},
 		{"enum value added to a writeOnly property under not", `{not: {properties: {a: {writeOnly: true, enum: [a]}}}}`, `{not: {properties: {a: {writeOnly: true, enum: [a, b]}}}}`,
 			"added .not.properties.a.enum", breaks, info, breaks},
 		{"enum value removed from a writeOnly property under not", `{not: {properties: {a: {writeOnly: true, enum: [a, b]}}}}`, `{not: {properties: {a: {writeOnly: true, enum: [a]}}}}`,
@@ -847,9 +815,10 @@ components:
 		{"under if", `
     In: {if: ` + s + `}
     Out: {type: object}`, eitherWay},
+		// From OAS 3.1 a readOnly property is sent as any other is.
 		{"a readOnly property of both, under not", `
     In: {not: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}}
-    Out: {not: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}}`, sent},
+    Out: {not: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}}`, eitherWay},
 		{"a writeOnly property of both, under not", `
     In: {not: {properties: {s: {writeOnly: true, allOf: [` + s + `]}}}}
     Out: {not: {properties: {s: {writeOnly: true, allOf: [` + s + `]}}}}`, received},
@@ -858,7 +827,10 @@ components:
     Out: {properties: {s: {readOnly: true, writeOnly: true, allOf: [` + s + `]}}}`, eitherWay},
 		{"a readOnly property of both", `
     In: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}
-    Out: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}`, received},
+    Out: {properties: {s: {readOnly: true, allOf: [` + s + `]}}}`, eitherWay},
+		{"a writeOnly property of both", `
+    In: {properties: {s: {writeOnly: true, allOf: [` + s + `]}}}
+    Out: {properties: {s: {writeOnly: true, allOf: [` + s + `]}}}`, sent},
 		{"a writeOnly property of both, beside a $ref", `
     In: {$ref: "#/components/schemas/Out"}
     Out: {properties: {s: {$ref: "#/components/schemas/S", writeOnly: true}}}`, sent},
@@ -1134,8 +1106,9 @@ components:
 	}
 }
 
-// Before OAS 3.1 a readOnly beside a $ref is ignored, and one on the schema the
-// $ref names is read.
+// Before OAS 3.1 a readOnly or writeOnly beside a $ref is ignored, and one on the
+// schema the $ref names is read. From 3.1 both are read, and readOnly keeps a
+// property out of no request.
 func TestDiffReadOnlyBesideRef(t *testing.T) {
 	doc := func(version, property, kind string) func(string) string {
 		return func(schema string) string {
@@ -1157,8 +1130,15 @@ components:
 	const kind, readOnlyKind = `{items: {$ref: "#/components/schemas/S"}}`, `{readOnly: true, items: {$ref: "#/components/schemas/S"}}`
 	const plain, beside = `{$ref: "#/components/schemas/Kind"}`, `{$ref: "#/components/schemas/Kind", readOnly: true}`
 	assertDirection(t, eitherWay, doc("3.0.3", beside, kind))
-	assertDirection(t, received, doc("3.1.0", beside, kind))
 	assertDirection(t, received, doc("3.0.3", plain, readOnlyKind))
+	// From OAS 3.1 readOnly keeps a property out of no request, wherever it is written.
+	assertDirection(t, eitherWay, doc("3.1.0", beside, kind))
+	assertDirection(t, eitherWay, doc("3.1.0", plain, readOnlyKind))
+
+	const writeOnlyKind, besideWriteOnly = `{writeOnly: true, items: {$ref: "#/components/schemas/S"}}`, `{$ref: "#/components/schemas/Kind", writeOnly: true}`
+	assertDirection(t, eitherWay, doc("3.0.3", besideWriteOnly, kind))
+	assertDirection(t, sent, doc("3.1.0", besideWriteOnly, kind))
+	assertDirection(t, sent, doc("3.0.3", plain, writeOnlyKind))
 }
 
 // A component sent in one document and received in the other is used both ways by

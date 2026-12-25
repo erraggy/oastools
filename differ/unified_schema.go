@@ -243,8 +243,8 @@ func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schem
 }
 
 // diffSchemaRequiredFieldsUnified compares required field lists. The entry of a
-// readOnly property takes effect only on what is received, and that of a writeOnly
-// one only on what is sent.
+// writeOnly property takes effect only on what is sent, and in OAS 2.0 and 3.0 that
+// of a readOnly one only on what is received (see [refDoc.unusedWays]).
 func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	sourceRequired := make(map[string]bool)
 	for _, req := range source.Required {
@@ -285,10 +285,11 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 			d.grade(requiredEffect(source.Nullable), SeverityError, SeverityWarning), source.Nullable, target.Nullable, "nullable changed")
 	}
 
-	// A readOnly property should not be sent, and its required entry holds only for
-	// what is received. So either change can refuse a request, for holding the
-	// property or for leaving it out, and neither changes a response. With writeOnly
-	// it is the other way round.
+	// In OAS 2.0 and 3.0 a readOnly property should not be sent, and its required
+	// entry holds only for what is received. So either change can refuse a request,
+	// for holding the property or for leaving it out, and neither changes a response.
+	// From OAS 3.1 a server may still refuse a request that holds one, so the grade is
+	// the same. With writeOnly it is the other way round.
 	if source.ReadOnly != target.ReadOnly {
 		d.addChange(result, path+".readOnly", ChangeTypeModified, CategorySchema,
 			d.gradeWhere(sent|sentNegated), source.ReadOnly, target.ReadOnly, "readOnly changed")
@@ -365,7 +366,7 @@ func (d *Differ) diffEnumUnified(source, target []any, path string, result *Diff
 }
 
 // diffSchemaPropertiesUnified compares the properties of two schemas. In the ways a
-// readOnly or writeOnly property is not used, its schema is as good as one that
+// property is not used (see [refDoc.unusedWays]), its schema is as good as one that
 // accepts nothing and its required entry holds for nothing. An entry both documents
 // have therefore takes effect where such a property is removed, and loses it where
 // one is defined.
