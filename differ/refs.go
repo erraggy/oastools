@@ -256,9 +256,10 @@ type refPair struct {
 	// label keeps apart pairs graded by different rules: a request body's media
 	// type is not graded as a response's is.
 	label string
-	// direction, closed and stated keep apart places where one difference is graded
-	// differently.
+	// direction, ignored, closed and stated keep apart places where one difference is
+	// graded differently.
 	direction direction
+	ignored   bool
 	closed    [documents][leftoverKinds]direction
 	stated    [documents][leftoverKinds]bool
 }
@@ -367,7 +368,7 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	pair := refPair{source: pairKey(source, before, sourceView), target: pairKey(target, after, targetView), label: kind.label}
 	at := d.at
 	if d.Mode == ModeBreaking {
-		pair.direction = d.direction()
+		pair.direction, pair.ignored = d.direction(), d.at.ignored
 		for s := range documents {
 			for kind := range leftoverKinds {
 				pair.closed[s][kind] = d.closedWays(s, kind)

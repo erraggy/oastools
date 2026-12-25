@@ -96,7 +96,7 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 			// one that read it in a webhook request no longer finds it. A header
 			// that OAS 3 says is ignored as a parameter was never either.
 			severity := d.grade(unknown, SeverityError, SeverityWarning)
-			if d.sourceVersion != parser.OASVersion20 && sourceParam.In == parser.ParamInHeader && httputil.IsIgnoredHeaderParam(sourceParam.Name) {
+			if ignoredParameter(d.sourceVersion, sourceParam) {
 				severity = SeverityWarning
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), ChangeTypeRemoved, CategoryParameter,
@@ -109,7 +109,7 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 		sourceParam, exists := sourceMap[key]
 		if !exists {
 			severity := SeverityInfo
-			if targetParam.Required {
+			if targetParam.Required && !ignoredParameter(d.targetVersion, targetParam) {
 				severity = d.grade(narrowed, SeverityError, SeverityInfo)
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(targetParam)), ChangeTypeAdded, CategoryParameter,
@@ -122,8 +122,18 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 		}
 
 		// Compare parameter details
+		at := d.at
+		d.at.ignored = ignoredParameter(d.sourceVersion, sourceParam) && ignoredParameter(d.targetVersion, targetParam)
 		d.diffParameterUnified(sourceParam, targetParam, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), result)
+		d.at = at
 	}
+}
+
+// ignoredParameter reports whether a parameter describes nothing in a document of
+// the given version: OAS 3 says that a header parameter named Accept, Content-Type
+// or Authorization is ignored. OAS 2.0 has no such rule.
+func ignoredParameter(version parser.OASVersion, param *parser.Parameter) bool {
+	return version != parser.OASVersion20 && param.In == parser.ParamInHeader && httputil.IsIgnoredHeaderParam(param.Name)
 }
 
 // requestBodyRequired reports whether a request body is required, reading a $ref
@@ -437,6 +447,7 @@ func (d *Differ) diffParameterDefinitionUnified(source, target *parser.Parameter
 				SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
 		}
 	}
+	d.at.ignored = ignoredParameter(d.sourceVersion, source) && ignoredParameter(d.targetVersion, target)
 	d.diffParameterUnified(source, target, path, result)
 }
 

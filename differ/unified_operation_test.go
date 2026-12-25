@@ -673,3 +673,90 @@ paths:
 		})
 	}
 }
+
+// A header OAS 3 says SHALL be ignored describes nothing, so adding one as required,
+// making one required and changing its schema break no client either. OAS 2.0 has no
+// such rule, and any other header is graded as before.
+func TestDiffIgnoredHeaderAddedOrChanged(t *testing.T) {
+	doc := func(version, root, parameters, headers string) string {
+		return version + `
+info: {title: T, version: "1"}
+` + root + `:
+  /a:
+    post:
+      parameters: [` + parameters + `]
+      responses:
+        "200":
+          description: ok
+          headers: {` + headers + `}
+`
+	}
+	const oas3, oas2 = `openapi: 3.1.0`, `swagger: "2.0"`
+	const parameter, header = "parameters", "headers"
+	for _, tt := range []struct {
+		name, version, root, where string
+		before, after              string
+		want                       []string
+	}{
+		{"a required Accept added", oas3, "paths", parameter, ``, `{name: Accept, in: header, required: true, schema: {type: string}}`,
+			[]string{"info added document.paths./a.post.parameters[Accept:header]"}},
+		{"Accept made required", oas3, "paths", parameter, `{name: accept, in: header, schema: {type: string}}`, `{name: Accept, in: header, required: true, schema: {type: string}}`,
+			[]string{"info modified document.paths./a.post.parameters[accept:header].required"}},
+		{"a value removed from Authorization", oas3, "paths", parameter, `{name: Authorization, in: header, schema: {enum: [a, b]}}`, `{name: Authorization, in: header, schema: {enum: [a]}}`,
+			[]string{"info removed document.paths./a.post.parameters[Authorization:header].schema.enum"}},
+		{"another required header added", oas3, "paths", parameter, ``, `{name: X-Opt, in: header, required: true, schema: {type: string}}`,
+			[]string{"error added document.paths./a.post.parameters[X-Opt:header]"}},
+		{"another header made required", oas3, "paths", parameter, `{name: X-Opt, in: header, schema: {type: string}}`, `{name: X-Opt, in: header, required: true, schema: {type: string}}`,
+			[]string{"error modified document.paths./a.post.parameters[X-Opt:header].required"}},
+		{"a required query parameter named Accept added", oas3, "paths", parameter, ``, `{name: Accept, in: query, required: true, schema: {type: string}}`,
+			[]string{"error added document.paths./a.post.parameters[Accept:query]"}},
+		{"a required Accept added in OAS 2.0", oas2, "paths", parameter, ``, `{name: Accept, in: header, required: true, type: string}`,
+			[]string{"error added document.paths./a.post.parameters[Accept:header]"}},
+		{"Accept made required in OAS 2.0", oas2, "paths", parameter, `{name: Accept, in: header, type: string}`, `{name: Accept, in: header, required: true, type: string}`,
+			[]string{"error modified document.paths./a.post.parameters[Accept:header].required"}},
+
+		{"a required Content-Type added to a webhook response", oas3, "webhooks", header, ``, `Content-Type: {required: true, schema: {type: string}}`,
+			[]string{"info added document.webhooks./a.post.responses[200].headers.Content-Type"}},
+		{"Content-Type made required in a webhook response", oas3, "webhooks", header, `content-type: {schema: {type: string}}`, `Content-Type: {required: true, schema: {type: string}}`,
+			[]string{"info modified document.webhooks./a.post.responses[200].headers.content-type.required"}},
+		{"a value added to Content-Type in a response", oas3, "paths", header, `Content-Type: {schema: {enum: [a]}}`, `Content-Type: {schema: {enum: [a, b]}}`,
+			[]string{"info added document.paths./a.post.responses[200].headers.Content-Type.schema.enum"}},
+		{"another required header added to a webhook response", oas3, "webhooks", header, ``, `X-A: {required: true, schema: {type: string}}`,
+			[]string{"error added document.webhooks./a.post.responses[200].headers.X-A"}},
+		{"another header made required in a webhook response", oas3, "webhooks", header, `X-A: {schema: {type: string}}`, `X-A: {required: true, schema: {type: string}}`,
+			[]string{"error modified document.webhooks./a.post.responses[200].headers.X-A.required"}},
+		{"a value added to another header in a response", oas3, "paths", header, `X-A: {schema: {enum: [a]}}`, `X-A: {schema: {enum: [a, b]}}`,
+			[]string{"error added document.paths./a.post.responses[200].headers.X-A.schema.enum"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			build := func(entry string) string {
+				if tt.where == parameter {
+					return doc(tt.version, tt.root, entry, "")
+				}
+				return doc(tt.version, tt.root, "", entry)
+			}
+			assert.Equal(t, tt.want, gradedSummaries(diffCaseSpecs(t, build(tt.before), build(tt.after))))
+		})
+	}
+
+	reusable := func(name, required string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters: [{$ref: "#/components/parameters/P"}]
+      responses: {"200": {description: ok}}
+components:
+  parameters:
+    P: {name: ` + name + `, in: header, required: ` + required + `, schema: {type: string}}
+`
+	}
+	for name, want := range map[string]string{"Accept": "info", "X-Opt": "error"} {
+		t.Run("a reusable "+name+" made required", func(t *testing.T) {
+			result := diffCaseSpecs(t, reusable(name, "false"), reusable(name, "true"))
+			assert.Equal(t, []string{want + " modified document.components.parameters.P.required"}, gradedSummaries(result))
+		})
+	}
+}

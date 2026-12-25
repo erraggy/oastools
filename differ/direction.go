@@ -198,6 +198,9 @@ type position struct {
 	negated  bool
 	underNot bool // where any `not` was passed, an even number of them too
 	mixed    bool // where the effect of a change can be either, as under `if`
+	// ignored says that the place is in a header OAS 3 says is ignored, so that no
+	// change there breaks a client.
+	ignored bool
 
 	scopes [documents][leftoverKinds]scope
 	// whole is the outermost schema of each document that applies to the value the
@@ -451,7 +454,7 @@ func (at position) referred(x direction) direction {
 // grade returns the severity of a change with the given effect where the
 // comparison stands: breaking if it breaks a client there, and harmless if not.
 func (d *Differ) grade(e effect, breaking, harmless Severity) Severity {
-	if e == 0 || d.Mode != ModeBreaking || !d.direction().breaks(e) {
+	if e == 0 || d.Mode != ModeBreaking || d.at.ignored || !d.direction().breaks(e) {
 		return harmless
 	}
 	return breaking
@@ -460,7 +463,7 @@ func (d *Differ) grade(e effect, breaking, harmless Severity) Severity {
 // gradeWhere returns the severity of a change that breaks a client wherever the
 // values travel in one of the given ways.
 func (d *Differ) gradeWhere(breaking direction) Severity {
-	if d.Mode == ModeBreaking && d.direction()&breaking != 0 {
+	if d.Mode == ModeBreaking && !d.at.ignored && d.direction()&breaking != 0 {
 		return SeverityError
 	}
 	return SeverityWarning
@@ -486,7 +489,7 @@ func (i impact) with(other impact) impact {
 
 // gradeImpact is [Differ.grade] for an impact.
 func (d *Differ) gradeImpact(change impact, harmless Severity) Severity {
-	if change.closed.breaks(change.inClosed) {
+	if !d.at.ignored && change.closed.breaks(change.inClosed) {
 		return SeverityError
 	}
 	return d.grade(change.effect, SeverityError, harmless)

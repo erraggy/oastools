@@ -169,7 +169,7 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 			// one that sent it in answer to a webhook is no longer heard. A
 			// Content-Type entry, which OAS 3 says is ignored, described nothing.
 			severity := d.grade(unknown, SeverityError, SeverityWarning)
-			if d.sourceVersion != parser.OASVersion20 && httputil.IsIgnoredHeaderField(entry.name) {
+			if ignoredHeader(d.sourceVersion, entry.name) {
 				severity = SeverityWarning
 			}
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, entry.name), ChangeTypeRemoved, CategoryResponse,
@@ -182,7 +182,7 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
 			severity := SeverityInfo
-			if headerRequired(d.targetRefs.headers, targetEntry.value) {
+			if headerRequired(d.targetRefs.headers, targetEntry.value) && !ignoredHeader(d.targetVersion, targetEntry.name) {
 				severity = d.grade(narrowed, SeverityError, SeverityInfo)
 			}
 			d.addChange(result, fmt.Sprintf("%s.headers.%s", path, targetEntry.name), ChangeTypeAdded, CategoryResponse,
@@ -191,8 +191,18 @@ func (d *Differ) diffResponseHeadersUnified(source, target map[string]*parser.He
 		}
 
 		// Compare header details
+		at := d.at
+		d.at.ignored = ignoredHeader(d.sourceVersion, sourceEntry.name) && ignoredHeader(d.targetVersion, targetEntry.name)
 		d.diffHeaderUnified(sourceEntry.value, targetEntry.value, fmt.Sprintf("%s.headers.%s", path, sourceEntry.name), result)
+		d.at = at
 	}
+}
+
+// ignoredHeader reports whether a response header of the given name describes
+// nothing in a document of the given version: OAS 3 says that a Content-Type entry
+// is ignored. OAS 2.0 has no such rule.
+func ignoredHeader(version parser.OASVersion, name string) bool {
+	return version != parser.OASVersion20 && httputil.IsIgnoredHeaderField(name)
 }
 
 // diffResponseSchemaUnified compares the schema of a response body: a media
