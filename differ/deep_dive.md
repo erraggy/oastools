@@ -699,6 +699,15 @@ components:
           enum: [open, closed, archived]   # archived is new
 ```
 
+A `$ref` can also lead to a schema inside a component. It uses that schema by itself, so the `readOnly` beside it, or a `not` around it, takes nothing away. With this parameter `status` is sent too, and a value removed from it is an ERROR. Which schema inside `Order` is meant is not worked out, so the parameter counts for all of them:
+
+```yaml
+parameters:
+  - name: status
+    in: query
+    schema: {$ref: "#/components/schemas/Order/properties/status"}
+```
+
 #### Entries of oneOf
 
 A value has to match one entry of `oneOf` and no other, so an entry that shares a value with another one can refuse it. An entry is graded as in the table where it is known to share none with the others. Two entries are known to where:

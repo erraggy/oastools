@@ -144,6 +144,9 @@ const (
 	// namedSchemas stands for every component schema holding an $id or an anchor.
 	// A reference that names no component may lead to any of them.
 	namedSchemas
+	// insideSchema stands for the schemas inside a component schema, any of which a
+	// reference may lead to. Its uses are those of such a schema by itself.
+	insideSchema
 )
 
 // componentKey names one reusable definition.
@@ -179,6 +182,7 @@ type position struct {
 	reversed bool
 	hidden   direction // the ways a readOnly or writeOnly property is not used
 	negated  bool
+	underNot bool // where any `not` was passed, an even number of them too
 	mixed    bool // where the effect of a change can be either, as under `if`
 
 	scopes [documents][leftoverKinds]scope
@@ -248,8 +252,21 @@ func (d *Differ) direction() direction {
 	if x == 0 {
 		x = eitherWay
 	}
-	uses := d.documentUses()
-	return d.at.steps(x) | d.at.referred((uses[inSource].anywhere | uses[inTarget].anywhere).values())
+	return d.at.steps(x) | d.at.referred((d.referredWays(inSource) | d.referredWays(inTarget)).values())
+}
+
+// referredWays returns the ways one document uses a place that may be the one d.at
+// is in, by a reference that leads there and not to the component around it.
+func (d *Differ) referredWays(s side) direction {
+	uses := &d.documentUses()[s]
+	inside := componentKey{insideSchema, d.at.component.name}
+	switch {
+	case d.at.component.kind != schemaComponent:
+		return uses.anywhere
+	case d.componentDirection() == 0:
+		return uses.anywhere | uses.idle[inside]
+	}
+	return uses.anywhere | uses.reached[inside]
 }
 
 func (d *Differ) documentUses() *[documents]documentUses {
@@ -285,7 +302,7 @@ func (d *Differ) closedWays(s side, kind leftoverKind) direction {
 			x = uses.idle[d.at.component]
 		}
 	}
-	return d.at.steps(x.closed(kind)) | d.at.referred(uses.anywhere.closed(kind))
+	return d.at.steps(x.closed(kind)) | d.at.referred(d.referredWays(s).closed(kind))
 }
 
 // steps applies to x the steps taken from the start of p.
@@ -308,8 +325,14 @@ func (at position) turned(x direction) direction {
 }
 
 // referred returns the direction here of the values that travel in x where a
-// reference leads to this very place or to one around it.
-func (at position) referred(x direction) direction { return x | at.turned(x) }
+// reference leads to this very place or to one around it. Which of the `not`s
+// passed stand inside that place is not known.
+func (at position) referred(x direction) direction {
+	if at.underNot || at.mixed {
+		x |= x.negated()
+	}
+	return x
+}
 
 // grade returns the severity of a change with the given effect where the
 // comparison stands: breaking if it breaks a client there, and harmless if not.
@@ -465,8 +488,25 @@ func (w *useWalk) component(use componentUse) {
 			if holdsSchemaName(schema, make(map[*parser.Schema]bool)) {
 				w.instance(name, use.in)
 			}
+			if holdsSchemaNameInside(schema, make(map[*parser.Schema]bool)) {
+				w.reach(componentKey{insideSchema, name}, use.in)
+			}
 		}
+	case insideSchema:
+		w.inside(w.doc.schemas[name], use.in, make(map[*parser.Schema]bool))
 	}
+}
+
+// inside reads each schema written inside another as one used by itself.
+func (w *useWalk) inside(schema *parser.Schema, in direction, seen map[*parser.Schema]bool) {
+	if schema == nil || seen[schema] {
+		return
+	}
+	seen[schema] = true
+	eachSubschema(schema, func(child *parser.Schema, _ keyword) {
+		w.schema(child, in, true)
+		w.inside(child, in, seen)
+	})
 }
 
 // reach records that a component is used in the given directions.
@@ -745,19 +785,9 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 	}
 	inPlace := in.inPlace(schema)
 	if schema.Ref != "" {
-		name, ok := componentNamed(w.doc.schemas, schema.Ref, w.doc.schemaPrefix)
-		switch {
-		case !ok:
+		if !w.reachSchema(schema.Ref, inPlace, instance) {
 			w.reachNamed(schema.Ref, inPlace)
 			w.reachPlace(schema.Ref, w.doc.schemaPrefix, inPlace&^placedDirection(schema.Ref))
-		case instance:
-			w.instance(name, inPlace)
-		default:
-			w.reach(componentKey{schemaComponent, name}, inPlace)
-		}
-		if _, _, whole := pathutil.LookupComponent(w.doc.schemas, schema.Ref, w.doc.schemaPrefix); ok && !whole {
-			// What is around the place inside it is not what is around the component.
-			w.anywhere |= inPlace &^ everyWay
 		}
 	}
 	if schema.DynamicRef != "" {
@@ -802,6 +832,24 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 			w.schema(child, in.values(), true)
 		}
 	})
+}
+
+// reachSchema records a use of the component schema a reference names, or of the one
+// holding the place it names. It reports false for a reference to neither.
+func (w *useWalk) reachSchema(ref string, in direction, instance bool) bool {
+	name, ok := componentNamed(w.doc.schemas, ref, w.doc.schemaPrefix)
+	if !ok {
+		return false
+	}
+	if instance {
+		w.instance(name, in)
+	} else {
+		w.reach(componentKey{schemaComponent, name}, in)
+	}
+	if _, _, whole := pathutil.LookupComponent(w.doc.schemas, ref, w.doc.schemaPrefix); !whole {
+		w.reach(componentKey{insideSchema, name}, in)
+	}
+	return true
 }
 
 // sharesValues returns the entries of a schema's oneOf that may accept a value
@@ -868,8 +916,8 @@ func (w *useWalk) mapping(discriminator *parser.Discriminator, in direction) {
 	named := func(value string) {
 		if _, ok := w.doc.schemas[value]; ok {
 			w.instance(value, in)
-		} else if name, ok := componentNamed(w.doc.schemas, value, w.doc.schemaPrefix); ok {
-			w.instance(name, in)
+		} else {
+			w.reachSchema(value, in, true)
 		}
 	}
 	for _, value := range discriminator.Mapping {
@@ -903,12 +951,18 @@ func holdsSchemaName(schema *parser.Schema, seen map[*parser.Schema]bool) bool {
 		return false
 	}
 	seen[schema] = true
-	found := schema.ID != "" || schema.Anchor != "" || schema.DynamicAnchor != ""
-	if !found {
-		eachSubschema(schema, func(child *parser.Schema, _ keyword) {
-			found = found || holdsSchemaName(child, seen)
-		})
+	return schema.ID != "" || schema.Anchor != "" || schema.DynamicAnchor != "" || holdsSchemaNameInside(schema, seen)
+}
+
+// holdsSchemaNameInside is holdsSchemaName for the schemas inside one.
+func holdsSchemaNameInside(schema *parser.Schema, seen map[*parser.Schema]bool) bool {
+	if schema == nil {
+		return false
 	}
+	found := false
+	eachSubschema(schema, func(child *parser.Schema, _ keyword) {
+		found = found || holdsSchemaName(child, seen)
+	})
 	return found
 }
 

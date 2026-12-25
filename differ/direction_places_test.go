@@ -1,10 +1,17 @@
 package differ
 
 import (
+	"os"
+	"os/exec"
+	"runtime"
+	"runtime/debug"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // A reference can lead to a place inside paths, webhooks or another component.
@@ -107,6 +114,9 @@ paths:
 	}
 	assert.Equal(t, []string{"error added document.paths./a.get.responses[200].content.a/b.schema.not.enum"},
 		gradedSummaries(diffCaseSpecs(t, doc(`{enum: [a]}`), doc(`{enum: [a, b]}`))))
+	// Below the place it is under one not, and under two for the response around it.
+	assert.Equal(t, []string{"error removed document.paths./a.get.responses[200].content.a/b.schema.not.not.enum"},
+		gradedSummaries(diffCaseSpecs(t, doc(`{not: {enum: [a, b]}}`), doc(`{not: {enum: [a]}}`))))
 }
 
 func TestPlacedDirection(t *testing.T) {
@@ -160,6 +170,179 @@ func TestDiffUnevaluatedAroundPlaces(t *testing.T) {
 	}
 }
 
+// A reference can lead to a place inside a component, which it uses as a schema of
+// its own: readOnly and a not around the place take nothing from that use.
+func TestDiffDirectionInsideComponents(t *testing.T) {
+	const s = `{$ref: "#/components/schemas/S"}`
+	for _, tt := range []struct {
+		name, holder string // H, which responses use and the reference leads into
+		ref          string
+		want         direction
+	}{
+		{"a readOnly property", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#/components/schemas/H/properties/p"`, eitherWay},
+		{"the same, percent-encoded", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#%2Fcomponents%2Fschemas%2FH%2Fproperties%2Fp"`, eitherWay},
+		{"below a readOnly property", `{properties: {p: {readOnly: true, items: {items: ` + s + `}}}}`, `$ref: "#/components/schemas/H/properties/p/items"`, eitherWay},
+		{"a readOnly property of a readOnly one", `{properties: {p: {readOnly: true, properties: {q: {readOnly: true, allOf: [` + s + `]}}}}}`, `$ref: "#/components/schemas/H/properties/p/properties/q"`, eitherWay},
+		{"a mapping", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `discriminator: {propertyName: k, mapping: {k: "#/components/schemas/H/properties/p"}}`, eitherWay},
+		{"an anchor on a readOnly property", `{properties: {p: {$anchor: here, readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#here"`, eitherWay},
+		{"an anchor on the component", `{$anchor: here, properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#here"`, received},
+		{"the component", `{properties: {p: {readOnly: true, allOf: [` + s + `]}}}`, `$ref: "#/components/schemas/H"`, received},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assertDirection(t, tt.want, func(schema string) string {
+				return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /get:
+    get:
+      responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "#/components/schemas/H"}}}}}
+  /post:
+    post:
+      requestBody: {content: {a/b: {schema: {` + tt.ref + `}}}}
+      responses: {"204": {description: ok}}
+components:
+  schemas:
+    H: ` + tt.holder + `
+    S: ` + schema + "\n"
+			})
+		})
+	}
+
+	// H is received here, and so is what is referred to inside it.
+	for holder, want := range map[string]direction{`{not: ` + s + `}`: eitherWay, `{not: {not: ` + s + `}}`: eitherWay, `{items: ` + s + `, not: {}}`: received} {
+		assertDirection(t, want, func(schema string) string {
+			return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /get:
+    get:
+      responses: {"200": {description: ok, content: {a/b: {schema: {$ref: "#/components/schemas/H"}}, c/d: {schema: {$ref: "#/components/schemas/H/not"}}}}}
+components:
+  schemas:
+    H: ` + holder + `
+    S: ` + schema + "\n"
+		})
+	}
+}
+
+// The place itself is graded with the references to it, and the other components
+// without them.
+func TestDiffReferredInsideComponents(t *testing.T) {
+	const one, two = `{enum: [a]}`, `{enum: [a, b]}`
+	for _, tt := range []struct {
+		name string
+		// holder is the component H with the enum left out, which operations use the
+		// first way, and refer to by the pointer the second way.
+		holder, whole, pointer, inside, path string
+		added, removed                       string
+	}{
+		{"a readOnly property in a request", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "received", "/properties/p", "sent", ".properties.p.allOf[0].enum", "error", "error"},
+		{"a writeOnly property in a response", `{properties: {p: {writeOnly: true, allOf: [ENUM]}}}`, "sent", "/properties/p", "received", ".properties.p.allOf[0].enum", "error", "error"},
+		{"a readOnly property in a response", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "received", "/properties/p", "received", ".properties.p.allOf[0].enum", "error", "info"},
+		{"a readOnly property of a component nothing else uses", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "", "/properties/p", "sent", ".properties.p.allOf[0].enum", "info", "error"},
+		{"a readOnly property, from a component nothing uses", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "", "/properties/p", "unused", ".properties.p.allOf[0].enum", "error", "error"},
+		{"under a not", `{not: ENUM}`, "sent", "/not", "sent", ".not.enum", "error", "error"},
+		{"under a not, in a response", `{not: ENUM}`, "received", "/not", "received", ".not.enum", "error", "error"},
+		{"under two nots", `{not: {not: ENUM}}`, "sent", "/not", "sent", ".not.not.enum", "error", "error"},
+		{"an if of a readOnly property", `{properties: {p: {readOnly: true, if: ENUM, then: {maxLength: 1}}}}`, "sent", "/properties/p", "sent", ".properties.p.if.enum", "error", "error"},
+		{"in the component", `{properties: {p: {readOnly: true, allOf: [ENUM]}}}`, "received", "", "sent", ".properties.p.allOf[0].enum", "error", "info"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			use := func(way, path, ref string) string {
+				content := `content: {a/b: {schema: {$ref: "#/components/schemas/H` + ref + `"}}}`
+				switch way {
+				case "sent":
+					return path + `: {post: {requestBody: {` + content + `}, responses: {"204": {description: ok}}}}`
+				case "received":
+					return path + `: {get: {responses: {"200": {description: ok, ` + content + `}}}}`
+				}
+				return path + `: {get: {responses: {"204": {description: ok}}}}`
+			}
+			doc := func(enum string) string {
+				return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  ` + use(tt.whole, "/whole", "") + `
+  ` + use(tt.inside, "/inside", tt.pointer) + `
+components:
+  schemas:
+    H: ` + strings.Replace(tt.holder, "ENUM", enum, 1) + `
+    Unused: {$ref: "#/components/schemas/H` + tt.pointer + `"}
+`
+			}
+			const at = " document.components.schemas.H"
+			assert.Equal(t, []string{tt.added + " added" + at + tt.path}, gradedSummaries(diffCaseSpecs(t, doc(one), doc(two))))
+			assert.Equal(t, []string{tt.removed + " removed" + at + tt.path}, gradedSummaries(diffCaseSpecs(t, doc(two), doc(one))))
+		})
+	}
+}
+
+// A reference into a schema says nothing about a response of the same name.
+func TestDiffReferredInsideOneKind(t *testing.T) {
+	doc := func(enum string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/H/items"}}}}
+      responses: {"200": {$ref: "#/components/responses/H"}}
+components:
+  responses:
+    H: {description: ok, content: {a/b: {schema: {enum: ` + enum + `}}}}
+  schemas:
+    H: {items: {type: string}}
+`
+	}
+	assert.Equal(t, []string{"info removed document.components.responses.H.content.a/b.schema.enum"},
+		gradedSummaries(diffCaseSpecs(t, doc(`[a, b]`), doc(`[a]`))))
+}
+
+const aloneEnv = "OASTOOLS_TEST_ALONE"
+
+// alone runs the calling test again in a process of its own, where recursion without
+// end stops at a small stack or heap. It reports whether this is that process.
+func alone(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(aloneEnv) == "" {
+		self, err := os.Executable()
+		require.NoError(t, err)
+		cmd := exec.Command(self, "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), aloneEnv+"=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%.2000s", out)
+		assert.Contains(t, string(out), "--- PASS: "+t.Name())
+		return false
+	}
+	debug.SetMaxStack(1 << 20)
+	go func() {
+		for {
+			var memory runtime.MemStats
+			if runtime.ReadMemStats(&memory); memory.HeapAlloc > 256<<20 {
+				os.Exit(3)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	return true
+}
+
+// A schema built in Go can hold itself.
+func TestUsesInsideCyclicComponents(t *testing.T) {
+	if !alone(t) {
+		return
+	}
+	loop := &parser.Schema{Not: &parser.Schema{Ref: "#/components/schemas/S"}}
+	loop.Items = loop
+	item := &parser.PathItem{Get: &parser.Operation{Parameters: []*parser.Parameter{{Name: "p", In: "query", Schema: &parser.Schema{Ref: "#/components/schemas/H/not"}}}}}
+	doc := refDoc{paths: parser.Paths{"/a": item}, schemas: map[string]*parser.Schema{"H": loop, "S": {Type: "string"}}, schemaPrefix: "#/components/schemas/"}
+	assert.Equal(t, sent|sentNegated, componentUses(&doc)[componentKey{schemaComponent, "S"}])
+}
+
 // Which places are referred to does not depend on the order maps are read in.
 func TestDocumentUsesAreDeterministic(t *testing.T) {
 	parsed := parseCase(t, `
@@ -177,7 +360,8 @@ components:
 `)
 	doc := newRefDoc(parsed)
 	want := usesOf(&doc)
-	assert.Equal(t, received|sent|sent<<properties.shift(), want.anywhere)
+	assert.Equal(t, received|sent, want.anywhere)
+	assert.Equal(t, sent|sent<<properties.shift(), want.reached[componentKey{insideSchema, "A"}])
 	for range 50 {
 		assert.Equal(t, want, usesOf(&doc))
 	}

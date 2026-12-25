@@ -215,7 +215,7 @@ func (d *Differ) diffSchemaNotUnified(source, target *parser.Schema, path string
 
 	// What a schema accepts more of, its not refuses.
 	at := d.at
-	d.at.negated = !at.negated
+	d.at.negated, d.at.underNot = !at.negated, true
 	d.diffSchemaRecursiveUnified(source, target, notPath, visited, result)
 	d.at = at
 }
