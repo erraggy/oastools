@@ -210,6 +210,63 @@ func TestDiffReadOnlyAcrossVersions(t *testing.T) {
 	assert.Equal(t, "info", grade("3.1.0", "3.0.3"))
 }
 
+// A required entry both documents have for a readOnly property holds for a request in
+// the one that is OAS 3.1 or later alone, so a request without the property is refused
+// after the version is raised.
+func TestDiffReadOnlyRequiredInBothAcrossVersions(t *testing.T) {
+	const info, breaks = "info", "error"
+	const id = `{type: string, readOnly: true}`
+	const own = `{type: object, required: [id], properties: {id: ` + id + `}}`
+	for _, tt := range []struct {
+		name, schema, more string
+		raised, lowered    string // the grades in a request, and nothing where no change is reported
+	}{
+		{"in the schema", own, "", breaks, info},
+		{"by the schema a $ref names", `{type: object, required: [id], properties: {id: {$ref: "REF/Id"}}}`, `Id: ` + id, breaks, info},
+		{"in an entry beside the required one", `{allOf: [{required: [id]}, {$ref: "REF/Base"}]}`, `Base: {type: object, properties: {id: ` + id + `}}`, breaks, info},
+		{"under a not", `{not: ` + own + `}`, "", info, breaks},
+		// OAS 3.0 ignores readOnly beside a $ref, so the entry holds in both.
+		{"beside a $ref", `{type: object, required: [id], properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string}`, "", ""},
+		{"another property", `{type: object, required: [a], properties: {a: {}, id: ` + id + `}}`, "", "", ""},
+		{"a property nothing defines", `{type: object, required: [a]}`, "", "", ""},
+		{"writeOnly", `{type: object, required: [id], properties: {id: {type: string, writeOnly: true}}}`, "", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			graded := func(from, to string, uses ...string) string {
+				var found []string
+				for _, change := range diffCaseSpecs(t, versionDoc(from, tt.schema, tt.more, uses...), versionDoc(to, tt.schema, tt.more, uses...)).Changes {
+					if strings.Contains(change.Path, ".required[") {
+						assert.Equal(t, ChangeTypeModified, change.Type)
+						found = append(found, change.Severity.String())
+					}
+				}
+				return strings.Join(found, " ")
+			}
+			for _, newer := range []string{"3.1.0", "3.2.0"} {
+				for _, uses := range [][]string{{"sent"}, {"sent", "received"}} {
+					assert.Equal(t, tt.raised, graded("3.0.3", newer, uses...), "3.0.3 to %s, used %v", newer, uses)
+					assert.Equal(t, tt.lowered, graded(newer, "3.0.3", uses...), "%s to 3.0.3, used %v", newer, uses)
+				}
+				if tt.name != "under a not" { // OAS 2.0 has no not
+					assert.Equal(t, tt.raised, graded("2.0", newer, "sent"), "2.0 to %s", newer)
+					assert.Equal(t, tt.lowered, graded(newer, "2.0", "sent"), "%s to 2.0", newer)
+				}
+				assert.Empty(t, graded("3.0.3", newer, "received"), "3.0.3 to %s in a response", newer)
+			}
+			assert.Empty(t, graded("2.0", "3.0.3", "sent"))
+			assert.Empty(t, graded("3.1.0", "3.2.0", "sent"))
+		})
+	}
+}
+
+// A required entry whose property one document defines and the other does not is graded
+// with that property, once.
+func TestDiffReadOnlyRequiredInBothOfOneSidedProperty(t *testing.T) {
+	const with, without = `{type: object, required: [id], properties: {id: {type: string, readOnly: true}}}`, `{type: object, required: [id]}`
+	assert.Equal(t, []string{"error removed document.components.schemas.S.properties.id"},
+		gradedSummaries(diffCaseSpecs(t, versionDoc("3.0.3", with, "", "sent"), versionDoc("3.1.0", without, "", "sent"))))
+}
+
 // A component that only a readOnly property holds is received wherever its holder is
 // sent and received in OAS 3.0, and sent too from 3.1.
 func TestDiffReadOnlyComponentByVersion(t *testing.T) {

@@ -822,6 +822,19 @@ components:
           enum: [open, closed, archived]   # archived is new
 ```
 
+Each document goes by its own version, so raising one from 3.0 to 3.1 puts the `required` entry of a `readOnly` property into effect for requests. The request `{}` was accepted here and is refused now, so the entry is an ERROR in a request though neither document changed it. Lowering the version is an INFO:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+components:
+  schemas:
+    Order:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string, readOnly: true}
+```
+
 A `$ref` can also lead to a schema inside a component. It uses that schema by itself, so the `readOnly` beside it, or a `not` around it, takes nothing away. With this parameter `status` is sent in 3.0 too, and a value removed from it is an ERROR. Which schema inside `Order` is meant is not worked out, so the parameter counts for all of them:
 
 ```yaml
