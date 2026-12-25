@@ -939,6 +939,10 @@ func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
 	const base, sub = `{$ref: "#/components/schemas/Base"}`, `{$ref: "#/components/schemas/Sub"}`
 	const extends, own = `{allOf: [` + base + `, {properties: {s: {$ref: "#/components/schemas/S"}}}]}`, `{type: object, discriminator: {propertyName: k}}`
 	const wrap = `{$ref: "#/components/schemas/Wrap"}`
+	// A base that defines the property its discriminator names, and one more.
+	const fields = `{type: object, required: [k], properties: {k: {type: string}, n: {type: string}}, discriminator: {propertyName: k}}`
+	const mid = `{$ref: "#/components/schemas/Mid"}`
+	const belowMid = `{allOf: [` + mid + `, {properties: {s: {$ref: "#/components/schemas/S"}}}]}`
 	for _, tt := range []struct {
 		name                string
 		in, base, sub, wrap string
@@ -960,6 +964,10 @@ func TestDiffDirectionThroughDiscriminatedBase(t *testing.T) {
 		{"a component with a second $ref that defines no property", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/Named"}]}`, eitherWay},
 		{"the same, through a third", wrap, own, extends, `{allOf: [` + base + `, {$ref: "#/components/schemas/NamedAgain"}]}`, eitherWay},
 		{"a wrapper of a wrapper", wrap, own, extends, `{allOf: [{$ref: "#/components/schemas/Wrapped"}], maxProperties: 9}`, eitherWay},
+		{"a component that says additionalProperties: {}", wrap, own, extends, `{allOf: [` + base + `], additionalProperties: {}}`, eitherWay},
+		{"a component that adds nothing to a base with properties", wrap, fields, extends, `{allOf: [` + base + `], minProperties: 1}`, eitherWay},
+		{"a wrapper of a subtype, for what extends that", wrap, own, belowMid, `{allOf: [` + mid + `], minProperties: 1}`, eitherWay},
+		{"a subtype of a base with properties", wrap, fields, extends, `{allOf: [` + base + `, {properties: {bark: {type: boolean}}}]}`, received},
 		{"a subtype", wrap, own, extends, `{allOf: [` + base + `, {type: object, properties: {bark: {type: boolean}}}]}`, received},
 		{"a subtype with its property beside the allOf", wrap, own, extends, `{allOf: [` + base + `], properties: {bark: {type: boolean}}}`, received},
 		{"a subtype with its property one allOf down", wrap, own, extends, `{allOf: [` + base + `, {allOf: [{properties: {bark: {type: boolean}}}]}]}`, received},
@@ -989,6 +997,7 @@ components:
     Sub: ` + tt.sub + `
     Wrap: ` + tt.wrap + `
     Wrapped: {allOf: [` + base + `], minProperties: 1}
+    Mid: {allOf: [` + base + `, {properties: {m: {type: string}}}]}
     Named: {title: t}
     NamedAgain: {allOf: [{$ref: "#/components/schemas/Named"}], required: [k]}
     Fields: {properties: {bark: {type: boolean}}}
@@ -1005,6 +1014,37 @@ components:
 				want = sent
 			}
 			assertDirection(t, want, doc(sub, tt.in))
+		})
+	}
+}
+
+// A keyword beside a $ref applies from OAS 3.1, so a property written there makes a
+// subtype only from then on.
+func TestDiffDirectionThroughRefWithPropertyBeside(t *testing.T) {
+	for _, tt := range []struct {
+		version string
+		want    direction
+	}{
+		{"3.0.3", eitherWay},
+		{"3.1.0", received},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			assertDirection(t, tt.want, func(schema string) string {
+				return `
+openapi: ` + tt.version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/Dog"}}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Cat"}}}}}
+components:
+  schemas:
+    Pet: {type: object, discriminator: {propertyName: k}}
+    Cat: {allOf: [{$ref: "#/components/schemas/Pet"}, {properties: {s: {$ref: "#/components/schemas/S"}}}]}
+    Dog: {$ref: "#/components/schemas/Pet", properties: {bark: {type: boolean}}}
+    S: ` + schema + "\n"
+			})
 		})
 	}
 }
