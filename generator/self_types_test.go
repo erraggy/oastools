@@ -134,6 +134,11 @@ var selfTypeCases = []struct {
     a/b: {type: object, properties: {id: {type: integer}}}
     A/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
 `},
+	{name: "required property, type named by the end of its reference", schemas: `
+    a1b: {type: object, properties: {id: {type: integer}}}
+    a/b: {$ref: '#/components/schemas/a1b'}
+    A1b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
+`},
 	{name: "required property, name escaped in its reference, no skipped schema", schemas: `
     a/b: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/a~1b'}}}
     c~d: {type: object, required: [x], properties: {x: {$ref: '#/components/schemas/c~0d'}}}
