@@ -800,3 +800,89 @@ components:
 		assert.NotZero(t, ignored, accept)
 	}
 }
+
+// The mark of a header OAS 3 says is ignored holds for that header only: what is
+// compared after it in the operation is graded as it is without one.
+func TestDiffIgnoredHeaderMarkEndsWithTheHeader(t *testing.T) {
+	doc := func(sent, received string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters:
+        - {name: Accept, in: header, schema: {type: string}}
+      requestBody: {content: {application/json: {schema: {type: string, enum: ` + sent + `}}}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            Content-Type: {schema: {type: string}}
+            X-Kind: {schema: {type: string, enum: ` + received + `}}
+          content: {application/json: {schema: {type: string, enum: ` + received + `}}}
+`
+	}
+	source, target := parseCase(t, doc(`[a, b]`, `[a]`)), parseCase(t, doc(`[a]`, `[a, b]`))
+	d := New()
+	d.Mode = ModeBreaking
+	for range 50 {
+		result, err := d.DiffParsed(source, target)
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{
+			"error removed document.paths./a.post.requestBody.content.application/json.schema.enum",
+			"error added document.paths./a.post.responses[200].content.application/json.schema.enum",
+			"error added document.paths./a.post.responses[200].headers.X-Kind.schema.enum",
+		}, gradedSummaries(result))
+	}
+}
+
+// OAS 2.0 ignores no header, so a header that only one of two documents ignores is
+// graded as any other is, whichever of the two is the 2.0 one.
+func TestDiffHeaderIgnoredByOneDocumentOnly(t *testing.T) {
+	older := func(required string) string {
+		return `
+swagger: "2.0"
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: Accept, in: header, required: ` + required + `, type: string}
+        - {$ref: "#/parameters/Auth"}
+      responses:
+        "200":
+          description: ok
+          headers:
+            Content-Type: {type: string}
+parameters:
+  Auth: {name: Authorization, in: header, required: ` + required + `, type: string}
+`
+	}
+	newer := func(required string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: Accept, in: header, required: ` + required + `, schema: {type: string}}
+        - {$ref: "#/components/parameters/Auth"}
+      responses:
+        "200":
+          description: ok
+          headers:
+            Content-Type: {schema: {type: string}}
+components:
+  parameters:
+    Auth: {name: Authorization, in: header, required: ` + required + `, schema: {type: string}}
+`
+	}
+	for _, pair := range [][2]string{{older("false"), newer("true")}, {newer("false"), older("true")}} {
+		graded := gradedSummaries(diffCaseSpecs(t, pair[0], pair[1]))
+		assert.Contains(t, graded, "error modified document.paths./a.get.parameters[Accept:header].required")
+		assert.Contains(t, graded, "error modified document.paths./a.get.parameters[Authorization:header].required")
+		assert.Contains(t, graded, "error modified document.paths./a.get.responses[200].headers.Content-Type.type")
+	}
+}

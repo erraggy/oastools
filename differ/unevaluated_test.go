@@ -717,6 +717,9 @@ func TestDiffOneSidedNamedBesideUses(t *testing.T) {
 		{"a required entry beside a place inside it", `{allOf: [{$ref: "#/components/schemas/Base/properties/a"}, {required: [b]}], properties: {own: {}}}`, "", true, false},
 		// The reference may lead to Base, so what is written beside it counts.
 		{"a required entry beside a reference that is not followed", `{allOf: [{$ref: "other.yaml#/X"}, {required: [b]}]}`, "", true, true},
+		{"a required entry in a component beside a reference that is not followed", `{allOf: [{$ref: "other.yaml#/X"}, ` + middle + `]}`, `    Middle: {required: [b]}`, true, true},
+		{"a required entry inside a component beside a reference that is not followed", `{allOf: [{$ref: "other.yaml#/X"}, {$ref: "#/components/schemas/Middle/allOf/0"}]}`,
+			`    Middle: {allOf: [{required: [b]}]}`, true, true},
 		// Nothing uses User, so Base counts as sent and received.
 		{"a required entry beside its use by a component nothing uses", `{type: object}`, `    User: {allOf: [` + base + `, {required: [b]}]}`, true, true},
 		{"a reference that is not followed alone", `{properties: {p: {allOf: [{$ref: "other.yaml#/X"}]}}}`, `    User: {allOf: [` + base + `]}`, false, true},
@@ -821,6 +824,55 @@ components:
 			}, gradedSummaries(diffCaseSpecs(t, doc("Old"), doc("New"))))
 		})
 	}
+}
+
+// An if applies its schema to the value the schema around it describes, so what
+// stands around the if is said of a component the if uses.
+func TestDiffOneSidedNamedAroundAnIf(t *testing.T) {
+	doc := func(around, properties string) string {
+		return useDoc(`{if: {$ref: "#/components/schemas/Base"}, then: {maxProperties: 9}`+around+`}`, "sent") + `    Base: {properties: ` + properties + `}
+`
+	}
+	for around, want := range map[string]string{``: "info", `, required: [b]`: "error"} {
+		result := diffCaseSpecs(t, doc(around, `{a: {}}`), doc(around, `{a: {}, b: {type: string}}`))
+		assert.Equal(t, []string{want + " added document.components.schemas.Base.properties.b"}, gradedSummaries(result), around)
+	}
+}
+
+// What is said beside a use of a component schema is not said of a reusable
+// parameter of the same name.
+func TestDiffOneSidedNamedBesideUsesOfOneKind(t *testing.T) {
+	doc := func(properties string) string {
+		return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters: [{$ref: "#/components/parameters/Base"}]
+      requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/User"}}}}
+      responses: {"204": {description: ok}}
+components:
+  parameters:
+    Base: {name: q, in: query, schema: {type: object, properties: ` + properties + `}}
+  schemas:
+    Base: {type: object, properties: {a: {type: object}}}
+    User: {allOf: [{$ref: "#/components/schemas/Base"}, {$ref: "#/components/schemas/Base/properties/a"}, {required: [b]}]}
+`
+	}
+	result := diffCaseSpecs(t, doc(`{a: {}}`), doc(`{a: {}, b: {type: string}}`))
+	assert.Equal(t, []string{"info added document.components.parameters.Base.schema.properties.b"}, gradedSummaries(result))
+}
+
+// A reference into a component written with no value leads to no schema.
+func TestDiffReferenceIntoBlankComponent(t *testing.T) {
+	doc := func(properties string) string {
+		return useDoc(`{allOf: [{$ref: "#/components/schemas/Blank/properties/p"}, {properties: `+properties+`}]}`, "sent") + `    Blank:
+`
+	}
+	var result *DiffResult
+	require.NotPanics(t, func() { result = diffCaseSpecs(t, doc(`{a: {}}`), doc(`{a: {}, b: {type: string}}`)) })
+	assertGrade(t, careful, strings.TrimSuffix(strings.Join(gradedSummaries(result), "|"), " added document.components.schemas.S.allOf[1].properties.b"))
 }
 
 // What is said beside a use of a component is said of the value the component
