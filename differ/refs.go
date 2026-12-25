@@ -242,8 +242,10 @@ type refPair struct {
 	// label keeps apart pairs graded by different rules: a request body's media
 	// type is not graded as a response's is.
 	label string
-	// direction keeps apart places where one difference is graded differently.
+	// direction and closed keep apart places where one difference is graded
+	// differently.
 	direction direction
+	closed    [documents][leftoverKinds]direction
 }
 
 // refChange is one place where a $ref was changed, added or removed.
@@ -344,11 +346,19 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	// A side with annotations of its own is keyed by its place, and one without by
 	// its component, so that a pair of components is compared once.
 	pair := refPair{source: pairKey(source, before, sourceView), target: pairKey(target, after, targetView), label: kind.label}
+	at := d.at
 	if d.Mode == ModeBreaking {
 		pair.direction = d.direction()
+		for s := range documents {
+			for kind := range leftoverKinds {
+				pair.closed[s][kind] = d.closedWays(s, kind)
+				// A pair is compared once for all the schemas that stand around it.
+				at.scopes[s][kind].by = nil
+			}
+		}
 	}
 	d.refChanges = append(d.refChanges, refChange{path: path, from: from, to: to, label: kind.label, category: kind.category,
-		pair: pair, within: d.comparing, at: d.at,
+		pair: pair, within: d.comparing, at: at,
 		compare: func(path string) { compare(sourceView, targetView, path, result) }})
 	return both
 }

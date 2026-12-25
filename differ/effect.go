@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -131,27 +132,163 @@ func coversAll(general, other any) bool {
 	return (a.Enum == nil) == (b.Enum == nil) && rules.Equals(&otherRules)
 }
 
-// additionalEffect returns the effect of replacing one value of items,
-// additionalItems or additionalProperties by another. Where the keyword is absent
-// the unevaluated one beside it governs what it would have, so adding the keyword
-// can let through what that refused, and removing it the reverse.
-func additionalEffect(before, after, unevaluatedBefore, unevaluatedAfter any) effect {
-	change := acceptedEffect(before, after)
-	if before == nil && !coversAll(unevaluatedBefore, after) {
-		change |= widened
+// leftover is what a document asks of the properties or elements that nothing
+// names. rule is nil where that is nothing.
+type leftover struct {
+	rule any
+	// closed holds the ways in which a keyword governs them that is known only to
+	// refuse something.
+	closed direction
+}
+
+// ownRest returns the keyword of a schema that governs the properties, or the
+// elements, its other keywords do not name: additionalProperties, or items, which
+// for an OAS 2.0 tuple is additionalItems.
+func ownRest(schema *parser.Schema, kind leftoverKind) any {
+	if kind == properties {
+		return schema.AdditionalProperties
 	}
-	if after == nil && !coversAll(unevaluatedAfter, before) {
-		change |= narrowed
+	if _, isTuple := schema.Items.([]*parser.Schema); isTuple {
+		return schema.AdditionalItems
 	}
+	return schema.Items
+}
+
+// leftover returns what one document asks at d.at of what a schema there does not
+// name.
+func (d *Differ) leftover(s side, kind leftoverKind, schema *parser.Schema) leftover {
+	if rule := ownRest(schema, kind); rule != nil {
+		return leftover{rule: rule}
+	}
+	return d.unevaluated(s, kind)
+}
+
+// unevaluated returns what an unevaluatedProperties or unevaluatedItems of one
+// document, on the schema at d.at or around it, asks of what is left over there.
+func (d *Differ) unevaluated(s side, kind leftoverKind) leftover {
+	if by := d.at.scopes[s][kind].by; by != nil {
+		return leftover{rule: unevaluated(by, kind)}
+	}
+	return leftover{closed: d.closedWays(s, kind)}
+}
+
+// refuses returns the impact of a change with effect e where these leftovers are
+// to take every value the given schema accepts. Whatever is not known to is taken
+// to refuse some.
+func (l leftover) refuses(value any, e effect) impact {
+	if !coversAll(l.rule, value) {
+		return impact{effect: e}
+	}
+	if accepted(value) == acceptedNone {
+		return impact{}
+	}
+	return impact{closed: l.closed, inClosed: e}
+}
+
+// takeover returns the impact of replacing one value of a keyword that governs
+// what is left over by another. Where it is absent an unevaluated one does, so
+// adding the keyword can let through what that refused, and removing it the
+// reverse.
+func (d *Differ) takeover(kind leftoverKind, before, after any) impact {
+	var change impact
+	switch {
+	case before == nil:
+		change = d.unevaluated(inSource, kind).refuses(after, widened)
+	case after == nil:
+		change = d.unevaluated(inTarget, kind).refuses(before, narrowed)
+	}
+	change.effect |= acceptedEffect(before, after)
 	return change
 }
 
-// undefinedPropertyTakes reports that a schema whose properties leave out a name
-// is known to accept under it every value the given property schema accepts. What
-// it asks of such a value is in its patternProperties and then, unless one of them
-// matches, in additionalProperties or unevaluatedProperties. An entry of
-// patternProperties the defining schema holds too was asked of the value already.
-func undefinedPropertyTakes(schema *parser.Schema, name string, property *parser.Schema, defining *parser.Schema) bool {
+// entryAdded returns the impact of adding schemas that a value now has to satisfy
+// too. An unevaluated keyword does not apply to what they name, so where there is
+// one they can also let through what it refused.
+func (d *Differ) entryAdded(entries ...*parser.Schema) impact {
+	return d.entryImpact(inSource, narrowed, entries)
+}
+
+// entryRemoved returns the impact of removing such schemas.
+func (d *Differ) entryRemoved(entries ...*parser.Schema) impact {
+	return d.entryImpact(inTarget, widened, entries)
+}
+
+func (d *Differ) entryImpact(without side, change effect, entries []*parser.Schema) impact {
+	out := impact{effect: change}
+	if d.Mode != ModeBreaking {
+		return out
+	}
+	doc := &d.targetRefs
+	if without == inTarget {
+		doc = &d.sourceRefs
+	}
+	for kind := range leftoverKinds {
+		if !slices.ContainsFunc(entries, func(entry *parser.Schema) bool { return doc.names(entry, kind) }) {
+			continue
+		}
+		rest := d.unevaluated(without, kind)
+		if rest.rule != nil {
+			out.effect = narrowed | widened
+		}
+		out.closed |= rest.closed
+		out.inClosed = narrowed | widened
+	}
+	return out
+}
+
+// names reports whether a schema may say something about a property, or an
+// element, by its name or place, so that an unevaluated keyword around the schema
+// does not apply to it.
+func (r *refDoc) names(schema *parser.Schema, kind leftoverKind) bool {
+	return r.anyInPlace(schema, func(s *parser.Schema) bool {
+		if ownRest(s, kind) != nil || unevaluated(s, kind) != nil {
+			return true
+		}
+		if kind == items {
+			return s.Items != nil || len(s.PrefixItems) > 0 || s.Contains != nil
+		}
+		return len(s.Properties) > 0 || len(s.PatternProperties) > 0
+	})
+}
+
+// anyInPlace reports whether test holds for a schema or for one it applies to the
+// same value: those of allOf, anyOf, oneOf, if, then, else and dependentSchemas,
+// and what a $ref names. A reference that cannot be followed counts as one for
+// which it does.
+func (r *refDoc) anyInPlace(schema *parser.Schema, test func(*parser.Schema) bool) bool {
+	return r.anyUnseen(schema, test, make(map[*parser.Schema]bool))
+}
+
+func (r *refDoc) anyUnseen(schema *parser.Schema, test func(*parser.Schema) bool, seen map[*parser.Schema]bool) bool {
+	if schema == nil || seen[schema] {
+		return false
+	}
+	seen[schema] = true
+	if schema.DynamicRef != "" || test(schema) {
+		return true
+	}
+	if schema.Ref != "" {
+		_, target, ok := pathutil.LookupComponent(r.schemas, schema.Ref, r.schemaPrefix)
+		if !ok || r.anyUnseen(target, test, seen) {
+			return true
+		}
+	}
+	found := false
+	eachSubschema(schema, func(child *parser.Schema, under keyword) {
+		if under == inAllOf || under == inAlternative || under == inIf {
+			found = found || r.anyUnseen(child, test, seen)
+		}
+	})
+	return found
+}
+
+// undefinedRefuses returns the impact of a change with effect e that breaks where
+// a schema whose properties leave out a name refuses under it a value the given
+// property schema accepts. What it asks of such a value is in its patternProperties
+// and then, unless one of them matches, in additionalProperties or an
+// unevaluatedProperties. An entry of patternProperties the defining schema holds
+// too was asked of the value already.
+func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, property, defining *parser.Schema, e effect) impact {
 	matched := false
 	for pattern, rule := range schema.PatternProperties {
 		matches, known := plainPatternMatches(pattern, name)
@@ -160,15 +297,14 @@ func undefinedPropertyTakes(schema *parser.Schema, name string, property *parser
 		}
 		shared, isShared := defining.PatternProperties[pattern]
 		if !coversAll(rule, property) && (!isShared || !coversAll(rule, shared)) {
-			return false
+			return impact{effect: e}
 		}
 		matched = matched || matches
 	}
-	rest := schema.AdditionalProperties
-	if rest == nil {
-		rest = schema.UnevaluatedProperties
+	if matched {
+		return impact{}
 	}
-	return matched || coversAll(rest, property)
+	return d.leftover(s, properties, schema).refuses(property, e)
 }
 
 // plainPatternMatches reports whether a pattern of letters, digits, "_" and "-",
@@ -193,44 +329,40 @@ func plainPatternMatches(pattern, name string) (matches, known bool) {
 	return strings.Contains(name, text), true
 }
 
-// restOfItems returns what a schema asks of the elements after its prefixItems, or
-// after the last one of an OAS 2.0 tuple.
-func restOfItems(schema *parser.Schema) any {
-	_, isTuple := schema.Items.([]*parser.Schema)
-	switch {
-	case schema.Items != nil && !isTuple:
-		return schema.Items
-	case isTuple && schema.AdditionalItems != nil:
-		return schema.AdditionalItems
-	}
-	return schema.UnevaluatedItems
+// elementsAfter returns a function for what one document asks of the elements after
+// the tuple of a schema at d.at. Only a changed length has to know.
+func (d *Differ) elementsAfter(s side, schema *parser.Schema) func() leftover {
+	return func() leftover { return d.leftover(s, items, schema) }
 }
+
+func nothingAsked() leftover { return leftover{} }
 
 // elementRemoved grades the removal of tuple positions, given what the target asks
 // of the elements that stood there.
-func (d *Differ) elementRemoved(rest any, elements ...*parser.Schema) Severity {
+func (d *Differ) elementRemoved(rest leftover, elements ...*parser.Schema) Severity {
 	return d.elementSeverity(narrowed, SeverityWarning, rest, elements)
 }
 
 // elementAdded grades the addition of tuple positions, given what the source asked
 // of the elements that stand there.
-func (d *Differ) elementAdded(rest any, elements ...*parser.Schema) Severity {
+func (d *Differ) elementAdded(rest leftover, elements ...*parser.Schema) Severity {
 	return d.elementSeverity(widened, SeverityInfo, rest, elements)
 }
 
-func (d *Differ) elementSeverity(change effect, harmless Severity, rest any, elements []*parser.Schema) Severity {
-	if slices.ContainsFunc(elements, func(element *parser.Schema) bool { return !coversAll(rest, element) }) {
-		return d.grade(change, SeverityError, harmless)
+func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, elements []*parser.Schema) Severity {
+	severity := harmless
+	for _, element := range elements {
+		severity = graver(severity, d.gradeImpact(rest.refuses(element, change), harmless))
 	}
-	return harmless
+	return severity
 }
 
 // additionalSeverity grades a change to additionalProperties, additionalItems,
 // unevaluatedProperties or unevaluatedItems. One that only refuses more is
 // SeverityInfo where it is harmless.
-func (d *Differ) additionalSeverity(change effect, harmless Severity) Severity {
-	if change == narrowed {
+func (d *Differ) additionalSeverity(change impact, harmless Severity) Severity {
+	if change.effect == narrowed {
 		harmless = SeverityInfo
 	}
-	return d.grade(change, SeverityError, harmless)
+	return d.gradeImpact(change, harmless)
 }

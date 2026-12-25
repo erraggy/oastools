@@ -37,11 +37,22 @@ func (d *Differ) diffSchemasUnified(source, target map[string]*parser.Schema, pa
 func (d *Differ) diffSchemaUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	// Use recursive diffing with cycle detection
 	visited := newSchemaVisited()
-	d.diffSchemaRecursiveUnified(source, target, path, visited, result)
+	d.diffSchemaInPlaceUnified(source, target, path, visited, result)
 }
 
-// diffSchemaRecursiveUnified performs recursive schema comparison with cycle detection
+// diffSchemaRecursiveUnified compares the schemas of a value inside the one being
+// compared, such as a property, or of the same value under a `not`. What is around
+// them says nothing about what they leave over.
 func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+	scopes := d.at.scopes
+	d.at.scopes = ownPlace
+	d.diffSchemaInPlaceUnified(source, target, path, visited, result)
+	d.at.scopes = scopes
+}
+
+// diffSchemaInPlaceUnified performs recursive schema comparison with cycle
+// detection, for schemas that apply where d.at stands.
+func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	// Nil handling
 	if source == nil && target == nil {
 		return
@@ -56,6 +67,11 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 			d.grade(acceptedEffect(source, nil), SeverityError, SeverityInfo), source, nil, "schema removed")
 		return
 	}
+
+	around := d.at.scopes
+	defer func() { d.at.scopes = around }()
+	d.at.within(source, inSource)
+	d.at.within(target, inTarget)
 
 	// The string comparison is all that references spelled alike cost.
 	if source.Ref != target.Ref && !diffRefs(d, d.schemaRefs(), source, target, path, result, d.diffSchemaUnified) {
@@ -99,11 +115,11 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 	d.diffSchemaAdditionalPropertiesUnified(source, target, path, visited, result)
 	d.diffSchemaAdditionalItemsUnified(source, target, path, visited, result)
 	d.diffSchemaMapUnified(source.PatternProperties, target.PatternProperties, path,
-		"patternProperties", "patternProperty", grading{harmless: SeverityWarning}, grading{harmless: SeverityWarning}, visited, result)
+		"patternProperties", "patternProperty", always(SeverityWarning), always(SeverityWarning), d.diffSchemaRecursiveUnified, visited, result)
 	// A $defs entry constrains nothing until something refers to it, so it is
 	// graded as a reusable parameter or response is.
 	d.diffSchemaMapUnified(source.Defs, target.Defs, path,
-		"$defs", "$defs entry", grading{harmless: SeverityWarning}, grading{harmless: SeverityInfo}, visited, result)
+		"$defs", "$defs entry", always(SeverityWarning), always(SeverityInfo), d.diffSchemaInPlaceUnified, visited, result)
 
 	// Compare composition fields
 	d.diffSchemaAllOfUnified(source.AllOf, target.AllOf, path, visited, result)
@@ -373,10 +389,8 @@ func (d *Differ) propertyRemovedSeverity(name string, source, target *parser.Sch
 	if isPropertyRequired(name, source.Required) {
 		severity = d.grade(widened, SeverityError, SeverityWarning)
 	}
-	if !undefinedPropertyTakes(target, name, source.Properties[name], source) {
-		severity = graver(severity, d.grade(narrowed, SeverityError, SeverityWarning))
-	}
-	return severity
+	refused := d.undefinedRefuses(inTarget, target, name, source.Properties[name], source, narrowed)
+	return graver(severity, d.gradeImpact(refused, SeverityWarning))
 }
 
 // propertyAddedSeverity grades the definition of a property. A client that receives
@@ -391,10 +405,8 @@ func (d *Differ) propertyAddedSeverity(name string, source, target *parser.Schem
 	case isPropertyRequired(name, target.Required):
 		severity = d.grade(narrowed, SeverityWarning, SeverityInfo)
 	}
-	if !undefinedPropertyTakes(source, name, target.Properties[name], target) {
-		severity = graver(severity, d.grade(widened, SeverityError, SeverityInfo))
-	}
-	return severity
+	refused := d.undefinedRefuses(inSource, source, name, target.Properties[name], target, widened)
+	return graver(severity, d.gradeImpact(refused, SeverityInfo))
 }
 
 // diffSchemaTupleUnified compares two OAS 2.0 tuple-form values element by
@@ -408,7 +420,7 @@ func (d *Differ) propertyAddedSeverity(name string, source, target *parser.Schem
 // a single-document traversal and breaks a paired one: a tuple position is
 // meaningful, and a nil on one side alone would shift every later index. Nil
 // elements are reachable, since YAML decodes `- null` to one (#510).
-func (d *Differ) diffSchemaTupleUnified(source, target []*parser.Schema, sourceRest, targetRest any, fieldPath, fieldName string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaTupleUnified(source, target []*parser.Schema, sourceRest, targetRest func() leftover, fieldPath, fieldName string, visited *schemaVisited, result *DiffResult) {
 	maxLen := max(len(source), len(target))
 
 	for i := range maxLen {
@@ -416,10 +428,10 @@ func (d *Differ) diffSchemaTupleUnified(source, target []*parser.Schema, sourceR
 		switch {
 		case i >= len(source):
 			d.addChange(result, itemPath, ChangeTypeAdded, CategorySchema,
-				d.elementAdded(sourceRest, target[i]), nil, target[i], fmt.Sprintf("%s tuple element added", fieldName))
+				d.elementAdded(sourceRest(), target[i]), nil, target[i], fmt.Sprintf("%s tuple element added", fieldName))
 		case i >= len(target):
 			d.addChange(result, itemPath, ChangeTypeRemoved, CategorySchema,
-				d.elementRemoved(targetRest, source[i]), source[i], nil, fmt.Sprintf("%s tuple element removed", fieldName))
+				d.elementRemoved(targetRest(), source[i]), source[i], nil, fmt.Sprintf("%s tuple element removed", fieldName))
 		default:
 			d.diffSchemaRecursiveUnified(source[i], target[i], itemPath, visited, result)
 		}
@@ -436,9 +448,7 @@ func shapeChangeMessage(fieldName string, sourceKind, targetKind schemaOrBoolKin
 // diffSchemaItemsUnified compares schema Items field
 func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	source, target := sourceSchema.Items, targetSchema.Items
-	change := func() effect {
-		return additionalEffect(source, target, sourceSchema.UnevaluatedItems, targetSchema.UnevaluatedItems)
-	}
+	change := func() impact { return d.takeover(items, source, target) }
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
 	itemsPath := path + ".items"
@@ -466,14 +476,14 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	// Items added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeAdded, CategorySchema,
-			d.grade(change(), SeverityError, SeverityWarning), nil, target, "items schema added")
+			d.gradeImpact(change(), SeverityWarning), nil, target, "items schema added")
 		return
 	}
 
 	// Items removed
 	if sourceType != schemaOrBoolNil && targetType == schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeRemoved, CategorySchema,
-			d.grade(change(), SeverityError, SeverityWarning), source, nil, "items schema removed")
+			d.gradeImpact(change(), SeverityWarning), source, nil, "items schema removed")
 		return
 	}
 
@@ -483,7 +493,7 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 			return
 		}
 		d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-			d.grade(change(), SeverityError, SeverityWarning), source, target, shapeChangeMessage("items", sourceType, targetType))
+			d.gradeImpact(change(), SeverityWarning), source, target, shapeChangeMessage("items", sourceType, targetType))
 		return
 	}
 
@@ -492,13 +502,13 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	case schemaOrBoolSchema:
 		d.diffSchemaRecursiveUnified(source.(*parser.Schema), target.(*parser.Schema), itemsPath, visited, result)
 	case schemaOrBoolTuple:
-		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), restOfItems(sourceSchema), restOfItems(targetSchema), itemsPath, "items", visited, result)
+		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), d.elementsAfter(inSource, sourceSchema), d.elementsAfter(inTarget, targetSchema), itemsPath, "items", visited, result)
 	case schemaOrBoolBool:
 		sourceBool := source.(bool)
 		targetBool := target.(bool)
 		if sourceBool != targetBool {
 			d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-				d.grade(change(), SeverityError, SeverityWarning), sourceBool, targetBool, fmt.Sprintf("items changed from %v to %v", sourceBool, targetBool))
+				d.gradeImpact(change(), SeverityWarning), sourceBool, targetBool, fmt.Sprintf("items changed from %v to %v", sourceBool, targetBool))
 		}
 	case schemaOrBoolNil, schemaOrBoolUnknown:
 		// Already handled above before the switch
@@ -507,25 +517,23 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 
 // diffSchemaAdditionalPropertiesUnified compares additionalProperties field
 func (d *Differ) diffSchemaAdditionalPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaAdditionalUnified(source.AdditionalProperties, target.AdditionalProperties,
-		source.UnevaluatedProperties, target.UnevaluatedProperties, path, "additionalProperties", visited, result)
+	d.diffSchemaAdditionalUnified(source.AdditionalProperties, target.AdditionalProperties, properties, path, "additionalProperties", visited, result)
 }
 
 // diffSchemaAdditionalItemsUnified compares the additionalItems field, which
 // carries the same severity policy as additionalProperties.
 func (d *Differ) diffSchemaAdditionalItemsUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaAdditionalUnified(source.AdditionalItems, target.AdditionalItems,
-		source.UnevaluatedItems, target.UnevaluatedItems, path, "additionalItems", visited, result)
+	d.diffSchemaAdditionalUnified(source.AdditionalItems, target.AdditionalItems, items, path, "additionalItems", visited, result)
 }
 
 // diffSchemaAdditionalUnified compares an additionalProperties or
-// additionalItems field, named by fieldName, given the unevaluated keyword beside
-// each.
-func (d *Differ) diffSchemaAdditionalUnified(source, target, sourceUnevaluated, targetUnevaluated any, path, fieldName string, visited *schemaVisited, result *DiffResult) {
+// additionalItems field, named by fieldName, which governs leftovers of the given
+// kind.
+func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKind, path, fieldName string, visited *schemaVisited, result *DiffResult) {
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
 	addPropsPath := path + "." + fieldName
-	change := func() effect { return additionalEffect(source, target, sourceUnevaluated, targetUnevaluated) }
+	change := func() impact { return d.takeover(kind, source, target) }
 
 	// Handle unknown types
 	if sourceType == schemaOrBoolUnknown && targetType == schemaOrBoolUnknown {
@@ -582,7 +590,7 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target, sourceUnevaluated, 
 		targetSchema := target.(*parser.Schema)
 		d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, addPropsPath, visited, result)
 	case schemaOrBoolTuple:
-		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), nil, nil, addPropsPath, fieldName, visited, result)
+		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), nothingAsked, nothingAsked, addPropsPath, fieldName, visited, result)
 	case schemaOrBoolBool:
 		sourceBool := source.(bool)
 		targetBool := target.(bool)

@@ -11,42 +11,55 @@ import (
 func (d *Differ) diffSchemaAllOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	// Removing one relaxes validation, and adding one makes it stricter.
 	d.diffSchemaComposedUnified(source, target, path, "allOf",
-		grading{widened, SeverityError, SeverityInfo}, grading{narrowed, SeverityError, SeverityInfo}, visited, result)
+		func(i int) Severity { return d.gradeImpact(d.entryRemoved(source[i]), SeverityInfo) },
+		func(i int) Severity { return d.gradeImpact(d.entryAdded(target[i]), SeverityInfo) }, visited, result)
 }
 
 // diffSchemaAnyOfUnified compares anyOf composition schemas
 func (d *Differ) diffSchemaAnyOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	removed, added := alternativeEffects(source, target)
 	d.diffSchemaComposedUnified(source, target, path, "anyOf",
-		grading{removed, SeverityError, SeverityInfo}, grading{added, SeverityError, SeverityInfo}, visited, result)
+		func(i int) Severity {
+			return d.gradeImpact(d.alternativeRemoved(source, target, i), SeverityInfo)
+		},
+		func(i int) Severity {
+			return d.gradeImpact(d.alternativeAdded(source, target, i), SeverityInfo)
+		}, visited, result)
 }
 
 // diffSchemaOneOfUnified compares oneOf composition schemas
 func (d *Differ) diffSchemaOneOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	// Either way also changes which values match exactly one.
-	removed, added := alternativeEffects(source, target)
 	d.diffSchemaComposedUnified(source, target, path, "oneOf",
-		grading{removed, SeverityError, SeverityWarning}, grading{added, SeverityError, SeverityWarning}, visited, result)
+		func(i int) Severity {
+			return d.gradeImpact(d.alternativeRemoved(source, target, i), SeverityWarning)
+		},
+		func(i int) Severity {
+			return d.gradeImpact(d.alternativeAdded(source, target, i), SeverityWarning)
+		}, visited, result)
 }
 
-// alternativeEffects returns the effect of removing, and of adding, a schema of
-// anyOf or oneOf. Removing one leaves fewer choices, except that without any left
-// nothing is asked for, and the first ones to be added restrict what was free.
-func alternativeEffects(source, target []*parser.Schema) (removed, added effect) {
-	removed, added = narrowed, widened
+// alternativeRemoved returns the impact of removing source[i] from anyOf or oneOf.
+// It leaves fewer choices, except that without any left nothing is asked for.
+func (d *Differ) alternativeRemoved(source, target []*parser.Schema, i int) impact {
 	if len(target) == 0 {
-		removed = widened
+		return d.entryRemoved(source[i])
 	}
+	return impact{effect: narrowed}
+}
+
+// alternativeAdded returns the impact of adding target[i] to anyOf or oneOf. The
+// first ones to be added restrict what was free.
+func (d *Differ) alternativeAdded(source, target []*parser.Schema, i int) impact {
 	if len(source) == 0 {
-		added = narrowed
+		return d.entryAdded(target[i])
 	}
-	return removed, added
+	return impact{effect: widened}
 }
 
 // diffSchemaComposedUnified compares the schemas of allOf, anyOf or oneOf, each
-// with the one [Differ.composedPairs] gives it. removed and added grade one that
-// has none.
-func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path, keyword string, removed, added grading, visited *schemaVisited, result *DiffResult) {
+// with the one [Differ.composedPairs] gives it. removed and added grade the one at
+// an index of source, or of target, that has none.
+func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path, keyword string, removed, added func(i int) Severity, visited *schemaVisited, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
 		return
 	}
@@ -67,11 +80,11 @@ func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path
 	for i, sourceSchema := range source {
 		if j := partner(i); j >= 0 {
 			compared++
-			d.diffSchemaRecursiveUnified(sourceSchema, target[j], fmt.Sprintf("%s[%d]", path, i), visited, result)
+			d.diffSchemaInPlaceUnified(sourceSchema, target[j], fmt.Sprintf("%s[%d]", path, i), visited, result)
 			continue
 		}
 		d.addChange(result, fmt.Sprintf("%s[%d]", path, i), ChangeTypeRemoved, CategorySchema,
-			d.gradeBy(removed), sourceSchema, nil, fmt.Sprintf("%s schema at index %d removed", keyword, i))
+			removed(i), sourceSchema, nil, fmt.Sprintf("%s schema at index %d removed", keyword, i))
 	}
 	if compared == len(target) {
 		return
@@ -86,7 +99,7 @@ func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path
 	for j, targetSchema := range target {
 		if !paired[j] {
 			d.addChange(result, fmt.Sprintf("%s[%d]", path, j), ChangeTypeAdded, CategorySchema,
-				d.gradeBy(added), nil, targetSchema, fmt.Sprintf("%s schema at index %d added", keyword, j))
+				added(j), nil, targetSchema, fmt.Sprintf("%s schema at index %d added", keyword, j))
 		}
 	}
 }
@@ -202,7 +215,7 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 		} else {
 			at := d.at
 			d.at.mixed = true
-			d.diffSchemaRecursiveUnified(sourceIf, targetIf, ifPath, visited, result)
+			d.diffSchemaInPlaceUnified(sourceIf, targetIf, ifPath, visited, result)
 			d.at = at
 		}
 	}
@@ -217,7 +230,7 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 			d.addChange(result, thenPath, ChangeTypeRemoved, CategorySchema,
 				SeverityWarning, sourceThen, nil, "conditional then schema removed")
 		} else {
-			d.diffSchemaRecursiveUnified(sourceThen, targetThen, thenPath, visited, result)
+			d.diffSchemaInPlaceUnified(sourceThen, targetThen, thenPath, visited, result)
 		}
 	}
 
@@ -231,27 +244,27 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 			d.addChange(result, elsePath, ChangeTypeRemoved, CategorySchema,
 				SeverityWarning, sourceElse, nil, "conditional else schema removed")
 		} else {
-			d.diffSchemaRecursiveUnified(sourceElse, targetElse, elsePath, visited, result)
+			d.diffSchemaInPlaceUnified(sourceElse, targetElse, elsePath, visited, result)
 		}
 	}
 }
 
 // diffSchemaUnevaluatedPropertiesUnified compares unevaluatedProperties (JSON Schema 2020-12)
 func (d *Differ) diffSchemaUnevaluatedPropertiesUnified(source, target any, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaUnevaluatedUnified(source, target, path, "unevaluatedProperties", visited, result)
+	d.diffSchemaUnevaluatedUnified(source, target, properties, path, "unevaluatedProperties", visited, result)
 }
 
 // diffSchemaUnevaluatedItemsUnified compares unevaluatedItems (JSON Schema 2020-12)
 func (d *Differ) diffSchemaUnevaluatedItemsUnified(source, target any, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaUnevaluatedUnified(source, target, path, "unevaluatedItems", visited, result)
+	d.diffSchemaUnevaluatedUnified(source, target, items, path, "unevaluatedItems", visited, result)
 }
 
 // diffSchemaUnevaluatedUnified compares the unevaluatedProperties or
 // unevaluatedItems field named by fieldName. Both carry one severity policy,
 // which differs from additionalProperties in the removed branch: that field
 // downgrades to SeverityInfo when the source is false, and these do not.
-func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, path, fieldName string, visited *schemaVisited, result *DiffResult) {
-	change := func() effect { return acceptedEffect(source, target) }
+func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, kind leftoverKind, path, fieldName string, visited *schemaVisited, result *DiffResult) {
+	change := func() impact { return d.takeover(kind, source, target) }
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
 	fieldPath := path + "." + fieldName
@@ -305,7 +318,7 @@ func (d *Differ) diffSchemaUnevaluatedUnified(source, target any, path, fieldNam
 	case schemaOrBoolSchema:
 		d.diffSchemaRecursiveUnified(source.(*parser.Schema), target.(*parser.Schema), fieldPath, visited, result)
 	case schemaOrBoolTuple:
-		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), nil, nil, fieldPath, fieldName, visited, result)
+		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), nothingAsked, nothingAsked, fieldPath, fieldName, visited, result)
 	case schemaOrBoolBool:
 		if source.(bool) != target.(bool) {
 			d.addChange(result, fieldPath, ChangeTypeModified, CategorySchema,
@@ -368,7 +381,7 @@ func (d *Differ) diffSchemaContentFieldsUnified(source, target *parser.Schema, p
 // value through and an entry less refuses one.
 func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	source, target := sourceSchema.PrefixItems, targetSchema.PrefixItems
-	sourceRest, targetRest := restOfItems(sourceSchema), restOfItems(targetSchema)
+	sourceRest, targetRest := d.elementsAfter(inSource, sourceSchema), d.elementsAfter(inTarget, targetSchema)
 	prefixPath := path + ".prefixItems"
 
 	// Both nil/empty
@@ -379,14 +392,14 @@ func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser
 	// Added
 	if len(source) == 0 && len(target) > 0 {
 		d.addChange(result, prefixPath, ChangeTypeAdded, CategorySchema,
-			d.elementAdded(sourceRest, target...), nil, target, "prefixItems added")
+			d.elementAdded(sourceRest(), target...), nil, target, "prefixItems added")
 		return
 	}
 
 	// Removed
 	if len(source) > 0 && len(target) == 0 {
 		d.addChange(result, prefixPath, ChangeTypeRemoved, CategorySchema,
-			d.elementRemoved(targetRest, source...), source, nil, "prefixItems removed")
+			d.elementRemoved(targetRest(), source...), source, nil, "prefixItems removed")
 		return
 	}
 
@@ -397,10 +410,10 @@ func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser
 		itemPath := fmt.Sprintf("%s[%d]", prefixPath, i)
 		if i >= len(source) {
 			d.addChange(result, itemPath, ChangeTypeAdded, CategorySchema,
-				d.elementAdded(sourceRest, target[i]), nil, target[i], "prefixItem added")
+				d.elementAdded(sourceRest(), target[i]), nil, target[i], "prefixItem added")
 		} else if i >= len(target) {
 			d.addChange(result, itemPath, ChangeTypeRemoved, CategorySchema,
-				d.elementRemoved(targetRest, source[i]), source[i], nil, "prefixItem removed")
+				d.elementRemoved(targetRest(), source[i]), source[i], nil, "prefixItem removed")
 		} else {
 			d.diffSchemaRecursiveUnified(source[i], target[i], itemPath, visited, result)
 		}
@@ -417,13 +430,13 @@ func (d *Differ) diffSchemaContainsUnified(source, target *parser.Schema, path s
 
 	if source == nil {
 		d.addChange(result, containsPath, ChangeTypeAdded, CategorySchema,
-			d.grade(narrowed, SeverityError, SeverityInfo), nil, target, "contains constraint added")
+			d.gradeImpact(d.entryAdded(&parser.Schema{Contains: target}), SeverityInfo), nil, target, "contains constraint added")
 		return
 	}
 
 	if target == nil {
 		d.addChange(result, containsPath, ChangeTypeRemoved, CategorySchema,
-			d.grade(widened, SeverityError, SeverityWarning), source, nil, "contains constraint removed")
+			d.gradeImpact(d.entryRemoved(&parser.Schema{Contains: source}), SeverityWarning), source, nil, "contains constraint removed")
 		return
 	}
 
@@ -457,5 +470,10 @@ func (d *Differ) diffSchemaPropertyNamesUnified(source, target *parser.Schema, p
 func (d *Differ) diffSchemaDependentSchemasUnified(source, target map[string]*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	d.diffSchemaMapUnified(source, target, path,
 		"dependentSchemas", "dependentSchema",
-		grading{widened, SeverityError, SeverityWarning}, grading{narrowed, SeverityError, SeverityWarning}, visited, result)
+		func(entry *parser.Schema) Severity {
+			return d.gradeImpact(d.entryRemoved(entry), SeverityWarning)
+		},
+		func(entry *parser.Schema) Severity {
+			return d.gradeImpact(d.entryAdded(entry), SeverityWarning)
+		}, d.diffSchemaInPlaceUnified, visited, result)
 }

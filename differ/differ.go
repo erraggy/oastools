@@ -240,7 +240,7 @@ type Differ struct {
 	// at is where the comparison stands, and uses holds the directions each
 	// document uses its components in, worked out when first asked for.
 	at   position
-	uses *[2]map[componentKey]direction
+	uses *[documents]documentUses
 	// sharedParams holds the parameters compared where they are declared.
 	sharedParams map[parameterPair]bool
 	// bothOAS2 reports that both documents of the run are OAS 2.0.

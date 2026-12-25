@@ -219,8 +219,10 @@ func enumText(value any, texts map[string]bool) string {
 }
 
 // diffSchemaMapUnified compares a keyword that maps names to schemas. label names
-// an entry in messages, and removed and added grade one present on a single side.
-func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added grading, visited *schemaVisited, result *DiffResult) {
+// an entry in messages, removed and added grade one present on a single side, and
+// compare is given the entries both have.
+func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added func(entry *parser.Schema) Severity,
+	compare func(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult), visited *schemaVisited, result *DiffResult) {
 	// Most schemas write none of these, so the path is built only when needed.
 	if len(source) == 0 && len(target) == 0 {
 		return
@@ -229,18 +231,23 @@ func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, 
 
 	for name, sourceSchema := range source {
 		if targetSchema, ok := target[name]; ok {
-			d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, path+"."+name, visited, result)
+			compare(sourceSchema, targetSchema, path+"."+name, visited, result)
 			continue
 		}
 		d.addChange(result, path+"."+name, ChangeTypeRemoved, CategorySchema,
-			d.gradeBy(removed), sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
+			removed(sourceSchema), sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
 	}
 	for name, targetSchema := range target {
 		if _, ok := source[name]; !ok {
 			d.addChange(result, path+"."+name, ChangeTypeAdded, CategorySchema,
-				d.gradeBy(added), nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
+				added(targetSchema), nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
 		}
 	}
+}
+
+// always is a grade that does not depend on the entry.
+func always(severity Severity) func(*parser.Schema) Severity {
+	return func(*parser.Schema) Severity { return severity }
 }
 
 // diffSchemaIdentifiersUnified compares the keywords that name a schema, or

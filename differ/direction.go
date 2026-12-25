@@ -22,7 +22,11 @@ import (
 // direction is a set of the ways values travel. A schema under an odd number of
 // `not` accepts what its parent refuses, so what narrows it widens the parent,
 // and its values are kept apart.
-type direction uint8
+//
+// Beside the ways its values travel, a component is used in the ways in which an
+// unevaluatedProperties or unevaluatedItems around it governs what it leaves over:
+// see [direction.closed].
+type direction uint16
 
 const (
 	sent direction = 1 << iota
@@ -33,7 +37,64 @@ const (
 	// eitherWay is the direction of what is used both ways, or by nothing the
 	// document says. It gives every change the stricter of the two grades.
 	eitherWay = sent | received
+
+	everyWay = eitherWay | sentNegated | receivedNegated
+	// upright is every direction outside a `not`, for the values and for each
+	// kind of leftover.
+	upright = eitherWay * (1 | 1<<4 | 1<<8)
 )
+
+// leftoverKind is what a schema can leave to an unevaluated keyword around it.
+type leftoverKind uint8
+
+const (
+	properties leftoverKind = iota
+	items
+	leftoverKinds
+)
+
+func (k leftoverKind) shift() int { return 4 * (int(k) + 1) }
+
+// values returns the ways the values travel.
+func (x direction) values() direction { return x & everyWay }
+
+// closed returns the ways in which an unevaluated keyword further out refuses
+// some of what the schemas here leave over.
+func (x direction) closed(kind leftoverKind) direction { return x >> kind.shift() & everyWay }
+
+// inPlace returns the direction of what a schema used in x applies to the same
+// value: the entries of its allOf, and the like.
+func (x direction) inPlace(schema *parser.Schema) direction {
+	for kind := range leftoverKinds {
+		settled, refuses := settlesLeftover(schema, kind)
+		if settled {
+			x &^= everyWay << kind.shift()
+		}
+		if refuses {
+			x |= x.values() << kind.shift()
+		}
+	}
+	return x
+}
+
+// settlesLeftover reports whether a schema says itself what becomes of the
+// properties or elements the schemas it applies in place leave over, so that no
+// keyword further out does, and whether its unevaluated keyword refuses some.
+// additionalProperties, or items, leaves none over.
+func settlesLeftover(schema *parser.Schema, kind leftoverKind) (settled, refuses bool) {
+	if ownRest(schema, kind) != nil {
+		return true, false
+	}
+	rule := unevaluated(schema, kind)
+	return rule != nil, accepted(rule) != acceptedAll
+}
+
+func unevaluated(schema *parser.Schema, kind leftoverKind) any {
+	if kind == items {
+		return schema.UnevaluatedItems
+	}
+	return schema.UnevaluatedProperties
+}
 
 // reversed returns the direction of the answer to what travels in x. Only an
 // operation has an answer, and none stands under a `not`.
@@ -41,7 +102,7 @@ func (x direction) reversed() direction { return x&sent<<1 | x&received>>1 }
 
 // negated returns the direction of x under a `not`.
 func (x direction) negated() direction {
-	return x&(sent|received)<<2 | x&(sentNegated|receivedNegated)>>2
+	return x&upright<<2 | x>>2&upright
 }
 
 // breaks reports whether a change of the given effect breaks a client here.
@@ -112,6 +173,50 @@ type position struct {
 	hidden   direction // the ways a readOnly or writeOnly property is not used
 	negated  bool
 	mixed    bool // under `if`, where the effect of a change can be either
+
+	scopes [documents][leftoverKinds]scope
+}
+
+// side tells the two documents apart.
+type side uint8
+
+const (
+	inSource side = iota
+	inTarget
+	documents
+)
+
+// scope says what governs the properties or the elements that no schema applied
+// to a value names.
+type scope struct {
+	kind scopeKind
+	// by is the schema whose unevaluated keyword does, where that is known.
+	by *parser.Schema
+}
+
+type scopeKind uint8
+
+const (
+	// fromComponent is the root of a component: whatever stands around its uses.
+	fromComponent scopeKind = iota
+	openScope
+	closedScope
+)
+
+// ownPlace are the scopes of a value of its own, such as a property's.
+var ownPlace = [documents][leftoverKinds]scope{{{kind: openScope}, {kind: openScope}}, {{kind: openScope}, {kind: openScope}}}
+
+// within enters a schema of one document.
+func (p *position) within(schema *parser.Schema, s side) {
+	for kind := range leftoverKinds {
+		settled, refuses := settlesLeftover(schema, kind)
+		switch {
+		case refuses:
+			p.scopes[s][kind] = scope{closedScope, schema}
+		case settled:
+			p.scopes[s][kind] = scope{kind: openScope}
+		}
+	}
 }
 
 // reverse returns the position of the answer to what is at p.
@@ -122,20 +227,46 @@ func (p position) reverse() position {
 
 // direction returns the direction of the values at d.at.
 func (d *Differ) direction() direction {
-	at := d.at
-	x := at.fixed
-	if at.component.kind != noComponent {
-		if d.uses == nil {
-			d.uses = &[2]map[componentKey]direction{componentUses(&d.sourceRefs), componentUses(&d.targetRefs)}
-		}
-		x = d.uses[0][at.component] | d.uses[1][at.component]
+	x := d.at.fixed
+	if d.at.component.kind != noComponent {
+		x = d.componentDirection()
 		if x == 0 {
-			x = at.component.kind.unused()
+			x = d.at.component.kind.unused()
 		}
 	}
 	if x == 0 {
 		x = eitherWay
 	}
+	return d.at.steps(x)
+}
+
+// componentDirection returns the ways the operations of either document use the
+// component d.at is in.
+func (d *Differ) componentDirection() direction {
+	if d.uses == nil {
+		d.uses = &[documents]documentUses{usesOf(&d.sourceRefs), usesOf(&d.targetRefs)}
+	}
+	return (d.uses[inSource].reached[d.at.component] | d.uses[inTarget].reached[d.at.component]).values()
+}
+
+// closedWays returns the ways in which a keyword of one document that is known
+// only to refuse something governs the leftovers at d.at.
+func (d *Differ) closedWays(s side, kind leftoverKind) direction {
+	switch at := d.at.scopes[s][kind]; {
+	case d.Mode != ModeBreaking || at.kind == openScope:
+		return 0
+	case at.kind == closedScope:
+		return d.direction()
+	case d.at.component.kind == noComponent:
+		return 0
+	case d.componentDirection() == 0:
+		return d.at.steps(d.uses[s].idle[d.at.component].closed(kind))
+	}
+	return d.at.steps(d.uses[s].reached[d.at.component].closed(kind))
+}
+
+// steps applies to x the steps taken from the start of p.
+func (at position) steps(x direction) direction {
 	if at.reversed {
 		x = x.reversed()
 	}
@@ -158,14 +289,21 @@ func (d *Differ) grade(e effect, breaking, harmless Severity) Severity {
 	return breaking
 }
 
-// grading is what [Differ.grade] takes, for a caller to hand on. Without an
-// effect the severity is harmless in every direction.
-type grading struct {
-	effect             effect
-	breaking, harmless Severity
+// impact is the effect of a change, and what more it does in the ways an
+// unevaluated keyword that is not at hand governs what is left over.
+type impact struct {
+	effect   effect
+	closed   direction
+	inClosed effect
 }
 
-func (d *Differ) gradeBy(g grading) Severity { return d.grade(g.effect, g.breaking, g.harmless) }
+// gradeImpact is [Differ.grade] for an impact.
+func (d *Differ) gradeImpact(change impact, harmless Severity) Severity {
+	if change.closed.breaks(change.inClosed) {
+		return SeverityError
+	}
+	return d.grade(change.effect, SeverityError, harmless)
+}
 
 // graver returns the more severe of two severities.
 func graver(a, b Severity) Severity {
@@ -206,6 +344,26 @@ type componentUse struct {
 	in  direction
 }
 
+// documentUses holds the ways a document uses its components: those its
+// operations reach, and for the schemas none of them does the ways other such
+// schemas use them.
+type documentUses struct {
+	reached, idle map[componentKey]direction
+}
+
+func usesOf(doc *refDoc) documentUses {
+	uses := documentUses{reached: componentUses(doc)}
+	w := &useWalk{doc: doc, uses: make(map[componentKey]direction), seen: make(map[any]direction)}
+	for name := range doc.schemas {
+		if key := (componentKey{schemaComponent, name}); uses.reached[key] == 0 {
+			w.reach(key, eitherWay)
+		}
+	}
+	w.follow()
+	uses.idle = w.uses
+	return uses
+}
+
 // componentUses returns the direction of each component the operations of a
 // document reach.
 func componentUses(doc *refDoc) map[componentKey]direction {
@@ -216,12 +374,17 @@ func componentUses(doc *refDoc) map[componentKey]direction {
 	for _, item := range doc.webhooks {
 		w.pathItem(item, received)
 	}
+	w.follow()
+	return w.uses
+}
+
+// follow reads the components reached, and those they lead to.
+func (w *useWalk) follow() {
 	for len(w.pending) > 0 {
 		next := w.pending[len(w.pending)-1]
 		w.pending = w.pending[:len(w.pending)-1]
 		w.component(next)
 	}
-	return w.uses
 }
 
 func (w *useWalk) component(use componentUse) {
@@ -429,22 +592,23 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 	if schema == nil {
 		return
 	}
+	inPlace := in.inPlace(schema)
 	if schema.Ref != "" {
 		name, ok := componentNamed(w.doc.schemas, schema.Ref, w.doc.schemaPrefix)
 		switch {
 		case !ok:
-			w.reach(componentKey{kind: namedSchemas}, in)
+			w.reach(componentKey{kind: namedSchemas}, inPlace)
 		case instance:
-			w.instance(name, in)
+			w.instance(name, inPlace)
 		default:
-			w.reach(componentKey{schemaComponent, name}, in)
+			w.reach(componentKey{schemaComponent, name}, inPlace)
 		}
 	}
 	if schema.DynamicRef != "" {
-		w.reach(componentKey{kind: namedSchemas}, in)
+		w.reach(componentKey{kind: namedSchemas}, inPlace)
 	}
 	if instance && schema.Discriminator != nil {
-		w.mapping(schema.Discriminator, in)
+		w.mapping(schema.Discriminator, in.values())
 	}
 
 	// What is above depends on instance, and what is below does not.
@@ -452,18 +616,21 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 		return
 	}
 	w.seen[schema] |= in
+	inPlace = in.inPlace(schema)
 	eachSubschema(schema, func(child *parser.Schema, under keyword) {
 		switch under {
 		case inProperties:
-			w.schema(child, in&^w.doc.unusedWays(child), true)
+			w.schema(child, in.values()&^w.doc.unusedWays(child), true)
 		case inAllOf:
-			w.schema(child, in, false)
+			w.schema(child, inPlace, false)
+		case inAlternative:
+			w.schema(child, inPlace, true)
 		case inNot:
-			w.schema(child, in.negated(), true)
+			w.schema(child, in.values().negated(), true)
 		case inIf:
-			w.schema(child, in|in.negated(), true)
+			w.schema(child, inPlace|inPlace.negated(), true)
 		default:
-			w.schema(child, in, true)
+			w.schema(child, in.values(), true)
 		}
 	})
 }
@@ -474,7 +641,7 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 // by allOf.
 func (w *useWalk) instance(name string, in direction) {
 	w.reach(componentKey{schemaComponent, name}, in)
-	w.discriminated(name, in, false)
+	w.discriminated(name, in.values(), false)
 }
 
 func (w *useWalk) discriminated(name string, in direction, inherited bool) {
@@ -564,6 +731,7 @@ const (
 	inAnother keyword = iota
 	inProperties
 	inAllOf
+	inAlternative // another keyword whose schemas apply to the value itself
 	inNot
 	inIf
 )
@@ -573,18 +741,25 @@ func eachSubschema(schema *parser.Schema, visit func(child *parser.Schema, under
 	for _, child := range schema.Properties {
 		visit(child, inProperties)
 	}
-	for _, children := range [...]map[string]*parser.Schema{schema.PatternProperties, schema.DependentSchemas, schema.Defs} {
+	for _, child := range schema.PatternProperties {
+		visit(child, inAnother)
+	}
+	// A $defs entry applies where a $ref beside it names it.
+	for _, children := range [...]map[string]*parser.Schema{schema.DependentSchemas, schema.Defs} {
 		for _, child := range children {
-			visit(child, inAnother)
+			visit(child, inAlternative)
 		}
 	}
 	for _, child := range schema.AllOf {
 		visit(child, inAllOf)
 	}
-	for _, children := range [...][]*parser.Schema{schema.AnyOf, schema.OneOf, schema.PrefixItems} {
+	for _, children := range [...][]*parser.Schema{schema.AnyOf, schema.OneOf, {schema.Then, schema.Else}} {
 		for _, child := range children {
-			visit(child, inAnother)
+			visit(child, inAlternative)
 		}
+	}
+	for _, child := range schema.PrefixItems {
+		visit(child, inAnother)
 	}
 	for _, value := range [...]any{schema.Items, schema.AdditionalItems, schema.UnevaluatedItems,
 		schema.AdditionalProperties, schema.UnevaluatedProperties} {
@@ -592,7 +767,7 @@ func eachSubschema(schema *parser.Schema, visit func(child *parser.Schema, under
 			visit(child, inAnother)
 		}
 	}
-	for _, child := range [...]*parser.Schema{schema.Contains, schema.PropertyNames, schema.ContentSchema, schema.Then, schema.Else} {
+	for _, child := range [...]*parser.Schema{schema.Contains, schema.PropertyNames, schema.ContentSchema} {
 		visit(child, inAnother)
 	}
 	visit(schema.Not, inNot)
