@@ -517,10 +517,10 @@ func (d *Differ) diffSchemaTupleUnified(source, target []*parser.Schema, sourceR
 		switch {
 		case i >= len(source):
 			d.addChange(result, itemPath, ChangeTypeAdded, CategorySchema,
-				d.elementAdded(sourceRest(), target[i]), nil, target[i], fmt.Sprintf("%s tuple element added", fieldName))
+				d.elementAdded(sourceRest(), i, target[i]), nil, target[i], fmt.Sprintf("%s tuple element added", fieldName))
 		case i >= len(target):
 			d.addChange(result, itemPath, ChangeTypeRemoved, CategorySchema,
-				d.elementRemoved(targetRest(), source[i]), source[i], nil, fmt.Sprintf("%s tuple element removed", fieldName))
+				d.elementRemoved(targetRest(), i, source[i]), source[i], nil, fmt.Sprintf("%s tuple element removed", fieldName))
 		default:
 			d.diffSchemaRecursiveUnified(source[i], target[i], itemPath, visited, result)
 		}

@@ -800,6 +800,59 @@ func TestDiffTuplePositionNamedBeside(t *testing.T) {
 	}
 }
 
+// Each tuple position on one side only is compared with what an entry beside the schema
+// defines at that same position, however many are added or removed.
+func TestDiffTuplePositionsNamedBesideEachAtItsOwn(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	const one, three, beside = `[{type: string}]`, `[{type: string}, {type: string}, {type: string}]`, `[{type: string}, {type: string}, {type: integer}]`
+	for _, tt := range []struct {
+		name, version, keyword string
+		short, long, more      string
+		// grades holds, by the path of the change, those of the positions added in a
+		// request and removed in a response.
+		added, removed map[string]string
+	}{
+		{"prefixItems", "3.1.0", "prefixItems", one, three, `{prefixItems: ` + beside + `}`,
+			map[string]string{"[1]": info, "[2]": breaks}, map[string]string{"[1]": warning, "[2]": breaks}},
+		{"tuple of OAS 2.0", "2.0", "items", one, three, `{items: ` + beside + `}`,
+			map[string]string{"[1]": info, "[2]": breaks}, map[string]string{"[1]": warning, "[2]": breaks}},
+		{"one position of OAS 2.0", "2.0", "items", one, `[{type: string}, {type: string}]`, `{items: [{type: string}, {type: integer}]}`,
+			map[string]string{"[1]": breaks}, map[string]string{"[1]": breaks}},
+		{"whole prefixItems, the last position otherwise", "3.1.0", "prefixItems", "", three, `{prefixItems: ` + beside + `}`,
+			map[string]string{"": breaks}, map[string]string{"": breaks}},
+		{"whole prefixItems, each position alike", "3.1.0", "prefixItems", "", three, `{prefixItems: ` + three + `}`,
+			map[string]string{"": info}, map[string]string{"": warning}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := func(tuple, use string) string {
+				schema := `{type: array}`
+				if tuple != "" {
+					schema = `{type: array, ` + tt.keyword + `: ` + tuple + `}`
+				}
+				return versionDoc(tt.version, `{allOf: [`+schema+`, `+tt.more+`]}`, "", use)
+			}
+			want := func(how string, grades map[string]string) []string {
+				summaries := make([]string, 0, len(grades))
+				for _, position := range maputil.SortedKeys(grades) {
+					summaries = append(summaries, grades[position]+" "+how+" "+schemasPath(tt.version)+"S.allOf[0]."+tt.keyword+position)
+				}
+				return summaries
+			}
+			assert.Equal(t, want("added", tt.added), gradedSummaries(diffCaseSpecs(t, doc(tt.short, "sent"), doc(tt.long, "sent"))))
+			assert.Equal(t, want("removed", tt.removed), gradedSummaries(diffCaseSpecs(t, doc(tt.long, "received"), doc(tt.short, "received"))))
+		})
+	}
+}
+
+// An unevaluatedItems asks for the positions past every tuple, so one added there is
+// compared with it, though a tuple beside it is longer than the one that grows.
+func TestDiffTuplePositionPastTheTuplesBeside(t *testing.T) {
+	doc := func(tuple string) string {
+		return useDoc(`{allOf: [{prefixItems: `+tuple+`}, {prefixItems: [{}, {}]}], unevaluatedItems: {type: integer}}`, "sent")
+	}
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(`[{}]`), doc(`[{}, {}, {type: integer}]`))), "info added document.components.schemas.S.allOf[0].prefixItems[2]")
+}
+
 // A $ref changed alike in two components is compared for each where a use of one of
 // them stands beside an entry that defines a property, whichever comes first.
 func TestDiffChangedRefIsComparedWhereAUseOfItsComponentDefinesAProperty(t *testing.T) {

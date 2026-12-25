@@ -413,14 +413,14 @@ func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser
 	// Added
 	if len(source) == 0 && len(target) > 0 {
 		d.addChange(result, prefixPath, ChangeTypeAdded, CategorySchema,
-			d.elementAdded(sourceRest(), target...), nil, target, "prefixItems added")
+			d.elementAdded(sourceRest(), 0, target...), nil, target, "prefixItems added")
 		return
 	}
 
 	// Removed
 	if len(source) > 0 && len(target) == 0 {
 		d.addChange(result, prefixPath, ChangeTypeRemoved, CategorySchema,
-			d.elementRemoved(targetRest(), source...), source, nil, "prefixItems removed")
+			d.elementRemoved(targetRest(), 0, source...), source, nil, "prefixItems removed")
 		return
 	}
 
@@ -431,10 +431,10 @@ func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser
 		itemPath := fmt.Sprintf("%s[%d]", prefixPath, i)
 		if i >= len(source) {
 			d.addChange(result, itemPath, ChangeTypeAdded, CategorySchema,
-				d.elementAdded(sourceRest(), target[i]), nil, target[i], "prefixItem added")
+				d.elementAdded(sourceRest(), i, target[i]), nil, target[i], "prefixItem added")
 		} else if i >= len(target) {
 			d.addChange(result, itemPath, ChangeTypeRemoved, CategorySchema,
-				d.elementRemoved(targetRest(), source[i]), source[i], nil, "prefixItem removed")
+				d.elementRemoved(targetRest(), i, source[i]), source[i], nil, "prefixItem removed")
 		} else {
 			d.diffSchemaRecursiveUnified(source[i], target[i], itemPath, visited, result)
 		}

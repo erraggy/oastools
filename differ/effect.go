@@ -192,8 +192,6 @@ type leftover struct {
 	// by is the schema whose unevaluated keyword the rule is, if it is one. It does
 	// not apply to what a schema around or beside this one names.
 	by *parser.Schema
-	// from is the first position they can have, for elements.
-	from int
 	// closed holds the ways in which a keyword governs them that is known only to
 	// refuse something.
 	closed direction
@@ -808,14 +806,7 @@ func plainPatternMatches(pattern, name string) (matches, known bool) {
 // elementsAfter returns a function for what one document asks of the elements after
 // the tuple of a schema at d.at. Only a changed length has to know.
 func (d *Differ) elementsAfter(s side, schema *parser.Schema) func() leftover {
-	return func() leftover {
-		rest := d.leftover(s, items, schema)
-		prefix, tuple := tupleLengths(schema)
-		if prefix == 0 || tuple == 0 {
-			rest.from = max(prefix, tuple)
-		}
-		return rest
-	}
+	return func() leftover { return d.leftover(s, items, schema) }
 }
 
 func tupleLengths(schema *parser.Schema) (prefix, tuple int) {
@@ -823,42 +814,42 @@ func tupleLengths(schema *parser.Schema) (prefix, tuple int) {
 	return len(schema.PrefixItems), len(positions)
 }
 
-// mayNameElementFrom returns a function that reports whether the keywords of one
-// schema say something about an element at a position or after it. evaluates says to
-// leave out unevaluatedItems.
-func mayNameElementFrom(from int) func(schema *parser.Schema, evaluates bool) bool {
+// mayNameElementAt returns a function that reports whether the keywords of one schema
+// say something about the element at a position. evaluates says to leave out
+// unevaluatedItems.
+func mayNameElementAt(position int) func(schema *parser.Schema, evaluates bool) bool {
 	return func(schema *parser.Schema, evaluates bool) bool {
 		if schema.Contains != nil || !evaluates && schema.UnevaluatedItems != nil || ownRest(schema, items) != nil {
 			return true
 		}
-		return max(tupleLengths(schema)) > from
+		return max(tupleLengths(schema)) > position
 	}
 }
 
 func nothingAsked() leftover { return leftover{} }
 
-// elementRemoved grades the removal of tuple positions, given what the target asks
-// of the elements that stood there.
-func (d *Differ) elementRemoved(rest leftover, elements ...*parser.Schema) Severity {
-	return d.elementSeverity(narrowed, SeverityWarning, rest, inTarget, elements)
+// elementRemoved grades the removal of tuple positions, the first of them the given
+// one, given what the target asks of the elements that stood there.
+func (d *Differ) elementRemoved(rest leftover, first int, elements ...*parser.Schema) Severity {
+	return d.elementSeverity(narrowed, SeverityWarning, rest, inTarget, first, elements)
 }
 
-// elementAdded grades the addition of tuple positions, given what the source asked
-// of the elements that stand there.
-func (d *Differ) elementAdded(rest leftover, elements ...*parser.Schema) Severity {
-	return d.elementSeverity(widened, SeverityInfo, rest, inSource, elements)
+// elementAdded grades the addition of tuple positions, the first of them the given
+// one, given what the source asked of the elements that stand there.
+func (d *Differ) elementAdded(rest leftover, first int, elements ...*parser.Schema) Severity {
+	return d.elementSeverity(widened, SeverityInfo, rest, inSource, first, elements)
 }
 
 // elementSeverity grades a change with the given effect where the document without
 // the elements refuses a value they accept, and with the opposite one where it
 // accepts a value they refuse, by a keyword it writes for the elements after its
 // tuple (see [Differ.leftoverTook]).
-func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, without side, elements []*parser.Schema) Severity {
+func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, without side, first int, elements []*parser.Schema) Severity {
 	severity := harmless
 	for i, element := range elements {
 		rest := rest
-		rest.unstated = rest.unstated && !d.positionNamedBeside(without, rest.from+i, element)
-		what := rest.refuses(element, change).with(d.leftoverTook(element, rest, without, mayNameElementFrom(rest.from), change.opposite()))
+		rest.unstated = rest.unstated && !d.positionNamedBeside(without, first+i, element)
+		what := rest.refuses(element, change).with(d.leftoverTook(element, rest, without, mayNameElementAt(first+i), change.opposite()))
 		severity = graver(severity, d.gradeImpact(what, harmless))
 	}
 	return severity
