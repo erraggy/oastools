@@ -602,6 +602,9 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `allOf` entry that asks nothing (`{description: d}`) added or removed | INFO | INFO | INFO |
 | `allOf` entry that is `readOnly` added or removed | ERROR | as above | ERROR |
 | `allOf` entry that is `writeOnly` added or removed | as above | ERROR | ERROR |
+| First `anyOf` or `oneOf` entries added, or last ones removed, for one that is `readOnly` | ERROR | as below | ERROR |
+| The same for one that is `writeOnly` | as below | ERROR | ERROR |
+| `then`, `else` or `dependentSchemas` entry that is `readOnly` or `writeOnly` added or removed | as for `allOf` | as for `allOf` | ERROR |
 | `anyOf` entry removed, or the first ones added | ERROR | INFO | ERROR |
 | `anyOf` entry added, or the last ones removed | INFO | ERROR | ERROR |
 | `oneOf` entry removed that shares no value with another, or the first ones added | ERROR | WARNING | ERROR |
@@ -646,6 +649,18 @@ In OAS 2.0 and 3.0 `readOnly` says who sends a property, and its `required` entr
 type: object
 properties:
   id: {type: string, readOnly: true}
+```
+
+An entry of the property's `allOf`, `anyOf` or `oneOf` can say `readOnly` or `writeOnly` too, itself, by its `$ref` or by an entry of its own. In 3.0 the request `{}` is accepted here, and refused once the `anyOf` is removed, so both the `anyOf` entry and `required[id]` are an ERROR in a request:
+
+```yaml
+type: object
+required: [id]
+properties:
+  id:
+    type: string
+    anyOf:
+      - {type: string, readOnly: true}   # removed
 ```
 
 In 2.0 and 3.0, defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request for the same reason as a changed `readOnly`: a client was told it could send anything under that name, and is told not to now. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).

@@ -1493,6 +1493,20 @@ func (r *refDoc) unusedWays(property *parser.Schema) direction {
 	return 0
 }
 
+// unusedInPart returns the ways a property is not used in for some of its values at
+// least: those of [refDoc.unusedWays], and received where an entry of its allOf, anyOf or
+// oneOf says writeOnly. What an entry that says readOnly takes out of effect is graded
+// with the required entry: see [Differ.requiredInEffectUnified].
+func (r *refDoc) unusedInPart(property *parser.Schema) direction {
+	if ways := r.unusedWays(property); ways != 0 {
+		return ways
+	}
+	if said, _ := r.annotated(property, func(s *parser.Schema) bool { return s.WriteOnly && !s.ReadOnly }, make(map[*parser.Schema]bool)); said {
+		return received | receivedNegated
+	}
+	return 0
+}
+
 // readOrWriteOnly reports whether a schema is readOnly and whether it is writeOnly.
 // Either keyword can be written on the schema a $ref names, and from OAS 3.1 beside the
 // $ref too.

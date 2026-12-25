@@ -19,10 +19,10 @@ func (d *Differ) diffSchemaAllOfUnified(source, target []*parser.Schema, path st
 func (d *Differ) diffSchemaAnyOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	d.diffSchemaComposedUnified(source, target, path, "anyOf",
 		func(i int) Severity {
-			return d.gradeImpact(d.alternativeRemoved(source[i], target), SeverityInfo)
+			return d.alternativeSeverity(inSource, source[i], target, d.alternativeRemoved(source[i], target), SeverityInfo)
 		},
 		func(i int) Severity {
-			return d.gradeImpact(d.alternativeAdded(source, target[i]), SeverityInfo)
+			return d.alternativeSeverity(inTarget, target[i], source, d.alternativeAdded(source, target[i]), SeverityInfo)
 		}, nil, visited, result)
 }
 
@@ -37,14 +37,14 @@ func (d *Differ) diffSchemaOneOfUnified(source, target []*parser.Schema, path st
 			if d.Mode == ModeBreaking && len(target) > 0 && d.sourceRefs.overlaps(source, i) {
 				change.effect = unknown
 			}
-			return d.gradeImpact(change, SeverityWarning)
+			return d.alternativeSeverity(inSource, source[i], target, change, SeverityWarning)
 		},
 		func(i int) Severity {
 			change := d.alternativeAdded(source, target[i])
 			if d.Mode == ModeBreaking && len(source) > 0 && d.targetRefs.overlaps(target, i) {
 				change.effect = unknown
 			}
-			return d.gradeImpact(change, SeverityWarning)
+			return d.alternativeSeverity(inTarget, target[i], source, change, SeverityWarning)
 		},
 		func(i, j int) bool {
 			// What a shared $ref names is compared where it is declared.
@@ -71,6 +71,17 @@ func (d *Differ) alternativeAdded(before []*parser.Schema, entry *parser.Schema)
 		return d.entryAdded(entry)
 	}
 	return impact{effect: widened}
+}
+
+// alternativeSeverity grades an entry of anyOf or oneOf coming or going, given what
+// that does to the values accepted and the entries the other document has. Where it has
+// none, what the entry says of who sends the value comes or goes too.
+func (d *Differ) alternativeSeverity(s side, entry *parser.Schema, others []*parser.Schema, change impact, harmless Severity) Severity {
+	severity := d.gradeImpact(change, harmless)
+	if len(others) > 0 {
+		return severity
+	}
+	return graver(severity, d.annotationSeverity(s, entry))
 }
 
 // diffSchemaComposedUnified compares the schemas of allOf, anyOf or oneOf, each
@@ -227,10 +238,10 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 		ifPath := path + ".if"
 		if sourceIf == nil {
 			d.addChange(result, ifPath, ChangeTypeAdded, CategorySchema,
-				d.gradeImpact(d.conditionImpact(inSource, targetIf, targetThen, targetElse), SeverityWarning), nil, targetIf, "conditional if schema added")
+				d.branchSeverity(inTarget, d.conditionImpact(inSource, targetIf, targetThen, targetElse), targetIf, targetThen, targetElse), nil, targetIf, "conditional if schema added")
 		} else if targetIf == nil {
 			d.addChange(result, ifPath, ChangeTypeRemoved, CategorySchema,
-				d.gradeImpact(d.conditionImpact(inTarget, sourceIf, sourceThen, sourceElse).opposite(), SeverityWarning), sourceIf, nil, "conditional if schema removed")
+				d.branchSeverity(inSource, d.conditionImpact(inTarget, sourceIf, sourceThen, sourceElse).opposite(), sourceIf, sourceThen, sourceElse), sourceIf, nil, "conditional if schema removed")
 		} else {
 			at := d.at
 			d.at.mixed = true
@@ -244,10 +255,10 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 		thenPath := path + ".then"
 		if sourceThen == nil {
 			d.addChange(result, thenPath, ChangeTypeAdded, CategorySchema,
-				d.gradeImpact(d.branchImpact(inSource, targetIf, targetThen), SeverityWarning), nil, targetThen, "conditional then schema added")
+				d.branchSeverity(inTarget, d.branchImpact(inSource, targetIf, targetThen), targetIf, targetThen), nil, targetThen, "conditional then schema added")
 		} else if targetThen == nil {
 			d.addChange(result, thenPath, ChangeTypeRemoved, CategorySchema,
-				d.gradeImpact(d.branchImpact(inTarget, sourceIf, sourceThen).opposite(), SeverityWarning), sourceThen, nil, "conditional then schema removed")
+				d.branchSeverity(inSource, d.branchImpact(inTarget, sourceIf, sourceThen).opposite(), sourceIf, sourceThen), sourceThen, nil, "conditional then schema removed")
 		} else {
 			d.diffSchemaInPlaceUnified(sourceThen, targetThen, thenPath, visited, result)
 		}
@@ -258,10 +269,10 @@ func (d *Differ) diffSchemaConditionalUnified(sourceIf, sourceThen, sourceElse, 
 		elsePath := path + ".else"
 		if sourceElse == nil {
 			d.addChange(result, elsePath, ChangeTypeAdded, CategorySchema,
-				d.gradeImpact(d.branchImpact(inSource, targetIf, targetElse), SeverityWarning), nil, targetElse, "conditional else schema added")
+				d.branchSeverity(inTarget, d.branchImpact(inSource, targetIf, targetElse), targetIf, targetElse), nil, targetElse, "conditional else schema added")
 		} else if targetElse == nil {
 			d.addChange(result, elsePath, ChangeTypeRemoved, CategorySchema,
-				d.gradeImpact(d.branchImpact(inTarget, sourceIf, sourceElse).opposite(), SeverityWarning), sourceElse, nil, "conditional else schema removed")
+				d.branchSeverity(inSource, d.branchImpact(inTarget, sourceIf, sourceElse).opposite(), sourceIf, sourceElse), sourceElse, nil, "conditional else schema removed")
 		} else {
 			d.diffSchemaInPlaceUnified(sourceElse, targetElse, elsePath, visited, result)
 		}

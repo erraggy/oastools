@@ -126,6 +126,19 @@
       "note": "In a response the entry holds before and after, so no grade follows from the sentences there."
     },
     {
+      "name": "a required property loses the entry that is readOnly through an entry of its own",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"allOf": [{"$ref": "REF/W"}]}}}, "W": {"allOf": [{"$ref": "REF/Id"}]}, "Id": {"type": "string", "readOnly": true}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {}}}, "W": {"allOf": [{"$ref": "REF/Id"}]}, "Id": {"type": "string", "readOnly": true}},
+      "values": [{}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "If the property is marked as `readOnly` being `true` and is in the `required` list, the `required` will take effect on the response only."
+      },
+      "grades": {"request": "error", "response": "error", "both": "error"}
+    },
+    {
       "name": "a property that is readOnly by the schema its $ref names becomes required",
       "kind": "spec rule",
       "draft": "draft4",

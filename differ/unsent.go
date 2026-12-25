@@ -75,31 +75,50 @@ func (u *unsentEntries) of(schema *parser.Schema, name string, maxPairs int) uns
 // readOnly: itself, by its $ref, beside which OAS 2.0 and 3.0 ignore every keyword, or by
 // an entry of its allOf, anyOf or oneOf.
 func (r *refDoc) readOnlyProperty(property *parser.Schema) unsentness {
-	return r.readOnlyUnseen(property, make(map[*parser.Schema]bool))
+	said, known := r.annotated(property, func(s *parser.Schema) bool { return s.ReadOnly && !s.WriteOnly }, make(map[*parser.Schema]bool))
+	switch {
+	case said:
+		return isUnsent
+	case !known:
+		return mayBeUnsent
+	}
+	return isSent
 }
 
-func (r *refDoc) readOnlyUnseen(schema *parser.Schema, seen map[*parser.Schema]bool) unsentness {
+// annotated reports whether test holds for a schema, for what its $ref names, or for an
+// entry of its allOf, anyOf or oneOf, any number of steps down. What is written beside a
+// $ref counts from OAS 3.1. known is false where a reference that is not followed may say
+// otherwise.
+func (r *refDoc) annotated(schema *parser.Schema, test func(*parser.Schema) bool, seen map[*parser.Schema]bool) (said, known bool) {
 	if schema == nil || seen[schema] {
-		return isSent
+		return false, true
 	}
 	seen[schema] = true
+	known = true
 	if schema.Ref != "" {
 		target, ok := r.schemaAt(schema.Ref)
-		if !ok {
-			return mayBeUnsent
+		if ok {
+			said, known = r.annotated(target, test, seen)
+		} else {
+			known = false
 		}
-		return r.readOnlyUnseen(target, seen)
+		if said || !r.besideSchemaRef {
+			return said, known
+		}
 	}
-	if schema.ReadOnly && !schema.WriteOnly {
-		return isUnsent
+	if test(schema) {
+		return true, true
 	}
-	says := isSent
 	for _, entries := range [...][]*parser.Schema{schema.AllOf, schema.AnyOf, schema.OneOf} {
 		for _, entry := range entries {
-			says = max(says, r.readOnlyUnseen(entry, seen))
+			entrySaid, entryKnown := r.annotated(entry, test, seen)
+			if entrySaid {
+				return true, true
+			}
+			known = known && entryKnown
 		}
 	}
-	return says
+	return false, known
 }
 
 // unsentRequired returns what a readOnly property takes out of effect for what is sent.

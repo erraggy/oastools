@@ -59,12 +59,12 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	}
 	if source == nil {
 		d.addChange(result, path, ChangeTypeAdded, CategorySchema,
-			d.grade(acceptedEffect(nil, target), SeverityError, SeverityInfo), nil, target, "schema added")
+			graver(d.grade(acceptedEffect(nil, target), SeverityError, SeverityInfo), d.annotationSeverity(inTarget, target)), nil, target, "schema added")
 		return
 	}
 	if target == nil {
 		d.addChange(result, path, ChangeTypeRemoved, CategorySchema,
-			d.grade(acceptedEffect(source, nil), SeverityError, SeverityInfo), source, nil, "schema removed")
+			graver(d.grade(acceptedEffect(source, nil), SeverityError, SeverityInfo), d.annotationSeverity(inSource, source)), source, nil, "schema removed")
 		return
 	}
 
@@ -350,13 +350,17 @@ func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name str
 	}
 	before, inSourceProperties := source.Properties[name]
 	after, inTargetProperties := target.Properties[name]
+	sourceReadOnly, _ := d.sourceRefs.readOrWriteOnly(before)
+	targetReadOnly, _ := d.targetRefs.readOrWriteOnly(after)
 	switch oneVersion := d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent; {
 	case !inTargetProperties && d.sourceRefs.unusedWays(before)&sent != 0, !inSourceProperties && d.targetRefs.unusedWays(after)&sent != 0:
 		return "", false, false // graded with the property, which one side alone defines
 	case oneVersion && max(was, is) == mayBeUnsent:
 		return "", false, false // graded with the reference that comes or goes
-	case oneVersion && inSourceProperties && inTargetProperties && d.sourceRefs.readOnlyProperty(before) != d.targetRefs.readOnlyProperty(after):
-		return "", false, false // graded where the property changes
+	case oneVersion && inSourceProperties && inTargetProperties && sourceReadOnly != targetReadOnly:
+		return "", false, false // graded as a changed readOnly, in the property or in the schema its $ref names
+	case oneVersion && is == isSent && targetReadOnly:
+		return fmt.Sprintf("required field %q holds for a request now: the property is writeOnly too", name), true, true
 	case oneVersion && is == isSent:
 		return fmt.Sprintf("required field %q holds for a request now: the property is no longer readOnly", name), true, true
 	case oneVersion:
@@ -500,8 +504,8 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 		hidden := d.sourceRefs.unusedWays(sourceSchema)
 		if targetSchema, exists := target.Properties[name]; !exists {
 			severity := SeverityWarning
-			if hidden != 0 {
-				d.at.hidden = at.hidden | everyWay&^hidden
+			if unused := d.sourceRefs.unusedInPart(sourceSchema); unused != 0 {
+				d.at.hidden = at.hidden | everyWay&^unused
 				change := d.propertyRemoved(name, parser.NewBoolSchema(false), source, target)
 				if requiredByBoth(name) {
 					change.effect |= narrowed
@@ -521,8 +525,8 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 	for name, targetSchema := range target.Properties {
 		if _, exists := source.Properties[name]; !exists {
 			severity, hidden := SeverityInfo, d.targetRefs.unusedWays(targetSchema)
-			if hidden != 0 {
-				d.at.hidden = at.hidden | everyWay&^hidden
+			if unused := d.targetRefs.unusedInPart(targetSchema); unused != 0 {
+				d.at.hidden = at.hidden | everyWay&^unused
 				change := d.propertyAdded(name, parser.NewBoolSchema(false), source, target)
 				if requiredByBoth(name) {
 					change.effect |= widened

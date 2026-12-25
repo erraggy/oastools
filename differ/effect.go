@@ -339,16 +339,40 @@ func (d *Differ) ruleRemoved(entry *parser.Schema, harmless Severity) Severity {
 }
 
 // ruleSeverity grades a schema of one document coming or going. One that accepts
-// anything asks nothing, and one that is readOnly or writeOnly says so of the value it
-// applies to, which is graded as either keyword changing is.
+// anything asks nothing, though it can say that the value is readOnly or writeOnly.
 func (d *Differ) ruleSeverity(s side, entry *parser.Schema, change func(...*parser.Schema) impact, harmless Severity) Severity {
 	severity := harmless
 	if accepted(entry) != acceptedAll {
 		severity = d.gradeImpact(change(entry), harmless)
 	}
-	readOnly, writeOnly := d.refsOf(s).readOrWriteOnly(entry)
-	if readOnly && d.gradeWhere(readOnlyBreaks) == SeverityError || writeOnly && d.gradeWhere(writeOnlyBreaks) == SeverityError {
+	return graver(severity, d.annotationSeverity(s, entry))
+}
+
+// annotationSeverity returns what the readOnly and the writeOnly of a schema of one
+// document that comes or goes are graded by themselves: as either keyword changing is,
+// since the schema says it of the value it applies to (see [refDoc.annotated]).
+func (d *Differ) annotationSeverity(s side, schema *parser.Schema) Severity {
+	says := func(test func(*parser.Schema) bool) bool {
+		said, _ := d.refsOf(s).annotated(schema, test, make(map[*parser.Schema]bool))
+		return said
+	}
+	if d.gradeWhere(readOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.ReadOnly }) ||
+		d.gradeWhere(writeOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.WriteOnly }) {
 		return SeverityError
+	}
+	return SeverityInfo
+}
+
+// branchSeverity grades an if, a then or an else of one document coming or going, given
+// what that does to the values accepted and the branches that come or go with it. A
+// branch says who sends the value as an entry of allOf does, and nothing without an if.
+func (d *Differ) branchSeverity(s side, change impact, condition *parser.Schema, branches ...*parser.Schema) Severity {
+	severity := d.gradeImpact(change, SeverityWarning)
+	if condition == nil {
+		return severity
+	}
+	for _, branch := range branches {
+		severity = graver(severity, d.annotationSeverity(s, branch))
 	}
 	return severity
 }
