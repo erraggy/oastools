@@ -280,14 +280,16 @@ Common breaking changes detected in ModeBreaking:
   - Removed operations (SeverityError)
   - Removed parameters, required or optional: a client that sent one gets another
     result (SeverityError). A header parameter that OAS 3 says is ignored (Accept,
-    Content-Type, Authorization) is SeverityWarning, and no other change to one is
-    breaking
+    Content-Type, Authorization) is SeverityWarning, and no other change written in
+    one is breaking. A component such a header names by $ref is graded as one any
+    other header or body may use
   - Added required parameters or request bodies (SeverityError)
   - Changed parameter types, except an OAS 2.0 parameter widening from integer to number (SeverityError)
   - Removed request bodies, required or optional (SeverityError)
   - Removed response headers, required or optional (SeverityError). A Content-Type
-    entry, which OAS 3 says is ignored, is SeverityWarning, and no other change to
-    one is breaking
+    entry, which OAS 3 says is ignored, is SeverityWarning, and no other change
+    written in one is breaking (a component it names by $ref is graded as one any
+    other header may use)
   - Made optional parameters required (SeverityError)
   - Schemas that accept less in a request, such as a removed enum value (SeverityError)
   - Schemas that accept more in a response, such as an added enum value (SeverityError)

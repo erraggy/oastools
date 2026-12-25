@@ -864,6 +864,26 @@ Under `contains`, a schema that accepts more can make the array refuse more when
 
 Each change is graded by itself, with the rest of the schema taken as given. Where that leaves open whether a client breaks, the grade is ERROR, so an ERROR can be one that breaks nobody.
 
+A header OAS 3 says is ignored (`Accept`, `Content-Type` or `Authorization` as a parameter, `Content-Type` in a response) breaks nobody where the change is written in it. A component it names is graded where the component is declared, as one any other header or body may use, so both of these are an ERROR:
+
+```yaml
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: Accept, in: header, schema: {$ref: "#/components/schemas/Kind"}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            Content-Type: {$ref: "#/components/headers/CT"}
+components:
+  headers:
+    CT: {schema: {type: string, enum: [a]}}        # b added
+  schemas:
+    Kind: {type: string, enum: [a, b]}             # b removed
+```
+
 A sibling that names a property too is not read. Removing `size` from `properties` is an ERROR in a request here, though the `allOf` still lets it through:
 
 ```yaml

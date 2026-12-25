@@ -886,3 +886,35 @@ components:
 		assert.Contains(t, graded, "error modified document.paths./a.get.responses[200].headers.Content-Type.type")
 	}
 }
+
+// A component an ignored header names is graded where it is declared, where any
+// other header or body may use it.
+func TestDiffComponentOfAnIgnoredHeader(t *testing.T) {
+	doc := func(received, sent string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: Accept, in: header, schema: {$ref: "#/components/schemas/Kind"}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            Content-Type: {$ref: "#/components/headers/CT"}
+components:
+  headers:
+    CT: {schema: {type: string, enum: ` + received + `}}
+  schemas:
+    Kind: {type: string, enum: ` + sent + `}
+`
+	}
+	graded := gradedSummaries(diffCaseSpecs(t, doc(`[a]`, `[a, b]`), doc(`[a, b]`, `[a]`)))
+	require.Len(t, graded, 2)
+	for _, summary := range graded {
+		grade, _, _ := strings.Cut(summary, " ")
+		assertGrade(t, careful, grade)
+	}
+}
