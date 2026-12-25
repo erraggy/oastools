@@ -173,7 +173,7 @@ type position struct {
 	reversed bool
 	hidden   direction // the ways a readOnly or writeOnly property is not used
 	negated  bool
-	mixed    bool // under `if`, where the effect of a change can be either
+	mixed    bool // where the effect of a change can be either, as under `if`
 
 	scopes [documents][leftoverKinds]scope
 }
@@ -348,6 +348,9 @@ type useWalk struct {
 	// component, and is graded without them. It holds for every place.
 	anywhere direction
 	anchors  map[string]bool // those written inside component schemas
+	// shared holds the oneOf entries that may accept a value another entry does,
+	// for each schema with a oneOf.
+	shared map[*parser.Schema]map[*parser.Schema]bool
 	// pending holds the directions a component was newly reached in.
 	pending []componentUse
 	// seen holds the directions each schema and path item was read in, by its
@@ -756,14 +759,46 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 			w.schema(child, inPlace, false)
 		case inAlternative:
 			w.schema(child, inPlace, true)
+		case inOneOf:
+			// Where two entries match, accepting more refuses more.
+			if w.sharesValues(schema)[child] {
+				w.schema(child, inPlace|inPlace.negated(), true)
+			} else {
+				w.schema(child, inPlace, true)
+			}
 		case inNot:
 			w.schema(child, in.values().negated(), true)
 		case inIf:
 			w.schema(child, inPlace|inPlace.negated(), true)
+		case inContains:
+			if schema.MaxContains != nil {
+				w.schema(child, in.values()|in.values().negated(), true)
+			} else {
+				w.schema(child, in.values(), true)
+			}
 		default:
 			w.schema(child, in.values(), true)
 		}
 	})
+}
+
+// sharesValues returns the entries of a schema's oneOf that may accept a value
+// another entry does.
+func (w *useWalk) sharesValues(schema *parser.Schema) map[*parser.Schema]bool {
+	shared, ok := w.shared[schema]
+	if !ok {
+		shared = make(map[*parser.Schema]bool)
+		for i, entry := range schema.OneOf {
+			if !shared[entry] {
+				shared[entry] = w.doc.overlaps(schema.OneOf, i)
+			}
+		}
+		if w.shared == nil {
+			w.shared = make(map[*parser.Schema]map[*parser.Schema]bool)
+		}
+		w.shared[schema] = shared
+	}
+	return shared
 }
 
 // instance records that values of a component schema travel in the given
@@ -863,6 +898,8 @@ const (
 	inProperties
 	inAllOf
 	inAlternative // another keyword whose schemas apply to the value itself
+	inOneOf
+	inContains
 	inNot
 	inIf
 )
@@ -884,10 +921,13 @@ func eachSubschema(schema *parser.Schema, visit func(child *parser.Schema, under
 	for _, child := range schema.AllOf {
 		visit(child, inAllOf)
 	}
-	for _, children := range [...][]*parser.Schema{schema.AnyOf, schema.OneOf, {schema.Then, schema.Else}} {
+	for _, children := range [...][]*parser.Schema{schema.AnyOf, {schema.Then, schema.Else}} {
 		for _, child := range children {
 			visit(child, inAlternative)
 		}
+	}
+	for _, child := range schema.OneOf {
+		visit(child, inOneOf)
 	}
 	for _, child := range schema.PrefixItems {
 		visit(child, inAnother)
@@ -898,9 +938,10 @@ func eachSubschema(schema *parser.Schema, visit func(child *parser.Schema, under
 			visit(child, inAnother)
 		}
 	}
-	for _, child := range [...]*parser.Schema{schema.Contains, schema.PropertyNames, schema.ContentSchema} {
+	for _, child := range [...]*parser.Schema{schema.PropertyNames, schema.ContentSchema} {
 		visit(child, inAnother)
 	}
+	visit(schema.Contains, inContains)
 	visit(schema.Not, inNot)
 	visit(schema.If, inIf)
 }

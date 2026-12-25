@@ -135,7 +135,13 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	d.diffSchemaUnevaluatedItemsUnified(source.UnevaluatedItems, target.UnevaluatedItems, path, visited, result)
 	d.diffSchemaContentFieldsUnified(source, target, path, visited, result)
 	d.diffSchemaPrefixItemsUnified(source, target, path, visited, result)
+	at := d.at
+	if source.Contains != nil && target.Contains != nil && (source.MaxContains != nil || target.MaxContains != nil) {
+		// maxContains counts the matches, so accepting more there can refuse the array.
+		d.at.mixed = true
+	}
 	d.diffSchemaContainsUnified(source.Contains, target.Contains, path, visited, result)
+	d.at = at
 	d.diffSchemaPropertyNamesUnified(source.PropertyNames, target.PropertyNames, path, visited, result)
 	d.diffSchemaDependentSchemasUnified(source.DependentSchemas, target.DependentSchemas, path, visited, result)
 

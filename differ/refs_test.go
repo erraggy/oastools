@@ -844,7 +844,7 @@ func TestDiffComposedRefsPairedByName(t *testing.T) {
 		return strings.Join(names, ", ")
 	}
 	added := map[string]string{"allOf": "info", "anyOf": "error", "oneOf": "error"}
-	removed := map[string]string{"allOf": "error", "anyOf": "info", "oneOf": "warning"}
+	removed := map[string]string{"allOf": "error", "anyOf": "info", "oneOf": "error"}
 
 	for keyword := range added {
 		t.Run(keyword, func(t *testing.T) {

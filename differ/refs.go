@@ -49,6 +49,8 @@ type refDoc struct {
 	webhooks     map[string]*parser.PathItem
 	// The prefix a reference to each kind begins with in this document's version.
 	schemaPrefix, responsePrefix, parameterPrefix string
+	// shapes holds what [refDoc.shapeOf] was asked for.
+	shapes map[*parser.Schema]*shape
 }
 
 func newRefDoc(pr parser.ParseResult) refDoc {

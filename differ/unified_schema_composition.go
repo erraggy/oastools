@@ -12,54 +12,72 @@ func (d *Differ) diffSchemaAllOfUnified(source, target []*parser.Schema, path st
 	// Removing one relaxes validation, and adding one makes it stricter.
 	d.diffSchemaComposedUnified(source, target, path, "allOf",
 		func(i int) Severity { return d.gradeImpact(d.entryRemoved(source[i]), SeverityInfo) },
-		func(i int) Severity { return d.gradeImpact(d.entryAdded(target[i]), SeverityInfo) }, visited, result)
+		func(i int) Severity { return d.gradeImpact(d.entryAdded(target[i]), SeverityInfo) }, nil, visited, result)
 }
 
 // diffSchemaAnyOfUnified compares anyOf composition schemas
 func (d *Differ) diffSchemaAnyOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	d.diffSchemaComposedUnified(source, target, path, "anyOf",
 		func(i int) Severity {
-			return d.gradeImpact(d.alternativeRemoved(source, target, i), SeverityInfo)
+			return d.gradeImpact(d.alternativeRemoved(source[i], target), SeverityInfo)
 		},
 		func(i int) Severity {
-			return d.gradeImpact(d.alternativeAdded(source, target, i), SeverityInfo)
-		}, visited, result)
+			return d.gradeImpact(d.alternativeAdded(source, target[i]), SeverityInfo)
+		}, nil, visited, result)
 }
 
-// diffSchemaOneOfUnified compares oneOf composition schemas
+// diffSchemaOneOfUnified compares oneOf composition schemas. A value two entries
+// accept is refused, so among entries that are not known to exclude each other one
+// more can refuse a value and one less let one through, and so can a change inside
+// an entry.
 func (d *Differ) diffSchemaOneOfUnified(source, target []*parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	// Either way also changes which values match exactly one.
 	d.diffSchemaComposedUnified(source, target, path, "oneOf",
 		func(i int) Severity {
-			return d.gradeImpact(d.alternativeRemoved(source, target, i), SeverityWarning)
+			change := d.alternativeRemoved(source[i], target)
+			if d.Mode == ModeBreaking && len(target) > 0 && d.sourceRefs.overlaps(source, i) {
+				change.effect = narrowed | widened
+			}
+			return d.gradeImpact(change, SeverityWarning)
 		},
 		func(i int) Severity {
-			return d.gradeImpact(d.alternativeAdded(source, target, i), SeverityWarning)
+			change := d.alternativeAdded(source, target[i])
+			if d.Mode == ModeBreaking && len(source) > 0 && d.targetRefs.overlaps(target, i) {
+				change.effect = narrowed | widened
+			}
+			return d.gradeImpact(change, SeverityWarning)
+		},
+		func(i, j int) bool {
+			// What a shared $ref names is compared where it is declared.
+			if refOf(source[i]) != "" && refOf(source[i]) == refOf(target[j]) && !constrainsBesideRef(source[i]) && !constrainsBesideRef(target[j]) {
+				return false
+			}
+			return d.sourceRefs.overlaps(source, i) || d.targetRefs.overlaps(target, j)
 		}, visited, result)
 }
 
-// alternativeRemoved returns the impact of removing source[i] from anyOf or oneOf.
+// alternativeRemoved returns the impact of removing an entry from anyOf or oneOf.
 // It leaves fewer choices, except that without any left nothing is asked for.
-func (d *Differ) alternativeRemoved(source, target []*parser.Schema, i int) impact {
-	if len(target) == 0 {
-		return d.entryRemoved(source[i])
+func (d *Differ) alternativeRemoved(entry *parser.Schema, left []*parser.Schema) impact {
+	if len(left) == 0 {
+		return d.entryRemoved(entry)
 	}
 	return impact{effect: narrowed}
 }
 
-// alternativeAdded returns the impact of adding target[i] to anyOf or oneOf. The
+// alternativeAdded returns the impact of adding an entry to anyOf or oneOf. The
 // first ones to be added restrict what was free.
-func (d *Differ) alternativeAdded(source, target []*parser.Schema, i int) impact {
-	if len(source) == 0 {
-		return d.entryAdded(target[i])
+func (d *Differ) alternativeAdded(before []*parser.Schema, entry *parser.Schema) impact {
+	if len(before) == 0 {
+		return d.entryAdded(entry)
 	}
 	return impact{effect: widened}
 }
 
 // diffSchemaComposedUnified compares the schemas of allOf, anyOf or oneOf, each
 // with the one [Differ.composedPairs] gives it. removed and added grade the one at
-// an index of source, or of target, that has none.
-func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path, keyword string, removed, added func(i int) Severity, visited *schemaVisited, result *DiffResult) {
+// an index of source, or of target, that has none. mixed says whether a change
+// inside a pair can do the reverse to the whole, and is nil where none can.
+func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path, keyword string, removed, added func(i int) Severity, mixed func(i, j int) bool, visited *schemaVisited, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
 		return
 	}
@@ -80,7 +98,10 @@ func (d *Differ) diffSchemaComposedUnified(source, target []*parser.Schema, path
 	for i, sourceSchema := range source {
 		if j := partner(i); j >= 0 {
 			compared++
+			at := d.at
+			d.at.mixed = at.mixed || d.Mode == ModeBreaking && mixed != nil && mixed(i, j)
 			d.diffSchemaInPlaceUnified(sourceSchema, target[j], fmt.Sprintf("%s[%d]", path, i), visited, result)
+			d.at = at
 			continue
 		}
 		d.addChange(result, fmt.Sprintf("%s[%d]", path, i), ChangeTypeRemoved, CategorySchema,

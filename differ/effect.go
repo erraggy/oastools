@@ -275,7 +275,8 @@ func (r *refDoc) anyUnseen(schema *parser.Schema, test func(*parser.Schema) bool
 	}
 	found := false
 	eachSubschema(schema, func(child *parser.Schema, under keyword) {
-		if under == inAllOf || under == inAlternative || under == inIf {
+		switch under {
+		case inAllOf, inAlternative, inOneOf, inIf:
 			found = found || r.anyUnseen(child, test, seen)
 		}
 	})
