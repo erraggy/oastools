@@ -607,8 +607,9 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `contains` removed | WARNING | ERROR | ERROR |
 | A schema replaced by `false`, which accepts nothing | ERROR | INFO | ERROR |
 | `false` replaced by another schema | INFO | ERROR | ERROR |
-| The schema of a request or response body added | ERROR | INFO | by its place |
-| The schema of a request or response body removed | WARNING | ERROR | by its place |
+| The schema of a request body added | ERROR | WARNING | by its place |
+| The schema of a response body, a parameter or a header added | ERROR | INFO | by its place |
+| The schema of a body, a parameter or a header removed | WARNING | ERROR | by its place |
 | `readOnly` changed | ERROR | WARNING | ERROR |
 | `writeOnly` changed | WARNING | ERROR | ERROR |
 | `deprecated` set | WARNING | WARNING | WARNING |
@@ -630,7 +631,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | Component schema removed | ERROR | ERROR | ERROR |
 | Component schema added, `title` or `description` changed, `deprecated` unset | INFO | INFO | INFO |
 
-Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on: an annotation or a definition nothing applies by itself.
+Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on by itself: an annotation, a definition nothing applies, a constraint that asks nothing new, or one whose break is a change of its own.
 
 `readOnly` says who sends a property, and its `required` entry holds only where it is received. So a request can be refused for holding a property that became `readOnly`, and for leaving out one that no longer is. `writeOnly` is the same for a response. Defining a `readOnly` property in an open object is an ERROR in a request for the same reason: a client could send anything under that name, and is told not to now. Removing a `writeOnly` one from an open object is an ERROR in a response, where anything can arrive under a name that was not sent before.
 
