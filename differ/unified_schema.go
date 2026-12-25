@@ -233,16 +233,17 @@ func (d *Differ) diffBoundUnified(source, target *float64, sourceExclusive, targ
 }
 
 // diffLimitUnified compares a limit on a number, a length or a count. One that is
-// removed lets through what it refused, as one that is relaxed does.
+// removed lets through what it refused, as one that is relaxed does, and one that
+// refuses nothing (see [limitPresence]) has no effect.
 func diffLimitUnified[T int | float64](d *Differ, source, target *T, upper bool, path, keyword string, result *DiffResult) {
 	switch {
 	case source == nil && target == nil:
 	case target == nil:
 		d.addChange(result, path+"."+keyword, ChangeTypeRemoved, CategorySchema,
-			d.grade(widened, SeverityError, SeverityWarning), *source, nil, keyword+" constraint removed")
+			d.grade(limitPresence(*source, upper, widened), SeverityError, SeverityWarning), *source, nil, keyword+" constraint removed")
 	case source == nil:
 		d.addChange(result, path+"."+keyword, ChangeTypeAdded, CategorySchema,
-			d.grade(narrowed, SeverityError, SeverityWarning), nil, *target, keyword+" constraint added")
+			d.grade(limitPresence(*target, upper, narrowed), SeverityError, SeverityWarning), nil, *target, keyword+" constraint added")
 	case *source != *target:
 		d.addChange(result, path+"."+keyword, ChangeTypeModified, CategorySchema,
 			d.grade(limitEffect(*source, *target, upper), SeverityError, SeverityWarning),

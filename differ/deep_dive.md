@@ -581,6 +581,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `const` changed | ERROR | ERROR | ERROR |
 | A `minimum`, `maximum`, length or count bound added or tightened, `uniqueItems` set | ERROR | WARNING | ERROR |
 | Such a bound relaxed or removed, `uniqueItems` unset | WARNING | ERROR | ERROR |
+| `minLength`, `minItems` or `minProperties` of 0 added or removed, which refuses nothing | WARNING | WARNING | WARNING |
 | `multipleOf` added, or changed to a multiple of itself (2 to 4) | ERROR | WARNING | ERROR |
 | `multipleOf` removed, or changed to a divisor of itself (4 to 2) | WARNING | ERROR | ERROR |
 | `multipleOf` changed otherwise (2 to 3) | ERROR | ERROR | ERROR |

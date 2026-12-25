@@ -73,6 +73,15 @@ func limitEffect[T int | float64](before, after T, upper bool) effect {
 	return widened
 }
 
+// limitPresence returns e, the effect of a limit being added or removed, or 0 for one
+// that refuses nothing: a lower limit of 0 on a length or a count.
+func limitPresence[T int | float64](limit T, upper bool, e effect) effect {
+	if _, counts := any(limit).(int); counts && !upper && limit <= 0 {
+		return 0
+	}
+	return e
+}
+
 // multipleOfEffect returns the effect of a changed multipleOf. Every multiple of
 // 4 is a multiple of 2, and neither holds for 2 and 3. The numbers are compared
 // as written, since 0.3 is not a multiple of 0.1 in float64.
