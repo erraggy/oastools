@@ -813,6 +813,97 @@ components:
 	}
 }
 
+// A $ref changed alike in two places is compared in each where one of them writes a
+// keyword beside the $ref that names a property a level down, whichever of the two
+// places comes first.
+func TestDiffChangedRefIsComparedWhereAnEntryBesideItNamesAProperty(t *testing.T) {
+	for _, beside := range []string{
+		`allOf: [{required: [note]}]`,
+		`anyOf: [{required: [note]}]`,
+		`if: {}, then: {required: [note]}`,
+		`dependentSchemas: {a: {required: [note]}}`,
+		`allOf: [{patternProperties: {"^n": {type: integer}}}]`,
+		`patternProperties: {"^n": {type: integer}}`,
+	} {
+		for _, saidAt := range []string{"/a", "/b"} {
+			t.Run(beside+" at "+saidAt, func(t *testing.T) {
+				plainAt := map[string]string{"/a": "/b", "/b": "/a"}[saidAt]
+				doc := func(name string) string {
+					return `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  ` + plainAt + `: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/` + name + `"}}}}, responses: {"204": {description: ok}}}}
+  ` + saidAt + `: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/` + name + `", ` + beside + `}}}}, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    Old: {type: object, properties: {a: {type: string}}}
+    New: {type: object, properties: {a: {type: string}, note: {type: string}}}
+`
+				}
+				source, target := parseCase(t, doc("Old")), parseCase(t, doc("New"))
+				d := New()
+				d.Mode = ModeBreaking
+				first, err := d.DiffParsed(source, target)
+				require.NoError(t, err)
+				plain, said := "document.paths."+plainAt+".post.requestBody.content.a/b.schema", "document.paths."+saidAt+".post.requestBody.content.a/b.schema"
+				assert.ElementsMatch(t, []string{
+					"info modified " + plain + ".$ref", "info added " + plain + ".properties.note",
+					"error modified " + said + ".$ref", "error added " + said + ".properties.note",
+				}, gradedSummaries(first))
+				for range 50 {
+					again, err := d.DiffParsed(source, target)
+					require.NoError(t, err)
+					require.Equal(t, first.Changes, again.Changes)
+				}
+			})
+		}
+	}
+}
+
+// A $ref changed alike in two components is compared for each where a use of one of
+// them stands beside a required entry for a property, whichever component comes
+// first.
+func TestDiffChangedRefIsComparedWhereAUseOfItsComponentNamesAProperty(t *testing.T) {
+	for _, version := range []string{"3.0.3", "3.1.0"} {
+		for _, said := range []string{"C1", "C2"} {
+			t.Run(version+" "+said, func(t *testing.T) {
+				plain := map[string]string{"C1": "C2", "C2": "C1"}[said]
+				doc := func(name string) string {
+					return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /plain: {post: {requestBody: {content: {a/b: {schema: {$ref: "#/components/schemas/` + plain + `"}}}}, responses: {"204": {description: ok}}}}
+  /said: {post: {requestBody: {content: {a/b: {schema: {allOf: [{$ref: "#/components/schemas/` + said + `"}, {required: [note]}]}}}}, responses: {"204": {description: ok}}}}
+components:
+  schemas:
+    C1: {$ref: "#/components/schemas/` + name + `"}
+    C2: {$ref: "#/components/schemas/` + name + `"}
+    Old: {type: object, properties: {a: {type: string}}}
+    New: {type: object, properties: {a: {type: string}, note: {type: string}}}
+`
+				}
+				source, target := parseCase(t, doc("Old")), parseCase(t, doc("New"))
+				d := New()
+				d.Mode = ModeBreaking
+				first, err := d.DiffParsed(source, target)
+				require.NoError(t, err)
+				const at = "document.components.schemas."
+				assert.ElementsMatch(t, []string{
+					"info modified " + at + plain + ".$ref", "info added " + at + plain + ".properties.note",
+					"error modified " + at + said + ".$ref", "error added " + at + said + ".properties.note",
+				}, gradedSummaries(first))
+				for range 50 {
+					again, err := d.DiffParsed(source, target)
+					require.NoError(t, err)
+					require.Equal(t, first.Changes, again.Changes)
+				}
+			})
+		}
+	}
+}
+
 // A component no operation reaches is graded by how the components that use it are
 // used, with the keyword one of them writes beside its use.
 func TestDiffKeywordForOthersBesideUseByUnusedComponent(t *testing.T) {

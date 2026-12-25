@@ -281,9 +281,16 @@ type refPair struct {
 	stated    [documents][leftoverKinds]bool
 	// whole is the outermost schema applied where each side stands, which can say
 	// something of a property by its name (see [Differ.namedBeside]). It is left out
-	// where it is the schema that holds the reference and says nothing of the kind,
-	// so that a reference written alone in many places is compared once.
+	// where it is the schema that holds the reference and writes nothing beside it
+	// but annotations, so that a reference written alone in many places is compared
+	// once.
 	whole [documents]*parser.Schema
+	// component is the component schema the place is in, and rooted whether it stands
+	// at its root, where a schema applied with a use of that component names a
+	// property (see [Differ.usesNameProperties]). It is left out anywhere else, so that
+	// a reference written alone in many components is compared once.
+	component componentKey
+	rooted    bool
 }
 
 // refChange is one place where a $ref was changed, added or removed.
@@ -391,10 +398,13 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	at := d.at
 	if d.Mode == ModeBreaking {
 		pair.direction, pair.ignored = d.direction(), d.at.ignored
-		for s, holder := range [documents]any{source, target} {
-			if whole := d.at.whole[s]; any(whole) != holder || len(whole.Required)+len(whole.PatternProperties) > 0 {
+		for s, holder := range [documents]*T{source, target} {
+			if whole := d.at.whole[s]; any(whole) != any(holder) || whole != nil && constrainsBesideRef(whole) {
 				pair.whole[s] = whole
 			}
+		}
+		if d.usesNameProperties(inSource) || d.usesNameProperties(inTarget) {
+			pair.component, pair.rooted = d.at.component, d.at.rooted
 		}
 		for s := range documents {
 			for kind := range leftoverKinds {

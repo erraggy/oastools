@@ -541,9 +541,25 @@ func (d *Differ) anyBeside(s side, test func(*parser.Schema) bool) bool {
 			}
 		}
 	}
+	return d.anyBesideUses(s, test, seen)
+}
+
+// usesNameProperties reports whether a schema of one document that applies with a use
+// of the component d.at is in names a property in a way [Differ.namedBeside] reads,
+// whatever the name.
+func (d *Differ) usesNameProperties(s side) bool {
+	return d.anyBesideUses(s, func(other *parser.Schema) bool {
+		return len(other.Required)+len(other.PatternProperties) > 0
+	}, make(map[*parser.Schema]bool))
+}
+
+// anyBesideUses is [Differ.anyBeside] for the schemas applied with a use of the
+// component d.at is in. seen holds the schemas read already.
+func (d *Differ) anyBesideUses(s side, test func(*parser.Schema) bool, seen map[*parser.Schema]bool) bool {
 	if d.at.component.kind != schemaComponent {
 		return false
 	}
+	doc, beside := d.refsOf(s), &d.documentUses()[s].beside
 
 	// todo holds the components whose uses are still to be read, and whether only
 	// those as an instance are.
