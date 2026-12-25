@@ -427,7 +427,7 @@ func TestUsesInsideCyclicComponents(t *testing.T) {
 	item := &parser.PathItem{Get: &parser.Operation{Parameters: []*parser.Parameter{{Name: "p", In: "query", Schema: &parser.Schema{Ref: "#/components/schemas/H/not"}},
 		{Name: "t", In: "query", Schema: &parser.Schema{Ref: "#/components/schemas/T"}}}}}
 	doc := refDoc{paths: parser.Paths{"/a": item}, schemas: map[string]*parser.Schema{"H": loop, "T": turning, "S": {Type: "string"}}, schemaPrefix: "#/components/schemas/"}
-	assert.Equal(t, sent|sentNegated, componentUses(&doc)[componentKey{schemaComponent, "S"}])
+	assert.Equal(t, sent|sentNegated, componentUses(&doc)[componentKey{schemaComponent, "S"}].values())
 }
 
 // Which places are referred to does not depend on the order maps are read in.
@@ -448,7 +448,9 @@ components:
 	doc := newRefDoc(parsed)
 	want := usesOf(&doc)
 	assert.Equal(t, received|sent, want.anywhere)
-	assert.Equal(t, sent|sent<<properties.shift(), want.reached[componentKey{insideSchema, "A"}])
+	// The keyword beside the $ref is one for other properties. What the place it names
+	// writes is not read.
+	assert.Equal(t, sent|sent<<properties.shift()|properties.stated()|maybeStatedMarks, want.reached[componentKey{insideSchema, "A"}])
 	for range 50 {
 		assert.Equal(t, want, usesOf(&doc))
 	}

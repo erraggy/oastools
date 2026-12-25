@@ -197,8 +197,8 @@ type leftover struct {
 	// closed holds the ways in which a keyword governs them that is known only to
 	// refuse something.
 	closed direction
-	// unstated says that the schema that leaves them over writes no keyword for
-	// them, and that none around it is at hand.
+	// unstated says that no schema applied to the value writes a keyword for them:
+	// see [Differ.stated].
 	unstated bool
 }
 
@@ -222,7 +222,7 @@ func (d *Differ) leftover(s side, kind leftoverKind, schema *parser.Schema) left
 		return leftover{rule: rule}
 	}
 	rest := d.unevaluated(s, kind)
-	rest.unstated = rest.rule == nil && unevaluated(schema, kind) == nil
+	rest.unstated = rest.rule == nil && unevaluated(schema, kind) == nil && !d.stated(s, kind)
 	return rest
 }
 
@@ -267,10 +267,12 @@ func (d *Differ) takesLeftover(value any, rest leftover, s side, mayName func(sc
 // leftoverTook returns the impact of a change with effect e that breaks where one
 // document accepted among leftovers a value the given schema refuses.
 //
-// Where the schema that leaves them over writes no keyword for them, its author has
-// not said that values nothing names are part of what it describes, so a client
-// that relied on one relied on nothing the document states. The change then has an
+// Where no schema applied to the value writes a keyword for them, the author has not
+// said that values nothing names are part of what the document describes, so a
+// client that relied on one relied on nothing it states. The change then has an
 // effect only in the ways an unevaluated keyword around the schema governs them.
+// Where one does, in the schema, around it or beside it, and what it asks is not at
+// hand, the value is taken to have been accepted.
 func (d *Differ) leftoverTook(value any, rest leftover, s side, mayName func(schema *parser.Schema, evaluates bool) bool, e effect) impact {
 	switch {
 	case accepted(value) == acceptedAll:
@@ -461,7 +463,8 @@ func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, pr
 // schema whose properties leave out a name accepted under it a value the given
 // property schema refuses. A patternProperties entry that may match the name says
 // what was accepted, and otherwise [Differ.leftoverTook] does. A required entry for
-// the name counts as a keyword written for it.
+// the name counts as a keyword written for it, in the schema or in one applied to the
+// same value beside or around it.
 func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.Schema, name string, e effect) impact {
 	takesAll := true
 	for pattern, rule := range schema.PatternProperties {
@@ -480,10 +483,18 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 	}
 	rest := d.leftover(s, properties, schema)
 	// A required entry for the name says that the property is part of the schema.
-	rest.unstated = rest.unstated && !isPropertyRequired(name, schema.Required)
+	rest.unstated = rest.unstated && !isPropertyRequired(name, schema.Required) && !d.requiredBeside(s, name)
 	return d.leftoverTook(property, rest, s, func(other *parser.Schema, evaluates bool) bool {
 		return mayNameProperty(other, name, evaluates)
 	}, e)
+}
+
+// requiredBeside reports whether a schema of one document that applies to the value
+// at d.at, in place around or beside the one there, lists a name as required.
+func (d *Differ) requiredBeside(s side, name string) bool {
+	whole := d.at.whole[s]
+	return whole != nil && appliesOthers(whole) &&
+		d.refsOf(s).anyInPlace(whole, func(other *parser.Schema) bool { return isPropertyRequired(name, other.Required) })
 }
 
 // mayNameProperty reports whether the keywords of one schema say something about a

@@ -26,7 +26,9 @@ import (
 //
 // Beside the ways its values travel, a component is used in the ways in which an
 // unevaluatedProperties or unevaluatedItems around it governs what it leaves over:
-// see [direction.closed].
+// see [direction.closed]. It also holds, for each kind of leftover, whether a schema
+// applied to the same value as a use of the component writes a keyword for it: see
+// [leftoverKind.stated].
 type direction uint16
 
 const (
@@ -55,6 +57,18 @@ const (
 )
 
 func (k leftoverKind) shift() int { return 4 * (int(k) + 1) }
+
+// stated returns the mark that a schema applied to the same value writes a keyword
+// for leftovers of this kind: additionalProperties or unevaluatedProperties, items
+// or additionalItems or unevaluatedItems, whatever it holds.
+func (k leftoverKind) stated() direction { return 1 << (12 + k) }
+
+// maybeStated returns the mark that such a schema may write one: it holds a
+// reference that is not followed.
+func (k leftoverKind) maybeStated() direction { return 1 << (14 + k) }
+
+// maybeStatedMarks is the mark of every kind.
+const maybeStatedMarks = direction(1<<14 | 1<<15)
 
 // values returns the ways the values travel.
 func (x direction) values() direction { return x & everyWay }
@@ -186,6 +200,9 @@ type position struct {
 	mixed    bool // where the effect of a change can be either, as under `if`
 
 	scopes [documents][leftoverKinds]scope
+	// whole is the outermost schema of each document that applies to the value the
+	// comparison stands at: the one entered first, with nothing in place around it.
+	whole [documents]*parser.Schema
 }
 
 // side tells the two documents apart.
@@ -223,6 +240,9 @@ var ownPlace = [documents][leftoverKinds]scope{{{kind: ownScope}, {kind: ownScop
 
 // within enters a schema of one document.
 func (p *position) within(schema *parser.Schema, s side) {
+	if p.whole[s] == nil {
+		p.whole[s] = schema
+	}
 	for kind := range leftoverKinds {
 		settled, refuses := settlesLeftover(schema, kind)
 		switch {
@@ -303,6 +323,100 @@ func (d *Differ) closedWays(s side, kind leftoverKind) direction {
 		}
 	}
 	return d.at.steps(x.closed(kind)) | d.at.referred(d.referredWays(s).closed(kind))
+}
+
+// stated reports whether one document writes a keyword for the leftovers at d.at in
+// a schema applied to the same value: the one there, one around or beside it, or one
+// around or beside a use of the component it is in.
+func (d *Differ) stated(s side, kind leftoverKind) bool {
+	if d.Mode != ModeBreaking {
+		return false
+	}
+	marks := kind.stated() | kind.maybeStated()
+	if d.refsOf(s).leftoverMarks(d.at.whole[s])&marks != 0 {
+		return true
+	}
+	uses := &d.documentUses()[s]
+	x := d.referredWays(s)
+	if d.at.scopes[s][kind].kind == fromComponent {
+		if d.componentDirection() != 0 {
+			x |= uses.reached[d.at.component]
+		} else {
+			x |= uses.idle[d.at.component]
+		}
+	}
+	return x&marks != 0
+}
+
+// leftoverMarks returns, for each kind of leftover, the mark that a schema or one it
+// applies to the same value writes a keyword for it ([leftoverKind.stated]), and
+// the mark that one may where a reference among them cannot be followed.
+func (r *refDoc) leftoverMarks(schema *parser.Schema) direction {
+	switch {
+	case schema == nil:
+		return 0
+	case !appliesOthers(schema):
+		return ownLeftoverMarks(schema)
+	}
+	if marks, known := r.marks[schema]; known {
+		return marks
+	}
+	seen := make(map[*parser.Schema]bool)
+	marks := r.leftoverMarksUnseen(schema, seen)
+	if r.marks == nil {
+		r.marks = make(map[*parser.Schema]direction)
+	}
+	if marks == 0 {
+		// Each schema read applies no more than this one does.
+		for read := range seen {
+			r.marks[read] = 0
+		}
+	}
+	r.marks[schema] = marks
+	return marks
+}
+
+func (r *refDoc) leftoverMarksUnseen(schema *parser.Schema, seen map[*parser.Schema]bool) direction {
+	if schema == nil || seen[schema] {
+		return 0
+	}
+	seen[schema] = true
+	marks := ownLeftoverMarks(schema)
+	if schema.DynamicRef != "" {
+		marks |= maybeStatedMarks
+	}
+	if schema.Ref != "" {
+		if _, target, ok := pathutil.LookupComponent(r.schemas, schema.Ref, r.schemaPrefix); ok {
+			marks |= r.leftoverMarksUnseen(target, seen)
+		} else {
+			marks |= maybeStatedMarks
+		}
+	}
+	eachSubschema(schema, func(child *parser.Schema, under keyword) {
+		switch under {
+		case inAllOf, inAlternative, inOneOf, inIf:
+			marks |= r.leftoverMarksUnseen(child, seen)
+		}
+	})
+	return marks
+}
+
+// ownLeftoverMarks returns the marks for the keywords of one schema.
+func ownLeftoverMarks(schema *parser.Schema) direction {
+	var marks direction
+	for kind := range leftoverKinds {
+		if ownRest(schema, kind) != nil || unevaluated(schema, kind) != nil {
+			marks |= kind.stated()
+		}
+	}
+	return marks
+}
+
+// appliesOthers reports whether a schema holds a keyword that applies another
+// schema to the same value.
+func appliesOthers(schema *parser.Schema) bool {
+	return schema.Ref != "" || schema.DynamicRef != "" || schema.If != nil || schema.Then != nil || schema.Else != nil ||
+		len(schema.AllOf)+len(schema.AnyOf)+len(schema.OneOf)+len(schema.DependentSchemas)+len(schema.Defs) > 0
 }
 
 // steps applies to x the steps taken from the start of p.
@@ -796,10 +910,12 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 	if schema == nil {
 		return
 	}
+	in = w.stating(schema, in)
 	inPlace := in.inPlace(schema)
 	for _, ref := range [...]string{schema.Ref, schema.DynamicRef} {
 		if ref != "" && !w.reachSchema(ref, inPlace, instance) {
-			w.reachNamed(ref, inPlace)
+			// This reference may be the one that made the mark.
+			w.reachNamed(ref, inPlace&^maybeStatedMarks)
 		}
 	}
 	if instance && schema.Discriminator != nil {
@@ -841,6 +957,17 @@ func (w *useWalk) schema(schema *parser.Schema, in direction, instance bool) {
 			w.schema(child, in.values(), true)
 		}
 	})
+}
+
+// stating returns in with the marks of the keywords for leftovers that the schema
+// or one it applies to the same value writes: see [refDoc.leftoverMarks]. They go on
+// to every schema applied there, so a component is told of a keyword beside a use
+// of it.
+func (w *useWalk) stating(schema *parser.Schema, in direction) direction {
+	if in.values() == 0 {
+		return in
+	}
+	return in | w.doc.leftoverMarks(schema)
 }
 
 // reachSchema records a use of the component schema a reference names, or of the one

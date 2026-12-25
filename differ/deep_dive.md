@@ -669,7 +669,7 @@ properties:
 
 It is INFO where nothing could be sent under that name, as with `additionalProperties: false`, and where the new schema accepts anything.
 
-It is also INFO where the schema that holds `properties` writes none of these keywords, and no `unevaluatedProperties` governs it. JSON Schema lets any property through there, but the author did not say that properties the schema does not name are part of what it describes, so a client that sent `note: 5` relied on nothing the document states. This is the usual way to add a field, and the same edit without the `additionalProperties` line is INFO in a request and in a response:
+It is also INFO where no schema applied to the object writes any of these keywords. JSON Schema lets any property through there, but the author did not say that properties the schema does not name are part of what it describes, so a client that sent `note: 5` relied on nothing the document states. This is the usual way to add a field, and the same edit without the `additionalProperties` line is INFO in a request and in a response:
 
 ```yaml
 type: object
@@ -678,7 +678,17 @@ properties:
   note: {type: string}   # added: INFO
 ```
 
-Removing `note` from this one is a WARNING, or an ERROR in a response that listed it in `required`. The keyword has to be written in the schema that holds `properties` itself: one on a schema around it, or in an `allOf` entry beside it, is not read for this.
+Removing `note` from this one is a WARNING, or an ERROR in a response that listed it in `required`.
+
+The keyword counts wherever it applies to the same object: in the schema that holds `properties`, in one around it, in an `allOf` (or `anyOf`, `oneOf`, `then`) entry beside it or inside it, in what a `$ref` there names, and around or beside a use of the component the schema is in. So does a `required` entry for the name, except around a use of the component. Only the keyword of the schema itself and an `unevaluatedProperties` around it are compared with the property. For any other the value is taken to have been accepted, so the change is an ERROR. Here a `note` had to be an integer and can be nothing now:
+
+```yaml
+allOf:
+  - type: object
+    properties:
+      note: {type: string}   # added: ERROR in a request
+  - additionalProperties: {type: integer}
+```
 
 Whatever this does not settle is graded as breaking. Here removing `size` from a request is an ERROR, though every `size` is still accepted:
 
@@ -830,6 +840,16 @@ allOf:
   - properties:
       size: {type: string}
 unevaluatedProperties: false
+```
+
+Of a keyword for other properties written beside the schema and not in it, only that it is written is read. Adding `note` is an ERROR in a request here, though it was refused before and is refused now:
+
+```yaml
+allOf:
+  - type: object
+    properties:
+      note: {type: string}   # added
+  - additionalProperties: false
 ```
 
 Of an `unevaluatedProperties` around the uses of a component, only that it refuses something is read. Adding `size` to `Base` is an ERROR in a request here, though it was refused before:

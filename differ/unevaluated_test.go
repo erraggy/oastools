@@ -89,9 +89,9 @@ func TestDiffUnevaluatedAroundInlineSchemas(t *testing.T) {
 		{"property left to what does not take it", `{allOf: [{properties: {b: {type: string}}}], unevaluatedProperties: {type: integer}}`,
 			`{allOf: [{title: t}], unevaluatedProperties: {type: integer}}`, "S.allOf[0].properties.b", breaks, breaks, breaks, breaks},
 		{"property that additionalProperties around it names", `{allOf: [{properties: {b: {type: string}}}], additionalProperties: true, unevaluatedProperties: false}`,
-			`{allOf: [{title: t}], additionalProperties: true, unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, warning, info, info},
+			`{allOf: [{title: t}], additionalProperties: true, unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"property that a nearer unevaluatedProperties takes", `{allOf: [{allOf: [{properties: {b: {type: string}}}], unevaluatedProperties: true}], unevaluatedProperties: false}`,
-			`{allOf: [{allOf: [{title: t}], unevaluatedProperties: true}], unevaluatedProperties: false}`, "S.allOf[0].allOf[0].properties.b", warning, warning, info, info},
+			`{allOf: [{allOf: [{title: t}], unevaluatedProperties: true}], unevaluatedProperties: false}`, "S.allOf[0].allOf[0].properties.b", warning, breaks, info, breaks},
 		{"property that is false", `{allOf: [{properties: {b: false}}], unevaluatedProperties: false}`,
 			`{allOf: [{title: t}], unevaluatedProperties: false}`, "S.allOf[0].properties.b", warning, warning, info, info},
 		{"property of a property's own object", `{properties: {p: {allOf: [{properties: {b: {type: string}}}]}}, unevaluatedProperties: false}`,
@@ -140,6 +140,67 @@ func TestDiffUnevaluatedAroundInlineSchemas(t *testing.T) {
 	}
 }
 
+// A keyword for the properties or elements a schema does not name counts where it
+// is written in any schema applied to the same value: the author said what is asked
+// of them. What that is, is not worked out, so a value is taken to have been accepted.
+func TestDiffOneSidedBesideKeywordForOthers(t *testing.T) {
+	const info, warning, breaks = "info", "warning", "error"
+	const with, without = `{properties: {b: {type: string}}}`, `{title: t}`
+	in := func(schema, entry string) string { return strings.Replace(schema, "ENTRY", entry, 1) }
+	for _, tt := range []struct {
+		name, schema, path                                     string
+		removedSent, removedReceived, addedReceived, addedSent string
+	}{
+		{"none written", `{allOf: [ENTRY]}`, "S.allOf[0].properties.b", warning, warning, info, info},
+		{"unevaluatedProperties: true around", `{allOf: [ENTRY], unevaluatedProperties: true}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"additionalProperties: true around", `{allOf: [ENTRY], additionalProperties: true}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"a schema for additionalProperties around", `{allOf: [ENTRY], additionalProperties: {type: integer}}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"two schemas out", `{allOf: [{allOf: [ENTRY]}], additionalProperties: true}`, "S.allOf[0].allOf[0].properties.b", warning, breaks, info, breaks},
+		{"in the allOf entry beside", `{allOf: [ENTRY, {additionalProperties: {type: integer}}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"in a component the entry beside names", `{allOf: [ENTRY, {$ref: "#/components/schemas/Counts"}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"in an allOf entry of the schema", `{properties: {a: {}, b: {type: string}}, allOf: [{additionalProperties: {type: integer}}]}`, "S.properties.b", warning, breaks, info, breaks},
+		{"a required entry around", `{allOf: [ENTRY], required: [b]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"a required entry beside", `{allOf: [ENTRY, {required: [b]}]}`, "S.allOf[0].properties.b", warning, breaks, info, breaks},
+		{"a required entry for another name", `{allOf: [ENTRY], required: [a]}`, "S.allOf[0].properties.b", warning, warning, info, info},
+		{"around a value of its own", `{properties: {p: {allOf: [ENTRY]}}, additionalProperties: true}`, "S.properties.p.allOf[0].properties.b", warning, warning, info, info},
+		// The property was refused before and after, which is not worked out.
+		{"additionalProperties: false beside", `{allOf: [ENTRY, {additionalProperties: false}]}`, "S.allOf[0].properties.b", warning, careful, info, careful},
+		// Every value was accepted before and after.
+		{"in another anyOf entry", `{anyOf: [ENTRY, {additionalProperties: true}]}`, "S.anyOf[0].properties.b", warning, careful, info, careful},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			entry := with
+			if !strings.Contains(tt.schema, "ENTRY") {
+				entry = ""
+			}
+			withB, withoutB := in(tt.schema, entry), in(tt.schema, without)
+			if entry == "" {
+				withoutB = strings.Replace(tt.schema, `, b: {type: string}`, "", 1)
+			}
+			oneSidedCase{with: withB, without: withoutB, path: tt.path, removedSent: tt.removedSent, removedReceived: tt.removedReceived,
+				addedReceived: tt.addedReceived, addedSent: tt.addedSent}.check(t, func(schema, use string) string {
+				return useDoc(schema, use) + `    Counts: {additionalProperties: {type: integer}}
+`
+			})
+		})
+	}
+
+	// A tuple position, by a keyword for the elements after the tuple.
+	for _, tt := range []struct {
+		name, schema                                           string
+		removedSent, removedReceived, addedReceived, addedSent string
+	}{
+		{"none written", `{allOf: [ENTRY]}`, warning, warning, info, info},
+		{"unevaluatedItems: true around", `{allOf: [ENTRY], unevaluatedItems: true}`, warning, breaks, info, breaks},
+		{"items in the entry beside", `{allOf: [ENTRY, {items: {type: integer}}]}`, warning, breaks, info, breaks},
+	} {
+		t.Run("tuple position, "+tt.name, func(t *testing.T) {
+			oneSidedCase{with: in(tt.schema, `{prefixItems: [{}, {type: string}]}`), without: in(tt.schema, `{prefixItems: [{}]}`), path: "S.allOf[0].prefixItems[1]",
+				removedSent: tt.removedSent, removedReceived: tt.removedReceived, addedReceived: tt.addedReceived, addedSent: tt.addedSent}.check(t, func(schema, use string) string { return useDoc(schema, use) })
+		})
+	}
+}
+
 // A component is graded where it is declared, with the unevaluated keywords that
 // stand around the places that use it.
 func TestDiffUnevaluatedAroundComponents(t *testing.T) {
@@ -153,31 +214,39 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 		more   string
 		// removing the property where it is sent, adding it where it is received
 		removed, added string
+		// stated says that a schema around the use writes a keyword that lets other
+		// properties through.
+		stated bool
 	}{
-		{"anyOf", `{anyOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks},
-		{"an else", `{if: {}, else: ` + base + `, unevaluatedProperties: false}`, "", breaks, breaks},
-		{"dependentSchemas", `{dependentSchemas: {a: ` + base + `}, unevaluatedProperties: false}`, "", breaks, breaks},
-		{"patternProperties", `{patternProperties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info},
-		{"a property of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {properties: {p: ` + base + `}}`, warning, info},
-		{"items of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {items: ` + base + `}`, warning, info},
-		{"a schema a discriminator names", `{properties: {p: {discriminator: {propertyName: k, mapping: {k: Base}}, unevaluatedProperties: false}}}`, "", warning, info},
+		{"anyOf", `{anyOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks, false},
+		{"an else", `{if: {}, else: ` + base + `, unevaluatedProperties: false}`, "", breaks, breaks, false},
+		{"dependentSchemas", `{dependentSchemas: {a: ` + base + `}, unevaluatedProperties: false}`, "", breaks, breaks, false},
+		{"patternProperties", `{patternProperties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info, false},
+		{"a property of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {properties: {p: ` + base + `}}`, warning, info, false},
+		{"items of a closed component", `{allOf: [` + middle + `], unevaluatedProperties: false}`, `    Middle: {items: ` + base + `}`, warning, info, false},
+		{"a schema a discriminator names", `{properties: {p: {discriminator: {propertyName: k, mapping: {k: Base}}, unevaluatedProperties: false}}}`, "", warning, info, false},
 		{"a schema the discriminator of a closed component names", `{properties: {p: {$ref: "#/components/schemas/Middle", unevaluatedProperties: false}}}`,
-			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, warning, info},
-		{"a sibling of the $ref in place", `{properties: {p: {$ref: "#/components/schemas/Base", unevaluatedProperties: false}}}`, "", breaks, breaks},
-		{"allOf", `{allOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks},
-		{"open", `{allOf: [` + base + `]}`, "", warning, info},
-		{"a sibling of the $ref", `{$ref: "#/components/schemas/Base", unevaluatedProperties: false}`, "", breaks, breaks},
-		{"additionalProperties around it", `{allOf: [` + base + `], additionalProperties: true, unevaluatedProperties: false}`, "", warning, info},
-		{"unevaluatedItems around it", `{allOf: [` + base + `], unevaluatedItems: false}`, "", warning, info},
-		{"a property", `{properties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info},
+			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, warning, info, false},
+		{"a sibling of the $ref in place", `{properties: {p: {$ref: "#/components/schemas/Base", unevaluatedProperties: false}}}`, "", breaks, breaks, false},
+		{"allOf", `{allOf: [` + base + `], unevaluatedProperties: false}`, "", breaks, breaks, false},
+		{"open", `{allOf: [` + base + `]}`, "", warning, info, false},
+		{"unevaluatedProperties: true around it", `{allOf: [` + base + `], unevaluatedProperties: true}`, "", warning, info, true},
+		{"additionalProperties in the entry beside it", `{allOf: [` + base + `, {additionalProperties: {type: integer}}]}`, "", warning, info, true},
+		{"additionalProperties beside it, two components down", `{allOf: [{$ref: "#/components/schemas/Middle"}, {additionalProperties: true}]}`,
+			`    Middle: {allOf: [` + base + `]}`, warning, info, true},
+		{"additionalProperties around a property that holds it", `{properties: {p: ` + base + `}, additionalProperties: true}`, "", warning, info, false},
+		{"a sibling of the $ref", `{$ref: "#/components/schemas/Base", unevaluatedProperties: false}`, "", breaks, breaks, false},
+		{"additionalProperties around it", `{allOf: [` + base + `], additionalProperties: true, unevaluatedProperties: false}`, "", warning, info, true},
+		{"unevaluatedItems around it", `{allOf: [` + base + `], unevaluatedItems: false}`, "", warning, info, false},
+		{"a property", `{properties: {p: ` + base + `}, unevaluatedProperties: false}`, "", warning, info, false},
 		// The keyword is for the values of the schema that has the not.
-		{"a not", `{not: ` + base + `, unevaluatedProperties: false}`, "", warning, info},
+		{"a not", `{not: ` + base + `, unevaluatedProperties: false}`, "", warning, info, false},
 		{"two components down", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,
-			`    Middle: {allOf: [` + base + `]}`, breaks, breaks},
+			`    Middle: {allOf: [` + base + `]}`, breaks, breaks, false},
 		{"a nearer keyword that takes it", `{allOf: [{$ref: "#/components/schemas/Middle"}], unevaluatedProperties: false}`,
-			`    Middle: {allOf: [` + base + `], unevaluatedProperties: true}`, warning, info},
-		{"one use of two", `{anyOf: [` + base + `, {allOf: [` + base + `], unevaluatedProperties: false}]}`, "", breaks, breaks},
-		{"a use in $defs", `{$ref: "#/components/schemas/S/$defs/D", unevaluatedProperties: false, $defs: {D: {allOf: [` + base + `]}}}`, "", breaks, breaks},
+			`    Middle: {allOf: [` + base + `], unevaluatedProperties: true}`, warning, info, true},
+		{"one use of two", `{anyOf: [` + base + `, {allOf: [` + base + `], unevaluatedProperties: false}]}`, "", breaks, breaks, false},
+		{"a use in $defs", `{$ref: "#/components/schemas/S/$defs/D", unevaluatedProperties: false, $defs: {D: {allOf: [` + base + `]}}}`, "", breaks, breaks, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			doc := func(schema, use string) string {
@@ -193,8 +262,12 @@ func TestDiffUnevaluatedAroundComponents(t *testing.T) {
 			// send it break nobody, and only that the keyword refuses something is
 			// read.
 			taken, refused := warning, info
-			if tt.removed == breaks {
+			switch {
+			case tt.removed == breaks:
 				taken, refused = careful, careful
+			case tt.stated:
+				// Any value could travel under the name, and only a string can now.
+				taken, refused = breaks, breaks
 			}
 			oneSidedCase{with: with, without: without, path: "Base.properties.b", removedSent: tt.removed, removedReceived: taken,
 				addedReceived: tt.added, addedSent: refused}.check(t, doc)
@@ -213,7 +286,7 @@ func TestDiffUnevaluatedInsideComponents(t *testing.T) {
 		{"allOf entry that names nothing", `{allOf: [{title: t}, {required: [b]}]}`, `{allOf: [{title: t}]}`, "Base.allOf[1]", info, breaks, info, breaks},
 		{"property that is false", `{properties: {a: {}, b: false}}`, `{properties: {a: {}}}`, "Base.properties.b", warning, careful, info, careful},
 		{"property where additionalProperties leaves none over", `{allOf: [{properties: {b: {type: string}}}], additionalProperties: true}`, `{allOf: [{title: t}], additionalProperties: true}`,
-			"Base.allOf[0].properties.b", warning, warning, info, info},
+			"Base.allOf[0].properties.b", warning, breaks, info, breaks},
 		{"additionalProperties", `{additionalProperties: true}`, `{title: t}`, "Base.additionalProperties", breaks, warning, breaks, info},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -44,10 +44,10 @@ func (d *Differ) diffSchemaUnified(source, target *parser.Schema, path string, r
 // compared, such as a property, or of the same value under a `not`. What is around
 // them says nothing about what they leave over.
 func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	scopes := d.at.scopes
-	d.at.scopes = ownPlace
+	scopes, whole := d.at.scopes, d.at.whole
+	d.at.scopes, d.at.whole = ownPlace, [documents]*parser.Schema{}
 	d.diffSchemaInPlaceUnified(source, target, path, visited, result)
-	d.at.scopes = scopes
+	d.at.scopes, d.at.whole = scopes, whole
 }
 
 // diffSchemaInPlaceUnified performs recursive schema comparison with cycle
@@ -68,8 +68,8 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 		return
 	}
 
-	around := d.at.scopes
-	defer func() { d.at.scopes = around }()
+	around, whole := d.at.scopes, d.at.whole
+	defer func() { d.at.scopes, d.at.whole = around, whole }()
 	d.at.within(source, inSource)
 	d.at.within(target, inTarget)
 

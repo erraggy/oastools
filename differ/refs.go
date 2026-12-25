@@ -51,6 +51,8 @@ type refDoc struct {
 	schemaPrefix, responsePrefix, parameterPrefix string
 	// shapes holds what [refDoc.shapeOf] was asked for.
 	shapes map[*parser.Schema]*shape
+	// marks holds what [refDoc.leftoverMarks] worked out.
+	marks map[*parser.Schema]direction
 }
 
 func newRefDoc(pr parser.ParseResult) refDoc {
@@ -254,10 +256,11 @@ type refPair struct {
 	// label keeps apart pairs graded by different rules: a request body's media
 	// type is not graded as a response's is.
 	label string
-	// direction and closed keep apart places where one difference is graded
+	// direction, closed and stated keep apart places where one difference is graded
 	// differently.
 	direction direction
 	closed    [documents][leftoverKinds]direction
+	stated    [documents][leftoverKinds]bool
 }
 
 // refChange is one place where a $ref was changed, added or removed.
@@ -368,6 +371,7 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 		for s := range documents {
 			for kind := range leftoverKinds {
 				pair.closed[s][kind] = d.closedWays(s, kind)
+				pair.stated[s][kind] = d.stated(s, kind)
 				// A pair is compared once for all the schemas that stand around it.
 				at.scopes[s][kind].by = nil
 			}
