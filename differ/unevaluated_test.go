@@ -715,6 +715,7 @@ func TestDiffOneSidedNamedBesideUses(t *testing.T) {
 		{"a propertyNames whose $ref names an enum of other names", `{allOf: [` + base + `], propertyNames: {$ref: "#/components/schemas/Names"}}`, `    Names: {enum: [a, c]}`, false, false},
 		{"a propertyNames whose anyOf leads to the name", `{allOf: [` + base + `], propertyNames: {anyOf: [{const: a}, {$ref: "#/components/schemas/Names"}]}}`, `    Names: {const: b}`, true, false},
 		{"a propertyNames whose not lists the name", `{allOf: [` + base + `], propertyNames: {not: {enum: [b]}}}`, "", false, false},
+		{"a propertyNames whose $ref is not followed", `{allOf: [` + base + `], propertyNames: {$ref: "other.yaml#/Names"}}`, "", true, false},
 		{"a propertyNames enum of other names", `{allOf: [` + base + `], propertyNames: {enum: [a, c]}}`, "", false, false},
 		{"a required entry beside a schema whose discriminator names it", `{allOf: [` + middle + `, {required: [b]}]}`,
 			`    Middle: {discriminator: {propertyName: k, mapping: {k: Base}}}`, true, false},

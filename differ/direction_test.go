@@ -420,6 +420,35 @@ func TestDiffOneSidedInComponentUnderTurningKeyword(t *testing.T) {
 	}
 }
 
+// A component no operation reaches is graded by the uses of it in both documents: one
+// under a not in either of them turns the grades there.
+func TestDiffComponentUnderNotInOneDocument(t *testing.T) {
+	const before, after = `{type: object, properties: {a: {type: string}}}`, `{type: object, properties: {a: {type: string}, b: {type: string}}}`
+	const under, apart = `{not: {$ref: "REF/C"}}`, `{type: object}`
+	for _, tt := range []struct{ name, source, target, want string }{
+		{"in the source", under, apart, "error"}, {"in the target", apart, under, "error"}, {"in neither", apart, apart, "info"},
+	} {
+		doc := func(holder, component string) string {
+			return versionDoc("3.1.0", apart, "H: "+holder+"\nC: "+component)
+		}
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(tt.source, before), doc(tt.target, after))),
+			tt.want+" added document.components.schemas.C.properties.b", tt.name)
+	}
+}
+
+// An entry of an allOf that comes or goes is read in the document that has it, where
+// alone the component it names can be found.
+func TestDiffReadOnlyEntryNamingOneSidedComponent(t *testing.T) {
+	for _, tt := range []struct {
+		keyword, use string
+	}{{"readOnly", "sent"}, {"writeOnly", "received"}} {
+		with := versionDoc("3.1.0", `{allOf: [{type: string}, {$ref: "REF/R"}]}`, "R: {"+tt.keyword+": true}", tt.use)
+		without := versionDoc("3.1.0", `{allOf: [{type: string}]}`, "", tt.use)
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, with, without)), "error removed document.components.schemas.S.allOf[1]", tt.keyword)
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, without, with)), "error added document.components.schemas.S.allOf[1]", tt.keyword)
+	}
+}
+
 // A $ref changed alike under an if and in a component used by itself and under a not is
 // compared once, and is an error at both places.
 func TestDiffChangedRefUnderIfAndInComponentUnderNot(t *testing.T) {
