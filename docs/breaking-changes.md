@@ -133,7 +133,7 @@ Whether a schema change breaks a client depends on which way the values travel. 
 | `oneOf` alternative removed that no value of another matches | Error | Warning |
 | `pattern` changed, or another change that is not worked out | Error | Error |
 
-Parameters and request bodies are requests, and response bodies and headers are responses. In a webhook or a callback the API makes the request, so there the two are swapped, for required parameters and bodies as well.
+Parameters and request bodies are requests, and response bodies and headers are responses. In a webhook or a callback the API makes the request, so there the two are swapped, for required parameters and bodies as well. For a callback this shows only in a shared schema it uses, since an operation's `callbacks` are [not compared yet](#not-reported).
 
 An object that writes no `additionalProperties` accepts any other property in JSON Schema, but its author has not said that such properties are part of the API. So adding `note` here is Info, though a client that already sent `note: 5` is refused now. With `additionalProperties: true` written beside it, the same edit is an Error in a request:
 
