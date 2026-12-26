@@ -190,6 +190,8 @@ components:
         note: {$ref: "#/components/schemas/Text", maxLength: 3}
 ```
 
+Where `Text` says `maxLength: 3` itself, nothing changes and nothing is reported.
+
 A schema that moves to another keyword while the version changes is compared by what it asks in each version, even where it is written the same.
 
 The differ's deep dive lists [every rule](packages/differ.md#how-a-schema-change-is-graded).

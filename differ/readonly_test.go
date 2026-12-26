@@ -551,6 +551,97 @@ func TestDiffKeywordsBesideRefByVersion(t *testing.T) {
 		schemaChanges(t, "3.0.3", "3.1.0", `{required: [id], properties: {id: {$ref: "REF/Id", writeOnly: true}}}`, `{required: [id], properties: {id: {type: string, writeOnly: true}}}`, more, "received"))
 }
 
+// A keyword beside a $ref that what the $ref names asks as well holds at every version, so
+// changing the version alone changes nothing by it.
+func TestDiffKeywordRepeatedBesideRefByVersion(t *testing.T) {
+	property := func(schema string) string { return `{properties: {a: ` + schema + `}}` }
+	pairs := [][2]string{{"2.0", "3.1.0"}, {"3.0.3", "3.1.0"}, {"3.0.3", "3.2.0"}, {"3.1.0", "3.0.3"}, {"3.2.0", "2.0"}}
+	for keyword, other := range map[string]string{
+		"type: object": "type: string", "format: date": "format: uuid", "enum: [a, b]": "enum: [a]", "pattern: ^a": "pattern: ^b",
+		"multipleOf: 2": "multipleOf: 3", "maximum: 5": "maximum: 4", "minimum: 5": "minimum: 6", "maximum: 5, exclusiveMaximum: true": "maximum: 4",
+		"minimum: 5, exclusiveMinimum: true": "minimum: 6", "maxLength: 5": "maxLength: 4", "minLength: 5": "minLength: 6", "maxItems: 5": "maxItems: 4",
+		"minItems: 5": "minItems: 6", "uniqueItems: true": "minItems: 6", "maxProperties: 5": "maxProperties: 4", "minProperties: 5": "minProperties: 6",
+		"required: [b, a]": "required: [c]",
+	} {
+		beside := property(`{$ref: "REF/V", ` + keyword + `, description: d}`)
+		for _, pair := range pairs {
+			for name, more := range map[string]string{
+				"in the component":          "V: {" + keyword + "}",
+				"through a further $ref":    "V: {$ref: \"REF/W\"}\nW: {" + keyword + "}",
+				"in an entry of its allOf":  "V: {allOf: [{$ref: \"REF/W\"}, {}]}\nW: {allOf: [{" + keyword + "}, {$ref: \"REF/V\"}]}",
+				"beside a further entry":    "V: {allOf: [{" + keyword + "}]}",
+				"beside a further property": "V: {" + keyword + ", properties: {z: {}}}",
+			} {
+				assert.Empty(t, schemaChanges(t, pair[0], pair[1], beside, beside, more, "sent", "received"), "%s %s, %v", keyword, name, pair)
+			}
+			for _, more := range []string{"V: {" + other + "}", "V: {}", "V: {anyOf: [{" + keyword + "}, {}]}"} {
+				changes := schemaChanges(t, pair[0], pair[1], beside, beside, more, "sent", "received")
+				require.NotEmpty(t, changes, "%s, %s, %v", keyword, more, pair)
+				for _, change := range changes {
+					assert.True(t, strings.HasPrefix(change, "error "), "%s, %s, %v: %s", keyword, more, pair, change)
+				}
+			}
+		}
+	}
+
+	// A nullable type accepts what the same type beside the $ref refuses.
+	assert.Equal(t, []string{"error modified S.properties.a.type"},
+		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", type: string}`), property(`{$ref: "REF/V", type: string}`), "V: {type: string, nullable: true}", "sent"),
+		"a null is accepted before and refused then")
+	assert.Equal(t, []string{"error modified S.properties.a.type"},
+		schemaChanges(t, "2.0", "3.1.0", property(`{$ref: "REF/V", type: string}`), property(`{$ref: "REF/V", type: string}`), "V: {type: string, x-nullable: true}", "sent"))
+	// What stands beside a further $ref is ignored there too.
+	assert.ElementsMatch(t, []string{"error modified S.properties.a.type", "error modified V.type"},
+		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", type: string}`), property(`{$ref: "REF/V", type: string}`), "V: {$ref: \"REF/W\", type: string}\nW: {}", "sent"))
+
+	// One keyword that is repeated does not hide another that is not, nor one name another.
+	some := property(`{$ref: "REF/V", type: object, maxProperties: 3, required: [b, c]}`)
+	assert.ElementsMatch(t, []string{"error added S.properties.a.maxProperties", "error added S.properties.a.required[c]"},
+		schemaChanges(t, "3.0.3", "3.1.0", some, some, "V: {type: object, required: [b]}", "sent"))
+	// What the property says of itself elsewhere counts for an entry that is repeated.
+	secret := property(`{$ref: "REF/V", maxProperties: 3, required: [b]}`)
+	assert.Equal(t, []string{"warning added S.properties.a.maxProperties"},
+		schemaChanges(t, "3.0.3", "3.1.0", secret, secret, "V: {required: [b], properties: {b: {type: string, writeOnly: true}}}", "received"))
+
+	// A bound is the same one where its exclusive keyword is, in the spelling of each version.
+	for _, bound := range []string{"maximum", "minimum"} {
+		exclusive := "exclusive" + strings.ToUpper(bound[:1]) + bound[1:]
+		old := bound + ": 5, " + exclusive + ": true"
+		assert.Equal(t, []string{"error added S.properties.a." + bound},
+			schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", `+old+`}`), property(`{$ref: "REF/V", `+old+`}`), "V: {"+bound+": 5}", "sent"))
+		older := versionDoc("3.0.3", property(`{$ref: "REF/V", maxLength: 3, `+old+`}`), "V: {"+old+"}", "sent", "received")
+		newer := versionDoc("3.1.0", property(`{$ref: "REF/V", `+exclusive+`: 5, maxLength: 3}`), "V: {"+exclusive+": 5}", "sent", "received")
+		for _, change := range slices.Concat(gradedSummaries(diffCaseSpecs(t, older, newer)), gradedSummaries(diffCaseSpecs(t, newer, older))) {
+			assert.NotContains(t, change, bound)
+		}
+	}
+
+	// A message says that a keyword was ignored only where one was.
+	for _, beside := range []string{"", ", type: string"} {
+		text := func(description string) string {
+			return property(`{$ref: "REF/V", description: ` + description + beside + `}`)
+		}
+		var messages []string
+		for _, change := range diffCaseSpecs(t, versionDoc("3.0.3", text("x"), "V: {type: string}", "sent"), versionDoc("3.1.0", text("y"), "V: {type: string}", "sent")).Changes {
+			if strings.HasSuffix(change.Path, ".description") {
+				messages = append(messages, change.Message)
+			}
+		}
+		assert.Equal(t, []string{"schema description changed"}, messages, beside)
+	}
+}
+
+// An allOf entry beside a $ref is ignored in OAS 3.0, so a readOnly in it takes no required
+// entry of what the $ref names out of effect.
+func TestDiffRequiredBesideAnIgnoredEntry(t *testing.T) {
+	const with, without = `{$ref: "REF/X", allOf: [{type: object, properties: {id: {readOnly: true}}}]}`, `{$ref: "REF/X"}`
+	const more = `X: {type: object, required: [id], properties: {id: {type: string}}}`
+	for _, change := range slices.Concat(schemaChanges(t, "3.0.3", "3.0.3", with, without, more, "sent"),
+		schemaChanges(t, "3.0.3", "3.0.3", without, with, more, "sent"), schemaChanges(t, "3.0.3", "3.1.0", with, with, more, "sent")) {
+		assert.NotContains(t, change, "X.required[id]")
+	}
+}
+
 // A schema that a component writes beside its $ref to itself is read once.
 func TestDiffKeywordsBesideRefInACycle(t *testing.T) {
 	const node = `{type: object, properties: {next: {$ref: "REF/S", properties: {next: {$ref: "REF/S", maxProperties: 2}}}}}`

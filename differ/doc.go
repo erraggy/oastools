@@ -502,6 +502,8 @@ adding it, and lowering the version as removing it:
 	properties:
 	  note: {$ref: "#/components/schemas/Text", maxLength: 3} # ERROR in a request
 
+Where Text says maxLength: 3 itself, that is no change.
+
 The readOnly can stand in any schema applied to the same object, and one that a $ref
 not followed may hold counts too. So can a writeOnly, which takes the required entry of a
 property out of effect for a response at every version:

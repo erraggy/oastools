@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -62,15 +63,15 @@ func (u *unsentEntries) of(schema *parser.Schema, name string, maxPairs int) uns
 	if !u.names[name] && !u.unfollowed {
 		return isSent
 	}
-	pairs := u.readPairs(maxPairs)
-	switch known := pairs.found[requiredEntry{schema, name, u.what}]; {
-	case known == isUnsent && pairs.found[requiredEntry{schema, name, u.what.other()}] == isUnsent:
+	pairs, written := u.readPairs(maxPairs), u.uses.doc.asWritten(schema)
+	switch known := pairs.found[requiredEntry{written, name, u.what}]; {
+	case known == isUnsent && pairs.found[requiredEntry{written, name, u.what.other()}] == isUnsent:
 		return isSent
 	case known == isUnsent:
 		return known
 	case pairs.stopped && u.uses.doc.saysOfProperty(schema.Properties[name], u.what) == isUnsent:
 		return isUnsent
-	case pairs.stopped, pairs.beside[schema]:
+	case pairs.stopped, pairs.beside[written]:
 		return mayBeUnsent
 	default:
 		return known
@@ -83,14 +84,14 @@ func (u *unsentEntries) both(schema *parser.Schema, name string) bool {
 	if !u.names[name] {
 		return false
 	}
-	found := u.readPairs(maxAppliedPairs).found
+	found, schema := u.readPairs(maxAppliedPairs).found, u.uses.doc.asWritten(schema)
 	return found[requiredEntry{schema, name, u.what}] == isUnsent && found[requiredEntry{schema, name, u.what.other()}] == isUnsent
 }
 
 // holdsEitherWay reports whether a required entry holds though its property may be one that
 // takes it out of effect: the other annotation is known, so the property would be both.
 func (u *unsentEntries) holdsEitherWay(schema *parser.Schema, name string) bool {
-	return u.readPairs(maxAppliedPairs).found[requiredEntry{schema, name, u.what.other()}] == isUnsent
+	return u.readPairs(maxAppliedPairs).found[requiredEntry{u.uses.doc.asWritten(schema), name, u.what.other()}] == isUnsent
 }
 
 // readPairs returns what the schemas applied together say, which is read once a name is
@@ -290,7 +291,7 @@ func gather[T ~uint8 | ~uint16](known map[*parser.Schema]T, schema *parser.Schem
 
 // refAlone returns a schema without what it writes beside its $ref and the document
 // ignores, or the schema itself where that is nothing. What says nothing of the values
-// stays, and so does a readOnly or a writeOnly that the $ref leads to as well.
+// stays, and so does what the $ref leads to as well.
 func (r *refDoc) refAlone(schema *parser.Schema) *parser.Schema {
 	if !r.onlyRef(schema) || !constrainsBesideRef(schema) && !schema.ReadOnly && !schema.WriteOnly {
 		return schema
@@ -301,12 +302,108 @@ func (r *refDoc) refAlone(schema *parser.Schema) *parser.Schema {
 			Nullable: schema.Nullable, Extra: schema.Extra,
 			ReadOnly:  schema.ReadOnly && r.annotated(schema, saysReadOnly) == yes,
 			WriteOnly: schema.WriteOnly && r.annotated(schema, saysWriteOnly) == yes}
+		ignored := repeatRef(alone, schema, r.partsOfRef(schema.Ref))
 		if r.alone == nil {
-			r.alone = make(map[*parser.Schema]*parser.Schema)
+			r.alone, r.written = make(map[*parser.Schema]*parser.Schema), make(map[*parser.Schema]*parser.Schema)
 		}
-		r.alone[schema] = alone
+		if !constrainsBesideRef(&ignored) && alone.ReadOnly == schema.ReadOnly && alone.WriteOnly == schema.WriteOnly {
+			alone = schema
+		}
+		r.alone[schema], r.written[alone] = alone, schema
 	}
 	return alone
+}
+
+// asWritten returns the schema of the document that [refDoc.refAlone] returned one for.
+func (r *refDoc) asWritten(schema *parser.Schema) *parser.Schema {
+	if written, ok := r.written[schema]; ok {
+		return written
+	}
+	return schema
+}
+
+// partsOfRef returns the schemas that each hold for whatever a $ref names, where keywords
+// beside a $ref are ignored: the one it leads to and the entries of its allOf, any number
+// of steps down.
+func (r *refDoc) partsOfRef(ref string) (parts []*parser.Schema) {
+	seen := make(map[*parser.Schema]bool)
+	target, _ := r.schemaAt(ref)
+	for todo := []*parser.Schema{target}; len(todo) > 0; {
+		part := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if part == nil || seen[part] {
+			continue
+		}
+		seen[part] = true
+		if part.Ref != "" {
+			target, _ = r.schemaAt(part.Ref)
+			todo = append(todo, target)
+			continue
+		}
+		parts = append(parts, part)
+		todo = append(todo, part.AllOf...)
+	}
+	return parts
+}
+
+// repeatRef copies to alone each keyword a schema writes beside its $ref that one of the
+// parts of what the $ref names writes alike, so that it holds whether it is ignored there
+// or not. It returns the schema without them. A keyword that others beside it give its
+// meaning, or that holds schemas, is not copied.
+func repeatRef(alone, schema *parser.Schema, parts []*parser.Schema) (rest parser.Schema) {
+	rest = *schema
+	repeated := func(alike func(part *parser.Schema) bool) bool { return slices.ContainsFunc(parts, alike) }
+	if schema.Type != nil && repeated(func(part *parser.Schema) bool {
+		// A nullable part accepts a null that the type beside the $ref refuses.
+		return !part.Nullable && !schemautil.HasNullableExtension(part) && formatSchemaType(part.Type) == formatSchemaType(schema.Type)
+	}) {
+		alone.Type, rest.Type = schema.Type, nil
+	}
+	if schema.Enum != nil && repeated(func(part *parser.Schema) bool { return part.Enum != nil && equalutil.JSONEqual(part.Enum, schema.Enum) }) {
+		alone.Enum, rest.Enum = schema.Enum, nil
+	}
+	if schema.UniqueItems && repeated(func(part *parser.Schema) bool { return part.UniqueItems }) {
+		alone.UniqueItems, rest.UniqueItems = true, false
+	}
+	if repeated(func(part *parser.Schema) bool { return part.Format == schema.Format }) {
+		alone.Format, rest.Format = schema.Format, ""
+	}
+	if repeated(func(part *parser.Schema) bool { return part.Pattern == schema.Pattern }) {
+		alone.Pattern, rest.Pattern = schema.Pattern, ""
+	}
+	if schema.Maximum != nil && repeated(func(part *parser.Schema) bool {
+		return equalutil.EqualPtr(part.Maximum, schema.Maximum) && equalutil.JSONEqual(part.ExclusiveMaximum, schema.ExclusiveMaximum)
+	}) {
+		alone.Maximum, alone.ExclusiveMaximum = schema.Maximum, schema.ExclusiveMaximum
+		rest.Maximum, rest.ExclusiveMaximum = nil, nil
+	}
+	if schema.Minimum != nil && repeated(func(part *parser.Schema) bool {
+		return equalutil.EqualPtr(part.Minimum, schema.Minimum) && equalutil.JSONEqual(part.ExclusiveMinimum, schema.ExclusiveMinimum)
+	}) {
+		alone.Minimum, alone.ExclusiveMinimum = schema.Minimum, schema.ExclusiveMinimum
+		rest.Minimum, rest.ExclusiveMinimum = nil, nil
+	}
+	if repeated(func(part *parser.Schema) bool { return equalutil.EqualPtr(part.MultipleOf, schema.MultipleOf) }) {
+		alone.MultipleOf, rest.MultipleOf = schema.MultipleOf, nil
+	}
+	for _, limit := range [...]func(*parser.Schema) **int{
+		func(s *parser.Schema) **int { return &s.MaxLength }, func(s *parser.Schema) **int { return &s.MinLength },
+		func(s *parser.Schema) **int { return &s.MaxItems }, func(s *parser.Schema) **int { return &s.MinItems },
+		func(s *parser.Schema) **int { return &s.MaxProperties }, func(s *parser.Schema) **int { return &s.MinProperties },
+	} {
+		if repeated(func(part *parser.Schema) bool { return equalutil.EqualPtr(*limit(part), *limit(schema)) }) {
+			*limit(alone), *limit(&rest) = *limit(schema), nil
+		}
+	}
+	rest.Required = nil
+	for _, name := range schema.Required {
+		if repeated(func(part *parser.Schema) bool { return slices.Contains(part.Required, name) }) {
+			alone.Required = append(alone.Required, name)
+		} else {
+			rest.Required = append(rest.Required, name)
+		}
+	}
+	return rest
 }
 
 // unsentRequired returns what a readOnly property takes out of effect for what is sent.

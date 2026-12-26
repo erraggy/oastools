@@ -628,7 +628,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | Version lowered from 3.1 or later to 3.0 or 2.0, for each `readOnly` property | ERROR | not reported | ERROR |
 | Version raised from 2.0 or 3.0 to 3.1 or later, for each `required` entry of a `readOnly` property | ERROR | not reported | ERROR |
 | The same, for each `readOnly` schema of a whole body, parameter or header, in `items`, `additionalItems` or `additionalProperties` | ERROR | not reported | ERROR |
-| Version raised to 3.1 or later, or lowered from there, for each keyword beside a `$ref` | as that keyword added, or removed, in the rows above | the same | the same |
+| Version raised to 3.1 or later, or lowered from there, for each keyword beside a `$ref` that does not [repeat what it names](#readonly-and-writeonly) | as that keyword added, or removed, in the rows above | the same | the same |
 | `deprecated` set | WARNING | WARNING | WARNING |
 | `if` added beside a `then` or `else`, or one of those added beside an `if` | ERROR | WARNING | ERROR |
 | The same removed | WARNING | ERROR | ERROR |
@@ -1026,6 +1026,21 @@ components:
 ```
 
 From 3.1.0 to 3.0.3 the three are a WARNING in a request, and in a response `note` and `secret` are an ERROR. The change is reported at the keyword, `document.components.schemas.Order.properties.note.maxLength`, with a message that says why. A `title`, `description`, `deprecated` or `nullable` there and an extension change nothing by it.
+
+Nor does a keyword that repeats what the `$ref` names, since that holds at every version:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+components:
+  schemas:
+    User: {type: object}
+    Order:
+      type: object
+      properties:
+        owner: {$ref: "#/components/schemas/User", type: object}   # not reported
+```
+
+The keyword has to be written alike in the named schema, or in an entry of its `allOf`. A `type` counts as repeated only where that schema is not `nullable`. `items`, `properties` and the other keywords that hold schemas are reported even where they are repeated, and so is a keyword that the named schema asks through each entry of its `anyOf` or `oneOf` alone.
 
 The same goes for a `readOnly` in `items`, `additionalItems` or `additionalProperties`. 2.0 and 3.0 call the keyword relevant only for `properties` definitions, so it said nothing there. From 3.1 a server MAY treat a `readOnly` field as an error, so the request `["a"]` was fine here and can be refused now. The change is reported at the keyword, `document.components.schemas.Tags.items`:
 
