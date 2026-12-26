@@ -697,6 +697,45 @@ func TestDiffKeywordRepeatedBesideRefInOneDocument(t *testing.T) {
 		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", required: [a, b]}`), property(`{$ref: "REF/V", required: [b, c]}`), "V: {required: [a, b]}", "sent"))
 }
 
+// Only a change to a keyword that a $ref leaves out before OAS 3.1 is said to come from that.
+// What the schema says by itself, and a writeOnly the $ref names too, is compared as written.
+func TestDiffMessageOfChangesBesideRefByVersion(t *testing.T) {
+	const more = "V: {type: string}\nW: {type: string, writeOnly: true}"
+	for _, tt := range []struct{ old, new, keyword string }{
+		{`{$ref: "REF/V", maxLength: 3, title: a, description: a, x-k: 1, deprecated: true}`, `{$ref: "REF/V", maxLength: 3, title: b, description: b, x-k: 2}`, "maxLength"},
+		{`{$ref: "REF/V", maxLength: 3, x-k: 1}`, `{$ref: "REF/V", maxLength: 3, x-l: 1}`, "maxLength"},
+		{`{$ref: "REF/V", maxLength: 3, nullable: true}`, `{$ref: "REF/V", maxLength: 3}`, "maxLength"},
+		{`{$ref: "REF/V", maxLength: 3}`, `{$ref: "other.yaml#/V", maxLength: 3}`, "maxLength"},
+		{`{$ref: "REF/V", required: [a], title: a}`, `{$ref: "REF/V", required: [a], title: b}`, "required[a]"},
+		{`{$ref: "REF/W", maxLength: 3, writeOnly: true}`, `{$ref: "REF/W", maxLength: 3}`, "maxLength"},
+		{`{$ref: "REF/V", maxLength: 3}`, `{$ref: "REF/V", maxLength: 3, readOnly: true}`, "maxLength"},
+		{`{$ref: "REF/V", title: a, readOnly: true}`, `{$ref: "REF/V", title: b, readOnly: true}`, "readOnly"},
+		{`{$ref: "REF/V", title: a, writeOnly: true}`, `{$ref: "REF/V", title: b, writeOnly: true}`, "writeOnly"},
+	} {
+		older, newer := versionDoc("3.0.3", tt.old, more, "sent", "received"), versionDoc("3.1.0", tt.new, more, "sent", "received")
+		for _, pair := range [][2]string{{older, newer}, {newer, older}} {
+			var said []string
+			others := 0
+			for _, change := range diffCaseSpecs(t, pair[0], pair[1]).Changes {
+				if strings.Contains(change.Message, "before OAS 3.1") {
+					said = append(said, change.Path)
+				} else {
+					others++
+				}
+			}
+			assert.Equal(t, []string{"document.components.schemas.S." + tt.keyword}, said, tt.old)
+			assert.NotZero(t, others, tt.old)
+		}
+	}
+}
+
+// A $ref with a keyword beside it is not compared with a schema written in place, whether or
+// not the keyword repeats what the $ref names.
+func TestDiffKeywordRepeatedBesideRefAgainstASchemaInPlace(t *testing.T) {
+	assert.Equal(t, []string{"error added S.properties.p.$ref"}, schemaChanges(t, "3.0.3", "3.1.0",
+		`{properties: {p: {type: string}}}`, `{properties: {p: {$ref: "REF/T", maxLength: 3}}}`, "T: {type: string, maxLength: 3}", "received"))
+}
+
 // A schema that is compared with two others is read for each: what it repeats beside its
 // $ref stays only where the other writes it.
 func TestRefAloneForEachOther(t *testing.T) {
@@ -751,6 +790,32 @@ func TestDiffKeywordRepeatedBesideRefCostGrowsWithTheDocument(t *testing.T) {
 	}
 }
 
+// The names of a required list are looked for together, so a long one does not have the schemas
+// that a $ref leads to read once for each name.
+func TestDiffRequiredRepeatedBesideRefCostOfEachName(t *testing.T) {
+	const steps = 1000
+	cost := func(names int) float64 {
+		listed := make([]string, names)
+		for i := range listed {
+			listed[i] = fmt.Sprintf("n%d", i)
+		}
+		required := "required: [" + strings.Join(listed, ", ") + "]"
+		var more strings.Builder
+		for i := range steps {
+			fmt.Fprintf(&more, "C%d: {allOf: [{$ref: \"REF/C%d\"}]}\n", i, i+1)
+		}
+		fmt.Fprintf(&more, "C%d: {%s}", steps, required)
+		doc := newRefDoc(parseCase(t, versionDoc("3.0.3", `{$ref: "REF/C0", `+required+`}`, more.String(), "sent")))
+		schema := doc.schemas["S"]
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		require.Same(t, schema, doc.refAlone(schema, schema))
+		runtime.ReadMemStats(&after)
+		return float64(after.TotalAlloc - before.TotalAlloc)
+	}
+	assert.Less(t, cost(64)/cost(1), 4.0)
+}
+
 // A repeated keyword is found through $refs and entries that lead back to each other,
 // whichever schema is asked about first.
 func TestAsksInGraphs(t *testing.T) {
@@ -763,6 +828,11 @@ func TestAsksInGraphs(t *testing.T) {
 		nodes := make([]*parser.Schema, 0, count)
 		for i := range count {
 			node := &parser.Schema{UniqueItems: random.IntN(5) == 0}
+			for _, name := range []string{"a", "b", "c"} {
+				if random.IntN(3) == 0 {
+					node.Required = append(node.Required, name)
+				}
+			}
 			nodes = append(nodes, node)
 			schemas[string(rune('A'+i))] = node
 		}
@@ -772,7 +842,7 @@ func TestAsksInGraphs(t *testing.T) {
 			case 0:
 				node.Ref = ref()
 			case 2:
-				node.AnyOf = []*parser.Schema{{Ref: ref()}, {Ref: ref(), UniqueItems: true}}
+				node.AnyOf = []*parser.Schema{{Ref: ref()}, {Ref: ref(), UniqueItems: true}, {Required: []string{"a", "b"}, AllOf: []*parser.Schema{{Ref: ref()}}}}
 			case 3:
 				node.OneOf = []*parser.Schema{{UniqueItems: true}, {AnyOf: []*parser.Schema{{Ref: ref()}, {Ref: ref()}}}}
 			case 1:
@@ -780,31 +850,71 @@ func TestAsksInGraphs(t *testing.T) {
 			}
 		}
 		doc := &refDoc{schemas: schemas, schemaPrefix: "#/components/schemas/"}
-		// asking holds the components found to ask it so far, until no more are.
-		asking := make(map[*parser.Schema]bool)
-		var read func(schema *parser.Schema) bool
-		read = func(schema *parser.Schema) bool {
-			if schema == nil {
-				return false
-			}
-			if schema.Ref != "" {
-				target, _ := doc.schemaAt(schema.Ref)
-				return asking[target]
-			}
-			every := func(entries []*parser.Schema) bool {
-				return len(entries) > 0 && !slices.ContainsFunc(entries, func(entry *parser.Schema) bool { return !read(entry) })
-			}
-			return schema.UniqueItems || slices.ContainsFunc(schema.AllOf, read) || every(schema.AnyOf) || every(schema.OneOf)
+		asks := map[asked]func(schema *parser.Schema) bool{
+			{"uniqueItems", string(spelled)}: func(schema *parser.Schema) bool { return schema.UniqueItems },
 		}
-		for range nodes {
-			for _, node := range nodes {
-				asking[node] = asking[node] || read(node)
-			}
+		for _, name := range []string{"a", "b", "c"} {
+			asks[asked{"required", name}] = func(schema *parser.Schema) bool { return slices.Contains(schema.Required, name) }
 		}
-		for _, i := range random.Perm(count) {
-			require.Equal(t, asking[nodes[i]], doc.asks(nodes[i], asked{"uniqueItems", string(spelled)}))
+		order := random.Perm(count)
+		for what, itself := range asks {
+			// asking holds the components found to ask it so far, until no more are.
+			asking := make(map[*parser.Schema]bool)
+			var read func(schema *parser.Schema) bool
+			read = func(schema *parser.Schema) bool {
+				if schema == nil {
+					return false
+				}
+				if schema.Ref != "" {
+					target, _ := doc.schemaAt(schema.Ref)
+					return asking[target]
+				}
+				every := func(entries []*parser.Schema) bool {
+					return len(entries) > 0 && !slices.ContainsFunc(entries, func(entry *parser.Schema) bool { return !read(entry) })
+				}
+				return itself(schema) || slices.ContainsFunc(schema.AllOf, read) || every(schema.AnyOf) || every(schema.OneOf)
+			}
+			for range nodes {
+				for _, node := range nodes {
+					asking[node] = asking[node] || read(node)
+				}
+			}
+			for _, i := range order {
+				require.Equal(t, asking[nodes[i]], doc.asks(nodes[i], what))
+			}
 		}
 	}
+}
+
+// The things asked are looked for in sets, and what is found of one says nothing of another.
+func TestAsksEachOfManyNames(t *testing.T) {
+	const count = 200
+	ref := func(name string) *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/" + name} }
+	inBoth, inOne, all := &parser.Schema{}, &parser.Schema{}, &parser.Schema{}
+	for i := range count {
+		name := fmt.Sprint(i)
+		all.Required = append(all.Required, name)
+		if i%2 == 0 {
+			inBoth.Required = append(inBoth.Required, name)
+		}
+		if i%3 == 0 {
+			inOne.Required = append(inOne.Required, name)
+		}
+	}
+	doc := &refDoc{schemaPrefix: "#/components/schemas/", schemas: map[string]*parser.Schema{
+		"All": all, "Both": inBoth, "One": inOne,
+		"Any":  {AnyOf: []*parser.Schema{ref("All"), ref("Both")}},
+		"Loop": {AllOf: []*parser.Schema{ref("Any"), {AnyOf: []*parser.Schema{ref("Loop"), ref("One")}}}},
+		"Top":  {OneOf: []*parser.Schema{ref("Loop"), {AllOf: []*parser.Schema{ref("Both"), ref("One")}}}},
+	}}
+	for i := range count {
+		what := asked{"required", fmt.Sprint(i)}
+		assert.Equal(t, i%2 == 0, doc.asks(doc.schemas["Any"], what), i)
+		assert.Equal(t, i%2 == 0, doc.asks(doc.schemas["Loop"], what), i)
+		assert.Equal(t, i%2 == 0, doc.asks(doc.schemas["Top"], what), i)
+		assert.Equal(t, i%3 == 0, doc.asks(doc.schemas["One"], what), i)
+	}
+	assert.False(t, doc.asks(doc.schemas["Top"], asked{"required", "other"}))
 }
 
 // Beside a $ref that repeats a required entry, OAS 3.0 ignores the readOnly of the property
@@ -1021,6 +1131,27 @@ components:
 		"error" + at + "requestBody.content.application/json.schema.readOnly", "error" + answer + "headers.H.schema.readOnly", "error" + answer + "content.application/json.schema.readOnly",
 		"warning" + at + "responses[200].headers.H.schema.readOnly", "warning" + at + "responses[200].content.application/json.schema.readOnly"},
 		gradedSummaries(diffCaseSpecs(t, doc("3.0.3", beside), doc("3.1.0", beside))))
+}
+
+// The value counts as readOnly in both documents only where that is known, and not where a $ref
+// that is not followed may say so.
+func TestDiffReadOnlyValueBesideUnfollowedRefWhereTheVersionIsRaised(t *testing.T) {
+	doc := func(version, schema string) string {
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: ` + schema + `}}}
+      responses: {"204": {description: ok}}
+`
+	}
+	const unknown, known = `{allOf: [{$ref: "other.yaml#/X"}]}`, `{allOf: [{$ref: "other.yaml#/X"}], readOnly: true}`
+	const at = " modified document.paths./a.post.requestBody.content.application/json.schema"
+	assert.Equal(t, []string{"error" + at + ".readOnly"}, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", unknown), doc("3.1.0", known))))
+	assert.Equal(t, []string{"error" + at + ".readOnly"}, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", known), doc("3.1.0", unknown))))
+	assert.Equal(t, []string{"error" + at}, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", known), doc("3.1.0", known))))
 }
 
 // A $ref that is not followed may name the component another one stands in, so an entry
@@ -1678,7 +1809,8 @@ func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
 	const str, integer = `{type: string}`, `{type: integer}`
 	const required = `{type: object, required: [id], properties: {id: {type: string, readOnly: true}}}`
 	const enumAB, enumA = `{type: string, enum: [a, b]}`, `{type: string, enum: [a]}`
-	const named, components = `{$ref: "REF/P"}`, "P: {type: string}\nQ: {type: string}"
+	const named, inside = `{$ref: "REF/P"}`, `{$ref: "REF/O/properties/s"}`
+	const components = "P: {type: string}\nQ: {type: string}\nO: {type: object, properties: {s: {type: string}, i: {type: integer}}}"
 	// after marks a last entry that items holds, for the elements after the positions.
 	const after = "#after"
 	harmless, narrower, wider := [2]string{"warning", "warning"}, [2]string{"error", "warning"}, [2]string{"warning", "error"}
@@ -1722,6 +1854,9 @@ func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
 			{"a $ref to another component", tuple("", named), prefix(`{$ref: "REF/Q"}`), "error", "error", "error", harmless, harmless},
 			{"a $ref to one component in items", tuple("", `{type: array, items: `+named+`}`), prefix(`{type: array, items: ` + named + `}`), "info", "info", "warning", harmless, harmless},
 			{"a $ref to one component further down", tuple("", `{allOf: [{properties: {p: `+named+`}}]}`), prefix(`{allOf: [{properties: {p: ` + named + `}}]}`), "info", "info", "warning", harmless, harmless},
+			{"a $ref to one place inside a component", tuple("", inside), prefix(inside), "info", "info", "warning", harmless, harmless},
+			{"a $ref to another place inside a component", tuple("", inside), prefix(`{$ref: "REF/O/properties/i"}`), "error", "error", "error", harmless, harmless},
+			{"a $ref to one place inside a component in items", tuple("", `{type: array, items: `+inside+`}`), prefix(`{type: array, items: ` + inside + `}`), "info", "info", "warning", harmless, harmless},
 			{"a $ref to another component in items", tuple("", `{type: array, items: `+named+`}`), prefix(`{type: array, items: {$ref: "REF/Q"}}`), "error", "error", "error", harmless, harmless},
 			{"a required readOnly property beside a $ref", tuple("", `{required: [id], properties: {id: {type: string, readOnly: true}, p: `+named+`}}`), prefix(`{required: [id], properties: {id: {type: string, readOnly: true}, p: ` + named + `}}`), "error", "info", "warning", harmless, harmless},
 			{"no element after, alike", tuple(`, additionalItems: false`, str), prefix(str, "false"), "info", "info", "warning", harmless, harmless},
@@ -1779,6 +1914,26 @@ func TestDiffPropertyWithNestedRefToAdditionalPropertiesAcrossVersions(t *testin
 	for _, pair := range [][2]string{{"2.0", "3.0.3"}, {"3.0.3", "2.0"}, {"2.0", "3.1.0"}, {"3.1.0", "2.0"}, {"3.0.3", "3.0.3"}} {
 		assert.Contains(t, schemaChanges(t, pair[0], pair[1], source, `{additionalProperties: `+list+`}`, more, "sent", "received"), "warning removed S.properties.o", pair)
 		assert.Contains(t, schemaChanges(t, pair[0], pair[1], source, `{additionalProperties: `+other+`}`, more, "sent"), "error removed S.properties.o", pair)
+		// So is one to a place inside a component.
+		const inside = `{$ref: "REF/O/properties/s"}`
+		assert.Contains(t, schemaChanges(t, pair[0], pair[1], `{properties: {o: `+inside+`}}`, `{additionalProperties: `+inside+`}`, "O: {properties: {s: {type: string}}}", "sent", "received"),
+			"warning removed S.properties.o", pair)
+	}
+}
+
+// What a $ref names is told from what another document or place that is spelled alike does.
+func TestRefName(t *testing.T) {
+	name := func(ref, prefix string) string {
+		return refName(&parser.Schema{Ref: ref}, map[string]*parser.Schema{"A": {}}, prefix)
+	}
+	const v2, v3 = "#/definitions/", "#/components/schemas/"
+	assert.Equal(t, "A", name(v2+"A", v2))
+	assert.Equal(t, name(v2+"A/properties/s", v2), name(v3+"A/properties/s", v3))
+	names := make(map[string]string)
+	for _, ref := range []string{v3 + "A", v3 + "A/properties/s", v3 + "A/properties/t", "A/properties/s", "#/A/properties/s", "other.yaml" + v3 + "A/properties/s", v2 + "A/properties/s"} {
+		found := name(ref, v3)
+		assert.Empty(t, names[found], ref)
+		names[found] = ref
 	}
 }
 

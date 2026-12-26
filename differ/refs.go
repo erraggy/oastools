@@ -77,10 +77,11 @@ type refDoc struct {
 	written map[*parser.Schema]*parser.Schema
 	// named holds what [refDoc.byName] returned.
 	named map[*parser.Schema]*parser.Schema
-	// targets holds what [refDoc.readTarget] found, and asked, for each thing asked there,
-	// which schemas [refDoc.asks] found to ask it.
+	// targets holds what [refDoc.readTarget] found, askedAt the place of each thing asked
+	// there, and asked, for each set, what [refDoc.readAsked] found each schema to ask.
 	targets map[*parser.Schema]*refTarget
-	asked   map[asked]map[*parser.Schema]bool
+	askedAt map[asked]askedAt
+	asked   []map[*parser.Schema]askedSet
 }
 
 // rootName returns the name of the component a schema is, if it is one.

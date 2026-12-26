@@ -73,10 +73,12 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	if d.Mode == ModeBreaking && d.sourceRefs.besideSchemaRef != d.targetRefs.besideSchemaRef {
 		before, after := d.sourceRefs.refAlone(source, target), d.targetRefs.refAlone(target, source)
 		if before != source || after != target {
-			start := len(result.Changes)
+			start, written := len(result.Changes), [documents]*parser.Schema{source, target}
 			defer func() {
 				for i := range result.Changes[start:] {
-					result.Changes[start+i].Message += "; before OAS 3.1 what is written beside a $ref is ignored"
+					if change := &result.Changes[start+i]; leavesOut(written[inSource], before, change, path) || leavesOut(written[inTarget], after, change, path) {
+						change.Message += "; before OAS 3.1 what is written beside a $ref is ignored"
+					}
 				}
 			}()
 		}

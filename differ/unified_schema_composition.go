@@ -192,7 +192,8 @@ func refOf(schema *parser.Schema) string {
 }
 
 // refName returns what a schema's $ref names: the component, however it is
-// spelled, or the $ref itself, marked so that it matches no component name.
+// spelled, or the $ref itself, marked so that it matches no component name. One to a place
+// inside a component is taken without the prefix, which OAS 2.0 and 3.x spell otherwise.
 func refName(schema *parser.Schema, components map[string]*parser.Schema, prefix string) string {
 	ref := refOf(schema)
 	if ref == "" {
@@ -200,6 +201,9 @@ func refName(schema *parser.Schema, components map[string]*parser.Schema, prefix
 	}
 	if name, _, ok := pathutil.LookupComponent(components, ref, prefix); ok {
 		return name
+	}
+	if rest, ok := pathutil.CutRefPrefix(ref, prefix); ok {
+		return "$ref inside " + rest
 	}
 	return "$ref " + ref
 }

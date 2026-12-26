@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -445,6 +446,20 @@ func (r *refDoc) withoutRepeats(schema, other *parser.Schema) *parser.Schema {
 	return without
 }
 
+// leavesOut reports whether [refDoc.refAlone], which returned alone for a schema, can leave
+// out the keyword under which a change to the schema at path is reported.
+func leavesOut(schema, alone *parser.Schema, change *Change, path string) bool {
+	switch strings.TrimPrefix(change.Path, path) {
+	case ".$ref", ".title", ".description", ".deprecated", ".nullable":
+		return false
+	case ".readOnly":
+		return schema.ReadOnly != alone.ReadOnly
+	case ".writeOnly":
+		return schema.WriteOnly != alone.WriteOnly
+	}
+	return alone != schema && change.Category != CategoryExtension
+}
+
 // keepAlone keeps what a schema is compared as with another.
 func (r *refDoc) keepAlone(pair [2]*parser.Schema, alone *parser.Schema) {
 	if r.alone == nil {
@@ -453,19 +468,29 @@ func (r *refDoc) keepAlone(pair [2]*parser.Schema, alone *parser.Schema) {
 	r.alone[pair], r.written[alone] = alone, pair[0]
 }
 
+// askedSet holds up to 64 of the things that some schema of a document asks, one in each bit.
+type askedSet uint64
+
+// askedAt is the place of a thing asked: the set it is in, and its bit there.
+type askedAt struct {
+	set int
+	bit askedSet
+}
+
 // refTarget is what a schema that a $ref names asks, itself or in an entry of its allOf, any
 // number of steps down. It asks as well what every schema of one of the groups asks: the one
 // that a $ref there names, or the entries of an anyOf or a oneOf there.
 type refTarget struct {
-	asks   map[asked]bool
+	asks   map[int]askedSet
 	groups [][]*parser.Schema
 }
 
-// askedByAll is a group of schemas of which one asks something, once all of the group do.
+// askedByAll is a group of schemas of which one asks some things, once all of the group do.
 type askedByAll struct {
-	of *parser.Schema
+	of   *parser.Schema
+	what askedSet
 	// left holds those of the group still to be asked about. The first is asked first, so
-	// that one that does not ask it ends the reading of the group.
+	// that one that asks none of it ends the reading of the group.
 	left []*parser.Schema
 }
 
@@ -485,30 +510,41 @@ func (r *refDoc) asks(target *parser.Schema, what asked) bool {
 			}
 		}
 	}
-	known, written := r.asked[what]
+	at, written := r.askedAt[what]
 	if !written {
 		return false
 	}
+	if _, read := r.asked[at.set][target]; !read {
+		r.readAsked(target, at.set)
+	}
+	return r.asked[at.set][target]&at.bit != 0
+}
 
+// readAsked finds which things of a set a schema asks, and those it leads to. They are looked
+// for together, so that a long required list does not have the schemas read for each name.
+func (r *refDoc) readAsked(target *parser.Schema, set int) {
+	known := r.asked[set]
 	waiting := make(map[*parser.Schema][]askedByAll)
 	var told []*parser.Schema // whose answer is still to be passed on
-	tell := func(schema *parser.Schema) {
-		if !known[schema] {
-			known[schema] = true
+	tell := func(schema *parser.Schema, what askedSet) {
+		if what&^known[schema] != 0 {
+			known[schema] |= what
 			told = append(told, schema)
 		}
 	}
 	todo := []*parser.Schema{target}
 	next := func(group askedByAll) {
-		for len(group.left) > 0 && known[group.left[0]] {
-			group.left = group.left[1:]
+		for ; len(group.left) > 0; group.left = group.left[1:] {
+			first := group.left[0]
+			if missing := group.what &^ known[first]; missing != 0 {
+				waiting[first] = append(waiting[first], askedByAll{group.of, missing, group.left})
+				todo = append(todo, first)
+			}
+			if group.what &= known[first]; group.what == 0 {
+				return
+			}
 		}
-		if len(group.left) == 0 {
-			tell(group.of)
-			return
-		}
-		waiting[group.left[0]] = append(waiting[group.left[0]], group)
-		todo = append(todo, group.left[0])
+		tell(group.of, group.what)
 	}
 	for len(todo)+len(told) > 0 {
 		if last := len(told) - 1; last >= 0 {
@@ -525,32 +561,33 @@ func (r *refDoc) asks(target *parser.Schema, what asked) bool {
 		if _, read := known[at]; read {
 			continue
 		}
-		known[at] = false
+		known[at] = 0
 		found := r.targets[at]
-		if found.asks[what] {
-			tell(at)
-			continue
-		}
+		tell(at, found.asks[set])
 		for _, group := range found.groups {
-			next(askedByAll{at, group})
+			next(askedByAll{at, ^found.asks[set], group})
 		}
 	}
-	return known[target]
 }
 
 // readTarget reads a schema that a $ref names, or an entry of its anyOf or oneOf, and notes
 // what it asks. What is written beside a further $ref is left out at every version.
 func (r *refDoc) readTarget(target *parser.Schema) *refTarget {
-	found := &refTarget{asks: make(map[asked]bool)}
+	found := &refTarget{asks: make(map[int]askedSet)}
 	if r.targets == nil {
-		r.targets, r.asked = make(map[*parser.Schema]*refTarget), make(map[asked]map[*parser.Schema]bool)
+		r.targets, r.askedAt = make(map[*parser.Schema]*refTarget), make(map[asked]askedAt)
 	}
 	r.targets[target] = found
 	note := func(what asked) {
-		found.asks[what] = true
-		if r.asked[what] == nil {
-			r.asked[what] = make(map[*parser.Schema]bool)
+		at, known := r.askedAt[what]
+		if !known {
+			at = askedAt{len(r.askedAt) / 64, 1 << (len(r.askedAt) % 64)}
+			r.askedAt[what] = at
+			if at.set == len(r.asked) {
+				r.asked = append(r.asked, make(map[*parser.Schema]askedSet))
+			}
 		}
+		found.asks[at.set] |= at.bit
 	}
 	seen := make(map[*parser.Schema]bool)
 	for todo := []*parser.Schema{target}; len(todo) > 0; {
