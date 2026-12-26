@@ -369,6 +369,40 @@
       },
       "grades": {"request": "error", "both": "error"},
       "note": "Nothing is reported for the property in a response, which held it before and still does."
+    },
+    {
+      "name": "items become prefixItems with a required readOnly property while the version is raised",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "new_draft": "2020-12",
+      "old": {"S": {"type": "array", "items": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}}},
+      "new": {"S": {"type": "array", "prefixItems": [{"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "readOnly": true}}}]}},
+      "values": [[{}]],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "If the property is marked as `readOnly` being `true` and is in the `required` list, the `required` will take effect on the response only.",
+        "3.1.2": "Note that the behavior of `readOnly` in particular differs from that specified by version 3.0 of this specification.",
+        "3.2.0": "Note that the behavior of `readOnly` in particular differs from that specified by version 3.0 of this specification."
+      },
+      "grades": {"request": "error", "both": "error"},
+      "note": "The two schemas are written the same, and the first element of a request could be {} only before."
+    },
+    {
+      "name": "the version of an array whose items are readOnly is raised",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "new_draft": "2020-12",
+      "old": {"S": {"type": "array", "items": {"type": "string", "readOnly": true}}},
+      "new": {"S": {"type": "array", "items": {"type": "string", "readOnly": true}}},
+      "values": [["a"]],
+      "sentences": {
+        "2.0": "Relevant only for Schema `\"properties\"` definitions.",
+        "3.0.4": "Relevant only for Schema Object `properties` definitions.",
+        "3.1.2": "MAY either ignore a `readOnly` field or treat it as an error.",
+        "3.2.0": "MAY either ignore a `readOnly` field or treat it as an error."
+      },
+      "grades": {"request": "error", "both": "error"},
+      "note": "Nothing is reported for the items in a response, which asks what it did before."
     }
   ]
 }

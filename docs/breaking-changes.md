@@ -46,7 +46,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Added a `format` in a request, or removed one in a response
 - Added `readOnly` in a request, or removed it there from an OAS 2.0 or 3.0 document
 - Changed `writeOnly` in a response
-- Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`
+- Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`, or where `items`, `additionalItems` or `additionalProperties` holds a `readOnly` schema
 - Added or removed a `oneOf` alternative that can match a value another one matches
 - Changed `$id`, `$dynamicAnchor`, `$dynamicRef` or an existing `$anchor`
 - Changed a `$ref` that cannot be followed, such as one into another document
@@ -162,6 +162,19 @@ components:
       properties:
         id: {type: string, readOnly: true}
 ```
+
+Raising the version is an Error in a request for a `readOnly` in `items`, `additionalItems` or `additionalProperties` too. 2.0 and 3.0 give the keyword a meaning in `properties` alone, and from 3.1 a server may refuse the value:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+components:
+  schemas:
+    Tags:
+      type: array
+      items: {type: string, readOnly: true}
+```
+
+A schema that moves to another keyword while the version changes is compared by what it asks in each version, even where it is written the same.
 
 The differ's deep dive lists [every rule](packages/differ.md#how-a-schema-change-is-graded).
 

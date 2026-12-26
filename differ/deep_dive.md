@@ -625,6 +625,8 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `readOnly` removed from an OAS 3.1 or later document | WARNING | WARNING | WARNING |
 | `writeOnly` changed | WARNING | ERROR | ERROR |
 | Version lowered from 3.1 or later to 3.0 or 2.0, for each `readOnly` property | ERROR | not reported | ERROR |
+| Version raised from 2.0 or 3.0 to 3.1 or later, for each `required` entry of a `readOnly` property | ERROR | not reported | ERROR |
+| The same, for each `readOnly` schema in `items`, `additionalItems` or `additionalProperties`, or beside the `$ref` of a property | ERROR | not reported | ERROR |
 | `deprecated` set | WARNING | WARNING | WARNING |
 | `if` added beside a `then` or `else`, or one of those added beside an `if` | ERROR | WARNING | ERROR |
 | The same removed | WARNING | ERROR | ERROR |
@@ -918,6 +920,32 @@ components:
       type: object
       properties:
         id: {$ref: "#/components/schemas/Id", readOnly: true}   # ERROR in a request
+```
+
+The same goes for a `readOnly` in `items`, `additionalItems` or `additionalProperties`. 2.0 and 3.0 call the keyword relevant only for `properties` definitions, so it said nothing there. From 3.1 a server MAY treat a `readOnly` field as an error, so the request `["a"]` was fine here and can be refused now. The change is reported at the keyword, `document.components.schemas.Tags.items`:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+components:
+  schemas:
+    Tags:
+      type: array
+      items: {type: string, readOnly: true}   # ERROR in a request
+```
+
+Because the version decides what a schema asks, two schemas written the same can differ. Where a schema moves to another keyword while the version changes, it is compared by what it asks in each version. Here `items` becomes `prefixItems` with the same schema, and the added `prefixItems` is an ERROR in a request, since `[{}]` was accepted in 3.0 and is refused in 3.1. With both documents at 3.1 the first element is asked the same as before, so it is an INFO:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3, with items: {type: object, required: [id], ...}
+components:
+  schemas:
+    Orders:
+      type: array
+      prefixItems:
+        - type: object
+          required: [id]
+          properties:
+            id: {type: string, readOnly: true}
 ```
 
 From 3.1 to 2.0 the lowered version is reported for the schemas under `components`, which are compared with `definitions`. A schema written in a request body itself is not compared, since 2.0 has a body parameter in its place, and the body removed and the parameter added are reported instead.

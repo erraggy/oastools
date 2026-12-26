@@ -469,6 +469,15 @@ and should not hold any more is an ERROR, whether its schema or only the version
 	properties:
 	  id: {type: string, readOnly: true} # ERROR in a request
 
+Raising the version is an ERROR in a request too, for the required entry of a readOnly
+property, which a request could leave out before, and for a readOnly in items,
+additionalItems or additionalProperties, which OAS 2.0 and 3.0 give no meaning:
+
+	openapi: 3.1.0 # was 3.0.3
+	...
+	type: array
+	items: {type: string, readOnly: true} # ERROR in a request
+
 A readOnly removed is an ERROR in a request where the source is OAS 2.0 or 3.0, since the
 required entry holds for a request from then on. Where the source is 3.1 or later the
 server accepts no less than before, so it is a WARNING.
