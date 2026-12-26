@@ -18,8 +18,10 @@ type unevaluatedHolder struct {
 
 // unevaluatedHolders holds, for each schema that applies to the same array as an
 // unevaluatedItems and that it takes account of, the schema holding it: that
-// schema itself, and those in its allOf, anyOf, oneOf, if, then, else and
-// dependentSchemas. A nil one holds none.
+// schema itself, and those in its allOf, anyOf, oneOf and if, and in its then and
+// else where it has an if, without which neither applies. A dependentSchemas
+// applies to objects alone, so its schemas are not among them. A nil one holds
+// none.
 type unevaluatedHolders map[*parser.Schema]*unevaluatedHolder
 
 // unevaluatedItemsApply reports whether s has an unevaluatedItems with elements
@@ -89,13 +91,15 @@ func (u unevaluatedHolders) add(s *parser.Schema, holder *unevaluatedHolder) {
 			u.add(sub, holder)
 		}
 	}
-	for _, list := range [][]*parser.Schema{s.AllOf, s.AnyOf, s.OneOf, {s.If, s.Then, s.Else}} {
+	for _, list := range [][]*parser.Schema{s.AllOf, s.AnyOf, s.OneOf} {
 		for _, sub := range list {
 			visit(sub)
 		}
 	}
-	for _, sub := range s.DependentSchemas {
-		visit(sub)
+	if s.If != nil {
+		visit(s.If)
+		visit(s.Then)
+		visit(s.Else)
 	}
 }
 

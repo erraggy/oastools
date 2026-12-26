@@ -1199,7 +1199,6 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 		{"the array in an if", `{unevaluatedItems: false, if: {type: [string, array]}}`, []string{""}},
 		{"the array in a then", `{unevaluatedItems: false, if: {minItems: 1}, then: {type: [string, array]}}`, []string{""}},
 		{"the array in an else", `{unevaluatedItems: false, if: {type: string}, else: {type: [array, "null"]}}`, []string{""}},
-		{"the array in a dependentSchemas", `{unevaluatedItems: false, dependentSchemas: {a: {type: [string, array]}}}`, []string{""}},
 		{"a tuple in an allOf", `{type: array, unevaluatedItems: false, items: null, allOf: [{prefixItems: [{type: string}]}]}`, []string{""}},
 		{"two arrays, one report", `{unevaluatedItems: false, anyOf: [{type: [array, string]}, {type: [array, integer]}]}`, []string{""}},
 		{"an anyOf of an array and null", `{unevaluatedItems: false, anyOf: [{type: array}, {type: "null"}]}`, []string{""}},
@@ -1224,6 +1223,9 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 		{"a tuple in a member with a true of its own", `{unevaluatedItems: false, allOf: [{prefixItems: [{type: string}], unevaluatedItems: true}]}`, nil},
 		{"a member with a true of its own that its schema becomes", `{unevaluatedItems: false, allOf: [{anyOf: [{type: array, prefixItems: [{type: string}], unevaluatedItems: true}, {type: "null"}]}]}`, nil},
 		{"an array elsewhere", `{unevaluatedItems: false, properties: {p: {type: [string, array]}}, not: {type: [string, array]}}`, nil},
+		{"an array in a then with no if, which applies to nothing", `{unevaluatedItems: false, then: {type: [array]}}`, nil},
+		{"an array in an else with no if, which applies to nothing", `{unevaluatedItems: false, else: {type: [string, array]}}`, nil},
+		{"an array in a dependentSchemas, which applies to objects alone", `{unevaluatedItems: false, dependentSchemas: {a: {type: [string, array]}}}`, nil},
 		{"an array that keeps its spelling", `{type: array, unevaluatedItems: false}`, nil},
 	}
 	for _, tt := range tests {
@@ -1726,9 +1728,6 @@ func TestUnevaluatedItemsHolderLeavesNestedHoldersOut(t *testing.T) {
 	}{
 		{"allOf", func(sub *parser.Schema) *parser.Schema { return &parser.Schema{AllOf: []*parser.Schema{sub}} }},
 		{"if", func(sub *parser.Schema) *parser.Schema { return &parser.Schema{If: sub} }},
-		{"dependentSchemas", func(sub *parser.Schema) *parser.Schema {
-			return &parser.Schema{DependentSchemas: map[string]*parser.Schema{"a": sub}}
-		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			plain := &parser.Schema{Type: schemaTypeArray}
