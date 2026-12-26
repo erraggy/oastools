@@ -693,7 +693,7 @@ properties:
       - {type: string, readOnly: true}   # removed
 ```
 
-Another schema applied to the same object can say it as well. This `allOf` entry leaves a client without the `secret` it was promised, so a change to `required[secret]` is reported, an ERROR in a response at every version. Where the entry goes again that change is INFO. In 2.0 and 3.0 an entry that says `readOnly` does the reverse for a request: the one that goes is the ERROR.
+Another schema applied to the same object can say it as well. This `allOf` entry leaves a client without the `secret` it was promised, so a change to `required[secret]` is reported, an ERROR in a response at every version. Where the entry goes again that change is INFO. In 2.0 and 3.0 an entry that says `readOnly` does the reverse for a request: the one that goes is the ERROR. That holds as well where some other component, used or not, extends this schema and calls `secret` `writeOnly` in both documents.
 
 ```yaml
 type: object

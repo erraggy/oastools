@@ -148,6 +148,264 @@ func (u *unsentEntries) besideUnfollowed(schema *parser.Schema) bool {
 	return pairs.stopped || pairs.beside[schema]
 }
 
+// entryState is what the schemas applied to one value say of a property that one of them
+// requires. both says that it is readOnly and writeOnly, and other that the annotation not asked
+// about is known, so that the entry holds even if the property may have the one asked about.
+type entryState struct {
+	unsent      unsentness
+	both, other bool
+}
+
+// inValue returns the state of each required entry of the schemas applied to the value a schema
+// is applied to, for the names asked about. An annotation that an entry of an anyOf or the like
+// writes holds for some values alone, so there it may be so.
+func (u *unsentEntries) inValue(whole *parser.Schema, asked func(name string) bool) map[string]entryState {
+	states, says := make(map[string]entryState), make(map[string][annotations]answer)
+	doc, unfollowed := u.uses.doc, answer(no)
+	followed := doc.eachApplied(whole, func(part *parser.Schema, always bool) bool {
+		for _, name := range part.Required {
+			if asked(name) {
+				states[name] = entryState{}
+			}
+		}
+		for name, property := range part.Properties {
+			if !asked(name) {
+				continue
+			}
+			said := says[name]
+			for what := range annotations {
+				found := doc.annotated(property, what)
+				if found == yes && !always && !isPropertyRequired(name, part.Required) {
+					found = maybe
+				}
+				said[what] |= found
+			}
+			says[name] = said
+		}
+		return true
+	})
+	if !followed {
+		unfollowed = maybe
+	}
+	for name := range states {
+		known, other := says[name][u.what]|unfollowed, says[name][u.what.other()]&yes != 0
+		switch {
+		case known&yes == 0:
+			states[name] = entryState{unsent: known.unsentness(), other: other}
+		case other:
+			states[name] = entryState{both: true, other: true}
+		default:
+			states[name] = entryState{unsent: isUnsent}
+		}
+	}
+	return states
+}
+
+// eachApplied calls visit for each schema applied to the value that the given one is applied to,
+// whose keywords count, until visit returns false. always says that it applies to every value,
+// and not only to those that an entry of an anyOf or the like is for. It reports whether every
+// reference met is followed.
+func (r *refDoc) eachApplied(whole *parser.Schema, visit func(part *parser.Schema, always bool) bool) (followed bool) {
+	type step struct {
+		schema *parser.Schema
+		always bool
+	}
+	followed = true
+	seen := make(map[step]bool)
+	for todo := []step{{whole, true}}; len(todo) > 0; {
+		at := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if at.schema == nil || seen[at] || seen[step{at.schema, true}] {
+			continue
+		}
+		seen[at] = true
+		if at.schema.Ref != "" {
+			target, ok := r.schemaAt(at.schema.Ref)
+			followed = followed && ok
+			todo = append(todo, step{target, at.always})
+			if !r.besideSchemaRef {
+				continue
+			}
+		}
+		followed = followed && (!r.besideSchemaRef || at.schema.DynamicRef == "")
+		if !visit(at.schema, at.always) {
+			return followed
+		}
+		for _, entry := range at.schema.AllOf {
+			todo = append(todo, step{entry, at.always})
+		}
+		for _, entries := range [...][]*parser.Schema{at.schema.AnyOf, at.schema.OneOf, {at.schema.If, at.schema.Then, at.schema.Else}} {
+			for _, entry := range entries {
+				todo = append(todo, step{entry, at.always && len(entries) == 1})
+			}
+		}
+		for _, entry := range at.schema.DependentSchemas {
+			todo = append(todo, step{entry, false})
+		}
+	}
+	return followed
+}
+
+// diffRequiredInValueUnified reports the required entries that hold, or hold no more, for the
+// value at d.at, where [unsentEntries.of] cannot tell: it answers alike in both documents when
+// the entry holds for nothing somewhere in each, which can be at another use of its schema.
+// source and target are the outermost schemas applied to the value. Only what breaks a client is
+// reported, and only where no component applied there shows the same change.
+func (d *Differ) diffRequiredInValueUnified(source, target *parser.Schema, report func(name, message string, required bool, ways direction)) {
+	if namesOnly(source) && namesOnly(target) || !appliesOthers(source) && !appliesOthers(target) {
+		return // graded in the component, or in the property
+	}
+	for what := range annotations {
+		entries, ways := (*refDoc).unreceivedRequired, writeOnlyBreaks
+		if what == saysReadOnly {
+			if !d.sourceRefs.readOnlyUnsent || !d.targetRefs.readOnlyUnsent {
+				continue
+			}
+			entries, ways = (*refDoc).unsentRequired, readOnlyBreaks
+		}
+		from, to := entries(&d.sourceRefs), entries(&d.targetRefs)
+		if len(from.names) == 0 && !from.unfollowed || len(to.names) == 0 && !to.unfollowed {
+			continue
+		}
+		asked := func(name string) bool {
+			return (from.names[name] || from.unfollowed) && (to.names[name] || to.unfollowed)
+		}
+		after := to.inValue(target, asked)
+		if len(after) == 0 {
+			continue
+		}
+		for name, was := range from.inValue(source, asked) {
+			is, inBoth := after[name]
+			if !inBoth || was.unsent == is.unsent || was.other && was.unsent == mayBeUnsent || is.other && is.unsent == mayBeUnsent {
+				continue
+			}
+			required := was.unsent > is.unsent
+			if d.at.ignored || !(ways & d.direction()).breaks(requiredEffect(required)) || d.gradedElsewhere(from, to, source, target, name, required) {
+				continue
+			}
+			held, off := inSource, inTarget
+			if required {
+				held, off = inTarget, inSource
+			}
+			values, unused := [documents]*parser.Schema{source, target}, [documents]*unsentEntries{from, to}
+			if !d.inSomeUse(held, unused[held], values[held], name, true) || !d.inSomeUse(off, unused[off], values[off], name, false) {
+				continue
+			}
+			report(name, entryChange(name, what, was, is), required, ways)
+		}
+	}
+}
+
+// namesOnly reports whether a schema is a $ref with nothing beside it that bears on a required
+// entry.
+func namesOnly(schema *parser.Schema) bool {
+	return schema.Ref != "" && len(schema.Required)+len(schema.Properties)+len(schema.AllOf)+len(schema.AnyOf)+len(schema.OneOf)+len(schema.DependentSchemas) == 0 &&
+		schema.If == nil && schema.Then == nil && schema.Else == nil
+}
+
+// gradedElsewhere reports whether the change to a required entry in the value that source and
+// target are applied to shows at every schema that holds the entry, at the property, or in a
+// component applied there.
+func (d *Differ) gradedElsewhere(from, to *unsentEntries, source, target *parser.Schema, name string, required bool) bool {
+	before, inSourceProperties := source.Properties[name]
+	after, inTargetProperties := target.Properties[name]
+	requiredByBoth := isPropertyRequired(name, source.Required) && isPropertyRequired(name, target.Required)
+	switch {
+	case inSourceProperties && inTargetProperties && (d.sourceRefs.annotated(before, from.what) == yes) != (d.targetRefs.annotated(after, to.what) == yes):
+		return true
+	case requiredByBoth && inSourceProperties && !inTargetProperties && d.sourceRefs.annotated(before, from.what) == yes,
+		requiredByBoth && !inSourceProperties && inTargetProperties && d.targetRefs.annotated(after, to.what) == yes:
+		return true
+	}
+
+	changed := func(was, is unsentness) bool { return required && was > is || !required && was < is }
+	var states [documents][]unsentness
+	named := make(map[string]bool) // the components applied to the value in the source
+	for s := range documents {
+		doc, entries := d.refsOf(s), [documents]*unsentEntries{from, to}[s]
+		value := doc.asWritten([documents]*parser.Schema{source, target}[s])
+		doc.eachApplied(value, func(part *parser.Schema, _ bool) bool {
+			if isPropertyRequired(name, part.Required) {
+				states[s] = append(states[s], entries.of(part, name, maxAppliedPairs))
+			}
+			if component, ok := doc.rootName(part); ok && part != value && s == inSource {
+				named[component] = true
+			}
+			return true
+		})
+	}
+	shown := len(states[inSource]) > 0 && len(states[inTarget]) > 0
+	for _, was := range states[inSource] {
+		shown = shown && !slices.ContainsFunc(states[inTarget], func(is unsentness) bool { return !changed(was, is) })
+	}
+	if shown {
+		return true
+	}
+	found := false
+	value, only := d.targetRefs.asWritten(target), func(asked string) bool { return asked == name }
+	d.targetRefs.eachApplied(value, func(part *parser.Schema, _ bool) bool {
+		if component, ok := d.targetRefs.rootName(part); ok && part != value && named[component] {
+			was, inBefore := from.inValue(d.sourceRefs.schemas[component], only)[name]
+			is, inAfter := to.inValue(part, only)[name]
+			found = inBefore && inAfter && changed(was.unsent, is.unsent)
+		}
+		return !found
+	})
+	return found
+}
+
+// inSomeUse reports whether a required entry of what a schema of one document is applied to
+// holds, or with holds false does not, for some value: where the schema is a component, at some
+// use of it. What other schemas applied at a use say can settle the entry for all of its values.
+func (d *Differ) inSomeUse(s side, u *unsentEntries, whole *parser.Schema, name string, holds bool) bool {
+	doc, beside := d.refsOf(s), &d.documentUses()[s].beside
+	only := func(asked string) bool { return asked == name }
+	seen := make(map[*parser.Schema]bool)
+	for todo := []*parser.Schema{doc.asWritten(whole)}; len(todo) > 0; {
+		at := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if seen[at] {
+			continue
+		}
+		seen[at] = true
+		if state := u.inValue(at, only)[name]; holds && state.unsent == isUnsent || !holds && state.other {
+			continue
+		}
+		component, isComponent := doc.rootName(at)
+		key := componentKey{schemaComponent, component}
+		if !isComponent || len(beside.places[key]) == 0 || len(beside.heldBy[key]) > 0 {
+			return true
+		}
+		for use := range beside.places[key] {
+			todo = append(todo, use.whole)
+		}
+	}
+	return false
+}
+
+// entryChange says what became of a required entry in the value it is asked of.
+func entryChange(name string, what annotation, was, is entryState) string {
+	value, says := "request", "readOnly"
+	if what == saysWriteOnly {
+		value, says = "response", "writeOnly"
+	}
+	switch {
+	case was.unsent == isUnsent && is.both:
+		return fmt.Sprintf("required field %q holds for a %s now: the property is readOnly and writeOnly now", name, value)
+	case was.unsent == isUnsent && is.unsent == isSent:
+		return fmt.Sprintf("required field %q holds for a %s now: the property is no longer %s", name, value, says)
+	case was.unsent == isUnsent:
+		return fmt.Sprintf("required field %q may hold for a %s now: the property is no longer known to be %s", name, value, says)
+	case is.unsent == isSent:
+		return fmt.Sprintf("required field %q may hold for a %s only now: whether the property was %s is not worked out", name, value, says)
+	case is.unsent == mayBeUnsent:
+		return fmt.Sprintf("required field %q may no longer hold for a %s: whether the property is %s now is not worked out", name, value, says)
+	case was.unsent == mayBeUnsent:
+		return fmt.Sprintf("required field %q may no longer hold for a %s: the property is %s now, and whether it was before is not worked out", name, value, says)
+	}
+	return fmt.Sprintf("required field %q no longer holds for a %s: the property is %s now", name, value, says)
+}
+
 // annotation is what a schema can say of who sends a value.
 type annotation uint8
 

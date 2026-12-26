@@ -1797,11 +1797,17 @@ func TestDiffReadOnlyOfUnknownVersion(t *testing.T) {
 // of documents of the given versions, whatever else the versions change.
 func schemaChanges(t *testing.T, from, to, source, target, more string, uses ...string) []string {
 	t.Helper()
+	return schemaChangesOf(t, schemasPath(from), versionDoc(from, source, more, uses...), versionDoc(to, target, more, uses...))
+}
+
+// schemaChangesOf returns the graded changes below the path that holds the schemas.
+func schemaChangesOf(t *testing.T, under, source, target string) []string {
+	t.Helper()
 	var found []string
-	for _, summary := range gradedSummaries(diffCaseSpecs(t, versionDoc(from, source, more, uses...), versionDoc(to, target, more, uses...))) {
+	for _, summary := range gradedSummaries(diffCaseSpecs(t, source, target)) {
 		severity, rest, _ := strings.Cut(summary, " ")
 		how, path, _ := strings.Cut(rest, " ")
-		if path, ok := strings.CutPrefix(path, schemasPath(from)); ok {
+		if path, ok := strings.CutPrefix(path, under); ok {
 			found = append(found, severity+" "+how+" "+path)
 		}
 	}
@@ -3033,4 +3039,99 @@ func TestDiffRequiredOfPropertySaidBesideItsRef(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(result.Changes, func(change Change) bool {
 		return change.Message == `required field "a" may no longer hold for a response: the property is writeOnly now, and whether it was before is not worked out`
 	}))
+}
+
+// A variant of a schema that calls a required property writeOnly, or readOnly, says nothing of the
+// other uses of the schema.
+func TestDiffRequiredOfPropertyThatAVariantAnnotates(t *testing.T) {
+	const (
+		plain     = `{type: object, required: [b], properties: {b: {type: string}}}`
+		annotated = `{type: object, required: [b], properties: {b: {type: string}}, allOf: [{properties: {b: {type: string, %s: true}}}]}`
+		variant   = `T: {allOf: [{$ref: "REF/%s"}, {properties: {b: {type: string, %s: true}}}]}`
+		entry     = "error modified S.required[b]"
+	)
+	all := []string{"2.0", "3.0.3", "3.1.0", "3.2.0"}
+	for _, tt := range []struct {
+		name, use, what        string
+		versions               []string
+		source, target         string
+		sourceMore, targetMore string
+		noVariant              bool
+		want                   []string
+	}{
+		{"writeOnly comes into the schema", "received", "writeOnly", all, plain, fmt.Sprintf(annotated, "writeOnly"), "", "", false,
+			[]string{entry, "info added S.allOf[0]"}},
+		{"readOnly goes from the schema", "sent", "readOnly", all[:2], fmt.Sprintf(annotated, "readOnly"), plain, "", "", false,
+			[]string{entry, "info removed S.allOf[0]"}},
+		{"the variant is applied at one use", "received", "writeOnly", all, `{allOf: [{$ref: "REF/U"}]}`, `{allOf: [{$ref: "REF/U"}, {$ref: "REF/T"}]}`,
+			"U: " + plain + "\nV: {allOf: [{$ref: \"REF/U\"}]}", "U: " + plain + "\nV: {allOf: [{$ref: \"REF/U\"}]}", false,
+			[]string{entry, "info added S.allOf[1]"}},
+		{"the variant is applied beside a $ref", "received", "writeOnly", all[2:], `{$ref: "REF/U"}`, `{$ref: "REF/U", allOf: [{$ref: "REF/T"}]}`,
+			"U: " + plain, "U: " + plain, false, []string{entry, "info added S.allOf[0]"}},
+		{"it may come with a $ref that is not followed", "received", "writeOnly", all, plain,
+			`{type: object, required: [b], properties: {b: {type: string}}, allOf: [{$ref: "other.yaml#/X"}]}`, "", "", false,
+			[]string{entry, "info added S.allOf[0]"}},
+		{"it comes with an entry of a new anyOf", "received", "writeOnly", all[1:], `{allOf: [` + plain + `]}`,
+			`{allOf: [` + plain + `, {anyOf: [{properties: {b: {writeOnly: true}}}, {maxProperties: 3}]}]}`, "", "", false,
+			[]string{entry, "info added S.allOf[1]"}},
+		{"it held for the values of one entry of an anyOf", "received", "writeOnly", all[1:], `{allOf: [` + plain + `], anyOf: [{properties: {b: {writeOnly: true}}}, {maxProperties: 3}]}`,
+			`{allOf: [` + plain + `, {properties: {b: {writeOnly: true}}}], anyOf: [{properties: {b: {writeOnly: true}}}, {maxProperties: 3}]}`, "", "", false,
+			[]string{entry, "info added S.allOf[1]"}},
+		// Where the schema has one use, what stands there applies to all of its values.
+		{"writeOnly moves from the only use into the schema", "received", "writeOnly", all, `{allOf: [{$ref: "REF/U"}, {properties: {b: {writeOnly: true}}}]}`,
+			`{allOf: [{$ref: "REF/U"}, {properties: {b: {writeOnly: true}}}]}`, "U: " + plain, "U: " + fmt.Sprintf(annotated, "writeOnly"), true,
+			[]string{"info added U.allOf[0]"}},
+		{"the only use calls the property readOnly", "received", "writeOnly", all, `{allOf: [{$ref: "REF/U"}, {properties: {b: {readOnly: true}}}]}`,
+			`{allOf: [{$ref: "REF/U"}, {properties: {b: {readOnly: true}}}]}`, "U: " + plain + "\nW: {properties: {b: {writeOnly: true}}}",
+			"U: " + fmt.Sprintf(annotated, "writeOnly") + "\nW: {properties: {b: {writeOnly: true}}}", true,
+			[]string{"info added U.allOf[0]"}},
+		// A schema that applies one which shows the change adds nothing to it.
+		{"a use of a schema that changes", "received", "writeOnly", all, `{allOf: [{$ref: "REF/U"}, {maxProperties: 5}]}`, `{allOf: [{$ref: "REF/U"}, {maxProperties: 5}]}`,
+			"U: " + plain, "U: " + fmt.Sprintf(annotated, "writeOnly"), false,
+			[]string{"error modified U.required[b]", "info added U.allOf[0]"}},
+	} {
+		more := ""
+		switch {
+		case tt.noVariant:
+		case tt.sourceMore == "":
+			more = fmt.Sprintf(variant, "S", tt.what)
+		default:
+			more = fmt.Sprintf(variant, "U", tt.what)
+		}
+		for _, version := range tt.versions {
+			source, target := versionDoc(version, tt.source, tt.sourceMore+"\n"+more, tt.use), versionDoc(version, tt.target, tt.targetMore+"\n"+more, tt.use)
+			for range 5 {
+				require.ElementsMatch(t, tt.want, schemaChangesOf(t, schemasPath(version), source, target), "%s, %s", tt.name, version)
+			}
+		}
+	}
+
+	// A property that is both is sent.
+	assert.Contains(t, schemaChanges(t, "3.0.3", "3.0.3", fmt.Sprintf(annotated, "readOnly"),
+		`{type: object, required: [b], properties: {b: {type: string}}, allOf: [{properties: {b: {type: string, readOnly: true}}}, {properties: {b: {type: string, writeOnly: true}}}]}`,
+		fmt.Sprintf(variant, "S", "readOnly"), "sent"), entry)
+
+	// From OAS 3.1 what stands beside the $ref applies.
+	const beside, more = `{$ref: "REF/U", allOf: [{$ref: "REF/T"}]}`, "U: " + plain + `
+T: {allOf: [{$ref: "REF/U"}, {properties: {b: {type: string, writeOnly: true}}}]}`
+	assert.ElementsMatch(t, []string{entry, "info added S.allOf[0]"}, schemaChanges(t, "3.0.3", "3.1.0", beside, beside, more, "received"))
+}
+
+// A schema that applies one that is not followed may call the property writeOnly, which is not
+// known, so an entry beside a $ref to it is not taken to hold for no response.
+func TestDiffWriteOnlyDefinedBesideRequiredThatMayHold(t *testing.T) {
+	const more = `V: {allOf: [{$ref: "o.yaml#/X"}], required: [b]}`
+	assert.Contains(t, schemaChanges(t, "3.0.3", "3.1.0", `{$ref: "REF/V", required: [b]}`,
+		`{$ref: "REF/V", required: [b], properties: {b: {type: string, writeOnly: true}}}`, more, "received"),
+		"error added S.properties.b")
+}
+
+// Where both documents take a readOnly property out of a request, one that another component with
+// a $ref that is not followed calls readOnly says nothing of the entry.
+func TestDiffRequiredWhereAnotherDocumentMayAnnotateInOneVersion(t *testing.T) {
+	const more = `L: {allOf: [{$ref: "o.yaml#/X"}], properties: {id: {readOnly: true}}}`
+	for _, version := range []string{"2.0", "3.0.3"} {
+		assert.Equal(t, []string{"error added S.properties.id"}, schemaChanges(t, version, version, `{type: object, required: [id]}`,
+			`{type: object, required: [id], properties: {id: {type: string}}}`, more, "sent"), version)
+	}
 }

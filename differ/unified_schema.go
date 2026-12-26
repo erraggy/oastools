@@ -365,6 +365,9 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 			report(req, message, required, writeOnlyBreaks)
 		}
 	}
+	if d.at.whole == [documents]*parser.Schema{source, target} {
+		d.diffRequiredInValueUnified(source, target, report)
+	}
 }
 
 // requiredReceivedUnified is [Differ.requiredInEffectUnified] for what is received, where the
