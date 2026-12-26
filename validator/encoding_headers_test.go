@@ -160,6 +160,10 @@ func TestHeadersOfAnEncodingNestedInOneWithAStyle(t *testing.T) {
 		{"explode", "multipart/form-data", `encoding: {a: {explode: true, ` + nested + `}}`, []string{own}},
 		{"explode: false", "multipart/form-data", `encoding: {a: {explode: false, ` + nested + `}}`, []string{own}},
 		{"allowReserved", "multipart/form-data", `encoding: {a: {allowReserved: true, ` + nested + `}}`, []string{own}},
+		{"allowReserved: false", "multipart/form-data", `encoding: {a: {allowReserved: false, ` + nested + `}}`, []string{own}},
+		{"allowReserved: null", "multipart/form-data", `encoding: {a: {allowReserved: null, ` + nested + `}}`, []string{own, held}},
+		{"urlencoded, allowReserved: false", "application/x-www-form-urlencoded", `encoding: {a: {allowReserved: false, ` + nested + `}}`, nil},
+		{"multipart/mixed, allowReserved: false", "multipart/mixed", `encoding: {a: {allowReserved: false, ` + nested + `}}`, []string{own, held}},
 		{"null is not a value", "multipart/form-data", `encoding: {a: {style: null, explode: null, ` + nested + `}}`, []string{own, held}},
 		{"another case and a parameter", "Multipart/Form-Data; boundary=b", `encoding: {a: {style: form, ` + nested + `}}`, []string{own}},
 		{"by position", "multipart/form-data",
@@ -195,6 +199,48 @@ paths:
   /a: {post: {summary: s, responses: {"200": {description: ok}}, requestBody: {content: {"`+tt.mediaType+`": {`+tt.encoding+`}}}}}
 `))
 		})
+	}
+}
+
+// Both formats say whether allowReserved was written.
+func TestHeadersOfAnEncodingNestedInOneWithAllowReservedFalse(t *testing.T) {
+	const (
+		asJSON = `{"openapi": "3.2.0", "info": {"title": "T", "version": "1"}, "paths": {"/a": {"post": {
+  "summary": "s", "responses": {"200": {"description": "ok"}},
+  "requestBody": {"content": {"multipart/form-data": {
+    "schema": {"type": "object", "properties": {"a": {"type": "object"}}},
+    "encoding": {"a": {%s"contentType": "multipart/mixed", "encoding": {"b": {"headers": {"X": {}}}}}}}}}}}}}`
+		asYAML = `openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      summary: s
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {type: object, properties: {a: {type: object}}}
+            encoding:
+              a: {%s"contentType": multipart/mixed, encoding: {b: {headers: {X: {}}}}}
+      responses: {"200": {description: ok}}
+`
+		held = "paths./a.post.requestBody.content.multipart/form-data.encoding.a.encoding.b.headers.X"
+	)
+	for ext, spec := range map[string]string{".json": asJSON, ".yaml": asYAML} {
+		for written, want := range map[string][]string{
+			"":                         {held},
+			`"allowReserved": null, `:  {held},
+			`"allowReserved": false, `: nil,
+			`"allowReserved": true, `:  nil,
+		} {
+			t.Run(ext+" "+written, func(t *testing.T) {
+				var got []string
+				for _, e := range validateSpecFile(t, ext, fmt.Sprintf(spec, written)).Errors {
+					got = append(got, e.Path)
+				}
+				assert.Equal(t, want, got)
+			})
+		}
 	}
 }
 

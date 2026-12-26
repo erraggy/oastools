@@ -497,7 +497,7 @@ func equalEncoding(a, b *Encoding) bool {
 	}
 
 	// Boolean fields (cheapest)
-	if a.AllowReserved != b.AllowReserved {
+	if a.AllowReserved != b.AllowReserved || a.HasAllowReserved() != b.HasAllowReserved() {
 		return false
 	}
 

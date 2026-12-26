@@ -482,6 +482,7 @@ func (x *Encoding) decodeFromMap(m map[string]any) {
 			}
 		}
 	}
+	x.AllowReservedFalse = m["allowReserved"] == false
 	x.Extra = nil
 	for k, v := range m {
 		if !declaresEncoding(k) {

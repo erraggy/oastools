@@ -761,7 +761,7 @@ paths:
               encoding: {photo: {headers: {X-Id: {}}}}
 ```
 
-An encoding nested in another (OAS 3.2) goes by the `contentType` of the one around it. In `multipart/form-data` and `application/x-www-form-urlencoded`, an encoding that writes `style`, `explode` or `allowReserved` has its `contentType` ignored, so the headers of those nested in it are ignored as well. `allowReserved: false` is read as if it were not written. Under `components.mediaTypes` the media type is not known, so the headers there are held to the rules.
+An encoding nested in another (OAS 3.2) goes by the `contentType` of the one around it. In `multipart/form-data` and `application/x-www-form-urlencoded`, an encoding that writes `style`, `explode` or `allowReserved` has its `contentType` ignored, so the headers of those nested in it are ignored as well. `explode: false` and `allowReserved: false` count as written; `style: ""` is read as if it were not. Under `components.mediaTypes` the media type is not known, so the headers there are held to the rules.
 
 An encoding whose key names no property SHALL be ignored from OAS 3.2 (before that the key MUST name one). The keys are not compared with the schema's properties, so its headers are held to the rules:
 

@@ -84,6 +84,12 @@ var emptyFlags = map[string]string{
 	"Response.EmptyDescription": "description",
 }
 
+// falseFlags maps "StructName.FieldName" to the JSON key of a bool field for which
+// the field records that false was written. It has no key of its own either.
+var falseFlags = map[string]string{
+	"Encoding.AllowReservedFalse": "allowReserved",
+}
+
 // stringOrObjectFields maps "StructName.FieldName" to true for pointer-to-OAS-struct
 // fields that a document may also spell as a bare string. Schema.Discriminator is
 // an object in OAS 3.0+ but a plain string in OAS 2.0, so the default oas_ptr
@@ -223,6 +229,11 @@ func checkOAS3Document(m map[string]any, f *faults) {}
 
 			if key, ok := emptyFlags[name+"."+fieldName]; ok {
 				fields = append(fields, fieldInfo{FieldName: fieldName, JSONKey: key, Strategy: "empty_string"})
+				continue
+			}
+
+			if key, ok := falseFlags[name+"."+fieldName]; ok {
+				fields = append(fields, fieldInfo{FieldName: fieldName, JSONKey: key, Strategy: "written_false"})
 				continue
 			}
 
@@ -594,6 +605,8 @@ func (x *{{.Name}}) decodeFromMap(m map[string]any) {
 	x.{{.FieldName}} = !written
 {{- else if eq .Strategy "empty_string"}}
 	x.{{.FieldName}} = m["{{.JSONKey}}"] == ""
+{{- else if eq .Strategy "written_false"}}
+	x.{{.FieldName}} = m["{{.JSONKey}}"] == false
 {{- else if eq .Strategy "bool"}}
 	x.{{.FieldName}}, _ = m["{{.JSONKey}}"].(bool)
 {{- else if eq .Strategy "ptr_bool"}}

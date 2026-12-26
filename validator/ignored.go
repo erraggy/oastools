@@ -145,10 +145,10 @@ func (v *Validator) nestedEncodingUse(enc *parser.Encoding, path string, use enc
 // then the value of contentType (implicit or explicit) SHALL be ignored." One the
 // parser left out for the type of its value is written.
 //
-// The parser's type does not tell `allowReserved: false` or `style: ""` from a field
-// that is not there, so neither counts.
+// The parser's type does not tell `style: ""` from a field that is not there, so it
+// does not count.
 func (v *Validator) serializesByStyle(enc *parser.Encoding, path string) bool {
-	return enc.Style != "" || enc.Explode != nil || enc.AllowReserved ||
+	return enc.Style != "" || enc.Explode != nil || enc.HasAllowReserved() ||
 		v.typeFaults.Has(path, "style") || v.typeFaults.Has(path, "explode") || v.typeFaults.Has(path, "allowReserved")
 }
 

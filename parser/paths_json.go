@@ -310,6 +310,9 @@ func (e *Encoding) MarshalJSON() ([]byte, error) {
 	}
 	// Fast path: no Extra fields, use standard marshaling
 	if len(e.Extra) == 0 {
+		if e.HasAllowReserved() {
+			return marshalToJSON(e.withAllowReservedWritten())
+		}
 		type Alias Encoding
 		return marshalToJSON((*Alias)(e))
 	}
@@ -320,7 +323,9 @@ func (e *Encoding) MarshalJSON() ([]byte, error) {
 	jsonhelpers.SetIfMapNotEmpty(m, "headers", e.Headers)
 	jsonhelpers.SetIfNotEmpty(m, "style", e.Style)
 	jsonhelpers.SetIfNotNil(m, "explode", e.Explode)
-	jsonhelpers.SetIfTrue(m, "allowReserved", e.AllowReserved)
+	if e.HasAllowReserved() {
+		m["allowReserved"] = e.AllowReserved
+	}
 	jsonhelpers.SetIfMapNotEmpty(m, "encoding", e.Encoding)
 	jsonhelpers.SetIfNotNil(m, "itemEncoding", e.ItemEncoding)
 	jsonhelpers.SetIfSliceNotEmpty(m, "prefixEncoding", e.PrefixEncoding)
@@ -336,6 +341,16 @@ func (e *Encoding) UnmarshalJSON(data []byte) error {
 	type Alias Encoding
 	if err := json.Unmarshal(data, (*Alias)(e)); err != nil {
 		return err
+	}
+	e.AllowReservedFalse = false
+	if !e.AllowReserved {
+		var written struct {
+			AllowReserved *bool `json:"allowReserved"`
+		}
+		if err := json.Unmarshal(data, &written); err != nil {
+			return err
+		}
+		e.AllowReservedFalse = written.AllowReserved != nil
 	}
 	e.Extra = jsonhelpers.ExtractUndeclared(data, declaresEncodingJSON)
 	return nil
