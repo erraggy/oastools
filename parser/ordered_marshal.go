@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -77,6 +78,17 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 // If PreserveOrder was not enabled, it falls back to standard YAML marshaling
 // which sorts map keys alphabetically.
 //
+// With PreserveOrder it writes Data, not Document, so a field set in Document is
+// not in the output. A change made inside a map or a list that the two share (in
+// an extension, example, default or enum) is. Without PreserveOrder it writes
+// Document. To write a changed document in every case:
+//
+//	(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()
+//
+// Calling yaml.Marshal on a document instead can write a string that holds a
+// line break, and whose text begins with a space or a tab, so that it is refused
+// or read back as another string, and returns no error when it does.
+//
 // Example:
 //
 //	p := parser.New()
@@ -86,7 +98,7 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 func (pr *ParseResult) MarshalOrderedYAML() ([]byte, error) {
 	if pr.sourceNode == nil {
 		// Fall back to standard marshaling if order not preserved
-		return yaml.Marshal(pr.Document)
+		return yamlutil.Marshal(pr.Document)
 	}
 
 	// Build an ordered node from typed data using source order
@@ -94,7 +106,7 @@ func (pr *ParseResult) MarshalOrderedYAML() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(orderedNode)
+	return yamlutil.Marshal(orderedNode)
 }
 
 // HasPreservedOrder returns true if this ParseResult has preserved

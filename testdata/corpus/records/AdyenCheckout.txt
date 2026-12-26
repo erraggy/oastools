@@ -4,15 +4,16 @@ document AdyenCheckout  oas 3.1.0  yaml  sha256 cf828de2fd6e9a62872435dd7606fa07
 version 3.1.0  format yaml
 errors 0  warnings 0
 paths 26  operations 28  schemas 264
-written back sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
+written back sha256 f74357ea6c44d8f24adfb06609489f89d7143a7c152f75211480e8fc9959e6b0
 
 == validate (strict)
 errors 0  warnings 0
 
 == fix (default fix types)
 fixes 0
-output sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
-output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
+output sha256 f74357ea6c44d8f24adfb06609489f89d7143a7c152f75211480e8fc9959e6b0
+output parse: version 3.1.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == fix (all fix types)
 fixes 25
@@ -56,21 +57,24 @@ issues: critical 0  warning 5  info 139
   1 x info components: $ref #/definitions/ShopperTaxInfo moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   sha256 of all 144 lines 96739ed149ab95c99d94b42cd981b2a24bf002127583b6e2045a410f502ae384
-output sha256 bf7a507ba42d86e5454d6a0eb9a24ddedca2d0e7b2ffd9ea1812cae8d1da4647
-output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 1911, column 30: line 1912, column 21: found a tab character where an indentation space is expected
+output sha256 39076f5d66c5d61bef3c59bc9eafb7bee2314c049193e4ab9ee0968bf225142d
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
 issues: critical 0  warning 0  info 2
   info components.schemas.PaymentRequest.properties.shopperTaxInfo: $ref #/components/schemas/ShopperTaxInfo moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
   info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 7e7a824ae8cfdaa7bca906acaefd8c4d27647df4112acbf0419cb19de8a88c25
-output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
+output sha256 b40c6db9e8df200bed271cec07377ea41ea54f849997a287c173267bec6e2a68
+output parse: version 3.0.3  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 70ed6ad89983da023c9e183c59a845972d6ca4c57f340b4eb9b9b282ad11b69f
-output parse: refused: parser: failed to parse YAML/JSON: yaml: while scanning a block scalar at line 2618, column 34: line 2619, column 25: found a tab character where an indentation space is expected
+output sha256 44c0b72d3b4f2d99d81f2c7d82b2db9dcea4ee7fe4c556c8929c1b6720f16c6e
+output parse: version 3.2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == generate (client, server, types)
 files 26  types 264  operations 28
@@ -90,5 +94,5 @@ warnings 290
   26 x warning path_collision paths: path '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
   sha256 of all 290 lines b01ee73500db3b98e21fa4f2684b06fb1285e762c31c8fb5f8ffa6ca28d1c15d
 paths 26  operations 28  schemas 264
-output sha256 46262e8704964b4136d20d8c1f535355e8cf948bd48f9535c4b4c611e8ef0d51
+output sha256 f74357ea6c44d8f24adfb06609489f89d7143a7c152f75211480e8fc9959e6b0
 changes from source 0

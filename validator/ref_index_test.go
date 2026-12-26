@@ -13,7 +13,7 @@ import (
 func TestLocalRefInDocumentJSONCannotWrite(t *testing.T) {
 	const spec = `
 openapi: 3.1.0
-info: {title: t, version: "1"}
+info: {title: t, version: "1", description: "\t\na"}
 paths: {}
 components:
   schemas:

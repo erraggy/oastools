@@ -840,6 +840,74 @@ When `PreserveOrder` is not enabled (or for programmatically constructed documen
 
 This ensures deterministic output in all cases, just without preserving the original order.
 
+### Text With an Indented First Line
+
+`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. Most strings that hold a line break are written as a block, and one whose text begins with a space or a tab needs its indentation width in the header of the block:
+
+```yaml
+description: |4-
+
+      an indented first line
+    and a second one
+```
+
+A block written by hand needs the width too when its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
+
+```yaml
+info:
+  x-refused: |-
+    	text
+  x-stated: |2-
+    	text
+  x-quoted: "\ttext"
+```
+
+The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
+
+`yaml.Marshal` writes such a string in quotes when it holds no line break, as `"\ttext"`, which is read back. On a document, or on any object of one, it can write a string that holds a line break without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
+
+```go
+op := &parser.Operation{
+    Description: "\t\nb",
+    Security:    []parser.SecurityRequirement{},
+}
+data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
+```
+
+In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse with such a string in them:
+
+- a `Responses`
+- an `Operation` whose `Security`, `Consumes` or `Produces` is empty and not nil
+- an `OAS3Document` whose `Webhooks`, or a `SecurityScheme` whose `Scopes`, is empty and not nil
+- an `Operation` or a `Components` with an entry in `CallbackRefs`
+- any object that holds one of these with such a string in it, up to the whole document
+
+Which call to use instead depends on what is to be written:
+
+| To write | Call |
+|---|---|
+| A document that was not changed, in the key order of its source | `result.MarshalOrderedYAML()` with `PreserveOrder`, which writes `result.Data` |
+| A document that was changed, parsed without `PreserveOrder` | `result.MarshalOrderedYAML()`, which writes `result.Document` |
+| A document that was changed, parsed with `PreserveOrder`, or one held on its own | `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` |
+
+With `PreserveOrder`, a field set in `result.Document` is **not** in the output of `result.MarshalOrderedYAML()`. A change made inside a map or a list that `Document` and `Data` share (in an extension, `example`, `default` or `enum`) is:
+
+```go
+doc.Info.Title = "New"                              // not in the output
+doc.Info.Extra["x-a"] = "new"                       // not in the output
+doc.Info.Extra["x-b"].(map[string]any)["k"] = "new" // in the output
+```
+
+One string is not kept by the calls in the table either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
+
+```yaml
+x-note: >-
+    	text
+    more
+```
+
+A document that was parsed holds no such node, whatever style its source was written in.
+
 ### Memory Overhead
 
 Enabling `PreserveOrder` stores an additional `*yaml.Node` tree in the `ParseResult`. For typical API specs:

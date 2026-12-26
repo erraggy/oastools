@@ -894,7 +894,7 @@ swagger: "2.0"
 info: {title: t, version: "1"}
 paths: {}
 definitions:
-  Odd: {type: number, example: .nan}
+  Odd: {type: number, example: .nan, description: "\t\na"}
   Pair: {type: array, items: [{type: string, x-oastools-ref-target-0: kept}]}
   Flags:
     type: object

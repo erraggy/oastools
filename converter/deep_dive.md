@@ -355,7 +355,7 @@ if result.HasCriticalIssues() {
     }
 }
 
-data, _ := yaml.Marshal(result.Document)
+data, _ := result.ToParseResult().MarshalOrderedYAML()
 os.WriteFile("swagger.yaml", data, 0644)
 ```
 
@@ -410,7 +410,7 @@ for _, file := range files {
 
     // Write output with matching extension
     outFile := strings.TrimSuffix(file, ".yaml") + "-v3.yaml"
-    data, _ := yaml.Marshal(result.Document)
+    data, _ := result.ToParseResult().MarshalOrderedYAML()
     os.WriteFile(outFile, data, 0644)
 
     fmt.Printf("Converted %s: %d warnings, %d critical\n",
@@ -1066,7 +1066,7 @@ result, _ := converter.ConvertWithOptions(
     converter.WithFilePath("api.yaml"),
     converter.WithTargetVersion("2.0"),
 )
-data, _ := yaml.Marshal(result.Document)
+data, _ := result.ToParseResult().MarshalOrderedYAML()
 os.WriteFile("swagger.yaml", data, 0644)
 // Webhooks, callbacks, links silently dropped!
 ```
@@ -1447,7 +1447,7 @@ Note: Conversion issues are converted to string warnings in the resulting ParseR
 
 4. **Use overlays for fixes** - Pre/post conversion overlays can address gaps that the converter cannot handle automatically.
 
-5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, or marshal `result.Document` directly to maintain output consistency.
+5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, and write YAML with `result.ToParseResult().MarshalOrderedYAML()`. `yaml.Marshal(result.Document)` can write a string whose text begins with a space or a tab so that it is refused or read back as another string, with no error.
 
 6. **Test round-trip conversions** - If you need bidirectional compatibility, test converting A->B->A and verify the result.
 

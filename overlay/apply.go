@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
-	"go.yaml.in/yaml/v4"
 )
 
 // Applier applies overlays to OpenAPI documents.
@@ -500,7 +500,7 @@ func ParseOverlaySingle(o *Overlay, file *string) (*Overlay, error) {
 // The original ParseResult's metadata (SourcePath, SourceFormat) is preserved.
 func ReparseDocument(original *parser.ParseResult, doc any) (*parser.ParseResult, error) {
 	// Serialize the document to YAML
-	data, err := yaml.Marshal(doc)
+	data, err := yamlutil.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("overlay: failed to marshal document: %w", err)
 	}

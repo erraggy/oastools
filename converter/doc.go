@@ -317,7 +317,7 @@
 //		// convResult is nil here, so check before reading it
 //		return err
 //	}
-//	data, _ := yaml.Marshal(convResult.Document)
+//	data, _ := convResult.ToParseResult().MarshalOrderedYAML()
 //	tmpFile := "temp.yaml"
 //	os.WriteFile(tmpFile, data, 0600)
 //	valResult, _ := validator.ValidateWithOptions(

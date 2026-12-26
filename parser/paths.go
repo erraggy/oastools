@@ -7,6 +7,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // Paths holds the relative paths to the individual endpoints
@@ -197,12 +198,17 @@ func (r *Responses) MarshalYAML() (any, error) {
 	out := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 
 	appendPair := func(key string, value any) error {
-		keyNode := &yaml.Node{}
-		if err := keyNode.Encode(key); err != nil {
-			return fmt.Errorf("failed to encode responses key %s: %w", key, err)
+		keyNode := scalarNode(yamlTagStr, key)
+		// A plain node says less than the encoder writes for some other keys: it
+		// is refused for a key that is not UTF-8, and leaves "yes" unquoted.
+		if key != jsonKeyDefault && !httputil.IsStatusCode(key) {
+			var err error
+			if keyNode, err = yamlutil.EncodeNode(key); err != nil {
+				return fmt.Errorf("failed to encode responses key %s: %w", key, err)
+			}
 		}
-		valueNode := &yaml.Node{}
-		if err := valueNode.Encode(value); err != nil {
+		valueNode, err := yamlutil.EncodeNode(value)
+		if err != nil {
 			return fmt.Errorf("failed to encode response for key %s: %w", key, err)
 		}
 		out.Content = append(out.Content, keyNode, valueNode)
@@ -389,7 +395,7 @@ type Encoding struct {
 
 // yamlMarshalValue marshals a value to YAML bytes for re-parsing
 func yamlMarshalValue(value any) ([]byte, error) {
-	return yaml.Marshal(value)
+	return yamlutil.Marshal(value)
 }
 
 // yamlUnmarshalValue unmarshals YAML bytes into a target
