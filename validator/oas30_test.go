@@ -279,6 +279,7 @@ func TestSharedTypeReportedOnceAtOAS30(t *testing.T) {
 			},
 		})
 		require.NoError(t, err)
-		assert.Len(t, result.Errors, 1, "%v", typ)
+		require.Len(t, result.Errors, 1, "%v", typ)
+		assert.Contains(t, result.Errors[0].Path, "components.schemas.B.properties.b", "%v", typ)
 	}
 }

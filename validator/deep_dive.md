@@ -857,7 +857,7 @@ components:
 
 - OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
 - Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
-- A schema in an ignored place stays unchecked when another `$ref` points into that place:
+- A schema in an ignored place stays unchecked when another `$ref` points into that place, unless the document was parsed with `parser.WithResolveRefs(true)`, which puts a copy at each `$ref`:
 
 ```yaml
 openapi: 3.0.3
