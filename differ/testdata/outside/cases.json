@@ -481,6 +481,70 @@
       "values": [["x"], [1], []],
       "grades": {"request": "info", "response": "info", "both": "info"},
       "note": "Neither schema accepts a value the other refuses, and the old one called the value readOnly already, so a server could refuse it in a request before too."
+    },
+    {
+      "name": "the version of a property with a limit beside its $ref is raised",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "new_draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"a": {"$ref": "REF/V", "maxLength": 3}}}, "V": {"type": "string"}},
+      "new": {"S": {"type": "object", "properties": {"a": {"$ref": "REF/V", "maxLength": 3}}}, "V": {"type": "string"}},
+      "values": [{"a": "abcd"}],
+      "sentences": {
+        "2.0": "Any members other than \"$ref\" in a JSON Reference object SHALL be ignored.",
+        "3.0.4": "This object cannot be extended with additional properties, and any properties added SHALL be ignored.",
+        "3.1.2": "Note that this restriction on additional properties is a difference between Reference Objects and [Schema Objects](#schema-object) that contain a `$ref` keyword.",
+        "3.2.0": "Note that this restriction on additional properties is a difference between Reference Objects and [Schema Objects](#schema-object) that contain a `$ref` keyword."
+      },
+      "grades": {"request": "error", "response": "warning", "both": "error"},
+      "note": "The sentence for 2.0 is that of the JSON Reference draft that its Schema Object names."
+    },
+    {
+      "name": "the version of a property with a limit beside its $ref is lowered",
+      "kind": "spec rule",
+      "draft": "2020-12",
+      "new_draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"a": {"$ref": "REF/V", "maxLength": 3}}}, "V": {"type": "string"}},
+      "new": {"S": {"type": "object", "properties": {"a": {"$ref": "REF/V", "maxLength": 3}}}, "V": {"type": "string"}},
+      "values": [{"a": "abcd"}],
+      "sentences": {
+        "2.0": "Any members other than \"$ref\" in a JSON Reference object SHALL be ignored.",
+        "3.0.4": "This object cannot be extended with additional properties, and any properties added SHALL be ignored.",
+        "3.1.2": "Note that this restriction on additional properties is a difference between Reference Objects and [Schema Objects](#schema-object) that contain a `$ref` keyword.",
+        "3.2.0": "Note that this restriction on additional properties is a difference between Reference Objects and [Schema Objects](#schema-object) that contain a `$ref` keyword."
+      },
+      "grades": {"request": "warning", "response": "error", "both": "error"},
+      "note": "The sentence for 2.0 is that of the JSON Reference draft that its Schema Object names."
+    },
+    {
+      "name": "the version of a property with writeOnly beside its $ref is lowered",
+      "kind": "spec rule",
+      "draft": "2020-12",
+      "new_draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"a": {"$ref": "REF/V", "writeOnly": true}}}, "V": {"type": "string"}},
+      "new": {"S": {"type": "object", "properties": {"a": {"$ref": "REF/V", "writeOnly": true}}}, "V": {"type": "string"}},
+      "values": [{"a": "x"}],
+      "sentences": {
+        "2.0": "Any members other than \"$ref\" in a JSON Reference object SHALL be ignored.",
+        "3.0.4": "This object cannot be extended with additional properties, and any properties added SHALL be ignored.",
+        "3.1.2": "Note that this restriction on additional properties is a difference between Reference Objects and [Schema Objects](#schema-object) that contain a `$ref` keyword.",
+        "3.2.0": "Note that this restriction on additional properties is a difference between Reference Objects and [Schema Objects](#schema-object) that contain a `$ref` keyword."
+      },
+      "grades": {"request": "warning", "response": "error", "both": "error"},
+      "note": "The sentence for 2.0 is that of the JSON Reference draft that its Schema Object names."
+    },
+    {
+      "name": "a property leaves properties beside a readOnly additionalProperties",
+      "kind": "spec rule",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "additionalProperties": {"type": "string", "readOnly": true}, "properties": {"a": {"type": "string"}}}},
+      "new": {"S": {"type": "object", "additionalProperties": {"type": "string", "readOnly": true}}},
+      "values": [{"a": "x"}],
+      "sentences": {
+        "3.1.2": "defines the expectations of these keywords, including that a resource (described as the \"owning authority\") MAY either ignore a `readOnly` field or treat it as an error.",
+        "3.2.0": "defines the expectations of these keywords, including that a resource (described as the \"owning authority\") MAY either ignore a `readOnly` field or treat it as an error."
+      },
+      "grades": {"request": "error", "response": "warning", "both": "error"}
     }
   ]
 }

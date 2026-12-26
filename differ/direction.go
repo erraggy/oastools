@@ -96,23 +96,28 @@ func (x direction) inPlace(schema *parser.Schema) direction {
 		if settled {
 			x &^= everyWay << kind.shift()
 		}
-		if refuses {
-			x |= x.values() << kind.shift()
-		}
+		x |= x.values() & refuses << kind.shift()
 	}
 	return x
 }
 
 // settlesLeftover reports whether a schema says itself what becomes of the
 // properties or elements the schemas it applies in place leave over, so that no
-// keyword further out does, and whether its unevaluated keyword refuses some.
-// additionalProperties, or items, leaves none over.
-func settlesLeftover(schema *parser.Schema, kind leftoverKind) (settled, refuses bool) {
+// keyword further out does, and the ways in which its unevaluated keyword can have some
+// refused: every way, or only where they are sent for one that accepts anything and calls it
+// readOnly. additionalProperties, or items, leaves none over.
+func settlesLeftover(schema *parser.Schema, kind leftoverKind) (settled bool, refuses direction) {
 	if ownRest(schema, kind) != nil {
-		return true, false
+		return true, 0
 	}
 	rule := unevaluated(schema, kind)
-	return rule != nil, accepted(rule) != acceptedAll
+	if accepted(rule) != acceptedAll {
+		return true, everyWay
+	}
+	if says, isSchema := rule.(*parser.Schema); isSchema && says != nil && says.ReadOnly {
+		return true, sent
+	}
+	return rule != nil, 0
 }
 
 func unevaluated(schema *parser.Schema, kind leftoverKind) any {
@@ -237,8 +242,10 @@ func (s side) other() side { return inTarget - s }
 // to a value names.
 type scope struct {
 	kind scopeKind
-	// by is the schema whose unevaluated keyword does, where that is known.
-	by *parser.Schema
+	// by is the schema whose unevaluated keyword does, where that is known, and refuses
+	// the ways in which that can have something refused (see [settlesLeftover]).
+	by      *parser.Schema
+	refuses direction
 }
 
 type scopeKind uint8
@@ -263,8 +270,8 @@ func (p *position) within(schema *parser.Schema, s side) {
 	for kind := range leftoverKinds {
 		settled, refuses := settlesLeftover(schema, kind)
 		switch {
-		case refuses:
-			p.scopes[s][kind] = scope{closedScope, schema}
+		case refuses != 0:
+			p.scopes[s][kind] = scope{closedScope, schema, refuses}
 		case settled:
 			p.scopes[s][kind] = scope{kind: openScope}
 		}
@@ -330,7 +337,7 @@ func (d *Differ) closedWays(s side, kind leftoverKind) direction {
 	case d.Mode != ModeBreaking || at == openScope:
 		return 0
 	case at == closedScope:
-		return d.direction()
+		return d.direction() & d.at.scopes[s][kind].refuses
 	}
 	uses := &d.documentUses()[s]
 	var x direction
@@ -1531,15 +1538,16 @@ func eachSubschema(schema *parser.Schema, visit func(child *parser.Schema, under
 // unusedWays returns the directions a property is not used in: a writeOnly one is
 // only ever sent, and in OAS 2.0 and 3.0 a readOnly one only received. From OAS 3.1
 // readOnly is an annotation: a request may hold the property and a required entry
-// asks for it there, so it is used both ways.
+// asks for it there, so it is used both ways. So is a property that is both, by whichever
+// schemas.
 func (r *refDoc) unusedWays(property *parser.Schema) direction {
 	switch readOnly, writeOnly := r.readOrWriteOnly(property); {
 	case readOnly && !writeOnly:
-		if !r.readOnlyUnsent {
+		if !r.readOnlyUnsent || r.annotated(property, saysWriteOnly) == yes {
 			return 0
 		}
 		return sent | sentNegated
-	case writeOnly && !readOnly:
+	case writeOnly && !readOnly && r.annotated(property, saysReadOnly) != yes:
 		return received | receivedNegated
 	}
 	return 0
@@ -1553,7 +1561,7 @@ func (r *refDoc) unusedInPart(property *parser.Schema) direction {
 	if ways := r.unusedWays(property); ways != 0 {
 		return ways
 	}
-	if r.annotated(property, saysWriteOnlyAlone) == yes {
+	if r.saysOfProperty(property, saysWriteOnly) == isUnsent {
 		return received | receivedNegated
 	}
 	return 0
@@ -1598,6 +1606,16 @@ func (r *refDoc) requiredUnused(property *parser.Schema) direction {
 		return says
 	})
 	return r.unusedWays(&parser.Schema{ReadOnly: says&isReadOnly != 0, WriteOnly: says&isWriteOnly != 0})
+}
+
+// entryUnused is [refDoc.requiredUnused] for a required entry of a schema, where another
+// schema applied to the object can say of the property what its own does not.
+func (r *refDoc) entryUnused(schema *parser.Schema, name string) direction {
+	ways := r.requiredUnused(schema.Properties[name])
+	if ways != 0 && r.unreceivedRequired().both(schema, name) {
+		return 0
+	}
+	return ways
 }
 
 // readOrWriteOnly reports whether a schema is readOnly and whether it is writeOnly.

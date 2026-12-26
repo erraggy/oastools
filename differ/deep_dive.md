@@ -574,6 +574,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | The INFO of a property added together with its `required` entry (the entry is a change of its own) | WARNING | INFO | WARNING |
 | Property removed from an object that writes nothing for the properties it does not name | WARNING | WARNING, or ERROR if it was required | WARNING, or ERROR if it was required |
 | Property removed beside `additionalProperties: true`, or another keyword that takes what the property refused | WARNING | ERROR | ERROR |
+| Property removed from an OAS 3.1 or later document, where the keyword that governs it from then on [calls it `readOnly`](#readonly-and-writeonly) | ERROR | as any other | ERROR |
 | Property removed where the target refuses it | ERROR | WARNING, or ERROR if it was required | ERROR |
 | Property removed where the target asks the same of it, or that accepted anything | WARNING | WARNING, or ERROR if it was required | WARNING, or ERROR if it was required |
 | Property removed otherwise | ERROR | ERROR | ERROR |
@@ -626,7 +627,8 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `writeOnly` changed | WARNING | ERROR | ERROR |
 | Version lowered from 3.1 or later to 3.0 or 2.0, for each `readOnly` property | ERROR | not reported | ERROR |
 | Version raised from 2.0 or 3.0 to 3.1 or later, for each `required` entry of a `readOnly` property | ERROR | not reported | ERROR |
-| The same, for each `readOnly` schema of a whole body, parameter or header, in `items`, `additionalItems` or `additionalProperties`, or beside the `$ref` of a property | ERROR | not reported | ERROR |
+| The same, for each `readOnly` schema of a whole body, parameter or header, in `items`, `additionalItems` or `additionalProperties` | ERROR | not reported | ERROR |
+| Version raised to 3.1 or later, or lowered from there, for each keyword beside a `$ref` | as that keyword added, or removed, in the rows above | the same | the same |
 | `deprecated` set | WARNING | WARNING | WARNING |
 | `if` added beside a `then` or `else`, or one of those added beside an `if` | ERROR | WARNING | ERROR |
 | The same removed | WARNING | ERROR | ERROR |
@@ -703,7 +705,28 @@ allOf:
       secret: {type: string, writeOnly: true}   # added
 ```
 
-A property that is both `readOnly` and `writeOnly`, which 3.0 forbids, counts as neither for its `required` entry, wherever the two are written.
+A property that is both `readOnly` and `writeOnly`, which 3.0 forbids, counts as neither for its `required` entry, wherever the two are written. Here `V` says one and the entry beside it the other, so a response has to hold `a`. Once `V` no longer says `readOnly` only `writeOnly` is left, and `required[a]` is an ERROR in a response:
+
+```yaml
+type: object
+required: [a]
+properties:
+  a:
+    allOf:
+      - $ref: "#/components/schemas/V"   # was readOnly
+      - writeOnly: true
+```
+
+A `$ref` that is not followed may say either. In 2.0 and 3.0 removing one can leave a request refused for the lack of `id`, so `required[id]` is an ERROR in a request here. Adding one can leave a client without `id`, so the entry is an ERROR in a response then, at every version. The message says that it is not worked out:
+
+```yaml
+type: object
+required: [id]
+properties:
+  id: {type: string}
+allOf:
+  - $ref: "other.yaml#/Base"   # removed
+```
 
 Defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request at every version, for the same reason as an added `readOnly`: a client was told it could send anything under that name, and can be refused for it now. From 3.1 that holds for a `readOnly` in a new `additionalProperties`, `patternProperties`, `unevaluatedProperties`, `items` or `prefixItems` too; 2.0 and 3.0 give the keyword a meaning in `properties` alone. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
 
@@ -714,6 +737,15 @@ type: object
 additionalProperties: {type: string, readOnly: true}
 properties:
   id: {type: string, readOnly: true}   # added
+```
+
+The reverse is a value that such a keyword starts to govern because its own definition goes. A client could send `id` here and can be refused for it now, so the removal is an ERROR in a request. The same goes for an entry of `patternProperties` or `prefixItems`, for `additionalProperties` or `items` beside an unevaluated keyword that says `readOnly`, and for an `allOf` entry:
+
+```yaml
+type: object
+additionalProperties: {type: string, readOnly: true}
+properties:
+  id: {type: string}   # removed
 ```
 
 In 2.0 and 3.0 a name that stays in `required` while its `readOnly` property leaves `properties` is asked for in a request from then on, so this is an ERROR in a request. Defining a `writeOnly` property under a name that `required` already lists is an ERROR in a response for the reverse reason: a client can miss a field it was promised.
@@ -979,7 +1011,7 @@ components:
 
 The change is reported at the property, `document.components.schemas.Order.properties.id`. The `required` entry of such a property asks nothing of a request any more, which is an INFO of its own. A `$ref` that is not followed, on the property or beside the schema that defines it, may say `readOnly`, so the property is an ERROR then too, with a message that says it is not known.
 
-A `readOnly` beside a `$ref` is the reverse. Before 3.1 it is ignored, so `id` is an ordinary property there, and raising the version is what makes it `readOnly`: an ERROR in a request, where lowering it is none:
+What is written beside a `$ref` is ignored before 3.1 and applies from there. So raising the version does what adding the keyword does within one version, and lowering it what removing the keyword does, though both documents write the same. The request `{"note": "abcd"}` was fine here and is refused now:
 
 ```yaml
 openapi: 3.1.0   # was 3.0.3
@@ -988,8 +1020,12 @@ components:
     Order:
       type: object
       properties:
-        id: {$ref: "#/components/schemas/Id", readOnly: true}   # ERROR in a request
+        id: {$ref: "#/components/schemas/Text", readOnly: true}      # ERROR in a request, WARNING in a response
+        note: {$ref: "#/components/schemas/Text", maxLength: 3}      # ERROR in a request, WARNING in a response
+        secret: {$ref: "#/components/schemas/Text", writeOnly: true} # WARNING in a request, ERROR in a response
 ```
+
+From 3.1.0 to 3.0.3 the three are a WARNING in a request, and in a response `note` and `secret` are an ERROR. The change is reported at the keyword, `document.components.schemas.Order.properties.note.maxLength`, with a message that says why. A `title`, `description`, `deprecated` or `nullable` there and an extension change nothing by it.
 
 The same goes for a `readOnly` in `items`, `additionalItems` or `additionalProperties`. 2.0 and 3.0 call the keyword relevant only for `properties` definitions, so it said nothing there. From 3.1 a server MAY treat a `readOnly` field as an error, so the request `["a"]` was fine here and can be refused now. The change is reported at the keyword, `document.components.schemas.Tags.items`:
 

@@ -491,6 +491,17 @@ where additionalProperties of such a source called it readOnly already is INFO:
 	properties:
 	  id: {type: string, readOnly: true} # added
 
+A property that leaves such an object is an ERROR in a request where it was not readOnly
+itself, since that keyword governs it from then on.
+
+What is written beside a $ref applies from OAS 3.1 only. Raising the version is graded as
+adding it, and lowering the version as removing it:
+
+	openapi: 3.1.0 # was 3.0.3
+	...
+	properties:
+	  note: {$ref: "#/components/schemas/Text", maxLength: 3} # ERROR in a request
+
 The readOnly can stand in any schema applied to the same object, and one that a $ref
 not followed may hold counts too. So can a writeOnly, which takes the required entry of a
 property out of effect for a response at every version:
@@ -501,6 +512,8 @@ property out of effect for a response at every version:
 	allOf:
 	  - properties:
 	      secret: {type: string, writeOnly: true} # added
+
+A property that is both counts as neither, whichever schemas say so.
 
 An OAS 2.0 tuple and the prefixItems that take its place are compared position by position,
 and additionalItems beside the one with items beside the other.

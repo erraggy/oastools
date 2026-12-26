@@ -56,13 +56,16 @@ type unsentEntries struct {
 	loose map[string]bool
 }
 
-// of returns what is known of the property that a required entry of a schema names.
+// of returns what is known of the property that a required entry of a schema names. One that
+// is both readOnly and writeOnly, whichever schemas say so, is neither here.
 func (u *unsentEntries) of(schema *parser.Schema, name string, maxPairs int) unsentness {
 	if !u.names[name] && !u.unfollowed {
 		return isSent
 	}
 	pairs := u.readPairs(maxPairs)
 	switch known := pairs.found[requiredEntry{schema, name, u.what}]; {
+	case known == isUnsent && pairs.found[requiredEntry{schema, name, u.what.other()}] == isUnsent:
+		return isSent
 	case known == isUnsent:
 		return known
 	case pairs.stopped && u.uses.doc.saysOfProperty(schema.Properties[name], u.what) == isUnsent:
@@ -72,6 +75,22 @@ func (u *unsentEntries) of(schema *parser.Schema, name string, maxPairs int) uns
 	default:
 		return known
 	}
+}
+
+// both reports whether the property that a required entry of a schema names is readOnly and
+// writeOnly, whichever schemas applied to the object say so.
+func (u *unsentEntries) both(schema *parser.Schema, name string) bool {
+	if !u.names[name] {
+		return false
+	}
+	found := u.readPairs(maxAppliedPairs).found
+	return found[requiredEntry{schema, name, u.what}] == isUnsent && found[requiredEntry{schema, name, u.what.other()}] == isUnsent
+}
+
+// holdsEitherWay reports whether a required entry holds though its property may be one that
+// takes it out of effect: the other annotation is known, so the property would be both.
+func (u *unsentEntries) holdsEitherWay(schema *parser.Schema, name string) bool {
+	return u.readPairs(maxAppliedPairs).found[requiredEntry{schema, name, u.what.other()}] == isUnsent
 }
 
 // readPairs returns what the schemas applied together say, which is read once a name is
@@ -121,21 +140,16 @@ type annotation uint8
 const (
 	saysReadOnly annotation = iota
 	saysWriteOnly
-	saysReadOnlyAlone  // and not writeOnly
-	saysWriteOnlyAlone // and not readOnly
 	annotations
 )
 
+func (a annotation) other() annotation { return saysWriteOnly - a }
+
 func (a annotation) on(schema *parser.Schema) bool {
-	switch a {
-	case saysReadOnly:
+	if a == saysReadOnly {
 		return schema.ReadOnly
-	case saysWriteOnly:
-		return schema.WriteOnly
-	case saysReadOnlyAlone:
-		return schema.ReadOnly && !schema.WriteOnly
 	}
-	return schema.WriteOnly && !schema.ReadOnly
+	return schema.WriteOnly
 }
 
 // answer is what is known of a question. The answers of several schemas are combined by
@@ -150,10 +164,17 @@ const (
 )
 
 // saysOfProperty reports whether the schema of a property says that the property is
-// readOnly, or writeOnly: itself, by its $ref, beside which OAS 2.0 and 3.0 ignore every
-// keyword, or by an entry of its allOf, anyOf or oneOf.
+// readOnly, or writeOnly, and not the other one too: itself, by its $ref, beside which OAS
+// 2.0 and 3.0 ignore every keyword, or by an entry of its allOf, anyOf or oneOf.
 func (r *refDoc) saysOfProperty(property *parser.Schema, what annotation) unsentness {
-	switch r.annotated(property, what) {
+	if r.annotated(property, what.other()) == yes {
+		return isSent
+	}
+	return r.annotated(property, what).unsentness()
+}
+
+func (a answer) unsentness() unsentness {
+	switch a {
 	case yes:
 		return isUnsent
 	case maybe:
@@ -267,20 +288,32 @@ func gather[T ~uint8 | ~uint16](known map[*parser.Schema]T, schema *parser.Schem
 	return known[schema]
 }
 
-// readAsNewer returns the same document read as one of OAS 3.1, where what is written
-// beside a schema's $ref applies.
-func (r *refDoc) readAsNewer() *refDoc {
-	if r.newer == nil {
-		r.newer = &refDoc{schemas: r.schemas, schemaPrefix: r.schemaPrefix, besideSchemaRef: true}
+// refAlone returns a schema without what it writes beside its $ref and the document
+// ignores, or the schema itself where that is nothing. What says nothing of the values
+// stays, and so does a readOnly or a writeOnly that the $ref leads to as well.
+func (r *refDoc) refAlone(schema *parser.Schema) *parser.Schema {
+	if !r.onlyRef(schema) || !constrainsBesideRef(schema) && !schema.ReadOnly && !schema.WriteOnly {
+		return schema
 	}
-	return r.newer
+	alone, read := r.alone[schema]
+	if !read {
+		alone = &parser.Schema{Ref: schema.Ref, Title: schema.Title, Description: schema.Description, Deprecated: schema.Deprecated,
+			Nullable: schema.Nullable, Extra: schema.Extra,
+			ReadOnly:  schema.ReadOnly && r.annotated(schema, saysReadOnly) == yes,
+			WriteOnly: schema.WriteOnly && r.annotated(schema, saysWriteOnly) == yes}
+		if r.alone == nil {
+			r.alone = make(map[*parser.Schema]*parser.Schema)
+		}
+		r.alone[schema] = alone
+	}
+	return alone
 }
 
 // unsentRequired returns what a readOnly property takes out of effect for what is sent.
 // That is nothing where the version has no such rule.
 func (r *refDoc) unsentRequired() *unsentEntries {
 	if r.unsent == nil {
-		r.unsent = &unsentEntries{what: saysReadOnlyAlone}
+		r.unsent = &unsentEntries{what: saysReadOnly}
 		if r.readOnlyUnsent {
 			r.unsent.readNames(r)
 		}
@@ -292,7 +325,7 @@ func (r *refDoc) unsentRequired() *unsentEntries {
 // received, which it does at every version.
 func (r *refDoc) unreceivedRequired() *unsentEntries {
 	if r.unreceived == nil {
-		r.unreceived = &unsentEntries{what: saysWriteOnlyAlone}
+		r.unreceived = &unsentEntries{what: saysWriteOnly}
 		r.unreceived.readNames(r)
 	}
 	return r.unreceived
@@ -317,7 +350,7 @@ func (u *unsentEntries) readNames(doc *refDoc) {
 		}
 		u.unfollowed = u.unfollowed || doc.besideSchemaRef && schema.DynamicRef != ""
 		for name, property := range schema.Properties {
-			if !u.names[name] && doc.saysOfProperty(property, u.what) != isSent {
+			if !u.names[name] && doc.annotated(property, u.what) != no {
 				u.names[name] = true
 			}
 		}
@@ -543,8 +576,8 @@ func (w *appliedWalk) says(schema, other *parser.Schema) {
 		if property == nil {
 			continue
 		}
-		for _, what := range [...]annotation{saysReadOnlyAlone, saysWriteOnlyAlone} {
-			if says := w.doc.saysOfProperty(property, what); says != isSent {
+		for what := range annotations {
+			if says := w.doc.annotated(property, what).unsentness(); says != isSent {
 				entry := requiredEntry{schema, name, what}
 				w.found[entry] = max(w.found[entry], says)
 			}
@@ -640,21 +673,16 @@ func elementAt(schema *parser.Schema, position int) *parser.Schema {
 	return rest
 }
 
-// diffReadOnlyByVersionUnified reports a property that both documents define alike, and
-// that a request could hold before and may be refused for now, because the version says
-// another thing of its readOnly. That is what adding the keyword within one version does,
-// so it is graded alike. A readOnly that one document alone writes is reported where it is
-// written. holder is the schema of the target that defines the property.
+// diffReadOnlyByVersionUnified reports a property that both documents call readOnly, and
+// that a request could hold before and should not now, because the version is lowered. That
+// is what adding the keyword within one version does, so it is graded alike. A readOnly that
+// applies in one document alone is reported where it is written. holder is the schema of the
+// target that defines the property.
 func (d *Differ) diffReadOnlyByVersionUnified(name string, source, target, holder *parser.Schema, path string, result *DiffResult) {
-	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent || d.direction()&readOnlyBreaks == 0 {
+	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent || !d.targetRefs.readOnlyUnsent || d.direction()&readOnlyBreaks == 0 {
 		return
 	}
-	message := ""
-	if d.targetRefs.readOnlyUnsent {
-		message = d.unsentByVersion(source, target, holder)
-	} else if d.appliesByVersion(source, target) {
-		message = "property %q may be refused in a request now: from OAS 3.1 a readOnly beside a $ref applies"
-	}
+	message := d.unsentByVersion(source, target, holder)
 	if message == "" {
 		return
 	}
@@ -668,7 +696,7 @@ func (d *Differ) diffReadOnlyByVersionUnified(name string, source, target, holde
 // unsentByVersion returns what to say of a property that is readOnly in both documents,
 // where the version goes from OAS 3.1 or later to 3.0 or 2.0, and nothing of another.
 func (d *Differ) unsentByVersion(source, target, holder *parser.Schema) string {
-	switch is := d.targetRefs.saysOfProperty(target, saysReadOnlyAlone); {
+	switch is := d.targetRefs.saysOfProperty(target, saysReadOnly); {
 	case is != isSent:
 		if d.sourceRefs.annotated(source, saysReadOnly) == no {
 			return ""
@@ -680,13 +708,6 @@ func (d *Differ) unsentByVersion(source, target, holder *parser.Schema) string {
 		return ""
 	}
 	return "property %q may be one that should not be sent in a request now: before OAS 3.1 a readOnly property is no part of one, and whether this one is readOnly is not worked out"
-}
-
-// appliesByVersion reports whether a readOnly that the source writes beside a $ref, where
-// OAS 2.0 and 3.0 ignore it, applies in the target.
-func (d *Differ) appliesByVersion(source, target *parser.Schema) bool {
-	return d.targetRefs.annotated(target, saysReadOnly) == yes && d.sourceRefs.annotated(source, saysReadOnly) != yes &&
-		d.sourceRefs.readAsNewer().annotated(source, saysReadOnly) == yes
 }
 
 // diffValueSchemaUnified compares the schemas of a whole body, parameter or header. They
@@ -703,7 +724,7 @@ func (d *Differ) diffValueSchemaUnified(source, target *parser.Schema, path stri
 // refused for it.
 func (d *Differ) diffReadOnlyRuleByVersionUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	if d.Mode != ModeBreaking || !d.sourceRefs.readOnlyUnsent || d.targetRefs.readOnlyUnsent || d.targetRefs.annotated(target, saysReadOnly) != yes ||
-		d.sourceRefs.readAsNewer().annotated(source, saysReadOnly) != yes || d.direction()&readOnlyBreaks == 0 {
+		d.sourceRefs.annotated(source, saysReadOnly) != yes || d.direction()&readOnlyBreaks == 0 {
 		return
 	}
 	severity := SeverityError
@@ -736,6 +757,17 @@ func (d *Differ) readOnlyRuleGrade(severity Severity, source, target any) Severi
 func (d *Differ) ruleReadOnly(rule any) bool {
 	schema, isSchema := rule.(*parser.Schema)
 	return isSchema && !d.sourceRefs.readOnlyUnsent && !d.targetRefs.readOnlyUnsent && d.sourceRefs.annotated(schema, saysReadOnly) == yes
+}
+
+// readOnlyArrives returns the ways in which a client can be refused a value that a rule of
+// the target for properties or elements that no name is given for governs from now on, because
+// the rule calls it readOnly and what the source asked of it did not.
+func (d *Differ) readOnlyArrives(source, rule any) direction {
+	schema, isSchema := rule.(*parser.Schema)
+	if !isSchema || d.Mode != ModeBreaking || d.targetRefs.readOnlyUnsent || d.targetRefs.annotated(schema, saysReadOnly) != yes || d.ruleReadOnly(source) {
+		return 0
+	}
+	return d.direction() & sent
 }
 
 // leftoverReadOnly is [Differ.ruleReadOnly] for what the source asks of leftovers. mayName

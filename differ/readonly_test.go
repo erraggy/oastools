@@ -331,8 +331,6 @@ func TestDiffReadOnlyRequiredInBothAcrossVersions(t *testing.T) {
 		{"in an entry of an anyOf of the property", `{type: object, required: [id], properties: {id: {anyOf: [{type: integer}, ` + id + `]}}}`, "", breaks, info},
 		{"in an entry of a oneOf of the property", `{type: object, required: [id], properties: {id: {oneOf: [{type: integer}, ` + id + `]}}}`, "", breaks, info},
 		{"in the oneOf beside the anyOf that requires it", `{anyOf: [{required: [id]}], oneOf: [{properties: {id: ` + id + `}}]}`, "", breaks, info},
-		// OAS 3.0 ignores both here, and the entry holds for a request from 3.1.
-		{"beside the $ref the entry is beside too", `{$ref: "REF/X", required: [id], properties: {id: ` + id + `}}`, `X: {type: object}`, breaks, info},
 		{"in another schema of one property", `{allOf: [{properties: {o: {required: [id]}}}, {properties: {o: {properties: {id: ` + id + `}}}}]}`, "", breaks, info},
 		{"in another schema of one element", `{allOf: [{items: {required: [id]}}, {items: {properties: {id: ` + id + `}}}]}`, "", breaks, info},
 		{"in the schema for other properties, of a property", `{allOf: [{additionalProperties: {required: [id]}}, {properties: {o: {properties: {id: ` + id + `}}}}]}`, "", breaks, info},
@@ -431,9 +429,8 @@ func TestDiffReadOnlyPropertyWhereTheVersionIsLowered(t *testing.T) {
 		{"in another property than the $ref that is not followed", `{properties: {id: {type: string}, o: {type: array, items: {$ref: "other.yaml#/Base"}}}}`, "", "", ""},
 		{"writeOnly", `{properties: {id: {type: string, writeOnly: true}}}`, "", "", ""},
 		{"with writeOnly", `{properties: {id: {readOnly: true, writeOnly: true}}}`, "", "", ""},
+		{"with writeOnly beside a $ref that is not followed", `{properties: {id: {allOf: [{$ref: "other.yaml#/Id"}, {writeOnly: true}]}}}`, "", "", ""},
 		{"neither", `{properties: {id: {type: string}}}`, "", "", ""},
-		// OAS 2.0 and 3.0 ignore a readOnly beside a $ref.
-		{"beside a $ref", `{properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string}`, "", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			reported := func(from, to string, uses ...string) []string {
@@ -473,38 +470,91 @@ func TestDiffReadOnlyPropertyWhereTheVersionIsLowered(t *testing.T) {
 	}
 }
 
-// OAS 2.0 and 3.0 ignore a readOnly beside a $ref, and from OAS 3.1 it applies. So raising
-// the version makes the property readOnly, and lowering it makes the property an ordinary
-// one, which refuses nothing.
-func TestDiffReadOnlyBesideRefWhereTheVersionIsRaised(t *testing.T) {
-	for _, tt := range []struct{ name, schema, more, want string }{
-		{"beside the $ref of the property", `{properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string}`, "error"},
-		{"beside the $ref of an entry of the property", `{properties: {id: {allOf: [{$ref: "REF/Id", readOnly: true}]}}}`, `Id: {type: string}`, "error"},
-		{"beside a $ref that is not followed", `{properties: {id: {$ref: "other.yaml#/Id", readOnly: true}}}`, "", "error"},
-		{"on the schema it names too", `{properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string, readOnly: true}`, ""},
-		{"on the schema it names alone", `{properties: {id: {$ref: "REF/Id"}}}`, `Id: {type: string, readOnly: true}`, ""},
+// OAS 2.0 and 3.0 ignore what is written beside a $ref, and from OAS 3.1 it applies. So
+// raising the version does what adding it does within one version, and lowering the version
+// what removing it does.
+func TestDiffKeywordsBesideRefByVersion(t *testing.T) {
+	const more = "Id: {type: string}\nRead: {type: string, readOnly: true}\nWrite: {type: string, writeOnly: true}\nX: {type: object}"
+	property := func(schema string) string { return `{properties: {id: ` + schema + `}}` }
+	for _, tt := range []struct {
+		name, schema string
+		// at is where it is reported. raised and lowered hold the grade in a request and in a
+		// response, with nothing where no change is reported.
+		at              string
+		raised, lowered [2]string
+	}{
+		{"readOnly", property(`{$ref: "REF/Id", readOnly: true}`), "properties.id.readOnly", [2]string{"error", "warning"}, [2]string{"warning", "warning"}},
+		{"readOnly of a required property", `{required: [id], properties: {id: {$ref: "REF/Id", readOnly: true}}}`, "properties.id.readOnly", [2]string{"error", "warning"}, [2]string{"warning", "warning"}},
+		{"readOnly in an entry of the property", property(`{allOf: [{$ref: "REF/Id", readOnly: true}]}`), "properties.id.allOf[0].readOnly", [2]string{"error", "warning"}, [2]string{"warning", "warning"}},
+		{"readOnly of items", `{type: array, items: {$ref: "REF/Id", readOnly: true}}`, "items.readOnly", [2]string{"error", "warning"}, [2]string{"warning", "warning"}},
+		{"readOnly of the schema", `{$ref: "REF/X", readOnly: true}`, "readOnly", [2]string{"error", "warning"}, [2]string{"warning", "warning"}},
+		{"writeOnly", property(`{$ref: "REF/Id", writeOnly: true}`), "properties.id.writeOnly", [2]string{"warning", "error"}, [2]string{"warning", "error"}},
+		{"writeOnly of a required property", `{required: [id], properties: {id: {$ref: "REF/Id", writeOnly: true}}}`, "properties.id.writeOnly", [2]string{"warning", "error"}, [2]string{"warning", "error"}},
+		{"a limit", property(`{$ref: "REF/Id", maxLength: 3}`), "properties.id.maxLength", [2]string{"error", "warning"}, [2]string{"warning", "error"}},
+		{"a required entry", `{$ref: "REF/X", required: [id]}`, "required[id]", [2]string{"error", "info"}, [2]string{"info", "error"}},
+		{"readOnly that the $ref says too", property(`{$ref: "REF/Read", readOnly: true}`), "properties.id.readOnly", [2]string{}, [2]string{}},
+		{"writeOnly that the $ref says too", property(`{$ref: "REF/Write", writeOnly: true}`), "properties.id.writeOnly", [2]string{}, [2]string{}},
 	} {
-		graded := func(from, to string, uses ...string) []string {
-			var found []string
-			for _, change := range diffCaseSpecs(t, versionDoc(from, tt.schema, tt.more, uses...), versionDoc(to, tt.schema, tt.more, uses...)).Changes {
-				if strings.Contains(change.Message, "from OAS 3.1") {
-					assert.Equal(t, schemasPath(from)+"S.properties.id", change.Path)
-					assert.Equal(t, `property "id" may be refused in a request now: from OAS 3.1 a readOnly beside a $ref applies`, change.Message)
-					found = append(found, change.Severity.String())
-				}
-			}
-			return found
-		}
 		for _, older := range []string{"2.0", "3.0.3"} {
 			for _, newer := range []string{"3.1.0", "3.2.0"} {
-				for _, uses := range [][]string{{"sent"}, {"sent", "received"}} {
-					assert.Equal(t, tt.want, strings.Join(graded(older, newer, uses...), " "), "%s, %s to %s, used %v", tt.name, older, newer, uses)
+				for _, pair := range []struct {
+					from, to string
+					want     [2]string
+				}{{older, newer, tt.raised}, {newer, older, tt.lowered}} {
+					graded := func(uses ...string) string {
+						var found []string
+						for _, change := range diffCaseSpecs(t, versionDoc(pair.from, tt.schema, more, uses...), versionDoc(pair.to, tt.schema, more, uses...)).Changes {
+							if change.Path == schemasPath(pair.from)+"S."+tt.at {
+								assert.Contains(t, change.Message, "; before OAS 3.1 what is written beside a $ref is ignored")
+								found = append(found, change.Severity.String())
+							}
+							// A required entry is reported apart from the property only for another reason.
+							if tt.at != "required[id]" {
+								assert.NotContains(t, change.Path, ".required[", "%s, %s to %s", tt.name, pair.from, pair.to)
+							}
+						}
+						return strings.Join(found, " ")
+					}
+					assert.Equal(t, pair.want[0], graded("sent"), "%s, %s to %s", tt.name, pair.from, pair.to)
+					assert.Equal(t, pair.want[1], graded("received"), "%s, %s to %s in a response", tt.name, pair.from, pair.to)
+					both := ""
+					if pair.want[0] != "" {
+						both = graver(severityNamed(t, pair.want[0]), severityNamed(t, pair.want[1])).String()
+					}
+					assert.Equal(t, both, graded("sent", "received"), "%s, %s to %s, used both ways", tt.name, pair.from, pair.to)
 				}
-				assert.Empty(t, graded(older, newer, "received"), tt.name)
-				assert.Empty(t, graded(newer, older, "sent"), tt.name)
+			}
+		}
+		assert.Empty(t, schemaChanges(t, "2.0", "3.0.3", tt.schema, tt.schema, more, "sent", "received"), tt.name)
+		assert.Empty(t, schemaChanges(t, "3.1.0", "3.2.0", tt.schema, tt.schema, more, "sent", "received"), tt.name)
+	}
+
+	// What says nothing of the values does nothing when it starts to apply, and nullable is no
+	// keyword of the versions where it would.
+	for _, schema := range []string{`{$ref: "REF/Id", description: d, title: t, deprecated: true, x-a: 1}`, `{$ref: "REF/Id", nullable: true, maxLength: 3, title: t, description: d, deprecated: true, x-a: 1}`} {
+		for _, pair := range [][2]string{{"3.0.3", "3.1.0"}, {"3.1.0", "3.0.3"}} {
+			for _, change := range schemaChanges(t, pair[0], pair[1], property(schema), property(schema), more, "sent", "received") {
+				assert.Contains(t, change, "S.properties.id.maxLength")
 			}
 		}
 	}
+
+	// A $ref that is not followed takes the same beside it.
+	const unfollowed = `{$ref: "other.yaml#/Id", readOnly: true, required: [id]}`
+	assert.ElementsMatch(t, []string{"error modified S.properties.id.readOnly", "error added S.properties.id.required[id]"},
+		schemaChanges(t, "3.0.3", "3.1.0", property(unfollowed), property(unfollowed), "", "sent"))
+
+	// What only a $ref loses while the version changes was ignored before, and what replaces a
+	// $ref is compared with what that names alone.
+	assert.Empty(t, schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/Id", readOnly: true}`), property(`{$ref: "REF/Id"}`), more, "sent", "received"))
+	assert.ElementsMatch(t, []string{"error removed S.properties.id.$ref", "error modified S.properties.id.writeOnly"},
+		schemaChanges(t, "3.0.3", "3.1.0", `{required: [id], properties: {id: {$ref: "REF/Id", writeOnly: true}}}`, `{required: [id], properties: {id: {type: string, writeOnly: true}}}`, more, "received"))
+}
+
+// A schema that a component writes beside its $ref to itself is read once.
+func TestDiffKeywordsBesideRefInACycle(t *testing.T) {
+	const node = `{type: object, properties: {next: {$ref: "REF/S", properties: {next: {$ref: "REF/S", maxProperties: 2}}}}}`
+	assert.Equal(t, []string{"error added S.properties.next.properties.next"}, schemaChanges(t, "3.0.3", "3.1.0", node, node, "", "sent"))
 }
 
 // A schema for the properties or the elements that no name is given for can call them
@@ -657,7 +707,7 @@ components:
 	const at, answer = " modified document.paths./a.post.", " modified document.components.responses.Answer."
 	want := []string{"error" + at + "parameters[q:query].schema", "error" + at + "parameters[c:query].content.application/json.schema", "info" + at + "parameters[Accept:header].schema",
 		"error" + at + "requestBody.content.application/json.schema", "error" + answer + "headers.H.schema", "error" + answer + "content.application/json.schema"}
-	for _, schema := range []string{`{type: string, readOnly: true}`, `{$ref: "#/components/schemas/Id"}`, `{allOf: [{$ref: "#/components/schemas/Id"}]}`, `{$ref: "#/components/schemas/Plain", readOnly: true}`} {
+	for _, schema := range []string{`{type: string, readOnly: true}`, `{$ref: "#/components/schemas/Id"}`, `{allOf: [{$ref: "#/components/schemas/Id"}]}`} {
 		for _, newer := range []string{"3.1.0", "3.2.0"} {
 			assert.ElementsMatch(t, want, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", schema), doc(newer, schema))), "%s to %s", schema, newer)
 			// In properties readOnly has a meaning before 3.1 too, so lowering the version is what changes that one.
@@ -666,6 +716,11 @@ components:
 		assert.Empty(t, gradedSummaries(diffCaseSpecs(t, doc("3.1.0", schema), doc("3.2.0", schema))), schema)
 	}
 	assert.Empty(t, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", `{type: string}`), doc("3.1.0", `{type: string}`))))
+	const beside = `{$ref: "#/components/schemas/Plain", readOnly: true}`
+	assert.ElementsMatch(t, []string{"error" + at + "parameters[q:query].schema.readOnly", "error" + at + "parameters[c:query].content.application/json.schema.readOnly", "warning" + at + "parameters[Accept:header].schema.readOnly",
+		"error" + at + "requestBody.content.application/json.schema.readOnly", "error" + answer + "headers.H.schema.readOnly", "error" + answer + "content.application/json.schema.readOnly",
+		"warning" + at + "responses[200].headers.H.schema.readOnly", "warning" + at + "responses[200].content.application/json.schema.readOnly"},
+		gradedSummaries(diffCaseSpecs(t, doc("3.0.3", beside), doc("3.1.0", beside))))
 }
 
 // A $ref that is not followed may name the component another one stands in, so an entry
@@ -791,7 +846,6 @@ func TestDiffReadOnlyRequiredInBothBesideUnfollowedRef(t *testing.T) {
 		raised             string
 	}{
 		{"of another document", `{type: object, required: [id], allOf: [{$ref: "other.yaml#/X"}]}`, "", mayHold},
-		{"beside the entry itself", `{$ref: "other.yaml#/X", required: [id]}`, "", mayHold},
 		{"to a component there is not", `{type: object, required: [id], allOf: [{$ref: "REF/Missing"}]}`, "", mayHold},
 		{"beside a definition that does not say so", `{allOf: [{$ref: "other.yaml#/X"}, {$ref: "REF/B"}, {type: object, required: [id]}]}`, `B: {properties: {id: {type: string}}}`, mayHold},
 		{"beside the definition in the schema", `{allOf: [{$ref: "REF/B"}, {type: object, required: [id], properties: {id: {type: string}}}]}`, `B: {$ref: "other.yaml#/X"}`, mayHold},
@@ -907,11 +961,6 @@ func TestDiffReadOnlyRequiredInBothAtOneVersion(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(both.Changes, func(change Change) bool {
 		return change.Message == `required field "id" holds for a request now: the property is writeOnly too`
 	}))
-	// Nothing is known to change where a reference that is not followed comes or goes.
-	for _, summary := range gradedSummaries(diffCaseSpecs(t, versionDoc("3.0.3", `{required: [id], allOf: [{$ref: "other.yaml#/X"}, {type: object}]}`, "", "sent"),
-		versionDoc("3.0.3", `{required: [id], allOf: [{type: object}]}`, "", "sent"))) {
-		assert.NotContains(t, summary, ".required[")
-	}
 }
 
 // The schema of a property can lead back to itself.
@@ -1248,7 +1297,6 @@ func TestDiffReadOnlyRuleWhereTheVersionIsRaised(t *testing.T) {
 		{"items", `{type: array, items: {type: string, readOnly: true}}`, "", all, "S.items"},
 		{"items by a $ref", `{type: array, items: {$ref: "REF/Id"}}`, `Id: {type: string, readOnly: true}`, all, "S.items"},
 		{"items by an entry", `{type: array, items: {allOf: [{type: string}, {readOnly: true}]}}`, "", all, "S.items"},
-		{"items beside a $ref", `{type: array, items: {$ref: "REF/Id", readOnly: true}}`, `Id: {type: string}`, all, "S.items"},
 		{"a tuple position", `{type: array, items: [{type: string}, {readOnly: true}]}`, "", "2.0", "S.items[1]"},
 		{"additionalItems", `{type: array, items: [{type: string}], additionalItems: {readOnly: true}}`, "", "2.0", "S.additionalItems"},
 		{"in a property", `{properties: {p: {type: array, items: {readOnly: true}}}}`, "", all, "S.properties.p.items"},
@@ -1318,7 +1366,7 @@ func TestDiffReadOnlyByVersionIsNotReportedInSimpleMode(t *testing.T) {
 func TestDiffReadOnlyBesideRemovedReadOnlyWhereTheVersionIsRaised(t *testing.T) {
 	const p = `P: {type: string}`
 	for range 50 {
-		assert.ElementsMatch(t, []string{"error modified S.properties.id", "warning removed S.properties.r"},
+		assert.ElementsMatch(t, []string{"error modified S.properties.id.readOnly", "warning removed S.properties.r"},
 			schemaChanges(t, "3.0.3", "3.1.0", `{properties: {r: {type: string, readOnly: true}, id: {$ref: "REF/P", readOnly: true}}}`,
 				`{properties: {id: {$ref: "REF/P", readOnly: true}}}`, p, "sent"))
 	}
@@ -1612,17 +1660,61 @@ func TestDiffRequiredBesideUnfollowedRefThatStays(t *testing.T) {
 	assert.NotContains(t, strings.Join(schemaChanges(t, "3.1.0", "3.1.0", dynamic, `{required: [a], allOf: [{$ref: "other.yaml#/X"}, {properties: {a: {}}}]}`, "", "received"), "\n"), ".required[a]")
 }
 
-// A writeOnly beside a $ref is ignored before OAS 3.1 and applies from there, which is
-// written nowhere, so it is reported at the required entry.
-func TestDiffRequiredOfPropertyWriteOnlyBesideRefByVersion(t *testing.T) {
-	const schema, more = `{required: [a], properties: {a: {$ref: "REF/B", writeOnly: true}}}`, `B: {type: string}`
-	for _, older := range []string{"2.0", "3.0.3"} {
-		for _, newer := range []string{"3.1.0", "3.2.0"} {
-			for _, uses := range [][]string{{"received"}, {"sent", "received"}} {
-				assert.Equal(t, []string{"error modified S.required[a]"}, schemaChanges(t, older, newer, schema, schema, more, uses...), "%s to %s", older, newer)
-				assert.Equal(t, []string{"info modified S.required[a]"}, schemaChanges(t, newer, older, schema, schema, more, uses...), "%s to %s", newer, older)
+// A reference that is not followed may be all that said readOnly of a property, so an entry may
+// come into effect for a request where it goes. One that comes may say writeOnly, so an entry
+// may go out of effect for a response.
+func TestDiffRequiredBesideUnfollowedRefThatComesOrGoes(t *testing.T) {
+	const maySend = `required field "a" may hold for a request only now: whether the property was readOnly is not worked out`
+	const mayMiss = `required field "a" may no longer hold for a response: whether the property is writeOnly now is not worked out`
+	for _, tt := range []struct{ with, without string }{
+		{`{required: [a], properties: {a: {type: string}}, allOf: [{$ref: "other.yaml#/X"}]}`, `{required: [a], properties: {a: {type: string}}}`},
+		{`{required: [a], properties: {a: {$ref: "other.yaml#/X"}}}`, `{required: [a], properties: {}}`},
+		{`{required: [a], properties: {a: {allOf: [{$ref: "other.yaml#/X"}, {type: string}]}}}`, `{required: [a], properties: {a: {allOf: [{type: string}]}}}`},
+	} {
+		// reported returns the messages of the required entries that are an error.
+		reported := func(version, source, target string, uses ...string) []string {
+			var found []string
+			for _, change := range diffCaseSpecs(t, versionDoc(version, source, "", uses...), versionDoc(version, target, "", uses...)).Changes {
+				if strings.Contains(change.Path, ".required[") {
+					assert.Equal(t, SeverityError, change.Severity, change.Message)
+					found = append(found, change.Message)
+				}
 			}
-			assert.Empty(t, schemaChanges(t, older, newer, schema, schema, more, "sent"), "%s to %s", older, newer)
+			return found
+		}
+		for _, version := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+			for _, uses := range [][]string{{"sent"}, {"sent", "received"}} {
+				if version == "2.0" || version == "3.0.3" {
+					assert.Equal(t, []string{maySend}, reported(version, tt.with, tt.without, uses...), "%s at %s", tt.with, version)
+				} else {
+					assert.Empty(t, reported(version, tt.with, tt.without, uses...), "%s at %s", tt.with, version)
+				}
+			}
+			for _, uses := range [][]string{{"received"}, {"sent", "received"}} {
+				assert.Equal(t, []string{mayMiss}, reported(version, tt.without, tt.with, uses...), "%s at %s", tt.with, version)
+			}
+			assert.Empty(t, reported(version, tt.without, tt.with, "sent"), "%s at %s", tt.with, version)
+			assert.Empty(t, reported(version, tt.with, tt.without, "received"), "%s at %s", tt.with, version)
+		}
+	}
+}
+
+// A property that is known to be one of the two is both where the reference says the other, and
+// its entry holds whatever the reference says.
+func TestDiffRequiredBesideUnfollowedRefHoldsEitherWay(t *testing.T) {
+	const without = `{required: [a], allOf: [{properties: {b: {}}}]}`
+	for _, with := range []string{
+		`{required: [a], allOf: [{properties: {b: {}, a: {allOf: [{$ref: "other.yaml#/X"}, {%s: true}]}}}]}`,
+		`{required: [a], allOf: [{properties: {b: {}, a: {%s: true}}}, {$ref: "other.yaml#/X"}]}`,
+	} {
+		for _, version := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+			added := schemaChanges(t, version, version, without, fmt.Sprintf(with, "readOnly"), "", "received")
+			assert.NotContains(t, strings.Join(added, "\n"), ".required[a]", "%s at %s", with, version)
+			removed := schemaChanges(t, version, version, fmt.Sprintf(with, "writeOnly"), without, "", "sent")
+			assert.NotContains(t, strings.Join(removed, "\n"), ".required[a]", "%s at %s", with, version)
+			// One that may be readOnly before, or writeOnly now, and nothing else, may not hold.
+			added = schemaChanges(t, version, version, without, fmt.Sprintf(with, "deprecated"), "", "received")
+			assert.Contains(t, added, "error modified S.required[a]", "%s at %s", with, version)
 		}
 	}
 }
@@ -1641,7 +1733,7 @@ func TestDiffWriteOnlyIsReportedOnce(t *testing.T) {
 		{`{required: [a], properties: {a: ` + writeOnly + `}}`, `{required: [a], properties: {a: {type: string}}, allOf: [{properties: {a: ` + writeOnly + `}}]}`, "",
 			[]string{"info added S.allOf[0]", "error modified S.properties.a.writeOnly"}},
 		{`{required: [a], properties: {b: ` + writeOnly + `}}`, `{required: [a], properties: {b: ` + writeOnly + `}, allOf: [{$ref: "other.yaml#/X"}]}`, `C: {properties: {a: ` + writeOnly + `}}`,
-			[]string{"info added S.allOf[0]"}},
+			[]string{"info added S.allOf[0]", "error modified S.required[a]"}},
 		{`{required: [a], allOf: [{$ref: "other.yaml#/X"}]}`, `{required: [a]}`, `C: {properties: {a: ` + writeOnly + `}}`, []string{"error removed S.allOf[0]"}},
 	} {
 		for _, pair := range [][2]string{{"3.0.3", "3.0.3"}, {"3.1.0", "3.1.0"}, {"3.0.3", "3.1.0"}, {"3.2.0", "3.0.3"}} {
@@ -1649,10 +1741,10 @@ func TestDiffWriteOnlyIsReportedOnce(t *testing.T) {
 		}
 	}
 
-	// A property that is both counts as neither, so another schema decides.
+	// A property that is both counts as neither, whatever another schema says of it.
 	const without, both = `{required: [a], allOf: [{properties: {%s}}]}`, `{required: [a], properties: {a: {readOnly: true, writeOnly: true}}, allOf: [{properties: {%s}}]}`
 	for _, version := range []string{"3.0.3", "3.1.0"} {
-		assert.Contains(t, schemaChanges(t, version, version, fmt.Sprintf(without, ""), fmt.Sprintf(both, "a: "+writeOnly), "", "received"), "error modified S.required[a]", version)
+		assert.NotContains(t, strings.Join(schemaChanges(t, version, version, fmt.Sprintf(without, ""), fmt.Sprintf(both, "a: "+writeOnly), "", "received"), "\n"), ".required[a]", version)
 		result := diffCaseSpecs(t, versionDoc(version, fmt.Sprintf(without, "a: "+writeOnly), "", "received"), versionDoc(version, fmt.Sprintf(both, ""), "", "received"))
 		assert.True(t, slices.ContainsFunc(result.Changes, func(change Change) bool {
 			return change.Message == `required field "a" holds for a response now: the property is readOnly too`
@@ -1695,8 +1787,7 @@ func TestDiffReadOnlyReportedOnce(t *testing.T) {
 		name, from, to, source, target string
 		want                           []string
 	}{
-		{"readOnly beside a $ref removed while the version is raised", "3.0.3", "3.1.0", `{properties: {id: {$ref: "REF/P", readOnly: true}}}`, `{properties: {id: {$ref: "REF/P"}}}`,
-			[]string{"error modified S.properties.id.readOnly"}},
+		{"readOnly beside a $ref removed while the version is raised", "3.0.3", "3.1.0", `{properties: {id: {$ref: "REF/P", readOnly: true}}}`, `{properties: {id: {$ref: "REF/P"}}}`, nil},
 		{"readOnly added while the version is raised", "3.0.3", "3.1.0", `{properties: {id: {type: string}}}`, `{properties: {id: {type: string, readOnly: true}}}`,
 			[]string{"error modified S.properties.id.readOnly"}},
 		{"a readOnly tuple position added", "2.0", "2.0", `{type: array, items: [{}], additionalItems: true}`, `{type: array, items: [{}, {readOnly: true}], additionalItems: true}`,
@@ -1712,12 +1803,12 @@ func TestDiffReadOnlyReportedOnce(t *testing.T) {
 		{"readOnly removed from a required property written out, for a $ref", "3.0.3", "3.1.0", `{required: [id], properties: {id: {type: string, readOnly: true}}}`, `{required: [id], properties: {id: {$ref: "REF/P"}}}`,
 			[]string{"error added S.properties.id.$ref", "error modified S.properties.id.readOnly", "error modified S.required[id]"}},
 		{"a property that is both removed beside one that is readOnly while the version is raised", "3.0.3", "3.1.0", `{required: [id], properties: {id: {readOnly: true, writeOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`,
-			`{required: [id], allOf: [{properties: {id: {readOnly: true}}}]}`, []string{"warning removed S.properties.id", "error modified S.required[id]"}},
+			`{required: [id], allOf: [{properties: {id: {readOnly: true}}}]}`, []string{"warning removed S.properties.id"}},
 		{"a readOnly entry of a required property removed while the version is raised", "3.0.3", "3.1.0", `{required: [id], properties: {id: {allOf: [{type: string}, {readOnly: true}]}}}`, `{required: [id], properties: {id: {allOf: [{type: string}]}}}`,
 			[]string{"error removed S.properties.id.allOf[1]", "error modified S.required[id]"}},
 		{"readOnly that only the newer version reads, on a property another schema calls readOnly", "3.0.3", "3.1.0",
 			`{required: [id], properties: {id: {$ref: "REF/P", readOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`, `{required: [id], properties: {id: {$ref: "REF/P", readOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`,
-			[]string{"error modified S.properties.id", "error modified S.required[id]"}},
+			[]string{"error modified S.properties.id.readOnly", "error modified S.required[id]"}},
 	} {
 		assert.ElementsMatch(t, tt.want, schemaChanges(t, tt.from, tt.to, tt.source, tt.target, id, "sent"), tt.name)
 	}
@@ -2116,8 +2207,171 @@ func TestDiffReadOnlyRuleReplacedBesideAllOfThatNamesNothing(t *testing.T) {
 // another schema said before that it is readOnly.
 func TestDiffRequiredOfPropertyDefinedAsReadAndWriteOnly(t *testing.T) {
 	for _, version := range []string{"2.0", "3.0.3"} {
-		assert.Contains(t, schemaChanges(t, version, version, `{required: [id], allOf: [{properties: {}}]}`,
+		assert.Contains(t, schemaChanges(t, version, version, `{required: [id], allOf: [{properties: {id: {readOnly: true}}}]}`,
 			`{required: [id], properties: {id: {readOnly: true, writeOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`, "", "sent"),
-			"info modified S.required[id]", version)
+			"error modified S.required[id]", version)
 	}
+}
+
+// Two schemas can say readOnly and writeOnly of one property. It is both then, and its
+// required entry holds either way.
+func TestDiffRequiredOfPropertyThatIsBothByTwoSchemas(t *testing.T) {
+	const entries = `{required: [a], properties: {a: {allOf: [{$ref: "REF/V"}, {writeOnly: true}]}}}`
+	const twice = `{allOf: [{required: [a], properties: {a: {type: string, readOnly: true}}}, {properties: {a: {type: string%s}}}]}`
+	const twiceOptional = `{allOf: [{properties: {a: {type: string, readOnly: true}}}, {properties: {a: {type: string, writeOnly: true}}}]}`
+	readOnly, both := fmt.Sprintf(twice, ""), fmt.Sprintf(twice, ", writeOnly: true")
+	change := func(changes []string, path string) string {
+		var found []string
+		for _, line := range changes {
+			if severity, ok := strings.CutSuffix(line, path); ok {
+				found = append(found, severity)
+			}
+		}
+		return strings.Join(found, ", ")
+	}
+	for _, version := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+		older := version == "2.0" || version == "3.0.3"
+		entry := func(source, target, use string) string {
+			return change(schemaChanges(t, version, version, source, target, "", use), " S.allOf[0].required[a]")
+		}
+		inOlder := func(want string) string {
+			if older {
+				return want
+			}
+			return ""
+		}
+		assert.Equal(t, inOlder("error modified"), entry(readOnly, both, "sent"), version)
+		assert.Equal(t, inOlder("info modified"), entry(both, readOnly, "sent"), version)
+		assert.Empty(t, entry(readOnly, both, "received"), version)
+		assert.Empty(t, entry(both, readOnly, "received"), version)
+		// An entry that comes or goes holds for a request, and for a response.
+		assert.Equal(t, "error added", entry(twiceOptional, both, "sent"), version)
+		assert.Equal(t, "error removed", entry(both, twiceOptional, "received"), version)
+
+		v := func(schema, use string) string {
+			return change(gradedSummaries(diffCaseSpecs(t, versionDoc(version, entries, `V: {type: string, readOnly: true}`, use), versionDoc(version, entries, `V: `+schema, use))),
+				" "+schemasPath(version)+"S.required[a]")
+		}
+		assert.Empty(t, v(`{type: string}`, "sent"), version)
+		assert.Equal(t, "error modified", v(`{type: string}`, "received"), version)
+	}
+
+	// A property that is both is sent and received, so what is asked of it is too.
+	for _, says := range []string{`readOnly: true, allOf: [{writeOnly: true}]`, `writeOnly: true, allOf: [{readOnly: true}]`} {
+		source, target := `{properties: {a: {`+says+`, enum: [x, y]}}}`, `{properties: {a: {`+says+`, enum: [x]}}}`
+		assert.Equal(t, []string{"error removed S.properties.a.enum"}, schemaChanges(t, "3.0.3", "3.0.3", source, target, "", "sent"), says)
+		assert.Equal(t, []string{"error added S.properties.a.enum"}, schemaChanges(t, "3.0.3", "3.0.3", target, source, "", "received"), says)
+	}
+}
+
+// From OAS 3.1 a request can be refused for a value that a schema for properties or elements
+// without a name calls readOnly. One that had a definition of its own comes under that schema
+// where the definition goes.
+func TestDiffReadOnlyRuleTakesOver(t *testing.T) {
+	const plain, said = `{type: string}`, `{type: string, readOnly: true}`
+	for _, tt := range []struct {
+		name, source, target, more, change string
+		// sent and received are the grades in a request and in a response.
+		sent, received string
+	}{
+		{"a property beside additionalProperties", `{properties: {a: ` + plain + `}, additionalProperties: ` + said + `}`, `{additionalProperties: ` + said + `}`, "", "removed S.properties.a", "error", "warning"},
+		{"a property beside a new additionalProperties", `{properties: {a: ` + plain + `}}`, `{additionalProperties: ` + said + `}`, "", "removed S.properties.a", "error", "warning"},
+		{"a property that a pattern may match", `{properties: {a: ` + plain + `}, patternProperties: {"^x.": ` + plain + `}, additionalProperties: ` + said + `}`, `{patternProperties: {"^x.": ` + plain + `}, additionalProperties: ` + said + `}`, "", "removed S.properties.a", "error", "warning"},
+		{"a property that a pattern matches", `{properties: {a: ` + plain + `}, patternProperties: {"^a": ` + plain + `}, additionalProperties: ` + said + `}`, `{patternProperties: {"^a": ` + plain + `}, additionalProperties: ` + said + `}`, "", "removed S.properties.a", "warning", "warning"},
+		{"a readOnly property", `{properties: {a: ` + said + `}, additionalProperties: ` + said + `}`, `{additionalProperties: ` + said + `}`, "", "removed S.properties.a", "warning", "warning"},
+		{"a property that accepts nothing", `{properties: {a: false}, additionalProperties: {readOnly: true}}`, `{additionalProperties: {readOnly: true}}`, "", "removed S.properties.a", "warning", "error"},
+		{"a property beside a rule that accepts anything", `{properties: {a: {}}, additionalProperties: {readOnly: true}}`, `{additionalProperties: {readOnly: true}}`, "", "removed S.properties.a", "error", "warning"},
+		{"a property beside unevaluatedProperties", `{properties: {a: {}}, unevaluatedProperties: {readOnly: true}}`, `{unevaluatedProperties: {readOnly: true}}`, "", "removed S.properties.a", "error", "warning"},
+		{"a property of an entry beside unevaluatedProperties", `{allOf: [{properties: {a: {}}}], unevaluatedProperties: {readOnly: true}}`, `{allOf: [{properties: {}}], unevaluatedProperties: {readOnly: true}}`, "", "removed S.allOf[0].properties.a", "error", "warning"},
+		{"an entry beside unevaluatedProperties", `{allOf: [{properties: {a: {}}}, {title: t}], unevaluatedProperties: {readOnly: true}}`, `{allOf: [{title: t}], unevaluatedProperties: {readOnly: true}}`, "", "removed S.allOf[1]", "info", "info"},
+		{"the entry beside unevaluatedProperties", `{allOf: [{properties: {a: {}}}], unevaluatedProperties: {readOnly: true}}`, `{unevaluatedProperties: {readOnly: true}}`, "", "removed S.allOf[0]", "error", "error"},
+		{"an entry that names nothing", `{allOf: [{minProperties: 1}], unevaluatedProperties: {readOnly: true}}`, `{unevaluatedProperties: {readOnly: true}}`, "", "removed S.allOf[0]", "info", "error"},
+		{"a pattern beside additionalProperties", `{patternProperties: {"^a": ` + plain + `}, additionalProperties: ` + said + `}`, `{additionalProperties: ` + said + `}`, "", "removed S.patternProperties.^a", "error", "warning"},
+		{"a readOnly pattern", `{patternProperties: {"^a": ` + said + `}, additionalProperties: ` + said + `}`, `{additionalProperties: ` + said + `}`, "", "removed S.patternProperties.^a", "warning", "warning"},
+		{"additionalProperties beside unevaluatedProperties", `{additionalProperties: ` + plain + `, unevaluatedProperties: ` + said + `}`, `{unevaluatedProperties: ` + said + `}`, "", "removed S.additionalProperties", "error", "error"},
+		{"additionalProperties: true beside unevaluatedProperties", `{additionalProperties: true, unevaluatedProperties: {readOnly: true}}`, `{unevaluatedProperties: {readOnly: true}}`, "", "removed S.additionalProperties", "error", "warning"},
+		{"readOnly additionalProperties", `{additionalProperties: {readOnly: true}, unevaluatedProperties: {readOnly: true}}`, `{unevaluatedProperties: {readOnly: true}}`, "", "removed S.additionalProperties", "warning", "warning"},
+		{"prefixItems beside items", `{prefixItems: [` + plain + `], items: ` + said + `}`, `{items: ` + said + `}`, "", "removed S.prefixItems", "error", "warning"},
+		{"a prefixItems entry beside items", `{prefixItems: [` + plain + `, ` + plain + `], items: ` + said + `}`, `{prefixItems: [` + plain + `], items: ` + said + `}`, "", "removed S.prefixItems[1]", "error", "warning"},
+		{"a readOnly prefixItems entry", `{prefixItems: [` + said + `], items: ` + said + `}`, `{items: ` + said + `}`, "", "removed S.prefixItems", "warning", "warning"},
+		{"items beside unevaluatedItems", `{items: {}, unevaluatedItems: {readOnly: true}}`, `{unevaluatedItems: {readOnly: true}}`, "", "removed S.items", "error", "warning"},
+		{"a contains beside unevaluatedItems", `{contains: {type: string}, unevaluatedItems: {readOnly: true}}`, `{unevaluatedItems: {readOnly: true}}`, "", "removed S.contains", "error", "error"},
+		{"a property beside a rule that is not readOnly", `{properties: {a: {}}, unevaluatedProperties: true}`, `{unevaluatedProperties: true}`, "", "removed S.properties.a", "warning", "warning"},
+	} {
+		for _, version := range []string{"3.1.0", "3.2.0"} {
+			graded := func(uses ...string) []string {
+				return schemaChanges(t, version, version, tt.source, tt.target, tt.more, uses...)
+			}
+			assert.Contains(t, graded("sent"), tt.sent+" "+tt.change, "%s at %s", tt.name, version)
+			assert.Contains(t, graded("received"), tt.received+" "+tt.change, "%s at %s in a response", tt.name, version)
+			both := graver(severityNamed(t, tt.sent), severityNamed(t, tt.received)).String()
+			assert.Contains(t, graded("sent", "received"), both+" "+tt.change, "%s at %s, used both ways", tt.name, version)
+		}
+	}
+
+	// Before OAS 3.1 the schema for other properties says nothing by its readOnly.
+	const source, target = `{properties: {a: ` + plain + `}, additionalProperties: ` + said + `}`, `{additionalProperties: ` + said + `}`
+	for _, version := range []string{"2.0", "3.0.3"} {
+		assert.Equal(t, []string{"warning removed S.properties.a"}, schemaChanges(t, version, version, source, target, "", "sent"), version)
+	}
+	assert.Contains(t, schemaChanges(t, "3.1.0", "3.0.3", source, target, "", "sent"), "warning removed S.properties.a")
+	assert.Contains(t, schemaChanges(t, "3.0.3", "3.1.0", source, target, "", "sent"), "error removed S.properties.a")
+
+	// The schema can stand around a use of the component that loses the property. One that comes
+	// there loses nothing.
+	const around = `{allOf: [{$ref: "REF/B"}], unevaluatedProperties: {readOnly: true}}`
+	const defined, open = `B: {properties: {a: {}, b: {}}}`, `B: {properties: {b: {}}}`
+	graded := func(from, to string, uses ...string) []string {
+		return gradedSummaries(diffCaseSpecs(t, versionDoc("3.1.0", around, from, uses...), versionDoc("3.1.0", around, to, uses...)))
+	}
+	assert.Equal(t, []string{"error removed document.components.schemas.B.properties.a"}, graded(defined, open, "sent"))
+	assert.Equal(t, []string{"warning removed document.components.schemas.B.properties.a"}, graded(defined, open, "received"))
+	assert.Equal(t, []string{"info added document.components.schemas.B.properties.a"}, graded(open, defined, "sent", "received"))
+
+	// It takes nothing from what comes, and nothing from a response.
+	const holder = `{allOf: [%s], unevaluatedProperties: {readOnly: true}}`
+	const two = "C: {properties: {b: {}}}\nD: {properties: {a: {}, b: {}}}"
+	assert.ElementsMatch(t, []string{"info added S.allOf[0].properties.a", "info modified S.allOf[0].$ref"},
+		schemaChanges(t, "3.1.0", "3.1.0", fmt.Sprintf(holder, `{$ref: "REF/C"}`), fmt.Sprintf(holder, `{$ref: "REF/D"}`), two, "received"))
+	assert.Equal(t, []string{"info added S.allOf[1]"}, schemaChanges(t, "3.1.0", "3.1.0", fmt.Sprintf(holder, `{title: t}`), fmt.Sprintf(holder, `{title: t}, {properties: {a: {}}}`), "", "received"))
+	assert.Equal(t, []string{"warning added S.if"}, schemaChanges(t, "3.1.0", "3.1.0", `{unevaluatedProperties: {readOnly: true}}`, `{if: {properties: {a: {}}}, unevaluatedProperties: {readOnly: true}}`, "", "sent"))
+	for _, change := range schemaChanges(t, "2.0", "3.1.0", `{items: [`+plain+`], additionalItems: `+said+`}`, `{prefixItems: [`+plain+`], items: `+plain+`}`, "", "sent") {
+		assert.NotContains(t, change, "error")
+	}
+}
+
+// What is written beside the $ref of a property, or in an entry of its schema, tells whether
+// its required entry held before.
+func TestDiffRequiredOfPropertySaidBesideItsRef(t *testing.T) {
+	const more = "V: {type: string}"
+	for _, version := range []string{"3.1.0", "3.2.0"} {
+		assert.Equal(t, []string{"info removed S.required[a]"}, schemaChanges(t, version, version, `{required: [a], properties: {a: {$ref: "REF/V", writeOnly: true}}}`,
+			`{properties: {a: {$ref: "REF/V", writeOnly: true}}}`, more, "received"), version)
+	}
+	assert.Equal(t, []string{"error removed S.required[a]"}, schemaChanges(t, "3.0.3", "3.0.3", `{required: [a], properties: {a: {$ref: "REF/V", writeOnly: true}}}`,
+		`{properties: {a: {$ref: "REF/V", writeOnly: true}}}`, more, "received"))
+
+	// A component that becomes writeOnly is reported there, and not at each entry for it.
+	const named = `{required: [a], properties: {a: {$ref: "REF/V"}}}`
+	for _, version := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+		assert.Equal(t, []string{"error modified " + schemasPath(version) + "V.writeOnly"},
+			gradedSummaries(diffCaseSpecs(t, versionDoc(version, named, more, "received"), versionDoc(version, named, "V: {type: string, writeOnly: true}", "received"))), version)
+	}
+
+	// The property is readOnly in an entry now, which 3.0 reads where 3.1 did not.
+	assert.ElementsMatch(t, []string{"warning modified S.properties.a.readOnly", "error modified S.properties.a", "info modified S.required[a]", "error added S.properties.a.anyOf[0]"},
+		schemaChanges(t, "3.1.0", "3.0.3", `{required: [a], properties: {a: {type: string, readOnly: true}}}`, `{required: [a], properties: {a: {type: string, anyOf: [{readOnly: true}]}}}`, "", "sent"))
+
+	// A property whose $ref is not followed is graded as one that is sent and received. Its
+	// entry says what is not worked out.
+	const with, without = `{required: [a], properties: {b: {}, a: {$ref: "other.yaml#/X"}}}`, `{required: [a], properties: {b: {}}}`
+	assert.ElementsMatch(t, []string{"warning removed S.properties.a", "error modified S.required[a]"}, schemaChanges(t, "3.0.3", "3.0.3", with, without, "", "sent"))
+	assert.ElementsMatch(t, []string{"warning removed S.properties.a"}, schemaChanges(t, "3.1.0", "3.1.0", with, without, "", "sent"))
+	assert.ElementsMatch(t, []string{"info added S.properties.a", "error modified S.required[a]"}, schemaChanges(t, "3.1.0", "3.1.0", without, with, "", "received"))
+
+	// A reference that goes, where the property is writeOnly from now on.
+	result := diffCaseSpecs(t, versionDoc("3.1.0", `{required: [a], allOf: [{$ref: "other.yaml#/X"}]}`, "", "received"), versionDoc("3.1.0", `{required: [a], allOf: [{properties: {a: {writeOnly: true}}}]}`, "", "received"))
+	assert.True(t, slices.ContainsFunc(result.Changes, func(change Change) bool {
+		return change.Message == `required field "a" may no longer hold for a response: the property is writeOnly now, and whether it was before is not worked out`
+	}))
 }

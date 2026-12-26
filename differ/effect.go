@@ -304,7 +304,8 @@ func (d *Differ) unevaluated(s side, kind leftoverKind) leftover {
 
 // leftoverRefuses returns the impact of a change with effect e where the leftovers of
 // one document are to take every value a schema of the other accepts. Whatever is not
-// known to is taken to refuse some.
+// known to is taken to refuse some, and so are leftovers of the target that are readOnly
+// (see [Differ.readOnlyArrives]).
 func (d *Differ) leftoverRefuses(rest leftover, s side, value any, e effect) impact {
 	if !d.covers(s, rest.rule, value) {
 		return impact{effect: e}
@@ -312,7 +313,11 @@ func (d *Differ) leftoverRefuses(rest leftover, s side, value any, e effect) imp
 	if accepted(value) == acceptedNone {
 		return impact{}
 	}
-	return impact{closed: rest.closed, inClosed: e}
+	change := impact{closed: rest.closed, inClosed: e}
+	if s == inTarget {
+		change.closed |= d.readOnlyArrives(value, rest.rule)
+	}
+	return change
 }
 
 // takesLeftover reports whether a schema is known to accept whatever one document
@@ -466,10 +471,13 @@ func (d *Differ) entryImpact(without side, change effect, entries []*parser.Sche
 			continue
 		}
 		rest := d.unevaluated(without, kind)
-		if rest.rule != nil {
+		if accepted(rest.rule) != acceptedAll {
 			out.effect = unknown
 		}
 		out.closed |= rest.closed
+		if without == inTarget {
+			out.closed |= d.readOnlyArrives(nil, rest.rule)
+		}
 		out.inClosed = unknown
 	}
 	return out

@@ -71,8 +71,8 @@ type refDoc struct {
 	requiredBy map[*parser.Schema]bothWays
 	// annotatedBy holds, for each annotation, what [refDoc.annotated] worked out.
 	annotatedBy [annotations]map[*parser.Schema]answer
-	// newer is what [refDoc.readAsNewer] returns.
-	newer *refDoc
+	// alone holds what [refDoc.refAlone] returned.
+	alone map[*parser.Schema]*parser.Schema
 }
 
 // rootName returns the name of the component a schema is, if it is one.

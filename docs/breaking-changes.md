@@ -47,6 +47,9 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Added `readOnly` in a request, or removed it there from an OAS 2.0 or 3.0 document
 - Changed `writeOnly` in a response, or added a schema to one that calls a `required` property `writeOnly` (such as an `allOf` entry)
 - Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`, or where a `readOnly` schema is that of a whole body, parameter or header or stands in `items`, `additionalItems` or `additionalProperties`
+- Raised the version to 3.1 or later, or lowered it from there, where a keyword beside a `$ref` then narrows a request or widens a response, since it applies from 3.1 only
+- Removed a property from a request of an OAS 3.1 or later document whose `additionalProperties` is `readOnly`, unless the property was
+- Removed a `$ref` that cannot be followed from a request of OAS 2.0 or 3.0, or added one to a response, beside a `required` entry it may say `readOnly` or `writeOnly` of
 - Added or removed a `oneOf` alternative that can match a value another one matches
 - Changed `$id`, `$dynamicAnchor`, `$dynamicRef` or an existing `$anchor`
 - Changed a `$ref` that cannot be followed, such as one into another document
@@ -173,6 +176,18 @@ components:
     Tags:
       type: array
       items: {type: string, readOnly: true}
+```
+
+A keyword beside a `$ref` is ignored before 3.1 and applies from there. So raising the version is graded as adding it, here an Error in a request, and lowering the version as removing it, an Error in a response:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        note: {$ref: "#/components/schemas/Text", maxLength: 3}
 ```
 
 A schema that moves to another keyword while the version changes is compared by what it asks in each version, even where it is written the same.
