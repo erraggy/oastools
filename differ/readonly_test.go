@@ -549,6 +549,109 @@ func TestDiffReadOnlyRuleAdded(t *testing.T) {
 	}
 }
 
+// A server could refuse a value before that the source calls readOnly by the keyword which
+// governed it, so one that the target calls readOnly by another keyword is graded as any
+// other. That goes by the rule of OAS 3.1 in both documents: before it, readOnly has a
+// meaning in properties alone.
+func TestDiffReadOnlyThatTheSourceSaidByAnotherKeyword(t *testing.T) {
+	const said, plain, both = `{type: string, readOnly: true}`, `{type: string}`, `, additionalProperties: {type: string, readOnly: true}}`
+	const info, warning, breaks = "info", "warning", "error"
+	for _, tt := range []struct {
+		name, source, target, change string
+		want                         string
+	}{
+		{"additionalProperties to a property", `{additionalProperties: ` + said + `}`, `{properties: {id: ` + said + `}` + both, "added .properties.id", info},
+		{"a pattern to a property", `{patternProperties: {"^a": ` + said + `}}`, `{patternProperties: {"^a": ` + said + `}, properties: {ab: ` + said + `}}`, "added .properties.ab", info},
+		{"one of two patterns to a property", `{patternProperties: {"^a": ` + said + `, "b$": ` + plain + `}}`, `{patternProperties: {"^a": ` + said + `, "b$": ` + plain + `}, properties: {ab: ` + said + `}}`, "added .properties.ab", info},
+		{"additionalProperties to a property another pattern matches", `{patternProperties: {"^a": ` + plain + `}` + both, `{patternProperties: {"^a": ` + plain + `}, properties: {ab: ` + said + `}` + both, "added .properties.ab", breaks},
+		{"additionalProperties to a property a pattern may match", `{patternProperties: {"^a.": ` + plain + `}` + both, `{patternProperties: {"^a.": ` + plain + `}, properties: {ab: ` + said + `}` + both, "added .properties.ab", breaks},
+		{"a pattern that does not match to a property", `{patternProperties: {"^x": ` + said + `}, additionalProperties: ` + plain + `}`, `{patternProperties: {"^x": ` + said + `}, additionalProperties: ` + plain + `, properties: {id: ` + said + `}}`, "added .properties.id", breaks},
+		{"unevaluatedProperties to a property", `{unevaluatedProperties: ` + said + `}`, `{unevaluatedProperties: ` + said + `, properties: {id: ` + said + `}}`, "added .properties.id", info},
+		{"unevaluatedProperties that accept anything to a property", `{unevaluatedProperties: {readOnly: true}}`, `{unevaluatedProperties: {readOnly: true}, properties: {id: ` + `{readOnly: true}` + `}}`, "added .properties.id", info},
+		{"unevaluatedProperties to a property an entry names", `{unevaluatedProperties: {readOnly: true}, allOf: [{properties: {id: {}}}]}`, `{unevaluatedProperties: {readOnly: true}, allOf: [{properties: {id: {}}}], properties: {id: {readOnly: true}}}`, "added .properties.id", breaks},
+		{"items to prefixItems", `{items: ` + said + `}`, `{items: ` + said + `, prefixItems: [` + said + `]}`, "added .prefixItems", info},
+		{"items to an entry of prefixItems", `{items: ` + said + `, prefixItems: [{}]}`, `{items: ` + said + `, prefixItems: [{}, ` + said + `]}`, "added .prefixItems[1]", info},
+		{"unevaluatedItems to prefixItems", `{unevaluatedItems: {readOnly: true}}`, `{unevaluatedItems: {readOnly: true}, prefixItems: [{readOnly: true}]}`, "added .prefixItems", info},
+		{"unevaluatedItems to the second of two entries, where an entry of allOf names the first", `{unevaluatedItems: {readOnly: true}, allOf: [{prefixItems: [{}]}]}`, `{unevaluatedItems: {readOnly: true}, allOf: [{prefixItems: [{}]}], prefixItems: [{}, {readOnly: true}]}`, "added .prefixItems", info},
+		{"additionalProperties to a pattern", `{additionalProperties: ` + said + `}`, `{patternProperties: {"^a": ` + said + `}` + both, "added .patternProperties.^a", warning},
+		{"a pattern beside a readOnly property", `{properties: {ab: ` + said + `, b: ` + plain + `}` + both, `{properties: {ab: ` + said + `, b: ` + plain + `}, patternProperties: {"^a": ` + said + `}` + both, "added .patternProperties.^a", warning},
+		{"a pattern beside a property that is not", `{properties: {ab: ` + plain + `}` + both, `{properties: {ab: ` + plain + `}, patternProperties: {"^a": ` + said + `}` + both, "added .patternProperties.^a", breaks},
+		{"a pattern that may match a property that is not", `{properties: {ab: ` + plain + `}` + both, `{properties: {ab: ` + plain + `}, patternProperties: {"^a.": ` + said + `}` + both, "added .patternProperties.^a.", breaks},
+		{"a pattern beside another that is not", `{patternProperties: {"b$": ` + plain + `}` + both, `{patternProperties: {"b$": ` + plain + `, "^a": ` + said + `}` + both, "added .patternProperties.^a", breaks},
+		{"unevaluatedProperties to additionalProperties", `{properties: {b: {}}, unevaluatedProperties: {readOnly: true}}`, `{properties: {b: {}}, unevaluatedProperties: {readOnly: true}, additionalProperties: {readOnly: true}}`, "added .additionalProperties", info},
+		{"the same beside an entry that names a property", `{allOf: [{properties: {b: {}}}], unevaluatedProperties: {readOnly: true}}`, `{allOf: [{properties: {b: {}}}], unevaluatedProperties: {readOnly: true}, additionalProperties: {readOnly: true}}`, "added .additionalProperties", breaks},
+		{"unevaluatedItems to items", `{prefixItems: [{}], unevaluatedItems: {readOnly: true}}`, `{prefixItems: [{}], unevaluatedItems: {readOnly: true}, items: {readOnly: true}}`, "added .items", warning},
+		{"the same beside a contains, which names elements", `{contains: {type: string}, unevaluatedItems: {readOnly: true}}`, `{contains: {type: string}, unevaluatedItems: {readOnly: true}, items: {readOnly: true}}`, "added .items", breaks},
+		{"additionalProperties that say nothing of it to a property", `{additionalProperties: ` + plain + `}`, `{additionalProperties: ` + plain + `, properties: {id: ` + said + `}}`, "added .properties.id", breaks},
+	} {
+		how, path, _ := strings.Cut(tt.change, " ")
+		change := " " + how + " S" + path
+		for _, version := range []string{"3.1.0", "3.2.0"} {
+			assert.Equal(t, []string{tt.want + change}, schemaChanges(t, version, version, tt.source, tt.target, "", "sent"), "%s at %s", tt.name, version)
+			assert.Equal(t, []string{tt.want + change}, schemaChanges(t, version, version, tt.source, tt.target, "", "sent", "received"), "%s at %s, used both ways", tt.name, version)
+			assert.NotContains(t, schemaChanges(t, version, version, tt.source, tt.target, "", "received"), breaks+change, "%s at %s in a response", tt.name, version)
+		}
+	}
+	const source, target = `{additionalProperties: ` + said + `}`, `{properties: {id: ` + said + `}` + both
+	for _, pair := range [][2]string{{"2.0", "2.0"}, {"3.0.3", "3.0.3"}, {"2.0", "3.1.0"}, {"3.0.3", "3.2.0"}, {"3.1.0", "3.0.3"}, {"3.2.0", "2.0"}} {
+		assert.Contains(t, schemaChanges(t, pair[0], pair[1], source, target, "", "sent"), "error added S.properties.id", "%s to %s", pair[0], pair[1])
+		byEntry := func(schema string) string {
+			return strings.ReplaceAll(schema, said, `{type: string, allOf: [{readOnly: true}]}`)
+		}
+		assert.Contains(t, schemaChanges(t, pair[0], pair[1], byEntry(source), byEntry(target), "", "sent"), "error added S.properties.id", "%s to %s, said by an entry", pair[0], pair[1])
+	}
+
+	// Each document says it by its own schema of a name.
+	const holder, defined = `{additionalProperties: {$ref: "REF/Id"}}`, `{additionalProperties: {$ref: "REF/Id"}, properties: {id: {$ref: "REF/Id"}}}`
+	result := diffCaseSpecs(t, versionDoc("3.1.0", holder, "Id: "+plain, "sent"), versionDoc("3.1.0", defined, "Id: "+said, "sent"))
+	assert.ElementsMatch(t, []string{"error added document.components.schemas.S.properties.id", "error modified document.components.schemas.Id.readOnly"}, gradedSummaries(result))
+}
+
+// The schema of a whole body, parameter or header stands outside properties, where OAS 3.0
+// gives readOnly no meaning and OAS 3.1 does. A component is reported where it is used so.
+func TestDiffReadOnlyValueWhereTheVersionIsRaised(t *testing.T) {
+	doc := func(version, schema string) string {
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters:
+        - {name: q, in: query, schema: ` + schema + `}
+        - {name: c, in: query, content: {application/json: {schema: ` + schema + `}}}
+        - {name: Accept, in: header, schema: ` + schema + `}
+      requestBody: {content: {application/json: {schema: ` + schema + `}}}
+      responses: {"200": {description: ok, headers: {H: {schema: ` + schema + `}}, content: {application/json: {schema: ` + schema + `}}}}
+      callbacks:
+        done:
+          "{$request.query.q}":
+            post:
+              responses: {"200": {$ref: "#/components/responses/Answer"}}
+components:
+  responses:
+    Answer: {description: ok, headers: {H: {schema: ` + schema + `}}, content: {application/json: {schema: ` + schema + `}}}
+  schemas:
+    Id: {type: string, readOnly: true}
+    Plain: {type: string}
+    Holder: {type: object, properties: {id: {$ref: "#/components/schemas/Id"}}}
+`
+	}
+	// The client sends the answer to a callback.
+	const at, answer = " modified document.paths./a.post.", " modified document.components.responses.Answer."
+	want := []string{"error" + at + "parameters[q:query].schema", "error" + at + "parameters[c:query].content.application/json.schema", "info" + at + "parameters[Accept:header].schema",
+		"error" + at + "requestBody.content.application/json.schema", "error" + answer + "headers.H.schema", "error" + answer + "content.application/json.schema"}
+	for _, schema := range []string{`{type: string, readOnly: true}`, `{$ref: "#/components/schemas/Id"}`, `{allOf: [{$ref: "#/components/schemas/Id"}]}`, `{$ref: "#/components/schemas/Plain", readOnly: true}`} {
+		for _, newer := range []string{"3.1.0", "3.2.0"} {
+			assert.ElementsMatch(t, want, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", schema), doc(newer, schema))), "%s to %s", schema, newer)
+			// In properties readOnly has a meaning before 3.1 too, so lowering the version is what changes that one.
+			assert.Equal(t, []string{"error modified document.components.schemas.Holder.properties.id"}, gradedSummaries(diffCaseSpecs(t, doc(newer, schema), doc("3.0.3", schema))), "%s from %s", schema, newer)
+		}
+		assert.Empty(t, gradedSummaries(diffCaseSpecs(t, doc("3.1.0", schema), doc("3.2.0", schema))), schema)
+	}
+	assert.Empty(t, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", `{type: string}`), doc("3.1.0", `{type: string}`))))
+}
+
 // A readOnly that one of the two documents alone says is reported where it is written, and
 // one property is reported once.
 func TestDiffReadOnlyThatComesWhereTheVersionIsLowered(t *testing.T) {

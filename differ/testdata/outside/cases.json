@@ -403,6 +403,43 @@
       },
       "grades": {"request": "error", "both": "error"},
       "note": "Nothing is reported for the items in a response, which asks what it did before."
+    },
+    {
+      "name": "the version of a whole value that is readOnly is raised",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "new_draft": "2020-12",
+      "old": {"S": {"type": "string", "readOnly": true}},
+      "new": {"S": {"type": "string", "readOnly": true}},
+      "values": ["a"],
+      "sentences": {
+        "2.0": "Relevant only for Schema `\"properties\"` definitions.",
+        "3.0.4": "Relevant only for Schema Object `properties` definitions.",
+        "3.1.2": "MAY either ignore a `readOnly` field or treat it as an error.",
+        "3.2.0": "MAY either ignore a `readOnly` field or treat it as an error."
+      },
+      "grades": {"request": "error", "both": "error"},
+      "note": "Nothing is reported for the value in a response, which asks what it did before."
+    },
+    {
+      "name": "a readOnly property added where additionalProperties asked the same of it",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "additionalProperties": {"type": "string", "readOnly": true}}},
+      "new": {"S": {"type": "object", "additionalProperties": {"type": "string", "readOnly": true}, "properties": {"id": {"type": "string", "readOnly": true}}}},
+      "values": [{"id": "x"}, {"id": 1}, {}],
+      "grades": {"request": "info", "response": "info", "both": "info"},
+      "note": "Neither schema accepts a value the other refuses, and the old one called the value readOnly already, so a server could refuse it in a request before too."
+    },
+    {
+      "name": "a readOnly tuple position added where items asked the same of it",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "array", "items": {"type": "string", "readOnly": true}}},
+      "new": {"S": {"type": "array", "items": {"type": "string", "readOnly": true}, "prefixItems": [{"type": "string", "readOnly": true}]}},
+      "values": [["x"], [1], []],
+      "grades": {"request": "info", "response": "info", "both": "info"},
+      "note": "Neither schema accepts a value the other refuses, and the old one called the value readOnly already, so a server could refuse it in a request before too."
     }
   ]
 }

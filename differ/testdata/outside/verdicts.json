@@ -1,5 +1,5 @@
 {
-  "cases_sha256": "d2b40f8956b38f12ba85d61ddc639a64cf46c6d1fd84170063bb042d6c2c6ba7",
+  "cases_sha256": "e907525bbdcb22f066e35c2cb91d54c46af3dc2cb8493e895e02dfa11c3f492f",
   "jsonschema": "4.26.0",
   "script_sha256": "63bf447cf917ce0250a715b189253c250f55a36117c0be3d9e3255ac462fb9b5",
   "verdicts": {
@@ -123,6 +123,27 @@
           }
         }
       ],
+      "a readOnly property added where additionalProperties asked the same of it": [
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "x"
+          }
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": {
+            "id": 1
+          }
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        }
+      ],
       "a readOnly property becomes required": [
         {
           "new": false,
@@ -135,6 +156,27 @@
           "value": {
             "id": "a"
           }
+        }
+      ],
+      "a readOnly tuple position added where items asked the same of it": [
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "x"
+          ]
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": [
+            1
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": []
         }
       ],
       "a required readOnly property leaves properties and stays required": [
@@ -362,5 +404,5 @@
       ]
     }
   },
-  "verdicts_sha256": "22a001112d59a25645b2f4489292c493f0a91e53f0dd675a369aec3508e04ec2"
+  "verdicts_sha256": "ed5fe23766a3c4e66eb89390446288b2adc19bb792e4bd9ecbc2f32ac2dd2d2f"
 }

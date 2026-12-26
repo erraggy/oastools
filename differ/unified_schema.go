@@ -121,8 +121,8 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 		},
 		func(pattern string, entry *parser.Schema) Severity {
 			severity := d.gradeImpact(d.patternImpact(inSource, source, pattern, entry), SeverityWarning)
-			if d.patternImpact(inSource, source, pattern, parser.NewBoolSchema(false)).effect&narrowed == 0 {
-				return severity // nothing could stand under a name it matches
+			if d.patternImpact(inSource, source, pattern, parser.NewBoolSchema(false)).effect&narrowed == 0 || d.patternReadOnly(source, pattern) {
+				return severity // nothing could stand under a name it matches, or what could was readOnly
 			}
 			return d.readOnlyRuleGrade(severity, nil, entry)
 		}, d.diffSchemaRecursiveUnified, visited, result)
@@ -541,7 +541,7 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 			}
 			// A server may refuse a readOnly property at every version, and its required
 			// entry can hold all the same.
-			if d.targetRefs.annotated(targetSchema, saysReadOnly) == yes {
+			if d.targetRefs.annotated(targetSchema, saysReadOnly) == yes && !d.undefinedReadOnly(source, name) {
 				d.at.hidden = at.hidden | everyWay&^readOnlyBreaks
 				severity = graver(severity, d.gradeImpact(d.propertyAdded(name, parser.NewBoolSchema(false), source, target), SeverityInfo))
 			}
@@ -659,7 +659,7 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	// Items added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeAdded, CategorySchema,
-			d.readOnlyRuleGrade(d.gradeImpact(change(), SeverityWarning), source, target), nil, target, "items schema added")
+			d.readOnlyRuleGrade(d.gradeImpact(change(), SeverityWarning), d.ruleReplaced(items, sourceSchema), target), nil, target, "items schema added")
 		return
 	}
 
@@ -701,19 +701,19 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 
 // diffSchemaAdditionalPropertiesUnified compares additionalProperties field
 func (d *Differ) diffSchemaAdditionalPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaAdditionalUnified(source.AdditionalProperties, target.AdditionalProperties, properties, path, "additionalProperties", visited, result)
+	d.diffSchemaAdditionalUnified(source, source.AdditionalProperties, target.AdditionalProperties, properties, path, "additionalProperties", visited, result)
 }
 
 // diffSchemaAdditionalItemsUnified compares the additionalItems field, which
 // carries the same severity policy as additionalProperties.
 func (d *Differ) diffSchemaAdditionalItemsUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaAdditionalUnified(source.AdditionalItems, target.AdditionalItems, items, path, "additionalItems", visited, result)
+	d.diffSchemaAdditionalUnified(source, source.AdditionalItems, target.AdditionalItems, items, path, "additionalItems", visited, result)
 }
 
 // diffSchemaAdditionalUnified compares an additionalProperties or
 // additionalItems field, named by fieldName, which governs leftovers of the given
-// kind.
-func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKind, path, fieldName string, visited *schemaVisited, result *DiffResult) {
+// kind. sourceSchema is the schema of the source that may hold it.
+func (d *Differ) diffSchemaAdditionalUnified(sourceSchema *parser.Schema, source, target any, kind leftoverKind, path, fieldName string, visited *schemaVisited, result *DiffResult) {
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
 	addPropsPath := path + "." + fieldName
@@ -742,7 +742,7 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKi
 	// Constraint added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, addPropsPath, ChangeTypeAdded, CategorySchema,
-			d.readOnlyRuleGrade(d.additionalSeverity(change(), SeverityInfo), source, target), nil, target, fmt.Sprintf("%s constraint added", fieldName))
+			d.readOnlyRuleGrade(d.additionalSeverity(change(), SeverityInfo), d.ruleReplaced(kind, sourceSchema), target), nil, target, fmt.Sprintf("%s constraint added", fieldName))
 		return
 	}
 
@@ -770,10 +770,8 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKi
 	// Both same shape - compare
 	switch sourceType {
 	case schemaOrBoolSchema:
-		sourceSchema := source.(*parser.Schema)
-		targetSchema := target.(*parser.Schema)
-		d.diffReadOnlyRuleByVersionUnified(sourceSchema, targetSchema, addPropsPath, result)
-		d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, addPropsPath, visited, result)
+		d.diffReadOnlyRuleByVersionUnified(source.(*parser.Schema), target.(*parser.Schema), addPropsPath, result)
+		d.diffSchemaRecursiveUnified(source.(*parser.Schema), target.(*parser.Schema), addPropsPath, visited, result)
 	case schemaOrBoolTuple:
 		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), nothingAsked, nothingAsked, addPropsPath, fieldName, visited, result)
 	case schemaOrBoolBool:

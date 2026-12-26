@@ -38,7 +38,7 @@ func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path str
 	// Schema comparison (OAS 3.x)
 	if source.Schema != nil || target.Schema != nil {
 		if source.Schema != nil && target.Schema != nil {
-			d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+			d.diffValueSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 		} else if source.Schema == nil {
 			d.addChange(result, path+".schema", ChangeTypeAdded, CategoryParameter,
 				d.grade(schemaBesideEffect(nil, target.Schema, source.Content != nil), SeverityError, SeverityInfo), nil, target.Schema, "parameter schema added")
@@ -252,7 +252,7 @@ func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaTyp
 
 	// Compare schemas if present
 	if source.Schema != nil && target.Schema != nil {
-		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+		d.diffValueSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	} else if source.Schema != nil && target.Schema == nil {
 		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryRequestBody,
 			d.grade(acceptedEffect(source.Schema, nil), SeverityError, SeverityWarning), source.Schema, nil, "request body schema removed")

@@ -38,7 +38,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - A schema that accepts less in a request, or more in a response (see [Requests and Responses](#requests-and-responses))
 - Removed a required property from a response
 - Removed a response header, an optional one too (a `Content-Type` entry, which OAS 3 says is ignored, is a warning, and no other change written in one is breaking, though one in a component it names by `$ref` is graded as it is for any other use)
-- Added a property to a request whose schema says `additionalProperties: true`, so that a client was told it could send anything under its name (a `readOnly` property too), or removed one from such a schema in a response
+- Added a property to a request whose schema says `additionalProperties: true`, so that a client was told it could send anything under its name (a `readOnly` property too, unless from 3.1 the schema already called it `readOnly`), or removed one from such a schema in a response
 - Removed a property from a request whose schema then refuses it (`additionalProperties: false`), or added one to a response whose schema refused it
 - Made a required response header optional
 - A schema written in place swapped for a `$ref` with a constraint beside it (OAS 3.1+), or the reverse, which cannot be compared
@@ -46,7 +46,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Added a `format` in a request, or removed one in a response
 - Added `readOnly` in a request, or removed it there from an OAS 2.0 or 3.0 document
 - Changed `writeOnly` in a response
-- Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`, or where `items`, `additionalItems` or `additionalProperties` holds a `readOnly` schema
+- Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`, or where a `readOnly` schema is that of a whole body, parameter or header or stands in `items`, `additionalItems` or `additionalProperties`
 - Added or removed a `oneOf` alternative that can match a value another one matches
 - Changed `$id`, `$dynamicAnchor`, `$dynamicRef` or an existing `$anchor`
 - Changed a `$ref` that cannot be followed, such as one into another document
@@ -164,7 +164,7 @@ components:
         id: {type: string, readOnly: true}
 ```
 
-Raising the version is an Error in a request for a `readOnly` in `items`, `additionalItems` or `additionalProperties` too. 2.0 and 3.0 give the keyword a meaning in `properties` alone, and from 3.1 a server may refuse the value:
+Raising the version is an Error in a request for a `readOnly` in `items`, `additionalItems` or `additionalProperties` too, and for one on the schema of a whole body, parameter or header. 2.0 and 3.0 give the keyword a meaning in `properties` alone, and from 3.1 a server may refuse the value:
 
 ```yaml
 openapi: 3.1.0   # was 3.0.3

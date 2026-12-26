@@ -251,7 +251,14 @@ func (d *Differ) leftover(s side, kind leftoverKind, schema *parser.Schema) left
 		return leftover{rule: rule}
 	}
 	rest := d.unevaluated(s, kind)
-	rest.unstated = rest.rule == nil && unevaluated(schema, kind) == nil && !d.stated(s, kind)
+	if rest.rule == nil {
+		// One that accepts anything is not kept in d.at. It can call the value readOnly.
+		if rule := unevaluated(schema, kind); rule != nil {
+			rest.rule, rest.by = rule, schema
+		} else {
+			rest.unstated = !d.stated(s, kind)
+		}
+	}
 	return rest
 }
 
@@ -285,9 +292,12 @@ func (d *Differ) takesLeftover(value any, rest leftover, s side, mayName func(sc
 	if accepted(value) == acceptedAll {
 		return true
 	}
-	if !d.covers(s.other(), value, rest.rule) {
-		return false
-	}
+	return d.covers(s.other(), value, rest.rule) && d.ruleApplies(rest, s, mayName)
+}
+
+// ruleApplies reports whether the rule of leftovers is known to be asked of what mayName
+// is asked about (see [Differ.takesLeftover]).
+func (d *Differ) ruleApplies(rest leftover, s side, mayName func(schema *parser.Schema, evaluates bool) bool) bool {
 	return rest.by == nil || !d.refsOf(s).anyInPlace(rest.by, func(schema *parser.Schema) bool {
 		return mayName(schema, schema == rest.by)
 	})
@@ -933,7 +943,8 @@ func (d *Differ) elementRemoved(rest leftover, first int, elements ...*parser.Sc
 
 // elementAdded grades the addition of tuple positions, the first of them the given
 // one, given what the source asked of the elements that stand there. From OAS 3.1 a
-// request can be refused for an element the target calls readOnly.
+// request can be refused for an element the target calls readOnly, unless the source
+// called it that already.
 func (d *Differ) elementAdded(rest leftover, first int, elements ...*parser.Schema) Severity {
 	severity := d.elementSeverity(widened, SeverityInfo, rest, inSource, first, elements)
 	if d.targetRefs.readOnlyUnsent {
@@ -943,7 +954,7 @@ func (d *Differ) elementAdded(rest leftover, first int, elements ...*parser.Sche
 	defer func() { d.at.hidden = hidden }()
 	d.at.hidden |= everyWay &^ readOnlyBreaks
 	for i, element := range elements {
-		if d.targetRefs.annotated(element, saysReadOnly) == yes {
+		if d.targetRefs.annotated(element, saysReadOnly) == yes && !d.leftoverReadOnly(rest, mayNameElementAt(first+i)) {
 			severity = graver(severity, d.elementSeverity(widened, SeverityInfo, rest, inSource, first+i, []*parser.Schema{parser.NewBoolSchema(false)}))
 		}
 	}

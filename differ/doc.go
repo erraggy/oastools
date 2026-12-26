@@ -474,7 +474,8 @@ and should not hold any more is an ERROR, whether its schema or only the version
 
 Raising the version is an ERROR in a request too, for the required entry of a readOnly
 property, which a request could leave out before, and for a readOnly in items,
-additionalItems or additionalProperties, which OAS 2.0 and 3.0 give no meaning:
+additionalItems or additionalProperties, or on the schema of a whole body, parameter or
+header, which OAS 2.0 and 3.0 give no meaning:
 
 	openapi: 3.1.0 # was 3.0.3
 	...
@@ -483,7 +484,12 @@ additionalItems or additionalProperties, which OAS 2.0 and 3.0 give no meaning:
 
 A readOnly removed is an ERROR in a request where the source is OAS 2.0 or 3.0, since the
 required entry holds for a request from then on. Where the source is 3.1 or later the
-server accepts no less than before, so it is a WARNING.
+server accepts no less than before, so it is a WARNING. A readOnly property that comes
+where additionalProperties of such a source called it readOnly already is INFO:
+
+	additionalProperties: {type: string, readOnly: true}
+	properties:
+	  id: {type: string, readOnly: true} # added
 
 The readOnly can stand in any schema applied to the same object, and one that a $ref
 not followed may hold counts too. Under not, a schema that accepts more makes the

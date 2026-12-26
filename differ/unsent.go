@@ -664,10 +664,18 @@ func (d *Differ) appliesByVersion(source, target *parser.Schema) bool {
 		d.sourceRefs.readAsNewer().annotated(source, saysReadOnly) == yes
 }
 
-// diffReadOnlyRuleByVersionUnified reports a schema for properties or elements that no
-// name is given for, which both documents call readOnly, where the version is raised to
-// OAS 3.1 or later. The keyword starts to apply to them there (see
-// [Differ.readOnlyRuleGrade]), so a request that held one can be refused for it.
+// diffValueSchemaUnified compares the schemas of a whole body, parameter or header. They
+// stand outside properties, so raising the version can make the value readOnly.
+func (d *Differ) diffValueSchemaUnified(source, target *parser.Schema, path string, result *DiffResult) {
+	d.diffReadOnlyRuleByVersionUnified(source, target, path, result)
+	d.diffSchemaUnified(source, target, path, result)
+}
+
+// diffReadOnlyRuleByVersionUnified reports a schema outside properties, for a whole value
+// or for properties or elements that no name is given for, which both documents call
+// readOnly, where the version is raised to OAS 3.1 or later. The keyword starts to apply
+// there (see [Differ.readOnlyRuleGrade]), so a request that held such a value can be
+// refused for it.
 func (d *Differ) diffReadOnlyRuleByVersionUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	if d.Mode != ModeBreaking || !d.sourceRefs.readOnlyUnsent || d.targetRefs.readOnlyUnsent || d.targetRefs.annotated(target, saysReadOnly) != yes ||
 		d.sourceRefs.readAsNewer().annotated(source, saysReadOnly) != yes || d.direction()&readOnlyBreaks == 0 {
@@ -683,15 +691,80 @@ func (d *Differ) diffReadOnlyRuleByVersionUnified(source, target *parser.Schema,
 
 // readOnlyRuleGrade grades a schema of the target for properties or elements that no name
 // is given for, where the source let one stand. From OAS 3.1 a request can be refused for
-// what such a schema calls readOnly. OAS 2.0 and 3.0 give readOnly a meaning in properties
-// alone.
+// what such a schema calls readOnly, unless the source called it that already. OAS 2.0 and
+// 3.0 give readOnly a meaning in properties alone.
 func (d *Differ) readOnlyRuleGrade(severity Severity, source, target any) Severity {
 	schema, isSchema := target.(*parser.Schema)
 	if !isSchema || d.targetRefs.readOnlyUnsent || accepted(source) == acceptedNone || d.gradeWhere(readOnlyBreaks) != SeverityError {
 		return severity
 	}
-	if d.targetRefs.annotated(schema, saysReadOnly) != yes {
+	if d.targetRefs.annotated(schema, saysReadOnly) != yes || d.ruleReadOnly(source) {
 		return severity
 	}
 	return SeverityError
+}
+
+// ruleReadOnly reports whether a schema of the source for properties or elements that no
+// name is given for calls them readOnly, so that a server could refuse one in a request
+// before the target says it by another keyword. That holds from OAS 3.1, and only where the
+// target goes by the same rule.
+func (d *Differ) ruleReadOnly(rule any) bool {
+	schema, isSchema := rule.(*parser.Schema)
+	return isSchema && !d.sourceRefs.readOnlyUnsent && !d.targetRefs.readOnlyUnsent && d.sourceRefs.annotated(schema, saysReadOnly) == yes
+}
+
+// leftoverReadOnly is [Differ.ruleReadOnly] for what the source asks of leftovers. mayName
+// is as in [Differ.takesLeftover].
+func (d *Differ) leftoverReadOnly(rest leftover, mayName func(schema *parser.Schema, evaluates bool) bool) bool {
+	return d.ruleReadOnly(rest.rule) && d.ruleApplies(rest, inSource, mayName)
+}
+
+// ruleReplaced returns what an unevaluated keyword of the source asks of all that a schema
+// there starts to govern by a keyword of its own, or nil. Neither applies to what that
+// schema names itself.
+func (d *Differ) ruleReplaced(kind leftoverKind, schema *parser.Schema) any {
+	rest := d.leftover(inSource, kind, schema)
+	if !d.ruleApplies(rest, inSource, func(other *parser.Schema, evaluates bool) bool {
+		return (other != schema || other.Contains != nil) && mayNameAny(kind)(other, evaluates)
+	}) {
+		return nil
+	}
+	return rest.rule
+}
+
+// undefinedReadOnly is [Differ.leftoverReadOnly] for a property that a schema of the source
+// at d.at does not define: each entry of patternProperties that matches its name applies,
+// and what governs leftovers does where none may match.
+func (d *Differ) undefinedReadOnly(schema *parser.Schema, name string) bool {
+	matched := false
+	for pattern, rule := range schema.PatternProperties {
+		matches, known := plainPatternMatches(pattern, name)
+		if matches && d.ruleReadOnly(rule) {
+			return true
+		}
+		matched = matched || matches || !known
+	}
+	return !matched && d.leftoverReadOnly(d.leftover(inSource, properties, schema), func(other *parser.Schema, evaluates bool) bool {
+		return mayNameProperty(other, name, evaluates)
+	})
+}
+
+// patternReadOnly is [Differ.leftoverReadOnly] for the properties whose names match a
+// pattern that a schema of the source at d.at does not hold: those left over, and those it
+// may name.
+func (d *Differ) patternReadOnly(schema *parser.Schema, pattern string) bool {
+	if !d.leftoverReadOnly(d.leftover(inSource, properties, schema), mayNameAny(properties)) {
+		return false
+	}
+	for name, property := range schema.Properties {
+		if matches, known := plainPatternMatches(pattern, name); (matches || !known) && d.sourceRefs.annotated(property, saysReadOnly) != yes {
+			return false
+		}
+	}
+	for _, rule := range schema.PatternProperties {
+		if d.sourceRefs.annotated(rule, saysReadOnly) != yes {
+			return false
+		}
+	}
+	return true
 }

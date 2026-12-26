@@ -130,7 +130,7 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 	// Schema comparison (OAS 3.x)
 	switch {
 	case source.Schema != nil && target.Schema != nil:
-		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+		d.diffValueSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	case source.Schema == nil && target.Schema != nil:
 		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryResponse,
 			d.grade(schemaBesideEffect(nil, target.Schema, source.Content != nil), SeverityError, SeverityInfo), nil, target.Schema, "header schema added")
@@ -217,7 +217,7 @@ func (d *Differ) diffResponseSchemaUnified(source, target *parser.Schema, path s
 func (d *Differ) diffWholeSchemaUnified(source, target *parser.Schema, category ChangeCategory, path string, result *DiffResult) {
 	switch {
 	case source != nil && target != nil:
-		d.diffSchemaUnified(source, target, path, result)
+		d.diffValueSchemaUnified(source, target, path, result)
 	case source != nil:
 		d.addChange(result, path, ChangeTypeRemoved, category,
 			d.grade(acceptedEffect(source, nil), SeverityError, SeverityWarning), source, nil, "schema removed")

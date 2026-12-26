@@ -567,7 +567,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `required` entry removed | INFO | ERROR | ERROR |
 | Property added to an object that writes nothing for the properties it does not name | INFO | INFO | INFO |
 | Property added beside `additionalProperties: true`, or another keyword that took what the property refuses | ERROR | INFO | ERROR |
-| `readOnly` property added beside such a keyword, whatever else it says | ERROR | as any other | ERROR |
+| `readOnly` property added beside such a keyword, unless [that said `readOnly` of it already](#readonly-and-writeonly) | ERROR | as any other | ERROR |
 | Property added where the source refused it | INFO | ERROR | ERROR |
 | Property added where the source asked the same of it, or that accepts anything | INFO | INFO | INFO |
 | Property added otherwise | ERROR | ERROR | ERROR |
@@ -626,7 +626,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | `writeOnly` changed | WARNING | ERROR | ERROR |
 | Version lowered from 3.1 or later to 3.0 or 2.0, for each `readOnly` property | ERROR | not reported | ERROR |
 | Version raised from 2.0 or 3.0 to 3.1 or later, for each `required` entry of a `readOnly` property | ERROR | not reported | ERROR |
-| The same, for each `readOnly` schema in `items`, `additionalItems` or `additionalProperties`, or beside the `$ref` of a property | ERROR | not reported | ERROR |
+| The same, for each `readOnly` schema of a whole body, parameter or header, in `items`, `additionalItems` or `additionalProperties`, or beside the `$ref` of a property | ERROR | not reported | ERROR |
 | `deprecated` set | WARNING | WARNING | WARNING |
 | `if` added beside a `then` or `else`, or one of those added beside an `if` | ERROR | WARNING | ERROR |
 | The same removed | WARNING | ERROR | ERROR |
@@ -680,6 +680,15 @@ properties:
 ```
 
 Defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request at every version, for the same reason as an added `readOnly`: a client was told it could send anything under that name, and can be refused for it now. From 3.1 that holds for a `readOnly` in a new `additionalProperties`, `patternProperties`, `unevaluatedProperties`, `items` or `prefixItems` too; 2.0 and 3.0 give the keyword a meaning in `properties` alone. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
+
+From 3.1 the source can have called such a value `readOnly` by the keyword that governed it. Then a server could refuse it before too, and no client is told anything new. So `id` is an INFO here. It would be an ERROR beside `additionalProperties: true`, and in 3.0:
+
+```yaml
+type: object
+additionalProperties: {type: string, readOnly: true}
+properties:
+  id: {type: string, readOnly: true}   # added
+```
 
 In 2.0 and 3.0 a name that stays in `required` while its `readOnly` property leaves `properties` is asked for in a request from then on, so this is an ERROR in a request. Defining a `writeOnly` property under a name that `required` already lists is an ERROR in a response for the reverse reason: a client can miss a field it was promised.
 
@@ -941,6 +950,21 @@ components:
       type: array
       items: {type: string, readOnly: true}   # ERROR in a request
 ```
+
+The schema of a whole request body, parameter or header stands outside `properties` in the same way. The request `q=a` was fine here and can be refused now, and the change is reported at the schema, `document.paths./orders.get.parameters[q:query].schema`. A component is reported where it is used so, and not where it is declared, since what it describes can be a property elsewhere:
+
+```yaml
+openapi: 3.1.0   # was 3.0.3
+paths:
+  /orders:
+    get:
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string, readOnly: true}   # ERROR in a request
+```
+
+Raising the version from 2.0 reports nothing there, since 2.0 has no schema on a parameter other than the body, and the body becomes a `requestBody`, which is reported on its own.
 
 Because the version decides what a schema asks, two schemas written the same can differ. Where a schema moves to another keyword while the version changes, it is compared by what it asks in each version. Here `items` becomes `prefixItems` with the same schema, and the added `prefixItems` is an ERROR in a request, since `[{}]` was accepted in 3.0 and is refused in 3.1. With both documents at 3.1 the first element is asked the same as before, so it is an INFO:
 
