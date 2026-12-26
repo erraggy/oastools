@@ -600,6 +600,14 @@ func TestDiffKeywordRepeatedBesideRefByVersion(t *testing.T) {
 		"a null is accepted before and refused then")
 	assert.Equal(t, []string{"error modified S.properties.a.type"},
 		schemaChanges(t, "2.0", "3.1.0", property(`{$ref: "REF/V", type: string}`), property(`{$ref: "REF/V", type: string}`), "V: {type: string, x-nullable: true}", "sent"))
+	// OAS 2.0 has neither anyOf nor oneOf, so what their entries ask there is not repeated.
+	object := property(`{$ref: "REF/V", type: object}`)
+	for _, entries := range []string{"anyOf", "oneOf"} {
+		older := versionDoc("2.0", object, "V: {"+entries+": [{type: object, maxProperties: 3}, {type: object}]}", "sent", "received")
+		newer := versionDoc("3.1.0", object, "V: {}", "sent", "received")
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, older, newer)), "error modified "+schemasPath("2.0")+"S.properties.a.type", entries)
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, newer, older)), "error modified "+schemasPath("3.1.0")+"S.properties.a.type", entries)
+	}
 	// What stands beside a further $ref is ignored there too.
 	assert.ElementsMatch(t, []string{"error modified S.properties.a.type", "error modified V.type"},
 		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", type: string}`), property(`{$ref: "REF/V", type: string}`), "V: {$ref: \"REF/W\", type: string}\nW: {}", "sent"))
