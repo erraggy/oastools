@@ -73,6 +73,47 @@ actions:
 
 An update holding a null key (`~: value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 
+An integer the overlay does not change keeps every digit the parser read:
+
+```yaml
+components:
+  schemas:
+    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
+```
+
+Given a typed parser document, each number of it has one of these types in `ApplyResult.Document` (a `map[string]any` document keeps the types it holds):
+
+| Number | Go type |
+|--------|---------|
+| Integer the parser holds as an integer | `int`, or `int64` where `int` is too short for it, or `uint64` above the `int64` range |
+| Whole number between -2^53 and 2^53 the parser holds as a `float64` | `int`, or `int64` where `int` is too short for it |
+| Any other number, and negative zero | `float64` |
+
+So YAML output spells `maximum: 1000000` and `example: 1000000.0`, which the parser holds as a `float64`, `1000000` and not `1e+06`. A larger one stays the `float64` it is, since the digits JSON writes for a `float64` can be those of another integer: 1234567890123456800 for 1234567890123456768. In a document built in Go, an integer with such digits that a type declared outside the `parser` package holds is a `float64` too. A Go value that writes its own JSON is written twice when the document holds such digits, and is expected to write the same both times: where the second writing fails, every number with such digits in the document is a `float64`, and where it holds `1` in the place of the digits, the number is read as an integer.
+
+A number in an update is read as the parser reads a YAML one: an integer from -2^63 to below 2^64, written with no fraction and no exponent, keeps every digit, and any other number is a `float64`:
+
+```yaml
+actions:
+  - target: $.components.schemas.Reading
+    update:
+      example: 9007199254740993   # written as it is here
+      maximum: 1000000.0          # written 1e+06 in YAML output
+```
+
+A filter naming an integer compares an integer of the document exactly, and a `float64` with the one nearest to the integer named. The parser holds a `maximum`, `minimum` or `multipleOf` as a `float64`, and in a JSON document also an integer in an extension or in a value such as `example`, `default` or `enum`, so a filter there finds the number the document writes, and with it any other integer that has the same nearest `float64`:
+
+```json
+"x-tenants": [
+  {"id": 9007199254740992},
+  {"id": 9007199254740993}
+]
+```
+
+`$.x-tenants[?(@.id == 9007199254740992)]` selects both entries here, and only the first one in a YAML document.
+
+An integer in a filter has to be from -2^63 to below 2^63: any other, such as 18446744073709551615, is refused as an invalid number. A number written with a fraction is compared as a `float64` in every document, so `@.id == 9007199254740993.0` selects both entries in YAML too.
+
 The actions are applied to the document's JSON form, so `ApplyParsed` and `DryRun` refuse a document holding a number JSON cannot write:
 
 ```yaml
