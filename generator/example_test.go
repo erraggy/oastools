@@ -182,7 +182,7 @@ func Example_withOAuth2Flows() {
 	}
 
 	// OAuth2 files are generated for each OAuth2 security scheme
-	// Named: {schemeName}_oauth2.go
+	// Named: oauth2_{schemeName}.go
 	fmt.Printf("Generated %d files with OAuth2 support\n", len(result.Files))
 
 	// Generated OAuth2 code includes:

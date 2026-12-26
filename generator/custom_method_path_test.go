@@ -34,7 +34,7 @@ paths:
 	doc, ok := parsed.Document.(*parser.OAS3Document)
 	require.True(t, ok)
 
-	mapping := buildOperationMap(doc.Paths, doc.OASVersion)
+	mapping := buildOperationMap(documentOperations(doc.Paths, doc.OASVersion, nil))
 	require.Len(t, mapping, 2)
 
 	group := FileGroup{}
@@ -44,10 +44,13 @@ paths:
 
 	var locations []string
 	addIssue := func(location, _ string, _ Severity) { locations = append(locations, location) }
-	fail := func(_, _ string, _ *parser.Operation) (string, error) { return "", errors.New("boom") }
+	fail := func(_, _, _ string, _ *parser.Operation) (string, error) { return "", errors.New("boom") }
 
-	generateGroupClientMethods(&bytes.Buffer{}, group, mapping, &GenerateResult{}, addIssue, fail)
+	result := &GenerateResult{}
+	failed := generateGroupClientMethods(&bytes.Buffer{}, group, mapping, result, addIssue, fail)
 
+	assert.Equal(t, 2, failed)
+	assert.Zero(t, result.GeneratedOperations)
 	assert.ElementsMatch(t, []string{
 		"paths./items.get",
 		"paths./items.additionalOperations.PURGE",

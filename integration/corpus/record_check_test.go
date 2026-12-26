@@ -39,13 +39,8 @@ type unstableStep struct {
 }
 
 // unstableSteps names, per document, the steps whose record varies between
-// runs.
-var unstableSteps = map[string]map[string]unstableStep{
-	// #590: the schemas "Model" and "model" both become the Go type Model and
-	// map iteration order picks the one generated, so the type count, the
-	// skipped schema's path and the generated files vary.
-	"OpenAI": {stepGenerate: {paths: regexp.MustCompile(`^duplicate type name `)}},
-}
+// runs. It is empty: no record is known to vary.
+var unstableSteps = map[string]map[string]unstableStep{}
 
 // pathReplacer spells the corpus directory and the repository root, joined to
 // what follows them by sep, from <corpus>/ and <repo>/, so a record holds no

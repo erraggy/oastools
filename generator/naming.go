@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/parser"
 )
@@ -86,11 +87,18 @@ func toParamName(s string) string {
 	name := toTypeName(s)
 	if len(name) > 0 {
 		// Convert first character to lowercase for camelCase
-		name = strings.ToLower(name[:1]) + name[1:]
+		first := firstCharacter(name)
+		name = strings.ToLower(first) + name[len(first):]
 	} else {
 		name = "param"
 	}
 	return escapeReservedWord(name)
+}
+
+// firstCharacter returns the first character of s, which may be several bytes.
+func firstCharacter(s string) string {
+	_, size := utf8.DecodeRuneInString(s)
+	return s[:size]
 }
 
 // operationToMethodName generates a Go method name from an operation.
@@ -101,17 +109,6 @@ func operationToMethodName(op *parser.Operation, path, method string) string {
 	}
 	// Generate from path and method
 	return generateMethodNameFromPathMethod(path, method)
-}
-
-// operationInfoToMethodName generates a Go method name from an OperationInfo.
-// This is used by the file splitter to ensure consistent naming between
-// split planning and code generation.
-func operationInfoToMethodName(op *OperationInfo) string {
-	if op.OperationID != "" {
-		return toTypeName(op.OperationID)
-	}
-	// Generate from path and method
-	return generateMethodNameFromPathMethod(op.Path, op.Method)
 }
 
 // generateMethodNameFromPathMethod generates a Go method name from path and HTTP method.

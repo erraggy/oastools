@@ -109,7 +109,8 @@ type SplitSummary struct {
 	// WasSplit indicates if files were split.
 	WasSplit bool
 
-	// Strategy describes how files were split (by tag, by path prefix).
+	// Strategy describes how files were split (by tag, by path prefix, into chunks of
+	// operations ordered by operationId).
 	Strategy string
 
 	// Groups lists the split groups.
@@ -321,8 +322,9 @@ func (g *ReadmeGenerator) generateUsageSection(ctx *ReadmeContext) string {
 	if len(ctx.SecuritySchemes) > 0 {
 		buf.WriteString("### Authentication\n\n")
 
-		for _, sec := range ctx.SecuritySchemes {
-			funcName := sanitizeSecurityFunctionName(sec.Name)
+		goNames := summaryGoNames(ctx.SecuritySchemes)
+		for i, sec := range ctx.SecuritySchemes {
+			funcName := goNames[i]
 
 			switch sec.Type {
 			case schemeTypeAPIKey:
@@ -411,10 +413,11 @@ func (g *ReadmeGenerator) generateUsageSection(ctx *ReadmeContext) string {
 		buf.WriteString("```go\n")
 		buf.WriteString("validator := NewSecurityValidator()\n")
 		buf.WriteString("validator.ConfigureScheme(\"oauth2\", \"read\", \"write\")\n\n")
-		buf.WriteString("if err := validator.ValidateOperation(\"listUsers\"); err != nil {\n")
+		buf.WriteString("if err := validator.ValidateOperation(\"ListUsers\"); err != nil {\n")
 		buf.WriteString("    log.Printf(\"Security not configured: %v\", err)\n")
 		buf.WriteString("}\n")
 		buf.WriteString("```\n\n")
+		buf.WriteString("`ValidateOperation` takes the name of an operation's Go method, a key of `OperationSecurity`. It returns nil for a name that is not one.\n\n")
 	}
 
 	return buf.String()
