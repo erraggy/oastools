@@ -761,7 +761,7 @@ An action whose target matches nothing is skipped with a `WarnNoMatch` warning; 
 
 ### 9.2 Checking an Overlay Before Applying It
 
-`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
+`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key with no spelling is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
 
 ### 9.3 JSONPath Support
 
