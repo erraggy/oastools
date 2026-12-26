@@ -142,10 +142,14 @@ var responseYAMLOrder = yamlFieldOrder[Response]()
 // UnmarshalYAML implements custom YAML unmarshaling for Encoding. An encoding left
 // with no allowReserved is read a second time, into a pointer, to tell one written
 // as false from a missing one or a null.
-func (e *Encoding) UnmarshalYAML(node *yaml.Node) error {
+//
+// It takes the unmarshal function and not the node: an encoding can hold encodings,
+// and decoding the node would start a new decoder at each level, which loses the
+// library's check for an anchor that holds itself and its count of expanded aliases.
+func (e *Encoding) UnmarshalYAML(unmarshal func(any) error) error {
 	type Alias Encoding
 	var alias Alias
-	if err := node.Decode(&alias); err != nil {
+	if err := unmarshal(&alias); err != nil {
 		return err
 	}
 	*e = Encoding(alias)
@@ -155,7 +159,7 @@ func (e *Encoding) UnmarshalYAML(node *yaml.Node) error {
 	var written struct {
 		AllowReserved *bool `yaml:"allowReserved"`
 	}
-	if err := node.Decode(&written); err != nil {
+	if err := unmarshal(&written); err != nil {
 		return err
 	}
 	e.AllowReservedFalse = written.AllowReserved != nil

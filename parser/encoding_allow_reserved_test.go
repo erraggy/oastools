@@ -2,6 +2,7 @@ package parser
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -144,4 +145,34 @@ func TestEncodingWithAllowReservedWrittenHasTheSameTags(t *testing.T) {
 		}
 		assert.Equal(t, tag, string(got.Field(i).Tag), want.Field(i).Name)
 	}
+}
+
+// A direct YAML decode of an encoding stays inside the one decoder, so the library
+// still refuses an anchor that holds itself and a document that expands too many
+// aliases.
+func TestEncodingYAMLDecodeKeepsTheLibraryGuards(t *testing.T) {
+	t.Run("an anchor that holds itself", func(t *testing.T) {
+		for _, target := range []any{&Encoding{}, &map[string]*Encoding{}} {
+			err := yaml.Unmarshal([]byte(`&a
+style: form
+itemEncoding: *a
+`), target)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "contains itself")
+		}
+	})
+	t.Run("too many aliases", func(t *testing.T) {
+		var doc strings.Builder
+		doc.WriteString("e0: &e0 {style: form}\n")
+		for level := 1; level <= 6; level++ {
+			fmt.Fprintf(&doc, "e%d: &e%d\n  encoding:\n", level, level)
+			for k := range 10 {
+				fmt.Fprintf(&doc, "    k%d: *e%d\n", k, level-1)
+			}
+		}
+		var out map[string]*Encoding
+		err := yaml.Unmarshal([]byte(doc.String()), &out)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "excessive aliasing")
+	})
 }

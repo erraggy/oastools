@@ -408,8 +408,9 @@ func (e *Encoding) HasAllowReserved() bool {
 }
 
 // withAllowReservedWritten returns e as a type that writes allowReserved when it is
-// false too, which omitempty drops. The type is declared here because the decoder generator takes every
-// type of the package with an Extra field for one a document holds. The conversion
+// false too, which omitempty drops. The type is declared here because the decoder
+// generator takes every type of the package with an Extra field for one a document
+// holds. The conversion
 // compiles only while the type has the fields of Encoding in the same order, and
 // TestEncodingWithAllowReservedWrittenHasTheSameTags compares the tags.
 func (e *Encoding) withAllowReservedWritten() any {
