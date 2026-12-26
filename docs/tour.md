@@ -6,8 +6,6 @@ description: A visual tour of oastools. Three ways in, one engine, and a worked 
 # One toolkit, one reading of the specification
 
 <div class="tour-facts">
-  <span>Say it <strong>O, A, S, Tools</strong></span>
-  <span>Type it <strong>oastools</strong></span>
   <span>OpenAPI <strong>2.0 to 3.2</strong></span>
   <span>Current as of <strong>v1.75.0</strong></span>
   <span><strong>MIT</strong> license</span>

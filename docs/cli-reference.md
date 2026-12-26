@@ -1959,13 +1959,16 @@ The following commands support loading specifications from URLs:
 - `convert`
 - `diff`
 - `generate`
+- `join`
+- `walk`
+- `overlay apply`, for the document given with `-s` (the overlay itself is a local file)
 
 Supported URL schemes:
 
 - `http://`
 - `https://`
 
-Note: When loading from URLs, relative `$ref` paths resolve against the current working directory (where the CLI is executed), not relative to the remote URL location.
+Note: A document loaded from a URL has no directory of its own, so a relative file `$ref` in it is not resolved, neither against the working directory nor against the remote location. The reference is left as written and reported as a warning.
 
 ---
 
@@ -1978,6 +1981,10 @@ The following commands support reading from stdin using `-` as the file path:
 - `parse`
 - `convert`
 - `generate`
+- `walk`
+- `overlay apply`, for the document given with `-s`
+
+`diff` and `join` take two or more documents and do not read stdin.
 
 ### Pipeline Usage
 
