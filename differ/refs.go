@@ -71,14 +71,14 @@ type refDoc struct {
 	requiredBy map[*parser.Schema]bothWays
 	// annotatedBy holds, for each annotation, what [refDoc.annotated] worked out.
 	annotatedBy [annotations]map[*parser.Schema]answer
-	// alone holds what [refDoc.refAlone] returned for a schema compared with another, and
-	// written the schema it did so for.
+	// alone holds what [refDoc.refAlone] or [refDoc.withoutRepeats] returned for a schema
+	// compared with another, and written the schema it did so for.
 	alone   map[[2]*parser.Schema]*parser.Schema
 	written map[*parser.Schema]*parser.Schema
 	// targets holds what [refDoc.readTarget] found, and asked, for each thing asked there,
 	// which schemas [refDoc.asks] found to ask it.
 	targets map[*parser.Schema]*refTarget
-	asked   map[asked]map[*parser.Schema]answer
+	asked   map[asked]map[*parser.Schema]bool
 }
 
 // rootName returns the name of the component a schema is, if it is one.

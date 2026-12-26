@@ -1040,7 +1040,7 @@ components:
         owner: {$ref: "#/components/schemas/User", type: object}   # not reported
 ```
 
-The keyword has to be written alike in the named schema, or in an entry of its `allOf`. A `type` counts as repeated only where that schema is not `nullable`. `items`, `properties` and the other keywords that hold schemas are reported even where they are repeated, and so is a keyword that the named schema asks through each entry of its `anyOf` or `oneOf` alone.
+The same goes for one that only one of the two documents writes there. A `readOnly` that only the 3.1 document writes, and a `writeOnly` that either writes alone, are still reported as added or removed. The keyword has to be written alike in the named schema, in an entry of its `allOf`, or in every entry of its `anyOf` or of its `oneOf` (which 2.0 does not have). A `type` counts as repeated only where that schema is not `nullable`. `items`, `properties` and the other keywords that hold schemas are reported even where they are repeated.
 
 The same goes for a `readOnly` in `items`, `additionalItems` or `additionalProperties`. 2.0 and 3.0 call the keyword relevant only for `properties` definitions, so it said nothing there. From 3.1 a server MAY treat a `readOnly` field as an error, so the request `["a"]` was fine here and can be refused now. The change is reported at the keyword, `document.components.schemas.Tags.items`:
 

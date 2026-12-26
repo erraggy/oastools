@@ -80,7 +80,7 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 				}
 			}()
 		}
-		source, target = before, after
+		source, target = d.sourceRefs.withoutRepeats(before, after), d.targetRefs.withoutRepeats(after, before)
 	}
 
 	around, whole := d.at.scopes, d.at.whole

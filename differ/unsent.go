@@ -305,19 +305,17 @@ func (r *refDoc) refAlone(schema, other *parser.Schema) *parser.Schema {
 			Nullable: schema.Nullable, Extra: schema.Extra,
 			ReadOnly:  schema.ReadOnly && other.ReadOnly && r.annotated(schema, saysReadOnly) == yes,
 			WriteOnly: schema.WriteOnly && r.annotated(schema, saysWriteOnly) == yes}
-		ignored := r.repeatRef(alone, schema, other)
-		if r.alone == nil {
-			r.alone, r.written = make(map[[2]*parser.Schema]*parser.Schema), make(map[*parser.Schema]*parser.Schema)
-		}
+		ignored := r.repeatRef(alone, schema, other, true)
 		if !constrainsBesideRef(&ignored) && alone.ReadOnly == schema.ReadOnly && alone.WriteOnly == schema.WriteOnly {
 			alone = schema
 		}
-		r.alone[pair], r.written[alone] = alone, schema
+		r.keepAlone(pair, alone)
 	}
 	return alone
 }
 
-// asWritten returns the schema of the document that [refDoc.refAlone] returned one for.
+// asWritten returns the schema of the document that [refDoc.refAlone] or
+// [refDoc.withoutRepeats] returned one for.
 func (r *refDoc) asWritten(schema *parser.Schema) *parser.Schema {
 	if written, ok := r.written[schema]; ok {
 		return written
@@ -386,24 +384,24 @@ func bound(limit *float64, exclusive any) any {
 	return []any{pointed(limit), exclusive}
 }
 
-// repeatRef copies to alone each keyword a schema writes beside its $ref that the $ref leads
-// to alike and that other writes. It returns the schema without them, and without those that
-// repeat nothing.
-func (r *refDoc) repeatRef(alone, schema, other *parser.Schema) (rest parser.Schema) {
+// repeatRef copies to repeated each keyword a schema writes beside its $ref that the $ref
+// leads to alike and that other writes, or where written is false does not write. It returns
+// the schema without them.
+func (r *refDoc) repeatRef(repeated, schema, other *parser.Schema, written bool) (rest parser.Schema) {
 	rest = *schema
 	target, _ := r.schemaAt(schema.Ref)
 	for _, keyword := range repeatable {
-		if value := keyword.value(schema); value != nil && keyword.value(other) != nil {
+		if value := keyword.value(schema); value != nil && (keyword.value(other) != nil) == written {
 			if spelled, ok := equalutil.AppendJSONKey(nil, value); ok && r.asks(target, asked{keyword.keyword, string(spelled)}) {
-				keyword.copy(alone, schema)
+				keyword.copy(repeated, schema)
 				keyword.copy(&rest, &parser.Schema{})
 			}
 		}
 	}
 	rest.Required = nil
 	for _, name := range schema.Required {
-		if slices.Contains(other.Required, name) && r.asks(target, asked{"required", name}) {
-			alone.Required = append(alone.Required, name)
+		if slices.Contains(other.Required, name) == written && r.asks(target, asked{"required", name}) {
+			repeated.Required = append(repeated.Required, name)
 		} else {
 			rest.Required = append(rest.Required, name)
 		}
@@ -411,16 +409,55 @@ func (r *refDoc) repeatRef(alone, schema, other *parser.Schema) (rest parser.Sch
 	return rest
 }
 
-// refTarget is what a schema that a $ref names asks, itself or in an entry of its allOf, any
-// number of steps down, and the schemas that a $ref there names.
-type refTarget struct {
-	asks  map[asked]bool
-	named []*parser.Schema
+// withoutRepeats returns a schema of a document that reads the keywords beside a $ref without
+// those that repeat what the $ref leads to and that other does not write, or the schema itself
+// where there is none. other is what [refDoc.refAlone] left of a $ref in a document that
+// ignores them, so what both lead to is asked in both.
+func (r *refDoc) withoutRepeats(schema, other *parser.Schema) *parser.Schema {
+	if !r.besideSchemaRef || schema.Ref == "" || other.Ref == "" || !constrainsBesideRef(schema) {
+		return schema
+	}
+	pair := [2]*parser.Schema{schema, other}
+	without, read := r.alone[pair]
+	if !read {
+		var repeated parser.Schema
+		rest := r.repeatRef(&repeated, schema, other, false)
+		without = &rest
+		if !constrainsBesideRef(&repeated) {
+			without = schema
+		}
+		r.keepAlone(pair, without)
+	}
+	return without
 }
 
-// asks reports whether a schema that a $ref names, or one it applies by a $ref or an allOf,
-// any number of steps away, asks something of every value. It is for a document that ignores
-// the keywords beside a $ref.
+// keepAlone keeps what a schema is compared as with another.
+func (r *refDoc) keepAlone(pair [2]*parser.Schema, alone *parser.Schema) {
+	if r.alone == nil {
+		r.alone, r.written = make(map[[2]*parser.Schema]*parser.Schema), make(map[*parser.Schema]*parser.Schema)
+	}
+	r.alone[pair], r.written[alone] = alone, pair[0]
+}
+
+// refTarget is what a schema that a $ref names asks, itself or in an entry of its allOf, any
+// number of steps down. It asks as well what every schema of one of the groups asks: the one
+// that a $ref there names, or the entries of an anyOf or a oneOf there.
+type refTarget struct {
+	asks   map[asked]bool
+	groups [][]*parser.Schema
+}
+
+// askedByAll is a group of schemas of which one asks something, once all of the group do.
+type askedByAll struct {
+	of *parser.Schema
+	// left holds those of the group still to be asked about. The first is asked first, so
+	// that one that does not ask it ends the reading of the group.
+	left []*parser.Schema
+}
+
+// asks reports whether a schema that a $ref names asks something of every value, itself or by
+// the schemas it applies, any number of steps away. In a cycle one does only where that
+// follows without the cycle.
 func (r *refDoc) asks(target *parser.Schema, what asked) bool {
 	if target == nil {
 		return false
@@ -429,33 +466,76 @@ func (r *refDoc) asks(target *parser.Schema, what asked) bool {
 		at := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
 		if _, read := r.targets[at]; !read {
-			todo = append(todo, r.readTarget(at).named...)
+			for _, group := range r.readTarget(at).groups {
+				todo = append(todo, group...)
+			}
 		}
 	}
 	known, written := r.asked[what]
-	return written && gather(known, target, func(at *parser.Schema, lead func(*parser.Schema)) answer {
+	if !written {
+		return false
+	}
+
+	waiting := make(map[*parser.Schema][]askedByAll)
+	var told []*parser.Schema // whose answer is still to be passed on
+	tell := func(schema *parser.Schema) {
+		if !known[schema] {
+			known[schema] = true
+			told = append(told, schema)
+		}
+	}
+	todo := []*parser.Schema{target}
+	next := func(group askedByAll) {
+		for len(group.left) > 0 && known[group.left[0]] {
+			group.left = group.left[1:]
+		}
+		if len(group.left) == 0 {
+			tell(group.of)
+			return
+		}
+		waiting[group.left[0]] = append(waiting[group.left[0]], group)
+		todo = append(todo, group.left[0])
+	}
+	for len(todo)+len(told) > 0 {
+		if last := len(told) - 1; last >= 0 {
+			groups := waiting[told[last]]
+			delete(waiting, told[last])
+			told = told[:last]
+			for _, group := range groups {
+				next(group)
+			}
+			continue
+		}
+		at := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if _, read := known[at]; read {
+			continue
+		}
+		known[at] = false
 		found := r.targets[at]
-		for _, named := range found.named {
-			lead(named)
-		}
 		if found.asks[what] {
-			return yes
+			tell(at)
+			continue
 		}
-		return no
-	}) == yes
+		for _, group := range found.groups {
+			next(askedByAll{at, group})
+		}
+	}
+	return known[target]
 }
 
-// readTarget reads a schema that a $ref names, and notes what it asks.
+// readTarget reads a schema that a $ref names, or an entry of its anyOf or oneOf, and notes
+// what it asks. What is written beside a further $ref is left out at every version.
 func (r *refDoc) readTarget(target *parser.Schema) *refTarget {
 	found := &refTarget{asks: make(map[asked]bool)}
 	if r.targets == nil {
-		r.targets, r.asked = make(map[*parser.Schema]*refTarget), make(map[asked]map[*parser.Schema]answer)
+		r.targets, r.asked = make(map[*parser.Schema]*refTarget), make(map[asked]map[*parser.Schema]bool)
 	}
 	r.targets[target] = found
 	note := func(what asked) {
 		found.asks[what] = true
 		if r.asked[what] == nil {
-			r.asked[what] = make(map[*parser.Schema]answer)
+			r.asked[what] = make(map[*parser.Schema]bool)
 		}
 	}
 	seen := make(map[*parser.Schema]bool)
@@ -468,7 +548,7 @@ func (r *refDoc) readTarget(target *parser.Schema) *refTarget {
 		seen[part] = true
 		if part.Ref != "" {
 			if named, _ := r.schemaAt(part.Ref); named != nil {
-				found.named = append(found.named, named)
+				found.groups = append(found.groups, []*parser.Schema{named})
 			}
 			continue
 		}
@@ -487,6 +567,14 @@ func (r *refDoc) readTarget(target *parser.Schema) *refTarget {
 			note(asked{"required", name})
 		}
 		todo = append(todo, part.AllOf...)
+		if r.schemaPrefix == pathutil.RefPrefixDefinitions {
+			continue // OAS 2.0 has neither anyOf nor oneOf
+		}
+		for _, entries := range [...][]*parser.Schema{part.AnyOf, part.OneOf} {
+			if len(entries) > 0 && !slices.Contains(entries, nil) {
+				found.groups = append(found.groups, entries)
+			}
+		}
 	}
 	return found
 }
