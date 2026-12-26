@@ -245,7 +245,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 				c.refs2.formUsed[c.refs2.original(param)] = true
 			}
 			formDataParams = append(formDataParams, param)
-			if param.Type == paramTypeFile {
+			if param.Type == typeFile {
 				hasFile = true
 			}
 		}
@@ -265,15 +265,9 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 				"FormData parameter has 'allowEmptyValue'; it is dropped",
 				"OAS 3.x defines allowEmptyValue only for query parameters, and a request body property has no equivalent")
 		}
-		propSchema := &parser.Schema{}
-		switch param.Type {
-		case paramTypeFile:
-			propSchema.Type = "string"
-			propSchema.Format = "binary"
-		default:
-			propSchema.Type = param.Type
-			propSchema.Format = param.Format
-		}
+		propSchema := &parser.Schema{Type: param.Type, Format: param.Format}
+		propPath := fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name)
+		c.fileToBinaryString(propSchema, result, propPath)
 		// Transfer validation properties from OAS 2.0 parameter to schema
 		propSchema.Default = deepCopyValue(param.Default)
 		propSchema.Enum = deepCopyEnumValues(param.Enum)
@@ -321,7 +315,6 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		// place its extensions can go.
 		propSchema.Extra = parser.DeepCopyExtensions(param.Extra)
 		mergeRefExtensions(&propSchema.Extra, c.refs2.refExtra[param])
-		propPath := fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name)
 		c.leaveOutTargetFields(propSchema.Extra, parser.Declares[parser.Schema], result,
 			propPath, "an OAS 2.0 formData parameter", "the Schema Object")
 		c.keywordsFromOAS2Extensions(propSchema, surveySchemas(propSchema, result, nil), result, propPath)

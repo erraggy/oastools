@@ -438,7 +438,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | A name outside `^[a-zA-Z0-9._-]+$` in any of those four maps | Renamed | One warning per rename; every `$ref`, security requirement and discriminator value follows |
 | `consumes` + body param | `requestBody.content` | Media types explicit |
 | `produces` + schema | `response.content` | Media types explicit |
-| `type: file` | Binary string + format | `type: string, format: binary` |
+| `type: file` (a `formData` parameter or a response schema) | Binary string + format | `type: string, format: binary`; another `format` written beside it is replaced, with an Info |
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
 | `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
 | `info.termsOfService` (free text) | Dropped unless it is a URL | Warning issued; OAS 3.x requires a URL |
@@ -1242,7 +1242,7 @@ Understanding what information is lost during conversion is crucial for making i
 |---------|--------|------------|
 | `collectionFormat` with no `style` equivalent | Written as comma separated, or one part per element | Warning issued; see [Array serialization](#array-serialization) |
 | `allowEmptyValue` | Defined for query parameters in 3.x too | Kept on a query parameter. A `formData` parameter becomes a request body property, which has no equivalent, so it is dropped with a warning |
-| File type | Becomes binary string | Functionally equivalent |
+| File type | Becomes binary string | Functionally equivalent. A `format` other than `binary` beside it is replaced, with an Info |
 
 ### OAS 3.0 <-> OAS 3.1 (Semantic Only)
 

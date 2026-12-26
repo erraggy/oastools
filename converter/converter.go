@@ -35,8 +35,11 @@ const (
 	mediaTypeJSON   = httputil.MediaTypeJSON
 	schemeHTTPS     = "https"
 	paramInFormData = "formData"
-	// paramTypeFile is the OAS 2.0 type of an uploaded file.
-	paramTypeFile   = "file"
+	// typeFile is the OAS 2.0 type of a file, sent by a formData parameter or
+	// returned by a response.
+	typeFile = "file"
+	// formatBinary is the format OAS 3.0 gives a binary file.
+	formatBinary    = "binary"
 	schemaTypeArray = "array"
 	// The two media types OAS 2.0 describes with formData parameters.
 	mediaTypeURLEncoded    = "application/x-www-form-urlencoded"
