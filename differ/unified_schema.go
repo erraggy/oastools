@@ -451,17 +451,24 @@ func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name str
 // such a property is not sent. The schema can say so, and so can another that applies to
 // the same object: see [refDoc.unsentRequired]. One of another document may lead back to
 // the component d.at is in, so what is written beside a reference to it counts where the
-// schema does not define the property.
+// schema does not define the property, nor does the one named by a $ref that the entry is
+// ignored beside.
 func (d *Differ) requiredUnsent(s side, schema *parser.Schema, name string) unsentness {
 	doc := d.refsOf(s)
 	known := doc.unsentRequired().of(schema, name, maxAppliedPairs)
 	if _, defined := schema.Properties[name]; known != isSent || defined || !doc.readOnlyUnsent || d.refsOf(s.other()).readOnlyUnsent || d.at.component.kind != schemaComponent {
 		return known
 	}
-	if doc.unsentRequired().namedLoose(d.documentUses()[s].beside.loose)[name] {
-		return mayBeUnsent
+	if !doc.unsentRequired().namedLoose(d.documentUses()[s].beside.loose)[name] {
+		return isSent
 	}
-	return isSent
+	if doc.onlyRef(schema) && doc.anyWritten(schema, func(part *parser.Schema) bool {
+		_, defined := part.Properties[name]
+		return defined
+	}, make(map[*parser.Schema]bool)) {
+		return isSent
+	}
+	return mayBeUnsent
 }
 
 // diffSchemaOASFieldsUnified compares OAS-specific schema fields
@@ -598,7 +605,7 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 			if unused := d.targetRefs.unusedInPart(targetSchema); unused != 0 {
 				d.at.hidden = at.hidden | everyWay&^unused
 				change := d.propertyAdded(name, parser.NewBoolSchema(false), source, target)
-				if requiredByBoth(name) {
+				if requiredByBoth(name) && !d.refTookEntry(source, target, name) {
 					change.effect |= widened
 				}
 				severity = d.gradeImpact(change, SeverityInfo)
@@ -614,6 +621,13 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 				graver(severity, d.propertyAddedSeverity(name, source, target)), nil, targetSchema, fmt.Sprintf("property %q added", name))
 		}
 	}
+}
+
+// refTookEntry reports whether a required entry that the source ignores beside a $ref, where the
+// target does not, held for no response before: what the $ref names calls the property writeOnly.
+func (d *Differ) refTookEntry(source, target *parser.Schema, name string) bool {
+	return d.sourceRefs.onlyRef(source) && !d.targetRefs.onlyRef(target) &&
+		d.sourceRefs.unreceivedRequired().of(source, name, maxAppliedPairs) == isUnsent
 }
 
 // propertyRemovedSeverity grades the removal of a property. A client that receives

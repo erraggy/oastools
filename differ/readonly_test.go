@@ -1052,6 +1052,51 @@ func TestDiffRepeatedRequiredBesideAnIgnoredKeyword(t *testing.T) {
 	}
 }
 
+// A required entry that repeats one of the schema a $ref names held for no response before where
+// that schema calls the property writeOnly, so saying so beside the $ref takes nothing away.
+func TestDiffWriteOnlyDefinedBesideRepeatedRequired(t *testing.T) {
+	const newer = `{properties: {a: {$ref: "REF/V", required: [b], properties: {b: {type: string, writeOnly: true}}}}}`
+	for _, older := range []string{"2.0", "3.0.3"} {
+		for _, before := range []string{newer, `{properties: {a: {$ref: "REF/V", required: [b]}}}`} {
+			for _, more := range []string{
+				`V: {type: object, required: [b], properties: {b: {type: string, writeOnly: true}}}`,
+				`V: {type: object, required: [b], allOf: [{properties: {b: {type: string, writeOnly: true}}}]}`,
+			} {
+				assert.Equal(t, []string{"info added S.properties.a.properties.b"},
+					schemaChanges(t, older, "3.1.0", before, newer, more, "received"), "%s: %s, %s", older, before, more)
+			}
+			assert.Contains(t, schemaChanges(t, older, "3.1.0", before, newer, `V: {type: object, required: [b], properties: {b: {type: string}}}`, "received"),
+				"error added S.properties.a.properties.b", "%s: %s", older, before)
+		}
+	}
+}
+
+// Whether a property is readOnly by a schema of another document is asked of the entry that the
+// $ref names, and not of one beside the $ref that repeats it, where that schema defines the
+// property.
+func TestDiffRepeatedRequiredWhereAnotherDocumentMayAnnotate(t *testing.T) {
+	const (
+		schema = `{properties: {p: {$ref: "REF/V", required: [a]}}}`
+		loose  = "\n" + `W: {type: object, properties: {a: {type: string, readOnly: true}}, allOf: [{$ref: "other.yaml#/X"}]}`
+	)
+	for _, older := range []string{"2.0", "3.0.3"} {
+		for _, defines := range []string{
+			`V: {type: object, required: [a], properties: {a: {type: string}}}`,
+			`V: {type: object, allOf: [{required: [a], properties: {a: {type: string}}}]}`,
+		} {
+			assert.Empty(t, inSchemaS(schemaChanges(t, older, "3.1.0", schema, schema, defines+loose, "sent")), "%s: %s", older, defines)
+			assert.Empty(t, inSchemaS(schemaChanges(t, "3.1.0", older, schema, schema, defines+loose, "sent")), "%s: %s", older, defines)
+		}
+		assert.Equal(t, []string{"error modified S.properties.p.required[a]"},
+			inSchemaS(schemaChanges(t, older, "3.1.0", schema, schema, `V: {type: object, required: [a]}`+loose, "sent")), older)
+	}
+}
+
+// inSchemaS returns the changes reported in the component S.
+func inSchemaS(changes []string) []string {
+	return slices.DeleteFunc(changes, func(change string) bool { return !strings.Contains(change, " S.") })
+}
+
 // An allOf entry beside a $ref is ignored in OAS 3.0, so a readOnly in it takes no required
 // entry of what the $ref names out of effect.
 func TestDiffRequiredBesideAnIgnoredEntry(t *testing.T) {
